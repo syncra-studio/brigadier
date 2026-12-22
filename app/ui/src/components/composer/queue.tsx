@@ -65,6 +65,8 @@ export function QueueCard({
 }) {
   const { shown, move } = useHeldOrder(items, onMove);
   if (items.length === 0) return null;
+  const movable = (each: QueuedMessage) => !each.fixed && !each.widget && !["local", "uncertain", "unadded", "delivered"].includes(each.state);
+  const movableCount = shown.filter(movable).length;
   return (
     <RailItem label={QUEUE_WORDS.label}>
       {paused && (
@@ -94,8 +96,8 @@ export function QueueCard({
               key={item.id}
               item={item}
               index={index}
-              draggable={items.length > 1 && !item.fixed && !item.widget && !["local", "uncertain", "unadded", "delivered"].includes(item.state)}
-              last={shown.length - 1}
+              draggable={movableCount > 1 && movable(item)}
+              canMove={(to) => to >= 0 && to < shown.length && movable(shown[to]!)}
               steer={steer}
               now={now}
               canEdit={canEdit}
@@ -139,7 +141,7 @@ function QueueRow({
   item,
   index,
   draggable,
-  last,
+  canMove,
   steer,
   now,
   canEdit,
@@ -153,8 +155,8 @@ function QueueRow({
   item: QueuedMessage;
   index: number;
   draggable: boolean;
-  /** The last index, for ↑/↓. */
-  last: number;
+  /** Whether moving to `to` stays among movable rows (never ahead of inbox/handed rows). */
+  canMove: (to: number) => boolean;
   steer: boolean;
   now: boolean;
   canEdit: boolean;
@@ -208,7 +210,7 @@ function QueueRow({
             onKeyDown={(event) => {
               // ↑/↓ move it one step; Space starts the library's keyboard drag, which owns the arrows meanwhile.
               const to = index + (event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0);
-              if (isDragging || to === index || to < 0 || to > last) return;
+              if (isDragging || to === index || !canMove(to)) return;
               event.preventDefault();
               onMove(item.id, to);
               // Moving the row takes focus from it; give it back so ↑/↓ keep going.

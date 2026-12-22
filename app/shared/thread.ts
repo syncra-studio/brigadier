@@ -20,6 +20,8 @@ export type Session = {
   turns: Turn[];
   /** Every item of every turn, oldest first: the rows of the thread. */
   items: Item[];
+  /** Every subagent's row, oldest first, whether `items` holds it or not; absent from a computer on an older version. */
+  subagents?: Item[];
   /** One per finished turn that did work. */
   work?: Work[];
   /** Rust places the latest setup under this row, its launch's input; null while that row isn't in yet. */
@@ -83,7 +85,7 @@ export type Turn = {
   heardAt?: number;
   /** Its parent's turn handling a worker's ask: hidden whole, it shows nothing running [D119]. */
   quiet?: boolean;
-  /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null till it has work. */
+  /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null for a quiet turn. */
   workStart?: number | null;
   /** Live: it has a row its header can shut away. */
   liveFoldable?: boolean;
@@ -321,8 +323,10 @@ export type Item = Base &
     /**
      * Workers in the parent's thread, from Rust's notes and results [D3009, D3010]: started (in one turn, merged), ended, Stop
      * left running. A start's `done` are those whose run is over; a result's `how` is its worker's (`context`, `refused`, …).
+     * A start's `names`: its workers' titles, for the moment before their rows arrive.
+     * `runs`: when each run that is over began and ended (ms), fixed once written; none when its start isn't known.
      */
-    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[] }
+    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[]; names?: Record<string, string | null>; runs?: Record<string, { from: number; to: number }> }
     | { kind: "team_step"; type: "stopped"; byUser: boolean; rewound?: boolean; workers: string[] }
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
@@ -377,7 +381,7 @@ export type Merge = { into: string; ok: boolean };
 /**
  * A thread push put into the rows held, for both apps' stores: `before` and `after` are the held pages' ends (null
  * for none), `at` each held row's place, kept up to date. A row older than the pages held, or newer than an island's,
- * comes with its page; under an island a new turn does too, so the turns stay in order.
+ * comes with its page, and an older turn with it; under an island a new turn does too, so the turns stay in order.
  */
 export function applyThreadFrame(session: Session, frame: Record<string, any>, before: number | null, after: number | null, at = new Map(session.items.map((item, i) => [item.id, i]))): Session {
   const items = frame.items.length ? session.items.slice() : session.items;
@@ -391,13 +395,24 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
   let turns = session.turns;
   for (const turn of frame.turns as Turn[]) {
     const i = turns.findIndex((each) => each.id === turn.id);
-    if (i < 0 && after !== null) continue;
+    if (i < 0 && (after !== null || (before !== null && turn.startedAt < (turns[0]?.startedAt ?? 0)))) continue;
     turns = i < 0 ? [...turns, turn] : turns.map((each, j) => (j === i ? turn : each));
+  }
+  let subagents = session.subagents;
+  if (subagents && (frame.items as Item[]).some((item) => item.kind === "childAgent")) {
+    subagents = subagents.slice();
+    for (const item of frame.items as Item[]) {
+      if (item.kind !== "childAgent") continue;
+      const i = subagents.findLastIndex((each) => each.id === item.id);
+      if (i < 0) subagents.push(item);
+      else subagents[i] = item;
+    }
   }
   const work = after === null ? (frame.work as Work[]) : (frame.work as Work[]).filter((each) => turns.some((turn) => turn.id === each.turnId));
   return {
     ...session,
     items,
+    subagents,
     turns,
     // A block carried on comes again by its turn id: its new work replaces its old.
     work: work.length ? [...(session.work ?? []).filter((each) => !work.some((w) => w.turnId === each.turnId)), ...work] : session.work,

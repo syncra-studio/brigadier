@@ -171,9 +171,19 @@ pub(crate) fn recalled(spec: &Spec, f: &fold::Fold) -> u64 {
     n.filter(|&n| n <= f.cycle.done + 1).unwrap_or(0)
 }
 
+/// The compaction count that an in-flight or just-finished recall serves, never drifting past
+/// `f.cycle.done + 1` if a CLI fires its post-compaction hook more than once before the boundary.
+fn recall_target(f: &fold::Fold) -> u64 {
+    if f.cycle.running {
+        f.cycle.done + 1
+    } else {
+        f.cycle.done.max(1)
+    }
+}
+
 /// Notes the newest compaction's recovery as given: the one the fold read, or the one ending now.
 pub(crate) fn recall_given(spec: &Spec, f: &fold::Fold) {
-    let n = recalled(spec, f).max(f.cycle.done.saturating_sub(1)) + 1;
+    let n = recall_target(f);
     let v = serde_json::json!({"generation": f.generation, "rewinds": f.rewinds.len(), "done": n});
     // A lost write only gives the recovery once more.
     let _ = crate::write_atomic(&spec.dir.join(RECALLED), v.to_string().as_bytes());

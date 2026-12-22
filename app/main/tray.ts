@@ -2,7 +2,7 @@
 // running now (the page says which), Quit Brigadier. It is there from the start, which is what lets closing the
 // window keep the app running, out of the Dock until the window shows again. Windows' notification area has it too, and
 // closing hides there as well; on Linux closing quits, since a desktop without a tray host (GNOME without AppIndicator)
-// would leave no way back, and the work runs on in the daemon either way.
+// would leave no way back, and asks first while work runs, which a quit stops [D90].
 // While agents use the computer or wait in line for it, the icon wears a dot and the menu names each one's chat, with
 // Stop and Open chat [D907, D957].
 // While sessions need you, it wears the dot and their count, the Dock badge's (notices.ts).
@@ -128,7 +128,7 @@ function setMenu(): void {
   queueMicrotask(flushMenu);
 }
 
-/** The item, once the app is ready. A desktop with no menu bar host just has no item, and closing the window quits. */
+/** The item, once the app is ready. A desktop with no menu bar host just has no item, and closing the window is a Quit. */
 export function serveTray(): void {
   // Every Quit asks first, the Dock's too, but one already answered, an update's restart and a shut down or log out.
   app.on("before-quit", (event) => {
@@ -227,8 +227,9 @@ const working = () =>
 const count = (n: number, one: string, many = `${one}s`) => n > 0 && `${n} ${n === 1 ? one : many}`;
 
 /**
- * The user's Quit (the app menu, ⌘Q, the item's, the Dock's): with work running it asks first, keeping it running behind
- * the item by default. An update's restart, a shutdown, a log out, closing the last window, app.exit and a signal quit as before.
+ * The user's Quit (the app menu, ⌘Q, the item's, the Dock's, closing the last window with no item to hide behind): with
+ * work running it asks first, keeping it running behind the item by default. An update's restart, a shutdown, a log out,
+ * app.exit and a signal quit as before.
  */
 export async function askQuit(): Promise<void> {
   if (asking) return;
@@ -260,15 +261,16 @@ export async function askQuit(): Promise<void> {
   else if (keep && response === 0) for (const window of mainWindows()) hideToTray(window);
 }
 
-/** Closing the app's last window hides it, and the Dock icon with it, while the item can bring it back; any other just closes. */
+/** Closing the app's last window hides it, and the Dock icon with it, while the item can bring it back, else quits as the user's Quit does; any other just closes. */
 export function keepOnClose(window: BrowserWindow): void {
   // shortcut: sized for the screen it opens on; a move to a screen of another scale keeps it until the next launch.
   if (process.platform === "win32") window.setIcon(icoImage(Math.round(24 * screen.getDisplayMatching(window.getBounds()).scaleFactor)));
   else if (process.platform !== "darwin") window.setIcon(OWN_ICON);
   window.on("close", (event) => {
-    if (quitting || !tray || process.platform === "linux" || mainCount() > 1) return;
+    if (quitting || mainCount() > 1) return;
     event.preventDefault();
-    hideToTray(window);
+    if (tray && process.platform !== "linux") hideToTray(window);
+    else void askQuit();
   });
   window.on("show", () => {
     if (app.dock && !app.dock.isVisible()) void app.dock.show();

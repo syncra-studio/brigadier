@@ -62,9 +62,12 @@ function useReviewers(id: string): Worker[] {
   return useMemo(() => reviewersOf(rows, id).map((row) => asWorker(row)), [rows, id]);
 }
 
-/** The open thread's subagents, newest first (only the rows it holds, as the desktop's). */
+/** The open thread's subagents, newest first: all of them, held rows or not, as the desktop's. */
 function useAgents(owner: string): Agent[] {
-  const items = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === owner ? thread.get()?.session?.items : undefined));
+  const items = useSyncExternalStore(thread.subscribe, () => {
+    const session = thread.get()?.id === owner ? thread.get()?.session : undefined;
+    return session?.subagents ?? session?.items;
+  });
   return useMemo(() => subagentItems(items).reverse(), [items]);
 }
 
@@ -100,9 +103,10 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
   // A review on hand sits in its worker's line, End review its only control; Pause all leaves a worker under review be.
   const { regular, reviewOf, ordered, resuming, toggled } = pauseResumeTargets(all);
   // A review whose worker isn't on hand stands on its own line, with End review.
-  const active = [...workers.filter((worker) => !finished(worker)), ...ordered.filter(reviewer)];
-  const done = workers.filter(finished);
+  const active = [...workers.filter(onHand), ...ordered.filter(reviewer)];
+  const done = workers.filter((worker) => !onHand(worker));
   const held = active.filter((worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded").length;
+  const paused = active.filter((worker) => worker.kind === "paused").length;
   const line = (worker: Worker) => <WorkerLine key={worker.id} worker={worker} review={reviewOf.get(worker.id)} busy={busy.has(worker.id)} onOpen={() => setOpen(worker.id)} onAct={(how, target) => act(how, [target], worker.id)} />;
   return (
     <Sheet title="Workers" onClose={onClose}>
@@ -113,7 +117,7 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
         </View>
       )}
       <ErrorLine error={error} />
-      <Text style={group.heading}>{`Active · ${active.length}${held > 0 ? ` · ${held} waiting` : ""}`}</Text>
+      <Text style={group.heading}>{`Active · ${active.length}${held > 0 ? ` · ${held} waiting` : ""}${paused > 0 ? ` · ${paused} paused` : ""}`}</Text>
       {active.length === 0 ? <Text style={st.muted}>No active workers</Text> : <Card>{active.map(line)}</Card>}
       {done.length > 0 && <Text style={group.heading}>{`Done · ${done.length}`}</Text>}
       {done.length > 0 && <Card>{done.map(line)}</Card>}
@@ -168,7 +172,7 @@ export function WorkerLine({ worker, review, busy = false, compact = false, onOp
       </View>
       {/* While its review or fix pass runs, that in the list; the result is on its page [D63, D64]. */}
       {/* At work, its newest call, as the desktop's list [D143]. */}
-      {onOpen && worker.reviewing && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : !done && worker.now ? <Text style={st.muted} numberOfLines={1}>{worker.now}</Text> : worker.note ? <Text style={st.muted} numberOfLines={1}>{worker.note}</Text> : null}
+      {onOpen && worker.reviewing && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : paused ? <Text style={st.muted}>{worker.word}</Text> : !done && worker.now ? <Text style={st.muted} numberOfLines={1}>{worker.now}</Text> : worker.note ? <Text style={st.muted} numberOfLines={1}>{worker.note}</Text> : null}
     </Line>
   );
 }
@@ -358,9 +362,13 @@ function Subagent({ item, onBack, onClose }: { item: Agent; onBack: () => void; 
   const items = useMemo<Item[]>(() => [...(item.log ?? []), ...(item.answer ? [{ id: `${item.id}:answer`, turnId: item.turnId, kind: "message" as const, role: "assistant" as const, text: item.answer, streaming: false }] : [])], [item]);
   const lines = make(items, NO_TURNS, NO_WORK, opened);
   const toggle = useCallback((id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id))), []);
-  const { name, word } = subagentOf(item);
+  const worker = subagentOf(item);
+  const done = finished(worker);
+  const now = useSecond(!done);
+  const took = worker.startedAt > 0 && (!done || worker.lastAt) ? duration((done ? worker.lastAt! : now) - worker.startedAt) : null;
   return (
-    <Sheet title={name} description={word} onBack={onBack} onClose={onClose}>
+    <Sheet title={worker.name} description={took ? `${worker.word} · ${took}` : worker.word} onBack={onBack} onClose={onClose}>
+      {worker.brief ? <WorkerBrief text={worker.brief} /> : null}
       {lines.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : <View>{lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}</View>}
     </Sheet>
   );

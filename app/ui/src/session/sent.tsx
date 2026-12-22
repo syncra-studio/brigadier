@@ -4,14 +4,18 @@ import { markSentDrawn } from "../../../shared/lines";
 import { sends, sendState } from "../../../shared/session/sent";
 import { type Draft, plainText } from "../components/composer/draft";
 import { showToast } from "../components/toast";
+import { SentAttachments } from "../components/composer/attachments";
 import { LiveLine, UserBubble, datedAfter } from "../components/thread/message";
+import { PendingHeader } from "../components/thread/work";
 import { threadSource, useRow, view } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
+import { openAttachment } from "../shell/tab-store";
 import { sendDropped } from "../sidebar/actions";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
 import { daemonRun, type Runner } from "./composer";
 import { drafts } from "./draft";
+import { sentTiles } from "./files";
 import { type ComposerRow, inThread } from "./queued";
 import { flagOf, forget, type Going, uncertain, useGoingOf } from "./uncertain";
 
@@ -59,6 +63,9 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
         const dated = datedAfter(previous, each.at);
         previous = { sentAt: each.at };
         const parts = flagOf(each.op, "--parts");
+        const draft = parts ? (JSON.parse(parts) as Draft) : each.draft;
+        // Its tiles above, as its row will have them; what's in its words shows there as a chip.
+        const files = sentTiles(id, draft.attachmentIds);
         return (
           <UserBubble
             key={each.cid}
@@ -67,7 +74,8 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
             time={each.at} older={hover || each !== shown.at(-1)}
             dated={dated}
             owner={id}
-            parts={parts ? (JSON.parse(parts) as Draft).parts : each.draft.parts}
+            files={files.length > 0 && <SentAttachments files={files} onOpen={(file) => openAttachment(id, file.id, file.name)} />}
+            parts={draft.parts}
             failed={each.stuck}
             maybe={each.reached !== false}
             onRetry={each.op.length > 0 ? () => void again(run, id, each) : undefined}
@@ -77,7 +85,13 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
           />
         );
       })}
-      {shown.at(-1)!.stuck === undefined && line && <div className="in-data-footer:-mt-5"><LiveLine line={line} turn={shown.at(-1)!.cid} /></div>}
+      {shown.at(-1)!.stuck === undefined && line && (
+        <div className="flex flex-col gap-3 in-data-footer:-mt-5">
+          {/* The worker panel has one header over it all. */}
+          {!hover && <PendingHeader cid={shown.at(-1)!.cid} />}
+          <LiveLine line={line} turn={shown.at(-1)!.cid} />
+        </div>
+      )}
     </div>
   );
 }

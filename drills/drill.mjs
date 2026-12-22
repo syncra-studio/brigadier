@@ -31,7 +31,7 @@ const MAC = process.platform === 'darwin'
 let BIN = process.env.BIN && (WIN ? path.resolve(process.env.BIN).replaceAll('\\', '/') : path.resolve(process.env.BIN))
 // macOS keeps /tmp: its os.tmpdir() is a long per-user folder, which would change socket paths and results.
 const TMP = process.platform === 'darwin' ? '/tmp' : fs.realpathSync.native(os.tmpdir()).replaceAll('\\', '/')
-const ROOT = process.env.DRILL_ROOT ?? `${TMP}/brigadier-drill`
+const ROOT = process.env.DRILL_ROOT ? (WIN ? path.resolve(process.env.DRILL_ROOT).replaceAll('\\', '/') : process.env.DRILL_ROOT) : `${TMP}/brigadier-drill`
 const BUILDS = (process.env.BUILDS ?? '').split(path.delimiter).filter(Boolean) // extra build dirs to rotate in
 const OWNER_BIN = 'brigadier-host'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -83,15 +83,23 @@ const statusAll = () => Object.fromEntries(cli(['status', '--all']).all.map((s) 
 // Windows' command lines as the matches below expect them: / for \\, no quotes, no .exe.
 const unwin = (c) => c.replaceAll('\\', '/').replaceAll('"', '').replace(/\.exe(?=\s|$)/gi, '')
 function ps() {
+  if (WIN) {
+    // One snapshot on Windows: start_us and command line read from the same process handle, so a newly
+    // spawned process never arrives without a start_us [D97 D100].
+    const r = spawnSync(`${BIN}/brigadier-procs`, ['ps'], { encoding: 'utf8', maxBuffer: 1 << 26 })
+    return r.stdout.trim().split('\n').map((l) => {
+      const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/)
+      const q = m?.[6].match(/^"([^"]*)"|^\S*/)
+      return m && { pid: +m[1], start_us: +m[4] || undefined, pgid: +m[2], ppid: +m[3], stat: m[5], cmd: unwin(m[6]), prog: unwin(q[1] ?? q[0]) }
+    }).filter(Boolean)
+  }
   // Read identities before arguments: a pid reused during the snapshot then fails the signal check.
   const starts = JSON.parse(spawnSync(`${BIN}/brigadier-procs`, [], { encoding: 'utf8' }).stdout)
-  const r = WIN ? spawnSync(`${BIN}/brigadier-procs`, ['ps'], { encoding: 'utf8', maxBuffer: 1 << 26 })
-    : spawnSync('ps', [process.platform === 'linux' ? '-eo' : '-axo', 'pid=,pgid=,ppid=,stat=,command='], { encoding: 'utf8' })
+  const r = spawnSync('ps', [process.platform === 'linux' ? '-eo' : '-axo', 'pid=,pgid=,ppid=,stat=,command='], { encoding: 'utf8' })
   return r.stdout.trim().split('\n').map((l) => {
     const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/)
-    // The program: its first word, or on Windows its quoted path, which may hold spaces.
     const q = m?.[5].match(/^"([^"]*)"|^\S*/)
-    return m && { pid: +m[1], start_us: starts[m[1]], pgid: +m[2], ppid: +m[3], stat: m[4], cmd: WIN ? unwin(m[5]) : m[5], prog: WIN ? unwin(q[1] ?? q[0]) : q[0] }
+    return m && { pid: +m[1], start_us: starts[m[1]], pgid: +m[2], ppid: +m[3], stat: m[4], cmd: m[5], prog: q[0] }
   }).filter(Boolean)
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -834,6 +842,8 @@ async function hang() {
 // Drill 3 ------------------------------------------------------------------------------------------
 async function catalogue() {
   freshData('catalogue')
+  // Concurrent sends queue behind a running turn, so the daemon must run to drain them.
+  startDaemon()
   const r = {}
   // Stale socket and two starts racing.
   startFake('c1')
@@ -842,6 +852,7 @@ async function catalogue() {
   const [x, y] = [cid('ra'), cid('rb')]
   const racers = [x, y].map((c) => spawn(`${BIN}/brigadier`, ['send', 'c1', `${c} say:1`, '--cid', c], { env: { ...process.env, BRIGADIER_DATA: DATA }, stdio: 'ignore' }))
   await Promise.all(racers.map((c) => new Promise((res) => c.on('exit', res))))
+  await waitFor(() => [x, y].every((c) => (ledger().recv[c] ?? 0) >= 1) && status(['c1']).c1.state === 'idle', 15000, 100)
   await sleep(500)
   const L1 = ledger()
   r.race = { owners: ps().filter((p) => p.cmd.includes(OWNER_BIN) && p.cmd.includes(DATA) && !p.cmd.includes('--watchdog')).length, agents: agentsOf('c1').length, recv: [L1.recv[x] ?? 0, L1.recv[y] ?? 0] }
@@ -850,7 +861,8 @@ async function catalogue() {
   const same = cid('same')
   const procs = [...many.map((c) => [c, c]), ...Array(5).fill([same, same])].map(([c]) => spawn(`${BIN}/brigadier`, ['send', 'c1', `${c} say:1`, '--cid', c], { env: { ...process.env, BRIGADIER_DATA: DATA }, stdio: 'ignore' }))
   await Promise.all(procs.map((c) => new Promise((res) => c.on('exit', res))))
-  await sleep(1500)
+  await waitFor(() => [...many, same].every((c) => (ledger().recv[c] ?? 0) >= 1) && status(['c1']).c1.state === 'idle', 30000, 100)
+  await sleep(500)
   const L2 = ledger()
   r.concurrent = { distinct_received_once: many.filter((c) => L2.recv[c] === 1).length, of: many.length, same_cid_received: L2.recv[same] ?? 0, dup_cids_in_log: status(['c1']).c1.dup_cids }
   // Kill between logging and writing to the agent.
@@ -1502,7 +1514,7 @@ async function skeletonDrill() {
   Object.assign(r, {
     packets: files.length, bytes: packet.length, reply,
     kept_word_for_word: !!reply && packet.includes(`[Turn 1 | Assistant]\n${reply}\n`),
-    receipt: /\[Turn 2 \| Tools\]\n- shell big\.log \[ref: \S+\]\n/.test(packet),
+    receipt: /\[Turn 2 \| Tools\]\n- shell big\.log \(\d+ lines, \d+ chars\) \[ref: \S+\]\n/.test(packet),
     tool_output: /0{20,}\d/.test(packet),
     order: at.every((x, k) => x >= 0 && (k === 0 || x > at[k - 1])),
     ends_with_input: packet.trimEnd().endsWith('after ctx:5'),
@@ -1760,7 +1772,8 @@ async function summaryDrill() {
   delete process.env.BRIGADIER_REBIRTH_AT
   startDaemon()
   start('w1', TMP, ['--opt', 'FAKE_WINDOW=128000', '--opt', 'FAKE_OVERHEAD=20000'])
-  const pad = Array.from({ length: 6000 }, (_, n) => ['alpha', 'bravo', 'charlie', 'delta'][n % 4]).join(' ')
+  // 4000 words (~26k chars) stays under Windows's 32,767-char CreateProcessW command-line limit.
+  const pad = Array.from({ length: 4000 }, (_, n) => ['alpha', 'bravo', 'charlie', 'delta'][n % 4]).join(' ')
   for (let n = 1; n <= 20 && !rebirths('w1').length; n++) {
     send('w1', `m${n} ${pad}`)
     await settled('w1', 60000)
@@ -2167,8 +2180,8 @@ function judge(expect, now_, after, named, skip, snaps = []) {
   for (const path of differ(expect, after)) {
     const p = path.toLowerCase()
     if (skip(path)) continue
-    if (e[p] === a[p] || (twice.has(p) && (a[p] === undefined ? n[p] === undefined : had(p, a[p])))) letters.push(path)
-    else if (after[path] === now_[path] && named.some((x) => p === x || p.startsWith(`${x}/`) || x.startsWith(`${p}/`))) stayed.push(path)
+    if (after[path] === now_[path] && named.some((x) => p === x || p.startsWith(`${x}/`) || x.startsWith(`${p}/`))) stayed.push(path)
+    else if (e[p] === a[p] || (twice.has(p) && (a[p] === undefined ? n[p] === undefined : had(p, a[p])))) letters.push(path)
     else wrong.push({ path, expect: expect[path] ?? 'absent', was: now_[path] ?? 'absent', after: after[path] ?? 'absent' })
   }
   return { wrong, stayed, letters }
@@ -3209,6 +3222,8 @@ async function a2uiDrill() {
     const withContext = context => ({ ...submitted, action: { ...submitted.action, context } })
     report.null_text_refused = (await action(withContext({ answer: null, day: 'wed' }), 'null-text'))?.ok === false
     report.invalid_choice_refused = (await action(withContext({ answer: 'Wednesday', day: 'fri' }), 'wrong-day'))?.ok === false
+    // The pretend agent quotes only a message's last line, so what reached it is read from its own record.
+    const heard = () => fs.readdirSync(`${DATA}/sessions/${id}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${id}/fake/${f}`, 'utf8')).join('\n')
     const sent = await action(submitted, 'a2ui-submit')
     const replay = await action(submitted, 'a2ui-submit')
     await asksIdle(id)
@@ -3216,7 +3231,7 @@ async function a2uiDrill() {
     const updated = history.find((row) => row.kind === 'a2ui')
     report.submitted_once = sent?.ok === true && replay?.dup === true
       && history.filter((row) => row.role === 'user' && row.cid === 'a2ui-submit').length === 1
-      && history.some((row) => row.role === 'assistant' && row.text?.includes('"answer":"Wednesday"'))
+      && heard().split('"answer":"Wednesday"').length === 2
     report.restored = updated?.id === original?.id
       && updated?.messages.some((message) => message.updateDataModel?.path === '/answer'
         && message.updateDataModel.value === 'Wednesday')

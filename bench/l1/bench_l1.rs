@@ -23,6 +23,23 @@ mod computer {
     });
 }
 
+// What else `measured.rs` reads from the CLI. A replayed result's folder holds none of it, so each finds nothing.
+mod workers {
+    pub fn read_json(_: &std::path::Path) -> Option<serde_json::Value> {
+        None
+    }
+}
+mod routing {
+    pub fn job_for(_: &std::path::Path, _: &[&str]) -> Option<String> {
+        None
+    }
+}
+mod check {
+    pub fn recorded(_: &std::path::Path, _: &[String], _: u64, _: u64) -> Option<i64> {
+        None
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -70,6 +87,7 @@ fn result() {
         f.runs.last = Some(brigadier_core::fold::runs::Run {
             command: r["command"].as_str().unwrap_or("").into(),
             exit: r["exit"].as_i64(),
+            began,
             at: end - r["ago"].as_u64().unwrap_or(0),
             after: (r["after"].as_array().into_iter().flatten())
                 .filter_map(|p| p.as_str().map(String::from))

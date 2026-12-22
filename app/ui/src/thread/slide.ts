@@ -8,6 +8,8 @@ const SLIDE_MS = 180;
 const JUMP_MS = 260;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
+/** Whether the browser can keep the view at the end by itself (the end snap). */
+export const canSnap = () => CSS.supports("container-type", "scroll-state") && CSS.supports("scroll-snap-type", "block proximity");
 export const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**

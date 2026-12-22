@@ -82,13 +82,7 @@ export const FAILED_CAUSE = {
   timeout: "The agent’s servers took too long to answer, so this turn didn’t finish",
 };
 
-/** The agent shortening its context, by how far it got. */
-export const COMPACTION: Record<Exclude<Progress, "pending">, string> = {
-  running: "Optimizing context…",
-  done: "Context optimized",
-  failed: "Couldn’t optimize context · Nothing changed",
-  cancelled: "Couldn’t optimize context · Nothing changed",
-};
+export { COMPACTION, COMPACTION_TIP, compactionWords } from "./compaction";
 
 /** The new session's live status, from its row's mark [D204]. */
 export type StartedStatus = "working" | "needs" | "done" | "stopped" | "failed";
@@ -258,15 +252,15 @@ export const foldKind = (turn: Turn, work?: Work): FoldKind => work?.kind ?? (tu
 /** "Working for 12s" while the turn runs (from `now`), then its fold's: "Worked for 3m 4s", "Stopped after 45s". */
 function workWords(turn: Turn, work: Work | undefined, now: number, fold?: WorkFold): string {
   // One clock from the turn's start that never resets [D128]; like Rust's `Work.ms`, its waits on the user don't count, so it stands still through one.
-  const end = turn.status === "running" || turn.held ? now : (turn.endedAt ?? now);
-  const ms = fold?.ms ?? work?.ms ?? end - turn.startedAt - (turn.waitedMs ?? 0) - (turn.waitingSince != null ? Math.max(0, end - turn.waitingSince) : 0);
   // Answered, it still waits on what it started, counting on [D114]; WorkHeader says on what.
-  if (turn.held) return `Working for ${duration(ms)}`;
+  const going = turn.status === "running" || turn.held;
+  const end = going ? now : (turn.endedAt ?? now);
+  const ms = fold?.ms ?? work?.ms ?? end - turn.startedAt - (turn.waitedMs ?? 0) - (turn.waitingSince != null ? Math.max(0, end - turn.waitingSince) : 0);
   if (turn.status === "running" && ms < 1000) return "Working";
   const kind = fold?.kind ?? foldKind(turn, work);
   // The actions turned down in it, beside the time (D487).
   const denied = fold ? fold.denied : (turn.denied ?? work?.denied);
-  return `${turn.status === "running" ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
+  return `${going ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
 }
 
 /** Held this long with no word from what holds it, its header says so; no Stop, no limit [D552]. */
@@ -400,7 +394,7 @@ export function switchWords(change: Switch, state: Switch["state"], from: string
 
 function switchParts(change: Switch, state: Switch["state"], from: string, carries?: Reset | null): { status?: string; words?: string; tip?: string } {
   // Agent, the login it names, then model and effort: "Claude Code · Sonnet 5.5 High" (D133, D231); a row from before, Rust's names.
-  const run = [change.model, change.effort && effortLabel(change.effort)].filter(Boolean).join(" ");
+  const run = change.model ? [change.model, change.effort && effortLabel(change.effort)].filter(Boolean).join(" ") : "";
   const to = change.agent ? [change.agent, change.login, run].filter(Boolean).join(" · ") : change.model ? `${change.to} · ${change.model}` : (change.to ?? "");
   const refused = change.reason === "unresumable";
   const hit = refused ? `${from} couldn’t resume this conversation` : change.reason === "credits" ? `Out of credits on ${from}` : `Usage limit on ${from}`;

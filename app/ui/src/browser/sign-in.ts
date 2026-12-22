@@ -1,7 +1,6 @@
 import { run, store } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { selectTab } from "../shell/tab-store";
-import { promoteUnseen, unseenBy } from "./agent-load";
 import { agentPage } from "./layer";
 import { driverOf, isDriven, levelOf, pausedFor, type SignInStop } from "./pause";
 import { forgetPrAccess, type PrAccessIssue, prAccessSeen } from "./pr-access";
@@ -59,8 +58,8 @@ export function forgetSignIn(tab: string): void {
 export const signInStopOf = (tab: string) => window.brigadierShell.agent({ call: "signInStop", guest: agentPage(tab).guest }) as Promise<SignInStop | null>;
 
 /** Whether `stop` lets tab `tab`'s agent go on: at Auto and Full, unless the user chose to sign in themselves, but never Google's refusal. */
-export function goesOn(tab: string, stop: SignInStop, driver = driverOf(tab)?.driver): boolean {
-  const level = levelOf(driver);
+export function goesOn(tab: string, stop: SignInStop): boolean {
+  const level = levelOf(driverOf(tab)?.driver);
   return stop.kind !== "rejected" && (level === "auto" || level === "full") && getSettings()?.vault_agent_access !== "off";
 }
 
@@ -81,17 +80,11 @@ export function signInSeen(tab: string, { look, stop, rejected: refused, prAcces
   if (prAccess !== undefined) prAccessSeen(tab, prAccess);
   if (refused === true) rejected.set({ ...rejected.get(), [tab]: true });
   if (refused === false) dismissSignInRejected(tab);
-  // A worker's offscreen page becomes its tab first, so the stop hands the user that very page.
-  const hidden = unseenBy(tab);
-  const stopHere = (found: SignInStop) => {
-    if (hidden) promoteUnseen(tab, false);
-    stopAgent(tab, found);
-  };
-  if (stop && !goesOn(tab, stop, hidden)) void canVaultSignIn(stop).then((saved) => !saved && stopHere(stop));
-  if (!look || !(hidden || isDriven(tab))) return;
+  if (stop && !goesOn(tab, stop)) void canVaultSignIn(stop).then((saved) => !saved && stopAgent(tab, stop));
+  if (!look || !isDriven(tab)) return;
   signInStopOf(tab).then(async (found) => {
     if (!found) signInCleared(tab);
-    else if (!goesOn(tab, found, hidden) && !(await canVaultSignIn(found))) stopHere(found);
+    else if (!goesOn(tab, found) && !(await canVaultSignIn(found))) stopAgent(tab, found);
   }).catch((error: unknown) => console.error("looking for a sign-in page failed", error));
 }
 

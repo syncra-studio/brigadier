@@ -8,7 +8,7 @@ import { ComposerField, type ComposerFieldHandle } from "../components/composer/
 import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
 import { ToWorkerChip } from "../workers/to-chip";
-import { SendButton } from "../components/composer/send-button";
+import { type CardEsc, SendButton } from "../components/composer/send-button";
 import { ask, showStop, useDaemonStatus, useSteadyRow, view } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
@@ -65,12 +65,13 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // An approval takes the composer's place [D199, D317].
   const waiting = useDecisions(id, source);
   const approval = waiting.approvals.length > 0;
+  const cardEsc = useRef<CardEsc>(null);
   const [initial] = useState(() => draftOf(id));
   const [empty, setEmpty] = useState(() => blank(initial?.parts ?? []));
   const [shell, setShell] = useState(() => !worker && isShell(initial?.parts ?? []));
   // What the field last reported, for drawing: reading the field mid-draw flushes its update into the draw (React error 520).
   const typed = useRef(initial?.parts ?? []);
-  const files = useComposerFiles({ owner: id, run, field, backend: row?.backend, project: null, images: takesImages(row?.backend, row?.model, modelScope(id, row)), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
+  const files = useComposerFiles({ owner: id, run, field, backend: row?.picked?.backend ?? row?.backend, project: null, images: takesImages(row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, modelScope(id, row)), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
   const [stopError, setStopError] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   const editing = useMemo(() => pulledRef(id), [id]);
@@ -131,12 +132,14 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
         if (!saved || !now || (!isEmpty({ parts, attachmentIds: [] }) && !(editing.current && asIs(parts, editing.current)))) return;
         now.set(saved.parts);
         files.restore(saved.attachmentIds);
-        setEmpty(false);
+        setEmpty(blank(saved.parts));
       }, () => {})
       // Put back or sent from another client while this was closed: the field's copy is let go, as it is open.
       .then(() => ((draftIn.current = true), settle(), takeOver()));
   }, []);
   const sending = useOnItsWay(id);
+  const isBlank = empty && chips.length === 0 && files.tileIds.length === 0;
+  const ownQuestion = !worker && row?.running === true && row?.state === "waiting_answer" && waiting.questions.some((q) => !q.held && !("session" in q));
   const { running, turning, busy, waits, resumable, stopping } = useTurn(id, row, source, sending);
   const { items, paused, act, error, setError, canSteer, commands, resume, resuming, steerQueued, lost, card } = useQueue({ id, row, source, run, offline, running, stopping, given: () => givenError(id) });
   const night = useOvernight(id, worker ? undefined : row);
@@ -213,15 +216,16 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   /** What Rust holds as edited for an Edit of this session's, in the field above what's typed since, never over it [D363]. */
   const show = (kept: Kept) => {
     if (editing.current?.qid === kept.id) return;
+    const cleared = editing.current !== null && !changedFrom(editing.current, field.current?.parts() ?? [], files.tileIds);
     if (editing.current) letGo(editing.current.qid); // back in its slot in Rust's queue
     editing.current = pulledOf(kept, rowShown(id)?.touched);
     // One for a worker comes back with its To, as the old app's [D3050].
     if (kept.to) setTo(kept.to);
-    const typed = field.current?.parts() ?? [];
+    const typed = cleared ? [] : (field.current?.parts() ?? []);
     const back = editedParts(kept, kept.text);
     field.current?.set(blank(typed) ? back : [...back, "\n\n", ...typed]);
     files.restore(kept.parts?.attachmentIds ?? []);
-    setEmpty(!kept.text.trim() && blank(typed));
+    setEmpty(blank(back) && blank(typed));
   };
   useEffect(() => showing(id, { row, show }));
   useEffect(() => () => showing(id, null), [id]);
@@ -263,7 +267,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const parts = prependParts(back.parts, typed);
     field.current?.set(parts);
     files.restore(back.attachmentIds);
-    setEmpty(isEmpty({ parts, attachmentIds: back.attachmentIds }));
+    setEmpty(blank(parts));
     if (back.error) setError(back.error);
     return { parts, attachmentIds: [...new Set([...back.attachmentIds, ...files.tileIds])] };
   };
@@ -282,7 +286,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const back = draft?.parts ?? asWords([message]);
     field.current?.set(prependParts(back, typed));
     if (draft) files.restore(draft.attachmentIds ?? []);
-    setEmpty(isEmpty({ parts: back, attachmentIds: draft?.attachmentIds ?? [] }));
+    setEmpty(blank(back) && blank(typed));
     field.current?.focus();
   });
 
@@ -292,7 +296,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const sendTo = (worker: string, parts: Draft["parts"], tiles: string[], other: boolean) => {
     if (toSending) return;
     const [cid, message, draft] = [newId(), plainText(parts), payload(parts, tiles)];
-    const steer = sendMode(true, other, (view.rows?.find((each) => each.id === worker) as ComposerRow | undefined)?.steer === true) === "steer";
+    const workerRow = view.rows?.find((each) => each.id === worker) as ComposerRow | undefined;
+    const steer = sendMode(workerRow?.running === true, other, workerRow?.steer === true && workerRow?.worker?.kind !== "paused") === "steer";
     const pulled = take();
     const back = pulled?.to === worker ? pulled : null;
     if (pulled && !back) act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
@@ -337,14 +342,16 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const tiles = files.tiles();
     if (isEmpty({ parts, attachmentIds: tiles }) && chips.length === 0) {
       // ⌘⏎ with nothing typed steers the first queued message [D183].
-      if (other && running && canSteer && items[0]?.state === "queued" && !items[0].shell) steerQueued(items[0].id);
+      const first = items[0];
+      if (!to && other && running && canSteer && !commands && !ownQuestion && first?.state === "queued" && !first.shell && !first.note && !first.widget && !first.to?.ended && !first.to?.paused) steerQueued(first.id);
       return;
     }
     // The chips go after the words, and leave once it's sent or queued; a failed send keeps them in its message.
     const message = withChips(plainText(parts), chips);
     if (!editing.current && chips.length === 0 && answerWith(run, id, { parts, attachmentIds: tiles }, (error) => givenRef.current({ parts, attachmentIds: tiles, error }))) return void (files.sent(parts), take()); // into a card with answers given, keeping them; refused, it comes back
-    const mode = worker && row?.worker?.kind === "paused" ? "queue" : sendMode(turning || commands, other, canSteer && turning && !picksCommand(parts)); // Held till Resume [D3041]; a block only held open takes it now [D521].
-    if (mode === "now" && paused && items.length > 0) {
+    const answering = ownQuestion && !editing.current && !picksCommand(parts);
+    const mode = worker && row?.worker?.kind === "paused" ? "queue" : answering ? "now" : sendMode(turning || commands, other, canSteer && turning && !picksCommand(parts)); // Held till Resume [D3041]; a block only held open takes it now [D521].
+    if (mode === "now" && !answering && paused && items.length > 0) {
       askingChips.current = chips;
       return setAsking(message);
     }
@@ -359,7 +366,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const putBack = useRef(() => {});
   putBack.current = () => {
     const pulled = editing.current;
-    if (!pulled || !blank(typed.current)) return;
+    if (!pulled || !blank(typed.current) || files.tileIds.length > 0) return;
     editing.current = null;
     act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
   };
@@ -387,11 +394,11 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
-          <NamedQueue {...card} canEdit={empty} onEdit={edit} />
+          <NamedQueue {...card} canEdit={isBlank} onEdit={edit} />
           <SessionQuestions id={id} run={run} waiting={waiting} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }
-      above={<SessionApprovals id={id} run={run} waiting={waiting} />}
+      above={<SessionApprovals id={id} run={run} waiting={waiting} onEsc={(arms) => cardEsc.current?.(arms) ?? false} />}
       // Kept while an approval has its place, so the draft and its caret stay.
       hidden={approval}
       shell={shell && !toWorker}
@@ -413,21 +420,21 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       }
       model={model}
       line={compact && <></>}
-      voice={<VoiceInput empty={empty && chips.length === 0 && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
-      send={<SendButton shell={shell && !toWorker} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={turning || sending || (commands && !empty)} canStop={(busy || waits || boardBusy) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
+      voice={<VoiceInput empty={isBlank} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
+      send={<SendButton cardEsc={cardEsc} shell={shell && !toWorker} empty={isBlank} running={(turning && !ownQuestion) || sending || (commands && !empty)} canStop={(busy || waits || boardBusy) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
       after={
         <PausedSendDialog
-          waiting={asking === null ? null : items.length}
+          waiting={asking === null || items.length === 0 ? null : items.length}
           onSendNow={() => {
             if (asking !== null) {
-              const [text, msg, draft] = [asking, newId(), body(field.current?.parts() ?? [], files.tiles(), askingChips.current)];
+              const [text, msg, draft] = [asking, newId(), body(extras.chipped(field.current?.parts() ?? []), files.tiles(), askingChips.current)];
               going(askingChips.current, msg, (pulled, sub) => sendNow(text, pulled, false, msg, draft, sub));
             }
             setAsking(null);
           }}
           onKeepPaused={() => {
             if (asking !== null) {
-              const [text, msg, draft] = [asking, editing.current?.qid ?? newId(), body(field.current?.parts() ?? [], files.tiles(), askingChips.current)];
+              const [text, msg, draft] = [asking, editing.current?.qid ?? newId(), body(extras.chipped(field.current?.parts() ?? []), files.tiles(), askingChips.current)];
               going(askingChips.current, msg, (pulled, sub) => queue(text, msg, pulled, draft, sub));
             }
             setAsking(null);
@@ -461,9 +468,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
         commands={extras.commands}
         onOpen={extras.onOpen}
         onPullQueued={() => {
-          // None is pulled into a composer whose next message goes to a worker.
-          if (toWorker) return false;
-          const last = items.findLast((each) => each.state === "queued");
+          // None is pulled into a non-empty composer or one whose next message goes to a worker.
+          if (toWorker || !isBlank) return false;
+          const last = items.findLast((each) => each.state === "queued" && !each.peer && !each.note && !each.widget);
           if (!last) return false;
           edit(last.id);
           return true;

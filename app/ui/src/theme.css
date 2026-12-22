@@ -974,9 +974,11 @@
 
 /* A tab behind another, kept as it was but not drawn. Not visibility: a `transition-all` button inside would fade
    its inherited visibility, lingering over the tab in front and coming in late (shell/tab-views.tsx). Its own box
-   still paints, so it takes no background or pointer events. */
+   still lays out and paints, so opacity 0 and pointer-events none keep it from occluding or catching hits over the
+   active tab beneath it in Chromium's paint order and hit-testing. */
 @utility undrawn {
   content-visibility: hidden;
+  opacity: 0;
   pointer-events: none;
 }
 

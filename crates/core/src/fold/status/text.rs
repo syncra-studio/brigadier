@@ -39,7 +39,7 @@ pub fn reply_preview(fold: &Fold) -> Option<String> {
     let lines: Vec<&str> = reply
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with("```"))
+        .filter(|l| !crate::fold::no_words(l) && !l.starts_with("```"))
         .map(|l| l.trim_start_matches(['#', '>', '-', '*', ' ']))
         .collect();
     clip_line(&lines.join(" ").replace(['`', '*'], ""), 180)

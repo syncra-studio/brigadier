@@ -2,8 +2,9 @@
 
 use crate::{control, owner, workers};
 use brigadier_core::{self as core, fold, fold::Fold};
-use brigadier_frames::procs;
+use brigadier_frames::{lock_held, procs, take_lock, wire};
 use serde_json::{Value, json};
+use std::fs::File;
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -158,8 +159,11 @@ pub(crate) fn end(
 /// The app's real Quit stops everything Brigadier started, as the user's Stop does: every turn and
 /// worker, what turns left running, terminals and `!` commands, hosts and booted devices (D90, D91),
 /// and last the daemon. Closing to the menu bar and an update's restart don't run it [D60].
+/// From its start no turn begins and no daemon starts (`owner::quitting`): an app opened again
+/// meanwhile gets its own once it's over.
 /// Twice: a job too young to count yet (`fold::SETTLE_MS`) is looked for again once it counts.
 pub(crate) fn quit(data: &Path) -> Value {
+    let (_quitting, daemon, devices) = begin_quit(data);
     let live = |id: &str| {
         core::session::lifecycle(&core::session_dir(data, id))
             .0
@@ -219,8 +223,8 @@ pub(crate) fn quit(data: &Path) -> Value {
         let _ = owner::release(data, id);
     }
     crate::tabs::terminal::stop_every(data);
-    devices_quit(data);
-    stop_daemon(data);
+    devices_quit(data, devices);
+    stop_daemon(data, daemon);
     crate::sim::end_clipboard_syncs(data);
     json!({"ok": true})
 }
@@ -251,13 +255,38 @@ pub(crate) fn quit_check(data: &Path) -> Value {
     json!({"chats": chats, "workers": workers, "background": background})
 }
 
+/// The quit's mark, once any earlier quit is over, and the running daemon it is to stop, with a
+/// connection for its devices: taken first, as the daemon takes none while the mark is held.
+fn begin_quit(data: &Path) -> (Option<File>, Option<(i32, u64)>, io::Result<wire::Conn>) {
+    loop {
+        if !owner::quitting(data) {
+            let daemon = daemon(data);
+            let devices = wire::connect_daemon(&data.join("daemon.sock"), Duration::from_secs(5));
+            match take_lock(&data.join(owner::QUIT_LOCK)) {
+                Ok(None) => {}
+                // One that can't be marked still quits.
+                mark => return (mark.ok().flatten(), daemon, devices),
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The pid and start of the daemon listening on the data folder's socket.
+fn daemon(data: &Path) -> Option<(i32, u64)> {
+    let stream = wire::connect_socket(&data.join("daemon.sock")).ok()?;
+    if !wire::same_user(&stream).unwrap_or(false) {
+        return None;
+    }
+    let pid = wire::peer_pid(&stream).ok().filter(|&pid| pid > 0)?;
+    Some((pid, procs::info(pid).map_or(0, |p| p.start_us)))
+}
+
 /// The daemon ends its device work, recordings saved whole and the devices it booted shut down,
 /// as only it knows what runs on them; with no daemon to ask, it's done here.
-fn devices_quit(data: &Path) {
-    use brigadier_frames::wire;
-    let sock = data.join("daemon.sock");
+fn devices_quit(data: &Path, daemon: io::Result<wire::Conn>) {
     // Recordings pulled off emulators and devices shut down one by one: minutes at most.
-    let asked = wire::connect_daemon(&sock, Duration::from_secs(5)).and_then(|mut c| {
+    let asked = daemon.and_then(|mut c| {
         c.set_timeout(Some(Duration::from_secs(300)))?;
         c.call(&json!({"id": 1, "op": "sim_quit"}))
     });
@@ -267,14 +296,10 @@ fn devices_quit(data: &Path) {
 }
 
 /// The data folder's daemon, as a newer build replaces it: TERM, then KILL once 2s pass with its
-/// lock held. A packaged app's launchd job goes first: it starts a killed daemon again.
-fn stop_daemon(data: &Path) {
-    use brigadier_frames::{lock_held, wire};
-    let pid = wire::connect_socket(&data.join("daemon.sock"))
-        .ok()
-        .filter(|stream| wire::same_user(stream).unwrap_or(false))
-        .and_then(|stream| wire::peer_pid(&stream).ok())
-        .filter(|&pid| pid > 0);
+/// lock held. A packaged app's launchd job goes first: it starts a killed daemon again. `found` as
+/// the quit began, else the one that was still starting then: none starts during a quit.
+fn stop_daemon(data: &Path, found: Option<(i32, u64)>) {
+    let found = found.or_else(|| daemon(data));
     // Answering or not: one that crashed may be waiting to start again.
     #[cfg(target_os = "macos")]
     {
@@ -285,13 +310,10 @@ fn stop_daemon(data: &Path) {
             .args(["bootout", &job])
             .output();
     }
-    let Some(pid) = pid else {
+    let Some((pid, start)) = found else {
         return;
     };
-    let (lock, start) = (
-        data.join("daemon.lock"),
-        procs::info(pid).map_or(0, |p| p.start_us),
-    );
+    let lock = data.join("daemon.lock");
     let steps: &[bool] = if cfg!(windows) {
         &[true]
     } else {

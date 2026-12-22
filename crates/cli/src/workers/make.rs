@@ -2,7 +2,7 @@
 //! under the family's lock, answered at once, then made off the caller's turn, each step safe to
 //! run again under the same ids after a restart [D54].
 
-use super::brief::{edits, fixed_line, land_line, sh};
+use super::brief::{edits, fixed_line, land_line, say, sh};
 use super::lead::LEAD_ONLY;
 use super::{
     Link, Record, closing, family_lock, git, place, record, refuse, result, save, write_json,
@@ -127,6 +127,9 @@ pub(crate) fn ours(
             return Err(refuse(
                 "This session is being deleted, so it starts no workers.",
             ));
+        }
+        if core::session::retired(&parent.dir).is_some() {
+            return Err(refuse("This session is archived, so it starts no workers."));
         }
         if let Some(no) = retry.as_ref().and_then(|r| r.taken(data, me)) {
             return Err(no);
@@ -322,8 +325,11 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         None if r.asked["skill"].is_object() || r.asked["here"] == "1" => parent.cwd.clone().into(),
         None => dir.join("scratch"),
     };
-    // Under the family's lock, so a lead's level change can't fall between its read and the write [D91].
+    // Under the family's lock, so a lead's level change or delete can't fall between read and write [D91].
     let family = family_lock(data, &r.root)?;
+    if closing(data, pid) {
+        return Err(io::Error::other("Its family is being deleted."));
+    }
     // Never wider than its lead is now, a start racing the lead's change included.
     let levels = adapters::get(&r.backend).map_or(&[][..], |a| a.can().levels);
     let level = record(data, pid, &r.wid).map_or_else(|| r.level.clone(), |n| n.level);
@@ -463,32 +469,9 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
             reply["message"]
                 .as_str()
                 .or(reply["error"].as_str())
-                .unwrap_or("its brief wasn't taken")
-                .to_string(),
+                .unwrap_or("its brief wasn't taken"),
         )),
     }
-}
-
-/// Every message text 4.3 sends goes through here, so wave 3's message payload changes it in one
-/// place: a worker's brief, as its parent's (`send`), and a result into its parent (`core::send`).
-fn say(data: &Path, id: &str, text: &str, cid: &str) -> io::Result<Value> {
-    crate::run(data, &["send", id, text, "--cid", cid].map(String::from))
-}
-
-/// The same for a result into its parent: under its own id, with the parent's idle guard in
-/// `call`, and its origin naming the worker and how it ended.
-pub(super) fn say_result(
-    spec: &Spec,
-    f: &core::fold::Fold,
-    child: core::Running,
-    call: core::Call,
-    id: &str,
-    origin: &str,
-    text: &str,
-) -> Value {
-    let msg = core::message::Message::plain(text);
-    let spec = &crate::routing::told(&core::data_of(spec), spec);
-    core::send(spec, f, child, call, id, origin, &msg, None, None)
 }
 
 /// Whether any of `ids` is being made in this daemon now.

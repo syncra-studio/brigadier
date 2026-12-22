@@ -91,7 +91,7 @@ pub(super) fn took_while_away(server: &Server, state: &Shared) {
 }
 
 /// What waits in session `s`'s inbox, oldest first; None when it can't be read.
-fn waiting(server: &Server, s: &str) -> Option<Vec<Value>> {
+pub(super) fn waiting(server: &Server, s: &str) -> Option<Vec<Value>> {
     let path = format!("/api/session/{s}/inbox");
     let (code, body) = server.request("GET", &path, &Value::Null).ok()?;
     let v: Value = serde_json::from_str(&body).ok().filter(|_| code < 300)?;
@@ -139,21 +139,23 @@ pub(super) fn change(server: &Server, state: &Shared, c: &Value) {
     say(json!({"type": "brigadier.reply", "data": {"id": c["id"], "error": error}}));
 }
 
-/// A Stop: the strip's rows still waiting in its inbox are cancelled first, so their receipts
-/// give them back to the strip before the turn ends, and nothing runs after the Stop [D75 T2].
+/// A Stop: the strip's rows and the steers still waiting in its inbox are cancelled first, so
+/// their receipts give them back before the turn ends, and nothing runs after the Stop [D75 T2].
 pub(super) fn withdraw(server: &Server, state: &Shared) {
-    let (session, queued) = {
-        let mut st = state.lock().unwrap();
-        (st.session.clone(), std::mem::take(&mut st.queued))
+    let (session, held) = {
+        let st = state.lock().unwrap();
+        let steers = (st.steering.iter()).filter(|(_, cid)| !cid.starts_with('\0'));
+        let held: HashSet<String> = (steers.map(|(i, _)| i.clone()))
+            .chain(st.queued.iter().cloned())
+            .collect();
+        (st.session.clone(), held)
     };
-    for i in queued {
+    for i in held {
         let path = format!("/api/session/{session}/inbox/{i}");
         let ok = (server.request("DELETE", &path, &Value::Null)).is_ok_and(|(code, _)| code < 300);
-        let mut st = state.lock().unwrap();
-        match ok {
-            true => receipt(&mut st, &i, true),
-            // Still in its inbox, which keeps it past the Stop: tracked for the next one.
-            false => drop(st.queued.insert(i)),
+        // One it couldn't cancel stays in its inbox past the Stop: tracked for the next one.
+        if ok {
+            receipt(&mut state.lock().unwrap(), &i, true);
         }
     }
 }

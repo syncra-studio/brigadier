@@ -10,6 +10,7 @@ mod fit;
 
 use crate::fold::Fold;
 use crate::{Spec, adapters, as_run};
+use brigadier_frames::log::{now_ms, woke_ms};
 pub use fit::{ceiling, line, line_to, net, room_line, threshold, window};
 use fit::{lull_base, window_to};
 use serde_json::{Value, json};
@@ -74,7 +75,7 @@ fn idle_expired(spec: &Spec, f: &Fold) -> bool {
     let (ms, floor) = (idle_renew_ms(), (line * 52 / 100).min(60_000));
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let last_ts = f.last.as_ref().and_then(|l| l["ts"].as_u64()).unwrap_or(0);
-    let idle = brigadier_frames::log::now_ms().saturating_sub(last_ts);
+    let idle = now_ms().saturating_sub(last_ts);
     ms > 0 && used.is_some_and(|u| u >= floor) && last_ts > 0 && idle >= ms
 }
 
@@ -117,14 +118,20 @@ pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
 }
 
 /// Whether its CLI compacts: one started, or asked for under 2 minutes ago; what's queued waits.
+/// A dead child with no open turn is no longer compacting.
 pub fn compacting(f: &Fold) -> bool {
-    let asked = (f.cycle.asked).map(|t| brigadier_frames::log::now_ms().saturating_sub(t));
-    f.cycle.running || asked.is_some_and(|ms| ms < SLOW_MS)
+    let dead = f.child.as_ref().is_some_and(|c| c.exited) && f.turn.is_none();
+    let asked = (f.cycle.asked).map(|t| now_ms().saturating_sub(t.max(woke_ms())));
+    !dead && (f.cycle.running || asked.is_some_and(|ms| ms < SLOW_MS))
 }
 
 /// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
 /// at a lull past the soft ceiling, or idle past the floor; never while `busy` [D10].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
+    let next = step(spec, f);
+    if next == Some("compact") {
+        return false;
+    }
     let used = f.context.as_ref().and_then(|c| c["used"].as_u64());
     let lull = || {
         !compacting(f)
@@ -132,7 +139,7 @@ pub fn renews(spec: &Spec, f: &Fold) -> bool {
             && lull_line(spec, f).zip(used).is_some_and(|(l, u)| u >= l)
             && at_lull(spec, f)
     };
-    !busy(f) && (step(spec, f) == Some("rebirth") || idle_expired(spec, f) || lull())
+    !busy(f) && (next == Some("rebirth") || idle_expired(spec, f) || lull())
 }
 
 /// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,
@@ -221,9 +228,11 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         // (a question, an approval) and has no step of its own: it's stopped at once, as a
         // second line [§4].
         if t.origin == "summary" {
-            let ran = brigadier_frames::log::now_ms().saturating_sub(t.ts);
+            let ran = now_ms().saturating_sub(t.ts.max(woke_ms()));
             let tool = t.first_tool > 0 || t.asked_at > 0;
-            let late = ran > crate::summary::LIMIT.as_millis() as u64 || tool;
+            // Its host or agent died before it took the ask: nothing more comes of it.
+            let lost = t.orphaned && t.delivered.is_none();
+            let late = ran > crate::summary::LIMIT.as_millis() as u64 || tool || lost;
             return late.then_some("late");
         }
         // A safe point: no tool runs, nothing waits on the user, and no turn its CLI queued

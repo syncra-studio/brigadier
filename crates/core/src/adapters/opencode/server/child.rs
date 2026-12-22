@@ -24,6 +24,10 @@ pub(super) fn report(st: &State, v: &Value) -> Option<Value> {
 pub(super) fn step(st: &mut State, child: &str, k: &str, v: &mut Value) -> bool {
     let d = &v["data"];
     let call = st.children[child].clone();
+    // A subagent's own: its steps and asks go to the same side panel.
+    if let Some(inner) = d["metadata"]["sessionID"].as_str() {
+        st.children.insert(inner.into(), call.clone());
+    }
     let msg = d["assistantMessageID"].as_str().unwrap_or("");
     let key = format!("{child}/{msg}/{}", d["id"].as_str().unwrap_or(""));
     match k {

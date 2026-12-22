@@ -181,22 +181,6 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// Every launch's naked overrides, a lead's too [D58]: its apps off [D89, D28] unless the user
-/// lets agents use their accounts' connectors, and each of `own` [D209]; its plugins'
-/// (`plugins.rs`) go by plugin. Its skills listed to it, Codex's bundled ones among them [D63].
-fn naked(config: &mut Value, own: &[Value], data: &Path) {
-    config["features.apps"] = super::super::account_connectors(data).into();
-    for server in own
-        .iter()
-        .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))
-    {
-        config[format!(
-            "mcp_servers.{}.enabled",
-            server["name"].as_str().unwrap_or("")
-        )] = false.into();
-    }
-}
-
 /// The library for every thread [D2043, D62]: its skills' folder as an extra root, which the helper
 /// sets, and the user's own copy of a skill by its file off for this thread [D407]. No MCP server,
 /// its own or the library's, but one only it signs in to: each is reached only through
@@ -288,6 +272,7 @@ fn skills_config(data: &Path, home: &Path, folder: &Path) -> Vec<String> {
 
 pub(super) mod mapped;
 mod mcp;
+use mcp::naked;
 pub(super) mod veto;
 pub(super) use mcp::skills;
 
@@ -311,18 +296,24 @@ pub fn shared(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
     all
 }
 
-/// The effort a session with none picked runs at: its config's, its folder's first, else its
-/// model's own. A turn that names none would keep the last one's.
+/// Effort when none is picked: config's if the model takes it, else model's default; none if model has no efforts.
 fn own_effort(spec: &Spec) -> Option<String> {
     let (data, cwd) = (crate::data_of(spec), Path::new(&spec.cwd));
+    let acct = (spec.account.as_ref()).and_then(|(_, h)| h.file_name().and_then(|n| n.to_str()));
+    let check = crate::checked::kept_on(&data, "codex", acct, cwd)
+        .or_else(|| crate::checked::kept(&data, "codex", cwd));
+    let model = (check.as_ref().and_then(|c| c["models"].as_array())).and_then(|ms| {
+        ms.iter()
+            .find(|m| m["id"].as_str() == spec.model.as_deref())
+    });
+    let efforts = model.and_then(|m| m["efforts"].as_array());
+    if efforts.is_some_and(Vec::is_empty) {
+        return None;
+    }
     let set = configs(&data, &super::super::cli_home(spec, ".codex", ""), cwd)
-        .find_map(|d| d.get("model_reasoning_effort")?.as_str().map(String::from));
-    set.or_else(|| {
-        let check = crate::checked::kept(&data, "codex", cwd)?;
-        let mut models = check["models"].as_array()?.iter();
-        let model = models.find(|m| m["id"].as_str() == spec.model.as_deref())?;
-        model["default_effort"].as_str().map(String::from)
-    })
+        .find_map(|d| d.get("model_reasoning_effort")?.as_str().map(String::from))
+        .filter(|e| efforts.is_none_or(|es| es.iter().any(|x| x == e.as_str())));
+    set.or_else(|| model?.get("default_effort")?.as_str().map(String::from))
 }
 
 /// Its settings files, the folder's then its home's.

@@ -7,7 +7,7 @@ import type { Session } from "../thread";
 import { QUEUE_WORDS } from "./composer";
 import type { ModelRow } from "./model";
 import { failure } from "./run";
-import type { Going } from "./uncertain";
+import { flagOf, type Going } from "./uncertain";
 
 // Rust's queue as a session's rows show it, for both apps [D58].
 
@@ -290,8 +290,10 @@ export function queueShown(row: ComposerRow | undefined, rows: readonly Row[], d
       }
     }
     if (op.kind === "add" && !delivered.has(op.qid) && !items.some((each) => each.id === op.qid)) {
+      // As Rust's row will draw it, its files and chips too, not only its words.
+      const parts = flagOf(going.find((each) => each.cid === op.qid)?.op ?? [], "--parts");
       items = [...items];
-      items.splice(op.slot ?? items.length, 0, { id: op.qid, draft: { parts: [op.text ?? ""], attachmentIds: [] }, state: "local", shell: op.shell });
+      items.splice(op.slot ?? items.length, 0, { id: op.qid, draft: parts ? (JSON.parse(parts) as Draft) : { parts: [op.text ?? ""], attachmentIds: [] }, state: "local", shell: op.shell });
     }
   }
   items = [...items, ...going.filter((each) => !delivered.has(each.cid) && !items.some((one) => one.id === each.cid)).map((each): QueuedMessage => ({ id: each.cid, draft: each.draft, state: each.stuck === undefined ? "local" : each.reached === false ? "unadded" : "uncertain" }))];

@@ -436,8 +436,10 @@ pub(in crate::workers) fn write_as(
     crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
     open(data, &l.parent);
     let link_path = dir.join("worker.json");
-    let lock = crate::queue::hold(&dir)?; // as every change to its link, so none is lost
-    if let Some(mut l) = read_json::<Link>(&link_path) {
+    if dir.exists()
+        && let Ok(lock) = crate::queue::hold(&dir)
+        && let Some(mut l) = read_json::<Link>(&link_path)
+    {
         // With no commits of its own, nothing of its own waits to land: "Finished", not "not merged" [O18 N2].
         let landed = landed || commits == 0;
         l.last = json!({"how": how, "at": res.at, "landed": landed, "merged": merged,

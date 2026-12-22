@@ -17,6 +17,11 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     };
     let mut env = base_env(spec, exe, &keys);
     set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    // Its own compaction no later than ours, in tokens; a summary turn's is its own [D31].
+    if !spec.opts.contains_key("summary") {
+        let cap = crate::rebirth::net(spec, "antigravity").to_string();
+        set_env(&mut env, "AGY_CLI_AUTO_COMPACT_OVERRIDE", &cap);
+    }
     #[cfg(target_os = "linux")]
     if !has_env(&env, "SSL_CERT_FILE")
         && !has_env(&env, "SSL_CERT_DIR")

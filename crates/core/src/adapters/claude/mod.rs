@@ -309,6 +309,10 @@ impl Adapter for Claude {
         commands::locate(run, list)
     }
     fn parse(&self, line: &str) -> Vec<Event> {
+        self.parse_with(line, &mut Value::Null)
+    }
+
+    fn parse_with(&self, line: &str, state: &mut Value) -> Vec<Event> {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             return vec![Event::Unknown(line.into())];
         };
@@ -351,17 +355,7 @@ impl Adapter for Claude {
             ("system", "compact_boundary") => vec![Event::Compaction("done")],
             ("system", "commands_changed") => commands::commands(&v).into_iter().collect(),
             // A background subagent still listed with work of its own [D67].
-            ("system", "background_tasks_changed") => {
-                let tasks = v["tasks"].as_array().cloned().unwrap_or_default();
-                let listed = |id: &Value| tasks.iter().any(|t| t["task_id"] == *id);
-                let parents = tasks.iter().map(|t| &t["parent_task_id"]);
-                let mut awaiting: Vec<String> = (parents.filter(|p| listed(p)))
-                    .filter_map(|p| p.as_str().map(String::from))
-                    .collect();
-                awaiting.dedup();
-                let ids = tasks.iter().filter_map(|t| t["task_id"].as_str());
-                vec![Event::Awaiting(ids.map(String::from).collect(), awaiting)]
-            }
+            ("system", "background_tasks_changed") => vec![turn::awaiting(&v)],
             // A Bash command run in the background or a Monitor watch, by its description [D187].
             ("system", "task_started") if v["is_backgrounded"] == true => vec![Event::Background(
                 s(&v, &["task_id"]).into(),
@@ -389,7 +383,7 @@ impl Adapter for Claude {
                 vec![Event::Failed("blocked", s(&v, &["content"]).into())]
             }
             ("system", "permission_denied") => vec![control::denied(&v)],
-            ("stream_event", _) if parent.is_none() => tools::streamed(&v),
+            ("stream_event", _) if parent.is_none() => tools::streamed(&v, state),
             ("system", "hook_response") => tools::cwd(&v).into_iter().collect(),
             // A running subagent's heartbeat, and a prompt's queued/started/completed, say nothing to show.
             ("system", _)
@@ -412,7 +406,7 @@ impl Adapter for Claude {
                 .flat_map(|b| match s(b, &["type"]) {
                     "text" if parent.is_none() => vec![Event::Text(s(b, &["text"]).into())],
                     "thinking" if parent.is_none() && !s(b, &["thinking"]).is_empty() => {
-                        vec![Event::Reasoning(s(b, &["thinking"]).into())]
+                        vec![tools::thought(&v, s(b, &["thinking"]), state)]
                     }
                     "tool_use" => tool_start(b, parent.clone()),
                     _ => vec![],
@@ -430,7 +424,10 @@ impl Adapter for Claude {
                 })
                 .collect(),
             ("rate_limit_event", _) => models::rate_limit(&v["rate_limit_info"]),
-            ("result", _) => turn::result(&v),
+            ("result", _) => {
+                *state = Value::Null;
+                turn::result(&v)
+            }
             _ => vec![Event::Unknown(line.into())],
         });
         events.extend(mark);

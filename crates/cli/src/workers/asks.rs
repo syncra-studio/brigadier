@@ -53,7 +53,7 @@ pub(super) fn waits(data: &Path, wid: &str, id: &str) -> bool {
 /// for its parent, or a held plan's review started [§6].
 pub(super) fn pass(data: &Path, id: &str, row: &Value) {
     // Or a card its ended turn left up, with its ask not yet written [D69].
-    if row["state"] == "asking" || row["mark"] == "needs" {
+    if row["state"] == "asking" || row["mark"] == "needs" || row["worker"]["asks"] == true {
         let _ = asked(data, id);
     }
     if let Some(request) = row["reason"]["review"].as_str() {

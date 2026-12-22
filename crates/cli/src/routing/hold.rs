@@ -1,11 +1,15 @@
 //! A worker held for the user's call, its job out of quota: Rust's question on its card, the
 //! parent told once, and the answer that lets it go on [D2028, D342, D388 Q7].
 
+mod go;
+
 use super::place::{account_for, fell_back, place};
 use super::receipt::label;
 use super::*;
-use std::collections::BTreeSet;
+use go::go;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// "Claude · Sonnet 5.5 · High": an entry as its card names it.
 fn words(e: &Value) -> String {
@@ -186,14 +190,13 @@ pub(super) fn answer(data: &Path, wid: &str, request: &str, choice: &str) -> io:
         .clone()
         .filter(|h| h["id"] == request && core::fold::held(&f))
     else {
-        return Ok(
-            json!({"ok": false, "error": "not_waiting", "message": "This isn't waiting on you."}),
-        );
+        return Ok(not_waiting());
     };
     let offered = hold["request"]["items"][0]["options"].as_array();
     if !offered.is_some_and(|o| o.iter().any(|o| o["label"] == choice)) {
-        return Ok(json!({"ok": false, "error": "invalid",
-            "message": "A held worker takes only one of its card's answers."}));
+        return Ok(
+            json!({"ok": false, "error": "invalid", "message": "A held worker takes only one of its card's answers."}),
+        );
     }
     // A card from before jobs named its model `lower`; it still answers.
     let to = if hold["use"].is_object() {
@@ -202,26 +205,26 @@ pub(super) fn answer(data: &Path, wid: &str, request: &str, choice: &str) -> io:
         &hold["lower"]
     };
     if hold["retry"] == true {
-        let reply = match choice.starts_with("Retry on ") {
+        let note = json!({"event": "hold", "phase": "answered", "id": request, "choice": choice});
+        return match choice.starts_with("Retry on ") {
             // shortcut: a retry's model that filled since runs anyway; a fresh retry card would need a new ladder rule (C22).
-            true => go(data, wid, Some(to), None)?,
+            true => go(data, wid, Some(to), None, Some(&note)),
             false => {
                 let pid = workers::link(data, wid)
                     .map(|l| l.parent)
                     .unwrap_or_default();
-                crate::workers::run(data, &["workers", &pid, "stop", wid].map(String::from))?
+                let reply =
+                    crate::workers::run(data, &["workers", &pid, "stop", wid].map(String::from))?;
+                taken(data, wid, reply, note)
             }
         };
-        let note = json!({"event": "hold", "phase": "answered", "id": request, "choice": choice});
-        return taken(data, wid, reply, note);
     }
     let used = choice.starts_with("Use ") && to.is_object();
     let phase = if used { "answered" } else { "waiting" };
     let note = json!({"event": "hold", "phase": phase, "id": request, "choice": choice,
         "resets": hold["resets"], "use": to, "job": hold["job"], "told": hold["told"]});
     if used {
-        let reply = go(data, wid, Some(to), Some(&hold))?;
-        return taken(data, wid, reply, note);
+        return go(data, wid, Some(to), Some(&hold), Some(&note));
     }
     // Under the redraw's lock: a Use refused meanwhile has drawn another card, so this one's gone.
     let _family = crate::workers::family_lock(data, &crate::workers::place(data, wid).0)?;
@@ -285,13 +288,43 @@ pub(crate) fn stopped(data: &Path, wid: &str, by: &str) {
 /// The daemon's: worker `wid`'s wait is over, so it goes on, off the loop and once at a time.
 pub(crate) fn due(data: &Path, wid: &str) {
     static GOING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    static BACKOFF: Mutex<Option<HashMap<String, (u32, Instant)>>> = Mutex::new(None);
+    if BACKOFF
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|b| b.get(wid))
+        .is_some_and(|(_, at)| Instant::now() < *at)
+    {
+        return;
+    }
     if !GOING.lock().unwrap().insert(wid.into()) {
         return;
     }
     let (data, wid) = (data.to_path_buf(), wid.to_string());
     std::thread::spawn(move || {
-        if let Err(e) = resume(&data, &wid) {
-            eprintln!("brigadierd: hold {wid}: {e}");
+        let ok = match resume(&data, &wid) {
+            Ok(v) => v["ok"] == true,
+            Err(e) => {
+                eprintln!("brigadierd: hold {wid}: {e}");
+                false
+            }
+        };
+        let mut b = BACKOFF.lock().unwrap();
+        if ok {
+            b.as_mut().map(|m| m.remove(&wid));
+        } else {
+            let e = b
+                .get_or_insert_with(HashMap::new)
+                .entry(wid.clone())
+                .or_insert((0, Instant::now()));
+            e.0 = e.0.saturating_add(1);
+            e.1 = Instant::now()
+                + Duration::from_secs(match e.0 {
+                    1 => 30,
+                    2 => 60,
+                    _ => 300,
+                });
         }
         GOING.lock().unwrap().remove(&wid);
     });
@@ -299,140 +332,21 @@ pub(crate) fn due(data: &Path, wid: &str) {
 
 /// A hold whose reset has passed goes on as picked.
 pub(super) fn resume(data: &Path, wid: &str) -> io::Result<Value> {
-    let f = core::fold(&core::session_dir(data, wid), true)?.fold;
+    let dir = core::session_dir(data, wid);
+    if core::session::retired(&dir).is_some()
+        || workers::rewound::cut_off(data, wid)
+        || workers::link(data, wid)
+            .is_some_and(|l| core::session::retired(&core::session_dir(data, &l.parent)).is_some())
+    {
+        return Ok(json!({"ok": true}));
+    }
+    let f = core::fold(&dir, true)?.fold;
     let Some(hold) = f.hold.clone().filter(|h| h["phase"] == "waiting") else {
         return Ok(json!({"ok": false, "error": "not_waiting"}));
     };
     let note =
         json!({"event": "hold", "phase": "answered", "id": hold["id"], "choice": hold["choice"]});
-    let reply = go(data, wid, None, None)?;
-    taken(data, wid, reply, note)
-}
-
-/// Goes on after a hold: on `entry` (the card's), else as picked. One never started is made
-/// now; one that ran is moved through the switch path, behind its divider [D241, D245]. With
-/// `card`, the hold whose "Use" picked `entry`: an entry with no room now is refused and the card
-/// drawn again with what has room [C22].
-fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io::Result<Value> {
-    let l = workers::link(data, wid).ok_or_else(|| io::Error::other("not a worker"))?;
-    let spec = core::load(data, wid)?;
-    let f = core::fold(&spec.dir, true)?.fold;
-    // Where it runs now: a move in its job may have taken it to another agent.
-    let now = if f.backend.is_empty() {
-        &spec.backend
-    } else {
-        &f.backend
-    };
-    let backend = entry.map_or(now.clone(), |e| str_of(e, "agent").into());
-    let a = adapters::get(&backend).ok_or_else(|| io::Error::other("unknown agent"))?;
-    let parent = core::load(data, &l.parent)?;
-    let pf = core::fold(&parent.dir, true)?.fold;
-    // A held worker may have waited hours: an old account word is checked before the lock [C97].
-    super::place::recheck(data, &parent.cwd);
-    let mut ran = l.ran.clone();
-    let switched = core::fold::switchable(&f).is_some();
-    let (model, effort, account) = match entry {
-        Some(e) => {
-            let _one = lock(data)?;
-            let groups = groups(data, Some(wid));
-            let rules = table(data, &groups)["rules"].clone();
-            let id = str_of(e, "model");
-            let m = model_of(&groups, &backend, id).cloned().unwrap_or_default();
-            // The card's effort within the user's rules, as any pick's [D338].
-            let rules = rules.as_array().map_or(&[][..], Vec::as_slice);
-            let (effort, capped) = match effort_of(rules, &backend, &m, e["effort"].as_str()) {
-                Ok(x) => x,
-                Err(why) => return Ok(json!({"ok": false, "error": "invalid", "message": why})),
-            };
-            let base = account_for(data, &parent, &pf, &backend);
-            let placed = place(data, a, id, &base, &spec.cwd, wid, &[], true);
-            if let (Err(at), Some(card)) = (&placed, card) {
-                let t = table(data, &groups);
-                let job = card["job"].as_str();
-                let mut hold = card.clone();
-                hold["use"] = super::hold::other(data, &groups, &t, job, &parent, &pf);
-                drop(_one);
-                // Under Stop's lock, and only while the same card still waits: a Stop meanwhile wins.
-                let root = crate::workers::place(data, wid).0;
-                let _family = crate::workers::family_lock(data, &root)?;
-                let stopped = crate::workers::record(data, &l.parent, wid)
-                    .is_some_and(|r| r.state == "stopped");
-                if stopped || !waits_on(data, wid, str_of(card, "id"))? {
-                    return Ok(not_waiting());
-                }
-                let (id, _) = draw(data, wid, &hold)?;
-                let when = at.map_or("now".into(), |at| format!("until {}", clock(at)));
-                let name = m.get("name").unwrap_or(&e["model"]).as_str().unwrap_or("");
-                return Ok(json!({"ok": false, "error": "full", "request": id,
-                    "message": format!("{name} has no room {when}. The card shows what does.")}));
-            }
-            let (account, kept) = placed.unwrap_or_else(|_| {
-                (
-                    base.clone(),
-                    json!({"label": label(data, &accounts::load(data), &backend, &base)}),
-                )
-            });
-            let why = match fell_back(data, &parent, &pf, &backend, &account) {
-                Ok(why) => why,
-                Err(why) => return Ok(json!({"ok": false, "error": "sign_in", "message": why})),
-            };
-            // It keeps its job (or a row from before jobs), its retry and what failed.
-            let effort_ran = effort
-                .clone()
-                .or_else(|| m["default_effort"].as_str().map(String::from));
-            let now = json!({"agent": backend, "model": e["model"], "effort": effort_ran, "account": account,
-                "name": m.get("name").unwrap_or(&e["model"]), "label": kept["label"], "quota": kept["quota"],
-                "capped": capped, "note": "the user chose this model", "fell_back": why});
-            for (k, v) in now.as_object().into_iter().flatten() {
-                ran[k] = v.clone();
-            }
-            (e["model"].as_str().map(String::from), effort, account)
-        }
-        None => {
-            let account = match switched {
-                true => f.accounts.get(&backend).cloned().unwrap_or_default(),
-                false => str_of(&ran, "account").into(),
-            };
-            if switched && str_of(&ran, "account") != account.as_str() {
-                ran["account"] = account.clone().into();
-                ran["label"] = label(data, &accounts::load(data), &backend, &account).into();
-                ran["quota"] = Value::Null;
-            }
-            if usage::usable(data, &backend, &account) == Some(false) {
-                let who = match account.is_empty() {
-                    true => "This computer's login",
-                    false => ran["label"].as_str().unwrap_or("Its account"),
-                };
-                let l = a.label();
-                let why = format!(
-                    "{who} ({l}) is signed out, so this worker waits. Sign in and it goes on."
-                );
-                let key = format!("held:{}", f.hold.as_ref().map_or("", |h| str_of(h, "id")));
-                if ran["signed_out"] != key.as_str() {
-                    accounts::told(data, wid, Some(&why), &key)?;
-                    ran["signed_out"] = key.into();
-                    set_ran(data, wid, ran)?;
-                }
-                return Ok(json!({"ok": false, "error": "sign_in", "message": why}));
-            }
-            let effort = l.ran["effort"].as_str().map(String::from);
-            (ran["model"].as_str().map(String::from), effort, account)
-        }
-    };
-    if switched {
-        let to = (a, account, model, effort);
-        let reply = crate::switching::switch_to(data, wid, to)?;
-        if reply["ok"] == true {
-            // Only what this Use just placed: a wait goes on where it was, already told.
-            let why = entry.and(ran["fell_back"].as_str()).map(String::from);
-            set_ran(data, wid, ran)?;
-            let key = format!("moved:{}", log::now_ms());
-            accounts::told(data, wid, why.as_deref(), &key)?;
-        }
-        return Ok(reply);
-    }
-    let account = Some(account).filter(|x| !x.is_empty());
-    unhold(data, &l.parent, wid, &backend, model, effort, account, ran)
+    go(data, wid, None, None, Some(&note))
 }
 
 /// A worker's `ran` after a move within its job or the user's call on its hold [D2037, D2041].
@@ -448,49 +362,11 @@ pub(crate) fn set_ran(data: &Path, wid: &str, ran: Value) -> io::Result<()> {
 /// replaces `ran` [D383].
 pub(crate) fn real(dir: &Path, ran: &mut Value) {
     let given = core::fold(dir, true).ok().and_then(|f| f.fold.given);
-    let real = given.as_ref().and_then(|g| g["real"].as_str());
-    if let Some(r) = real.filter(|_| ran.is_object() && ran["real"].is_null()) {
+    if let Some(r) = given
+        .as_ref()
+        .and_then(|g| g["real"].as_str())
+        .filter(|_| ran.is_object() && ran["real"].is_null())
+    {
         ran["real"] = r.into();
     }
-}
-
-/// A worker held before it started goes on, on what the user's call gave it: its session, made
-/// with no turn yet, takes it, and it's made as any start [D2028]: refused with start's words while
-/// its family runs its most [D3001], its hold kept.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn unhold(
-    data: &Path,
-    pid: &str,
-    wid: &str,
-    backend: &str,
-    model: Option<String>,
-    effort: Option<String>,
-    account: Option<String>,
-    ran: Value,
-) -> io::Result<Value> {
-    let not = || io::Error::other("It isn't held.");
-    let root = workers::record(data, pid, wid).ok_or_else(not)?.root;
-    {
-        let _family = workers::family_lock(data, &root)?;
-        // Under the lock, so a Stop or another answer meanwhile wins.
-        let mut r =
-            (workers::record(data, pid, wid).filter(|r| r.state == "held")).ok_or_else(not)?;
-        let mut spec = core::load(data, wid)?;
-        (spec.backend, spec.model, spec.effort, spec.starts_on) = (
-            backend.into(),
-            model.clone(),
-            effort.clone(),
-            account.clone(),
-        );
-        core::write_atomic(
-            &spec.dir.join("session.json"),
-            serde_json::to_string_pretty(&spec)?.as_bytes(),
-        )?;
-        (r.backend, r.model, r.effort, r.account) = (backend.into(), model, effort, account);
-        (r.pick, r.hold, r.state) = (ran.clone(), Value::Null, "starting".into());
-        workers::save(data, pid, &r)?;
-        set_ran(data, wid, ran)?;
-    }
-    workers::begin(data, pid, wid);
-    Ok(json!({"ok": true}))
 }

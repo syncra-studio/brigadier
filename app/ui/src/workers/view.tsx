@@ -152,15 +152,24 @@ function WorkerBrief({ id, text }: { id: string; text: string }) {
 /** "Working for 1m 2s" while it works, "Worked for 3m 10s" once finished, "Ended after 3m 10s" when ended, with no hairline as the thread's [D93]. */
 function WorkHeader({ worker, turns }: { worker: Worker; turns: readonly Turn[] }) {
   const done = finished(worker);
-  const now = useSecond(!done);
+  const waits = waiting(worker);
+  const now = useSecond(!done && !waits);
   // Its turns' time, so the waits between its messages don't count; from its start while it has none.
   const ms = turns.length === 0 ? (done ? (worker.lastAt ?? now) : now) - worker.startedAt : turns.reduce((sum, turn) => sum + Math.max(0, (turn.endedAt ?? now) - turn.startedAt), 0);
   const took = duration(ms);
   // Held before its first turn, it hasn't worked yet: Needs you or Limit until says why.
-  if (turns.length === 0 && waiting(worker)) return null;
+  if (turns.length === 0 && waits) return null;
   return (
     <div data-slot="worker-work-header" className="text-sm text-faint-foreground tabular-nums">
-      {worker.kind === "stopped" ? `Ended after ${took}` : worker.kind === "paused" ? `Paused · worked for ${took}` : done ? `Worked for ${took}` : `Working for ${took}`}
+      {worker.kind === "stopped"
+        ? `Ended after ${took}`
+        : worker.kind === "paused"
+          ? `Paused · worked for ${took}`
+          : waits
+            ? `${worker.word} · worked for ${took}`
+            : done
+              ? `Worked for ${took}`
+              : `Working for ${took}`}
     </div>
   );
 }

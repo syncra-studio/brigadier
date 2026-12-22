@@ -84,7 +84,9 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
     let f = core::fold(&core::session_dir(data, pid), true).map(|f| f.fold);
     let logged = |r: &Res| f.as_ref().is_ok_and(|f| f.cids.contains_key(&r.id));
     let mut due: Vec<(PathBuf, Res)> = (all(data, pid).into_iter())
-        .filter(|(_, r)| matches!(r.state.as_str(), "held" | "written") && r.how != "asks")
+        .filter(|(_, r)| {
+            matches!(r.state.as_str(), "held" | "written") && r.how != "asks" && fresh(data, r)
+        })
         .filter(|(_, r)| !logged(r))
         .collect();
     due.sort_by_key(|(_, r)| r.ended);
@@ -177,35 +179,41 @@ pub fn reported(l: &Link, f: &Fold) -> Vec<String> {
     l.report.iter().map(|t| on(f, t)).collect()
 }
 
+/// One step forward from `turn`: to the input of a limit switch/reconnect that carried it on
+/// [D2041], or to the user's steer sent while it ran that its agent ran as a turn of its own.
+pub(crate) fn step(f: &Fold, turn: &str) -> Option<String> {
+    let steer = || {
+        let e = f.end(turn)?;
+        let into = |d: &&Value| {
+            d["steer"] == true
+                && d["ts"]
+                    .as_u64()
+                    .is_some_and(|ts| ts > e.began && ts <= e.at)
+                && d["cid"].as_str().is_some_and(|c| own(f, c))
+        };
+        f.direct.iter().find(into)?["cid"]
+            .as_str()
+            .map(String::from)
+    };
+    f.carried.get(turn).cloned().or_else(steer)
+}
+
 /// Where `turn`'s report goes on: to the input of each limit switch that carried it on [D2041],
 /// and to the user's steer sent while it ran that its agent ran as a turn of its own instead.
 pub(super) fn on(f: &Fold, turn: &str) -> String {
     let mut t = turn.to_string();
     // Each switch's input, and each such steer, is newer than the turn it carries on: this ends.
-    loop {
-        let steer = || {
-            let e = f.end(&t)?;
-            let into = |d: &&Value| {
-                d["steer"] == true
-                    && d["ts"]
-                        .as_u64()
-                        .is_some_and(|ts| ts > e.began && ts <= e.at)
-                    && d["cid"].as_str().is_some_and(|c| own(f, c))
-            };
-            f.direct.iter().find(into)?["cid"]
-                .as_str()
-                .map(String::from)
-        };
-        match f.carried.get(&t).cloned().or_else(steer) {
-            Some(next) => t = next,
-            None => return t,
-        }
+    while let Some(next) = step(f, &t) {
+        t = next;
     }
+    t
 }
 
-/// Whether input `cid` ran as a turn of its own, not in another's.
+/// Whether input `cid` ran (or is queued to run) as a turn of its own, not in another's.
 pub(super) fn own(f: &Fold, cid: &str) -> bool {
-    f.ends.contains_key(cid) || f.turn.as_ref().is_some_and(|t| t.id == cid)
+    f.ends.contains_key(cid)
+        || f.turn.as_ref().is_some_and(|t| t.id == cid)
+        || f.waiting.iter().any(|t| t.id == cid)
 }
 
 /// The turn of `wid` its usage limit cut with no result written: a routed worker's limit isn't its

@@ -87,17 +87,23 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
             of,
         )
     } else {
-        send(
-            spec,
-            f,
-            child,
-            call,
-            cid,
-            "system",
-            &Message::plain(RECONNECT),
-            backend,
-            of,
-        )
+        // First-turn passing failure before any resume id: resend the original request instead of
+        // a bare RECONNECT into an empty conversation, keeping RECONNECT as text for `carried` [D339].
+        let msg = match (
+            f.resume.contains_key(backend.unwrap_or(&f.backend)),
+            f.last.as_ref(),
+        ) {
+            (false, Some(last)) => {
+                let mut m = again(spec, last["text"].as_str().unwrap_or(""), &last["parts"]);
+                if !m.parts["parts"].is_array() {
+                    m.parts["parts"] = json!([m.text]);
+                }
+                m.text = RECONNECT.into();
+                m
+            }
+            _ => Message::plain(RECONNECT),
+        };
+        send(spec, f, child, call, cid, "system", &msg, backend, of)
     };
     reply["recovered"] = "reconnected".into();
     reply
@@ -286,6 +292,7 @@ pub fn recover(
                 let m = again(spec, last["text"].as_str().unwrap_or(""), &last["parts"]);
                 msg.agent = m.agent;
                 msg.images = m.images;
+                msg.commands = m.commands;
                 if m.parts["back"].is_array() {
                     msg.parts = json!({"back": m.parts["back"]});
                 }

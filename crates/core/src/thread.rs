@@ -16,6 +16,7 @@ mod asks;
 mod changes;
 mod drafts;
 mod find;
+mod groups;
 mod live;
 mod page;
 mod pairs;
@@ -24,6 +25,7 @@ mod pick;
 mod project;
 mod rows;
 mod saved;
+mod setup;
 mod steer;
 mod subagents;
 mod team;
@@ -92,9 +94,6 @@ struct Open {
     /// It replied, asked or showed a mockup: its agent waking on its own no longer carries it on.
     #[serde(default)]
     spoke: bool,
-    /// It dispatched work or received a result since the last user message. Results carry it on.
-    #[serde(default)]
-    woken: bool,
 }
 
 impl Open {
@@ -133,13 +132,15 @@ pub struct Thread {
     member: HashMap<usize, usize>,
     /// Subagents not yet ended, by tool id: one in the background may end turns later [D78].
     children: HashMap<String, usize>,
+    /// Every subagent's row, by index, so the whole list goes out without reading the rest back.
+    agents: Vec<usize>,
     /// Turns that ended while their subagents ran on, by id, with their work: it folds when the
     /// last of them ends [D67, D114].
     #[serde(default)]
     held: HashMap<String, (Open, Value)>,
     /// The turn that just ended, for a Continue or the agent's own wake to carry on [D154, D179].
     ended: Option<Open>,
-    /// The `woken` block before a turn nobody sees (an ask, a summary), for the next result.
+    /// The block with no reply before a turn nobody sees (an ask, a summary), for the next wake.
     aside: Option<Open>,
     /// Workers whose end the thread showed: a message to one starts it again [D115, D456].
     #[serde(default)]
@@ -147,6 +148,12 @@ pub struct Thread {
     /// Each worker's start row while its run is on, found without reading old rows back [D503].
     #[serde(default)]
     runs: HashMap<String, usize>,
+    /// When each worker's run now on began.
+    #[serde(default)]
+    run_from: HashMap<String, u64>,
+    /// Worker results' rows waiting for the running step to end: their input's key, where they came.
+    #[serde(default)]
+    results: Vec<(Option<String>, usize, Value)>,
     /// Workers waiting on the user, at Ask: the block waits while any does [D551].
     asking: HashSet<String>,
     /// What old rows the fold looks up, kept so it never reads old history back [D503]: message
@@ -231,24 +238,7 @@ impl Thread {
             && (self.fold.turn.as_ref()).is_some_and(|t| t.question.is_some() && !t.held);
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
-        // A rebirth's divider: done once the fresh conversation names itself, failed if its turn ends first [D88, D112].
-        if let Some(at) = self.reborn {
-            let done = match kind {
-                "resume_id" => Some("done"),
-                "turn_end" | "exited" | "stopped" | "failed" => Some("failed"),
-                "note"
-                    if matches!(item["event"].as_str(), Some("interrupted" | "spawn_failed")) =>
-                {
-                    Some("failed")
-                }
-                _ => None,
-            };
-            if let Some(progress) = done {
-                self.reborn = None;
-                self.items[at]["progress"] = progress.into();
-                self.changed_items.insert(at);
-            }
-        }
+        self.reborn_shown(item, kind);
         self.switch_shown(kind);
         // Streamed text never changes a turn's shape, so it never projects it again.
         self.dirty_proj |= !matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
@@ -339,11 +329,13 @@ impl Thread {
             self.close_turn(&outcome, ts);
             self.open_turn(&t, ts);
         }
+        self.land_results_on(kind, ts);
         self.project_live();
     }
 
     /// Ends the open turn. Every outcome the status fold knows maps to one of the view's [D64].
     fn close_turn(&mut self, outcome: &str, ts: u64) {
+        self.reborn_ended("failed");
         self.said(&Value::Null, "", ts);
         // A thought whose whole text never came ends as written.
         if let Some(at) = self.thinking.take().filter(|&at| at < self.items.len()) {
@@ -357,6 +349,7 @@ impl Thread {
             self.pending_changed = true;
         }
         self.end_wait(ts);
+        self.land_results(true, ts);
         self.break_group();
         let Some(mut o) = self.open.take() else {
             return;
@@ -370,16 +363,22 @@ impl Thread {
             _ => "failed",
         };
         // A step the CLI never reported ending can't outlive its turn: it takes the turn's end, its
-        // own end time staying unreported. A subagent may, while the CLI's process lives on.
+        // own end time staying unreported. A subagent may, while the CLI's process lives on, and
+        // Brigadier's own cut, till its carry-on; a compaction cut short didn't take, whatever the end.
         let lives_on = adapters::get(&o.backend).is_some_and(|a| !a.per_turn());
         for at in o.from..self.items.len() {
             let row = &self.items[at];
             let kind = row["kind"].as_str().unwrap_or("");
+            let ends = if kind == "compaction" {
+                "failed"
+            } else {
+                status
+            };
             if row["progress"] == "running"
-                && kind != "compaction"
+                && self.cutting != Some(at)
                 && !(lives_on && kind == "childAgent")
             {
-                self.items[at]["progress"] = status.into();
+                self.items[at]["progress"] = ends.into();
                 self.step_changed(at);
                 self.children.retain(|_, &mut c| c != at);
             }
@@ -409,13 +408,14 @@ impl Thread {
         self.fold.interrupt(Value::Null, ts);
         self.interrupted_line();
         self.close_turn("interrupted", ts);
+        self.cut_lost();
         self.end_children("failed", ts);
         self.settle_held(true);
     }
 
-    /// True while a turn or a subagent still runs.
+    /// True while a turn or a subagent still runs, or a block is held for what they left.
     pub fn running(&self) -> bool {
-        self.open.is_some() || !self.children.is_empty()
+        self.open.is_some() || !self.children.is_empty() || !self.held.is_empty()
     }
 
     /// The status fold this thread keeps, for the live checks only the daemon can make.
@@ -460,12 +460,19 @@ impl Thread {
         row["id"] = id.unwrap_or_else(|| format!("i{n}")).into();
         let turn = self.turn_id().unwrap_or_default();
         self.first_rows.entry(turn.clone()).or_insert(at);
-        row["turnId"] = turn.into();
+        row["turnId"] = if self.under_pick(&row) {
+            "".into()
+        } else {
+            turn.into()
+        };
         row["n"] = n.into();
         if let Some(cid) = row["cid"].as_str().filter(|_| row["kind"] == "message") {
             self.cids.insert(cid.into());
         }
         self.dirty_proj = true;
+        if row["kind"] == "childAgent" {
+            self.agents.push(at);
+        }
         self.asked(&row, n);
         self.mark_row(&mut row);
         self.items.push(row);

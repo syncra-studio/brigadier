@@ -23,6 +23,7 @@ const TOOLS: &[&str] = &[
     "server",
     "agent",
     "bgagent",
+    "quietagent",
     "tool_sleep",
     "approve",
     "cargo",
@@ -185,6 +186,11 @@ impl Agent {
                 emit(json!({"t": "done"}));
                 return false;
             }
+            // `hush`: the turn ends here with no reply, as one whose agent only waits for its subagent.
+            "hush" => {
+                emit(json!({"t": "done"}));
+                return false;
+            }
             // `out:N`: a passing shell step with N KiB of numbered output, for reads that give it whole.
             "out" => {
                 self.tools += 1;
@@ -252,8 +258,8 @@ impl Agent {
             }
             // `agent:N`: a subagent that takes N one-second steps of its own, then answers [D78];
             // `bgagent:N` runs it in the background, past its turn's end, and wakes itself on its end
-            // as Claude's CLI does [D114, D106].
-            "agent" | "bgagent" => {
+            // as Claude's CLI does [D114, D106]; `quietagent:N` the same with no wake, as a dead agent's.
+            "agent" | "bgagent" | "quietagent" => {
                 self.tools += 1;
                 let id = format!("ag{}-{}", self.tools, now());
                 emit(json!({"t": "tool", "id": id, "agent": "Find the parser"}));
@@ -272,6 +278,8 @@ impl Agent {
                 };
                 if name == "agent" {
                     run();
+                } else if name == "quietagent" {
+                    thread::spawn(run);
                 } else {
                     thread::spawn(move || {
                         run();
@@ -283,6 +291,11 @@ impl Agent {
                     });
                 }
             }
+            // `quiet:N`: its next N wakes by Brigadier end in NO_REPLY alone, as a lead with no news does.
+            "quiet" => drop(fs::write(
+                self.home.join(format!("{}.quiet", self.sid)),
+                n.to_string(),
+            )),
             // `wake:N`: a silent wake N s after its turn ends, a turn that says nothing (PR 976).
             "wake" => drop(thread::spawn(move || {
                 thread::sleep(Duration::from_secs(n));

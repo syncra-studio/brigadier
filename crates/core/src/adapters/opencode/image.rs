@@ -82,3 +82,16 @@ pub(super) fn draws(chat: &Value, images: Option<bool>) -> Option<bool> {
         .is_none_or(|i| i.is_empty() || i.iter().any(|x| x == "image"));
     images.map(|any| any && sees && chat["capabilities"]["tools"] != false)
 }
+
+/// A local file path as a percent-encoded `file://` URI (triple-slashed for Windows drive paths).
+pub(super) fn file_uri(p: &std::path::Path) -> String {
+    let raw = p.to_string_lossy().replace('\\', "/");
+    let mut parts = raw.splitn(2, ':');
+    let encoded = match (parts.next(), parts.next()) {
+        (Some(d), Some(rest)) if d.len() == 1 && d.as_bytes()[0].is_ascii_alphabetic() => {
+            format!("/{d}:{}", super::super::files::encode(rest))
+        }
+        _ => super::super::files::encode(&raw),
+    };
+    format!("file://{encoded}")
+}

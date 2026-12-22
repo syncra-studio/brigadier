@@ -134,6 +134,7 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
                 }));
             }
         }
+        let mut failed_delete = vec![];
         for (r, done) in family.iter().zip(done) {
             match done {
                 Ok(reply) => {
@@ -149,8 +150,17 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
                     let named = named.map(|l| format!("{}: {}", r.title, l.as_str().unwrap_or("")));
                     left.extend(named.map(Value::from));
                 }
-                Err(e) => left.push(format!("{}: {e}", r.title).into()),
+                Err(e) => {
+                    let msg = format!("{}: {e}", r.title);
+                    failed_delete.push(msg.clone());
+                    left.push(msg.into());
+                }
             }
+        }
+        // Keep `family-delete.json` if a worker couldn't be deleted at all, so `resume` retries it
+        // instead of deleting the lead and permanently orphaning the surviving worker.
+        if !failed_delete.is_empty() {
+            return Err(io::Error::other(failed_delete.join("; ")));
         }
         // One that left something never keeps the rest: each is tried once, then the chat goes.
         if !left.is_empty() {

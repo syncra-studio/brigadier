@@ -5,13 +5,13 @@ import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, u
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
-import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
+import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, installAgentTabCleanup, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
 import { devOf } from "./dev";
-import { addUnseen, closeUnseen, loaded, promoteUnseen, settled, shownPage, START_MS, typing, unseenBy, unseenOf, wait } from "./agent-load";
+import { loaded, settled, shownPage, START_MS, typing, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
-import { onProfileChanged, pinTab } from "./profiles";
+import { onProfileChanged } from "./profiles";
 import { canVaultSignIn, goesOn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
@@ -45,7 +45,6 @@ export function installBrowserAgent(): void {
     if (call.op.op === "gone") {
       ending.delete(call.driver);
       begun.delete(call.driver);
-      unseenOf(call.driver).forEach(closeUnseen);
       return closeGoneAgentTabs(call.driver);
     }
     // Offscreen thumbnail capture of an HTML mockup: main's, no tab and no hold.
@@ -69,6 +68,7 @@ export function installBrowserAgent(): void {
     }
   });
   onProfileChanged(({ tabId, reason }) => profileChanged(tabId, reason));
+  installAgentTabCleanup();
 }
 
 /**
@@ -83,10 +83,7 @@ async function endTurn({ owner, driver }: Call, begun: Map<string, number>): Pro
   // A tab waiting for the user's Done outlives the turn, a worker's too: Done wakes its agent there (pause.ts).
   await Promise.all(mine.map((tab) => agentDrive(tab.id, false, false, stale).catch(holdChangeFailed)));
   const cleanable = mine.filter((tab) => tab.driver === driver && !tab.given).map((tab) => tab.id);
-  if (!stale()) {
-    unseenOf(driver).forEach(closeUnseen);
-    scheduleAgentTabCleanup(owner, driver, cleanable);
-  }
+  if (!stale()) scheduleAgentTabCleanup(owner, driver, cleanable);
 }
 
 /** Its page goes with it: a tab of a session not on screen has no view whose unmount would close it. */
@@ -188,9 +185,6 @@ const browserTabs = (owner: string) => tabsOf(owner).tabs.filter((tab) => tab.ki
 
 async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<Result> {
   await tabsRead(owner);
-  // A worker's open goes on in the tab it was given (or held at its pause), else offscreen.
-  const shown = !op.new && !op.named && typeof op.subprofile !== "string" && browserTabs(owner).some((tab) => tab.driver === driver && !tab.given);
-  if (op.op === "open" && op.hidden && !shown) return openUnseen(op, owner, driver, label);
   if (op.op === "open") {
     // Explicit --tab always targets that tab; --subprofile always opens a fresh isolated tab.
     const wantSub = typeof op.subprofile === "string";
@@ -218,24 +212,17 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   }
   if (op.op === "tabs") {
     const { active } = tabsOf(owner);
-    const unseen = unseenOf(driver).map((id) => ({ id, title: browserPage(id)?.title ?? "", url: browserPage(id)?.url ?? "", driver, paused: false, asked: false, front: false, hidden: true }));
-    const tabs = await Promise.all([...browserTabs(owner).flatMap((each) => {
+    const tabs = await Promise.all(browserTabs(owner).flatMap((each) => {
       const shown = browserPage(each.id);
       const whose = { driver: each.driver ?? "", paused: isPaused(each.id), asked: Boolean(askedOf(each.id)) };
       const opened = windowsOf(each.id).map(({ id, title, url }) => ({ id, title, url, ...whose, front: false, window: true }));
       return [{ id: each.id, title: shown?.title ?? "", url: shown?.url || each.target || "", ...whose, front: active === each.id }, ...opened];
-    }), ...unseen].map(async (each) => ({ ...each, device: devOf(each.id).device, ...(await agentShown(each.id, each.url, each.title)) })));
+    }).map(async (each) => ({ ...each, device: devOf(each.id).device, ...(await agentShown(each.id, each.url, each.title)) })));
     return { result: "tabs", tabs };
   }
-  const id = tabOf(String(op.tab)), unseen = unseenBy(id) === driver;
-  const tab: Pick<Tab, "id" | "driver" | "given" | "target"> | undefined = unseen ? { id, driver } : browserTabs(owner).find((each) => each.id === id);
+  const id = tabOf(String(op.tab));
+  const tab = browserTabs(owner).find((each) => each.id === id);
   if (!tab) return failed(`There is no tab ${op.tab} in this session now: open one with \`brigadier browser open <url>\`.`);
-  if (unseen && op.op === "show") return failed("Your page has no tab, so it can't be shown: `ask` hands it to the user.");
-  if (unseen && op.op === "ask") promoteUnseen(id, false);
-  if (unseen && op.op === "close") {
-    closeUnseen(id);
-    return { result: "closed", tab: id };
-  }
   const opened = isWindow(op.tab) ? op.tab as string : null;
   if (opened && !windowOf(opened)) return failed(`The window ${opened} closed. Its tab is ${tab.id}.`);
   if (opened && TABS_ONLY.has(op.op)) return failed(`\`${op.op}\` works on a tab, not on a window its page opened: ${opened} is one, of ${tab.id}.`);
@@ -282,25 +269,6 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   // A tab another works is only read: not scrolled for a picture of a part out of view.
   const result = await act(opened ?? tab.id, users ? { ...op, mayScroll: false } : op, owner, label, driver);
   return !tab.driver && result.result === "page" ? { ...result, user: true } : result;
-}
-
-/** `open` for an agent whose pages get no tab: in its own page, else (or with `--new`) a new one, never in a strip. */
-async function openUnseen(op: Op, owner: string, driver: string, label: string): Promise<Result> {
-  // A page named with --tab is that one, or the call fails on it; never another.
-  // A sub-profile's open is a new page, as a tab's (perform's `wantSub`).
-  const current = op.named ? tabOf(String(op.tab)) : op.new || typeof op.subprofile === "string" ? undefined : unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : unseenOf(driver).at(-1);
-  if (current) return perform({ op: { ...op, op: "navigate", hidden: false, tab: current }, owner, driver, label });
-  const tab = `t-${newId()}`;
-  const sub = typeof op.subprofile === "string" ? op.subprofile : undefined, profile = sub ? undefined : await pinTab(owner, tab, { url: op.url });
-  addUnseen(tab, { driver, owner, url: op.url, profile });
-  try {
-    await openPage(owner, tab, op.url, backgroundBounds(), false, sub ?? profile);
-    await loaded(tab);
-    return await page(tab, owner, driver);
-  } catch (error) {
-    closeUnseen(tab);
-    throw error;
-  }
 }
 
 /** The calls that only look, which work on any tab of the session. */
@@ -468,8 +436,8 @@ async function page(tab: string, owner: string, driver: string): Promise<Result>
  * stops there: another's read of it leaves the tab as it is.
  */
 async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result | null; vaultSite?: string }> {
-  const tab = tabOf(id), hidden = unseenBy(tab) === driver;
-  if (!hidden && driverOf(tab)?.driver !== driver) return { stopped: null };
+  const tab = tabOf(id);
+  if (driverOf(tab)?.driver !== driver) return { stopped: null };
   let stop: SignInStop | undefined = askedOf(tab);
   if (!stop && !isPaused(tab)) {
     const found = await signInStopOf(id);
@@ -477,10 +445,7 @@ async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result 
       if (!isWindow(id)) signInCleared(tab);
     } else if (!isWindow(id) && (await canVaultSignIn(found))) {
       return { stopped: null, vaultSite: found.site };
-    } else if (!goesOn(tab, found, driver)) {
-      if (hidden) promoteUnseen(tab, false);
-      if (stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
-    }
+    } else if (!goesOn(tab, found) && stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
   }
   if (!stop) return { stopped: null };
   // A window that closed meanwhile leaves its tab.

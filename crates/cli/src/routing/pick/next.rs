@@ -3,7 +3,7 @@
 //! [D51, D182, D376, D2028, D2037, D2041].
 
 use super::super::hold;
-use super::super::place::{account_for, fell_back, place, spreads};
+use super::super::place::{account_for, fell_back, place, signed_out, spreads};
 use super::super::rules::resolve_effort;
 use super::super::*;
 
@@ -71,6 +71,7 @@ pub(crate) fn next(
     let job = job.map(|j| str_of(j, "name").to_string());
     let asked_effort = l.ran["asked_effort"].as_str().map(String::from);
     let acc = accounts::load(data);
+    let mut u: Option<Value> = None;
     let move_accounts = acc["move_accounts"] == true;
     let move_agents = acc["agents"] == true;
     let at = list
@@ -191,6 +192,18 @@ pub(crate) fn next(
                 }
                 ran["fell_back"] = why.ok().flatten().into();
                 return Ok(Ok(((adapter, account, Some(id.into()), effort), ran)));
+            }
+            Err(_)
+                if !same
+                    && signed_out(
+                        &acc,
+                        u.get_or_insert_with(|| usage::load(data)),
+                        adapter,
+                        &base,
+                    ) =>
+            {
+                let name = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);
+                by_why.push((name.into(), NO_LOGIN));
             }
             Err(r) => {
                 let name = m.get("name").unwrap_or(&m["id"]).as_str().unwrap_or(id);

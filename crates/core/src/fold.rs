@@ -18,8 +18,8 @@ pub use cycle::Cycle;
 pub use input::Picked;
 pub use live::own::beside;
 pub use live::{
-    Child, HISTORY, Job, Live, SETTLE_MS, background_row, brigadier, end, evict_history, history,
-    in_copy, live, live_groups, note_stop,
+    Child, DUE_MS, HISTORY, Job, Live, SETTLE_MS, background_row, brigadier, end, evict_history,
+    history, in_copy, live, live_groups, note_stop,
 };
 pub use rewind::Boundary;
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,7 @@ pub use status::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 pub use turns::{End, Turn, quit};
+pub use waiting::{NO_REPLY, WAKE, no_words};
 
 /// How a lead's answer starts when it passes on the user's own, which Brigadier checked [N6].
 pub const RELAYED: &str = "(The user's answer, relayed by your lead) ";

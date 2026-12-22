@@ -16,8 +16,11 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
     // turn end, then answers Stopped; a worker's Pause and End too, not only the strip's Stop [D907].
     crate::computer::pause(id, true);
     let dir = core::session_dir(data, id);
+    let mut mine = 0;
     change(&dir, |q| {
-        (q.paused, q.stopping, q.stops) = (true, true, q.stops + 1);
+        q.stops += 1;
+        mine = q.stops;
+        (q.paused, q.stopping) = (true, true);
         Ok(())
     })?;
     let stopped = (|| {
@@ -46,7 +49,9 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
         }
     })();
     change(&dir, |q| {
-        q.stopping = false;
+        if q.stops == mine {
+            q.stopping = false;
+        }
         Ok(())
     })?;
     stopped
@@ -62,6 +67,7 @@ fn waits(data: &Path, id: &str) -> bool {
     core::fold(&spec.dir, true).is_ok_and(|f| {
         crate::accounts::reset::row(&spec, &f.fold, worker).is_some()
             || core::fold::host_died(&f.fold).is_some()
+            || core::fold::reconnect(&f.fold, false).is_some()
     })
 }
 
@@ -74,4 +80,17 @@ pub fn stopping(dir: &Path, on: bool) -> io::Result<()> {
         q.paused |= on;
         Ok(())
     })
+}
+
+/// The daemon's start: a Stop the last one was cut short in is over, so what's added from now on
+/// goes as usual; what waited then stays paused till Resume.
+pub fn started(data: &Path) {
+    for id in core::ids(data) {
+        let dir = core::session_dir(data, &id);
+        if super::read(&dir).is_ok_and(|q| q.stopping)
+            && let Err(e) = stopping(&dir, false)
+        {
+            eprintln!("brigadierd: queue {id}: {e}");
+        }
+    }
 }

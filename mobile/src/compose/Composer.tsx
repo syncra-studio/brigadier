@@ -9,7 +9,7 @@ import { heldKey, heldOf, liveOps, pushes, queueShown } from "../../../app/share
 import { turnState } from "../../../app/shared/session/turn";
 import { modelScope } from "../../../app/shared/session/model";
 import { sends } from "../../../app/shared/session/sent";
-import { COMPACTION } from "../../../app/shared/words";
+import { compactionWords } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
 import { sendOn, shownStream } from "../link";
@@ -58,6 +58,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   });
   const approvals = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.approvals : undefined));
   const questions = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.questions : undefined));
+  const compactKey = useSyncExternalStore(thread.subscribe, () => { const h = thread.get()?.id === id ? thread.get()?.session?.items.findLast((i) => i.kind === "compaction" && (i.progress === "running" || i.progress === "pending")) : undefined; return h ? (h.turnId ? `${h.turnId}:${h.id}` : h.id) : undefined; });
   const shellCmdsKey = useSyncExternalStore(thread.subscribe, () => {
     const runningIds = row?.queue?.running;
     if (!runningIds?.length) return "";
@@ -225,7 +226,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     // Kept in the draft, not read from Rust's folder yet.
     if (tiles.length < now.tiles.length) return "Files loading…";
     const target = (toRow as typeof row) ?? row;
-    if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.backend, target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
+    if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.picked?.backend ?? target?.backend, target?.picked?.model ?? target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
     return undefined;
   };
   const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping };
@@ -327,7 +328,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   }, [given]);
 
   const waits = waitsFor();
-  const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.backend));
+  const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.picked?.backend ?? row?.backend));
   const camera = () => void pickCamera().then((got) => got && add(got), () => setError("Couldn't open the camera"));
   const photos = () => void pickPhotos().then((got) => got && add(got), () => setError("Couldn't open your photos"));
   const documents = () => void pickDocuments().then((got) => got && add(got), () => setError("Couldn't open Files"));
@@ -399,7 +400,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       onPhotos={photos}
       onPhoto={(picked) => add([picked])}
       onFiles={documents}
-      onPaste={() => void pasteClipboard(id, row?.backend).then((text) => text && wordsInto.set({ id, put: text }))}
+      onPaste={() => void pasteClipboard(id, row?.picked?.backend ?? row?.backend).then((text) => text && wordsInto.set({ id, put: text }))}
       mac={id}
       level={worker ? null : level}
       night={worker ? null : { on: night.now !== null, disabled: !connected, toggle: () => night.ask(night.now ? "off" : "on") }}
@@ -479,7 +480,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
               {/* What's going on, over the footer, so the footer stays one row. */}
               <View style={st.notes}>
                 {shell ? null : model.notes}
-                {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
+                {row?.optimizing ? <Shimmer style={st.status}>{compactionWords("running", compactKey)}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
               </View>
               <View style={st.footer}>
                 {shell ? <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text> : <>{plus}{model.pill}</>}

@@ -149,12 +149,7 @@ pub fn model_info(m: &Value, local: &impl Fn(&str) -> bool, images: Option<bool>
         name: m["name"].as_str().unwrap_or(&id).into(),
         efforts,
         images: Some(input.is_none_or(|i| i.is_empty() || i.iter().any(|x| x == "image"))),
-        // The window OpenCode's own compaction measures: its input limit where smaller (gpt-6-luna:
-        // 922k of 1.05M), so the buffer left above the line is left where it counts [D31].
-        window: ["input", "context"]
-            .iter()
-            .filter_map(|k| m["limit"][k].as_u64().filter(|&n| n > 0))
-            .min(),
+        window: window(m),
         draws: super::image::draws(m, images),
         cost: (m["cost"][0]["input"]
             .as_f64()
@@ -166,6 +161,13 @@ pub fn model_info(m: &Value, local: &impl Fn(&str) -> bool, images: Option<bool>
             local(&id) || crate::agent::local_address(s(m, &["settings", "baseURL"])),
         )
     }
+}
+
+/// The window OpenCode's own compaction measures: its input limit where smaller (gpt-6-luna:
+/// 922k of 1.05M), so the buffer left above the line is left where it counts [D31].
+pub fn window(m: &Value) -> Option<u64> {
+    let limit = |k: &str| m["limit"][k].as_u64().filter(|&n| n > 0);
+    ["input", "context"].into_iter().filter_map(limit).min()
 }
 
 /// The model picked, as its server names it: `provider/model`, the effort as its variant.
@@ -334,7 +336,7 @@ fn said(spec: &Spec, text: &str) -> Value {
 /// [D2008], each skill its chips name by its id [D2009].
 pub fn prompt(spec: &Spec, text: &str) -> Value {
     let files: Vec<Value> = (spec.images.iter())
-        .map(|p| json!({"uri": format!("file://{}", p.display()), "name": p.file_name().map(|n| n.to_string_lossy())}))
+        .map(|p| json!({"uri": super::image::file_uri(p), "name": p.file_name().map(|n| n.to_string_lossy())}))
         .collect();
     let skills: Vec<Value> = (spec.commands.iter())
         .filter(|c| c["kind"] == "skill")
@@ -363,7 +365,7 @@ pub fn stopped(spec: &Spec, msg: &Value) -> Value {
 /// The strip's waiting row (`priority: "queue"`) goes into its inbox for the turn's end, then is
 /// cancelled with `DELETE inbox/:id` or made a steer with `PATCH` (`inbox` lines) [D65 Q19].
 pub fn steer(spec: &Spec, msg: &Value, session: &Value) -> Value {
-    if msg["description"].is_string() {
+    if msg["description"].is_string() && spec.images.is_empty() {
         let synthetic =
             json!({"text": msg["text"], "description": msg["description"], "delivery": "steer"});
         return json!({"synthetic": synthetic, "session": session});

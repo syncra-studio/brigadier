@@ -5,8 +5,6 @@ use super::store::Store;
 use brigadier_core::fold;
 use brigadier_core::thread::{Saved, Thread};
 use brigadier_core::{check_id, session_dir};
-use brigadier_frames::log::now_ms;
-use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -70,14 +68,7 @@ pub(super) fn watch(
     };
     let interrupted = |thread: &mut Thread| {
         thread.workers_over(|w| brigadier::workers::over(data, id, w));
-        if !thread.running() {
-            return;
-        }
-        let owner = brigadier::owner::state(data, id);
-        let live = fold::live(thread.status_fold(), owner, &dir, &procs::all());
-        if fold::status(thread.status_fold(), &live)["state"] == "interrupted" {
-            thread.interrupt(now_ms());
-        }
+        brigadier::index::end_lost(data, id, thread, super::switch::rebirth_failed(id));
     };
     let title = title.as_str().unwrap_or("");
     // A saved row that can't be read: what was saved goes, and it's folded once more from the log.

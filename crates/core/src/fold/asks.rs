@@ -50,6 +50,7 @@ impl Fold {
         self.stop_from = item["from"].as_str().map(Into::into);
         self.agents.clear();
         self.pending = Default::default();
+        self.unsettled();
         self.halt();
         self.close_all("stopped", item["by"].clone(), ts)
     }
@@ -99,8 +100,8 @@ impl Fold {
         let clean = item["code"].as_i64() == Some(0);
         let delivered = self.turn.as_ref().is_some_and(|t| t.delivered.is_some());
         let first = self.turn.as_ref().and_then(|t| t.cid.clone());
-        // Gone with an error before printing anything but it: it never read its message.
-        let mute = item["code"].as_i64().is_some_and(|c| c != 0)
+        // Gone with an error, or killed, before printing anything else: it never read its message.
+        let mute = (item["code"].as_i64().is_some_and(|c| c != 0) || !item["signal"].is_null())
             && self.turn.as_ref().is_some_and(|t| !t.printed && !delivered);
         if per_turn && clean && delivered {
             self.close("done", Value::Null, ts);
@@ -135,14 +136,17 @@ impl Fold {
     /// parent agent answers says so (`to: parent`). Brigadier's own with no turn waits by itself.
     pub(super) fn ask(&mut self, item: &Value, ts: u64) {
         let id = item["id"].as_str().unwrap_or("");
-        if outlives(&item["request"]) && self.turn.is_none() {
-            self.kept.insert(id.into(), item["request"].clone());
-            return;
+        let alone = outlives(&item["request"]) && self.turn.is_none();
+        if !alone {
+            self.held_ask(ts);
         }
-        self.held_ask(ts);
         let mut request = item["request"].clone();
         if let Some(to) = self.to(item) {
             request["to"] = to.into();
+        }
+        if alone {
+            self.kept.insert(id.into(), request);
+            return;
         }
         self.plan_asked(&mut request);
         if let Some(t) = self.turn.as_mut().filter(|_| !id.is_empty()) {
@@ -219,6 +223,11 @@ impl Fold {
             || [&g["level"], &g["lead"]]
                 .iter()
                 .any(|l| matches!(l.as_str(), Some("auto" | "full")))
+    }
+
+    /// Whether a card its ended turn left up waits on the user, not on its parent agent.
+    pub fn left_to_user(&self) -> bool {
+        self.kept.values().any(|r| r["to"].is_null())
     }
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.
@@ -327,6 +336,7 @@ impl Fold {
                     // Only another worker's ask keeps a quiet turn quiet [D119].
                     t.quiet &=
                         (item["origin"].as_str()).is_some_and(|o| o.starts_with("result:asks:"));
+                    t.users |= item["origin"] == "user";
                     t.joined.push(cid.into());
                 }
                 // The user's steer is a message they sent: its row's place is this one's, as a turn's.

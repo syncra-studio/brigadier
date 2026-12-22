@@ -40,6 +40,7 @@ pub(crate) use result::{
 pub(crate) use review::record as review_record;
 pub(crate) use review::stop as stop_review;
 pub(crate) use review::{fix_ended, last_of_turn, moves, prune_reviews, review_now};
+pub(crate) use row::cause;
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, pause::run, skill::still};
 
@@ -253,7 +254,9 @@ fn over_but(data: &Path, pid: &str, wid: &str, but: &str) -> bool {
         return record(data, pid, wid).is_none_or(|r| r.state != "starting");
     };
     let due = |r: &result::Res| {
-        r.wid == wid && r.id != but && matches!(r.state.as_str(), "written" | "sent")
+        r.wid == wid
+            && r.id != but
+            && (r.state == "written" || (but.is_empty() && r.state == "sent"))
     };
     rewound::cut_off(data, wid)
         || !l.paused
@@ -429,25 +432,6 @@ pub(crate) fn end_all(data: &Path, id: &str, by: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// What ended a worker's last task where it didn't finish: "infrastructure", "environment",
-/// "quota", "user", "refused" or "unknown"; "" where it did. One written before causes were kept: a failure
-/// its log has no end of was its host dying.
-pub(crate) fn cause<'a>(l: &'a Link, notes: &[Value]) -> &'a str {
-    if let Some(c) = l.last["cause"].as_str() {
-        return c;
-    }
-    let end = notes.iter().rev().find(|n| n["phase"] == "end");
-    match l.last["how"].as_str() {
-        Some("failed") if end.is_none_or(|e| e["how"] != "failed" || e["temporary"] == true) => {
-            "infrastructure"
-        }
-        Some("failed" | "context") => "unknown",
-        Some("limit") => "quota",
-        Some("stopped") => "user",
-        _ => "",
-    }
-}
-
 /// The start and end outcomes in a worker's log [D2038].
 pub(crate) fn outcomes(data: &Path, wid: &str) -> Vec<Value> {
     let f = core::fold(&core::session_dir(data, wid), true);
@@ -485,7 +469,9 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
         asks::pass(data, id, row);
         crate::relay::mockup::lines(data, id, row);
         // A hold the user said to wait out goes on as picked once its reset has passed [D2028].
-        if (row["worker"]["due"].as_u64()).is_some_and(|at| at <= log::now_ms())
+        if shown
+            && !rewound::cut_off(data, id)
+            && (row["worker"]["due"].as_u64()).is_some_and(|at| at <= log::now_ms())
             && matches!(
                 row["state"].as_str(),
                 Some("new" | "idle" | "limited" | "out_of_credits")

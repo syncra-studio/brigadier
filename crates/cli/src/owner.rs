@@ -107,7 +107,30 @@ fn spawn_host(data: &Path, dir: &Path, scoped: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Held by the app's quit from its start until the daemon, its last, is gone. The kernel frees it
+/// however the quit ends.
+pub(crate) const QUIT_LOCK: &str = "quit.lock";
+
+/// Whether the app's quit runs now: no turn starts, and no daemon.
+pub fn quitting(data: &Path) -> bool {
+    lock_held(&data.join(QUIT_LOCK))
+}
+
+/// Whether `req` could start or carry on work: all but the stops the quit itself sends.
+fn works(req: &Value) -> bool {
+    matches!(req["op"].as_str(), Some("input" | "spawn"))
+        && !matches!(
+            req["control"]["kind"].as_str(),
+            Some("interrupt" | "stop_task")
+        )
+}
+
 pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
+    // "busy" passes by itself: a queued message stays queued.
+    if works(&req) && quitting(data) {
+        return Ok(json!({"ok": false, "result": "refused", "error": "busy",
+                         "message": "Brigadier is quitting. Try again once it's open again.", "logged": false}));
+    }
     // A spawn may first wait out a handoff: a stop, then the last child's final drain.
     let timeout = match req["op"].as_str() {
         Some("stop") => 10,
@@ -117,40 +140,73 @@ pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
     let dir = session_dir(data, id);
     let timeout = Duration::from_secs(timeout);
     let deadline = Instant::now() + timeout;
-    let mut conn = loop {
-        match wire::connect(&dir.join("s"), timeout) {
-            Ok(conn) => break conn,
-            // An idle host keeps its lock through an upgrade, but replaces its listening socket.
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-                ) && Instant::now() < deadline
-                    && lock_held(&dir.join("owner.lock")) =>
-            {
-                thread::sleep(Duration::from_millis(20));
-            }
-            Err(e) => return Err(silent(e, "Try again in a moment.")),
-        }
+    let idempotent = matches!(req["op"].as_str(), Some("ping" | "stop" | "exit"));
+    let dropped = |e: &io::Error| {
+        matches!(
+            e.kind(),
+            io::ErrorKind::UnexpectedEof
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::BrokenPipe
+        )
     };
-    if matches!(req["op"].as_str(), Some("input" | "spawn")) && !req["parts"]["a2ui"].is_null() {
-        let ping = conn
-            .call(&json!({"op": "ping"}))
-            .map_err(|e| silent(e, "Try again in a moment."))?;
-        if let Err(why) = crate::a2ui::guard(&dir, &mut req, &ping) {
-            return Ok(
-                json!({"ok": false, "result": "refused", "error": "widget_action",
-                             "message": why.to_string(), "logged": false}),
-            );
-        }
-    }
     // A frozen host still reads what it was sent once it runs again.
     let next = if req["op"] == "ping" {
         "Try again in a moment."
     } else {
         "It may still act on this, so check before trying again."
     };
-    conn.call(&req).map_err(|e| silent(e, next))
+    loop {
+        let mut conn = match wire::connect(&dir.join("s"), timeout) {
+            Ok(conn) => conn,
+            // An idle host keeps its lock through an upgrade, but replaces its listening socket
+            // and closes in-flight handshakes as it execs.
+            Err(e)
+                if (matches!(
+                    e.kind(),
+                    io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+                ) || dropped(&e))
+                    && Instant::now() < deadline
+                    && lock_held(&dir.join("owner.lock")) =>
+            {
+                thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            Err(e) => return Err(silent(e, "Try again in a moment.")),
+        };
+        if matches!(req["op"].as_str(), Some("input" | "spawn")) && !req["parts"]["a2ui"].is_null()
+        {
+            let ping = match conn.call(&json!({"op": "ping"})) {
+                Ok(ping) => ping,
+                Err(e)
+                    if dropped(&e)
+                        && Instant::now() < deadline
+                        && lock_held(&dir.join("owner.lock")) =>
+                {
+                    thread::sleep(Duration::from_millis(20));
+                    continue;
+                }
+                Err(e) => return Err(silent(e, "Try again in a moment.")),
+            };
+            if let Err(why) = crate::a2ui::guard(&dir, &mut req, &ping) {
+                return Ok(
+                    json!({"ok": false, "result": "refused", "error": "widget_action",
+                                 "message": why.to_string(), "logged": false}),
+                );
+            }
+        }
+        match conn.call(&req) {
+            Ok(v) => return Ok(v),
+            Err(e)
+                if idempotent
+                    && dropped(&e)
+                    && Instant::now() < deadline
+                    && lock_held(&dir.join("owner.lock")) =>
+            {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(silent(e, next)),
+        }
+    }
 }
 
 /// A host that gave no answer, in plain words and what to do `next`, its kind kept; a host's own refusal as it is.

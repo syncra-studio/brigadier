@@ -79,7 +79,10 @@ fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Valu
             json!({"text": format!("Full until {}", clock(at)), "off": true, "full": true, "resets": at}),
             true,
         ),
-        Err(None) => (json!({"text": "Full", "off": true, "full": true}), true),
+        Err(None) => match super::place::signed_out(&snap.accounts, &snap.usage, a, &base) {
+            true => (json!({"text": "Signed out", "off": true}), true),
+            false => (json!({"text": "Full", "off": true, "full": true}), true),
+        },
     }
 }
 

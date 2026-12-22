@@ -12,6 +12,7 @@ import { errorText, run } from "../../onboarding/api";
 import { type ApprovalDecision, type PendingApproval, parseSecureForm, type SecureMeta } from "../../../../shared/cards";
 import { ActionCard, ActionCardActions, ActionCardTitle, actionButton, StepCounter } from "./decision-parts";
 import type { ApprovalStep } from "./approval";
+import type { CardEsc } from "./send-button";
 
 export { parseSecureForm };
 
@@ -22,6 +23,7 @@ export function SecureFormCard({
   busy,
   error,
   step,
+  onEsc,
 }: {
   approval: PendingApproval;
   meta: SecureMeta;
@@ -29,6 +31,7 @@ export function SecureFormCard({
   busy: boolean;
   error: string | null;
   step?: ApprovalStep;
+  onEsc?: CardEsc;
 }) {
   const kind = meta.kind ?? "login";
   const [label, setLabel] = useState(meta.label ?? "");
@@ -82,7 +85,7 @@ export function SecureFormCard({
           if (event.key !== "Escape" || event.nativeEvent.isComposing || disabled) return;
           event.preventDefault();
           event.stopPropagation();
-          onAnswer("deny");
+          if (!event.repeat && !onEsc?.(true)) onAnswer("deny");
         }}
       >
         <div className="flex min-w-0 flex-col gap-2.5 px-4 pt-3.5 pb-2.5">

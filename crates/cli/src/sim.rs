@@ -36,7 +36,7 @@ pub mod views;
 mod warm;
 
 pub(crate) use act::{played, shown};
-pub use asks::answered;
+pub use asks::{answered, live};
 pub use fetch::started;
 pub use setup::run;
 

@@ -30,11 +30,8 @@ pub fn steer_as(
     core::message::take(data, &spec.dir, parts, None).map_err(unsent)?;
     // With no turn to take it the user's starts one, which carries on a block its subagents or
     // workers hold open [D521]; a turn that began meanwhile takes it as any steer.
-    let idle = core::fold(&spec.dir, true)
-        .map_err(unsent)?
-        .fold
-        .turn
-        .is_none();
+    let f = core::fold(&spec.dir, true).map_err(unsent)?.fold;
+    let idle = f.turn.is_none() && !core::rebirth::compacting(&f);
     let mut unanswered = false;
     if origin == "user" && idle {
         let (p, c) = (parts.clone(), Some(cid.as_str()));
@@ -88,10 +85,21 @@ pub fn steer_turn(
     let reply = written(data, &spec.id, req, false, |f| {
         let running = f.turn.as_ref().is_some_and(|t| t.began);
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().steer);
-        // A summary turn takes nothing: the message waits, then goes to the fresh one [rev 3 §2.2].
-        let summary = f.turn.as_ref().is_some_and(|t| t.origin == "summary");
+        // Summary, compaction, or a pending user question takes no steer: waits or answers [rev 3 §2.2].
+        let question = origin == "user"
+            && f.turn.as_ref().is_some_and(|t| {
+                t.asks
+                    .values()
+                    .any(|r| r["items"].is_array() && r["to"] != "parent")
+            });
+        let busy = f
+            .turn
+            .as_ref()
+            .is_some_and(|t| matches!(t.origin.as_str(), "summary" | "compact"))
+            || core::rebirth::compacting(f)
+            || question;
         match (running, can) {
-            _ if summary => Err(refused("busy", Value::Null)),
+            _ if busy => Err(refused("busy", Value::Null)),
             (false, _) => Err(refused("not_running", Value::Null)),
             (_, false) => Err(refused("unsupported", Value::Null)),
             _ => {
@@ -115,6 +123,18 @@ pub fn steer_turn(
 /// a turn of its own once it's between turns and nothing of the user's waits to go, as a worker's
 /// result wakes its parent. In the background: a summary turn, or one about to end, is waited out.
 pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
+    tell_or(data, id, cid, text, wake, || ());
+}
+
+/// The same, `missed` run once if it never went in: with no `wake`, its turn ended first.
+pub fn tell_or(
+    data: &Path,
+    id: &str,
+    cid: &str,
+    text: &str,
+    wake: bool,
+    missed: impl FnOnce() + Send + 'static,
+) {
     let (data, id) = (data.to_path_buf(), id.to_string());
     let (cid, text) = (cid.to_string(), text.to_string());
     // A CLI that runs this itself, with no daemon, waits for it before it exits.
@@ -133,7 +153,7 @@ pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
                 Some(turn) if wake => {
                     crate::queue::own(&data, &id, turn, &cid, &text, false, &takes)
                 }
-                Some(_) => return,
+                Some(_) => return missed(),
                 None => steer_as(&data, &id, &text, &Value::Null, Some(&cid), "system", false)
                     .map(|r| matches!(r["result"].as_str(), Some("delivered" | "logged" | "sent"))),
             };
@@ -143,5 +163,6 @@ pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         eprintln!("brigadierd: {id} wasn't told {cid}");
+        missed();
     }));
 }

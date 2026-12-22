@@ -127,15 +127,15 @@ pub fn ps() {
         let name = String::from_utf16_lossy(
             &e.szExeFile[..e.szExeFile.iter().position(|&c| c == 0).unwrap_or(260)],
         );
-        let line =
-            open(e.th32ProcessID, PROCESS_QUERY_LIMITED_INFORMATION).and_then(|p| cmdline(&p));
+        let (start, line) = open(e.th32ProcessID, PROCESS_QUERY_LIMITED_INFORMATION)
+            .map_or((0, None), |p| (start_us(&p).unwrap_or(0), cmdline(&p)));
         let cmd = line
             .filter(|l| !l.is_empty())
             .unwrap_or(name)
             .replace(['\r', '\n'], " ");
         let pgid = groups.get(&(e.th32ProcessID as i32)).copied().unwrap_or(0);
         println!(
-            "{} {pgid} {} R {cmd}",
+            "{} {pgid} {} {start} R {cmd}",
             e.th32ProcessID, e.th32ParentProcessID
         );
     }

@@ -147,6 +147,11 @@ fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
     owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
 }
 
+/// Whether card `id`, a device's or a fill's, is this daemon's.
+pub fn live(id: &str) -> bool {
+    lock(&ASKS).cards.contains_key(id) || super::act::secrets::live(id)
+}
+
 /// Whether `me` is at Ask now.
 pub(super) fn asks(data: &Path, me: &str) -> bool {
     level(data, me).0

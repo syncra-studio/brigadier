@@ -30,6 +30,7 @@ import { FindBar, findGoTo, finding, findRows } from "./Find";
 import { useSeen } from "./seen";
 import { SessionOfThread } from "./session-context";
 import { asStopped, stopping } from "../../../app/shared/session/stopping";
+import { answering, overlay } from "../cards/answers";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
 import { useStarting } from "../start/starting";
@@ -60,7 +61,10 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const head = top + 52;
   // A Stop on its way shows its turn stopped at once, as the desktop's [D30, D693].
   useSyncExternalStore(stopping.subscribe, stopping.get);
-  const session = asStopped(id, open?.session ?? null);
+  const stopped = asStopped(id, open?.session ?? null);
+  // An answer on its way shows in its row at once, as the desktop's.
+  const answers = useSyncExternalStore(answering.subscribe, () => answering.get().get(id));
+  const session = useMemo(() => stopped && overlay(stopped), [stopped, answers]);
   const ctx = useMemo(() => ({ id, mac: pk, session }), [id, pk, session]);
   // Keep the push edgeless. Adding the sides makes the native stack reapply all edges to a late list.
   const loaded = !!session;
@@ -151,7 +155,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const last = session.turns.at(-1);
   const cli = session.setup ? forMac(mac).models.last()?.find((group) => group.provider === last?.backend)?.label ?? null : null;
   const setup = useMemo(() => threadSetup(session.setup, session.items, last, cli), [session.setup, session.items, last, cli]);
-  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null), session.id, setup), [make, session.items, turns, work, opened, session.after, setup, session.id]);
+  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null), session.id, setup, opened), [make, session.items, turns, work, opened, session.after, setup, session.id]);
   const anchored = back?.anchor ? lines.findIndex((line) => line.id === back.anchor?.id) : -1;
   const [start, setStart] = useState(() => lines[Math.max(0, anchored < 0 ? lines.length - PAGE : anchored - 5)]?.id);
   const found = lines.findIndex((line) => line.id === start);
@@ -303,10 +307,12 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
   const keyOf = useCallback((line: Line) => line.id, []);
-  const datedRef = useRef(dated);
   const freshRef = useRef(fresh);
-  datedRef.current = dated;
   freshRef.current = fresh;
+  // The messages dated, as one word: the rows redraw only when one changes.
+  const days = [...dated].join("\n");
+  const datedRef = useRef(new Set<string>());
+  datedRef.current = useMemo(() => new Set(days.split("\n")), [days]);
   const renderRow = useCallback(({ item }: { item: Line }) => <Row line={item} onToggle={toggle} dated={datedRef.current.has(item.id)} fresh={freshRef.current.has(item.id)} session={session.id} mac={mac} />, [toggle, session.id, mac]);
   const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} offset={lift} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, lift, frozen, onInset]);
   return (
@@ -317,6 +323,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
         data={data}
+        extraData={days}
         onViewableItemsChanged={viewed.current}
         // A step of older rows and the ones being read under it are always drawn, so the list shifts by their true height and never blanks.
         initialNumToRender={PAGE * 2}

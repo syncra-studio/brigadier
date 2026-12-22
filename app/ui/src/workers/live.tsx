@@ -212,7 +212,7 @@ export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind
   return (
     <WorkersPanel.Provider value={{ open }}>
       <div className="flex min-h-0 min-w-0 flex-1">
-        <WorkerList workers={all} subagents={ids} selected={shown} />
+        <WorkerList owner={owner} workers={all} subagents={ids} selected={shown} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {worker ? (
             <WorkerView key={worker.id} worker={worker} owner={owner} />

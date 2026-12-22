@@ -2,14 +2,14 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
-import { cameUnder, lastHeld, lineMaker, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
+import { cameUnder, lastHeld, lineMaker, numberOf, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
-import { Follow, OLDER, type Phase, type Space } from "./follow";
+import { Follow, OLDER } from "./follow";
 import { KeptHold } from "./kept";
-import { heights, keepHeights, type Heights } from "./left";
+import { heights, keepHeights, keepOpened, opened, type Heights, type Phase, type Space } from "./left";
 import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
@@ -64,6 +64,8 @@ function Newer({ after, newer }: { after: number; newer?: () => void }) {
   );
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** The list's known row heights (left.ts's): by id, since the rows held then can start elsewhere. */
 function cacheOf(id: string | undefined, data: readonly { id: string }[]): CacheSnapshot | undefined {
   const known = id === undefined ? undefined : heights.get(id);
@@ -97,8 +99,14 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const scrollEl = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
-  // Opened groups and work folds: view state only, gone with the view.
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const open = opened.get(id ?? "") ?? NONE;
+  const setOpen = useCallback(
+    (next: (was: ReadonlySet<string>) => ReadonlySet<string>) => {
+      keepOpened(id, next(opened.get(id ?? "") ?? NONE));
+      redraw();
+    },
+    [id],
+  );
   const turnList = session?.turns;
   const workList = session?.work;
   const turns = useMemo(() => new Map(turnList?.map((turn) => [turn.id, turn])), [turnList]);
@@ -117,10 +125,11 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     return dated;
   }, [items]);
   const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null) : []), [lines, items, turns, work, open, after]);
-  const running = turnList?.at(-1)?.status === "running" && !turnList.at(-1)?.quiet;
+  const last = turnList?.at(-1);
+  const running = (last?.status === "running" || Boolean(last?.held)) && !last?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
   const setup = useMemo(() => threadSetup(session?.setup, items, turnList?.at(-1), cli), [session?.setup, items, turnList, cli]);
-  const all = useMemo(() => withSetup(threadRows, session?.id ?? "", setup), [threadRows, setup, session?.id]);
+  const all = useMemo(() => withSetup(threadRows, session?.id ?? "", setup, open), [threadRows, setup, open, session?.id]);
   // Older rows arriving above: Virtua keeps what is on screen in place when told the list grew at its start, but until
   // its next scroll end it holds every resize to the list's end, so a row growing below would move the screen. So when
   // rows arrive above, everything stays as drawn for one painted frame, in which Virtua measures what was drawn before
@@ -211,7 +220,6 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   }, [all]);
   // Thinking whenever a turn is actively running and the bottom row isn't already drawing a live indicator,
   // suppressed when Rust's state has its own card or status line [D170, D327].
-  const last = turnList?.at(-1);
   const row = useRow(session?.id ?? id);
   const line = threadActivity(tail, last, after, row);
   const sourceRef = useRef(source);
@@ -225,13 +233,18 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         const at = drawnData.current.findIndex((line) => line.id === id);
         return at < 0 || !list.current ? undefined : { start: list.current.getItemOffset(at), size: list.current.getItemSize(at) };
       },
+      // The last row drawn from before it: the header that folds it, or a row kept out of the fold.
+      stands: ({ row, n }) => {
+        const lines = drawnData.current;
+        return n === undefined || lines.some((line) => line.id === row) ? row : lines.findLast((line) => (numberOf(line) ?? Infinity) <= n)?.id;
+      },
       // From the list's own offsets, never stale as the rows drawn can be mid-scroll.
       seen: (top) => {
         const at = list.current?.findItemIndex(top);
         const line = at === undefined ? undefined : drawnData.current[at];
         const start = line ? list.current!.getItemOffset(at!) : 0;
         // Past the last row, in the footer: none, so it's kept by the distance from the end.
-        return line && top < start + list.current!.getItemSize(at!) ? { row: line.id, at: Math.round(start - top) } : null;
+        return line && top < start + list.current!.getItemSize(at!) ? { row: line.id, at: Math.round(start - top), n: numberOf(line) } : null;
       },
     });
     return made;
@@ -239,22 +252,22 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const toggle = useCallback(
     (id: string) => {
       // What the user opens stays where it is instead of the list following the bottom.
-      follow.hold();
+      follow.peek();
       setOpen((was) => {
         const next = new Set(was);
         if (!next.delete(id)) next.add(id);
         return next;
       });
     },
-    [follow],
+    [follow, setOpen],
   );
-  const hold = useCallback(() => follow.hold(), [follow]);
+  const hold = useCallback(() => follow.peek(), [follow]);
   if (follow.pending && newest && [newest.id, newest.cid, newest.turnId].includes(follow.pending)) follow.pending = null;
 
   // Find in the conversation: it reads the scroller, opens folds and scrolls only through these.
   const scroller = useCallback(() => follow.el, [follow]);
   // A stopped or failed turn's work the user shut while it's the latest opens too.
-  const openAll = useCallback((ids: readonly string[]) => setOpen((was) => openedWith(was, ids, drawnData.current)), []);
+  const openAll = useCallback((ids: readonly string[]) => setOpen((was) => openedWith(was, ids, drawnData.current)), [setOpen]);
   const toIndex = useCallback((index: number) => (follow.away(), list.current?.scrollToIndex(index, { align: "start" })), [follow]);
   const leaveEnd = useCallback(() => follow.away(), [follow]);
 
@@ -270,7 +283,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       list.current?.scrollToIndex(index, { align: "start" });
     },
     scrollBy: (offset) => {
-      follow.intend(offset < 0 ? "away" : "toward", true);
+      follow.intend(offset < 0 ? "away" : "toward");
       list.current?.scrollBy(offset);
     },
     sent: (cid) => {
@@ -355,6 +368,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     // Rows added under the rest (a turn's, or a message from elsewhere) fade in as they slide into place [D130].
     const fresh = after === null ? cameUnder(drawnData.current, data) : [];
     drawnData.current = data;
+    follow.redrawn();
     follow.resized();
     if (fresh.length && follow.el) fadeIn(follow.el, fresh);
     fill();

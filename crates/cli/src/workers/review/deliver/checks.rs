@@ -1,0 +1,227 @@
+//! A review's answer checked against the code it read, and its record settled.
+
+use super::*;
+
+/// The checks a reviewer said it ran, from its `Checks:` line; none where it gave none.
+fn checks(said: &str) -> Option<String> {
+    said.lines().rev().find_map(|l| {
+        let t = l.trim().trim_start_matches(['*', '`', '-', ' ']);
+        let rest = t
+            .get(..7)
+            .filter(|h| h.eq_ignore_ascii_case("checks:"))
+            .map(|_| &t[7..])?;
+        let rest = rest
+            .trim()
+            .trim_matches(['*', '`', ' '])
+            .trim_end_matches('.');
+        (!rest.is_empty()).then(|| rest.to_string())
+    })
+}
+
+/// A finished reviewer's answer, under the lock: Rust's one batch from it, to every one who asked
+/// for this change's review, once each [D18]; its own result is written with it. The workers whose
+/// results go now.
+pub(in crate::workers::review) fn checked(
+    data: &Path,
+    find: &str,
+    key: &str,
+    said: Option<String>,
+) -> Vec<String> {
+    let Some(mut f) = link(data, find) else {
+        return vec![];
+    };
+    let by = name(&f);
+    let own = core::worktrees::folder(&core::session_dir(data, find))
+        .unwrap_or_else(|| core::worktrees::path(data, find));
+    let b = said
+        .as_deref()
+        .map(|s| findings::batch(key, &f.review, &own, s));
+    let range = (f.review["spans"].as_array().into_iter().flatten())
+        .filter_map(|s| {
+            Some(format!(
+                "{}..{}",
+                s["base"].as_str()?.get(..9)?,
+                s["head"].as_str()?.get(..9)?
+            ))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let of = match range.is_empty() {
+        true => String::new(),
+        false => format!(" of {range}"),
+    };
+    let ran = said.as_deref().and_then(checks);
+    let again = match b.as_ref().map_or(0, |b| b.repeated) {
+        0 => String::new(),
+        1 => " One finding its author rejected before, about code unchanged since, was left out."
+            .into(),
+        n => format!(
+            " {n} findings its author rejected before, about code unchanged since, were left out."
+        ),
+    };
+    // Findings, nothing worth the author's time, or incomplete: never read as clean.
+    let (verdict, why) = match &b {
+        Some(b) if b.kept == Some(0) => ("nothing", None),
+        Some(b) if b.kept.is_some() && !b.text.is_empty() => ("findings", None),
+        // Not in its form: nothing counted, capped or placed reaches anyone as findings.
+        Some(b) if !b.text.is_empty() => (
+            "incomplete",
+            Some(
+                "the reviewer's answer wasn't in the asked form, so none of it was counted"
+                    .to_string(),
+            ),
+        ),
+        _ => (
+            "incomplete",
+            Some("the reviewer ended without findings or its count".to_string()),
+        ),
+    };
+    let kept = b.as_ref().and_then(|b| b.kept);
+    let text = b.as_ref().map_or(String::new(), |b| b.text.clone());
+    let framed = format!(
+        "Above are the findings of {by}'s review{of}: at most five, most severe first, each naming the commit its line came from.{again}"
+    );
+    let gone = line::dropped(b.as_ref().map_or(0, |b| b.dropped.len() as u64));
+    let batch = match (verdict, &why) {
+        ("nothing", _) => format!(
+            "The review{of} by {by} has no findings; the checks it ran: {}{gone}.{again}\n",
+            ran.as_deref().unwrap_or("none")
+        ),
+        (_, Some(why)) => {
+            format!("The review{of} by {by} is incomplete: {why}. It isn't a clean review.\n")
+        }
+        _ => format!("{text}\n\n{framed}{}", gone.replacen("; ", " ", 1)),
+    };
+    let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key}));
+    (job["kept"], job["found"]) = (json!(kept), json!(b.as_ref().map(|b| b.found)));
+    (job["verdict"], job["checks"], job["spent"]) =
+        (verdict.into(), json!(ran), f.review["spent"].clone());
+    job["findings"] = b.as_ref().map_or(json!([]), |b| json!(b.list));
+    // Dropped unread, never sent: kept for `brigadier read` [D13].
+    let dropped = b.as_ref().map_or(vec![], |b| b.dropped.clone());
+    (job["dropped"], f.review["dropped"]) = (json!(dropped), json!(dropped.len()));
+    job["by"] = find.into();
+    (job["batch"], job["line"]) = (
+        batch.clone().into(),
+        (match &why {
+            Some(why) => format!("Review incomplete: {why}"),
+            None if verdict == "nothing" => "no findings".into(),
+            None => match kept.unwrap_or(0) {
+                1 => "1 finding".into(),
+                k => format!("{k} findings"),
+            },
+        }
+        .to_string()
+            + &gone)
+            .into(),
+    );
+    f.review["findings"] = json!(kept);
+    // Its own row's line: its verdict and count, with its time and cost where known.
+    let mine = job["line"].as_str().unwrap_or("");
+    let mine = match why.is_some() {
+        true => mine.to_string(),
+        false => format!("Review: {mine}"),
+    };
+    f.review["line"] = format!("{mine}{}", line::spent(&f.review["spent"])).into();
+    let _ = save(data, find, &f);
+    let mut goes = vec![];
+    let switch = (job["consumers"].as_array().into_iter().flatten()).any(|c| c["how"] == "switch");
+    let consumers = job["consumers"].as_array().cloned().unwrap_or_default();
+    for c in consumers.iter().filter(|c| c["sent"] != true) {
+        let to = c["to"].as_str().unwrap_or("");
+        match c["how"].as_str().unwrap_or("") {
+            "switch" => {
+                let Some(mut a) = link(data, to)
+                    .filter(|a| a.review["by"] == find && a.review["state"] == "running")
+                else {
+                    continue;
+                };
+                (a.review["model"], a.review["reviewer"]) = (
+                    by.clone().into(),
+                    json!({"agent": f.ran["agent"], "model": f.ran["model"]}),
+                );
+                (a.review["spent"], a.review["checks"]) = (f.review["spent"].clone(), json!(ran));
+                a.review["range"] = range.clone().into();
+                a.review["dropped"] = json!(dropped.len());
+                let tried = json!({"by": find, "agent": f.ran["agent"], "model": f.ran["model"], "name": by, "how": "finished"});
+                let said = (verdict == "findings").then(|| text.clone());
+                goes.extend(to_author(
+                    data,
+                    &mut a,
+                    to,
+                    find,
+                    if why.is_some() { "stopped" } else { "finished" },
+                    why.clone(),
+                    kept,
+                    said,
+                    &framed,
+                    tried,
+                ));
+            }
+            "plan" => {
+                let said = Some(match kept.is_some_and(|k| k > 0) {
+                    true => text.clone(),
+                    false => batch.clone(),
+                });
+                let how = if why.is_some() { "stopped" } else { "finished" };
+                plan::reviewed(data, &f, how, said, kept);
+            }
+            _ => {
+                let also = match switch {
+                    true => {
+                        "\nThe worker that made them has them too and fixes them in its own fix turn; its result comes to you after it."
+                    }
+                    false if f.review["of"] == "session" => {
+                        "\nThey are about your own work: check each before changing anything, fix the ones that hold, and answer each by id: `Fixed <id>`, `Rejected <id>: <why it's wrong>` or `Accepted <id>: <why it stays>`. One review, one fix pass; never ask for it again."
+                    }
+                    false => {
+                        "\nTriage: send each valid one to the worker that made it (`brigadier send <id> \"…\"`), and note each rejected one by its id with its reason. One review, one fix pass; never ask for it again."
+                    }
+                };
+                let body = format!("{batch}{}", if verdict == "findings" { also } else { "" });
+                // The asker's own reviewer: its result carries it; anyone else's, a message.
+                let own_result =
+                    to == f.parent && f.review["switch"] != true && f.review["plan"].is_null();
+                if own_result {
+                    f.review["batch"] = body.into();
+                    let _ = save(data, find, &f);
+                } else {
+                    // Under a message's size; one not taken stays owed, never marked sent. One a
+                    // restart cut short after it was written goes on by itself, never again.
+                    let body = cut(body, 15 << 10);
+                    if !crate::peers::wrote(data, find, to, &body) {
+                        let sent = crate::peers::send(
+                            data,
+                            find,
+                            &json!({"id": to}),
+                            &body,
+                            None,
+                            &|| true,
+                        );
+                        if sent["ok"] != true {
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        // Stored at once, so a restart mid-loop never sends one again.
+        job::mark_sent(&mut job, to);
+        job::store(data, &job);
+    }
+    job::store(data, &job);
+    found_result(data, &f, find, kept, why.as_deref());
+    goes
+}
+
+/// A reviewer's own result, which waited for its batch: its asker's, or a quiet one; once, so a
+/// restart between the batch and it writes it then.
+fn found_result(data: &Path, f: &Link, find: &str, kept: Option<u64>, why: Option<&str>) {
+    let held = f.review["held"].as_str().unwrap_or("");
+    if !result::path_of(data, &f.parent, find, held).exists() {
+        let _ = result::write_as(data, f, find, held, "finished", None, Of::default());
+        if f.review["switch"] != true && f.review["plan"].is_null() {
+            own(data, f, find, held, kept, why);
+        }
+    }
+}
