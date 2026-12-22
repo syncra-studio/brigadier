@@ -44,11 +44,12 @@ jobs:
 
   # Builds the native device screens against the macOS SDK, the one job that needs a Mac. The port
   # jobs check Linux and Windows separately. Leave the optional voice feature to the release build.
-  # The cache saves only on main; a pull request restores it.
+  # The cache saves only on main; a pull request restores it. On an Intel Mac, still building for
+  # Apple silicon, as GitHub often has no Apple silicon Mac free.
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       CARGO_INCREMENTAL: 0
     steps:
