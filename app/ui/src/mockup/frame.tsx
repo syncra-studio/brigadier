@@ -1,30 +1,22 @@
-// A frame on the board: its live page (or its picture once the page's server is gone), its label and its
-// comment pins.
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+// A frame on the board: its live interactive page (or its picture once the page's server is gone) and its header.
+import { memo, useEffect, useRef, useState } from "react";
 
-import { hasPage, type Board, type BoardFrame, type BoardPin } from "../../../shared/mockup";
+import { agentOf, dimmed, directions, featureId } from "../../../shared/board";
+import type { Board, BoardFrame } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { Check, Play, Reload, Warning, X } from "../icons";
 import { showToast } from "../components/toast";
-import { act, wakePage } from "./acts";
-import { stageEl } from "./engine";
-import { agentOf, dimmed, frameTag, pinState } from "../../../shared/board";
-import { pickEl, setView, useBoard, useFeaturesOf, useSession, useView, wholeFrame } from "./board";
-import { loadedPage, onReload, pageName, useBlankPage } from "./page";
+import { Expand, Reload, Sparkle, Warning } from "../icons";
+import { act, moreIdeas, wakePage } from "./acts";
+import { setView, useBoard, useFeature, useSession, useView } from "./board";
+import { BuildControls, frameBuildState, VersionControls } from "./controls";
+import { lastChangedAt, loadedPage, onReload, pageName, refreshPage, useBlankPage } from "./page";
 
-/** Plays a frame: its own live page fills the tab, so it keeps its state and never loads again. */
-export const openPlay = (session: string, frame: string) => setView(session, { play: { frame, device: "desktop" } });
-/** Back to the canvas, at once: Back, Escape and the dark edge around the page all come here. */
-export const closePlay = (session: string) => setView(session, { play: null });
 /** Whether a frame's saved page error still has a live agent fixing it. */
 const fixing = (board: Board | null, frame: BoardFrame) =>
   !!frame.error &&
   (frame.state === "drawing" ||
     !!board?.agents.some((a) => a.frame === frame.id && (a.state === "working" || a.state === "waiting" || (a.state === "idle" && a.line === "Fixing a page error"))));
-/** Whether a frame can be played right now: drawn to its end, its page or picture there. A direction not chosen plays too. */
-export const canPlay = (board: Board | null, broken: Record<string, boolean>, frame: BoardFrame) =>
-  frame.state !== "drawing" && !!(frame.url || frame.shot) && !broken[frame.id] && !fixing(board, frame);
 
 /** What a frame shows while its page isn't there to see: its last picture, else the quiet making look. */
 const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
@@ -45,6 +37,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   const [loaded, setLoaded] = useState("");
   const loads = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const seen = useRef({ url: frame.url, at: frame.at, state: frame.state, checkedAt: Date.now() });
   const uncover = async () => {
     const load = ++loads.current;
     const said = await loadedPage(name);
@@ -52,7 +45,26 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
     if (said?.broken) setView(session, (view) => ({ broken: { ...view.broken, [frame.id]: true } }));
     if (!said?.gone && !said?.dead) setLoaded(key);
   };
-  // Reloaded meanwhile (Play's Reload, or a new url): cancel any queued crash reload.
+  // Reload a live page whose disk revision (`frame.at`) or readiness advanced without hot reload mutating its DOM
+  // (including while the Mockups tab sat behind the Chat tab or on another feature).
+  useEffect(() => {
+    const was = seen.current;
+    const now = Date.now();
+    seen.current = { url: frame.url, at: frame.at, state: frame.state, checkedAt: now };
+    if (!frame.url || gone || frame.url !== was.url) return;
+    const becameReady = frame.state === "ready" && was.state !== "ready";
+    if (frame.at === was.at && !becameReady) return;
+    if (!becameReady && lastChangedAt(name) > was.checkedAt) return;
+    if (loaded !== key) {
+      setRetry((n) => n + 1);
+      return;
+    }
+    loads.current++;
+    setLoaded("");
+    void refreshPage(name).then((ok) => {
+      if (!ok) setRetry((n) => n + 1);
+    });
+  }, [name, frame.url, frame.at, frame.state, gone]);
   useEffect(() => () => clearTimeout(retryTimer.current), [key]);
   useEffect(() => {
     const bump = () => {
@@ -96,23 +108,25 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   );
 }
 
-export const FrameView = memo(function FrameView({ id, handOpen = false }: { id: string; handOpen?: boolean }) {
+export const FrameView = memo(function FrameView({ id, interactive = false, offline = false }: { id: string; interactive?: boolean; offline?: boolean }) {
   const session = useSession();
-  const f = useBoard((board) => board?.frames.find((each) => each.id === id) ?? null);
-  const color = useBoard((board) => (board ? agentOf(board, id)?.color : undefined));
-  const dim = useBoard((board) => dimmed(board, id));
-  const canRetry = useBoard((board) => !!board && board.picked !== id);
-  const fixingErr = useBoard((board) => {
-    const frame = board?.frames.find((each) => each.id === id);
-    return frame ? fixing(board, frame) : false;
-  });
+  const feature = useFeature();
+  const board = useBoard((each) => each);
+  const f = board?.frames.find((each) => each.id === id) ?? null;
+  const fid = board ? featureId(board) : (feature ?? 0);
+  const color = board ? agentOf(board, id)?.color : undefined;
+  const dim = dimmed(board, id);
+  const canRetry = !!board && board.picked !== id;
+  const fixingErr = f ? fixing(board, f) : false;
+  const gone = useView((view) => !!view.gone[id]);
   const broken = useView((view) => !!view.broken[id]) || fixingErr;
   const reload = useView((view) => view.reloads[id] ?? 0);
-  const played = useView((view) => view.play?.frame === id);
+  const full = useView((view) => view.full[fid] === id);
   const selected = useView((view) => view.selection.some((chip) => chip.frame === id));
   if (!f) return null;
   const built = f.kind === "built";
-  const playable = f.state !== "drawing" && !!(f.url || f.shot) && !broken;
+  const ready = f.state !== "drawing" && !!(f.url || f.shot) && !broken;
+  const live = interactive && f.state !== "drawing" && !!f.url && !gone && !broken;
   return (
     <div
       data-frame={id}
@@ -121,20 +135,20 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
       data-w={f.w}
       data-h={f.h}
       data-group-color={color}
-      className={cx("frame-wrap", built && "frame-slide", dim && !selected && "frame-dim", played && "frame-played")}
+      className={cx("frame-wrap", built && "frame-slide", dim && !selected && "frame-dim", full && "frame-played")}
     >
-      <FrameLabel frame={f} handOpen={handOpen} playable={playable} broken={broken} fixing={fixingErr || (broken && f.state === "drawing")} />
-      <div className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting", handOpen && playable && "cursor-pointer")}>
+      <FrameLabel frame={f} fid={fid} ready={ready} broken={broken} offline={offline} />
+      <div data-live={live || undefined} className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting")}>
         <FramePage frame={f} name={pageName(session, id)} reload={reload} />
       </div>
       {f.state === "failed" && !built && (
         <div className="frame-fail">
           <div className="flex w-80 flex-col items-center gap-3 rounded-surface border border-destructive-border bg-card p-4 text-center shadow-mockup-control">
             <Warning className="size-5 text-destructive" />
-            <div className="text-sm font-medium">{f.step?.startsWith("Didn't start") ? "This direction didn't start" : f.step ? "This direction failed" : "This direction stopped halfway"}</div>
-            <div className="text-xs text-quiet-foreground">{f.step ? f.step.replace(/^Didn't start:\s*/, "") || f.step : "The model stopped answering. What's drawn so far stays."}</div>
+            <div className="text-sm font-medium">{f.step?.startsWith("Didn't start") ? "This direction didn't start" : "This drawing failed"}</div>
+            <div className="text-xs text-quiet-foreground">What&apos;s drawn so far stays.</div>
             {canRetry && (
-              <Button size="sm" variant="secondary" onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
+              <Button size="sm" variant="secondary" disabled={offline} onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
                 <Reload />
                 Retry
               </Button>
@@ -142,206 +156,72 @@ export const FrameView = memo(function FrameView({ id, handOpen = false }: { id:
           </div>
         </div>
       )}
-      <Pins frame={id} />
     </div>
   );
 });
 
-function FrameLabel({ frame: f, handOpen, playable, broken, fixing: isFixing }: { frame: BoardFrame; handOpen: boolean; playable: boolean; broken: boolean; fixing: boolean }) {
+function FrameLabel({ frame: f, fid, ready, broken, offline }: { frame: BoardFrame; fid: number; ready: boolean; broken: boolean; offline: boolean }) {
   const session = useSession();
-  const tool = useView((view) => view.tool);
-  const picked = useBoard((board) => board?.picked ?? null);
-  const color = useBoard((board) => (board ? agentOf(board, f.id)?.color : undefined));
-  const selected = useView((view) => view.selection.some((chip) => chip.frame === f.id && !chip.selector));
+  const board = useBoard((each) => each);
   const gone = useView((view) => !!view.gone[f.id]);
+  const ideasPending = useView((view) => !!view.ideasPending[fid]);
   const [waking, setWaking] = useState(false);
+
   const wake = async () => {
     setWaking(true);
     const why = await wakePage(session, f.id);
     setWaking(false);
     if (why) showToast(why, { tone: "error" });
   };
+
   const built = f.kind === "built";
+  const buildState = frameBuildState(board, f);
+  const dirs = board ? directions(board) : [];
+  const showMoreIdeas = !built && f.state !== "drawing" && buildState === "idle" && dirs.at(-1)?.id === f.id;
+  const openFull = () => setView(session, (view) => ({ full: { ...view.full, [fid]: f.id } }));
+
   return (
-    <div
-      className="frame-label"
-      onPointerDown={(e) => {
-        if (tool !== "hand" || !(e.target as Element).closest("[data-frame-title]")) e.stopPropagation();
-      }}
-    >
+    <div className="frame-label" onPointerDown={(e) => e.stopPropagation()}>
       <div className="frame-row">
-        <button
-          data-frame-title={f.id}
-          className={cx("frame-name cursor-pointer", selected && "text-ring")}
-          onClick={(e) => {
-            if (tool === "hand") {
-              if (e.detail === 0 && handOpen && playable) openPlay(session, f.id);
-              return;
-            }
-            if (e.detail < 2) pickEl(session, wholeFrame(f), "add", e.shiftKey);
-          }}
-          onDoubleClick={() => {
-            if (tool !== "hand" && playable) openPlay(session, f.id);
-          }}
-        >
-          {f.name}
-        </button>
-        <span className="frame-tag frame-level">{frameTag(f)}</span>
-        {isFixing ? (
-          <span className="frame-tag frame-state">Fixing</span>
-        ) : f.state === "drawing" && (
-          <span data-group-color={color} className="frame-tag frame-state frame-drawing">
-            {built ? (f.step ?? "Building") : "Drawing"}
-          </span>
-        )}
-        {f.state === "stopped" && <span className="frame-tag frame-state">Stopped</span>}
-        {built && f.state === "failed" && <span className="frame-tag frame-state">Failed</span>}
+        <span className="frame-name text-label font-medium text-foreground">{f.name}</span>
+        <VersionControls frame={f} offline={offline} />
+        {f.state === "drawing" && buildState !== "building" && <span className="shrink-0 text-xs text-muted-foreground">Drawing</span>}
         {f.state === "stopped" && (
-          <button className="frame-btn frame-continue cursor-pointer" onClick={() => act(session, { verb: "continue", frame: f.id })}>
-            Continue
-          </button>
+          <>
+            <span className="shrink-0 text-xs text-muted-foreground">Stopped</span>
+            <button type="button" disabled={offline} className="frame-btn frame-continue cursor-pointer disabled:cursor-not-allowed disabled:opacity-disabled" onClick={() => act(session, { verb: "continue", frame: f.id })}>
+              Continue
+            </button>
+          </>
         )}
-        {picked === f.id && (
-          <span className="frame-tag frame-state frame-chosen">
-            <Check className="size-3" />
-            Chosen
-          </span>
-        )}
+        {built && f.state === "failed" && <span className="shrink-0 text-xs text-destructive">Failed</span>}
         <span className="flex-1" />
-        {f.state !== "drawing" && (f.url || f.shot) && !broken && (
-          <button className="frame-btn frame-play cursor-pointer" title="Play" aria-label={`Play ${f.name}`} onClick={() => playable && openPlay(session, f.id)}>
-            <Play className="size-3.5" />
-            <span className="frame-word">Play</span>
+        {showMoreIdeas && (
+          <button
+            type="button"
+            title="More ideas"
+            aria-label="More ideas"
+            disabled={offline || ideasPending}
+            onClick={() => void moreIdeas(session, fid)}
+            className="frame-btn frame-ideas cursor-pointer disabled:cursor-not-allowed disabled:opacity-disabled"
+          >
+            <Sparkle className="size-3" />
+            <span className="frame-word">{ideasPending ? "Adding ideas…" : "More ideas"}</span>
           </button>
         )}
         {gone && f.url && (
-          <button className="frame-btn frame-reload cursor-pointer" title="Its page's server stopped: start it again" disabled={waking} onClick={() => void wake()}>
+          <button type="button" className="frame-btn frame-reload cursor-pointer" title="Its page's server stopped: start it again" disabled={waking || offline} onClick={() => void wake()}>
             <Reload className="size-3" />
             <span className="frame-word">{waking ? "Starting…" : "Reload"}</span>
           </button>
         )}
-        {!built && hasPage(f) && picked !== f.id && !broken && (
-          <button className="frame-btn frame-build cursor-pointer" onClick={() => act(session, { verb: "build", frame: f.id })}>
-            Build this
-            {picked && <span className="frame-instead">instead</span>}
+        {ready && (
+          <button type="button" className="frame-btn frame-play frame-expand cursor-pointer" title="Full screen" aria-label={`Full screen ${f.name}`} onClick={openFull}>
+            <Expand className="size-3.5" />
           </button>
         )}
+        <BuildControls frame={f} broken={broken} offline={offline} />
       </div>
     </div>
-  );
-}
-
-// ---------- pins ----------
-function Pins({ frame }: { frame: string }) {
-  const pins = useBoard((board) => board?.pins);
-  const draft = useView((view) => view.draft);
-  return (
-    <>
-      {pins?.filter((pin) => pin.frame === frame).map((pin) => <CommentPin key={pin.n} pin={pin} />)}
-      {draft?.frame === frame && <Draft />}
-    </>
-  );
-}
-const Anchor = ({ x, y, children }: { x: number; y: number; children: ReactNode }) => (
-  <div className="pin-anchor" data-x={x} data-y={y} onPointerDown={(e) => e.stopPropagation()}>
-    {children}
-  </div>
-);
-function CommentPin({ pin }: { pin: BoardPin }) {
-  const session = useSession();
-  const open = useView((view) => view.comment === pin.n);
-  return (
-    <Anchor x={pin.x} y={pin.y}>
-      <button
-        type="button"
-        aria-label={`Comment ${pin.n}`}
-        aria-expanded={open}
-        className={cx("comment-pin cursor-pointer", pin.state === "done" && "pin-done")}
-        onClick={() => setView(session, { comment: open ? null : pin.n, draft: null })}
-      >
-        {pin.state === "done" ? <Check className="size-3" /> : pin.n}
-      </button>
-      {open && <CommentPop pin={pin} />}
-    </Anchor>
-  );
-}
-function CommentPop({ pin }: { pin: BoardPin }) {
-  const session = useSession();
-  const pop = usePopSide();
-  return (
-    <div ref={pop} className="pin-pop glass">
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 break-words whitespace-pre-wrap text-sm">{pin.text}</span>
-        <button type="button" className="cursor-pointer text-muted-foreground hover:text-foreground" aria-label="Close" onClick={() => setView(session, { comment: null })}>
-          <X className="size-3.5" />
-        </button>
-      </div>
-      <div className="flex items-center justify-between gap-2 text-xs text-quiet-foreground">
-        <span className="truncate">{pin.el?.name}</span>
-        <span className={cx("shrink-0", pin.state === "done" && "text-success")}>{pinState(pin)}</span>
-      </div>
-    </div>
-  );
-}
-
-/** A pin's popover: near the canvas's right edge it opens to the pin's left, so it's never cut off. */
-function usePopSide() {
-  const pop = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const edge = stageEl()?.getBoundingClientRect().right ?? innerWidth;
-    pop.current?.toggleAttribute("data-left", pop.current.getBoundingClientRect().right > edge);
-  }, []);
-  return pop;
-}
-
-/** A comment being written where the comment tool clicked. */
-function Draft() {
-  const session = useSession();
-  const draft = useView((view) => view.draft)!;
-  const next = useFeaturesOf(session, (all) => Math.max(0, ...all.flatMap((each) => each.pins.map((pin) => pin.n))) + 1);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const pop = usePopSide();
-  const drop = () => setView(session, { draft: null });
-  const send = async () => {
-    const trimmed = text.trim();
-    if (!trimmed || sending) return;
-    setSending(true);
-    const { frame, x, y, el } = draft;
-    const ok = await act(session, { verb: "pin", frame, x, y, el, text: trimmed });
-    setSending(false);
-    if (ok) setView(session, (view) => (view.draft?.frame === frame && view.draft.x === x && view.draft.y === y ? { draft: null } : {}));
-  };
-  return (
-    <Anchor x={draft.x} y={draft.y}>
-      <div className="comment-pin">{next}</div>
-      <div ref={pop} className="pin-pop glass">
-        <textarea
-          autoFocus
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              drop();
-            }
-          }}
-          placeholder="Leave feedback..."
-          className="min-h-16 w-full resize-none bg-transparent text-sm outline-none placeholder:text-faint-foreground"
-        />
-        <div className="flex justify-end gap-2">
-          <Button size="xs" variant="ghost" onClick={drop}>
-            Cancel
-          </Button>
-          <Button size="xs" disabled={sending || !text.trim()} onClick={() => void send()}>
-            Comment
-          </Button>
-        </div>
-      </div>
-    </Anchor>
   );
 }

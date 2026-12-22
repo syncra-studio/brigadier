@@ -82,18 +82,37 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const [holder] = useState(() => Object.assign(document.createElement("div"), { className: "contents" }));
   const homeSlot = useRef<HTMLDivElement | null>(null);
   const floatSlot = useRef<HTMLElement | null>(null);
+  const savedFocus = useRef<{ el: HTMLElement; start: number | null; end: number | null } | null>(null);
+  const lastActive = useRef(active);
+  if (lastActive.current !== active) {
+    lastActive.current = active;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && holder.contains(focused)) {
+      const box = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused : null;
+      savedFocus.current = { el: focused, start: box?.selectionStart ?? null, end: box?.selectionEnd ?? null };
+    }
+  }
   const [hosted, setHosted] = useState(false);
   const attach = useCallback(
     (target: HTMLElement | null) => {
       if (!target || holder.parentElement === target) return;
       const move = (target as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
+      let moved = false;
       if (holder.isConnected && move) {
         try {
           move.call(target, holder, null);
-          return;
+          moved = true;
         } catch {}
       }
-      target.append(holder);
+      if (!moved) target.append(holder);
+      const restore = savedFocus.current;
+      if (restore && holder.contains(restore.el) && !restore.el.closest("[inert]")) {
+        savedFocus.current = null;
+        restore.el.focus({ preventScroll: true });
+        if ((restore.el instanceof HTMLInputElement || restore.el instanceof HTMLTextAreaElement) && restore.start !== null && restore.end !== null) {
+          restore.el.setSelectionRange(restore.start, restore.end);
+        }
+      }
     },
     [holder],
   );
@@ -104,6 +123,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
     },
     [attach],
   );
+  const activeTabRef = useRef(tabs.find((tab) => tab.id === active));
+  activeTabRef.current = tabs.find((tab) => tab.id === active);
   const claim = useCallback(
     (surface: HTMLElement) => {
       floatSlot.current = surface;
@@ -112,6 +133,17 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
       return () => {
         if (floatSlot.current !== surface) return;
         floatSlot.current = null;
+        // Another minichat tab coming to front will claim directly via moveBefore in this commit; otherwise return to
+        // Chat right now before React detaches a closed tab from the DOM (preserving moveBefore and scroll state).
+        const nextKind = activeTabRef.current?.kind;
+        if (nextKind === "mockups" || nextKind === "mockup" || nextKind === "note") {
+          queueMicrotask(() => {
+            if (floatSlot.current !== null) return;
+            attach(homeSlot.current);
+            setHosted(false);
+          });
+          return;
+        }
         attach(homeSlot.current);
         setHosted(false);
       };
@@ -161,7 +193,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                 ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                   <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
                 ) : tab.kind === "mockups" || tab.kind === "mockup" ? (
-                  <LazyMockupsTab session={owner} active={tab.id === active} />
+                  <LazyMockupsTab session={owner} feature={tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined} active={tab.id === active} />
                 ) : tab.kind === "schedule" ? (
                   <LazyScheduleTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "scheduled" ? (

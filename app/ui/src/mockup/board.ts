@@ -1,35 +1,36 @@
-// The session's mockup board as Rust pushes it (`board` on each thread snapshot and change), and what only the canvas
-// holds: its tool, the picks, play, the open comment and one being written.
+// The session's mockup boards as Rust pushes them (`board` on each thread snapshot and change), and what only the
+// canvas holds: its tool, picks, full-screen frame, focused frame, and per-page live status.
 import { createContext, useContext, useSyncExternalStore } from "react";
 
 import { featureId, features } from "../../../shared/board";
-import { boardStatus, statusWaits, type Board, type BoardAgent, type BoardEl, type BoardFrame } from "../../../shared/mockup";
+import { boardStatus, statusWaits, type Board, type BoardEl, type BoardFrame } from "../../../shared/mockup";
+import { openTab, tabsOf } from "../shell/tab-store";
 
 /** A picked thing of a frame's page; an empty selector is the whole frame. */
 export type Chip = BoardEl;
 export const sameChip = (a: Chip, b: Chip) => a.frame === b.frame && a.selector === b.selector;
 export const wholeFrame = (frame: BoardFrame): Chip => ({ frame: frame.id, name: frame.name, selector: "" });
 
-export type Device = "desktop" | "tablet" | "phone";
+export type Tool = "live" | "hand" | "point";
+
 export type View = {
-  /** The feature shown, by its number; null is the one being worked on. */
-  feature: number | null;
-  tool: "select" | "hand" | "comment";
+  tool: Tool;
   selection: Chip[];
   /** Lit from outside the canvas: a chip, a row, a named thing in a reply. */
   hover: Chip | null;
-  play: { frame: string; device: Device } | null;
-  /** The comment pin that's open. */
-  comment: number | null;
+  /** Full-screen frame id per app area (feature id). */
+  full: Record<number, string | null>;
+  /** Last interacted/focused frame id per app area (feature id), for focus_set and Esc. */
+  focused: Record<number, string | null>;
+  /** Per-feature unread dot: lit when that area came to wait on the user while not in front. */
+  unseen: Record<number, boolean>;
+  /** Pending "More ideas" request per app area. */
+  ideasPending: Record<number, boolean>;
   /** The whole chat is open over the canvas, not its composer alone. */
   chat: boolean;
   /** The latest reply opened whole over the composer, by its id, and the one put away. */
   reading: string | null;
   dismissed: string | null;
-  /** The board came to wait on the user (ready or stopped) since its tab was last in front. */
-  unseen: boolean;
-  /** A comment pin placed and being written. */
-  draft: { frame: string; x: number; y: number; el: Chip | null } | null;
   /** Frames whose page's server is gone: they show their picture. */
   gone: Record<string, boolean>;
   /** Frames whose page shows an error instead of itself: they wait, quietly, for its fix. */
@@ -40,18 +41,17 @@ export type View = {
 // Where an older build kept the minichat's place and size.
 for (const key of Object.keys(localStorage)) if (key.startsWith("board.minichat.")) localStorage.removeItem(key);
 
-const fresh = (session: string): View => ({
-  feature: null,
-  tool: "select",
+const fresh = (): View => ({
+  tool: "live",
   selection: [],
   hover: null,
-  play: null,
-  comment: null,
+  full: {},
+  focused: {},
+  unseen: {},
+  ideasPending: {},
   chat: false,
   reading: null,
   dismissed: null,
-  unseen: false,
-  draft: null,
   gone: {},
   broken: {},
   reloads: {},
@@ -63,16 +63,7 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
-/** The builder's stand-in, from the pick until the real one joins the board: the Built frame is never still. */
-export const standIn = (agent: BoardAgent) => agent.id.startsWith("stand-in:");
-function staffed(board: Board): Board {
-  const made = board.phase === "building" && board.frames.find((f) => f.kind === "built" && f.state === "drawing");
-  const color = board.agents.find((a) => a.frame === board.picked)?.color;
-  if (!made || !color || board.agents.some((a) => a.role === "builder")) return board;
-  return { ...board, agents: [...board.agents, { id: `stand-in:${made.id}`, role: "builder", frame: made.id, name: "Builder", model: "", color, state: "working", line: made.step ?? "" }] };
-}
-
-/** Room between frame rows so fixed-size labels and size badges never overlap the row above at low zoom (e.g. 25%). */
+/** Room between frame rows so fixed-size headers never overlap the row above at low zoom. */
 const ROW_GAP = 300;
 function spaced(board: Board): Board {
   if (board.frames.length < 2) return board;
@@ -91,7 +82,7 @@ function spaced(board: Board): Board {
   return moved ? { ...board, frames: board.frames.map((f) => ({ ...f, y: f.y + (shift.get(f.y) ?? 0) })) } : board;
 }
 
-const dressed = (board: Board): Board => ({ ...spaced(staffed(board)), ...(board.more && { more: board.more.map(dressed) }) });
+const dressed = (board: Board): Board => ({ ...spaced(board), ...(board.more && { more: board.more.map(dressed) }) });
 
 const pushed = new Map<string, Board | null>();
 /** Rust's push: a board, or null once there's none. Undefined is a frame that didn't carry one. */
@@ -102,35 +93,67 @@ export function setBoard(session: string, board: Board | null | undefined): void
   const now = board && dressed(board);
   boards.set(session, now);
   if (!was) return notify();
-  // Its tab's blue dot: lit as a feature comes to wait on the user, out once none does or its tab is looked at.
   const before = new Map(features(was).map((each) => [featureId(each), boardStatus(each).phase]));
-  const moved = features(now).filter((each) => boardStatus(each).phase !== before.get(featureId(each)));
-  const gone = features(now).length < before.size;
-  const change: Partial<View> = {};
-  if (moved.some((each) => statusWaits(boardStatus(each)))) change.unseen = true;
-  else if ((moved.length || gone) && !features(now).some((each) => statusWaits(boardStatus(each)))) change.unseen = false;
-  // A feature just started is the one shown.
-  if (moved.some((each) => !before.has(featureId(each)))) change.feature = null;
-  setView(session, change);
+  const after = features(now);
+  const unseen = { ...viewOf(session).unseen };
+  let unseenChanged = false;
+  for (const each of after) {
+    const fid = featureId(each);
+    const prev = before.get(fid);
+    const next = boardStatus(each).phase;
+    if (next !== prev) {
+      if (statusWaits(boardStatus(each))) {
+        unseen[fid] = true;
+        unseenChanged = true;
+      } else if (unseen[fid]) {
+        unseen[fid] = false;
+        unseenChanged = true;
+      }
+    }
+  }
+  for (const fid of before.keys()) {
+    if (!after.some((each) => featureId(each) === fid) && unseen[fid]) {
+      delete unseen[fid];
+      unseenChanged = true;
+    }
+  }
+  // A new app area opens quietly behind when another Mockups tab is open already.
+  const added = after.filter((each) => !before.has(featureId(each)));
+  if (added.length) {
+    const tabs = tabsOf(session).tabs;
+    if (tabs.some((t) => t.kind === "mockups")) {
+      for (const each of added) {
+        const target = String(featureId(each));
+        if (!tabs.some((t) => t.kind === "mockups" && t.target === target)) openTab(session, "mockups", target, undefined, true);
+      }
+    }
+  }
+  if (unseenChanged) setView(session, { unseen });
+  else notify();
 }
+
 /** Every feature of the session's board, whichever is shown; a stable value while nothing changed. */
 export const wholeBoard = (session: string): Board | null => boards.get(session) ?? null;
-/** The feature shown: the one switched to, else the one being worked on. */
-export function boardOf(session: string): Board | null {
+
+/** The feature board for `feature`, or the front feature when `feature` is undefined. */
+export function boardOf(session: string, feature?: number): Board | null {
   const board = wholeBoard(session);
-  const shown = views.get(session)?.feature;
-  return features(board).find((each) => featureId(each) === shown) ?? board;
+  if (feature === undefined || !Number.isFinite(feature)) return board;
+  return features(board).find((each) => featureId(each) === feature) ?? null;
 }
-/** Shows the feature `frame` is on. */
-export function showFeatureOf(session: string, frame: string): void {
-  const board = features(wholeBoard(session)).find((each) => each.frames.some((f) => f.id === frame));
-  if (board) setView(session, { feature: featureId(board) });
+
+/** Finds the feature id that owns `frame`. */
+export function featureOfFrame(session: string, frame: string): number | undefined {
+  const found = features(wholeBoard(session)).find((each) => each.frames.some((f) => f.id === frame));
+  return found ? featureId(found) : undefined;
 }
-/** Names one feature's canvas in its session: its camera is its own. */
-export const canvasOf = (session: string) => `${session}:${boardOf(session)?.id ?? 0}`;
+
+/** Names one feature's canvas in its session: each app area tab owns its own camera. */
+export const canvasOf = (session: string, feature?: number) => `${session}:${feature ?? boardOf(session)?.id ?? 0}`;
+
 export function viewOf(session: string): View {
   let view = views.get(session);
-  if (!view) views.set(session, (view = fresh(session)));
+  if (!view) views.set(session, (view = fresh()));
   return view;
 }
 export function setView(session: string, change: Partial<View> | ((view: View) => Partial<View>)): void {
@@ -139,8 +162,8 @@ export function setView(session: string, change: Partial<View> | ((view: View) =
   notify();
 }
 
-export function useBoardOf<T>(session: string, pick: (board: Board | null) => T): T {
-  return useSyncExternalStore(subscribe, () => pick(boardOf(session)));
+export function useBoardOf<T>(session: string, pick: (board: Board | null) => T, feature?: number): T {
+  return useSyncExternalStore(subscribe, () => pick(boardOf(session, feature)));
 }
 export const useWholeBoard = (session: string) => useSyncExternalStore(subscribe, () => wholeBoard(session));
 /** As `useBoardOf`, over every feature of the session's board; `pick` gives a stable value. */
@@ -151,16 +174,18 @@ export function useViewOf<T>(session: string, pick: (view: View) => T): T {
   return useSyncExternalStore(subscribe, () => pick(viewOf(session)));
 }
 
-/** The session whose board the canvas, its card and its minichat show. */
+/** The session and app area (feature) whose board the canvas and minichat show. */
 export const BoardSession = createContext("");
+export const BoardFeature = createContext<number | undefined>(undefined);
 export const useSession = () => useContext(BoardSession);
-export const useBoard = <T>(pick: (board: Board | null) => T) => useBoardOf(useSession(), pick);
+export const useFeature = () => useContext(BoardFeature);
+export const useBoard = <T>(pick: (board: Board | null) => T) => useBoardOf(useSession(), pick, useFeature());
 export const useView = <T>(pick: (view: View) => T) => useViewOf(useSession(), pick);
 export const onBoards = subscribe;
 
 /**
- * A pick on the canvas, for the minichat's input: `add` puts a new chip at the caret, every click; `replace` (a double
- * click stepping outward) swaps the chip it just added, nothing typed after it; `drop` takes that chip out.
+ * A pick on the canvas, for the minichat's input: `add` puts a new chip at the caret, every click; `replace` swaps the
+ * chip it just added; `drop` takes that chip out.
  */
 export type PickHow = "replace" | "add" | "drop";
 type Picker = (chip: Chip | null, how: PickHow) => void;
@@ -182,4 +207,3 @@ export function pickEl(session: string, chip: Chip | null, how: PickHow, more = 
   queue.push([chip, how]);
   waiting.set(session, queue);
 }
-

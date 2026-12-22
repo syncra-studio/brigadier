@@ -20,10 +20,12 @@ export const pageName = (session: string, frame: string) => `board:${session}:${
 
 /** Each page that drew nothing yet, by its frame's name: it stays behind the frame's last picture until it draws. */
 const blanks = new Set<string>();
+const changedAt = new Map<string, number>();
 const heard = new Set<() => void>();
 const hear = (told: () => void) => (heard.add(told), () => void heard.delete(told));
 const ask: AskPage = async (name, question) => {
   const said: PageAnswer | null = (await window.brigadierShell?.mockupBoard?.(name, question).catch(() => null)) ?? null;
+  if (said?.changed?.length) changedAt.set(name, Date.now());
   if (typeof said?.blank === "boolean" && said.blank !== blanks.has(name)) {
     if (said.blank) blanks.add(name);
     else blanks.delete(name);
@@ -31,6 +33,13 @@ const ask: AskPage = async (name, question) => {
   }
   return said;
 };
+/** When a frame's live page last mutated by itself (hot reload). */
+export const lastChangedAt = (name: string) => changedAt.get(name) ?? 0;
+/** Reloads a frame's live page in place; false when no live frame took it, so the caller mounts a fresh iframe. */
+export async function refreshPage(name: string): Promise<boolean> {
+  const said = (await window.brigadierShell?.mockupBoard?.(name, { refresh: true }).catch(() => null)) as { refreshing?: boolean } | null;
+  return said?.refreshing === true;
+}
 /** Whether a page drew nothing yet. Not every page has a watch, so a blank one is asked again each second until it draws. */
 export function useBlankPage(name: string) {
   const blank = useSyncExternalStore(hear, () => blanks.has(name));
