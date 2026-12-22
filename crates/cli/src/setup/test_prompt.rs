@@ -82,11 +82,14 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
             // Its last line, the CLI's own words, without the terminal's escapes.
             let reason = adapters::setup::reason(failure.why.as_bytes()).unwrap_or(failure.why);
             let kind = adapters::classify(&reason);
-            // It works all the same: its local models need no account, and a limit ends by itself.
-            if !local.is_empty() || matches!(kind, Some(adapters::Event::Limited(..))) {
+            let signed_out = failure.sign_in || matches!(kind, Some(adapters::Event::SignIn(_)));
+            // It works all the same: a limit ends by itself, and its local models need no account.
+            let local_only = signed_out || matches!(kind, Some(adapters::Event::OutOfCredits));
+            if matches!(kind, Some(adapters::Event::Limited(..)))
+                || (local_only && !local.is_empty())
+            {
                 return Ok(json!({"ok": true, "passed": true}));
             }
-            let signed_out = failure.sign_in || matches!(kind, Some(adapters::Event::SignIn(_)));
             let login = (a.sign_in())
                 .filter(|_| signed_out)
                 .map(|(_, words)| format!("{} {}", a.bin().0, words.join(" ")));

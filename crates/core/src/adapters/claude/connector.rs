@@ -93,14 +93,19 @@ impl Reach for super::Claude {
 
     /// Those its config names; none, or an account last checked as one with none: why.
     fn connectors(&self, spec: Option<&Spec>) -> Connectors {
-        let names = connectors(spec);
+        let mut names = connectors(spec);
         let own = Spec::default();
         let spec = spec.unwrap_or(&own);
         let id = (spec.account.as_ref()).map_or(Some(""), |(_, home)| home.file_name()?.to_str());
         let data = crate::data_of(spec);
         let checked = crate::checked::kept_on(&data, self.name(), id, Path::new(&spec.cwd));
         let out = checked.is_some_and(|c| c["signed_in"] == false || c["how"] == "API key");
-        let note = if self.exe().is_none() {
+        let missing = self.exe().is_none();
+        // Its config still names those of an account since signed out: none can be called.
+        if missing || out {
+            names.clear();
+        }
+        let note = if missing {
             None
         } else if out {
             Some(
