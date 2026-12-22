@@ -284,7 +284,7 @@ function AgentRow({
       <AgentMark agent={agent} dim={!on} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className={cx(ROW_TITLE, !on && "text-quiet-foreground")}>{agent.label}</span>
+          <span className={cx(ROW_TITLE, "shrink-0 whitespace-nowrap", !on && "text-quiet-foreground")}>{agent.label}</span>
           {plan && <PlanChip plan={plan} />}
         </span>
         <span className="flex min-w-0 items-center gap-1.75">
