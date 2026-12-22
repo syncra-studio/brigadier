@@ -171,7 +171,19 @@ pub fn drive(input: &Value) -> Option<Value> {
         if !plain(Path::new(exe)) {
             return None;
         }
-        let command = format!("{exe}{rest}");
+        let words = (cfg!(unix) && rest.contains('\\'))
+            .then(|| crate::agent::plain_words(line.trim_start()))
+            .flatten();
+        let command = match words {
+            Some(w) => {
+                let mut out = exe.to_string();
+                for arg in w.into_iter().skip(1) {
+                    out.push_str(&format!(" '{}'", arg.replace('\'', "'\"'\"'")));
+                }
+                out
+            }
+            None => format!("{exe}{rest}"),
+        };
         // Already the rule's path: nothing to change.
         if command == line.trim_start() {
             return None;

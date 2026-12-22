@@ -44,12 +44,12 @@ export function TestFailed({ failures }: { failures: TestFailure[] }) {
  * While a sign-in runs: the device code to enter on its page, or, for when the browser can't hand the sign-in back, a
  * field for the code its page shows. `account`: an added account's sign-in. Nothing otherwise.
  */
-export function SetupCode({ agent, run, account }: { agent: Agent; run: Run | null | undefined; account?: string }) {
+export function SetupCode({ agent, label, run, account }: { agent: Agent; label?: string; run: Run | null | undefined; account?: string }) {
   if (!run?.running || !run.code_page) return null;
   return run.device_code ? (
     <DeviceCode page={run.code_page} code={run.device_code} />
   ) : (
-    <ConnectCode agent={agent} runId={run.id} page={run.code_page} account={account} />
+    <ConnectCode agent={agent} label={label ?? agent.label} runId={run.id} page={run.code_page} account={account} />
   );
 }
 
@@ -70,7 +70,7 @@ export function DeviceCode({ page, code }: { page: string; code: string }) {
 }
 
 /** For when the browser can't hand the sign-in back: a link to the page that shows a code, and a field to paste it into. */
-function ConnectCode({ agent, runId, page, account }: { agent: Agent; runId: string; page: string; account?: string }) {
+function ConnectCode({ agent, label, runId, page, account }: { agent: Agent; label: string; runId: string; page: string; account?: string }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,7 +123,7 @@ function ConnectCode({ agent, runId, page, account }: { agent: Agent; runId: str
       </p>
       <div className="flex min-w-0 items-center gap-2">
         <Input
-          aria-label={`Code for ${agent.label}`}
+          aria-label={`Code for ${label}`}
           placeholder="Paste the code from the page"
           autoComplete="off"
           autoCorrect="off"

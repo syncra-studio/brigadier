@@ -2,19 +2,21 @@
 // One with a key runs as that press, so the two never differ. The places it opens are places.tsx's.
 import type { ReactNode } from "react";
 
+import { featureId, features } from "../../../shared/board";
 import { openFeedback } from "../feedback/state";
 import { spaceProject } from "../home/start";
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Undo, Unpin, X } from "../icons";
 import { Mic } from "../icons/browser";
 import { SquarePlus } from "../icons/note";
 import { SpacesIcon } from "../icons/sidebar";
+import { useWholeBoard } from "../mockup/board";
+import { openBoard } from "../mockup/board-card";
 import { useMoveNote } from "../note/top-bar";
 import { startTour } from "../onboarding/tour";
 import { prCommands, runPrCommand } from "../panel/create-pr";
 import { openReview } from "../panel/open";
 import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
-import { newSchedule } from "../scheduled/route";
 import { toggleSide, useSide } from "../shell/right-panel";
 import { toggleSummary } from "../shell/summary-pane";
 import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-store";
@@ -54,13 +56,15 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
   const composing = [...document.querySelectorAll("[data-slot=composer]")].some((each) => each.checkVisibility() && !each.closest("[inert]"));
   const moveNote = useMoveNote();
-  const tab = (kind: "background" | "mockups" | "review" | "workers", title: string, also: string, run: () => void): Command => {
+  const boardAreas = features(useWholeBoard(thread ?? ""));
+  const tab = (kind: "background" | "mockups" | "review" | "workers", title: string, also: string, run: () => void, id = `open:${kind}`): Command => {
     const Icon = TAB_KINDS[kind].icon;
-    return { id: `open:${kind}`, title, also, icon: <Icon />, run };
+    return { id, title, also, icon: <Icon />, run };
   };
   return [
     { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: () => openHome(spaceProject()) },
     press("new-note", "New note", <TAB_KINDS.note.icon />, "write"),
+    press("new-schedule", "New schedule", <TAB_KINDS.schedule.icon />, "scheduled repeat every"),
     ...(moveNote ? [{ id: "move-note", title: "Move note to project…", also: "change", icon: <Folder />, run: moveNote }] : []),
     ...(chat
       ? [
@@ -81,7 +85,9 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
             ? [
                 tab("workers", "Agents", "workers subagents tab", () => openTab(thread, "workers")),
                 tab("background", "Background history", "tab ran", () => openTab(thread, "background")),
-                tab("mockups", "Mockups", "designs options tab", () => openTab(thread, "mockups")),
+                ...(boardAreas.length
+                  ? boardAreas.map((area) => tab("mockups", area.title || "Mockups", "mockups designs options tab", () => openBoard(thread, featureId(area)), `open:mockups:${featureId(area)}`))
+                  : [tab("mockups", "Mockups", "designs options tab", () => openBoard(thread))]),
               ]
             : []),
           ...(front && front !== CHAT ? [{ id: "close", title: "Close tab", icon: <X />, keys: keysOf("close")[0], run: () => closeTab(owner, front) }] : []),
@@ -107,7 +113,6 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     press("sidebar", "Toggle sidebar", <Sidebar />, "show hide left"),
     press("focus-sidebar", "Go to the sidebar", <Sidebar />, "focus keyboard"),
     ...(here === ALL_SPACES ? [] : [{ id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) }]),
-    { id: "new-schedule", title: "New schedule…", also: "scheduled repeat every", icon: <TAB_KINDS.background.icon />, run: newSchedule },
     press("clear", "Clear finished chats", <ArrowDown />, "archive space"),
     { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },
     allSpaces

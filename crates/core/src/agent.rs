@@ -258,6 +258,7 @@ pub(crate) fn piped(line: &str) -> Vec<&str> {
         }
         match (quote, ch) {
             (Some('"'), '\\') => escaped = true,
+            (None, '\\') if !cfg!(windows) => escaped = true,
             (Some(q), ch) if ch == q => quote = None,
             (None, '\'' | '"') => quote = Some(ch),
             (None, '|') => {
@@ -328,17 +329,22 @@ fn past_cd(mut c: &str) -> Option<&str> {
     Some(c)
 }
 
-/// A command's words when it has no shell syntax but quotes; None when it has any. Inside double
-/// quotes `\$`, `` \` ``, `\"` and `\\` are the literal character, as the shell passes them.
+/// A command's words when it has no shell syntax but quotes or an unquoted Unix backslash; None
+/// when it has any. Inside double quotes `\$`, `` \` ``, `\"` and `\\` are the literal character,
+/// as the shell passes them.
 pub(crate) fn plain_words(c: &str) -> Option<Vec<String>> {
     let (mut words, mut word, mut quote, mut open) = (vec![], String::new(), None, false);
     let mut escaped = false;
     for ch in c.chars() {
         if std::mem::take(&mut escaped) {
-            match ch {
-                '$' | '`' | '"' | '\\' => word.push(ch),
-                '\n' | '!' => return None,
-                ch => word.extend(['\\', ch]),
+            match (quote, ch) {
+                (_, '\n' | '!') => return None,
+                (None, ch) => {
+                    word.push(ch);
+                    open = true;
+                }
+                (_, '$' | '`' | '"' | '\\') => word.push(ch),
+                (_, ch) => word.extend(['\\', ch]),
             }
             continue;
         }
@@ -346,6 +352,7 @@ pub(crate) fn plain_words(c: &str) -> Option<Vec<String>> {
             (_, '\n') => return None,
             (Some('\''), '\'') | (Some('"'), '"') => quote = None,
             (Some('"'), '\\') => escaped = true,
+            (None, '\\') if !cfg!(windows) => escaped = true,
             (Some('"'), '$' | '`' | '!') => return None,
             // cmd reads no single quotes: what they hold must be plain to it too.
             (Some('\''), ch) if cfg!(windows) && "&|<>()\"!".contains(ch) => return None,
@@ -364,7 +371,7 @@ pub(crate) fn plain_words(c: &str) -> Option<Vec<String>> {
             }
         }
     }
-    if quote.is_some() {
+    if quote.is_some() || escaped {
         return None;
     }
     if open || !word.is_empty() {

@@ -206,7 +206,7 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
         .filter(|s| !theirs.iter().any(|i| crate::library::same(s, i)))
         .cloned()
         .collect();
-    naked(&mut config, &own);
+    naked(&mut config, &own, &data);
     // One with no copy of Codex's own that stays on (its plugins' are off): Codex signs in to it
     // at its url, as before.
     let kept = |s: &&Value| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:"));

@@ -192,10 +192,12 @@ export function AccountRow({
           {c.error && !c.profile_unavailable && <span className="text-xs text-destructive">{c.error}</span>}
           <ErrorLine error={error} />
         </div>
-        <span className="flex w-37.5 shrink-0 items-center justify-end">
-          {limited ? <Badge variant="warning">Hit its limit</Badge> : usage}
-        </span>
-        <div className="flex min-w-24 shrink-0 items-center justify-end gap-2">
+        {(limited || usage) && (
+          <span className="flex shrink-0 items-center justify-end">
+            {limited ? <Badge variant="warning">Hit its limit</Badge> : usage}
+          </span>
+        )}
+        <div className="flex shrink-0 items-center justify-end gap-2">
           {badge}
           {showSignInButton && (
             <Button variant="soft" size="sm" disabled={!online || !c.installed || busy} onClick={onSignIn}>

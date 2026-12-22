@@ -7,11 +7,12 @@ import { userUsed } from "../browser/pause";
 import { type Peek, peek, peekHost } from "../browser/peek";
 import { useDaemonProjects, view } from "../daemon";
 import { draftKey, homeProject, setHomeDraft, useHomeDraft } from "../home/start";
+import { noteProject, useNoteProject } from "../note/meta";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { store } from "../onboarding/api";
 import { visit } from "../palette/visits";
 import { showProject } from "../projects/store";
-import { scheduledPageOf, waitingOf } from "../scheduled/route";
+import { scheduledPageOf } from "../scheduled/route";
 import { newId } from "../session/store";
 import { settingsPage } from "../settings/pages";
 import { capsView, setCapsView, sheet, type Show, useCapsView } from "../settings/plugins-nav";
@@ -189,10 +190,16 @@ function keyOf(place: Place): string | null {
   if (caps) return caps.detail === null ? "page:extensions" : `extension:${caps.detail}`;
   const note = notesPageOf(hash);
   if (note !== null) return note ? `note:${note.project}:${note.note}` : "page:notes";
-  const schedule = scheduledPageOf(hash) ?? waitingOf(hash);
+  const schedule = scheduledPageOf(hash);
   if (schedule !== null) return schedule ? `schedule:${schedule}` : "page:scheduled";
   const owner = ownerOf(place);
   if (owner === null || tab === undefined) return null;
+  if (kind === "notes") return "page:notes";
+  if (kind === "scheduled") return "page:scheduled";
+  // By itself, not its tab, so one closed since is still listed; a note once its project is read.
+  const target = kind === "note" || kind === "schedule" ? readTabsOf(owner)?.tabs.find((each) => each.id === tab)?.target : undefined;
+  if (kind === "schedule" && target) return `schedule:${target}`;
+  if (kind === "note" && target) return noteProject(target) === undefined ? null : `note:${noteProject(target)}:${target}`;
   if (kind && kind !== "new") return `tab:${owner}:${tab}`;
   return hash === "" ? place.project ? `project:${place.project}` : null : `session:${owner}`;
 }
@@ -212,7 +219,8 @@ export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
   useHistory();
   const now = placeNow();
   const page = useBrowserPage(pageOf(now.place) ?? "");
-  const key = JSON.stringify([now, page?.ready, page?.canGoBack, page?.canGoForward]);
+  const project = useNoteProject(now.place.kind === "note" ? (now.place.target ?? "") : "");
+  const key = JSON.stringify([now, page?.ready, page?.canGoBack, page?.canGoForward, project]);
   // A move to another page closes what was over the last one in the same task: one step, not two.
   useEffect(() => {
     const timer = setTimeout(look);
@@ -236,9 +244,6 @@ function reachable(place: Place): boolean {
   const { projects } = view;
   const owner = ownerOf(place);
   if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
-  // A schedule's wait goes on to its first run once there is one.
-  const wait = waitingOf(place.hash);
-  if (wait !== null && rows?.some((row) => row.schedule === wait && !row.archived)) return false;
   if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
   const note = notesPageOf(place.hash);
   if (note && deletedNotes.has(note.note)) return false;

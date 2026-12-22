@@ -1,4 +1,4 @@
-// The Mockups board's view rules and words, for both apps: its card's title and frames, its frames' tags and
+// The Mockups board's view rules and words, for both apps: its card's frames, its frames' tags and
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
 import { boardStatus, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
@@ -8,6 +8,13 @@ export const features = (board: Board | null | undefined): Board[] => (board ? [
 export const featureId = (board: Board) => board.id ?? 0;
 /** What a feature's card says, under the feature's own title. */
 export const titled = (board: Board, words: string) => [board.title, words].filter(Boolean).join(" · ");
+/** What an area's Mockups tab reads in full: its area name, with its status while at work, held or unseen. */
+export function boardTabTitle(board: Board | null | undefined, unread = false): string {
+  if (!board) return "";
+  const status = boardStatus(board);
+  const active = status.phase === "drawing" || status.phase === "building" || status.phase === "waiting" || unread;
+  return active ? titled(board, statusWords(status)) : board.title;
+}
 /** Once a direction is picked, the feature's others are drawn dimmed. A board from before features may hold several in one,
  *  so there only the picked one's own round is. */
 export function dimmed(board: Board | null, id: string): boolean {
@@ -23,22 +30,11 @@ export const directions = (board: Board) => board.frames.filter((frame) => frame
 export const frameName = (board: Board | null, id: string) => board?.frames.find((frame) => frame.id === id)?.name ?? id;
 /** The board's latest agent in `role`: one started again replaces the last. */
 export const roleOf = (board: Board, role: BoardAgent["role"]) => board.agents.findLast((a) => a.role === role);
-// A build the lead does itself has no agent of its own: its frame drawing is its work.
-export const boardWorking = (board: Board | null) => Boolean(board?.agents.some((a) => a.state === "working") || board?.frames.some((f) => f.kind === "built" && f.state === "drawing"));
 export const boardBuilt = (board: Board) => board.phase === "built";
 
 /** The frames its card shows: its directions, then the pick beside its build, then the build. */
 export const cardFrames = (board: Board) =>
   board.picked ? board.frames.filter((f) => f.kind === "built" || (f.id === board.picked && !boardBuilt(board))) : board.frames;
-
-/** The card's title: its directions drawing, then the build. */
-export function cardTitle(board: Board): string {
-  const dirs = directions(board);
-  const n = `${dirs.length} ${dirs.length === 1 ? "direction" : "directions"}`;
-  const stopped = board.phase === "designing" && !boardWorking(board) && dirs.some((f) => f.state === "stopped");
-  if (board.picked) return `${boardBuilt(board) ? "Built:" : "Building"} ${frameName(board, board.picked)}`;
-  return stopped ? `Stopped: ${n}` : board.phase === "designing" ? `Designing ${n}` : `Designed ${n}`;
-}
 
 /** The board's status in words: its minichat and the phone say the same. */
 export function statusWords(status: BoardStatus): string {

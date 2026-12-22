@@ -12,8 +12,9 @@ import { ArrowLeft, ArrowRotateCw, Spinner } from "../icons";
  */
 
 export type Step = "intro" | "name" | "agents" | "browser" | "git" | "projects" | "capabilities";
+export const NEW_STEPS: readonly Step[] = ["name", "agents"];
 export const STEPS: readonly Step[] = ["name", "agents", "browser", "git", "projects", "capabilities"];
-const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Agents", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Extensions" };
+const LABELS: Record<Step, string> = { intro: "Welcome", name: "Name", agents: "Choose your AI", browser: "Browser", git: "GitHub or GitLab", projects: "Projects", capabilities: "Extensions" };
 
 export const MAC = navigator.userAgent.includes("Mac");
 export const HERE = MAC ? "this Mac" : "this computer";
@@ -51,12 +52,12 @@ export const RAISED_BUTTON = cx(PILL, "gap-1.75 border border-input bg-setup-rai
 const BACK_BUTTON = cx(PILL, "gap-1.75 ps-2.5 pe-3 text-muted-foreground hover:bg-fill hover:text-foreground");
 
 /** The strip along the top: the window drags by it, a mark per step; steps already reached can be revisited. */
-export function TopBar({ step, reached, onStep }: { step: Step; reached: number; onStep: (step: Step) => void }) {
-  const current = STEPS.indexOf(step);
+export function TopBar({ step, reached, onStep, steps = STEPS }: { step: Step; reached: number; onStep: (step: Step) => void; steps?: readonly Step[] }) {
+  const current = steps.indexOf(step);
   return (
     <div className="app-drag relative z-10 grid h-titlebar shrink-0 grid-cols-3 items-center px-2">
       <nav aria-label="Setup steps" className="app-no-drag col-start-2 flex items-center justify-center gap-1">
-        {STEPS.map((entry, index) => (
+        {steps.map((entry, index) => (
           <Tooltip key={entry}>
             <TooltipTrigger
               render={<button type="button" />}

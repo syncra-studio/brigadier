@@ -16,20 +16,39 @@ import { closeTab, type Tab } from "../shell/tab-store";
 import { atWords, flagValue, SCHEDULE_WORDS as W, soonWords, whenWords } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { LEVEL_WORDS, MODEL_WORDS } from "../../../shared/session/composer";
+import { ScheduleForm } from "./form";
 import { NewSchedule } from "./new";
 import { ScheduleActions, ScheduleBody } from "./page";
-import { openScheduled } from "./route";
+import { editingSchedules, openScheduled } from "./route";
 import { dismissFailed, rereadScheduled, useScheduled } from "./store";
 
-/** A schedule's tab: a new one, asked one step at a time, or the page of the one it has. */
+/** A schedule's tab: a new one, asked one step at a time, or the page of the one it has (with Edit in place). */
 export function ScheduleTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
-  if (tab.target) return <Page id={tab.target} onDeleted={() => closeTab(owner, tab.id)} />;
+  const { schedules } = useScheduled();
+  const editing = editingSchedules.use();
+  if (tab.target) {
+    const schedule = schedules?.find((each) => each.id === tab.target);
+    if (schedule && editing.includes(schedule.id)) {
+      const close = () => editingSchedules.set(editingSchedules.get().filter((id) => id !== schedule.id));
+      return (
+        <>
+          <PathBar slot="schedule-path">
+            <Path parts={[{ label: W.title, onClick: () => openScheduled() }, { label: schedule.name, onClick: close }, { label: W.editItem }]} />
+          </PathBar>
+          <div className="mx-auto flex min-h-0 w-full max-w-reading flex-1 flex-col">
+            <ScheduleForm key={schedule.id} schedule={schedule} onClose={close} />
+          </div>
+        </>
+      );
+    }
+    return <Page id={tab.target} onDeleted={() => closeTab(owner, tab.id)} />;
+  }
   return (
     <>
       <PathBar slot="schedule-path">
         <Path parts={[{ label: W.title, onClick: () => openScheduled() }, { label: W.new }]} />
       </PathBar>
-      <NewSchedule id={tab.id} active={active} />
+      <NewSchedule owner={owner} id={tab.id} active={active} />
     </>
   );
 }
@@ -42,7 +61,7 @@ function Page({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const schedule = schedules?.find((each) => each.id === id);
   const bar = (
     <PathBar slot="schedule-path" end={schedule && <ScheduleActions schedule={schedule} onDeleted={onDeleted} />}>
-      <Path parts={[{ label: W.title, onClick: () => openScheduled(schedule?.id) }, ...(schedule ? [{ label: schedule.name }] : [])]} />
+      <Path parts={[{ label: W.title, onClick: () => openScheduled() }, ...(schedule ? [{ label: schedule.name }] : [])]} />
     </PathBar>
   );
   if (schedules && !schedule)

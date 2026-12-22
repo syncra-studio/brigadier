@@ -1,166 +1,21 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-import { Button } from "../components/button";
-import { ConfirmDialog } from "../components/confirm-dialog";
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
-import { cx } from "../components/cx";
-import { EmptyState } from "../components/empty-state";
-import { TooltipIconButton } from "../components/icon-button";
-import { Input } from "../components/input";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
-import { NavList, NavRow, NavSection } from "../components/nav";
-import { RowAction, RowActionsSlot } from "../components/row-action";
-import { Select } from "../components/select";
-import { Skeleton } from "../components/skeleton";
-import { showToast } from "../components/toast";
-import { DotsHorizontal, Folder, Plus } from "../icons";
-import { StickyNote } from "../icons/tab";
 import { useDaemonStatus } from "../daemon";
-import { onNoteChange, runNote, useNoteChanges } from "../note/run";
-import { copyNote, DeletedLine, downloadNote, NO_PROJECT, NoteFileItems } from "../note/top-bar";
+import { onNoteChange, useNoteChanges, useNoteRefresh } from "../note/run";
 import { useProjects } from "../projects/projects";
 import { daemonRun, failure } from "../session/composer";
-import { SearchField } from "../settings/archived-toolbar";
-import { setNoteTitle } from "../shell/note-tab";
 import { HOME } from "../shell/tab-store";
-import { HIDE_ON_HOVER, ProjectBadge } from "../sidebar/row";
-import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
-import { useStored } from "../sidebar/sidebar";
-import { Starters } from "./starters";
-import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
-import { ALL, deletedNotes, newNote, type OpenNote, openNote, openOwn, pickOf, setPick, showsNotes, subscribePick } from "./route";
+import { type Listed } from "../../../shared/notes";
+import { ALL, pickOf, setPick, subscribePick } from "./route";
 
-/*
- * The Notes page's list, its own card beside the sidebar (rUiiI): Notes and New note, a project picker over one list
- * (including projectless notes `<data>/notes/`), the search, then Pinned and Recents. With All projects each row wears
- * its project's badge and New note is in no project; the pick is kept. A note opens in the card beside, no tab first.
- */
+/* Shared per-project notes store and query hook, kept fresh as UI edits, tab focus, or agent turns land. */
 
 /** Projectless notes (`<data>/notes/`), matching mobile. */
 const NONE = "";
 /** Waits this long after typing before the search is asked, as the notes column does. */
 const SEARCH_AFTER_MS = 120;
 
-type NoteRow = Listed & { project: string };
-
-// Hovered or focused, a row's badge gives way to its ⋯ over its end, the title making room for it.
-const ROOM_FOR_ONE = "group-hover/row:pe-8 group-has-focus-visible/row:pe-8 group-has-data-popup-open/row:pe-8";
-
-/** The open note's row comes into view as it opens: one function for good, or each render would scroll back to it. */
-const reveal = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
-
-/** A note's row: its emoji or a note glyph, its title, and at its end what's given (its project's badge). Its ⋯ and a
- *  right-click open its tab's File actions, with Pin; Rename takes the name where it is. */
-function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; current: boolean; end?: ReactNode; onOpen: () => void }) {
-  const { emoji } = splitHead(note.head);
-  const pins = usePins();
-  const [renaming, setRenaming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const title = note.title || UNTITLED_NOTE;
-  const run = (args: string[]) => runNote(HOME, note.project || null, args, NoteNavRow).then((reply) => (reply.ok || showToast(failure(reply), { tone: "error" }), reply));
-  // The open note's own actions, on what it holds as edited; another's read whole, the list holding only its first lines.
-  const whole = (then: (content: { emoji: string | null; title: string; body: string }) => void) => {
-    const own = current ? openOwn() : null;
-    if (own) then(own.content());
-    else void run(["read", note.id]).then((reply) => reply.ok && then({ ...splitHead(reply.head), body: reply.body }));
-  };
-  const rename = (name: string) => {
-    setRenaming(false);
-    if (name.trim() === note.name) return;
-    void run(["rename", note.id, name.trim()]).then((reply) => reply.ok && setNoteTitle(note.id, reply.title));
-  };
-  const remove = () => {
-    const own = current ? openOwn() : null;
-    if (own) void own.remove().then((error) => error && showToast(`Could not delete: ${error}`, { tone: "error" }));
-    else {
-      void run(["delete", note.id]).then((reply) => {
-        if (!reply.ok) return;
-        deletedNotes.add(note.id);
-        dropNotePin(note.id);
-        if (current) openNote();
-      });
-    }
-  };
-  const move = (to: string) => {
-    const own = current ? openOwn() : null;
-    if (own) own.move(to);
-    else void run(["move", note.id, to]);
-  };
-  const items = (
-    <NoteFileItems
-      pinned={note.pinned}
-      sidebarPinned={Boolean(findNotePin(pins, note.project, note.id))}
-      onRename={() => requestAnimationFrame(() => setRenaming(true))}
-      onPin={() => void run(["pin", note.id, note.pinned ? "off" : "on"])}
-      onSidebarPin={() => toggleNotePin(note.project, note.id, title, emoji)}
-      project={note.project}
-      onMove={move}
-      onCopy={() => whole((content) => void copyNote(content).then((said) => showToast(said)))}
-      onDownload={() => whole((content) => downloadNote(content, title))}
-      onDelete={() => setDeleting(true)}
-    />
-  );
-  if (renaming)
-    return (
-      <li>
-        <Input
-          aria-label="Note name"
-          autoFocus
-          defaultValue={note.name}
-          className="h-nav-row"
-          onFocus={(event) => event.currentTarget.select()}
-          onBlur={(event) => rename(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") rename(event.currentTarget.value);
-            if (event.key === "Escape") (event.preventDefault(), setRenaming(false));
-          }}
-        />
-      </li>
-    );
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger render={<li ref={current ? reveal : undefined} className="group/row relative" />}>
-        <NavRow aria-current={current ? "page" : undefined} className={ROOM_FOR_ONE} onClick={onOpen} onDoubleClick={() => setRenaming(true)}>
-          {emoji ? (
-            <span aria-hidden className="w-icon-md shrink-0 text-center leading-none">
-              {emoji}
-            </span>
-          ) : (
-            <StickyNote aria-hidden className="text-quiet-foreground" />
-          )}
-          <span className="min-w-0 flex-1 truncate">{title}</span>
-          {end && <span className={cx("flex shrink-0", HIDE_ON_HOVER)}>{end}</span>}
-        </NavRow>
-        <RowActionsSlot>
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger render={<RowAction aria-label={`Actions for ${title}`} />}>
-              <DotsHorizontal />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" finalFocus={false}>{items}</DropdownMenuContent>
-          </DropdownMenu>
-        </RowActionsSlot>
-      </ContextMenuTrigger>
-      <ContextMenuContent finalFocus={false}>{items}</ContextMenuContent>
-      <ConfirmDialog
-        open={deleting}
-        onOpenChange={setDeleting}
-        title={NOTE_WORDS.deleteTitle}
-        description={<DeletedLine name={title} />}
-        confirm="Delete"
-        destructive
-        onConfirm={() => (setDeleting(false), remove())}
-      />
-    </ContextMenu>
-  );
-}
-
-/** The main area with no note open: the starters while the picked projects have no notes yet. */
-export function NoNote() {
-  const { projects, project, ids } = useNotesProjects();
-  const { rows, error } = useNotes(ids, "");
-  if (rows?.length === 0 && !error && projects !== undefined) return <Starters project={project} />;
-  return <EmptyState variant="centered" icon={StickyNote} title="No note open" detail="Pick one in the list, or start a new one." className="m-auto" />;
-}
+export type NoteRow = Listed & { project: string };
 
 function parseSavedPick(saved: string | null): string {
   if (saved === null) return ALL;
@@ -172,8 +27,8 @@ function parseSavedPick(saved: string | null): string {
   }
 }
 
-/** The projects the Notes page shows, the kept pick (all when it's gone, the project removed), and their ids (including projectless `""`). */
-function useNotesProjects() {
+/** The projects Notes shows, the kept pick (all when it's gone, the project removed), and their ids (including projectless `""`). */
+export function useNotesProjects() {
   const projects = useProjects()?.filter((each) => !each.pending);
   const saved = useSyncExternalStore(subscribePick, pickOf);
   const pick = parseSavedPick(saved);
@@ -187,14 +42,13 @@ function useNotesProjects() {
 
 const byNewest = (a: NoteRow, b: NoteRow) => Number(b.pinned) - Number(a.pinned) || b.at - a.at;
 
-// Shared per-project list cache so NotesNav and NoNote never double-fetch, and single-project edits only refresh that project.
+// Shared per-project list cache so views never double-fetch, and single-project edits only refresh that project.
 type Bucket = { rows: NoteRow[]; error: string | null };
 const buckets = new Map<string, Bucket>();
 const inFlight = new Map<string, Promise<void>>();
 const pendingRefetch = new Set<string>();
 const storeListeners = new Set<() => void>();
 let storeTick = 0;
-let lastDaemon: unknown = undefined;
 
 const subscribeBuckets = (listener: () => void) => (storeListeners.add(listener), () => void storeListeners.delete(listener));
 const getStoreTick = () => storeTick;
@@ -247,8 +101,8 @@ onNoteChange(({ note, project, owner, to }) => {
   }
 });
 
-/** `projects`' notes, Rust's `note list` of each, matching `query`; shared across sidebar & main area, with scoped refreshes. */
-export function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
+/** `projects`' notes, Rust's `note list` of each, matching `query`; refreshes on reconnect, tab focus, window focus and agent turns. */
+export function useNotes(projects: string[], query: string, active = true): { rows: NoteRow[] | null; error: string | null } {
   const words = query.trim();
   const key = projects.join("\n");
   const { daemon } = useDaemonStatus();
@@ -259,24 +113,23 @@ export function useNotes(projects: string[], query: string): { rows: NoteRow[] |
   // A search looks again; the lists themselves are kept fresh above.
   useNoteChanges(useCallback(() => void (words && setSearchVersion((n) => n + 1)), [words]));
 
-  // Each list is read again as it shows (once for NotesNav and NoNote), as an agent or the CLI may have written a note;
-  // the rows kept stay meanwhile, but not across a daemon reconnect.
+  // Each list is read again as it shows or reconnects; the rows kept stay meanwhile, and while offline.
   useEffect(() => {
-    const reconnected = daemon !== lastDaemon;
-    if (reconnected) {
-      lastDaemon = daemon;
-      buckets.clear();
-      notifyBuckets();
-    }
-    if (!words) {
-      for (const p of projects) if (reconnected || !inFlight.has(p)) fetchProject(p);
-    }
+    if (!daemon || !active) return;
+    if (words) setSearchVersion((n) => n + 1);
+    else for (const p of projects) fetchProject(p);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, words, daemon]);
+  }, [key, words, daemon, active]);
+
+  // Shared refresh on agent turn end and window focus.
+  useNoteRefresh(active, () => {
+    if (words) setSearchVersion((n) => n + 1);
+    else for (const p of projects) fetchProject(p);
+  });
 
   // Debounced search query (never cached in the shared empty-query buckets).
   useEffect(() => {
-    if (!words) return;
+    if (!daemon || !words) return;
     let live = true;
     const timer = window.setTimeout(
       () =>
@@ -306,90 +159,4 @@ export function useNotes(projects: string[], query: string): { rows: NoteRow[] |
     return { rows, error };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, words, tick, search]);
-}
-
-/** The list card; it folds away while a note is open and the main area is too narrow for both (main.tsx's page-cards). */
-export function NotesList({ open, active }: { open: OpenNote | null; active: boolean }) {
-  const { projects, project, setPicked, ids } = useNotesProjects();
-  const [query, setQuery] = useState("");
-  const [folded, setFolded] = useStored<string[]>("notes.folded", []);
-  const { rows, error } = useNotes(ids, query);
-  const named = new Map((projects ?? []).map((each) => [each.id, each]));
-  const badge = (id: string) => {
-    if (id === NONE) return <ProjectBadge name={null} />;
-    const each = named.get(id);
-    return each && <ProjectBadge id={each.id} name={each.name} icon={each.icon} colour={each.colour} />;
-  };
-  // While its page is in sight, a new note goes to the project it shows.
-  useEffect(() => (active ? showsNotes(project) : undefined), [project, active]);
-  const section = (id: string, title: string, list: NoteRow[]) =>
-    list.length > 0 && (
-      <NavSection title={title} open={!folded.includes(id)} onOpenChange={(on) => setFolded(on ? folded.filter((each) => each !== id) : [...folded, id])}>
-        <NavList>
-          {list.map((each) => (
-            <NoteNavRow
-              key={`${each.project}/${each.id}`}
-              note={each}
-              current={each.id === open?.note}
-              end={project === ALL && badge(each.project)}
-              onOpen={() => openNote({ project: each.project, note: each.id })}
-            />
-          ))}
-        </NavList>
-      </NavSection>
-    );
-  return (
-    <nav aria-label="Notes" className={cx("page-card w-68 shrink-0 gap-2.5 px-2 pt-2 pb-3", open ? "@max-card-one-row:hidden" : "@max-card-one-row:flex-1")}>
-      <div className="flex h-9 shrink-0 items-center ps-2">
-        <h1 className="min-w-0 flex-1 truncate text-nav-title font-semibold">Notes</h1>
-        <TooltipIconButton look="bar" className="rounded-capsule" tooltip={NOTE_WORDS.new} onClick={newNote}>
-          <Plus />
-        </TooltipIconButton>
-      </div>
-      <Select
-        label="Project"
-        value={project}
-        align="start"
-        className="w-full"
-        icon={project === ALL ? <Folder /> : badge(project)}
-        options={[
-          { value: ALL, label: NOTE_WORDS.all },
-          ...(projects ?? []).map((each) => ({ value: each.id, label: each.name })),
-          { value: NONE, label: NO_PROJECT },
-        ]}
-        onChange={setPicked}
-      />
-      <div className="flex shrink-0">
-        <SearchField label={NOTE_WORDS.search} value={query} onChange={setQuery} />
-      </div>
-      <div className="scroll-edge-fade edge-fade-sidebar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-        {rows === null ? (
-          <div aria-label="Loading notes" className="flex flex-col gap-2 px-2 py-1">
-            <Skeleton className="h-4 w-4/5" />
-            <Skeleton className="h-4 w-3/5" />
-          </div>
-        ) : (
-          <>
-            {section("pinned", "Pinned", rows.filter((each) => each.pinned))}
-            {section("recents", "Recents", rows.filter((each) => !each.pinned))}
-            {rows.length === 0 && !error && !query ? (
-              <div className="flex flex-col items-start gap-1 px-2 py-1">
-                <p className="text-sm text-quiet-foreground">{NOTE_WORDS.none}</p>
-                <Button variant="link-blue" size="inline" onClick={newNote}>
-                  <Plus aria-hidden />
-                  {NOTE_WORDS.new}
-                </Button>
-              </div>
-            ) : (
-              (error || rows.length === 0) && (
-                <p className={error ? "px-2 py-1 text-sm text-destructive" : "px-2 py-1 text-sm text-faint-foreground"}>
-                  {error ?? (query ? NOTE_WORDS.noMatch : NOTE_WORDS.none)}
-                </p>
-              )
-            )}
-          </>
-        )}
-      </div>
-    </nav>
-  );
 }

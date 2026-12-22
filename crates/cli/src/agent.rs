@@ -201,7 +201,7 @@ pub fn run(
             }
             return crate::relay::worded(data, me, args);
         }
-        Some("terminal") => return crate::relay::worded(data, me, args),
+        Some("terminal" | "notes") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),
@@ -470,7 +470,7 @@ fn models(data: &Path, me: &str) -> Value {
                 .collect();
             let efforts = Some(efforts.join(", ")).filter(|e| !e.is_empty());
             let mut efforts = efforts.map_or(String::new(), |e| format!(": {e}"));
-            if m["draws"] == true {
+            if m["draws"] == true && m["images"] != false {
                 efforts += " (makes images)";
             }
             text += &format!("  {}{efforts}\n", str_of(m, "id"));

@@ -60,7 +60,7 @@ export function Pick({ mark, name, line, end, onOpen, dim = false }: { mark: Rea
     </>
   );
   return (
-    <div data-slot="pick" onClick={onOpen && opensBy(onOpen)} className={cx("flex items-center gap-3 rounded-control px-2 py-2.75 hover:bg-fill-subtle", onOpen && "cursor-pointer")}>
+    <div data-slot="pick" onClick={onOpen && opensBy(onOpen)} className={cx("flex min-w-0 items-center gap-3 rounded-control px-2 py-2.75 hover:bg-fill-subtle", onOpen && "cursor-pointer")}>
       {onOpen ? (
         <button type="button" onClick={onOpen} className={cx("flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start focus-visible:focus-ring", dim && "opacity-disabled")}>
           {text}
@@ -75,7 +75,9 @@ export function Pick({ mark, name, line, end, onOpen, dim = false }: { mark: Rea
 
 export type EntryActions = { onOpen: (entry: Entry) => void; onInstall: (entry: Entry) => void };
 
-export const PickGrid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-1 gap-x-6 gap-y-2 @reading:grid-cols-2">{children}</div>;
+export const PickGrid = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <div className={cx("grid grid-cols-1 gap-x-6 gap-y-2 @reading:grid-cols-2", className)}>{children}</div>
+);
 
 /** A category's title, a link to its own page where it has one, over its rows. */
 export function Category({ title, onOpen, children }: { title: string; onOpen?: () => void; children: ReactNode }) {

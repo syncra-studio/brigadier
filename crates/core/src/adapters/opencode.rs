@@ -92,6 +92,9 @@ impl Adapter for OpenCode {
     fn maker(&self, model: &str) -> Option<&'static str> {
         models::maker(model)
     }
+    fn access(&self, check: &Value, model: &Value) -> super::Access {
+        models::access(check, model)
+    }
     fn subagents(&self) -> super::Subagents {
         super::Subagents::Defaults
     }
@@ -99,12 +102,8 @@ impl Adapter for OpenCode {
         ("opencode", &[".opencode/bin"])
     }
     fn install(&self) -> Option<&'static str> {
-        // OpenCode 2's own npm package: its docs give no Windows installer or package manager.
-        // Without npm, PowerShell's own error would say only that a term isn't recognized.
         #[cfg(windows)]
-        return Some(
-            "if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Write-Host 'OpenCode installs with npm, which this PC doesn''t have. Install Node.js from nodejs.org, then Install again.'; exit 1 }; npm install -g @opencode/cli",
-        );
+        return Some(control::WIN_INSTALL);
         #[cfg(unix)]
         Some("curl -fsSL https://opencode.ai/v2/install | bash")
     }
@@ -123,6 +122,16 @@ impl Adapter for OpenCode {
     /// The frame of its mark (opencode.ai/favicon.svg), in the current colour, as the old app drew it [D123].
     fn mark(&self) -> Option<&'static str> {
         Some(include_str!("opencode/opencode.svg"))
+    }
+
+    fn onboarding(&self) -> super::links::Onboarding {
+        super::links::Onboarding {
+            plain_label: None,
+            requirement: Some("Free to start, no account"),
+            connected_note: Some(
+                "Some free models may use your chats to improve them. Keep private things out of them.",
+            ),
+        }
     }
 
     /// Its own picker, every provider and method it offers (a subscription's sign-in, a device
@@ -199,16 +208,12 @@ impl Adapter for OpenCode {
             })
             .map(|p| s(p, &["name"]))
             .collect();
-        let plan = (models.iter().any(|m| m.id.starts_with("opencode-go/"))).then(|| "Go".into());
-        let who = super::Who {
-            plan,
-            ..Default::default()
-        };
+        // Listing `opencode-go/` proves nothing about a paid plan (free accounts list it too),
+        // so `who.plan` stays None until OpenCode reports real subscription proof.
         Ok(Check {
             version,
             signed_in: Some(!saved.is_empty()),
             how: saved.join(", "),
-            who,
             logins: saved.iter().map(|n| n.to_string()).collect(),
             models,
             ..Default::default()
@@ -257,7 +262,7 @@ impl Adapter for OpenCode {
         let grants: Vec<Value> = (spec.grants.iter())
             .map(|g| json!({"action": g["cli"]["action"], "save": g["cli"]["save"]}))
             .collect();
-        let w = crate::background::writable(spec);
+        let w = grants::folders(spec);
         let mut lines = vec![json!({"open": open, "grants": grants, "writes": w, "must": true})];
         // With none picked, OpenCode's own default.
         lines.extend(model_ref(spec).map(|m| json!({"model": m, "must": true})));

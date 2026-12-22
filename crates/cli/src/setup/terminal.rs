@@ -1,0 +1,133 @@
+use super::{run_state, still_running};
+use crate::owner;
+use brigadier_core::adapters::{self, Adapter};
+use brigadier_core::{self as core, SETUP, Spec, session_dir};
+use brigadier_frames::log;
+use serde_json::{Value, json};
+use std::fs;
+use std::io;
+use std::path::Path;
+
+/// The agent's setup run: which, whether it still runs, and how it ended.
+pub(super) fn setup_state(data: &Path, a: &dyn Adapter) -> Value {
+    run_state(data, &format!("{SETUP}{}", a.name()), Some(a))
+}
+
+/// Types a code pasted from the sign-in's code page into the sign-in, as its adapter takes it.
+pub(super) fn send_code(data: &Path, a: &dyn Adapter, id: &str, code: &str) -> io::Result<Value> {
+    let code = a.sign_in_code(code).map_err(io::Error::other)?;
+    let ping = owner::call(data, id, json!({"op": "ping"})).unwrap_or_default();
+    if ping["child"].is_null() || !a.code_page() {
+        let label = a.label();
+        return Err(io::Error::other(format!(
+            "{label}'s sign-in isn't waiting for a code. Sign in again."
+        )));
+    }
+    let reply = owner::call(
+        data,
+        id,
+        json!({"op": "keys", "spawn": ping["spawn"], "bytes": format!("{code}\r")}),
+    )?;
+    if reply["ok"] != true {
+        return Err(io::Error::other(
+            reply["error"]
+                .as_str()
+                .unwrap_or("The sign-in didn't take the code.")
+                .to_string(),
+        ));
+    }
+    Ok(json!({"ok": true}))
+}
+
+/// Runs the vendor's installer, or the CLI's own sign-in or updater (else its installer again), in a
+/// terminal on a host [D45, D60, D2082]. The setup run's action names which; an added account's
+/// sign-in is its CLI's own, with its home variable on the account.
+/// A run still going is shown again; an ended one is replaced.
+pub(crate) fn start(
+    data: &Path,
+    a: &dyn Adapter,
+    id: &str,
+    action: &str,
+    account: Option<&str>,
+    (cols, rows): (Option<u16>, Option<u16>),
+) -> io::Result<Value> {
+    if let Some(running) = still_running(data, id)? {
+        return Ok(running);
+    }
+    let mut spec = setup_spec(a, id, action);
+    let home = account.zip(a.accounts());
+    if let Some((acc, x)) = &home {
+        spec.account = Some((x.var.into(), core::account_home(data, acc)));
+    }
+    let words = match (action, home) {
+        ("sign-in", Some((_, x))) => Some(x.sign_in),
+        ("sign-in", None) => Some(a.sign_in().ok_or_else(|| io::Error::other("no sign-in"))?.1),
+        ("update", _) => a.update(a.exe().as_deref()),
+        _ => None,
+    };
+    let (argv, env) = if let Some(words) = words {
+        let exe = a
+            .exe()
+            .ok_or_else(|| io::Error::other(format!("{} is not installed", a.label())))?;
+        let mut argv: Vec<String> = std::iter::once(exe.display().to_string())
+            .chain(words.iter().map(|w| w.to_string()))
+            .collect();
+        let env = if action == "sign-in" {
+            argv.extend(a.sign_in_args(&spec));
+            a.sign_in_env(&spec, &exe)
+        } else {
+            adapters::base_env(&spec, &exe, &a.keys())
+        };
+        (argv, env)
+    } else {
+        let line = a
+            .install()
+            .ok_or_else(|| io::Error::other("no installer"))?;
+        let argv = adapters::setup::install_argv(line);
+        let env = adapters::base_env(&spec, Path::new(&argv[0]), &[]);
+        (argv, env)
+    };
+    in_terminal(data, &spec, argv, env, cols, rows)
+}
+
+pub fn setup_spec(a: &dyn Adapter, id: &str, action: &str) -> Spec {
+    Spec {
+        id: id.into(),
+        backend: a.name().into(),
+        mode: "pty".into(),
+        cwd: adapters::home_path("").display().to_string(),
+        opts: [("setup".to_string(), action.to_string())].into(),
+        created: log::now_ms(),
+        ..Default::default()
+    }
+}
+
+/// Starts `argv` in a terminal on the setup run's own host [D45, D60].
+pub fn in_terminal(
+    data: &Path,
+    spec: &Spec,
+    argv: Vec<String>,
+    env: Vec<(String, String)>,
+    cols: Option<u16>,
+    rows: Option<u16>,
+) -> io::Result<Value> {
+    let spec = core::create(data, spec)?;
+    owner::ensure(data, &spec)?;
+    let env: serde_json::Map<String, Value> = env.into_iter().map(|(k, v)| (k, v.into())).collect();
+    // The environment reaches the host over its socket only: the log records the argv, never it.
+    let req = json!({"op": "spawn", "argv": argv, "env": env, "cwd": spec.cwd, "pty": true, "keep_stdin": true,
+        "cols": cols.unwrap_or(100), "rows": rows.unwrap_or(30), "backend": spec.backend});
+    let mut reply = owner::call(data, &spec.id, req)?;
+    reply["id"] = spec.id.clone().into();
+    Ok(reply)
+}
+
+/// Stops a setup run and removes its folder: nothing of it stays [D35].
+pub fn close(data: &Path, id: &str) -> io::Result<()> {
+    let _ = owner::call(data, id, json!({"op": "stop", "by": "user"}));
+    owner::release(data, id)?;
+    match fs::remove_dir_all(session_dir(data, id)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}

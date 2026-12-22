@@ -97,6 +97,9 @@ struct Item {
     /// The failed message it sends again, after its pick's hand-off went first [D492, D219].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retry_of: Option<String>,
+    /// The user edited and put this message back: Brigadier's own undo never takes it away.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    edited: bool,
 }
 
 impl Item {
@@ -129,6 +132,8 @@ struct Editing {
     /// Its `Item::retry_of`, kept through the edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retry_of: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    edited: bool,
 }
 
 impl Editing {
@@ -288,28 +293,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
         }
         "remove" => {
-            let qid = qid()?;
-            let there = change(&dir, |q| {
-                step::mine(q, &qid)?;
-                inbox::cancel(data, id, q, &qid)?;
-                let item = q.items.iter().find(|i| i.id == qid);
-                // Its report goes, unless it can't.
-                if item.is_some_and(|i| i.shell.as_deref() == Some("ended") && i.error.is_none()) {
-                    return Err(io::Error::other("That command already ran"));
-                }
-                let (was, editing) = (
-                    q.items.len(),
-                    q.editing.as_ref().is_some_and(|e| e.id == qid),
-                );
-                q.items.retain(|i| i.id != qid);
-                if editing {
-                    q.editing = None;
-                }
-                Ok(editing || q.items.len() != was)
-            })?;
-            // Ok, as before: what's asked is done, and a client that doesn't know `gone` shows nothing.
-            if !there {
-                return Ok(json!({"ok": true, "gone": true}));
+            if let Some(reply) =
+                add::remove(data, id, &dir, &qid()?, crate::has(args, "--untouched"))?
+            {
+                return Ok(reply);
             }
         }
         // Answers the slot it's taken from, which a send of the one before may have moved.
@@ -346,6 +333,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     ahead: q.items[..slot].iter().map(|i| i.id.clone()).collect(),
                     sends: item.sends,
                     retry_of: item.retry_of,
+                    edited: item.edited,
                 });
                 Ok(Some(slot))
             })?;

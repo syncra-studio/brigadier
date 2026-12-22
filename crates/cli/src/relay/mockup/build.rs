@@ -1,5 +1,6 @@
 //! Build: the picked direction, an empty Built frame beside it, and the build in it.
 
+use super::lines::BOARD;
 use super::{cmd, gate, live};
 use brigadier_core::board::{self, Board, Frame, GAP};
 use brigadier_core::{self as core};
@@ -14,9 +15,10 @@ use std::path::Path;
 pub(super) fn pick(
     b: &mut Board,
     frame: &str,
+    cid: Option<String>,
     at: u64,
     dir: &Path,
-) -> Result<(String, Vec<String>), String> {
+) -> Result<(String, Vec<String>, Option<String>), String> {
     let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
     if f.kind != "direction" {
         return Err("Pick a direction to build.".into());
@@ -31,28 +33,18 @@ pub(super) fn pick(
     b.split(frame);
     // A new id, never the earlier build's: the app keeps a frame's view by its id.
     let id = b.next_frame();
+    let old_cid = b.build_cid.take();
     let was = (b.picked.take())
         .and_then(|p| b.frame(&p))
         .map(|p| p.name.clone());
     let mut stop: Vec<String> = Vec::new();
-    let old: Vec<Frame> = b
-        .frames
-        .iter()
+    let old: Vec<String> = (b.frames.iter())
         .filter(|o| o.kind == "built")
-        .cloned()
+        .map(|o| o.id.clone())
         .collect();
-    for o in &old {
-        stop.extend(
-            (b.agents.iter())
-                .filter(|a| a.frame == o.id)
-                .map(|a| a.id.clone()),
-        );
-        b.agents.retain(|a| a.frame != o.id);
-        b.pins.retain(|p| p.frame != o.id);
-        b.frames.retain(|f| f.id != o.id);
-        for f in b.frames.iter_mut().filter(|f| f.y == o.y && f.x > o.x) {
-            f.x -= o.w + GAP;
-        }
+    for oid in &old {
+        stop.extend((b.agents.iter().filter(|a| a.frame == *oid)).map(|a| a.id.clone()));
+        b.remove_frame(oid);
     }
     let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
     let x = f.x + f.w + GAP;
@@ -71,18 +63,18 @@ pub(super) fn pick(
         state: "drawing".into(),
         level: f.level,
         round: f.round,
-        step: Some("Starting the build".into()),
+        step: None,
         at,
         ..Frame::default()
     });
-    (b.picked, b.phase) = (Some(frame.into()), "building".into());
-    Ok((order(&f, was, dir), stop))
+    (b.picked, b.build_cid, b.phase) = (Some(frame.into()), cid, "building".into());
+    Ok((order(&f, was, dir), stop, old_cid))
 }
 
 /// The lead's order to build direction `f`: its builder's start, with its brief. `was`: the
 /// direction built before, on a change of mind.
 pub(super) fn order(f: &Frame, was: Option<String>, dir: &Path) -> String {
-    let page = f.path.as_deref().unwrap_or(&f.url);
+    let page = super::kept::build_source(dir, f);
     let picture = dir.join(format!("attachments/board-{0}/{0}.png", f.id));
     let level = match f.level {
         0 => {
@@ -108,11 +100,14 @@ pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<St
         "Name the direction: `brigadier mockup build <frame>`; `brigadier mockup list` has them.",
     )?;
     let dir = core::session_dir(data, owner);
-    let (_, (line, stop)) = board::update(&dir, |b| {
+    let (_, (line, stop, old_cid)) = board::update(&dir, |b| {
         let id = cmd::frame_id(b, frame)?;
         b.bring(|b| b.has(&id));
-        pick(b, &id, now_ms(), &dir)
+        pick(b, &id, None, now_ms(), &dir)
     })?;
+    if let Some(old) = old_cid {
+        unqueue(data, owner, &old);
+    }
     super::stop::stop(data, owner, &stop, Vec::new());
     Ok(line)
 }
@@ -132,8 +127,6 @@ pub(super) fn building(
                 .into(),
         );
     }
-    let spec = core::load(data, me).map_err(|e| e.to_string())?;
-    let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
     let dir = core::session_dir(data, owner);
     let b = board::read(&dir).ok_or(cmd::NONE)?;
     let id = feature(data, me, &b)?;
@@ -152,6 +145,7 @@ pub(super) fn building(
         }
         None => None,
     };
+    let server = url.and_then(|u| super::plain::remember(data, owner, me, u));
     let (b, first) = board::update_on(
         &dir,
         |b| b.id == id,
@@ -165,24 +159,12 @@ pub(super) fn building(
             if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
                 return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
             }
-            // A builder held before its first turn is already on the board, its Built frame still at start.
-            let first = b.agent(me).is_none()
-                || b.frame(&fid).is_some_and(|f| {
-                    f.url.is_empty() && f.step.as_deref() == Some("Starting the build")
-                });
+            let first = b.agent(me).is_none() || b.frame(&fid).is_some_and(|f| f.url.is_empty());
             if b.agent(me).is_none() {
-                b.add_agent(me, "builder", &fid, "Builder", &model);
+                b.add_agent(me, "builder", &fid, "Builder", "");
             }
             if let Some(a) = b.agent_mut(me) {
-                if a.model.is_empty() {
-                    a.model = model.clone();
-                }
-                let line = if url.is_some() {
-                    "Building"
-                } else {
-                    "Starting the build"
-                };
-                (a.state, a.line) = ("working".into(), line.into());
+                (a.state, a.line) = ("working".into(), "Building".into());
             }
             let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
             // Its builder back at work after it ended: building again.
@@ -190,9 +172,8 @@ pub(super) fn building(
                 f.state = "drawing".into();
             }
             if let Some(u) = url {
-                // What it shows until `built`: the app as it is, changing as it's built.
-                (f.url, f.at) = (u.into(), now_ms());
-                f.step = Some("Today's screen, changing as it's built".into());
+                (f.url, f.at, f.step) = (u.into(), now_ms(), None);
+                f.server = server.clone();
             }
             if let Some(png) = &shot {
                 f.shot = cmd::keep(&dir, owner, &fid, png)
@@ -243,23 +224,48 @@ pub(crate) fn awaits(b: &Board, brief: &str) -> Option<String> {
     (!joined).then(|| built.id.clone())
 }
 
-/// How a builder's brief names where its mockup is.
-pub(super) const BOARD: &str = "from the Mockups board";
+/// Takes back a waiting `Build` message if it still sits untouched in `session`'s queue.
+pub(super) fn unqueue(data: &Path, session: &str, cid: &str) {
+    let args = ["queue", session, "remove", cid, "--untouched"].map(String::from);
+    let _ = crate::queue::run(data, &args);
+}
+
+/// Refuses a lead's `brigadier start` of a mockup builder whose direction is no longer picked
+/// (when a queued Build message was delivered at the same moment the user stopped or switched it).
+pub(crate) fn unpicked_build(data: &Path, owner: &str, brief: &str) -> Option<String> {
+    if !super::builds(brief) {
+        return None;
+    }
+    let b = board::read(&core::session_dir(data, owner))?;
+    let active = b
+        .all()
+        .any(|b| b.phase == "building" && picked(b).is_some_and(|p| brief_for(brief, p)));
+    (!active).then(|| {
+        "That mockup is no longer picked to build (the user stopped or switched the build). Start no builder for it and end your turn.".into()
+    })
+}
 
 /// The number of the feature `me` builds: the one whose pick its brief names. Refused once the user
 /// has switched that build to another direction: it never takes the new build's frame. The lead,
-/// building itself, has no brief to check: the one being built last, else the one it's on.
+/// building itself, has no brief to check: the one it's building, else the one being built last,
+/// else the one it's on.
 fn feature(data: &Path, me: &str, b: &Board) -> Result<u32, String> {
     let brief = crate::workers::link(data, me)
         .map(|l| l.brief)
         .unwrap_or_default();
-    if brief.contains(BOARD) {
+    if super::builds(&brief) {
         return (b.all().find(|b| picked(b).is_some_and(|p| brief_for(&brief, p))))
             .map(|b| b.id)
             .ok_or_else(|| "The user switched this build to another mockup: yours is over. Change nothing more and end your turn.".into());
     }
-    let last = Some(b).filter(|b| b.phase == "building");
-    Ok(last.or_else(|| b.having(me)).unwrap_or(b).id)
+    // Its own build first: a pick in another feature since must not take its screen.
+    let on = b.having(me);
+    let building = |b: &&Board| b.phase == "building";
+    Ok((on.filter(building))
+        .or(Some(b).filter(building))
+        .or(on)
+        .unwrap_or(b)
+        .id)
 }
 
 /// Whether `url` is a direction's own page: the Built frame never shows another direction.
@@ -317,8 +323,7 @@ pub(super) fn built(
     let png = screen(url, picked.w < 600.0).map_err(|e| {
         format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
     })?;
-    let spec = core::load(data, me).map_err(|e| e.to_string())?;
-    let model = spec.model.clone().unwrap_or_else(|| spec.backend.clone());
+    let server = super::plain::remember(data, owner, me, url);
     board::update_on(
         &dir,
         |b| b.id == id,
@@ -333,8 +338,9 @@ pub(super) fn built(
             let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
             (f.url, f.shot, f.state, f.step, f.at) =
                 (url.into(), Some(shot), "ready".into(), None, now_ms());
+            f.server = server.clone().or(f.server.take());
             if b.agent(me).is_none() {
-                b.add_agent(me, "builder", &fid, "Builder", &model);
+                b.add_agent(me, "builder", &fid, "Builder", "");
             }
             if let Some(a) = b.agent_mut(me) {
                 (a.state, a.line) = ("idle".into(), "Built".into());
@@ -344,4 +350,150 @@ pub(super) fn built(
         },
     )?;
     Ok("The build is on the board beside its mockup. End your turn by naming, in plain words, only what you left different from it on purpose.".into())
+}
+
+/// Whether builder worker `wid` already merged commits into its base branch.
+fn already_merged(data: &Path, wid: &str) -> bool {
+    let dir = core::session_dir(data, wid);
+    if crate::workers::link(data, wid).is_some_and(|l| l.last["merged"] == true) {
+        return true;
+    }
+    if crate::workers::read_json::<serde_json::Value>(&dir.join("merge.json"))
+        .is_some_and(|m| m["state"] == "merged")
+    {
+        return true;
+    }
+    let merged_rec = |rec: &Path| {
+        let Some(lands) = core::worktrees::lands(rec).ok().flatten() else {
+            return false;
+        };
+        let Some(branch) = lands.branch.as_deref() else {
+            return false;
+        };
+        let ahead = crate::workers::git(
+            &lands.repo.to_string_lossy(),
+            &[
+                "rev-list",
+                "--count",
+                &format!("{}..{branch}", lands.base_commit),
+            ],
+        )
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+        ahead > 0 && core::worktrees::merged(rec).unwrap_or(false)
+    };
+    merged_rec(&dir)
+        || core::folder::claims(&dir)
+            .iter()
+            .any(|(_, r)| merged_rec(r))
+}
+
+/// Stops building `frame` (the picked direction or its Built frame): ends its builder, drops its
+/// unmerged work, clears the pick and removes the Built frame so the board is as before Build this.
+/// Refuses without undoing if the builder already merged or didn't stop.
+pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, String> {
+    let dir = core::session_dir(data, session);
+    let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
+    let fid = b.id;
+    let is_building =
+        b.picked.as_deref() == Some(frame) || b.frame(frame).is_some_and(|f| f.kind == "built");
+    if !is_building {
+        return Err("That frame isn't being built.".into());
+    }
+    let mut builders: Vec<String> = (b.agents.iter())
+        .filter(|a| a.role == "builder" && a.id != session)
+        .map(|a| a.id.clone())
+        .collect();
+    for r in crate::workers::records(data, session) {
+        if awaits(&b, &r.brief).is_some() && !builders.contains(&r.wid) {
+            builders.push(r.wid);
+        }
+    }
+    if builders.iter().any(|w| already_merged(data, w))
+        || (b.phase == "built" && builders.is_empty())
+    {
+        return Err("This build already merged, so stopping it won't undo those changes.".into());
+    }
+    // One whose worker was deleted has nothing left to stop.
+    builders.retain(|w| crate::workers::record(data, session, w).is_some());
+    let before = b.clone();
+    let build = |b: &Board| {
+        let built = b.frames.iter().filter(|f| f.kind == "built");
+        let built: Vec<String> = built.map(|f| f.id.clone()).collect();
+        (b.id, b.picked.clone(), b.build_cid.clone(), built)
+    };
+    let stop_builders = |ids: &[String]| -> Result<(), String> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["workers".into(), session.into(), "stop".into()];
+        args.extend(ids.iter().cloned());
+        let kept = |e: String| format!("The builder didn't stop, so its work was kept: {e}");
+        crate::workers::run(data, &args).map_err(|e| kept(e.to_string()))?;
+        for w in ids {
+            let _ = crate::workers::write_ended(data, w, false);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while crate::workers::result_writing(w) && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            if crate::workers::result_writing(w) {
+                return Err(kept("it's still finishing. Try again in a moment.".into()));
+            }
+        }
+        if ids.iter().any(|w| already_merged(data, w)) {
+            return Err(
+                "This build already merged before it stopped, so its changes weren't undone."
+                    .into(),
+            );
+        }
+        for w in ids {
+            super::stop::drop_unmerged(data, w);
+        }
+        Ok(())
+    };
+    stop_builders(&builders)?;
+    let (board, (cid, same)) = board::update(&dir, |b| {
+        let at = b.bring(|b| b.id == fid);
+        // Another build was picked while this one's builder stopped: that one goes on.
+        if build(b) != build(&before) {
+            if let Some(i) = at {
+                b.swap(i);
+            }
+            return Ok((None, false));
+        }
+        let old: Vec<String> = (b.frames.iter())
+            .filter(|o| o.kind == "built")
+            .map(|o| o.id.clone())
+            .collect();
+        for oid in &old {
+            b.remove_frame(oid);
+        }
+        b.agents.retain(|a| a.role != "builder");
+        b.picked = None;
+        let cid = b.build_cid.take();
+        let drawing = b
+            .frames
+            .iter()
+            .any(|f| f.kind == "direction" && f.state == "drawing");
+        b.phase = if drawing { "designing" } else { "designed" }.into();
+        if let Some(i) = at {
+            b.swap(i);
+        }
+        Ok((cid, true))
+    })?;
+    if !same {
+        return Ok(board);
+    }
+    if let Some(cid) = cid {
+        unqueue(data, session, &cid);
+    }
+    let raced: Vec<String> = crate::workers::records(data, session)
+        .into_iter()
+        .filter(|r| !builders.contains(&r.wid) && awaits(&before, &r.brief).is_some())
+        .map(|r| r.wid)
+        .collect();
+    if let Err(e) = stop_builders(&raced) {
+        eprintln!("brigadierd: board build stop: {e}");
+    }
+    Ok(board)
 }

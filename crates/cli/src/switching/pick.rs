@@ -113,8 +113,7 @@ pub(super) fn pick_agent(
             }
             let c = check(a, data, &id, cwd);
             let listed = (c["models"].as_array().into_iter().flatten()).any(|x| x == m.as_str());
-            (c["kept_apart"] == true && listed && room(a, &id, &m))
-                .then(|| (a, id, Some(m.clone()), e.clone()))
+            (usable(&c) && listed && room(a, &id, &m)).then(|| (a, id, Some(m.clone()), e.clone()))
         })
     }))
 }

@@ -5,6 +5,10 @@
 export type Agent = {
   name: string;
   label: string;
+  /** First-run copy from the adapter: plain name for newcomers, requirement line, and connected note. */
+  plain_label?: string | null;
+  requirement?: string | null;
+  connected_note?: string | null;
   install: boolean;
   sign_in: string | null;
   /** Its mark, one SVG from its adapter [D118, D123]; none: a generic terminal. */
@@ -20,8 +24,6 @@ export type Agent = {
   update: string | null;
   /** Its models hidden from new sessions' pickers [D2082]. */
   models_off: string[];
-  /** Its page's switch giving its sessions the apps connected to its own account, and what they add in its adapter's words; none: it has none. */
-  apps?: { on: boolean; adds: string } | null;
   /**
    * A running sign-in's code page, or the one-time code it printed (`device_code`) to enter on that page; once it
    * failed, a sign-in's own `error` words; and `reason`: a failed run's or an ended update's last line, in the CLI's
@@ -57,12 +59,6 @@ export type Agent = {
 };
 
 export const INHERIT_ACCOUNT = "#default";
-
-/** The words of an agent's switch for the apps connected to its account (`apps`). */
-export const accountAppsRow = (agent: Agent, adds: string) => ({
-  label: `Use apps connected to your ${agent.label} account`,
-  description: `Adds ${adds}. Off keeps agents to Brigadier's own tools.`,
-});
 
 export function accountName(account: Account): string {
   if (account.name) return maskEmails(account.name);

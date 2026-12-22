@@ -70,13 +70,12 @@ pub fn branch(checkout: &Checkout) -> io::Result<String> {
 
 /// Git in the checkout with the network's settings: never a prompt, and the trusted project's hooks.
 pub(super) fn net(checkout: &Checkout, hooks: bool) -> std::process::Command {
+    let path = setup::login().path;
     let mut command = match hooks {
-        true => worktrees::with_hooks(&checkout.root),
-        false => worktrees::command(&checkout.root),
+        true => worktrees::with_hooks_in(&checkout.root, Some(path.as_ref())),
+        false => worktrees::command_in(&checkout.root, Some(path.as_ref())),
     };
-    command
-        .env("PATH", setup::login().path)
-        .env("GCM_INTERACTIVE", "never");
+    command.env("PATH", path).env("GCM_INTERACTIVE", "never");
     command
 }
 

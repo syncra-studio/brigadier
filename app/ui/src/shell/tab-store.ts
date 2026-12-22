@@ -219,12 +219,18 @@ export const justOpened = (id: string): boolean => opened.delete(id);
 const has = (now: Tabs, id: string) => id === CHAT || now.tabs.some((tab) => tab.id === id);
 
 /** Kinds a session has one of, as Rust's `ONE` [D478, D1114]. */
-const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "mockup", "mockups"];
+const ONE: readonly TabKind[] = ["review", "background", "notes", "actions", "workers", "subagents", "mockup", "scheduled"];
+
+/** The open chat's id, or Home when in no chat: where new Notes, Scheduled, Note and Schedule tabs open. */
+export function currentOwner(): string {
+  const { hash } = window.location;
+  return hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : HOME;
+}
 // An attachment is one tab by its id, whichever name it was opened by, as Rust has it.
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const TEAM: readonly TabKind[] = ["workers", "subagents"];
 const sameKind = (a: TabKind, b: TabKind) => a === b || (TEAM.includes(a) && TEAM.includes(b));
-export const isSame = (tab: Tab, kind: TabKind, target?: string) => sameKind(tab.kind, kind) && (ONE.includes(kind) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));
+export const isSame = (tab: Tab, kind: TabKind, target?: string) => sameKind(tab.kind, kind) && (ONE.includes(kind) || (kind === "mockups" && target === undefined && tab.target === undefined) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));
 
 /** Where a tab the user opens goes, as Rust's: beside the one in front, past the rest of its group, so it never splits one [D793]. */
 function beside(now: { tabs: readonly Tab[]; active: string }): number {
@@ -234,23 +240,21 @@ function beside(now: { tabs: readonly Tab[]; active: string }): number {
   return at;
 }
 
-/** Returns the new tab's id, or `id` where Forward opens that one again. A terminal opens behind, in the panel. */
-export function openTab(owner: string, kind: TabKind, target?: string, id = `t-${newId()}`): string {
+/** Returns the new tab's id, or `id` where Forward opens that one again. A terminal opens behind, in the panel; `behind` keeps the front tab. */
+export function openTab(owner: string, kind: TabKind, target?: string, id = `t-${newId()}`, behind = false): string {
   if (kind === "terminal") {
     setDock(owner, { open: true, front: id, keys: true });
     act(owner, { args: ["open", id, kind, "--behind"], change: (now) => (has(now, id) ? now : { ...now, tabs: [...now.tabs, { id, kind, opener: now.active }] }) });
     return id;
   }
-  // A file or PR already open, or the one tab of its kind, comes to the front as Rust does, so no tab of this id ever shows.
   if (!tabsOf(owner).tabs.some((tab) => isSame(tab, kind, target))) opens(id);
   act(owner, {
-    args: ["open", id, kind, ...(target === undefined ? [] : [target])],
+    args: ["open", id, kind, ...(target === undefined ? [] : [target]), ...(behind ? ["--behind"] : [])],
     change: (now) => {
       const same = now.tabs.find((tab) => isSame(tab, kind, target));
-      // In place, keeping its id, on its new target [D419, D424].
-      if (same) return { ...now, tabs: now.tabs.map((tab) => (tab === same ? { ...tab, kind, target } : tab)), active: same.id };
-      if (has(now, id)) return { ...now, active: id };
-      return { ...now, tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: id };
+      if (same) return { ...now, tabs: now.tabs.map((tab) => (tab === same ? { ...tab, kind, target } : tab)), active: behind ? now.active : same.id };
+      if (has(now, id)) return behind ? now : { ...now, active: id };
+      return { ...now, tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: behind ? now.active : id };
     },
   });
   return id;

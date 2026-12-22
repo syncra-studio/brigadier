@@ -111,6 +111,85 @@ pub(crate) fn text_of(
     Ok(fs::read_to_string(&path).ok().map(|text| (path, text)))
 }
 
+/// Resolves `-` (stdin), piped stdin, or `--file <path>` for `brigadier notes add` in the caller's
+/// shell before sending to the daemon, matching `a2ui::resolve_input`.
+pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
+    use std::io::IsTerminal;
+    if args.get(1).map(String::as_str) != Some("add") || args.iter().any(|a| a == "--help") {
+        return args;
+    }
+    let pos: Vec<usize> = (2..args.len()).filter(|&i| args[i] != "--json").collect();
+    if pos.is_empty() || matches!(args[pos[0]].as_str(), "--file" | "-") {
+        return args;
+    }
+    if pos.len() == 3 && args[pos[1]] == "--file" {
+        if let Ok(raw) = fs::File::open(&args[pos[2]]).and_then(text_in) {
+            args[pos[1]] = raw;
+            args.remove(pos[2]);
+        }
+        return args;
+    }
+    let dash = (pos.len() == 2 && args[pos[1]] == "-").then(|| pos[1]);
+    if dash.is_none() && !(pos.len() == 1 && !io::stdin().is_terminal()) {
+        return args;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(text_in(io::stdin()));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        Ok(Ok(text)) => match dash {
+            Some(i) => args[i] = text,
+            None => args.push(text),
+        },
+        res => {
+            let err = match res {
+                Ok(Err(e)) => e.to_string(),
+                _ => "timed out".into(),
+            };
+            match dash {
+                Some(i) => {
+                    args.splice(i..=i, ["--stdin".into(), err]);
+                }
+                None => args.extend(["--stdin".into(), err]),
+            }
+        }
+    }
+    args
+}
+
+/// A note's text from `from`. One over the limit may end mid-character: it goes on as read, for
+/// `write` to say it's too long.
+fn text_in(from: impl io::Read) -> io::Result<String> {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    from.take(MAX_BYTES + 1).read_to_end(&mut raw)?;
+    match raw.len() as u64 > MAX_BYTES {
+        true => Ok(String::from_utf8_lossy(&raw).into_owned()),
+        false => String::from_utf8(raw).map_err(io::Error::other),
+    }
+}
+
+/// Creates a new note in `me`'s project (or in none) through `write`, so locking, size limits and
+/// list invalidation stay in one place.
+pub(crate) fn add(data: &Path, me: &str, head: &str, body: &str) -> io::Result<Value> {
+    if head.trim().is_empty() && body.trim().is_empty() {
+        return Ok(json!({"ok": false, "error": "A note needs a title or text."}));
+    }
+    let id = core::adapters::uuid();
+    let base = revision("");
+    let args = ["note", me, "write", &id, head, body, "--base", &base].map(String::from);
+    let reply = run(data, &args)?;
+    if reply["ok"] != true {
+        return Ok(reply);
+    }
+    let head = head.replace(['\r', '\n'], " ");
+    let name = shown_name(&json!({"head": head, "title": reply["title"]}));
+    let empty = Flags::parse(&[])?;
+    let path = locate(data, &folder_of(data, me, &empty)?, &id)?;
+    Ok(json!({"ok": true, "id": id, "name": name, "path": path}))
+}
+
 /// `owner`'s notes folder as a paired phone may use it: no link in it, nor on the way down to it
 /// from the data folder, so nothing read or written there leads elsewhere; None otherwise. The
 /// phone's commands carry `--here`, so a note is never looked for in another project's folder

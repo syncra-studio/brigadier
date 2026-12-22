@@ -40,6 +40,12 @@ export type BoardFrame = {
   round?: number;
   /** Its page was whole once: a stop mid-change puts that back. */
   good?: boolean;
+  /** How many versions of this frame are kept; absent is 1. */
+  versions?: number;
+  /** The version shown, from 1; absent is 1. */
+  version?: number;
+  /** Its designer's worktree is gone, so its other versions can't be put back. */
+  worktreeGone?: boolean;
 };
 
 /** A worker on the board, with its own cursor. */
@@ -98,9 +104,11 @@ export type Board = {
 export type BoardAsk =
   | { verb: "pin"; frame: string; x: number; y: number; el?: BoardEl | null; text: string }
   | { verb: "build"; frame: string }
+  | { verb: "version"; frame: string; to: number }
+  | { verb: "ideas"; feature: number }
   | { verb: "retry"; frame: string }
   | { verb: "wake"; frame: string }
-  | { verb: "stop" }
+  | { verb: "stop"; frame?: string }
   | { verb: "continue"; frame: string };
 
 /** Where the whole board stands, the one status every place shows: read from its frames and its build. */

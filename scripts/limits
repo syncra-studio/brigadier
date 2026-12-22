@@ -118,6 +118,8 @@ s#"[C]hatGPT$##
 s#said\.contains\("[C]hatGPT"\)##
 s#"[C]hatGPT account"##
 s#"tools like Video Understanding from your [C]hatGPT account"##
+s#plain_label: Some\("[C]hatGPT"\)##
+s#requirement: Some\("Needs [C]hatGPT Plus or higher"\)##
 s#`node_repl`, the [C]hatGPT app.s MCP server##
 }' \
   -e '\#^crates/core/src/adapters/codex/models\.rs:#{

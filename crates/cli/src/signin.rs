@@ -259,7 +259,7 @@ fn signout(data: &Path, key: &str) -> Value {
             });
         }
         return refuse(&format!(
-            "Brigadier couldn't remove the sign-in from the Keychain: {e}"
+            "Brigadier couldn't remove the sign-in from your system's secure storage: {e}"
         ));
     }
     json!({"ok": true})

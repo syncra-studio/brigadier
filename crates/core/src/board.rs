@@ -5,9 +5,9 @@
 //! shape is app/shared/mockup.ts's `Board`, field for field.
 
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+
+mod store;
+pub use store::{dir, path, read, read_on, start, update, update_on, write};
 
 /// A frame's page size: a desktop's, the room between frames, and a phone's width.
 pub const DESKTOP: (f64, f64) = (1280.0, 800.0);
@@ -26,6 +26,16 @@ pub struct El {
     pub frame: String,
     pub name: String,
     pub selector: String,
+}
+
+/// The preview server Brigadier started for a frame's local page, so `wake` can start it again.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Server {
+    pub session: String,
+    pub name: String,
+    pub command: String,
+    pub cwd: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -70,6 +80,15 @@ pub struct Frame {
     /// Its page's build or runtime error while it has one: the canvas shows its last good picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// How many finished versions are kept, from 1; absent = 1 of 1.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub versions: u32,
+    /// Which kept version is shown, from 1; absent = 1 of 1.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub version: u32,
+    /// The preview server Brigadier started for this frame's local page, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<Server>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -124,6 +143,9 @@ pub struct Board {
     pub pins: Vec<Pin>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<String>,
+    /// Command id of `picked`'s waiting `Build` message, so stopping takes back that untouched row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_cid: Option<String>,
     pub started_at: u64,
     /// The lead's brief, which each designer starts from and a retry starts from again, but in a
     /// round with a brief of its own.
@@ -174,8 +196,7 @@ impl Board {
         is: impl Fn(&Board) -> bool,
         change: impl FnOnce(&mut Board) -> T,
     ) -> T {
-        let at = self.bring(is);
-        let out = change(self);
+        let (at, out) = (self.bring(is), change(self));
         if let Some(i) = at {
             self.swap(i);
         }
@@ -225,11 +246,9 @@ impl Board {
         self.frames.iter().find(|f| f.id == id)
     }
 
-    /// The frame an agent names by its id in any feature, else by its name in any case, this
-    /// feature's newest first.
+    /// The frame an agent names by its id in any feature, else by its name in any case, this feature's newest first.
     pub fn find_frame(&self, query: &str) -> Option<&Frame> {
-        let query = query.trim();
-        let name = query.to_lowercase();
+        let (query, name) = (query.trim(), query.trim().to_lowercase());
         (self.all().find_map(|b| b.frame(query))).or_else(|| {
             (self.all().flat_map(|b| b.frames.iter().rev())).find(|f| f.name.to_lowercase() == name)
         })
@@ -238,11 +257,9 @@ impl Board {
     pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
         self.frames.iter_mut().find(|f| f.id == id)
     }
-
     pub fn agent(&self, id: &str) -> Option<&Agent> {
         self.agents.iter().find(|a| a.id == id)
     }
-
     pub fn agent_mut(&mut self, id: &str) -> Option<&mut Agent> {
         self.agents.iter_mut().find(|a| a.id == id)
     }
@@ -261,14 +278,17 @@ impl Board {
     }
 
     pub fn next_pin(&self) -> u32 {
-        let pins = self.all().flat_map(|b| &b.pins);
-        pins.map(|p| p.n).max().unwrap_or(0) + 1
+        self.all()
+            .flat_map(|b| &b.pins)
+            .map(|p| p.n)
+            .max()
+            .unwrap_or(0)
+            + 1
     }
 
     /// The newest round of directions, from 1.
     pub fn round(&self) -> u32 {
-        (self.frames.iter())
-            .filter(|f| f.kind == "direction")
+        (self.frames.iter().filter(|f| f.kind == "direction"))
             .map(|f| f.round.max(1))
             .max()
             .unwrap_or(1)
@@ -315,6 +335,48 @@ impl Board {
         id
     }
 
+    /// Removes frame `id`, its agents and its pins, and reflows rows in the way new frames are placed.
+    pub fn remove_frame(&mut self, id: &str) -> Option<Frame> {
+        let gone = self
+            .frames
+            .remove(self.frames.iter().position(|f| f.id == id)?);
+        self.agents.retain(|a| a.frame != id);
+        self.pins.retain(|p| p.frame != id);
+        if gone.kind == "built" {
+            self.frames
+                .iter_mut()
+                .filter(|f| f.y == gone.y && f.x > gone.x)
+                .for_each(|f| f.x -= gone.w + GAP);
+            return Some(gone);
+        }
+        let mut order: Vec<(usize, u32)> = (0..self.frames.len())
+            .filter(|&i| self.frames[i].kind != "built")
+            .map(|i| (i, self.frames[i].round.max(1)))
+            .collect();
+        order.sort_by(|&(a, ra), &(b, rb)| {
+            let (fa, fb) = (&self.frames[a], &self.frames[b]);
+            ra.cmp(&rb)
+                .then(fa.y.total_cmp(&fb.y))
+                .then(fa.x.total_cmp(&fb.x))
+        });
+        let built = self.frames.iter().rposition(|f| f.kind == "built");
+        let mut y = 0.0;
+        for round in order.chunk_by(|a, b| a.1 == b.1) {
+            for row in round.chunks(ROW_MAX) {
+                let (mut x, mut h) = (0.0, 0.0_f64);
+                for &(i, _) in row {
+                    let is_picked = self.picked.as_deref() == Some(self.frames[i].id.as_str());
+                    for k in std::iter::once(i).chain(built.filter(|_| is_picked)) {
+                        (self.frames[k].x, self.frames[k].y) = (x, y);
+                        (x, h) = (x + self.frames[k].w + GAP, h.max(self.frames[k].h));
+                    }
+                }
+                y += h + GAP;
+            }
+        }
+        Some(gone)
+    }
+
     /// An agent on the board, with the next colour no other agent has. One taking over a frame's
     /// role (a retry) takes its old row's place and colour.
     pub fn add_agent(&mut self, id: &str, role: &str, frame: &str, name: &str, model: &str) {
@@ -324,12 +386,14 @@ impl Board {
         let used = |c: &&&str| self.agents.iter().filter(|a| a.color == **c).count();
         let color = match &old {
             Some(a) => a.color.clone(),
-            None => COLORS
-                .iter()
-                .min_by_key(used)
-                .unwrap_or(&COLORS[0])
-                .to_string(),
+            None => (*COLORS.iter().min_by_key(used).unwrap_or(&COLORS[0])).to_string(),
         };
+        let line = if role == "builder" {
+            "Building"
+        } else {
+            "Drawing"
+        }
+        .into();
         self.agents.retain(|a| a.id != id);
         self.agents.push(Agent {
             id: id.into(),
@@ -339,7 +403,7 @@ impl Board {
             model: model.into(),
             color,
             state: "working".into(),
-            line: "Starting".into(),
+            line,
         });
     }
 
@@ -367,11 +431,12 @@ impl Board {
             } else {
                 ""
             };
-            let src = f.path.as_deref().unwrap_or(if f.url.is_empty() {
+            let url = if f.url.is_empty() {
                 "no page yet"
             } else {
                 &f.url
-            });
+            };
+            let src = f.path.as_deref().unwrap_or(url);
             out += &format!(
                 "\n{} · {} ({}) · {}{picked} · {src}",
                 f.id, f.name, f.kind, f.state
@@ -380,105 +445,13 @@ impl Board {
                 out += &format!("\n  {} {} · {} · {}", a.role, a.id, a.state, a.line);
             }
             for p in self.pins.iter().filter(|p| p.frame == f.id) {
+                let (x, y) = (p.x.round(), p.y.round());
                 out += &format!(
-                    "\n  {} {} ({}) at {},{}: {}",
-                    p.kind,
-                    p.n,
-                    p.state,
-                    p.x.round(),
-                    p.y.round(),
-                    p.text
+                    "\n  {} {} ({}) at {x},{y}: {}",
+                    p.kind, p.n, p.state, p.text
                 );
             }
         }
         out
     }
-}
-
-/// The folder holding session folder `session`'s board and its pictures.
-pub fn dir(session: &Path) -> PathBuf {
-    session.join("board")
-}
-
-pub fn path(session: &Path) -> PathBuf {
-    dir(session).join("board.json")
-}
-
-/// The board of session folder `session`, or None when it has none.
-pub fn read(session: &Path) -> Option<Board> {
-    let mut board: Board = serde_json::from_slice(&fs::read(path(session)).ok()?).ok()?;
-    board.each(unreviewed);
-    Some(board)
-}
-
-/// A board saved while builds were reviewed opens as built: no reviewer, none of its findings, and
-/// a builder that was only fixing those is done.
-fn unreviewed(b: &mut Board) {
-    if matches!(b.phase.as_str(), "reviewing" | "reviewed" | "shipped") {
-        b.phase = "built".into();
-        let fixing =
-            |a: &Agent| a.role == "builder" && matches!(a.state.as_str(), "working" | "waiting");
-        for a in b.agents.iter_mut().filter(|a| fixing(a)) {
-            (a.state, a.line) = ("idle".into(), "Built".into());
-        }
-    }
-    b.agents.retain(|a| a.role != "reviewer");
-    b.pins.retain(|p| p.kind != "finding");
-}
-
-pub fn write(session: &Path, board: &Board) -> io::Result<()> {
-    fs::create_dir_all(dir(session))?;
-    crate::write_atomic(&path(session), &serde_json::to_vec_pretty(board)?)
-}
-
-/// The board with the feature `is` holds for on top, or as it is when none is that one.
-pub fn read_on(session: &Path, is: impl Fn(&Board) -> bool) -> Option<Board> {
-    let mut board = read(session)?;
-    board.bring(is);
-    Some(board)
-}
-
-/// Changes the board under its lock, so the user's, the agents' and Rust's own changes never undo
-/// each other. `None` when the session has no board.
-pub fn update<T>(
-    session: &Path,
-    change: impl FnOnce(&mut Board) -> Result<T, String>,
-) -> Result<(Board, T), String> {
-    let _lock = crate::projects::lock(&dir(session), "board.lock").map_err(|e| e.to_string())?;
-    let mut board = read(session).ok_or("This chat has no Mockups board.")?;
-    let out = change(&mut board)?;
-    write(session, &board).map_err(|e| format!("Could not save the Mockups board: {e}"))?;
-    Ok((board, out))
-}
-
-/// `update` on the feature `is` holds for, which it's given and gives back on top, while the one
-/// being worked on stays so in the file.
-pub fn update_on<T>(
-    session: &Path,
-    is: impl Fn(&Board) -> bool,
-    change: impl FnOnce(&mut Board) -> Result<T, String>,
-) -> Result<(Board, T), String> {
-    let (mut board, (at, out)) = update(session, |b| {
-        let at = b.bring(is);
-        let out = change(b)?;
-        if let Some(i) = at {
-            b.swap(i);
-        }
-        Ok((at, out))
-    })?;
-    if let Some(i) = at {
-        board.swap(i);
-    }
-    Ok((board, out))
-}
-
-/// Starts a feature under the same lock: `make` is given the board there was, and gives the new one.
-pub fn start(
-    session: &Path,
-    make: impl FnOnce(Option<Board>) -> Result<Board, String>,
-) -> Result<Board, String> {
-    let _lock = crate::projects::lock(&dir(session), "board.lock").map_err(|e| e.to_string())?;
-    let board = make(read(session))?;
-    write(session, &board).map_err(|e| format!("Could not save the Mockups board: {e}"))?;
-    Ok(board)
 }

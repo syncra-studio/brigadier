@@ -9,7 +9,7 @@ mod http;
 mod list;
 mod reach;
 pub(crate) mod through;
-use list::list;
+use list::{list, missing};
 use reach::reach;
 
 use brigadier_core::{self as core, adapters, projects};
@@ -112,8 +112,9 @@ fn refuse(message: &str) -> Value {
 
 /// The library's servers on for the caller's project, then those every agent's config holds for
 /// its folder (else the caller's own), by name once, the first agent's; switched-off ones left
-/// out, and an agent's own copy of a library one [D407].
-fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
+/// out, and an agent's own copy of a library one [D407]. Then the accounts' connectors, and what
+/// `listed` says of them.
+fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf, connectors::Listed) {
     let spec = core::load(data, me).ok();
     let id = spec
         .as_ref()
@@ -177,22 +178,21 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
         }
     }
     let mut listed = connectors::listed(data, me, on);
-    listed.retain(|c| !all.iter().any(|s| s["name"] == c["name"]));
-    all.append(&mut listed);
-    (all, cwd)
+    (listed.servers).retain(|c| !all.iter().any(|s| s["name"] == c["name"]));
+    all.append(&mut listed.servers);
+    (all, cwd, listed)
 }
 
 /// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` for session `me`.
 pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
-    let (mut all, cwd) = servers(data, me, None);
+    let (mut all, cwd, listed) = servers(data, me, None);
+    let notes = listed.notes.join(" ");
     let find = |name: &str| named(&all, name);
     match words {
-        ["list"] => list(data, &cwd, &mut all),
+        ["list"] => list(data, &cwd, &mut all, &notes),
         ["tools", name, only @ ..] if only.len() <= 1 => match find(name) {
             Some(s) => tools(data, me, s, &cwd, only.first().copied()),
-            None => refuse(&format!(
-                "No MCP server {name:?}. `brigadier mcp list` names them."
-            )),
+            None => missing(name, &notes),
         },
         ["call", name, tool, rest @ ..] if rest.len() <= 1 => {
             let args = match rest.first().map(|a| serde_json::from_str::<Value>(a)) {
@@ -206,9 +206,7 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
             };
             match find(name) {
                 Some(s) => call(data, me, s, &cwd, tool, args),
-                None => refuse(&format!(
-                    "No MCP server {name:?}. `brigadier mcp list` names them."
-                )),
+                None => missing(name, &notes),
             }
         }
         _ => refuse(

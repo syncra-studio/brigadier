@@ -1,73 +1,110 @@
-import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { FileTypeIcon, heldUrl } from "../components/composer/attachments";
 import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { viewImage } from "../components/image-viewer";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
+import { StateDot } from "../components/state-dot";
 import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
 import { openPrDialog } from "./create-pr";
 import { TooltipIconButton } from "../components/icon-button";
 import { fixBranch, updateBase } from "./git";
-import { dayTitle } from "../../../shared/scheduled";
 import { askAgentText, askAgentWords, behindLine, UNREBASED, type Unrebased } from "../../../shared/update";
 import { daemonRun } from "../session/composer";
 import { sendMessage } from "../session/sent";
-import { Branch, ChevronDown, DotsHorizontal, Paperclip, Spinner, Warning } from "../icons";
+import { Branch, ChevronDown, DotsHorizontal, Spinner, Warning } from "../icons";
 import { Offline } from "./source/branch";
 import type { SourceData, SourceOps } from "./source/data";
-import { Counts, Line } from "./source/rows";
+import { Counts, Line, Rows } from "./source/rows";
 import { useBranchPicker } from "./branch-picker";
-import { CardLine, FEW, WHOLE } from "./card-faces";
 import type { Pr } from "./types";
 
 export { FolderChanges, type TouchedRepo } from "./folder-changes";
 
 /** Sections folded by hand, by key, for every session's card, kept across restarts [D138]. */
 const FOLDS = "summary-folds";
-const folds: Record<string, boolean> = JSON.parse(localStorage.getItem(FOLDS) ?? "{}");
+const readFolds = (): Record<string, boolean> => {
+  try {
+    return JSON.parse(localStorage.getItem(FOLDS) ?? "{}");
+  } catch {
+    return {};
+  }
+};
 
 /**
- * The card's Changes [D138]: its muted title folds it, a chevron after it on hover while open and turned while folded,
- * with `count` after the title then. `end` ends its title row (a folder chat's branch).
+ * One of the card's parts, a section [D138]: its muted title folds it with an always-visible chevron after it
+ * (turned while folded, with `count` and `foldedSummary` on the one line); `attention` shows a red cue open or
+ * folded; a hairline between sections, 20 in from the card's edges. `end` ends its title row (Sources' +,
+ * Background's history, FolderChanges' branch pill).
  */
-export function CardSection({ title, fold, end, count, children }: { title: ReactNode; fold: string; end?: ReactNode; count?: number; children?: ReactNode }) {
-  const body = useId();
-  const [folded, setFolded] = useState(() => folds[fold] ?? false);
+export function CardSection({
+  title,
+  fold,
+  end,
+  count,
+  foldedSummary,
+  attention,
+  children,
+}: {
+  title: ReactNode;
+  fold: string;
+  end?: ReactNode | ((folded: boolean) => ReactNode);
+  count?: number;
+  foldedSummary?: ReactNode;
+  attention?: string;
+  children?: ReactNode;
+}) {
+  const [folded, setFolded] = useState(() => readFolds()[fold] ?? false);
   // Another window's folds since, kept: it writes the same key whole.
-  const toggle = () => {
-    Object.assign(folds, JSON.parse(localStorage.getItem(FOLDS) ?? "{}"), { [fold]: !folded });
-    localStorage.setItem(FOLDS, JSON.stringify(folds));
-    setFolded(!folded);
+  const onOpenChange = (open: boolean) => {
+    const next = !open;
+    localStorage.setItem(FOLDS, JSON.stringify({ ...readFolds(), [fold]: next }));
+    setFolded(next);
   };
+  const endNode = typeof end === "function" ? end(folded) : end;
   return (
-    <section className="flex flex-col">
-      <header className="mb-1 flex h-6 min-w-0 items-center gap-2 ps-2 pe-1 text-label text-muted-foreground">
-        <button
-          type="button"
-          aria-expanded={!folded}
-          aria-controls={body}
-          onClick={toggle}
-          className="group/fold inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-sm text-start transition-colors hover:text-foreground focus-visible:focus-ring"
-        >
-          <span className="min-w-0 truncate">{title}</span>
-          {folded && count !== undefined && count > 0 && <span className="shrink-0 tabular-nums">· {count}</span>}
+    <Collapsible
+      render={<section />}
+      open={!folded}
+      onOpenChange={onOpenChange}
+      className={cx(
+        "relative flex flex-col first:pt-0 last:pb-0 not-first:before:absolute not-first:before:inset-x-2 not-first:before:top-0 not-first:before:h-px not-first:before:bg-divider",
+        folded ? "py-1.5" : "py-2",
+      )}
+    >
+      <header className="flex h-6 min-w-0 items-center gap-1.5 ps-2 pe-1 text-label text-muted-foreground">
+        <CollapsibleTrigger className="group/fold inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm text-start transition-colors hover:text-foreground focus-visible:focus-ring">
+          <span className="truncate">{title}</span>
+          {folded && count !== undefined && count > 0 && <span className="shrink-0 text-faint-foreground tabular-nums">· {count}</span>}
           <ChevronDown
             aria-hidden
             className={cx(
-              "size-icon-xs shrink-0 transition motion-reduce:transition-none",
-              folded ? "-rotate-90" : "opacity-0 group-hover/fold:opacity-100 group-focus-visible/fold:opacity-100",
+              "size-icon-xs shrink-0 text-faint-foreground transition group-hover/fold:text-foreground motion-reduce:transition-none",
+              folded && "-rotate-90",
             )}
           />
-        </button>
-        <span className="flex-1" />
-        {end && <div className="flex min-w-0 shrink-9999 items-center gap-0.5">{end}</div>}
+        </CollapsibleTrigger>
+        <span className="min-w-1 flex-1" />
+        {attention && (
+          <span className={cx("flex shrink-0 items-center gap-1.5 text-xs text-destructive", !endNode && "pe-1")}>
+            <StateDot tone="failed" label={attention} />
+            <span>{attention}</span>
+          </span>
+        )}
+        {!attention && folded && foldedSummary && (
+          <span className={cx("flex min-w-0 items-center gap-1.5 truncate text-xs text-faint-foreground", !endNode && "pe-1")}>
+            {foldedSummary}
+          </span>
+        )}
+        {endNode && <div className="flex min-w-0 shrink-9999 items-center gap-0.5">{endNode}</div>}
       </header>
-      <div id={body} hidden={folded} className="flex min-w-0 flex-col">
-        {children}
-      </div>
-    </section>
+      <CollapsibleContent>
+        <div className="flex min-w-0 flex-col pt-1">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -197,7 +234,11 @@ export function ChangesCard({
   if (data.truth?.missing) {
     const restoring = data.restoring ?? false;
     return (
-      <CardSection title="Changes" fold="changes">
+      <CardSection
+        title="Changes"
+        fold="changes"
+        foldedSummary={<span className="truncate text-warning">{data.truth.freed ? "Folder freed" : "Folder gone"}</span>}
+      >
         <WarnLine
           text={data.truth.freed ? "Its folder was freed when it finished" : "This chat's folder is gone"}
           end={
@@ -270,8 +311,16 @@ export function ChangesCard({
     </>
   );
   const end = offline ? <Offline readAtMs={data.readAtMs ?? null} /> : (added > 0 || removed > 0) && <Counts added={added} removed={removed} />;
+  const foldedSummary = offline ? (
+    <Offline readAtMs={data.readAtMs ?? null} />
+  ) : (
+    <>
+      <span className="min-w-0 truncate">{branch}</span>
+      {(added > 0 || removed > 0) && <Counts added={added} removed={removed} />}
+    </>
+  );
   return (
-    <CardSection title="Changes" fold="changes">
+    <CardSection title="Changes" fold="changes" foldedSummary={foldedSummary}>
       {failed}
       <div ref={branchRow} className={cx(offline && "opacity-disabled")} inert={offline}>
         <Line
@@ -332,37 +381,12 @@ export function ChangesCard({
   );
 }
 
-/** A sent file on the card, as `attach <id> list` gives it; `at`, when it was sent. */
-export type CardFile = { id: string; name: string; label?: string | null; mime: string; url: string; at?: number };
-
-/** Pictures as small squares, each opening whole, with the others a key away. */
-function Pictures({ files, among, labels }: { files: readonly CardFile[]; among: readonly CardFile[]; labels: ReadonlyMap<string, string> }) {
-  if (files.length === 0) return null;
-  return (
-    <div className="grid grid-cols-4 gap-1.5 px-2 py-1">
-      {files.map((file) => (
-        <button
-          key={file.id}
-          type="button"
-          title={labels.get(file.id)}
-          aria-label={`Open ${labels.get(file.id)}`}
-          onClick={() => viewImage(among.map((each) => ({ name: labels.get(each.id)!, url: each.url })), among.indexOf(file))}
-          className="group/tile relative aspect-square cursor-pointer overflow-hidden rounded-row bg-muted focus-visible:focus-ring"
-        >
-          <img src={heldUrl(file.url)} alt="" draggable={false} loading="lazy" className="size-full object-cover" />
-          <span aria-hidden className="absolute inset-0 rounded-row ring-1 ring-border ring-inset group-hover/tile:bg-fill-hover" />
-        </button>
-      ))}
-    </div>
-  );
-}
-
-const isPicture = (file: CardFile) => file.mime.startsWith("image/");
+/** A sent file on the card, as `attach <id> list` gives it. */
+export type CardFile = { id: string; name: string; label?: string | null; mime: string; url: string };
 
 /**
- * The card's Attachments: the files the session's messages carried, newest first, each opening with one click, an image
- * in the viewer with the others beside it [D1048, D1274, D151]; all of them by the day they were sent. A name already
- * taken gets " (2)" after it, as the old rows.
+ * The old card's "Attachments": the files the session's messages carried, each opening with one click, an image in
+ * the viewer with the others beside it [D1048, D1274, D151]. A name already taken gets " (2)" after it, as the old rows.
  */
 export function AttachmentsCard({ files, onOpen }: { files: readonly CardFile[]; onOpen: (file: CardFile, label: string) => void }) {
   if (files.length === 0) return null;
@@ -376,39 +400,28 @@ export function AttachmentsCard({ files, onOpen }: { files: readonly CardFile[];
       return [file.id, each];
     }),
   );
-  const newest = files.toReversed();
-  const pictures = newest.filter(isPicture);
-  const others = newest.filter((file) => !isPicture(file));
-  const long = files.length > WHOLE;
-  const row = (file: CardFile) => (
-    <Line key={file.id} icon={<FileTypeIcon name={file.name} className="text-muted-foreground" />} title={labels.get(file.id)} onClick={() => onOpen(file, labels.get(file.id)!)}>
-      {labels.get(file.id)}
-    </Line>
-  );
+  const images = files.filter((file) => file.mime.startsWith("image/"));
+  const gallery = images.map((file) => ({ name: labels.get(file.id)!, url: file.url }));
+  const fileCount = files.length - images.length;
+  const foldedSummary = [
+    images.length > 0 && `${images.length} ${images.length === 1 ? "image" : "images"}`,
+    fileCount > 0 && `${fileCount} ${fileCount === 1 ? "file" : "files"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
-    <CardLine
-      id="attachments"
-      icon={<Paperclip />}
-      label="Attachments"
-      sum={files.length}
-      items={newest}
-      row={row}
-      named={(file) => labels.get(file.id)!}
-      short={
-        <>
-          <Pictures files={long ? pictures.slice(0, FEW) : pictures} among={pictures} labels={labels} />
-          {(long ? others.slice(0, FEW / 2) : others).map(row)}
-        </>
-      }
-      whole={(found) =>
-        [...Map.groupBy(found, (file) => (file.at ? dayTitle(file.at) : ""))].map(([day, sent]) => (
-          <section key={day} className="flex flex-col pb-2">
-            {day && <h3 className="px-2 py-1 text-xs text-muted-foreground">{day}</h3>}
-            <Pictures files={sent.filter(isPicture)} among={pictures} labels={labels} />
-            {sent.filter((file) => !isPicture(file)).map(row)}
-          </section>
-        ))
-      }
-    />
+    <CardSection title="Attachments" fold="attachments" count={files.length} foldedSummary={foldedSummary}>
+      <Rows items={files} fold={3}>
+        {(file) => (
+          <Line
+            key={file.id}
+            icon={file.mime.startsWith("image/") ? <img src={heldUrl(file.url)} alt="" draggable={false} className="size-4 rounded-xs object-cover" /> : <FileTypeIcon name={file.name} />}
+            onClick={() => (file.mime.startsWith("image/") ? viewImage(gallery, images.indexOf(file)) : onOpen(file, labels.get(file.id)!))}
+          >
+            {labels.get(file.id)}
+          </Line>
+        )}
+      </Rows>
+    </CardSection>
   );
 }

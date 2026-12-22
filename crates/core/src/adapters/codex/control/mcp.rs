@@ -128,11 +128,11 @@ fn json_of(item: &toml_edit::Item) -> Value {
     }
 }
 
-/// Every launch's naked overrides, a lead's too [D58]: its apps off [D89, D28] unless its page's
-/// switch is on, and each of `own` [D209]; its plugins' (`plugins.rs`) go by plugin. Its skills
-/// listed to it, Codex's bundled ones among them [D63].
-pub(super) fn naked(config: &mut Value, own: &[Value]) {
-    config["features.apps"] = crate::adapters::account_apps("codex").into();
+/// Every launch's naked overrides, a lead's too [D58]: its apps off [D89, D28] unless the user
+/// lets agents use their accounts' connectors, and each of `own` [D209]; its plugins'
+/// (`plugins.rs`) go by plugin. Its skills listed to it, Codex's bundled ones among them [D63].
+pub(super) fn naked(config: &mut Value, own: &[Value], data: &Path) {
+    config["features.apps"] = crate::adapters::account_connectors(data).into();
     for server in own
         .iter()
         .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))

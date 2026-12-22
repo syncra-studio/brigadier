@@ -1,38 +1,31 @@
 // The board outside its tab: the tab's working mark, and its card in the thread.
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState } from "react";
 
-import { agentOf, boardBuilt, cardFrames, cardTitle, directions, featureId, FRAME_STATE, roleOf, statusWords, titled } from "../../../shared/board";
-import { boardStatus, readyCount, statusWaits, statusWorks, type Board } from "../../../shared/mockup";
+import { featureId, statusWords } from "../../../shared/board";
+import { boardStatus, type Board } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
-import type { Worker } from "../../../shared/workers";
 import { SessionOfThread } from "../accounts/limit";
-import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { SidebarClock } from "../icons";
 import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
-import { WorkersPanel } from "../workers/chip";
-import { act } from "./acts";
 import { setView, useBoardOf, useFeaturesOf, useViewOf } from "./board";
+import { BoardCard } from "./card";
 
-/** The board's tab, brought to the front. */
-export const openBoard = (session: string) => void openTab(session, "mockups");
+/** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
+export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
 
-/** On the Mockups tab, the session tabs' own marks: a spinner while it draws or builds,
+/** On a Mockups tab, the session tabs' own marks for that app area: a spinner while it draws or builds,
  *  a usage limit's grey clock while it waits on one, the blue dot once it waits on the user and the tab hasn't been looked at since, else nothing. */
-export function BoardTabMark({ session, selected }: { session: string; selected: boolean }) {
-  const unseen = useViewOf(session, (view) => view.unseen);
+export function BoardTabMark({ session, feature, selected }: { session: string; feature?: number; selected: boolean }) {
+  const fid = useBoardOf(session, (board) => (board ? featureId(board) : (feature ?? 0)), feature);
+  const unseen = useViewOf(session, (view) => !!view.unseen[fid]);
   const unread = unseen && !selected;
-  // Of several features: one that came to wait on the user, else one at work, else one held at a limit.
-  const most = (all: Board[]) => {
-    const states = all.map(boardStatus);
-    return (unread && states.find(statusWaits)) || (states.find(statusWorks) ?? states.find((each) => each.phase === "waiting") ?? states.at(-1));
-  };
-  const phase = useFeaturesOf(session, (all) => most(all)?.phase);
-  const words = useFeaturesOf(session, (all) => (all.length ? statusWords(most(all)!) : ""));
+  const phase = useBoardOf(session, (board) => (board ? boardStatus(board).phase : undefined), feature);
+  const words = useBoardOf(session, (board) => (board ? statusWords(boardStatus(board)) : ""), feature);
   useEffect(() => {
-    if (selected && unseen) setView(session, { unseen: false });
-  }, [selected, unseen, session]);
+    if (selected && unseen) setView(session, (view) => ({ unseen: { ...view.unseen, [fid]: false } }));
+  }, [selected, unseen, session, fid]);
   if (phase === "drawing" || phase === "building") return <SidebarMark mark="working" label={words} />;
   if (phase === "waiting")
     return (
@@ -41,104 +34,6 @@ export function BoardTabMark({ session, selected }: { session: string; selected:
       </span>
     );
   return unread ? <SidebarMark mark="unread" label={words} /> : null;
-}
-
-/** A small picture of the board: each frame's last picture as it arrives, the quiet making look while it has none. */
-function Thumb({ board }: { board: Board }) {
-  return (
-    <span className="flex h-14 w-32 shrink-0 items-center gap-1 rounded-control bg-mockup-stage p-1.5">
-      {cardFrames(board).map((f) => (
-        <span key={f.id} data-group-color={agentOf(board, f.id)?.color} data-drawing={f.state === "drawing" || undefined} className="board-thumb-frame relative h-full min-w-0 flex-1 overflow-hidden bg-background">
-          {f.shot ? <img src={f.shot} alt="" className="size-full object-cover object-top" /> : <span className="absolute inset-0 image-making" />}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** A direction or the build as its dot, its name and a word for its state; `retry`: it failed or stopped and can go on, `again` its button's word. */
-function Who({ color, name, word, failed, retry, again = "Retry" }: { color?: string; name: string; word: string; failed?: boolean; retry?: () => void; again?: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span data-group-color={color} className="board-dot size-1.5 shrink-0 rounded-full" />
-      <span className="truncate text-foreground">{name}</span>
-      <span className={cx("shrink-0", failed ? "text-destructive" : "text-faint-foreground")}>{word}</span>
-      {retry && (
-        <Button size="xs" variant="secondary" onClick={(e) => (e.stopPropagation(), retry())}>
-          {again}
-        </Button>
-      )}
-    </span>
-  );
-}
-
-/** The card's frame: one calm row the whole of which opens the board at its feature. */
-function Card({ session, board, title: words, count, children }: { session: string; board: Board; title: string; count: string; children?: ReactNode }) {
-  const title = titled(board, words);
-  const open = () => (setView(session, { feature: featureId(board) }), openBoard(session));
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={open}
-      onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open())}
-      className="msg-in flex cursor-pointer items-center gap-3 rounded-thread border border-code-card-edge bg-code-card p-2 pe-3 transition-colors hover:bg-fill-subtle focus-visible:focus-ring"
-    >
-      <Thumb board={board} />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate text-sm font-medium" title={title}>
-            {title}
-          </span>
-          <span className="shrink-0 text-xs text-faint-foreground">{count}</span>
-        </div>
-        {children && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">{children}</div>}
-      </div>
-      <Button size="xs" variant="ghost" onClick={(e) => (e.stopPropagation(), open())}>
-        Open
-      </Button>
-    </div>
-  );
-}
-
-/** The thread's card for the board: its directions drawing, then the build. */
-function LiveCard({ session, board }: { session: string; board: Board }) {
-  const dirs = directions(board);
-  if (board.picked) {
-    const chosen = board.frames.find((f) => f.id === board.picked);
-    const make = board.frames.findLast((f) => f.kind === "built");
-    const builder = roleOf(board, "builder");
-    if (boardBuilt(board) && make?.state === "ready") return <Card session={session} board={board} title={cardTitle(board)} count="" />;
-    const stopped = make?.state === "stopped";
-    return (
-      <Card session={session} board={board} title={cardTitle(board)} count={stopped ? "Stopped" : builder?.line || "Starting"}>
-        {chosen && <Who color={agentOf(board, chosen.id)?.color} name={chosen.name} word="Chosen" />}
-        <Who
-          color={builder?.color ?? (make && agentOf(board, make.id)?.color)}
-          name="Build"
-          word={make?.state === "ready" ? "Ready" : make?.state === "failed" ? "Failed" : stopped ? "Stopped" : "Building"}
-          failed={make?.state === "failed"}
-          retry={make && stopped ? () => act(session, { verb: "continue", frame: make.id }) : undefined}
-          again="Continue"
-        />
-      </Card>
-    );
-  }
-  return (
-    <Card session={session} board={board} title={cardTitle(board)} count={readyCount(dirs)}>
-      {dirs.map((f) => (
-        <Who
-          key={f.id}
-          color={agentOf(board, f.id)?.color}
-          name={f.name}
-          word={FRAME_STATE[f.state]}
-          failed={f.state === "failed"}
-          retry={f.state === "failed" || f.state === "stopped" ? () => act(session, { verb: f.state === "failed" ? "retry" : "continue", frame: f.id }) : undefined}
-          again={f.state === "stopped" ? "Continue" : "Retry"}
-        />
-      ))}
-    </Card>
-  );
 }
 
 /** What one of the board's agents said as it finished: a quiet line, one row until it's opened. */
@@ -155,10 +50,27 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
   );
 }
 
+/** Whether several areas sit together in the same turn, so each shows its area heading above its pictures. */
+function isMultiArea(board: Board, all: Board[]): boolean {
+  if (all.length < 2) return false;
+  const id = featureId(board);
+  return all.some((other) => {
+    if (featureId(other) === id) return false;
+    if (board.n !== undefined && other.n !== undefined) return Math.abs(board.n - other.n) <= 3;
+    return Math.abs(board.startedAt - other.startedAt) < 120_000;
+  });
+}
+
 /** A feature's card in its thread, by the session the thread is; none once that feature's board is gone. */
 export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
-  const session = useContext(SessionOfThread)?.id ?? "";
-  const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === (item.feature ?? 0)));
+  const thread = useContext(SessionOfThread);
+  const session = thread?.id ?? "";
+  const fid = item.feature ?? 0;
+  const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
+  const multiArea = useFeaturesOf(session, (all) => {
+    const found = all.find((each) => featureId(each) === fid);
+    return found ? isMultiArea(found, all) : false;
+  });
   if (!board) return null;
-  return <LiveCard session={session} board={board} />;
+  return <BoardCard session={session} board={board} multiArea={multiArea} offline={thread?.offline} onOpen={(feature) => openBoard(session, feature)} />;
 }

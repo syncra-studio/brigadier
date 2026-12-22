@@ -36,6 +36,7 @@ pub(crate) mod landing;
 pub mod lost;
 mod missing;
 mod modes;
+mod restore;
 use missing::{drop_aside, live, registration, set_aside};
 pub mod names;
 pub mod prune;
@@ -47,6 +48,7 @@ pub use landing::{
 };
 pub use missing::restore_missing;
 pub use prune::branches;
+pub use restore::restore;
 
 pub const RECORD: &str = "worktree.json";
 /// Proposed: making or removing a worktree of a big repository can take a while.
@@ -90,7 +92,11 @@ fn err<T>(message: String) -> io::Result<T> {
 /// Git in `dir` and nowhere else: what the environment says about another repository is dropped,
 /// as the old app's runner did, and it never prompts.
 pub(crate) fn command(dir: &Path) -> Command {
-    let mut command = with_hooks(dir);
+    command_in(dir, None)
+}
+
+pub(crate) fn command_in(dir: &Path, path: Option<&std::ffi::OsStr>) -> Command {
+    let mut command = with_hooks_in(dir, path);
     // No repository hooks before its trust gate [D166, D211]; checkouts by one worker a core.
     command.args([
         "-c",
@@ -104,8 +110,11 @@ pub(crate) fn command(dir: &Path) -> Command {
 }
 
 /// `command` with the repository's own hooks, for a trusted project's push (Git LFS's pre-push).
-pub(crate) fn with_hooks(dir: &Path) -> Command {
-    let mut command = brigadier_frames::spawn::windowless("git");
+pub(crate) fn with_hooks_in(dir: &Path, path: Option<&std::ffi::OsStr>) -> Command {
+    let mut command = match path {
+        Some(_) => brigadier_frames::spawn::git_in(path),
+        None => brigadier_frames::spawn::git(),
+    };
     for key in [
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -393,61 +402,6 @@ pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
     // [D181, D1080].
     prune::git_ref(repo, &["branch", "-D", &branch])?;
     Ok(None)
-}
-
-/// Puts an archived session's worktree back at its path on its branch, with its files to copy and
-/// its work uncommitted again, or why it stays a commit [D178, D180, D211]. A failure removes what
-/// it added, so restore can run again. The caller holds `lock`.
-pub fn restore(dir: &Path, picks: &[String]) -> io::Result<Option<String>> {
-    let Some(mut owned) = read(dir)? else {
-        return Ok(None);
-    };
-    let Some(path) = owned.path.clone() else {
-        return Ok(None);
-    };
-    // What a free cut short set aside: its work is on the branch.
-    drop_aside(dir, &owned)?;
-    if Path::new(&path).exists() {
-        return Ok(None);
-    }
-    let brought = freed::bring_back(dir, &mut owned)?;
-    let Some(branch) = owned.branch.clone() else {
-        return Ok(None);
-    };
-    let repo = PathBuf::from(&owned.repo);
-    if !has_branch(&repo, &branch) {
-        return err(format!(
-            "Its branch {branch} is gone, so its work can't come back."
-        ));
-    }
-    modes::begin(dir)?;
-    crate::worktree_setup::begin(dir, &branch, &owned.base)?;
-    if let Some(up) = Path::new(&path).parent() {
-        fs::create_dir_all(up)?;
-    }
-    let made = git(&repo, &["worktree", "add", "--quiet", &path, &branch])
-        .and_then(|_| {
-            owned.admin = git(
-                Path::new(&path),
-                &["rev-parse", "--path-format=absolute", "--git-dir"],
-            )
-            .ok();
-            if owned.admin.is_none() {
-                return err("Git did not report the worktree's registration.".into());
-            }
-            write(dir, &owned)
-        })
-        .and_then(|()| copy::include(&repo, Path::new(&path), picks))
-        .and_then(|()| modes::put(dir, Path::new(&path)))
-        .and_then(|()| copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks, false));
-    if let Err(e) = made {
-        let step = crate::worktree_setup::finish(dir, Some(e.to_string()));
-        freed::rollback_restore(dir, &mut owned, brought)
-            .map_err(|r| io::Error::other(format!("{e}; rollback failed: {r}")))?;
-        step?;
-        return Err(e);
-    }
-    checkpoint::restored(dir, &mut owned, Path::new(&path))
 }
 
 /// At the daemon's start: undoes each create that failed and couldn't undo itself, and removes

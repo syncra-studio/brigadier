@@ -8,7 +8,7 @@ mod left;
 mod notes;
 mod quiet;
 pub(crate) use left::{bring_back, ready as built_goes, unbuilt, worktree};
-pub(crate) use notes::told_review_long;
+pub(crate) use notes::{board_notice, told_review_long};
 
 use super::result::{Res, open, path_of};
 use super::write_json;

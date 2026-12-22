@@ -72,3 +72,39 @@ fn note_only(data: &Path, l: &Link, (wid, key): (&str, &str), text: String) -> i
     }
     Ok(())
 }
+
+/// Writes a one-line notice to `owner` about a Mockups drawing (ready or failed), once per `key`,
+/// delivered mid-turn if busy or waking the lead if idle, with no worker row in the thread.
+pub(crate) fn board_notice(
+    data: &Path,
+    owner: &str,
+    frame: &str,
+    key: &str,
+    text: String,
+) -> io::Result<()> {
+    let key = key.replace(['/', '.'], "_");
+    let path = path_of(data, owner, "board", &key);
+    if path.exists() {
+        return Ok(());
+    }
+    let res = result::Res {
+        id: format!("r{}", core::adapters::uuid()[..13].replace('-', "")),
+        wid: frame.into(),
+        turn: String::new(),
+        how: "board".into(),
+        text,
+        at: brigadier_frames::log::now_ms(),
+        state: "written".into(),
+        ended: false,
+        hop: 0,
+        merge: String::new(),
+        going: String::new(),
+        refused: String::new(),
+        end: 0,
+    };
+    core::mkdir_in(data, owner, "results")?;
+    super::super::write_json(&path, &res)?;
+    result::open(data, owner);
+    crate::queue::wake::now();
+    Ok(())
+}

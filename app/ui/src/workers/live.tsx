@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ParentName } from "../components/thread/cards";
 import { ask, type Row, sideSource, useDaemonStatus, useRow, useThreadId, view } from "../daemon";
@@ -6,10 +6,7 @@ import { useFamilyRows, useRowsOf } from "../daemon-hooks";
 import { sideNow } from "../thread/side";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { type BackgroundProcess, useBackgroundStop, watchesOf } from "../panel/background";
-import { NavFold } from "../components/nav";
-import { StateDot } from "../components/state-dot";
-import { RobotHead } from "../icons";
-import { CardLine, Turn as TurnMark } from "../panel/card-faces";
+import { CardSection } from "../panel/card";
 import { openBackgroundHistory } from "../panel/open";
 import { Line } from "../panel/source/rows";
 import { showToast } from "../components/toast";
@@ -22,10 +19,10 @@ import { ArrivingBubbles, useArriving } from "../peers/live";
 import { type ComposerRow, SessionComposer } from "../session/composer";
 import { SentBubbles, useSending } from "../session/sent";
 import { withAnswers } from "../session/decisions";
-import { finished, onHand, reviewer, waiting, type Worker, WorkerChip, WorkersPanel } from "./chip";
+import { finished, onHand, reviewer, type Worker, WorkerChip, WorkersPanel } from "./chip";
 import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
-import { ComputerRow, computerStep, RowTime, WorkersStrip } from "./strip";
+import { ComputerRow, computerStep, WorkersStrip } from "./strip";
 import { asSubagent, SubagentView, useAgents } from "./subagents";
 import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
@@ -336,83 +333,42 @@ function TimelineReview({ reviewer, owner, follow }: { reviewer: Worker; owner: 
 }
 
 /**
- * The card's line for a session's workers and its CLI's own subagents [D142 D150]: "2 need you · 4 working", and "46
- * finished" when none needs the user. Each has a row, a subagent's glyph outlined, opening it in the Agents tab; no
- * controls here, they're in the composer strip and the thread.
+ * The card's one row for a session's workers and its CLI's own subagents [D142 D150]: up to 4 glyphs (a subagent's
+ * outlined), those at work first, and "2 working", with "1 finished" at its end when some finished; else "2 finished"
+ * [D176]. It opens the Agents tab on the one it picks; no controls here, they're in the composer strip and the thread.
  */
 export function AgentsCard({ owner }: { owner: string }) {
   const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
   const agents = useAgents(owner);
   const subagents = useMemo(() => new Set(agents.map((agent) => agent.id)), [agents]);
-  // Who needs the user first, then the others held, at work, paused; the finished last, each kind newest first.
-  const all = useMemo(() => [...workers, ...agents.map(asSubagent)].toSorted((a, b) => rank(a) - rank(b) || b.startedAt - a.startedAt), [workers, agents]);
-  const [doneOpen, setDoneOpen] = useState(false);
+  const all = useMemo(() => [...workers, ...agents.map(asSubagent)], [workers, agents]);
   if (all.length === 0) return null;
-  const done = all.filter((worker) => !onHand(worker));
-  const of = (at: number) => all.filter((worker) => rank(worker) === at).length;
-  const needs = of(0);
-  const row = (worker: Worker) => {
-    const ended = !onHand(worker);
-    return (
-      <Line
-        key={worker.id}
-        icon={<WorkerGlyph id={worker.id} outline={subagents.has(worker.id)} className={ended ? "opacity-60" : undefined} />}
-        title={worker.now ?? worker.note ?? worker.brief?.split("\n")[0]}
-        end={
-          rank(worker) === 0 ? (
-            <>
-              <StateDot tone="needs" />
-              <span className="text-foreground">{worker.word}</span>
-            </>
-          ) : rank(worker) === 2 ? (
-            <RowTime worker={worker} />
-          ) : (
-            worker.word
-          )
-        }
-        onClick={() => openTab(owner, subagents.has(worker.id) ? "subagents" : "workers", worker.id)}
-      >
-        {worker.name}
-      </Line>
-    );
-  };
+  const active = all.filter(onHand).length;
+  const done = all.length - active;
+  const foldedSummary =
+    active > 0 && done > 0 ? `${active} working, ${done} finished` : active > 0 ? `${active} working` : `${done} finished`;
   return (
-    <CardLine
-      id="agents"
-      icon={<RobotHead />}
-      label={AGENTS_LABEL}
-      sum={
-        <>
-          {needs > 0 && <StateDot tone="needs" />}
-          {[needs && `${needs} need${needs === 1 ? "s" : ""} you`, of(1) && `${of(1)} waiting`, of(2) && `${of(2)} working`, of(3) && `${of(3)} paused`, !needs && done.length && `${done.length} finished`].filter(Boolean).slice(0, 2).join(" · ")}
-        </>
-      }
-      items={all}
-      row={row}
-      named={(worker) => worker.name}
-      hug
-      // Looked for by name, a finished agent shows like any other; else they wait behind one line.
-      whole={(found, searching) =>
-        searching ? (
-          found.map(row)
-        ) : (
-          <>
-            {all.filter(onHand).map(row)}
-            {done.length > 0 && (
-              <div>
-                <button type="button" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)} className="group/row flex h-7 w-full cursor-pointer items-center gap-1 rounded-row px-2 text-start text-label text-muted-foreground hover:bg-fill focus-visible:focus-ring">
-                  Finished <span className="tabular-nums">{done.length}</span>
-                  <TurnMark open={doneOpen} />
-                </button>
-                <NavFold open={doneOpen}>{done.map(row)}</NavFold>
-              </div>
-            )}
-          </>
-        )
-      }
-    />
+    <Opens owner={owner}>
+      <CardSection title={AGENTS_LABEL} fold="workers" count={all.length} foldedSummary={foldedSummary}>
+        <TeamLine workers={all} subagents={subagents} />
+      </CardSection>
+    </Opens>
   );
 }
 
-/** Where an agent stands in the card: needs the user, held by something else, at work, paused, finished. */
-const rank = (worker: Worker) => (worker.kind === "needsYou" ? 0 : waiting(worker) || worker.word === "Waiting" ? 1 : worker.kind === "paused" ? 3 : finished(worker) ? 4 : 2);
+function TeamLine({ workers, subagents }: { workers: readonly Worker[]; subagents: ReadonlySet<string> }) {
+  const { open } = useContext(WorkersPanel);
+  const active = workers.filter(onHand);
+  const done = workers.length - active.length;
+  const glyphs = (active.length > 0 ? active : workers).slice(0, 4);
+  return (
+    <Line
+      onClick={() => open(null)}
+      icon={<span className="flex items-center gap-1">{glyphs.map((worker) => <WorkerGlyph key={worker.id} id={worker.id} outline={subagents.has(worker.id)} className="size-4" />)}</span>}
+      end={active.length > 0 && done > 0 && `${done} finished`}
+      className={active.length === 0 ? "text-muted-foreground" : undefined}
+    >
+      {active.length > 0 ? `${active.length} working` : `${done} finished`}
+    </Line>
+  );
+}

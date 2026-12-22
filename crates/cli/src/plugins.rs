@@ -113,6 +113,16 @@ pub fn sync(data: &Path) {
     });
 }
 
+/// The same as the `/` menu asks for its list, at once: one added since shows in that list. While
+/// the library is being changed the menu doesn't wait, and shows it as it is.
+pub fn sync_now(data: &Path) {
+    if let Ok(_one) = LOCK.try_lock() {
+        let _ = found::sync(data);
+    }
+    let data = data.to_path_buf();
+    std::thread::spawn(move || found::ask(&data));
+}
+
 /// A project's folders its own are read from: its folder, and a folder of repositories' each
 /// repository too, where the agents keep a repository's own [D494, D669].
 fn folders_of(p: &projects::Project) -> Vec<PathBuf> {

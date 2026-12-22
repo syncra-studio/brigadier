@@ -134,6 +134,7 @@ pub(super) fn go(
                     "--agent" => l.asked["agent"].as_str().map(String::from),
                     "--model" => l.asked["model"].as_str().map(String::from),
                     "--effort" => l.asked["effort"].as_str().map(String::from),
+                    "board" => super::super::pick::board_of(&l),
                     _ => None,
                 };
                 if let Ok(p) = super::resolve(data, &l.parent, &parent, &pf, &flags, wid, None)
@@ -164,7 +165,7 @@ pub(super) fn go(
                 ran["label"] = label(data, &v, &backend, &account).into();
                 ran["quota"] = Value::Null;
             }
-            if a.accounts().is_some() && usage::usable(data, &backend, &account) == Some(false) {
+            if usage::usable(data, &backend, &account) == Some(false) {
                 let who = if account.is_empty() {
                     "This computer's login"
                 } else {

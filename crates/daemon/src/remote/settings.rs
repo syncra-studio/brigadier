@@ -13,7 +13,7 @@ use std::path::Path;
 
 /// The keys of `settings KEY VALUE` a phone may set: not what the last notice did (the Mac's own
 /// record), nor computer use (`computer on|off`). The thread's layout uses its paired save below.
-const KEYS: [&str; 26] = [
+const KEYS: [&str; 27] = [
     "default_level",
     "notify_finished",
     "notify_needs_you",
@@ -27,6 +27,7 @@ const KEYS: [&str; 26] = [
     "commit_rules",
     "memory",
     "user_hooks",
+    "account_connectors",
     "awake_lid",
     "web_links_in",
     "local_links_in",

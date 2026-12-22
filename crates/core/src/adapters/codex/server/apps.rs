@@ -1,13 +1,13 @@
 //! An app the account's Codex login holds, reached through a one-shot `codex app-server` with apps on for
-//! it alone (sessions keep them off) [D27]: its tools on the `codex_apps` server, named
+//! it alone (a session has its own switch) [D27]: its tools on the `codex_apps` server, named
 //! `<app>.<tool>`, are the apps connected, on and callable on that account; a call is
 //! `mcpServer/tool/call`, no model turn (developers.openai.com/codex/app-server). Every request
 //! waits only till its deadline, and the process ends by its pid either way.
 
-use super::super::super::reach::{Hold, Reach, SignIn};
+use super::super::super::reach::{Connectors, Hold, Reach, SignIn};
 use super::super::super::{Adapter, base_env, home_path, probe_as};
 use crate::Spec;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -24,8 +24,14 @@ const FRESH: Duration = Duration::from_secs(5 * 60);
 const WAIT: Duration = Duration::from_secs(10);
 /// Proposed: the most a read of them takes.
 const READ: Duration = Duration::from_secs(60);
+/// Proposed: how soon a read that failed or found no sign-in is tried again, so a sign-in shows soon.
+const RETRY: Duration = Duration::from_secs(15);
 
-type Listed = (Vec<String>, Option<Instant>, bool);
+/// The login has no apps server: signed out, or on an API key (codex-rs `host_owned_codex_apps_enabled`).
+const NO_LOGIN: &str = "Codex has no apps on this login: they need its account sign-in, not an API key. The user can sign in in Settings › Providers › Codex.";
+const LOADING: &str = "Codex's apps are still loading. Run this again in a few seconds.";
+
+type Listed = (Connectors, Option<Instant>, bool);
 
 /// Each account's apps by its home (None the computer's login): as last read, when, and a read on
 /// its way.
@@ -104,21 +110,31 @@ impl Server {
         }
     }
 
-    /// The apps connected, on and callable on this account, by name.
-    fn apps(&mut self, until: Instant) -> Result<BTreeSet<String>, String> {
+    /// Every tool of the apps connected, on and callable on this account, as `<app>.<tool>`; None
+    /// where the login has no apps.
+    fn catalog(&mut self, until: Instant) -> Result<Option<Map<String, Value>>, String> {
         let all = self.ask("mcpServerStatus/list", json!({}), until)?;
         let apps = (all["data"].as_array().into_iter().flatten()).find(|s| s["name"] == APPS);
-        Ok((apps.and_then(|s| s["tools"].as_object()))
-            .into_iter()
-            .flatten()
-            .filter_map(|(k, _)| Some(k.split_once('.')?.0.to_string()))
-            .collect())
+        match apps.and_then(|s| s["toolsError"].as_str()) {
+            Some(e) => Err(e.into()),
+            None => Ok(apps.map(|s| s["tools"].as_object().cloned().unwrap_or_default())),
+        }
+    }
+
+    /// Those apps by name; None where the login has none.
+    fn apps(&mut self, until: Instant) -> Result<Option<BTreeSet<String>>, String> {
+        let names = |all: Map<String, Value>| {
+            (all.keys())
+                .filter_map(|k| Some(k.split_once('.')?.0.to_string()))
+                .collect()
+        };
+        Ok(self.catalog(until)?.map(names))
     }
 
     /// The connected app a library server is: by its name, else one its url's host names (a
     /// server added as `slack-work` at mcp.slack.com is Codex's `slack`).
     fn app(&mut self, name: &str, host: &str, until: Instant) -> Result<Option<String>, String> {
-        let names = self.apps(until)?;
+        let names = self.apps(until)?.unwrap_or_default();
         let by_host = || {
             names
                 .iter()
@@ -130,15 +146,15 @@ impl Server {
 
     /// The tools of app `name` on this account: (own name, the tool as listed).
     fn tools(&mut self, name: &str, until: Instant) -> Result<Vec<(String, Value)>, String> {
-        let all = self.ask("mcpServerStatus/list", json!({}), until)?;
-        let apps = (all["data"].as_array().into_iter().flatten()).find(|s| s["name"] == APPS);
+        let all = self.catalog(until)?.ok_or(NO_LOGIN)?;
         let prefix = format!("{name}.");
-        Ok((apps
-            .and_then(|s| s["tools"].as_object())
-            .into_iter()
-            .flatten())
-        .filter_map(|(k, t)| Some((k.strip_prefix(&prefix)?.to_string(), t.clone())))
-        .collect())
+        let tools: Vec<_> = (all.into_iter())
+            .filter_map(|(k, t)| Some((k.strip_prefix(&prefix)?.to_string(), t)))
+            .collect();
+        match tools.is_empty() {
+            true => Err("it isn't connected there any more.".into()),
+            false => Ok(tools),
+        }
     }
 }
 
@@ -238,36 +254,56 @@ impl Reach for super::super::Codex {
     }
 
     /// The apps connected and on for the account, read at most once per `FRESH` and waited for
-    /// at most `WAIT`: signed out, missing or slow, none [D60].
-    fn connectors(&self, spec: Option<&Spec>) -> Vec<String> {
+    /// at most `WAIT` [D60]; slow, signed out or failed, its note says so.
+    fn connectors(&self, spec: Option<&Spec>) -> Connectors {
         if self.exe().is_none() {
-            return vec![];
+            return Connectors::default();
         }
         let spec = spec.cloned().unwrap_or_default();
         let key = spec.account.clone().map(|(_, home)| home);
         let listed = || LISTED.lock().unwrap_or_else(|e| e.into_inner());
+        let loading = |names: &[String]| Connectors {
+            names: names.to_vec(),
+            note: Some(LOADING.into()),
+            unread: true,
+        };
         let before = {
             let mut all = listed();
-            let (names, at, reading) = all.entry(key.clone()).or_default();
-            if *reading || at.is_some_and(|at| at.elapsed() < FRESH) {
-                return names.clone();
+            let (last, at, reading) = all.entry(key.clone()).or_default();
+            if *reading {
+                return loading(&last.names);
+            }
+            let good = if last.note.is_none() { FRESH } else { RETRY };
+            if at.is_some_and(|at| at.elapsed() < good) {
+                return last.clone();
             }
             *reading = true;
-            names.clone()
+            last.names.clone()
         };
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let until = Instant::now() + READ;
             let read = Server::open(&spec, until).and_then(|mut s| s.apps(until));
             let mut all = listed();
-            let (names, at, reading) = all.entry(key).or_default();
-            // A failed read keeps the last names till the next.
-            if let Ok(read) = read {
-                *names = read.into_iter().collect();
-            }
+            let (last, at, reading) = all.entry(key).or_default();
+            *last = match read {
+                Ok(apps) => Connectors {
+                    note: apps.is_none().then(|| NO_LOGIN.into()),
+                    names: apps.into_iter().flatten().collect(),
+                    unread: false,
+                },
+                // A failed read keeps the last names till the next.
+                Err(e) => Connectors {
+                    names: std::mem::take(&mut last.names),
+                    note: Some(format!(
+                        "Codex's apps couldn't be read ({e}). Try again in a minute. If it fails again, the user can check Codex in Settings › Providers."
+                    )),
+                    unread: true,
+                },
+            };
             (*at, *reading) = (Some(Instant::now()), false);
-            let _ = tx.send(names.clone());
+            let _ = tx.send(last.clone());
         });
-        rx.recv_timeout(WAIT).unwrap_or(before)
+        rx.recv_timeout(WAIT).unwrap_or_else(|_| loading(&before))
     }
 }

@@ -9,8 +9,10 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { DropdownMenuItem } from "../components/menu";
-import { Plus, Spinner, X } from "../icons";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
+import { Clock, Globe, Plus, Spinner, StickyNote, X } from "../icons";
+import { newNote } from "../notes/route";
+import { newSchedule } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
@@ -166,8 +168,7 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
  *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-/** `title`: a draft's Chat tab's, a PR's review chat's [D162]. `under`: a page is over it, its sheet or a pull request's. */
-export function TabBar({ owner, row, offline, title, under }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string; under?: boolean }): ReactNode {
+export function TabBar({ owner, row, offline }: { owner: string; row?: SessionRow | undefined; offline: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
   // Terminals show in their panel, not here.
@@ -224,21 +225,21 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
   };
   const thaw = () => setSweep(null);
   // ⌘W closes the tab in front, or leaves the session from its Chat tab. Home's Chat tab has nothing to close, so main
-  // closes the window. A page over it takes ⌘W itself.
-  const closes = under || !(owner === HOME && active === CHAT);
+  // closes the window.
+  const closes = !(owner === HOME && active === CHAT);
   useEffect(() => window.brigadier?.closesTab(closes), [closes]);
   useEffect(() => () => window.brigadier?.closesTab(false), []);
   useEffect(
     () =>
       window.brigadier?.onMenu((command) => {
-        if (command !== "close-tab" || under || tabsBlocked()) return;
+        if (command !== "close-tab" || tabsBlocked()) return;
         const front = tabsOf(owner).active;
         // File › Close, as ⌘W: the terminal in front, while the panel has the keyboard (tab-keys.ts).
         if (panelHasKeys(owner)) closeTerminal(owner, termsOf(owner).front!);
         else if (front === CHAT) leave(row);
         else closeTab(owner, front);
       }),
-    [owner, row, under],
+    [owner, row],
   );
 
   // The tab in front comes into view as it changes, with the tabs' own slide, and as the strip's own room changes [D44];
@@ -330,16 +331,9 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
-  const newTab = (
-    <TooltipIconButton look="bar" tooltip="New tab" shortcut={keysOf("new-tab")[0]} className="app-no-drag session-tab-new" onClick={() => {
-        thaw();
-        openTab(owner, "new");
-      }}>
-      <Plus />
-    </TooltipIconButton>
-  );
+  const newTab = <NewTabMenu owner={owner} onPick={thaw} />;
   const ruled = active !== CHAT && tabs[0]?.id !== active && !isHeld(carried, items[0]);
-  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} order={order} /> : <BlankChatTab owner={owner} project={project} title={title} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
+  const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} order={order} /> : <BlankChatTab owner={owner} project={project} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
   // A pill on the row [D71].
   const reconnecting = offline && <span role="status" className="flex h-7 shrink-0 items-center rounded-capsule bg-fill px-3 text-label text-warning">Reconnecting…</span>;
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].
@@ -394,5 +388,54 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
       />
       <CloseAllDialog />
     </>
+  );
+}
+
+/** The tab strip's `+` menu: New tab, New note and New schedule in one step, even with the sidebar folded. */
+function NewTabMenu({ owner, onPick }: { owner: string; onPick: () => void }) {
+  const [open, setOpen] = useState(false);
+  const picked = useRef(false);
+  const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
+  return (
+    <DropdownMenu
+      modal={false}
+      open={open}
+      onOpenChange={(next, { reason }) => {
+        picked.current = !next && reason === "item-press";
+        setOpen(next);
+      }}
+    >
+      <Tooltip disabled={open}>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={
+                <TooltipIconButton look="bar" tip={false} tooltip="New" className="app-no-drag session-tab-new" aria-label="New">
+                  <Plus />
+                </TooltipIconButton>
+              }
+            />
+          }
+        />
+        <TooltipContent side="bottom">New</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent side="bottom" align="start" className="w-52" finalFocus={() => !picked.current}>
+        <DropdownMenuItem onClick={() => (onPick(), openTab(owner, "new"))}>
+          <Globe />
+          New tab
+          {keys("new-tab")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => (onPick(), newNote())}>
+          <StickyNote />
+          New note
+          {keys("new-note")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => (onPick(), newSchedule())}>
+          <Clock />
+          New schedule
+          {keys("new-schedule")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

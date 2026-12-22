@@ -16,9 +16,8 @@ use std::path::Path;
 const SECS: u64 = 15;
 
 pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
-    let models: Vec<_> = (crate::commit::models(data, a.name()).into_iter())
-        .filter(|m| !m.local)
-        .collect();
+    let (local, models): (Vec<_>, Vec<_>) =
+        (crate::commit::models(data, a.name()).into_iter()).partition(|m| m.local);
     // Local models only, or none listed: no account to check, so nothing to test [D618].
     if models.is_empty() {
         return Ok(json!({"ok": true, "passed": true, "skipped": true}));
@@ -82,11 +81,15 @@ pub(super) fn test(data: &Path, a: &'static dyn Adapter) -> io::Result<Value> {
         Err(failure) => {
             // Its last line, the CLI's own words, without the terminal's escapes.
             let reason = adapters::setup::reason(failure.why.as_bytes()).unwrap_or(failure.why);
-            let signed_out = failure.sign_in
-                || matches!(
-                    adapters::classify(&reason),
-                    Some(adapters::Event::SignIn(_))
-                );
+            let kind = adapters::classify(&reason);
+            let signed_out = failure.sign_in || matches!(kind, Some(adapters::Event::SignIn(_)));
+            // It works all the same: a limit ends by itself, and its local models need no account.
+            let local_only = signed_out || matches!(kind, Some(adapters::Event::OutOfCredits));
+            if matches!(kind, Some(adapters::Event::Limited(..)))
+                || (local_only && !local.is_empty())
+            {
+                return Ok(json!({"ok": true, "passed": true}));
+            }
             let login = (a.sign_in())
                 .filter(|_| signed_out)
                 .map(|(_, words)| format!("{} {}", a.bin().0, words.join(" ")));

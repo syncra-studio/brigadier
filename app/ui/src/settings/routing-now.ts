@@ -102,17 +102,17 @@ export function outOf(rows: Row[], groups: ModelGroup[]): string[] {
 }
 
 const list = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
-/** Why a model does these jobs, in a few words; without votes on it, none are claimed. */
-export function because(rows: Row[], coder: string | null): string {
+/** Why a model does these jobs, in a few words; without scores on it, none are claimed. */
+export function because(rows: Row[], coder?: string): string {
   const best = rows.filter(({ job, shown }) => !(job.kept && shown.now && job.entries[0] && keyOf(shown.now) === keyOf(job.entries[0])));
   if (!best.length) return "You switched back to it";
-  const voted = best.filter(({ shown }) => shown.now && shown.states[keyOf(shown.now)]?.points != null).map((row) => row.job);
-  const on = [...new Set(voted.flatMap((job) => (job.id !== REVIEW_ID && job.on) || []))];
+  const scored = best.filter(({ shown }) => shown.now && shown.states[keyOf(shown.now)]?.points != null).map((row) => row.job);
+  const on = [...new Set(scored.flatMap((job) => (job.id !== REVIEW_ID && job.on) || []))];
   if (on.length) return `Best at ${list(on)}`;
   const review = best.some((row) => row.job.id === REVIEW_ID);
-  if (!voted.length) return review ? "From another company" : "No votes on it yet";
-  if (review) return coder ? "Best from another company" : "Best second opinion";
-  return voted.some((job) => job.id === "quick") ? "Best of the fast ones" : "Best overall";
+  if (!scored.length) return review && coder && coder !== best[0]!.shown.now?.agent ? "From another company" : "No scores yet";
+  if (review) return coder && coder !== best[0]!.shown.now?.agent ? "Best from another company" : "Best second opinion";
+  return scored.some((job) => job.id === "quick") ? "Best of the fast ones" : "Best overall";
 }
 
 /** The models an order may pick from: without the ones a rule bars (unless they're in it) and the efforts above a rule's. */

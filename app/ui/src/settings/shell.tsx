@@ -5,11 +5,8 @@ import { Sheet } from "../components/dialog";
 import { EmptyState } from "../components/empty-state";
 import { NavBadge, NavList, NavRow, NavSection } from "../components/nav";
 import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
-import { view } from "../daemon";
 import { openFeedback } from "../feedback/state";
 import { store } from "../onboarding/api";
-import { notesPageOf } from "../notes/route";
-import { scheduledPageOf } from "../scheduled/route";
 import { matches } from "../shortcuts";
 import { PinMenuItem } from "../sidebar/pin-menu";
 import { usePinsFromRust } from "../sidebar/pin-store";
@@ -35,13 +32,6 @@ export const closeSettings = (): void => dialog.set({ ...dialog.get(), open: fal
 
 // A device's own window has neither this sheet nor Extensions': it asks the main window for them.
 const deviceWindow = new URLSearchParams(location.search).has("device");
-
-// The app's place: the last chat or New chat, neither Notes nor Scheduled [D296].
-const inApp = (hash: string) => notesPageOf(hash) === null && scheduledPageOf(hash) === null && settingsPageOf(hash) === null;
-let app = inApp(window.location.hash) ? window.location.hash : "";
-window.addEventListener("hashchange", () => {
-  if (inApp(window.location.hash)) app = window.location.hash;
-});
 
 // What opens over a page when asked: Browser's or the Vault's dialog.
 const over: Record<string, (view: string) => void> = {
@@ -78,12 +68,6 @@ export function openSettings(page: SettingsPageId = "general", row?: string, det
 
 /** From a device's window, something the app does: the main window comes forward and does it (listenToSettingsKeys). */
 export const toApp = (command: "settings" | "feedback", ...args: string[]) => window.brigadier?.toMain(command, args);
-
-/** The app's place under the Notes or Scheduled sheet: the chat or New chat it was opened over; New chat once that chat is gone. */
-export function appPlace(): string {
-  const id = app.startsWith("#thread/") ? decodeURIComponent(app.slice("#thread/".length)) : null;
-  return id === null || view.rows?.some((row) => row.id === id) ? app : "";
-}
 
 /**
  * ⌘, opens Settings and ⌘/ its Keyboard shortcuts [D2013, D2022], here too, as the menu's key may not reach it, and a

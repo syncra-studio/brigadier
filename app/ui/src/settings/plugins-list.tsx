@@ -6,6 +6,7 @@ import { cx } from "../components/cx";
 import { Segmented } from "../components/segmented";
 import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { Check, ChevronDown, Plus, ToolsSkills } from "../icons";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { modSizeText } from "../../../shared/mods";
@@ -62,6 +63,15 @@ const titled = (name: string, badge?: ReactNode) =>
     name
   );
 
+/** Known project names an item row is scoped to, in the app's project order. */
+function sharedProjects(items: Item[], projects: { id: string; name: string }[]): string[] {
+  const ids = new Set<string>();
+  for (const item of items) {
+    if ("projects" in item.scope) for (const id of item.scope.projects) ids.add(id);
+  }
+  return projects.filter((project) => ids.has(project.id)).map((project) => project.name);
+}
+
 function ItemsRow({ row, projects, onOpen, onSwitch }: { row: Row; projects: { id: string; name: string }[]; onOpen: (key: string) => void; onSwitch: (keys: string[], on: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const many = row.items.length > 1;
@@ -69,8 +79,17 @@ function ItemsRow({ row, projects, onOpen, onSwitch }: { row: Row; projects: { i
   const on = row.items.some((each) => each.on);
   const keys = [...new Set(row.items.map((each) => (each.kind === "skill" && (each.with ?? each.set) ? `skillset:${each.with ?? each.set}` : each.key)))];
   const opens = row.entry ? () => onOpen(`catalog:${row.entry!.id}`) : many ? () => setOpen(!open) : () => onOpen(first.key);
+  const shared = sharedProjects(row.items, projects);
+  const sharedTip = shared.length > 1 ? `Switches in all ${shared.length} projects: ${shared.join(", ")}` : null;
+  const toggle = (
+    <Switch
+      aria-label={sharedTip ? `${row.name}, ${sharedTip.toLowerCase()}` : `${row.name}, ${scopeOf(first.scope, projects)}`}
+      checked={on}
+      onCheckedChange={(next) => onSwitch(keys, next)}
+    />
+  );
   return (
-    <div data-slot="plugin-row" data-key={row.id} data-off={!on || undefined}>
+    <div data-slot="plugin-row" data-key={row.id} data-off={!on || undefined} className="min-w-0">
       <Pick
         dim={!on}
         mark={<PluginMark item={{ kind: row.kind === "skill" ? "skill" : "server", name: row.name, detail: row.items.find((each) => each.kind === "server")?.detail ?? "", logo: row.entry?.id ?? first.catalog, icon: first.icon }} />}
@@ -78,25 +97,31 @@ function ItemsRow({ row, projects, onOpen, onSwitch }: { row: Row; projects: { i
         line={row.line}
         onOpen={opens}
         end={
-          <span className="flex items-center gap-2">
+          <span className="flex shrink-0 items-center gap-2">
             {many && (
               <Button variant="ghost" size="icon-xs" aria-label={`${open ? "Hide" : "Show"} what ${row.name} brings`} aria-expanded={open} onClick={() => setOpen(!open)}>
                 <ChevronDown aria-hidden className={cx(open && "rotate-180")} />
               </Button>
             )}
-            <ScopeLine>{scopeOf(first.scope, projects)}</ScopeLine>
-            <Switch aria-label={`${row.name}, ${scopeOf(first.scope, projects)}`} checked={on} onCheckedChange={(next) => onSwitch(keys, next)} />
+            {sharedTip ? (
+              <Tooltip>
+                <TooltipTrigger render={<span className="inline-flex" />}>{toggle}</TooltipTrigger>
+                <TooltipContent>{sharedTip}</TooltipContent>
+              </Tooltip>
+            ) : (
+              toggle
+            )}
           </span>
         }
       />
       {open && (
         <div className="ms-14 mb-2 flex flex-col gap-1 border-t border-divider pt-2">
           {row.items.map((each) => (
-            <button key={each.key} type="button" onClick={() => onOpen(each.key)} className="flex cursor-pointer flex-col gap-0.5 rounded-control py-1.5 text-start focus-visible:focus-ring">
-              <span className="text-label font-medium">
+            <button key={each.key} type="button" onClick={() => onOpen(each.key)} className="flex min-w-0 cursor-pointer flex-col gap-0.5 rounded-control py-1.5 text-start focus-visible:focus-ring">
+              <span className="truncate text-label font-medium">
                 {each.name} <span className="font-normal text-quiet-foreground">· {each.kind === "server" ? "MCP server" : "Skill"}</span>
               </span>
-              <span className="text-xs text-quiet-foreground">{row.entry?.skills?.find((skill) => skill.skill === each.name)?.line ?? (each.description || each.detail)}</span>
+              <span className="truncate text-xs text-quiet-foreground">{row.entry?.skills?.find((skill) => skill.skill === each.name)?.line ?? (each.description || each.detail)}</span>
             </button>
           ))}
         </div>
@@ -172,8 +197,30 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
   const hit = (...texts: (string | null | undefined)[]) => matches(query, ...texts.filter((each): each is string => Boolean(each)));
   const needItems = value.items.filter((item) => problem(item) && kindOk(rows.find((row) => row.items.includes(item))!.kind) && hit(named(item), item.description));
   const needMods = installed.filter((mod) => mod.status === "failed" && kindOk("extension") && hit(mod.name, mod.line));
-  // What needs the user shows only in Needs you; the rest of its row (a service's skills) stays listed.
-  const listed = rowsOf({ ...value, items: value.items.filter((item) => !problem(item)) }).filter((row) => kindOk(row.kind) && hit(row.name, typeof row.line === "string" ? row.line : "", ...row.items.map((each) => each.name)));
+  // What needs the user shows only in Needs you; the rest of its row (a service's skills) stays listed,
+  // grouped within each project section so items of one set with different scopes land in their own section.
+  const ready = value.items.filter((item) => !problem(item));
+  const knownProjects = new Set(projects.map((project) => project.id));
+  const rowsFor = (items: Item[]) =>
+    rowsOf({ ...value, items }).filter(
+      (row) => kindOk(row.kind) && hit(row.name, typeof row.line === "string" ? row.line : "", ...row.items.map((each) => each.name)),
+    );
+  const sections = [
+    { id: "all", title: "All projects", items: ready.filter((item) => "all" in item.scope) },
+    ...projects.map((project) => ({
+      id: `project:${project.id}`,
+      title: project.name,
+      items: ready.filter((item) => "projects" in item.scope && item.scope.projects.includes(project.id)),
+    })),
+    {
+      id: "none",
+      title: "No project",
+      items: ready.filter((item) => "projects" in item.scope && !item.scope.projects.some((id) => knownProjects.has(id))),
+    },
+  ]
+    .map((section) => ({ id: section.id, title: section.title, rows: rowsFor(section.items) }))
+    .filter((section) => section.rows.length > 0);
+  const listedCount = sections.reduce((total, section) => total + section.rows.length, 0);
   const ours = installed.filter((mod) => mod.status !== "failed" && kindOk("extension") && hit(mod.name, mod.line, mod.about));
   const toInstall = offered.filter((mod) => kindOk("extension") && hit(mod.name, mod.line, mod.about));
   const nothing = rows.length === 0 && installed.length === 0;
@@ -232,14 +279,16 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
           </div>
         </Category>
       )}
-      {listed.length > 0 ? (
-        <Category title="Your agents have">
-          <PickGrid>
-            {listed.map((row) => (
-              <ItemsRow key={row.id} row={row} projects={projects} onOpen={actions.onOpen} onSwitch={actions.onSwitch} />
-            ))}
-          </PickGrid>
-        </Category>
+      {listedCount > 0 ? (
+        sections.map((section) => (
+          <Category key={section.id} title={section.title}>
+            <PickGrid className="-mx-2 @card-one-row:grid-cols-2">
+              {section.rows.map((row) => (
+                <ItemsRow key={`${section.id}:${row.id}`} row={row} projects={projects} onOpen={actions.onOpen} onSwitch={actions.onSwitch} />
+              ))}
+            </PickGrid>
+          </Category>
+        ))
       ) : (
         nothing &&
         show !== "extension" && (
@@ -267,7 +316,7 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
           </PickGrid>
         </Category>
       )}
-      {query.trim() && needItems.length + needMods.length + toInstall.length + listed.length + ours.length === 0 && (
+      {query.trim() && needItems.length + needMods.length + toInstall.length + listedCount + ours.length === 0 && (
         <p className="py-6 text-center text-label text-quiet-foreground">Nothing you have matches “{query.trim()}”. Add searches the catalog.</p>
       )}
     </>

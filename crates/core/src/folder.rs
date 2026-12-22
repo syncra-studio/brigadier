@@ -184,7 +184,7 @@ pub fn record_of(data: &Path, id: &str, name: &str) -> io::Result<PathBuf> {
 }
 
 /// The worker's parent session folder, from its link.
-fn parent(spec: &Spec) -> Option<PathBuf> {
+pub(crate) fn parent(spec: &Spec) -> Option<PathBuf> {
     let link: Value = serde_json::from_slice(&fs::read(spec.dir.join("worker.json")).ok()?).ok()?;
     Some(spec.dir.parent()?.join(link["parent"].as_str()?))
 }
@@ -259,7 +259,7 @@ pub fn claim(spec: &Spec, name: &str) -> io::Result<String> {
         .display()
         .to_string();
     let dirty = (from.as_deref().and_then(worktrees::folder)).is_some_and(|f| {
-        brigadier_frames::spawn::windowless("git")
+        brigadier_frames::spawn::git()
             .arg("-C")
             .arg(f)
             .args(["status", "--porcelain"])

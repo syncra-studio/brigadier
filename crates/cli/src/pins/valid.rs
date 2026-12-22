@@ -165,6 +165,11 @@ pub(super) fn validate(pin: Pin) -> io::Result<Pin> {
                     }
                     if let Some(target) = target {
                         check_place("tab target", target)?;
+                        if tab_kind == "mockups" && target.parse::<u32>().is_err() {
+                            return Err(io::Error::other(format!(
+                                "invalid mockups tab target {target:?}"
+                            )));
+                        }
                     }
                     "Tab"
                 }

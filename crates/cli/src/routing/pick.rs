@@ -32,8 +32,8 @@ fn maker(e: &Value) -> Option<&'static str> {
 }
 
 /// Review's entries by who wrote the work: those on another agent and of another company [D385],
-/// then its company's other models [D40], each in job order; and the author's own, or of a company
-/// that can't be told [D399], passed by.
+/// then another company's on the author's agent, then its company's other models [D40], each in job
+/// order; and the author's own, or of a company that can't be told [D399], passed by.
 pub(super) fn reviewers(
     groups: &[Value],
     list: Vec<Value>,
@@ -47,6 +47,12 @@ pub(super) fn reviewers(
         m.is_some() && authors.iter().all(apart)
     };
     let (others, own): (Vec<_>, Vec<_>) = list.into_iter().partition(other);
+    // One agent can run several companies' models: `other` passed these by for their agent alone.
+    let near = |e: &Value| {
+        let m = maker(e);
+        m.is_some() && (authors.iter()).all(|a| maker(a).is_some() && maker(a) != m)
+    };
+    let (mut next, own): (Vec<_>, Vec<_>) = own.into_iter().partition(near);
     let same = |e: &Value| {
         (authors.iter()).any(|a| maker(a).is_some() && maker(a) == maker(e))
             && (authors.iter()).all(|a| maker(a).is_some() && !jobs::one_model(groups, a, e))
@@ -54,7 +60,33 @@ pub(super) fn reviewers(
     let (mut same, own): (Vec<_>, Vec<_>) = own.into_iter().partition(same);
     same.iter_mut()
         .for_each(|e| e["same_company"] = true.into());
-    (others, same, own)
+    next.extend(same);
+    (others, next, own)
+}
+
+/// Which of the board's agents worker `l` is; only its brief tells a builder.
+pub(super) fn board_of(l: &workers::Link) -> Option<String> {
+    let asked = l.asked["board"].as_str().map(String::from);
+    asked.or_else(|| crate::relay::mockup::builds(&l.brief).then(|| "builder".into()))
+}
+
+/// The board's agents come last to their chat's own model, which runs there already.
+fn add_chats_own(list: &mut Vec<Value>, parent: &Spec, f: &Fold) {
+    let mine = models::next_agent(parent, f);
+    let own = (f.models.get(mine)).or(parent.model.as_ref().filter(|_| parent.backend == mine));
+    if let Some(m) = own
+        && !(list.iter()).any(|e| e["agent"] == mine && e["model"] == m.as_str())
+    {
+        list.push(json!({"agent": mine, "model": m, "effort": null, "chats_own": true}));
+    }
+}
+
+/// The entry that ran past those before it, in its note's words.
+fn next_in(e: &Value, job: &str) -> String {
+    match e["chats_own"] == true {
+        true => "this chat's own model ran".into(),
+        false => format!("the next in {job} ran"),
+    }
 }
 
 /// The pick for a worker of `parent` [D339, D387]: the agent's `--model` when it's allowed
@@ -64,9 +96,9 @@ pub(super) fn reviewers(
 /// default model; `--effort` applies to the entry taken [D392 P4]. Runs under the data dir's lock,
 /// so the reservation it makes is seen by the next. A review's (`review`: its authors, each
 /// `{agent, model}`) is the Review job's first entry on another agent and of another company, at
-/// its effort, high where it names none; it never holds. None of another company with room, the
-/// job's entries of its author's company but not its model run next, fresh and told so, labelled
-/// same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
+/// its effort, high where it names none; it never holds. None with room, another company's on the
+/// author's agent runs next, then the job's entries of its author's company but not its model,
+/// fresh and told so, labelled same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
 /// that can't be told is never taken for another one.
 /// Where the agent finds the models that make images.
 const DRAWING: &str = "`brigadier models` marks the ones that make images.";
@@ -132,9 +164,9 @@ pub(crate) fn resolve(
         .filter(|_| automatic)
         .and_then(|s| serde_json::from_str(&s).ok());
     let entries = order.as_ref().or_else(|| source?["entries"].as_array());
-    let list = match &model {
+    let mut list = match &model {
         Some(m) => {
-            let a = agent.clone().unwrap_or(mine);
+            let a = agent.clone().unwrap_or(mine.clone());
             vec![json!({"agent": a, "model": m, "effort": null})]
         }
         None => {
@@ -191,6 +223,9 @@ pub(crate) fn resolve(
             list
         }
     };
+    if flags("board").is_some() && model.is_none() && agent.as_ref().is_none_or(|a| *a == mine) {
+        add_chats_own(&mut list, parent, f);
+    }
     let v = accounts::load(data);
     let mut u: Option<Value> = None;
     let (mut first, mut out, mut soonest) = (None, vec![], None::<u64>);
@@ -207,7 +242,7 @@ pub(crate) fn resolve(
                 continue;
             }
         };
-        if images && m["draws"] != true {
+        if images && !super::jobs::rank::makes_images(m) {
             if model.is_some() {
                 return Err(refuse(&format!("{id} doesn't make images. {DRAWING}")));
             }
@@ -276,7 +311,7 @@ pub(crate) fn resolve(
                     (kept["label"].clone(), kept["quota"].clone());
                 if let Some(job) = name.as_ref().filter(|_| !by_why.is_empty()) {
                     pick.ran["note"] =
-                        format!("{}, so the next in {job} ran", jobs::reasons(&by_why)).into();
+                        format!("{}, so {}", jobs::reasons(&by_why), next_in(e, job)).into();
                 }
                 if pick.ran["same_company"] == true {
                     let next = pick.ran["note"]

@@ -2,13 +2,13 @@
 
 use super::{ask, faults, live};
 use crate::sessions::servers;
-use brigadier_core::board;
+use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 pub(crate) const OFF: &str = "Mockups is off in Settings › Plugins.";
 /// Why a board agent can't open a tab: they show in front of the user.
@@ -116,6 +116,23 @@ pub(crate) fn board_page(data: &Path, me: &str, url: &str) -> Option<&'static st
     (me == owner && b.phase != "built").then_some(ON_BOARD)
 }
 
+/// The feature id of the board page `url` belongs to, or the front feature's id when `> 0`.
+pub(crate) fn board_feature(data: &Path, me: &str, url: &str) -> Option<u32> {
+    let owner = crate::workers::link(data, me).map_or_else(|| me.to_string(), |l| l.parent);
+    let dir = core::session_dir(data, &owner);
+    let b = board::read(&dir).filter(|_| crate::mods::mockups_on(data))?;
+    let at = page(url);
+    let found = at.and_then(|at| {
+        b.all().find(|feat| {
+            feat.frames
+                .iter()
+                .any(|f| page(&f.url).is_some_and(|p| p == at))
+        })
+    });
+    let id = found.map_or(b.id, |f| f.id);
+    (id > 0).then_some(id)
+}
+
 /// A local address as one page: its port and path, without `index.html`, query or anchor.
 fn page(url: &str) -> Option<(u16, String)> {
     let (_, _, port, path) = super::gate::parts(url.trim())?;
@@ -133,7 +150,10 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let dir = core::session_dir(data, session);
     let on = crate::mods::mockups_on(data);
     match args.get(2).map(String::as_str) {
-        None => Ok(json!({"ok": true, "board": board::read(&dir).filter(|_| on)})),
+        None => Ok(json!({
+            "ok": true,
+            "board": board::read(&dir).filter(|_| on).map(|b| super::kept::enrich_board(data, &b))
+        })),
         Some(_) if !on => Err(io::Error::other(OFF)),
         Some(verb) => {
             let v: Value = match args.get(3) {
@@ -146,26 +166,40 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
+/// How often a watch looks whether a page's worktree went, which the board's file doesn't tell.
+const LOOK: Duration = Duration::from_secs(2);
+
 /// Watches a session's board file: the board, or null, when it changed.
 #[derive(Default)]
 pub struct Watch {
-    seen: Option<Option<SystemTime>>,
+    at: Option<SystemTime>,
+    board: Option<Board>,
+    gone: Vec<(String, bool)>,
+    looked: Option<Instant>,
 }
 
 impl Watch {
+    /// Asked ten times a second: the board is read only when its file changed.
     pub fn changed(&mut self, data: &Path, session: &str, force: bool) -> Option<Value> {
         let dir = core::session_dir(data, session);
         let at = fs::metadata(board::path(&dir))
             .and_then(|m| m.modified())
-            .ok();
-        // Turned off or on in Settings, the board goes or comes back.
-        let at = at.filter(|_| crate::mods::mockups_on(data));
-        if !force && self.seen == Some(at) {
+            .ok()
+            .filter(|_| crate::mods::mockups_on(data));
+        let new = force || at != self.at;
+        if new {
+            self.at = at;
+            self.board = at.and_then(|_| board::read(&dir));
+        } else if self.board.is_none() || self.looked.is_some_and(|l| l.elapsed() < LOOK) {
             return None;
         }
-        self.seen = Some(at);
-        Some(json!(
-            board::read(&dir).filter(|_| crate::mods::mockups_on(data))
-        ))
+        self.looked = Some(Instant::now());
+        let b = self.board.as_ref();
+        let gone = b.map_or_else(Vec::new, |b| super::kept::gone_mask(data, b));
+        if !new && gone == self.gone {
+            return None;
+        }
+        self.gone = gone;
+        Some(b.map_or(Value::Null, |b| super::kept::enrich_board(data, b)))
     }
 }

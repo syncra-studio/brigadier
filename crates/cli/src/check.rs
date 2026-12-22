@@ -464,7 +464,7 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Val
 /// The checkout's top folder, its HEAD and its repository (the git folder its worktrees share), for
 /// a folder in it.
 fn top_and_head(dir: &Path) -> Option<(PathBuf, String, PathBuf)> {
-    let out = spawn::windowless("git")
+    let out = spawn::git()
         .arg("-C")
         .arg(dir)
         .args([

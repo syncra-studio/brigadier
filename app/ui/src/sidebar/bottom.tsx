@@ -76,7 +76,8 @@ function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: bo
         </DropdownMenuItem>
         <DropdownMenuItem onClick={newSchedule}>
           <Clock />
-          New schedule…
+          New schedule
+          {keys("new-schedule")}
         </DropdownMenuItem>
         {window.brigadier && (
           <DropdownMenuItem onClick={() => window.brigadier!.openWindow({ space: spaceHere() ?? undefined })}>

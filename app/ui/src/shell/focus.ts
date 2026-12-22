@@ -1,6 +1,8 @@
 import { useEffect } from "react";
+import { featureId } from "../../../shared/board";
 import { browserPage, subscribePages } from "../browser/pages";
 import { ask } from "../daemon";
+import { boardOf, onBoards, viewOf } from "../mockup/board";
 import { panelNow } from "../panel/memory";
 import { settingsOpen } from "../settings/shell";
 import { activeSpace } from "../sidebar/active";
@@ -54,18 +56,30 @@ function snapshot(owner: string): Record<string, unknown> {
   // The device the user sees: the panel's in front, else one in a corner or its own window.
   const device = (panel.open && panel.device && views.active) || views.pips[0]?.device || views.windows[0]?.device;
   const review = tab?.kind === "review" ? shown('[data-slot="review-tab"]') : undefined;
+  const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? mockupFocus(owner, tab.target) : undefined;
   return {
     screen: settingsOpen() ? "settings" : "session",
     space: activeSpace(),
-    tab: tab ? { id: tab.id, kind: tab.kind, title: page?.title ?? "", target: tab.target ?? "" } : { id: CHAT, kind: "chat" },
+    tab: tab ? { id: tab.id, kind: tab.kind, title: page?.title ?? mockup?.title ?? "", target: tab.target ?? "" } : { id: CHAT, kind: "chat" },
     tabs: { count: tabs.length, kinds },
     ...(tab?.kind === "file" && { file: fileFocus(tab.target) }),
     ...(review && { review: { scope: tab?.scope ?? "last", file: topOf(review, '[data-slot="review-file"]')?.getAttribute("data-path") ?? tab?.target, split: review.hasAttribute("data-split") } }),
     ...(page && { browser: { tabId: tab!.id, title: page.title, url: page.url, loading: page.loading, failed: !!page.failed, error: page.error ?? undefined, tabs: kinds.browser ?? 0 } }),
+    ...(mockup && { mockup }),
     terminal: { open: dock.open, id: dock.open ? termsOf(owner).front : undefined },
     ...(device && { device }),
     panel: { open: panel.open, card: panel.open ? (panel.device ? "device" : panel.files ? "files" : undefined) : undefined },
   };
+}
+
+function mockupFocus(owner: string, target?: string) {
+  const num = target !== undefined && target !== "" ? Number(target) : undefined;
+  const board = boardOf(owner, Number.isFinite(num) ? num : undefined);
+  const fid = board ? featureId(board) : (Number.isFinite(num) ? num! : 0);
+  const view = viewOf(owner);
+  const frameId = view.full[fid] ?? view.focused[fid] ?? view.selection.find((c) => board?.frames.some((f) => f.id === c.frame))?.frame ?? (board?.frames.length === 1 ? board.frames[0]!.id : "");
+  const frame = board?.frames.find((f) => f.id === frameId);
+  return { feature: fid, title: board?.title ?? "", frame: frame?.id ?? "", name: frame?.name ?? "" };
 }
 
 /** Publishes `owner`'s focus while its tab bar shows: Home and a draft have no agent to tell. */
@@ -87,7 +101,7 @@ export function useFocus(owner: string): void {
     addEventListener("focus", back);
     const shows = () => document.visibilityState === "visible" && (told.delete(owner), soon());
     document.addEventListener("visibilitychange", shows);
-    const offTabs = subscribe(soon), offPages = subscribePages(soon);
+    const offTabs = subscribe(soon), offPages = subscribePages(soon), offBoards = onBoards(soon);
     const events = ["scroll", "hashchange", "focus", "click"] as const;
     for (const e of events) addEventListener(e, soon, true);
     document.addEventListener("selectionchange", soon);
@@ -101,6 +115,7 @@ export function useFocus(owner: string): void {
       clearInterval(every);
       offTabs();
       offPages();
+      offBoards();
       for (const e of events) removeEventListener(e, soon, true);
       removeEventListener("focus", back);
       document.removeEventListener("visibilitychange", shows);

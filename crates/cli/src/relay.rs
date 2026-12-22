@@ -5,8 +5,11 @@
 mod context;
 pub mod instructions;
 pub(crate) mod mockup;
+mod read;
 mod show;
 pub(crate) mod skills;
+
+pub(crate) use read::{archive, opened, read, sender};
 
 use brigadier_core as core;
 use serde_json::{Value, json};
@@ -23,7 +26,12 @@ pub(crate) type Spec = (
 pub fn spec(cmd: &str) -> Option<Spec> {
     Some(match cmd {
         "notes" => (
-            "brigadier notes [<id>] [--json]\n\nThe user's notes in your project, pinned first, then the newest: id, name and first line. With an id, prints that note whole and its file. Read only: change a note only when the user asks, by editing its file.",
+            "brigadier notes [<id>] [--json]
+brigadier notes add \"<title>\" \"<text>\" [--json]
+brigadier notes add \"<title>\" - | --file <path> [--json]
+
+The user's notes in your project, pinned first, then the newest: id, name and first line. With an id, prints that note whole and its file.
+`add` (leads only) makes a note in your project, or in none when this chat has none; pass `-` (or pipe stdin) or `--file <path>` for long text. Add or change a note (by editing its file) only when the user asks.",
             &[],
             &[],
         ),
@@ -62,8 +70,9 @@ the same on every agent: `list` names them, `tools <server>` lists its tools, wi
 its input schema, `call` runs one tool with the JSON object of its arguments (none: {}) and prints what it
 answered. One connection per server is kept for you while you use it, so what a call opens stays
 good for your next call. A library server uses Brigadier's one sign-in; one whose sign-in ended says
-so, and the user signs in again in Brigadier (Settings › Plugins). An account's connector (`list` says
-so) is called through a short child of its agent: slower, and what it prints is that child's reply.",
+so, and the user signs in again in Brigadier (Settings › Plugins). Connectors from the user's agent
+accounts are off until the user turns them on in Settings › Permissions; one (`list` says so) is
+called through a short child of its agent: slower, and what it prints is that child's reply.",
             &[],
             &[],
         ),
@@ -105,6 +114,7 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
         .collect();
     let mut reply = match args[0].as_str() {
         "terminal" => crate::tabs::terminal::agent::run(data, me, &words),
+        "notes" => notes(data, me, &words),
         _ => crate::mcp::run(data, me, &words),
     };
     if json {
@@ -122,8 +132,12 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
 }
 
 /// The caller's side, before the daemon: a page's file or `--dir` found in the caller's folder
-/// goes as its full path; one not there stays as typed, for the session's folder.
+/// goes as its full path; one not there stays as typed, for the session's folder. Also resolves
+/// `notes add` stdin or `--file <path>` in the caller's shell.
 pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
+    if args.first().map(String::as_str) == Some("notes") {
+        return crate::attach::note::resolve_input(args);
+    }
     if args.first().map(String::as_str) != Some("mockup") {
         return args;
     }
@@ -154,7 +168,6 @@ pub fn run(
 ) -> Option<Value> {
     match cmd {
         "skill" => Some(skill(data, me, arg)),
-        "notes" => Some(notes(data, me, arg)),
         "search" => Some(crate::index::found(
             data,
             me,
@@ -182,10 +195,10 @@ pub fn run(
     }
 }
 
-/// The caller's project's notes, or one whole, read only [D913 D921].
-fn notes(data: &Path, me: &str, id: Option<&str>) -> Value {
+/// The caller's project's notes: list, read one whole, or (leads only) add one [D913 D921].
+fn notes(data: &Path, me: &str, words: &[&str]) -> Value {
     use crate::attach::note;
-    let Some(id) = id else {
+    if words.is_empty() {
         let list = note::listed(data, me, None).unwrap_or_default();
         let text: String = (list.iter())
             .map(|n| {
@@ -197,13 +210,47 @@ fn notes(data: &Path, me: &str, id: Option<&str>) -> Value {
                 )
             })
             .collect();
-        let text = if text.is_empty() {
+        let body = if text.is_empty() {
             "No notes.\n".into()
         } else {
             text
         };
-        return json!({"ok": true, "notes": list, "text": text + "`brigadier notes <id>` prints one."});
-    };
+        return json!({"ok": true, "notes": list, "text": body + "`brigadier notes <id>` prints one."});
+    }
+    if words[0] == "add" {
+        if crate::workers::link(data, me).is_some() {
+            return crate::agent::refuse("Only a lead adds notes, and only when the user asks.");
+        }
+        return match &words[1..] {
+            [title, "--file", path] if !matches!(*title, "--file" | "-") => {
+                crate::agent::refuse(&format!("Couldn't read note file {path:?}."))
+            }
+            [_, "--stdin", err] => {
+                crate::agent::refuse(&format!("Couldn't read note text from stdin: {err}."))
+            }
+            [title, body] if !matches!(*title, "--file" | "-") && *body != "--file" => {
+                match note::add(data, me, title, body) {
+                    Ok(mut r) if r["ok"] == true => {
+                        let (id, name) = (
+                            r["id"].as_str().unwrap_or(""),
+                            r["name"].as_str().unwrap_or(""),
+                        );
+                        r["text"] = format!("Added note {id} \"{name}\".").into();
+                        r
+                    }
+                    Ok(r) => r,
+                    Err(e) => crate::agent::refuse(&e.to_string()),
+                }
+            }
+            _ => crate::agent::refuse(
+                "`brigadier notes add` takes a title and text (or `-` / `--file <path>`). `brigadier notes --help` shows how.",
+            ),
+        };
+    }
+    if words.len() > 1 || words[0].starts_with('-') {
+        return crate::agent::refuse("Not a notes option. `brigadier notes --help` shows how.");
+    }
+    let id = words[0];
     match note::text_of(data, me, id) {
         Ok(Some((path, text))) => {
             let images = note::images_of(&path, &text);
@@ -332,133 +379,4 @@ fn skill(data: &Path, me: &str, name: Option<&str>) -> Value {
     let text = head(read(k), &format!("the rest is in {path}"));
     json!({"ok": true, "name": name, "path": path, "folder": folder,
         "text": format!("{text}\n\n[Its folder: {folder}]")})
-}
-
-/// An archive entry's sender as `read` names it.
-pub(crate) fn sender(e: &core::archive::Entry) -> String {
-    match e.from {
-        "worker" => format!("result from {}", e.who),
-        "peer" => format!("message from {}", e.who),
-        "tool" if e.who.is_empty() => "files changed".into(),
-        "tool" => format!("tool {}", e.who),
-        "summary" => format!("summary written by {}", e.who),
-        "answer" => format!("answer given by {}, not the user", e.who),
-        "decided" => "decided by Overnight, not the user".into(),
-        "brigadier" if e.who.is_empty() => "Brigadier".into(),
-        "brigadier" => format!("Brigadier on {}", e.who),
-        f => f.into(),
-    }
-}
-
-/// The session's archive, oldest first: a fork's inherited copy, then its own active branch [D103].
-/// Without `steps`, only the messages: the user's, other senders', its agent's, and why a turn failed.
-pub(crate) fn archive(data: &Path, id: &str, steps: bool) -> Vec<core::archive::Entry> {
-    let dir = core::session_dir(data, id);
-    let mut all = core::archive::read(&dir).unwrap_or_default();
-    let mut failed = std::collections::HashSet::new();
-    if !steps && all.iter().any(|e| e.from == "error") {
-        let _ = core::archive::each(&dir, |i, at| {
-            failed.extend((i["kind"] == "failed").then_some(at))
-        });
-    }
-    let said = |e: &core::archive::Entry| matches!(e.from, "user" | "agent" | "worker" | "peer");
-    all.retain(|e| steps || said(e) || (e.from == "error" && failed.contains(&e.at)));
-    all
-}
-
-/// `row` is the session's own index row: its agent and project head what's read.
-pub(crate) fn read(
-    data: &Path,
-    id: &str,
-    row: &Value,
-    at: Option<&str>,
-    last: u64,
-    user: bool,
-) -> Value {
-    // A step's reference from a hand-off opens its whole output, from the log [D485].
-    let dir = core::session_dir(data, id);
-    if let Some((at, (tool, out))) = at.and_then(|at| Some((at, core::archive::output(&dir, at)?)))
-    {
-        // The text is cut once, from its start, as any reply's; the JSON's copy here.
-        let text = format!("[{id}#{at} output of {tool}]\n{}\n", out.trim_end());
-        let out = crate::agent::cap(out.trim_end());
-        let list = vec![
-            json!({"ref": format!("{id}#{at}"), "from": format!("output of {tool}"), "text": out, "files": []}),
-        ];
-        return opened(data, id, row, text, list, 0);
-    }
-    let mut all = archive(data, id, at.is_some());
-    // An answer's, in its place among the rest.
-    if let Some(e) = at
-        .filter(|at| all.iter().all(|e| e.at != *at))
-        .and_then(|at| core::archive::answered(&dir, at))
-    {
-        // Log order: a fork's inherited lines, then its own frames.
-        let key = |e: &core::archive::Entry| match e.at.strip_prefix('i') {
-            Some(n) => (0, n.parse().unwrap_or(0u64)),
-            None => (1, e.at.parse().unwrap_or(0)),
-        };
-        all.insert(all.partition_point(|x| key(x) < key(&e)), e);
-    }
-    if user {
-        all.retain(|e| e.from == "user");
-    }
-    // Around a reference: `last` entries on each side of it.
-    let (from, to) = match at {
-        Some(at) => {
-            let Some(i) = all.iter().position(|e| e.at == at) else {
-                return crate::agent::refuse(&format!(
-                    "{id} has no #{at}. `brigadier search` gives references."
-                ));
-            };
-            let j = all.iter().rposition(|e| e.at == at).unwrap_or(i);
-            (
-                i.saturating_sub(last as usize),
-                (j + 1 + last as usize).min(all.len()),
-            )
-        }
-        None => (all.len().saturating_sub(last as usize), all.len()),
-    };
-    let shown = &all[from..to];
-    let mut text: String = (shown.iter())
-        .map(|e| crate::agent::read::shown(data, id, e))
-        .collect();
-    if from > 0 && at.is_none() {
-        let flag = if user { " --user" } else { "" };
-        let (want, most) = (last + from as u64, crate::agent::LAST_MOST);
-        let n = want.min(most);
-        let more = (n > last).then(|| format!("; brigadier read {id} --last {n}{flag}"));
-        let older = (want > most).then_some("; `brigadier search` finds older ones");
-        let (more, older) = (more.unwrap_or_default(), older.unwrap_or_default());
-        text = format!("[{from} earlier{more}{older}]\n\n{text}");
-    }
-    let list: Vec<Value> = (shown.iter())
-        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": e.text, "files": crate::agent::read::files(data, id, e)}))
-        .collect();
-    opened(data, id, row, text, list, from)
-}
-
-/// What `read` opened, under a line naming the session's agent and project.
-pub(crate) fn opened(
-    data: &Path,
-    id: &str,
-    row: &Value,
-    text: String,
-    list: Vec<Value>,
-    from: usize,
-) -> Value {
-    let agent = row["backend"].as_str().unwrap_or("");
-    let project = (row["project"].as_str())
-        .and_then(|p| {
-            core::projects::list(data)
-                .ok()?
-                .into_iter()
-                .find(|x| x.id == p)
-        })
-        .map(|p| p.name);
-    let place = project
-        .as_ref()
-        .map_or("no project".into(), |p| format!("project {p}"));
-    let text = format!("[{id}: {agent}, {place}]\n\n{text}");
-    json!({"ok": true, "agent": agent, "project": project, "messages": list, "earlier": from, "text": text})
 }

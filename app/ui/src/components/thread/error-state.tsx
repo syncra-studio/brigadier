@@ -44,6 +44,38 @@ export function ErrorAction({ onClick, disabled, children }: { onClick: () => vo
   );
 }
 
+const synthetic = new WeakSet<Error>();
+const IDENT = /^[A-Za-z_$][\w$.:-]{0,40}$/;
+
+const stripUrl = (text: string) => text.replace(/([a-z]+:\/\/[^\s)?#:]+(?::\d+)?\/[^\s)?#]+)[?#][^\s):]*((?::\d+)*)/gi, "$1$2");
+
+/** One line for `app.log` (main's `crashes.ts`), with stacks and component names only: never the user's own words or paths. */
+function drawLog(error: Error, componentStack?: string | null): string {
+  const name = /^[\w$]{1,40}$/.test(error.name) ? error.name : "Error";
+  const msg = synthetic.has(error)
+    ? ""
+    : stripUrl(error.message.split("\n")[0] ?? "")
+        .replace(/(?:\/(?:Users|home|private|var|tmp)\/|[A-Za-z]:\\)[^\n"|)]*/g, "<path>")
+        .replace(/(["'`])([^]*?)\1|“([^”]*)”/g, (m, q: string | undefined, a: string | undefined, b: string | undefined) =>
+          IDENT.test((a ?? b ?? "").trim()) ? m : `${q ?? '"'}…${q ?? '"'}`,
+        )
+        .slice(0, 200);
+  const frames = (error.stack ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("at "))
+    .slice(0, 6)
+    .map(stripUrl)
+    .join(" <- ");
+  const where = (componentStack ?? "")
+    .split("\n")
+    .map((line) => /^\s*at\s+([^\s(]+)/.exec(line)?.[1])
+    .filter(Boolean)
+    .slice(0, 10)
+    .join(" < ");
+  return [`Couldn't draw: ${name}${msg ? `: ${msg}` : ""}`, frames, where && `in ${where}`].filter(Boolean).join(" | ");
+}
+
 /**
  * What it wraps, or the error line in its place when drawing it throws: the rest stays. Try again only draws it
  * afresh, it never reruns anything (D490).
@@ -51,12 +83,15 @@ export function ErrorAction({ onClick, disabled, children }: { onClick: () => vo
 export class DrawBoundary extends Component<{ summary: string; className?: string; children: ReactNode }, { error: Error | null }> {
   override state: { error: Error | null } = { error: null };
 
-  static getDerivedStateFromError(error: unknown) {
-    return { error: error instanceof Error ? error : new Error(String(error)) };
+  static getDerivedStateFromError(cause: unknown) {
+    if (cause instanceof Error) return { error: cause };
+    const error = new Error(String(cause));
+    synthetic.add(error);
+    return { error };
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("Couldn't draw", error, info.componentStack);
+    console.error(drawLog(error, info.componentStack));
   }
 
   override render() {

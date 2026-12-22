@@ -7,8 +7,8 @@ import type { BoardEl } from "../../../shared/mockup";
 /** x, y, width, height: CSS pixels from the top left of the page's window. */
 export type Rect = [number, number, number, number];
 export type Spot = { name: string; selector: string; rect: Rect };
-export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } } | { reload: true } | { refresh: true };
-export type PageAnswer = { gone?: true; dead?: true; reloading?: true; crashed?: true; wait?: number; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean; blank?: boolean; stuck?: boolean };
+export type PageAsk = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } } | { reload: true } | { refresh: true } | { reset: string };
+export type PageAnswer = { gone?: true; dead?: true; reloading?: true; crashed?: true; wait?: number; reset?: false | "reload" | "navigate"; chain?: Spot[]; rects?: (Rect | null)[]; changed?: Spot[]; page?: string; seq?: number; height?: number; broken?: boolean; blank?: boolean; stuck?: boolean };
 export type AskPage = (frame: string, ask: PageAsk) => Promise<PageAnswer | null>;
 
 /** Escape pressed in a frame's page, which keeps its keys from the app (main's browser/mockupBoard.ts); returns the stop. */
@@ -20,10 +20,18 @@ export const pageName = (session: string, frame: string) => `board:${session}:${
 
 /** Each page that drew nothing yet, by its frame's name: it stays behind the frame's last picture until it draws. */
 const blanks = new Set<string>();
+const changedAt = new Map<string, number>();
+const ownRefresh = new Set<string>();
+const watchedAt = new Map<string, number>();
 const heard = new Set<() => void>();
 const hear = (told: () => void) => (heard.add(told), () => void heard.delete(told));
 const ask: AskPage = async (name, question) => {
   const said: PageAnswer | null = (await window.brigadierShell?.mockupBoard?.(name, question).catch(() => null)) ?? null;
+  if (said?.reloading) {
+    if (!ownRefresh.delete(name)) changedAt.set(name, Date.now());
+  } else if (said?.changed?.length) {
+    changedAt.set(name, Date.now());
+  }
   if (typeof said?.blank === "boolean" && said.blank !== blanks.has(name)) {
     if (said.blank) blanks.add(name);
     else blanks.delete(name);
@@ -31,6 +39,43 @@ const ask: AskPage = async (name, question) => {
   }
   return said;
 };
+/** Whether a continuously watched live page already hot-reloaded or full-reloaded itself since `since`. */
+export const alreadyUpdated = (name: string, since: number) => {
+  const w = watchedAt.get(name);
+  return w !== undefined && w <= since && (changedAt.get(name) ?? 0) > since;
+};
+/** Reloads a frame's live page in place; false when no live frame took it, so the caller mounts a fresh iframe. */
+export async function refreshPage(name: string): Promise<boolean> {
+  ownRefresh.add(name);
+  const said = (await window.brigadierShell?.mockupBoard?.(name, { refresh: true }).catch(() => null)) as { refreshing?: boolean } | null;
+  if (said?.refreshing !== true) ownRefresh.delete(name);
+  return said?.refreshing === true;
+}
+/** Restores a page once the user stops using it if an initial modal closed or it navigated away from `url`. */
+export async function resetPage(name: string, url: string): Promise<false | "reload" | "navigate"> {
+  ownRefresh.add(name);
+  const said = await ask(name, { reset: url });
+  if (said?.reset !== "reload") ownRefresh.delete(name);
+  return said?.reset ?? false;
+}
+const touchedPages = new Set<string>();
+const leftHandlers = new Map<string, () => boolean>();
+export const touchPage = (name: string) => {
+  for (const prev of [...touchedPages]) {
+    if (prev !== name && leftHandlers.get(prev)?.() !== false) touchedPages.delete(prev);
+  }
+  touchedPages.add(name);
+};
+export const leavePage = (name: string) => {
+  if (touchedPages.has(name) && leftHandlers.get(name)?.() !== false) touchedPages.delete(name);
+};
+export const leaveAllPages = () => {
+  for (const prev of [...touchedPages]) leavePage(prev);
+};
+export const onPageLeft = (name: string, handler: () => boolean) => (
+  leftHandlers.set(name, handler),
+  () => void (leftHandlers.get(name) === handler && leftHandlers.delete(name))
+);
 /** Whether a page drew nothing yet. Not every page has a watch, so a blank one is asked again each second until it draws. */
 export function useBlankPage(name: string) {
   const blank = useSyncExternalStore(hear, () => blanks.has(name));
@@ -133,28 +178,34 @@ export function watchPage(session: string, frame: string, wanted: () => string[]
   let page = "";
   let seq = -1;
   let tried = false;
+  const since = Date.now();
+  watchedAt.set(name, since);
   void (async () => {
-    while (alive()) {
-      const find = wanted();
-      const said = await ask(name, { watch: { page, seq, find } });
-      if (!alive()) return;
-      if (!said || said.dead) {
-        await rest(name);
-        continue;
+    try {
+      while (alive()) {
+        const find = wanted();
+        const said = await ask(name, { watch: { page, seq, find } });
+        if (!alive()) return;
+        if (!said || said.dead) {
+          await rest(name);
+          continue;
+        }
+        if (said.gone) {
+          told({ changed: [], gone: true, broken: false });
+          await rest(name);
+          continue;
+        }
+        if (said.stuck && !tried) void ask(name, { refresh: true });
+        tried = (tried || !!said.stuck) && !!said.blank;
+        remember(session, frame, find.map((selector, index) => ({ selector, rect: said.rects?.[index] ?? null })));
+        // A page loaded again starts its count over: what it drew before this ask isn't news.
+        const fresh = said.page === page;
+        page = said.page ?? "";
+        seq = said.seq ?? 0;
+        told({ changed: fresh ? (said.changed ?? []) : [], gone: false, broken: !!said.broken });
       }
-      if (said.gone) {
-        told({ changed: [], gone: true, broken: false });
-        await rest(name);
-        continue;
-      }
-      if (said.stuck && !tried) void ask(name, { refresh: true });
-      tried = (tried || !!said.stuck) && !!said.blank;
-      remember(session, frame, find.map((selector, index) => ({ selector, rect: said.rects?.[index] ?? null })));
-      // A page loaded again starts its count over: what it drew before this ask isn't news.
-      const fresh = said.page === page;
-      page = said.page ?? "";
-      seq = said.seq ?? 0;
-      told({ changed: fresh ? (said.changed ?? []) : [], gone: false, broken: !!said.broken });
+    } finally {
+      if (watchedAt.get(name) === since) watchedAt.delete(name);
     }
   })();
 }

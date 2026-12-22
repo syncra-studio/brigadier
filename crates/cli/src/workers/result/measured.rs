@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use std::{fs, path::Path};
 
 fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let out = brigadier_frames::spawn::windowless("git")
+    let out = brigadier_frames::spawn::git()
         .arg("-C")
         .arg(dir)
         .args(args)

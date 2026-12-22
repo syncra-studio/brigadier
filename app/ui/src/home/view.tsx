@@ -149,7 +149,7 @@ export function HomeView(props: HomeProps) {
     const now = above ? (field.current?.parts() ?? []) : [];
     const back = draft?.parts ?? [message];
     field.current?.set(isEmpty({ parts: now, attachmentIds: [] }) ? back : [...back, "\n\n", ...now]);
-    if (draft) files.restore(draft.attachmentIds);
+    if (draft) files.restore(draft.attachmentIds ?? []);
     setEmpty(isEmpty({ parts: back, attachmentIds: draft?.attachmentIds ?? [] }));
     field.current?.focus();
   });

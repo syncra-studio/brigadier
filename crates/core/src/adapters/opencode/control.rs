@@ -213,7 +213,10 @@ pub fn permissions(spec: &Spec) -> Vec<Value> {
 }
 
 /// The Auto rules that ask for a command naming an absolute, home or `..` path [D130].
-pub(super) const PATHS: [&str; 3] = ["* /*", "* ~*", "*..*"];
+#[cfg(not(windows))]
+pub(super) const PATHS: &[&str] = &["* /*", "* ~*", "*..*"];
+#[cfg(windows)]
+pub(super) const PATHS: &[&str] = &["*/*", "*~*", "*..*", "*:*", "*%*%*", "*$*", "*`*"];
 
 /// A level as its permission rules, the last match winning [D175]. Ask (proposed): it reads,
 /// searches, asks questions and keeps its to-do list freely [D116], and asks before anything else
@@ -267,7 +270,7 @@ pub fn rules(spec: &Spec) -> Value {
     all.extend(free);
     // Its folders beyond its own, at every level as Claude's --add-dir and Codex's writableRoots
     // [C73]: in them it asks what it asks in its own folder.
-    for tmp in crate::background::writable(spec) {
+    for tmp in super::grants::folders(spec) {
         all.push(rule("external_directory", &format!("{tmp}/*"), "allow"));
     }
     if spec.level.as_deref() == Some("auto") {
@@ -275,9 +278,10 @@ pub fn rules(spec: &Spec) -> Value {
         // OpenCode checks only a command's folder (cd), not the paths it names: a command naming
         // one asks, and the helper answers it when each resolves inside the project or a folder
         // it may write (`inside`).
-        all.extend(PATHS.map(|p| rule("shell", p, "ask")));
+        all.extend(PATHS.iter().map(|p| rule("shell", p, "ask")));
         all.extend(RISKY.split('|').map(|c| rule("shell", c, "ask")));
     }
+    all.extend(super::grants::drawings(spec));
     all.extend(secrets);
     all.extend(folder);
     all.into()
@@ -329,24 +333,11 @@ fn said(spec: &Spec, text: &str) -> Value {
     json!({"command": command, "id": spec.cid})
 }
 
-/// A local file path as a percent-encoded `file://` URI (triple-slashed for Windows drive paths).
-fn file_uri(p: &std::path::Path) -> String {
-    let raw = p.to_string_lossy().replace('\\', "/");
-    let mut parts = raw.splitn(2, ':');
-    let encoded = match (parts.next(), parts.next()) {
-        (Some(d), Some(rest)) if d.len() == 1 && d.as_bytes()[0].is_ascii_alphabetic() => {
-            format!("/{d}:{}", super::super::files::encode(rest))
-        }
-        _ => super::super::files::encode(&raw),
-    };
-    format!("file://{encoded}")
-}
-
 /// A message as OpenCode's prompt: its text, each image as a v2 attachment by its `file:` uri
 /// [D2008], each skill its chips name by its id [D2009].
 pub fn prompt(spec: &Spec, text: &str) -> Value {
     let files: Vec<Value> = (spec.images.iter())
-        .map(|p| json!({"uri": file_uri(p), "name": p.file_name().map(|n| n.to_string_lossy())}))
+        .map(|p| json!({"uri": super::image::file_uri(p), "name": p.file_name().map(|n| n.to_string_lossy())}))
         .collect();
     let skills: Vec<Value> = (spec.commands.iter())
         .filter(|c| c["kind"] == "skill")
@@ -428,12 +419,53 @@ pub(super) fn probe(
     super::super::setup::run(&mut command, secs)
 }
 
-/// `opencode upgrade` args; None on Windows npm installs so setup runs `npm install -g @opencode/cli`.
+/// Standalone Windows install from npm's `@opencode/cli-windows-*` package using PowerShell and
+/// Windows' built-in `tar.exe` (no Node.js needed): resolves the latest version and SRI SHA-512
+/// from the registry, picks `windows-arm64`, `windows-x64`, or `windows-x64-baseline` (without
+/// AVX2), verifies the archive and binary, replaces `%USERPROFILE%\.opencode\bin\opencode.exe`
+/// atomically with its `opencode2.cmd` shim and User `Path` entry, and cleans up on failure.
+#[cfg(windows)]
+pub(super) const WIN_INSTALL: &str = concat!(
+    "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';",
+    "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12;",
+    "$raw=if($env:PROCESSOR_ARCHITEW6432){$env:PROCESSOR_ARCHITEW6432}else{$env:PROCESSOR_ARCHITECTURE};",
+    "$arch=if($raw -ieq 'ARM64' -or \"$env:PROCESSOR_IDENTIFIER\" -like 'ARM*'){'arm64'}elseif($raw -ieq 'AMD64'){'x64'}else{throw \"Unsupported Windows architecture: $raw\"};",
+    "$target=\"windows-$arch\";",
+    "if($arch -eq 'x64'){$avx2=try{(Add-Type -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern bool IsProcessorFeaturePresent(int f);' -Name K32 -Namespace OC -PassThru)::IsProcessorFeaturePresent(40)}catch{$false};if(-not $avx2){$target='windows-x64-baseline'}};",
+    "$pkg=\"@opencode/cli-$target\";$meta=Invoke-RestMethod -UseBasicParsing -Uri \"https://registry.npmjs.org/$pkg/latest\";",
+    "$ver=[string]$meta.version;$url=[string]$meta.dist.tarball;$sri=[string]$meta.dist.integrity;",
+    "if(-not $ver -or -not $url.StartsWith('https://registry.npmjs.org/') -or -not $sri.StartsWith('sha512-')){throw \"Unexpected npm registry metadata for $pkg\"};",
+    "$tar=Join-Path $env:SystemRoot 'System32\\tar.exe';if(-not (Test-Path -LiteralPath $tar -PathType Leaf)){throw 'Windows tar.exe is required to install OpenCode.'};",
+    "$dir=Join-Path $env:USERPROFILE '.opencode\\bin';$tmp=Join-Path $env:TEMP ('opencode-install-'+[Guid]::NewGuid().ToString('N'));$staged=$null;",
+    "try{New-Item -ItemType Directory -Force -Path $tmp|Out-Null;$tgz=Join-Path $tmp 'opencode.tgz';",
+    "Write-Host \"Installing OpenCode $ver ($target)...\";Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $tgz;",
+    "$sha=[System.Security.Cryptography.SHA512]::Create();$fs=[System.IO.File]::OpenRead($tgz);",
+    "try{$actual=[Convert]::ToBase64String($sha.ComputeHash($fs))}finally{$fs.Dispose();$sha.Dispose()};",
+    "if($actual -cne $sri.Substring(7)){throw \"Integrity check failed for $pkg@$ver\"};",
+    "& $tar -xzf $tgz -C $tmp package/bin/opencode.exe;if($LASTEXITCODE -ne 0){throw \"tar failed with exit code $LASTEXITCODE\"};",
+    "$src=Join-Path $tmp 'package\\bin\\opencode.exe';if(-not (Test-Path -LiteralPath $src -PathType Leaf)){throw 'Archive did not contain package/bin/opencode.exe'};",
+    "New-Item -ItemType Directory -Force -Path $dir|Out-Null;$staged=Join-Path $dir ('opencode.tmp.'+[Guid]::NewGuid().ToString('N')+'.exe');",
+    "Copy-Item -LiteralPath $src -Destination $staged -Force;Unblock-File -LiteralPath $staged -ErrorAction SilentlyContinue;",
+    "& $staged --version|Out-Null;if($LASTEXITCODE -ne 0){throw \"Downloaded opencode.exe failed verification (exit $LASTEXITCODE)\"};",
+    "Move-Item -LiteralPath $staged -Destination (Join-Path $dir 'opencode.exe') -Force;$staged=$null;",
+    "Remove-Item -LiteralPath (Join-Path $dir 'opencode2'),(Join-Path $dir 'opencode2.exe') -Force -ErrorAction SilentlyContinue;",
+    "Set-Content -LiteralPath (Join-Path $dir 'opencode2.cmd') -Value \"@echo off`r`n`\"%~dp0opencode.exe`\" %*`r`nexit /b %errorlevel%\" -Encoding Ascii;",
+    // Its Path as written, `%…%` and kind kept; clearing a name that isn't there tells open apps.
+    "try{$key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment');$kind=if($key.GetValueNames() -contains 'Path'){$key.GetValueKind('Path')}else{'ExpandString'};$parts=@([string]$key.GetValue('Path','','DoNotExpandEnvironmentNames') -split ';'|Where-Object{$_});",
+    "if(-not ($parts|Where-Object{[Environment]::ExpandEnvironmentVariables($_).TrimEnd('\\') -ieq $dir.TrimEnd('\\')})){$key.SetValue('Path',(($parts+$dir) -join ';'),$kind);[Environment]::SetEnvironmentVariable('BrigadierPathChanged',$null,'User')}}catch{};",
+    "Write-Host \"Installed OpenCode $ver.\"}finally{",
+    "if($staged -and (Test-Path -LiteralPath $staged)){Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue};",
+    "if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue}}"
+);
+
+/// `opencode upgrade` args; None on Windows npm or standalone `.opencode\bin` installs so setup
+/// re-runs `install()` instead of `opencode upgrade` (which shells out to bash / hits Windows'
+/// file lock on the running `.exe`).
 pub(super) fn update_args(exe: Option<&std::path::Path>) -> Option<&'static [&'static str]> {
     if cfg!(windows)
         && exe.is_some_and(|e| {
-            let s = e.to_string_lossy().to_ascii_lowercase();
-            s.contains("\\npm\\") || s.ends_with(".cmd")
+            let s = e.to_string_lossy().to_ascii_lowercase().replace('/', "\\");
+            s.contains("\\npm\\") || s.contains("\\.opencode\\bin\\") || s.ends_with(".cmd")
         })
     {
         return None;

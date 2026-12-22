@@ -12,14 +12,14 @@ import { openExtensions } from "../settings/plugins-nav";
 import { openTab } from "../shell/tab-store";
 import type { Item } from "../thread/item";
 import { shownLink, sourcesOf } from "../../../shared/session/sources";
-import { CardLine } from "./card-faces";
-import { Line } from "./source/rows";
+import { CardSection } from "./card";
+import { Line, Rows } from "./source/rows";
 
 const NONE: readonly Item[] = [];
 
 /**
- * Sources, a line of the card [D146 D153 D154 D155]: a row a link, opening in a browser tab, and a row a plugin the
- * session called, opening Settings › Plugins. Its + uses a plugin (an @ chip in the
+ * Sources [D146 D153 D154 D155]: a row a link, opening in a browser tab, and a row a plugin the session
+ * called, opening Settings › Plugins; folded as Attachments [D139, D151]. Its + uses a plugin (an @ chip in the
  * composer) or attaches files through the composer's own attach. None when there's nothing to list.
  */
 export function SourcesCard({ owner }: { owner: string }) {
@@ -29,9 +29,17 @@ export function SourcesCard({ owner }: { owner: string }) {
   const [plugins, setPlugins] = useState<PluginItem[] | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   if (sources.length === 0) return null;
+  const linkCount = sources.filter((source) => source.kind === "link").length;
+  const toolCount = sources.length - linkCount;
+  const foldedSummary = [
+    linkCount > 0 && `${linkCount} ${linkCount === 1 ? "link" : "links"}`,
+    toolCount > 0 && `${toolCount} ${toolCount === 1 ? "tool" : "tools"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const add = (
     <DropdownMenu modal={false} onOpenChange={(open) => open && void run(["plugins"]).then((page) => setPlugins(page.items.filter((each: PluginItem) => each.on)))}>
-      <DropdownMenuTrigger render={<TooltipIconButton tooltip="Add" size="icon-xs" className="text-muted-foreground hover:text-foreground" />}>
+      <DropdownMenuTrigger render={<TooltipIconButton tooltip="Add source" size="icon-xs" className="text-muted-foreground hover:text-foreground" />}>
         <Plus />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -56,26 +64,21 @@ export function SourcesCard({ owner }: { owner: string }) {
   );
   return (
     <>
-      <CardLine
-        id="sources"
-        icon={<Link />}
-        label="Sources"
-        sum={sources.length}
-        action={add}
-        items={sources}
-        named={(source) => (source.kind === "link" ? source.url : source.name)}
-        row={(source) =>
-          source.kind === "link" ? (
-            <Line key={source.url} icon={<Link className="text-muted-foreground" />} title={source.url} onClick={() => openTab(owner, "browser", source.url)}>
-              {shownLink(source.url)}
-            </Line>
-          ) : (
-            <Line key={source.name} icon={source.kind === "server" ? <Mcp className="text-muted-foreground" /> : <ToolsSkills className="text-muted-foreground" />} onClick={() => openExtensions()}>
-              {source.name}
-            </Line>
-          )
-        }
-      />
+      <CardSection title="Sources" fold="sources" count={sources.length} foldedSummary={foldedSummary} end={add}>
+        <Rows items={sources} fold={3}>
+          {(source) =>
+            source.kind === "link" ? (
+              <Line key={source.url} icon={<Link className="text-muted-foreground" />} title={source.url} onClick={() => openTab(owner, "browser", source.url)}>
+                {shownLink(source.url)}
+              </Line>
+            ) : (
+              <Line key={source.name} icon={source.kind === "server" ? <Mcp className="text-muted-foreground" /> : <ToolsSkills className="text-muted-foreground" />} onClick={() => openExtensions()}>
+                {source.name}
+              </Line>
+            )
+          }
+        </Rows>
+      </CardSection>
       <input
         ref={picker}
         type="file"

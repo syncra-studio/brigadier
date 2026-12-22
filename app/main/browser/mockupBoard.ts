@@ -12,7 +12,7 @@ import { loopback } from "./mockupCheck";
  * on repeat deaths as `crashes.ts` does). `refresh` loads a stuck page again.
  * Places are CSS pixels from the top left of the page's window.
  */
-type Ask = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
+type Ask = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } } | { reset: string };
 type Reload = { reload: true } | { refresh: true };
 type ReloadAnswer = { reloading: true } | { crashed: true; wait: number };
 type Rect = [number, number, number, number];
@@ -25,7 +25,20 @@ const SCAN_MS = 100;
 const SCRIPT = `(async (ask) => {
   if (location.protocol === "chrome-error:") return { gone: true };
   const me = (globalThis[Symbol.for("brigadier.board")] ??= (() => {
-    const kept = { page: Math.random().toString(36).slice(2), seq: 0, changes: [], wake: () => {} };
+    const kept = { page: Math.random().toString(36).slice(2), seq: 0, changes: [], wake: () => {}, interacted: false, hadModal: false };
+    const hasOpenModal = () => {
+      if (document.querySelector("dialog[open]")) return true;
+      for (const el of document.querySelectorAll('[role="dialog"], [role="alertdialog"], [aria-modal="true"], [popover]')) {
+        if (el.matches?.(":popover-open")) return true;
+        const b = el.getBoundingClientRect(), s = getComputedStyle(el);
+        if (b.width >= 1 && b.height >= 1 && s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity) > 0) return true;
+      }
+      return false;
+    };
+    kept.hasOpenModal = hasOpenModal;
+    const markUsed = () => { if (!kept.interacted) { if (hasOpenModal()) kept.hadModal = true; kept.interacted = true; } };
+    window.addEventListener("pointerdown", markUsed, true);
+    window.addEventListener("keydown", markUsed, true);
     const elOf = (node) => node && (node.nodeType === 1 ? node : node.parentElement);
     const note = (node) => {
       const el = elOf(node);
@@ -56,17 +69,48 @@ const SCRIPT = `(async (ask) => {
         else note(record.target);
       }
     }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    const canScroll = (target, dx, dy) => {
+      for (let el = elOf(target); el; el = el.parentElement) {
+        const root = el === document.documentElement || el === document.body;
+        const style = getComputedStyle(el);
+        const sy = root || /(auto|scroll)/.test(style.overflowY);
+        const sx = root || /(auto|scroll)/.test(style.overflowX);
+        if (sy && dy > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+        if (sy && dy < 0 && el.scrollTop > 0) return true;
+        if (sx && dx > 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return true;
+        if (sx && dx < 0 && el.scrollLeft > 0) return true;
+      }
+      return false;
+    };
+    window.addEventListener("wheel", (e) => {
+      const zoom = e.ctrlKey || e.metaKey;
+      if (!zoom && document.hasFocus() && canScroll(e.target, e.deltaX, e.deltaY)) return;
+      e.preventDefault();
+      window.parent?.postMessage({ brigadierBoard: "wheel", frame: window.name, dx: e.deltaX, dy: e.deltaY, mode: e.deltaMode, zoom, x: e.clientX, y: e.clientY }, "*");
+    }, { passive: false });
+    window.addEventListener("pointerdown", () => {
+      window.parent?.postMessage({ brigadierBoard: "focus", frame: window.name }, "*");
+    }, true);
     return kept;
   })());
 
+  if (!me.interacted && me.hasOpenModal?.()) me.hadModal = true;
+  if ("reset" in ask) return { lostModal: Boolean(me.hadModal && !me.hasOpenModal?.()) };
+
   const words = (text, most = 40) => { const t = String(text || "").replace(/\\s+/g, " ").trim(); return t.length > most ? t.slice(0, most - 1) + "…" : t; };
-  const LANDMARK = { header: "Header", nav: "Navigation", footer: "Footer", main: "Main", aside: "Sidebar", form: "Form", dialog: "Dialog" };
-  // As a person would say it: its label, the words it shows, its heading, its landmark, else as the browser pick names it.
+  const LANDMARK = { header: "Header", nav: "Navigation", footer: "Footer", main: "Main", aside: "Sidebar", form: "Form", dialog: "Dialog", section: "Section", article: "Card", table: "Table", ul: "List", ol: "List", img: "Image", svg: "Icon", input: "Text field", textarea: "Text box", select: "Dropdown", button: "Button", a: "Link" };
+  // As a person would say it in plain words: its label, associated field label, words, heading, landmark, else a plain tag name.
   const nameOf = (el) => {
     const label = el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title");
     if (label) return words(label);
     const tag = el.localName;
-    if (/^(h[1-6]|button|a|label|summary|legend|figcaption|th|option)$/.test(tag) || /^(button|tab|menuitem|option)$/.test(el.getAttribute("role") || "")) {
+    if (/^(input|textarea|select)$/.test(tag)) {
+      const lab = el.labels?.[0] && words(el.labels[0].innerText);
+      if (lab) return words(lab + (tag === "select" ? " picker" : " field"));
+      const ph = el.getAttribute("placeholder") || el.getAttribute("name");
+      if (ph) return words(ph);
+    }
+    if (/^(h[1-6]|button|a|label|summary|legend|figcaption|th|option)$/.test(tag) || /^(button|tab|menuitem|option|switch|checkbox|radio)$/.test(el.getAttribute("role") || "")) {
       const t = words(el.innerText);
       if (t) return t;
     }
@@ -77,8 +121,9 @@ const SCRIPT = `(async (ask) => {
     }
     if (LANDMARK[tag]) return LANDMARK[tag];
     if (el.children.length === 0 && /^(div|p|span|li|td|dd|dt|code|pre|strong|em|small)$/.test(tag)) { const t = words(el.innerText, 32); if (t) return t; }
-    const classes = typeof el.className === "string" ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2).map((c) => "." + c).join("") : "";
-    return tag + (el.id ? "#" + el.id : classes);
+    const ownText = el.children.length <= 2 ? words(el.innerText, 32) : "";
+    if (ownText) return ownText;
+    return "Section";
   };
   const selectorOf = (el) => {
     const parts = [];
@@ -365,6 +410,10 @@ async function ask(contents: Electron.WebContents, name: string, question: Ask) 
   const frame = pageOf(contents, name);
   if (!frame) return isFrameDead(contents, name) ? { dead: true as const } : null;
   // A server that's gone leaves the browser's own error page (it answers so below): the canvas shows the frame's picture.
+  if ("reset" in question) {
+    const target = String(question.reset || "");
+    if (target && URL.parse(frame.url)?.pathname !== URL.parse(target)?.pathname) return { reset: "navigate" as const };
+  }
   if ("find" in question) question = { find: question.find.slice(0, FIND_MOST).map(String) };
   if ("watch" in question) question = { watch: { page: String(question.watch.page), seq: Number(question.watch.seq) || 0, find: question.watch.find.slice(0, FIND_MOST).map(String) } };
   const t = trackerOf(contents);
@@ -395,6 +444,10 @@ async function ask(contents: Electron.WebContents, name: string, question: Ask) 
     return { dead: true as const };
   }
   if (said.gone === true) return { gone: true };
+  if ("reset" in question) {
+    if (said.lostModal === true && frame.reload()) return { reset: "reload" as const };
+    return { reset: false as const };
+  }
   const height = Number.isFinite(said.height) ? Number(said.height) : 0;
   const rects = Array.isArray(said.rects) ? said.rects.map(rect) : [];
   if ("at" in question) return { chain: spots(said.chain), height };

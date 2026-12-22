@@ -25,6 +25,8 @@ const MARK: &str = "__brigadier_env__";
 
 mod build;
 pub use build::{android_standard, jdk_home};
+mod reason;
+pub use reason::reason;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -223,7 +225,8 @@ pub fn run_fed(
         .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = brigadier_frames::spawn::alone(child).map_err(|e| e.to_string())?;
+    let mut child = brigadier_frames::spawn::alone(child)
+        .map_err(|e| brigadier_frames::spawn::spawn_error(child, e))?;
     if let (Some(text), Some(mut w)) = (input.map(String::from), child.stdin.take()) {
         std::thread::spawn(move || {
             use std::io::Write;
@@ -331,53 +334,6 @@ pub fn code_page(out: &[u8]) -> Option<String> {
         .chars()
         .take_while(|c| !c.is_whitespace() && !c.is_control());
     Some(page.collect())
-}
-
-/// How a setup run ended, in the CLI's own words: the last line it printed, with the
-/// terminal's escapes (colours, cursor moves, links, titles) taken out [D2077].
-pub fn reason(out: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(out);
-    let (mut plain, mut chars) = (String::new(), text.chars().peekable());
-    while let Some(c) = chars.next() {
-        if c != '\x1b' {
-            if !c.is_control() || c == '\n' || c == '\r' {
-                plain.push(c);
-            }
-            continue;
-        }
-        match chars.next() {
-            // CSI: parameters up to a final byte. A move back or to a column starts the line again,
-            // as a spinner redraws its frame ("\x1b[999D\x1b[J").
-            Some('[') => {
-                if let Some('D' | 'G') = chars.find(|c| ('@'..='~').contains(c)) {
-                    plain.push('\r');
-                }
-            }
-            // OSC (links, titles) and the other strings: up to BEL or ESC \.
-            Some(']' | 'P' | 'X' | '^' | '_') => {
-                while let Some(c) = chars.next() {
-                    if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
-                        break;
-                    }
-                }
-            }
-            // The rest: one byte after any intermediates.
-            Some(' '..='/') => _ = chars.find(|c| !(' '..='/').contains(c)),
-            _ => {}
-        }
-    }
-    // A line's own words, without the box-drawn gutter some CLIs draw ("│", "▲", "└"); the last
-    // line of more than one word, as one alone is an outro ("Done") after what it says.
-    let lines = plain
-        .rsplit(['\r', '\n'])
-        .map(|l| l.trim_start_matches(|c: char| c.is_whitespace() || ('─'..='➿').contains(&c)))
-        .map(str::trim_end)
-        .filter(|l| !l.is_empty());
-    let last = lines
-        .clone()
-        .find(|l| l.contains(' '))
-        .or(lines.clone().next());
-    last.map(String::from)
 }
 
 /// The version npm's `tag` of `package` names, as its updater installs it; None offline or on any

@@ -2,7 +2,7 @@
 
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, Timing, base_env, cli_home, probe_as, s, version,
+    Retune, Rewound, Timing, base_env, cli_home, probe_as, version,
 };
 use crate::Spec;
 use crate::fold::Boundary;
@@ -20,7 +20,7 @@ mod record;
 pub(super) mod rules;
 mod server;
 mod trust;
-use record::{diff, forget_thread, held, helpers, rollouts, thread_files};
+use record::{forget_thread, held, helpers, rollouts, spawned, thread_files};
 
 pub struct Codex;
 
@@ -37,6 +37,9 @@ impl Adapter for Codex {
     fn label(&self) -> &'static str {
         "Codex"
     }
+    fn access(&self, check: &Value, model: &Value) -> super::Access {
+        models::access(check, model)
+    }
     /// Its newest GPT Luna, its small model; `sealed` turns its tools off at launch (control.rs).
     fn glance(&self, models: &[super::ModelInfo]) -> Option<String> {
         let luna = |m: &&super::ModelInfo| super::family(&m.name).filter(|f| f.0 == "gptluna");
@@ -45,7 +48,6 @@ impl Adapter for Codex {
             .max_by(|a, b| a.0.cmp(&b.0))
             .map(|(_, m)| m.id.clone())
     }
-
     /// The message writer's and the queue judge's, as Claude's Haiku is [beat-competitors D78].
     fn cheap(&self, _current: Option<&str>, models: &[super::ModelInfo]) -> Option<String> {
         self.glance(models)
@@ -61,6 +63,12 @@ impl Adapter for Codex {
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
+        #[cfg(windows)]
+        return (
+            "codex",
+            &["AppData/Local/Programs/OpenAI/Codex/bin", ".local/bin"],
+        );
+        #[cfg(not(windows))]
         ("codex", &[".local/bin"])
     }
 
@@ -84,6 +92,14 @@ impl Adapter for Codex {
     /// The OpenAI logo, from apps-sdk-ui (MIT), in the current colour, as the old app drew it [D123].
     fn mark(&self) -> Option<&'static str> {
         Some(include_str!("codex.svg"))
+    }
+
+    fn onboarding(&self) -> super::links::Onboarding {
+        super::links::Onboarding {
+            plain_label: Some("ChatGPT"),
+            requirement: Some("Needs ChatGPT Plus or higher"),
+            connected_note: None,
+        }
     }
 
     /// The device code sign-in: no callback to this computer's browser, so any browser works.
@@ -175,7 +191,6 @@ impl Adapter for Codex {
             sign_out: &["logout"],
             kinds: &["ChatGPT account", "API key"],
             trust: Some(trust::TRUST),
-            apps: Some("tools like Video Understanding from your ChatGPT account"),
         })
     }
 
@@ -377,55 +392,11 @@ impl Adapter for Codex {
     }
 
     fn transcript(&self, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
-        let (mut texts, mut tools) = (0, 0);
-        for path in self.external(spec, resume) {
-            if !path
-                .file_name()?
-                .to_string_lossy()
-                .ends_with(&format!("-{resume}.jsonl"))
-            {
-                continue;
-            }
-            for v in std::fs::read_to_string(path)
-                .ok()?
-                .lines()
-                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-            {
-                if v["type"] != "response_item" {
-                    continue;
-                }
-                match s(&v, &["payload", "type"]) {
-                    "message" if s(&v, &["payload", "role"]) == "assistant" => texts += 1,
-                    t if t.ends_with("_call") => tools += 1,
-                    _ => {}
-                }
-            }
-        }
-        Some((texts, tools))
+        record::transcript(self, spec, resume)
     }
 
     fn diffs(&self, resume: &str, turn: u64) -> Option<Vec<Vec<(String, String)>>> {
-        crate::check_id(resume).ok()?;
-        // Its home now, else the default one a session from before CODEX_HOME was passed keeps [D186].
-        let homes = [super::own_home(".codex"), super::home_path(".codex")];
-        let path = (homes.iter()).find_map(|h| rollouts(h, &[format!("-{resume}.jsonl")]).pop())?;
-        let (mut turns, mut edits) = (0, vec![]);
-        for v in std::fs::read_to_string(path)
-            .ok()?
-            .lines()
-            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        {
-            let p = &v["payload"];
-            match s(p, &["type"]) {
-                "task_started" => turns += 1,
-                "item_completed" if turns == turn + 1 && p["item"]["type"] == "FileChange" => {
-                    let files = p["item"]["changes"].as_object()?;
-                    edits.push(files.iter().map(|(f, c)| (f.clone(), diff(c))).collect());
-                }
-                _ => {}
-            }
-        }
-        (turns > turn).then_some(edits)
+        record::diffs(resume, turn)
     }
 }
 
@@ -472,21 +443,4 @@ impl Fork for Codex {
         }
         Ok(())
     }
-}
-
-/// The thread and the agents it spawned, by the ids its log holds.
-fn spawned(codex: &Codex, spec: &Spec, resume: &str) -> Vec<String> {
-    let mut ids = BTreeSet::from([resume.to_string()]);
-    let mut backend = String::new();
-    let _ = crate::read(&spec.dir, |item| {
-        if let Some(b) = item["backend"].as_str() {
-            backend = b.into();
-        }
-        if backend == codex.name() && item["kind"] == "tool" && item["name"] == "spawn_agent" {
-            ids.insert(s(item, &["id"]).into());
-        }
-    });
-    ids.into_iter()
-        .filter(|id| crate::check_id(id).is_ok())
-        .collect()
 }

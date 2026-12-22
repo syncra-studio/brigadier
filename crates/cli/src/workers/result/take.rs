@@ -129,7 +129,7 @@ pub fn went_with(data: &Path, pid: &str, taken: Vec<PathBuf>) {
         let _ = write_json(&path, &r);
         results.push(r);
     }
-    for r in results.iter().filter(|r| !r.ended) {
+    for r in results.iter().filter(|r| !r.ended && r.how != "board") {
         let note = json!({"event": "worker", "phase": "result", "result": said(data, pid, r)});
         let _ = owner::call(data, pid, json!({"op": "note", "data": note}));
     }

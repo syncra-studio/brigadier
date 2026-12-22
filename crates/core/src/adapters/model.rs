@@ -307,3 +307,47 @@ pub enum Subagents {
     /// They start on the session's model and effort, but its agent can pick another.
     Defaults,
 }
+
+/// How the user's sign-in pays for running a model, set only by its adapter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Access {
+    /// Included in a paid subscription plan.
+    Covered,
+    /// Billed per use (API key, cloud provider, or saved third-party provider key).
+    PayPerUse,
+    /// Free tier or zero-cost hosted model.
+    Free,
+    /// Runs on this machine.
+    Local,
+    /// Plan or entitlement couldn't be proven from the check.
+    #[default]
+    Unknown,
+}
+
+impl Access {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Covered => "covered",
+            Self::PayPerUse => "pay_per_use",
+            Self::Free => "free",
+            Self::Local => "local",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "covered" => Self::Covered,
+            "pay_per_use" => Self::PayPerUse,
+            "free" => Self::Free,
+            "local" => Self::Local,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// Whether a reported plan name denotes a free tier rather than a paid subscription.
+pub fn is_free_plan(plan: &str) -> bool {
+    plan.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w.eq_ignore_ascii_case("free"))
+}

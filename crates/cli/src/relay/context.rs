@@ -8,7 +8,8 @@ use std::path::Path;
 pub(super) const HELP: &str = "brigadier context [--json]
 
 What the user sees in Brigadier in your session now: the view in front, the file and its selected
-lines, the Review diff's scope, the browser page with its first console error, the terminal panel,
+lines, the Review diff's scope, the browser page with its first console error, the mockup area and
+drawing, the terminal panel,
 the device view and the right panel; then every tab open in your session (files at their line,
 pages and who works each, terminals), the devices shown, and your checkout's branch and last
 commit. Your messages from the user carry only what changed; this is the whole, at once. `brigadier
@@ -43,7 +44,7 @@ pub(super) fn run(data: &Path, me: &str) -> Value {
     let checkout = git::checkout(data, &git::Target::Session(me)).ok();
     let branch = checkout.as_ref().and_then(|c| git::sync::branch(c).ok());
     let head = checkout.as_ref().and_then(|c| {
-        let out = std::process::Command::new("git")
+        let out = brigadier_frames::spawn::git()
             .arg("-C")
             .arg(&c.root)
             .args(["log", "-1", "--format=%h %s"])

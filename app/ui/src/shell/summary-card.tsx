@@ -6,7 +6,6 @@ import { type Row, threadSource, useDaemonProjects, useDaemonStatus, useRow } fr
 import { useStart } from "../home/start";
 import { BackgroundCard } from "../panel/background";
 import { AttachmentsCard, type CardFile, ChangesCard, FolderChanges, summaryReady, type TouchedRepo } from "../panel/card";
-import { CardFaces, SCROLLS } from "../panel/card-faces";
 import { PrsCard } from "../panel/card-prs";
 import { frontBranch } from "../panel/create-pr";
 import { SourcesCard } from "../panel/card-sources";
@@ -17,19 +16,25 @@ import { Plan } from "../panel/plan";
 import { openPr, openReview } from "../panel/open";
 import { useSource } from "../panel/source/view";
 import { AgentsCard } from "../workers/live";
-import { SummaryPane, useCardFloats, useHasSummary } from "./summary-pane";
+import { SummaryPane, SURFACE, useHasSummary } from "./summary-pane";
 import { openAttachment } from "./tab-store";
 
-/** The session's plan at the card's foot, under a hairline where the card has anything above it, its mark the sidebar's
- *  and Chat tab's. */
-function PlanPart({ row }: { row: Row & { plan: NonNullable<Row["plan"]> } }) {
+/** Renders the plan card once the session has steps, matching the sidebar and Chat tab's working mark. */
+function PlanBody({ owner, row }: { owner: string; row: Row }) {
   const working = useMark(row, true) === "working";
   return (
-    <>
-      <span aria-hidden className="mx-2 my-1.5 h-px shrink-0 bg-divider peer-empty:hidden" />
-      <Plan plan={row.plan} working={working} />
-    </>
+    <section aria-label="Plan" className={cx(SURFACE, "min-h-13")}>
+      <Plan owner={owner} plan={row.plan!} working={working} />
+    </section>
   );
+}
+
+/** The plan's own card under the summary; nothing while the session has no plan. Short of room, the summary scrolls
+ *  first, down to its one title row, then the plan's list does. */
+export function PlanCard({ owner }: { owner: string }) {
+  const row = useRow(owner);
+  if (!row?.plan?.length) return null;
+  return <PlanBody owner={owner} row={row} />;
 }
 
 /** `owner`'s checkout as the card's Changes row shows it, and what its branch menu acts with: the card's and the
@@ -60,13 +65,12 @@ export function useCardBranch(owner: string) {
 
 const sentFiles = new Map<string, CardFile[]>();
 
-/** The chat with its summary beside or over it, one card with the plan at its foot: every session's, in no project with
- *  no changes nor PRs. */
+/** The chat with its summary and plan cards beside or over it: every session's, the summary in no project with no
+ *  changes nor PRs. */
 export function SummarySlot({ owner, children }: { owner: string; children: ReactNode }) {
   const { daemon } = useDaemonStatus();
   const { row, data: shown, ops, projectId, project, folderChat, kept, prs } = useCardBranch(owner);
   const has = useHasSummary(owner);
-  const floating = useCardFloats(owner);
   const loose = projectId === null;
   const updated = row?.updated;
   // Each session's last read, so a switch shows its own files at once rather than the last session's.
@@ -78,7 +82,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
     let live = true;
     void daemonRun(["attach", owner, "list"]).then((reply) => {
       const sent = (reply.files ?? []).filter((file: { sent: boolean; name: string }) => file.sent);
-      sentFiles.set(owner, sent.map((file: CardFile) => ({ id: file.id, name: file.name, label: file.label, mime: file.mime, at: file.at, url: `/attachment/${owner}/${file.id}` })));
+      sentFiles.set(owner, sent.map((file: CardFile) => ({ id: file.id, name: file.name, label: file.label, mime: file.mime, url: `/attachment/${owner}/${file.id}` })));
       if (live) setRead((n) => n + 1);
     });
     return () => {
@@ -118,38 +122,33 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
   }, [folderChat, source, prs, owner, project]);
   // Not drawn until its data is in: no skeleton first. In this order [D128].
   const ready = has && (loose || (folderChat ? touched !== null : summaryReady(shown)));
-  const plan = row?.plan?.length ? row.plan : null;
   const card = ready ? (
-    <CardFaces owner={owner} floating={floating}>
-      <div className={cx(SCROLLS, "peer empty:hidden")}>
-        {!loose && (!folderChat || Boolean(touched?.length)) && (
-          <div className="not-last:pb-2">
-            {folderChat ? (
-              <FolderChanges
-                key={projectId ?? ""}
-                repos={touched ?? []}
-                project={projectId ?? ""}
-                projectName={project ?? projectId ?? ""}
-                agentWorking={isWorking(row)}
-                offline={!daemon}
-                onReview={(repo) => (pickRepo(owner, repo), openReview(owner))}
-                onMoved={() => setMoves((n) => n + 1)}
-              />
-            ) : (
-              <ChangesCard data={shown} project={project} ops={ops} nowMs={Date.now()} onReview={() => openReview(owner)} owner={owner} prs={prs} onViewPr={(pr) => openPr(owner, pr)} />
-            )}
-          </div>
+    <>
+      <div className={cx(SURFACE, "min-h-13 shrink-9999 overflow-y-auto hide-scrollbar empty:hidden")}>
+        {loose ? null : folderChat ? (
+          <FolderChanges
+            key={projectId ?? ""}
+            repos={touched ?? []}
+            project={projectId ?? ""}
+            projectName={project ?? projectId ?? ""}
+            agentWorking={isWorking(row)}
+            offline={!daemon}
+            onReview={(repo) => (pickRepo(owner, repo), openReview(owner))}
+            onMoved={() => setMoves((n) => n + 1)}
+          />
+        ) : (
+          <ChangesCard data={shown} project={project} ops={ops} nowMs={Date.now()} onReview={() => openReview(owner)} owner={owner} prs={prs} onViewPr={(pr) => openPr(owner, pr)} />
         )}
         {!loose && <PrsCard owner={owner} prs={prs} kept={kept} nowMs={Date.now()} offline={shown.offline} />}
         <AgentsCard owner={owner} />
         <BackgroundCard owner={owner} />
-        <SourcesCard owner={owner} />
-        <AttachmentsCard files={files} onOpen={(file, label) => openAttachment(owner, file.id, label)} />
-        {/* Drawn only while every part above draws nothing; a plan stands alone. */}
-        {!plan && <EmptyState variant="centered" title="Nothing here yet" detail="What this chat changes, runs and makes shows here" className="hidden px-4 only:flex" />}
+        <SourcesCard key={`sources-${owner}`} owner={owner} />
+        <AttachmentsCard key={owner} files={files} onOpen={(file, label) => openAttachment(owner, file.id, label)} />
+        {/* Drawn only while every card above draws nothing; with a plan, its card stands alone. */}
+        {!row?.plan?.length && <EmptyState variant="centered" title="Nothing here yet" detail="What this chat changes, runs and makes shows here" className="m-auto hidden only:flex" />}
       </div>
-      {row && plan && <PlanPart row={{ ...row, plan }} />}
-    </CardFaces>
+      <PlanCard owner={owner} />
+    </>
   ) : null;
   return (
     <SummaryPane owner={owner} card={card} room={has}>

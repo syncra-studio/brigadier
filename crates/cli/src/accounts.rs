@@ -90,9 +90,9 @@ pub(crate) fn accounts_of(v: &Value, agent: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Signed in with a kind its home keeps apart: an account work can run on.
+/// Isolated to its home, and signed in or listing models that run without an account.
 pub(crate) fn usable(c: &Value) -> bool {
-    c["signed_in"] == true && c["kept_apart"] == true
+    core::account::check_json_usable(c)
 }
 
 pub(crate) fn on_account(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Spec {
@@ -146,7 +146,7 @@ pub(crate) fn check(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Value 
 
 /// Whether an account's login kind is one its own home keeps apart; the computer's login always is.
 pub(crate) fn kept_apart(a: &dyn Adapter, id: &str, how: &str) -> bool {
-    id.is_empty() || a.accounts().is_some_and(|x| x.kinds.contains(&how))
+    core::account::kept_apart(a, id, how)
 }
 
 pub(crate) fn sign_in_id(agent: &str, id: &str) -> String {

@@ -29,6 +29,8 @@ export type Settings = {
   commit_rules: boolean;
   memory: boolean;
   user_hooks: boolean;
+  /** Agents may call the connectors of the user's agent accounts; off until turned on. */
+  account_connectors: boolean;
   /** Where web links and local dev URLs open: Brigadier's browser or the default one (Settings › Browser) [D507]. */
   web_links_in: "brigadier" | "system";
   local_links_in: "brigadier" | "system";
@@ -120,6 +122,10 @@ export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; lab
 /** Configuration's rows both apps show; its levels' are `LEVEL_WORDS`'. The workers' description is proposed [D3029]. */
 export const CONFIGURATION_WORDS = {
   permission: { label: "Default permission level", description: "Choose how much new chats may do without asking" },
+  account_connectors: {
+    label: "Connectors from your agent accounts",
+    description: "Every agent can use the connectors, like mail or files, from the accounts your agents are signed in to. Your servers in Plugins work either way. A chat already running may need its agent to start again.",
+  },
   // The labels are w10's and the owner's [D26, D43]; the descriptions say where a CLI can't turn it off [D47].
   global_rules: {
     label: "Your rules",

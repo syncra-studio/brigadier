@@ -1,21 +1,18 @@
 import { useEffect, useState } from "react";
 
-import { Button } from "../components/button";
 import { TooltipIconButton } from "../components/icon-button";
-import { StateDot } from "../components/state-dot";
 import { showToast } from "../components/toast";
 import { type Row, useRow } from "../daemon";
-import { Terminal } from "../icons";
+import { StopCircle, Terminal } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Clock } from "../landing/icons";
 import { errorText, run } from "../onboarding/api";
 import { duration, useSecond } from "../thread/words";
 import { onHand, type Worker } from "../workers/chip";
 import { useFamily } from "../workers/live";
-import { openTab } from "../shell/tab-store";
-import { CardLine } from "./card-faces";
+import { CardSection } from "./card";
 import { openBackgroundHistory } from "./open";
-import { Line } from "./source/rows";
+import { Line, Rows } from "./source/rows";
 import type { Job } from "./types";
 import { BACKGROUND_WORDS, isQuietService, jobName as nameOf, jobPorts as portsOf, startedAt, stopArgs } from "../../../shared/rows";
 
@@ -68,10 +65,10 @@ export function useBackgroundStop(all: readonly BackgroundProcess[]) {
 
 /**
  * The card's Servers and apps [D145, D73, D105]: quiet services (servers with ports, open apps, test copies) left
- * running by the session and its workers, with their worker, port, time and Stop. What a finished worker left isn't
+ * running by the session and its workers, with their owner, hover time and Stop. What a finished worker left isn't
  * the user's to clear: Rust ends it. Ephemeral background commands and CLI watches live in the Live work strip above
  * the composer. No section until something has run; once one has, the session's or a worker's,
- * its line keeps the clock that opens their Background history [D200].
+ * its title keeps the clock that opens their Background history [D200].
  */
 export function BackgroundCard({ owner }: { owner: string }) {
   const row = useRow(owner);
@@ -86,44 +83,52 @@ export function BackgroundCard({ owner }: { owner: string }) {
   const now = useSecond(jobs.length > 0);
   const ran = row?.background_ran || family.some((each) => each.row.background_ran);
   if (jobs.length === 0 && !ran) return null;
+  const stopButton = (job: BackgroundProcess) => (
+    <TooltipIconButton tooltip="Stop" aria-label={`Stop ${nameOf(job)}`} size="icon-xs" className="text-muted-foreground hover:text-foreground" onClick={() => stop(job)}>
+      <StopCircle />
+    </TooltipIconButton>
+  );
   return (
-    <CardLine
-      id="background"
-      icon={<Terminal />}
-      label={BACKGROUND_WORDS.services}
-      sum={jobs.length > 0 ? `${jobs.length} running` : "None running"}
-      action={
+    <CardSection
+      title={BACKGROUND_WORDS.title}
+      fold="background"
+      count={jobs.length}
+      foldedSummary={jobs.length === 0 ? "None running" : `${jobs.length} running`}
+      end={
         ran && (
           <TooltipIconButton tooltip={BACKGROUND_WORDS.history} size="icon-xs" className="text-muted-foreground hover:text-foreground" onClick={() => openBackgroundHistory(owner)}>
             <Clock />
           </TooltipIconButton>
         )
       }
-      items={jobs}
-      named={(job) => [nameOf(job), ...portsOf(job), job.owner?.name].join(" ")}
-      row={(job) => {
-        const port = job.ports[0];
-        return (
-          <Line
-            key={processKey(job)}
-            icon={job.owner ? <WorkerGlyph id={job.owner.id} /> : <StateDot tone="ready" />}
-            title={`${nameOf(job)}\n${[...portsOf(job), job.owner?.name ?? "This chat"].join(", ")}`}
-            end={[port, ranFor(job, now)].filter(Boolean).join(" · ")}
-            onClick={port === undefined ? undefined : () => openTab(owner, "browser", `http://localhost:${port}`)}
-            action={
-              job.pid > 0 && (
-                <Button variant="soft" size="xs" aria-label={`Stop ${nameOf(job)}`} onClick={() => stop(job)}>
-                  Stop
-                </Button>
-              )
-            }
-          >
-            {nameOf(job)}
-            {job.owner && <span className="text-muted-foreground"> · {job.owner.name}</span>}
-          </Line>
-        );
-      }}
-      after={jobs.length === 0 && <p className="px-2 py-1 text-label text-muted-foreground">Nothing is running now</p>}
-    />
+    >
+      {jobs.length === 0 ? (
+        <Line icon={<Terminal className="text-faint-foreground" />} className="text-muted-foreground">
+          Nothing running
+        </Line>
+      ) : (
+        <Rows items={jobs} fold={3}>
+          {(job) => (
+            <Line
+              key={processKey(job)}
+              icon={job.owner ? <WorkerGlyph id={job.owner.id} /> : <Terminal className="text-muted-foreground" />}
+              title={`${nameOf(job)}\n${[...portsOf(job), job.owner?.name ?? "This chat"].join(", ")}`}
+              end={<span className="max-w-20 truncate text-xs">{job.owner?.name ?? "This chat"}</span>}
+              action={
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                  {ranFor(job, now)}
+                  {job.pid > 0 && stopButton(job)}
+                </span>
+              }
+            >
+              <span className="flex min-w-0">
+                <span className="truncate">{nameOf(job)}</span>
+                {portsOf(job).length > 0 && <span className="max-w-3/4 shrink-0 truncate whitespace-pre text-muted-foreground tabular-nums"> · {portsOf(job).join(", ")}</span>}
+              </span>
+            </Line>
+          )}
+        </Rows>
+      )}
+    </CardSection>
   );
 }

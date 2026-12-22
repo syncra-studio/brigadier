@@ -205,6 +205,9 @@ export function Permissions() {
         <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
           <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => (v === "full" ? ask("default_level", { ...change(W.permission.label, labelOf(levels, v), ["settings", "default_level", v], FULL_ACCESS_WORDS.body), ...FULL_ACCESS, shown: "", note: "New chats start at Full access. Change it back here any time." }, keepSettings(macNow(), true)) : set("default_level", W.permission.label, v, labelOf(levels, v)))} />
         </Row>
+        <Row label={W.account_connectors.label} line={W.account_connectors.description} error={failed.account_connectors}>
+          <Toggle label={W.account_connectors.label} on={now.account_connectors} onChange={(on) => set("account_connectors", W.account_connectors.label, String(on), onOff(on))} />
+        </Row>
       </Section>
       <Section title={W.memory.section} aside={AGENTS_START_LINE}>
         {(["global_rules", "project_rules", "memory", "user_hooks"] as const).map((key) => (

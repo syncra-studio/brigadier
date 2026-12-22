@@ -43,12 +43,13 @@ fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Valu
         );
     };
     let base = accounts::start::base_in(&snap.accounts, &snap.usage, agent);
-    match place_in(snap, a, id, &base) {
+    let local = model_of(groups, agent, id).is_some_and(|m| m["local"] == true);
+    match place_in(snap, a, id, local, &base) {
         Ok(account) => {
             let meters =
                 |w: &usage::Window| (w.models.as_ref()).is_none_or(|m| m.iter().any(|x| x == id));
             let found = (usage::of_in(&snap.usage, agent, &account, snap.now).into_iter())
-                .filter(|w| w.used.is_some() && meters(w))
+                .filter(|w| !local && w.used.is_some() && meters(w))
                 .min_by_key(|w| w.minutes.unwrap_or(u64::MAX));
             let text = found.as_ref().map(|w| {
                 let resets = w
@@ -118,10 +119,11 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
             let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
             let m = model_of(groups, agent, id);
             let name = m.and_then(|m| m["name"].as_str()).unwrap_or(id);
-            let (mut entry_state, off) = match is_images && m.is_some_and(|m| m["draws"] != true) {
-                true => (json!({"text": "Doesn't make images", "off": true}), true),
-                false => state(&snap, groups, &rules, e),
-            };
+            let (mut entry_state, off) =
+                match is_images && m.is_some_and(|m| !jobs::rank::makes_images(m)) {
+                    true => (json!({"text": "Doesn't make images", "off": true}), true),
+                    false => state(&snap, groups, &rules, e),
+                };
             entry_state["points"] = jobs::rank::points(&rules, groups, str_of(j, "id"), e).into();
             let key = format!("{agent}/{id}");
             if i >= tried.len() {

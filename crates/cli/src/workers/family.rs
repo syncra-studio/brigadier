@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 /// Runs read-only git in `dir` with sanitized env, no hooks/fsmonitor, and a 30s timeout.
 pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let mut cmd = brigadier_frames::spawn::windowless("git");
+    let mut cmd = brigadier_frames::spawn::git();
     for k in [
         "GIT_DIR",
         "GIT_WORK_TREE",

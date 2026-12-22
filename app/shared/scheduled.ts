@@ -23,7 +23,8 @@ export const SCHEDULE_WORDS = {
   runs: "Runs",
   noRuns: "No runs yet",
   chatGone: "Its chat was deleted",
-  foot: "Runs while Brigadier is open or in the menu bar. A run missed while the computer slept runs once when it wakes.",
+  foot: (platform?: string) =>
+    `Runs while Brigadier is open${platform === "linux" ? "" : ` or in ${platform === "win32" ? "the notification area" : "the menu bar"}`}. A run missed while the computer slept runs once when it wakes.`,
   name: "Name",
   named: "From the prompt",
   often: "How often",
@@ -43,15 +44,12 @@ export const SCHEDULE_WORDS = {
   decideBefore: "If I don't answer in",
   decideAfter: "minutes, decide yourself",
   decideLine: "A run that asks you something goes on by itself, so nothing hangs while you're away.",
-  /** The run chat's bar, and the wait before a first run. */
+  /** The run chat's bar, and a schedule's page. */
   firstRun: (soon: string) => `Runs ${soon}`,
   pause: "Pause",
   resume: "Resume",
   stop: "Stop",
   archived: "Archived schedule",
-  undo: "Undo",
-  /** Delete on a schedule's row: the schedule and every chat it started. */
-  deletedWithRuns: (chats: number) => `stops running${chats ? `, and ${chats === 1 ? "its chat is" : `its ${chats} chats are`} deleted` : ""}.`,
   gone: "This schedule was deleted.",
   advanced: "Advanced",
   project: "Project",
@@ -149,14 +147,6 @@ export function dayWords(at: number, now = Date.now()): string {
   return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-/** A day of runs, as their list is split: "Today", "Yesterday", "Monday" within the week, else "12 Dec". */
-export function dayTitle(at: number, now = Date.now()): string {
-  const diff = dayDiff(at, now);
-  if (diff < -1 && diff > -7) return new Date(at).toLocaleDateString(undefined, { weekday: "long" });
-  const words = dayWords(at, now);
-  return words[0]!.toUpperCase() + words.slice(1);
-}
-
 /** "10:00". */
 export const timeWords = (at: number) => clock(new Date(at));
 
@@ -243,6 +233,9 @@ export function readBack(when: When, ran = false, now = Date.now()): string {
   const first = firstRun(when, now);
   return first === null ? (when.kind === "weekly" && !when.days.length ? "Pick a day or more." : "Pick a time that's still to come.") : `${whenWords(when, now)}. ${ran ? "Next" : "First"} run ${atWords(first, now)}.`;
 }
+
+/** Whether a run actually ran (not skipped/missed, and not the setup chat adopted when saved). */
+export const didRun = (run: ScheduleRun) => run.ran !== undefined && !(!run.turn && run.how === "done" && Boolean(run.session));
 
 /** A run that started no chat, or started late, in plain words. */
 export function runWords(run: ScheduleRun): string | null {

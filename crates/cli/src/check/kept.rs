@@ -264,7 +264,7 @@ pub fn broke(dir: &Path, by: &[String], session: &Path) -> Vec<(String, String)>
 
 /// Whether `commit` is an ancestor of `head` in `top`'s repository.
 fn ancestor(top: &Path, commit: &str, head: &str) -> bool {
-    let mut cmd = brigadier_frames::spawn::windowless("git");
+    let mut cmd = brigadier_frames::spawn::git();
     for k in [
         "GIT_DIR",
         "GIT_WORK_TREE",

@@ -8,7 +8,7 @@ import { ArrowUpRight, Plug, Spinner, Terminal, Warning } from "../icons";
 import { type Agent, checkAll, checkOne, errorText, run, store, useAgents } from "./api";
 import { HERE, PILL, RAISED_BUTTON, StepFooter, StepHeader } from "./parts";
 import { DeviceCode, SetupCode, TestFailed, type TestFailure } from "./setup-code";
-import { listNames, type Run, type State, runFailure, stateOf } from "../../../shared/accounts";
+import { type Run, type State, runFailure, stateOf } from "../../../shared/accounts";
 
 export { DeviceCode, SetupCode, type Run, runFailure, stateOf };
 
@@ -118,7 +118,19 @@ type Answer = { passed: boolean; reason?: unknown; login?: unknown };
 const asked = new Map<string, { standing: string; answer: Promise<Answer> }>();
 const standing = (agent: Agent) => JSON.stringify([agent.path, agent.version, agent.signed_in, agent.how, agent.plan, agent.logins, agent.models?.map((m) => m.id)]);
 
-export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onContinue: () => void }) {
+export function AgentsStep({
+  plain = false,
+  finishing = false,
+  finishError = null,
+  onBack,
+  onContinue,
+}: {
+  plain?: boolean;
+  finishing?: boolean;
+  finishError?: string | null;
+  onBack: () => void;
+  onContinue: () => void;
+}) {
   const { daemon } = useDaemon();
   const { list, checking, error } = useAgents();
   // Set once every agent has finished its live check, so cards don't freeze on stale cache or jump.
@@ -163,9 +175,11 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
     return idx === -1 ? 999 : idx;
   };
   const sorted = order ? agents.toSorted((a, b) => rankOf(a.name) - rankOf(b.name)) : agents;
+  const displayName = (agent: Agent) => (plain ? agent.plain_label : null) ?? agent.label;
   // Counted as its card reads: one signing in, installing or failed isn't Connected.
-  const running = agents.filter((agent) => starting[agent.name] || agent.setup?.running);
-  // A run still going when the step is left (Back) is cancelled, never left behind on a step not shown.
+  const handingOff = (agent: Agent) => thenSignIn.has(agent.name) && !failed[agent.name] && !runFailure(agent.setup, displayName(agent));
+  const running = agents.filter((agent) => starting[agent.name] || agent.setup?.running || handingOff(agent));
+  // A run still going when the step is left (Back or Continue) is cancelled, never left behind on a step not shown.
   const left = useRef<string[]>([]);
   left.current = running.map((agent) => agent.name);
   const closeOnce = (name: string, tries = 0) => {
@@ -176,13 +190,20 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
   const ready = agents.filter((agent) => agent.models?.length && !untested[agent.name] && !failed[agent.name] && !running.includes(agent));
 
   useEffect(() => {
+    if (waiting || finishing) return;
     for (const agent of agents) {
+      // Until a Retry's run has answered, the list still holds the failure it follows.
+      if (!thenSignIn.has(agent.name) || starting[agent.name]) continue;
       const state = stateOf(agent);
-      if (!thenSignIn.has(agent.name) || agent.setup || state === "checking" || state === "install") continue;
+      if (failed[agent.name] || runFailure(agent.setup, displayName(agent))) {
+        setThenSignIn((names) => new Set([...names].filter((name) => name !== agent.name)));
+        continue;
+      }
+      if (agent.setup || state === "checking" || state === "install") continue;
       setThenSignIn((names) => new Set([...names].filter((name) => name !== agent.name)));
       if (state === "signIn") void begin(agent, "sign-in");
     }
-  }, [list, thenSignIn]);
+  }, [list, thenSignIn, starting, failed, waiting, finishing]);
 
   const forget = (agent: Agent, showTesting = false) => {
     setUntested(({ [agent.name]: _, ...rest }) => rest);
@@ -196,6 +217,11 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
     forget(agent);
     if (action === "install") setThenSignIn((names) => new Set(names).add(agent.name));
     void begin(agent, action);
+  };
+
+  const cancel = (name: string) => {
+    setThenSignIn((names) => new Set([...names].filter((each) => each !== name)));
+    void close(name);
   };
 
   // Its test prompt, once for how it stands now; one that didn't answer says why on its card, this step drawn again too.
@@ -218,7 +244,7 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
       setTesting((names) => new Set([...names].filter((name) => name !== agent.name)));
       setRetried((names) => new Set([...names].filter((name) => name !== agent.name)));
       if (!reply.passed && asked.get(agent.name)?.answer === answer)
-        setUntested((all) => ({ ...all, [agent.name]: { label: agent.label, reason: String(reply.reason ?? ""), login: (reply.login as string | null) ?? null } }));
+        setUntested((all) => ({ ...all, [agent.name]: { label: displayName(agent), reason: String(reply.reason ?? ""), login: (reply.login as string | null) ?? null } }));
     });
     return answer;
   };
@@ -241,13 +267,12 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
   const description =
     list === undefined && error
       ? "The agents couldn't be checked."
-      : ready.length === 0
-        ? "Connect at least one agent to continue."
-        : `${listNames(ready.map((agent) => agent.label))} ${ready.length === 1 ? "is" : "are"} ready.${ready.length < agents.length ? " Connect any others you use, or start right away." : ""}`;
+      : "Pick one you already use, or start free. You can add more later.";
+  const connectedNote = ready.find((agent) => agent.connected_note)?.connected_note;
 
   return (
     <div className="onboarding-step flex min-h-0 flex-1 flex-col">
-      <StepHeader title="Connect your agents" description={description} />
+      <StepHeader title="Choose your AI" description={description} />
       <div className="scroll-gutter-both mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-2">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-3">
           {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
@@ -268,12 +293,14 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
                   key={agent.name}
                   agent={agent}
                   online={online}
+                  plain={plain}
                   starting={Boolean(agent && starting[agent.name])}
+                  settingUp={handingOff(agent)}
                   retrying={Boolean(agent && checking.has(agent.name))}
                   failed={failed[agent.name] ?? (untested[agent.name] && "Didn't answer its test prompt")}
                   testing={(waiting || retried.has(agent.name)) && testing.has(agent.name)}
                   onAction={(action) => act(agent, action)}
-                  onCancel={() => agent && void close(agent.name)}
+                  onCancel={() => agent && cancel(agent.name)}
                   onRetry={() => agent && void checkOne(agent.name)}
                   onRetest={untested[agent.name] && !untested[agent.name].login ? () => forget(agent, true) : undefined}
                   glass
@@ -282,13 +309,14 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
             </ul>
           )}
           <TestFailed failures={Object.values(untested)} />
-          <p className="text-xs text-setup-hint">You can connect more accounts anytime in Settings.</p>
+          <ErrorLine size="sm" error={finishError} />
+          <p className="text-xs text-setup-hint">{connectedNote ?? "You can connect more accounts anytime in Settings."}</p>
         </div>
       </div>
       <StepFooter
         onBack={onBack}
         count={waiting ? "Sending a test prompt…" : list && `${ready.length} of ${agents.length} connected`}
-        primary={{ label: "Continue", onClick: () => void testThenContinue(), busy: waiting, disabled: ready.length === 0 || running.length > 0 }}
+        primary={{ label: "Continue", onClick: () => void testThenContinue(), busy: waiting || finishing, disabled: ready.length === 0 || finishing }}
       />
     </div>
   );
@@ -301,10 +329,14 @@ const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background px-3 t
  * An agent's card, our shape [D616]: its mark at the top, then its name (with its docs) over how it
  * stands, and the one thing it needs next. Installed, it takes its own surface, by the name its adapter gives.
  */
-export function AgentCard({ agent, online, starting, retrying, failed, testing = false, glass = false, onAction, onCancel, onRetry, onRetest }: {
+export function AgentCard({ agent, online, plain = false, starting, settingUp = false, retrying, failed, testing = false, glass = false, onAction, onCancel, onRetry, onRetest }: {
   agent: Agent | undefined;
   online: boolean;
+  /** First-run newcomer mode: use each provider's plain name where it has one. */
+  plain?: boolean;
   starting: boolean;
+  /** Install ended cleanly and onboarding is handing straight over to sign-in. */
+  settingUp?: boolean;
   retrying: boolean;
   failed: string | undefined;
   /** Its test prompt is out [D617]. */
@@ -319,10 +351,12 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
 }) {
   const state = stateOf(agent);
   const setup = agent?.setup;
-  const label = agent?.label ?? "";
-  const waiting = starting || state === "running";
-  const problem = failed ?? (state === "error" ? agent?.error : null) ?? runFailure(setup, label);
-  const installing = (starting && state === "install") || setup?.action === "install";
+  const label = (plain ? agent?.plain_label : null) ?? agent?.label ?? "";
+  const waiting = starting || settingUp || state === "running";
+  // A sign-in that ended badly yet left the agent signed in is no problem: its test prompt says whether it works.
+  const signedInAnyway = state === "ready" && setup?.action === "sign-in";
+  const problem = failed ?? (state === "error" ? agent?.error : null) ?? (signedInAnyway ? null : runFailure(setup, label));
+  const installing = (starting && state === "install") || setup?.action === "install" || (settingUp && state !== "signIn");
   const updating = setup?.action === "update";
   const connected = state === "ready" && !waiting && !problem;
   const brand = agent?.brand && state !== "install" && state !== "checking" && !installing ? agent.brand : null;
@@ -349,16 +383,22 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
     <span className="truncate opacity-70">
       {waiting
         ? installing
-          ? `Installing ${label}…`
+          ? glass
+            ? "Setting up…"
+            : `Installing ${label}…`
           : updating
             ? `Updating ${label}…`
-            : "Complete sign-in in your browser"
+            : glass
+              ? "Finish signing in in your browser"
+              : "Complete sign-in in your browser"
         : state === "checking"
           ? "Checking…"
           : state === "install"
-            ? "Not installed"
+            ? (glass && agent?.requirement) || "Not installed"
             : state === "signIn"
-              ? `Found on ${HERE} · Not signed in`
+              ? glass
+                ? `Found on ${HERE}`
+                : `Found on ${HERE} · Not signed in`
               : state === "noModel"
                 ? `${agent?.how || "Signed in"} · No model available`
                 : agent?.signed_in === false
@@ -389,14 +429,14 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
       <div className="mt-auto flex min-w-0 items-end gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p className="flex min-w-0 items-center gap-1.5 text-lg font-medium">
-            <span className="truncate">{agent?.label ?? " "}</span>
+            <span className="truncate">{label || " "}</span>
             {agent?.docs && (
-              <a href={agent.docs} target="_blank" rel="noreferrer" aria-label={`Open ${label} docs`} className="shrink-0 opacity-50 hover:opacity-100">
+              <a href={agent.docs} target="_blank" rel="noreferrer" aria-label={glass ? `Open ${label}` : `Open ${label} docs`} className="shrink-0 opacity-50 hover:opacity-100">
                 <ArrowUpRight className="size-icon-md" />
               </a>
             )}
           </p>
-          <p role={problem ? "alert" : undefined} title={problem ?? agent?.path ?? undefined} className="flex min-w-0 items-center gap-1.5 text-xs">
+          <p role={problem ? "alert" : undefined} title={problem ?? agent?.path ?? undefined} className={cx("flex min-w-0 items-center gap-1.5 text-xs", problem && !brand && "text-destructive")}>
             {line}
           </p>
         </div>
@@ -405,7 +445,7 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
           <Button
             variant={null}
             size={null}
-            aria-label={`Cancel ${installing ? "installing" : "signing in to"} ${label}`}
+            aria-label={glass ? `Cancel connecting ${label}` : `Cancel ${installing ? "installing" : "signing in to"} ${label}`}
             disabled={starting}
             onClick={onCancel}
             className={cx(CARD_BUTTON, "group")}
@@ -413,7 +453,7 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
             <span className="grid">
               <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.75 group-enabled:group-hover:invisible">
                 <Spinner className="size-3.25 animate-spin" />
-                {installing ? "Installing…" : updating ? "Updating…" : "Signing in…"}
+                {installing ? (glass ? "Setting up…" : "Installing…") : updating ? "Updating…" : "Signing in…"}
               </span>
               <span aria-hidden className="invisible col-start-1 row-start-1 group-enabled:group-hover:visible">
                 Cancel
@@ -429,13 +469,13 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
           action &&
           !connected && (
             <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online || testing} onClick={() => onAction(action)}>
-              {action === "install" ? "Install" : agent?.sign_in}
+              {problem ? "Retry" : glass ? "Connect" : action === "install" ? "Install" : agent?.sign_in}
             </Button>
           )
         )}
       </div>
       {/* A device code to enter on its page; or, when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
-      {state === "running" && agent && <SetupCode agent={agent} run={setup} />}
+      {state === "running" && agent && <SetupCode agent={agent} label={label} run={setup} />}
     </li>
   );
 }

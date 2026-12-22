@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
+import { useDaemonStatus } from "../daemon";
+import { useRowsWord } from "../daemon-hooks";
 import { useHomeProject } from "../home/start";
 import { daemonRun } from "../session/composer";
 import { HOME } from "../shell/tab-store";
 import { readPins } from "../sidebar/pin-store";
-import type { ModelChoice } from "../../../shared/session/model";
 
 // What changed a note, so each other view of it reads it again: its tab, the notes column, the New tab [D922].
 // `to`: the project it's on its way to ("" for none), told as the move starts; both projects are told again once it lands or not.
@@ -29,16 +30,32 @@ export function useNoteChanges(onChange: (note: string, project: string | null, 
   );
 }
 
-/** On the Notes page: the open note's project ("" for projectless notes), the model its chat starts on, and whether models are still loading. */
-export const NotesProject = createContext<{ project: string; model: ModelChoice | null; modelsLoading?: boolean } | undefined>(undefined);
+/** Re-reads notes when any session turn ends or the window gets focus, so agent-made notes and file edits show at once. */
+export function useNoteRefresh(active: boolean, onRefresh: () => void): void {
+  const { daemon } = useDaemonStatus();
+  const moved = useRowsWord((rows) =>
+    rows ? `${rows.length}\n${rows.reduce((last, row) => Math.max(last, row.finished), 0)}` : "",
+  );
+  const latest = useRef(onRefresh);
+  latest.current = onRefresh;
+  const seen = useRef(moved);
+  useEffect(() => {
+    if (!daemon || !active || moved === seen.current) return;
+    seen.current = moved;
+    latest.current();
+  }, [moved, daemon, active]);
+  useEffect(() => {
+    if (!daemon || !active) return;
+    const onFocus = () => latest.current();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [daemon, active]);
+}
 
 /** The project a note view of `owner` names with `--project`: Home's only (null for projectless notes). */
 export function useNotesProject(owner: string): string | null {
   const home = useHomeProject();
-  const page = useContext(NotesProject);
-  if (owner !== HOME) return null;
-  if (page !== undefined) return page.project || null;
-  return home?.id ?? null;
+  return owner === HOME ? (home?.id ?? null) : null;
 }
 
 /**

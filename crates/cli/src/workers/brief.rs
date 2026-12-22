@@ -18,6 +18,9 @@ pub(super) fn lead(
     start: impl FnOnce(&str) -> Value,
 ) -> Value {
     let skip = flags("--reviewing").is_some() || flags("--retry").is_some();
+    if !skip && let Some(no) = crate::relay::mockup::unpicked_build(data, me, task) {
+        return json!({"ok": false, "error": no});
+    }
     let Ok(spec) = core::load(data, me) else {
         return start(task);
     };

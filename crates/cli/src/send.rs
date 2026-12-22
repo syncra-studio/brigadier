@@ -13,7 +13,7 @@ pub(crate) fn send(data: &Path, args: &[String]) -> io::Result<Value> {
 
 /// Sends an ordinary user message. A widget action cannot answer an unrelated request card.
 pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<Value> {
-    let (id, text, mut parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
+    let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
     // An edited message sent from the field (`--edited <qid>`): its held copy leaves the queue in this command, so its
     // row never shows there again; one sent or deleted elsewhere meanwhile isn't sent again, but this one's retry is [D75 T2, D363].
     if let Some(qid) = flag(args, "--edited") {
@@ -23,8 +23,6 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
         }
     }
     let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
-    // What names elements on the Mockups board reaches their frames' agents now; the lead hears who.
-    crate::relay::mockup::hear(data, id, &mut parts, &cid);
     // A command typed out in full never steers in: it waits for the turn's end, as a picked one does [D54, D219].
     let typed = || core::message::typed_in(&core::load(data, id)?, text, &parts);
     if has(args, "--steer") && !has(args, "--behind") && !typed().map_err(unsent)? {

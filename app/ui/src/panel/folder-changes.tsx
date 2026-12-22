@@ -120,8 +120,18 @@ export function FolderChanges({ repos, project, projectName, agentWorking, offli
     toggle: (path) => setShut((now) => (now.has(path) ? new Set([...now].filter((each) => each !== path)) : new Set([...now, path]))),
   };
   const chat = chatBranchOf(repos);
+  const totalAdded = repos.reduce((sum, repo) => sum + repo.added, 0);
+  const totalRemoved = repos.reduce((sum, repo) => sum + repo.removed, 0);
+  const foldedSummary = (
+    <>
+      <span className="shrink-0">
+        {repos.length} {repos.length === 1 ? "repo" : "repos"}
+      </span>
+      {(totalAdded > 0 || totalRemoved > 0) && <Counts added={totalAdded} removed={totalRemoved} />}
+    </>
+  );
   return (
-    <CardSection title="Changes" fold="changes" count={repos.length} end={chat && <Pill branch={chat} icon />}>
+    <CardSection title="Changes" fold="changes" foldedSummary={foldedSummary} end={(folded) => (!folded && chat ? <Pill branch={chat} icon /> : null)}>
       <FolderRow root label={projectName || "Folder"} open={folds.open("")} onToggle={() => folds.toggle("")} repos={repos} />
       {folds.open("") && <Nodes nodes={treeOf(repos)} folds={folds} shared={{ project, chat, agentWorking, offline, onReview, onMoved }} />}
     </CardSection>

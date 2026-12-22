@@ -2,11 +2,14 @@
 //! covers for this session only, and a rule the user saved in OpenCode never lets an Ask turn skip
 //! an ask [D166, D193, D266].
 
+mod win;
+
 use super::http::Server;
 use super::server::Shared;
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
+use win::{named_inside_win, win_words};
 
 /// A new session grant `{action, save}`. It also answers the asks already waiting that it covers,
 /// as OpenCode's own lasting answer would, but only for this session [D193].
@@ -82,7 +85,7 @@ fn skips(rules: &[Value], action: &str, resource: &str) -> bool {
         .collect();
     let patterns: Vec<Vec<char>> = std::iter::once(resource)
         .chain(rules.iter().map(|r| r["resource"].as_str().unwrap_or("")))
-        .map(|p| p.chars().collect())
+        .map(norm_chars)
         .collect();
     let step = |p: &[char], at: &[usize], c: Option<char>| {
         let mut next: Vec<usize> = match c {
@@ -170,8 +173,18 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     // and a `brigadier …` pattern covers nothing else (`helper`, later `mcp call`).
     let agent = |v: &Value| crate::agent::call(v.as_str().unwrap_or(""));
     let ours = |v: &Value| {
-        let program = v.as_str().unwrap_or("").split_whitespace().next();
-        program.is_some_and(|w| w == "brigadier" || w.ends_with("/brigadier"))
+        let text = v.as_str().unwrap_or("");
+        if !cfg!(windows) {
+            return text.split_whitespace().next().is_some_and(is_brigadier_exe);
+        }
+        let tokens =
+            win_words(text).unwrap_or_else(|| text.split_whitespace().map(String::from).collect());
+        let mut it = tokens.iter().map(String::as_str);
+        let first = match it.next() {
+            Some("&" | ".") => it.next(),
+            first => first,
+        };
+        first.is_some_and(|w| is_brigadier_exe(unquote_once(w)))
     };
     grants.iter().any(|g| {
         let save = g["save"].as_array().cloned().unwrap_or_default();
@@ -185,6 +198,30 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
                 })
             })
     })
+}
+
+/// The folders it reaches without asking besides the project: those it may write.
+pub(super) fn folders(spec: &crate::Spec) -> Vec<String> {
+    crate::background::writable(spec)
+}
+
+/// The rules for the drawings and pictures Brigadier keeps for its chat and, for a worker, its
+/// lead's, which its brief names: read freely, changed only when the user says so, as the board's
+/// own file beside them names commands Brigadier runs.
+pub(super) fn drawings(spec: &crate::Spec) -> Vec<Value> {
+    let rule = |action: &str, resource: String, effect: &str| json!({"action": action, "resource": resource, "effect": effect});
+    let dirs = std::iter::once(spec.dir.clone()).chain(crate::folder::parent(spec));
+    dirs.flat_map(|dir| {
+        let board = crate::board::dir(&dir).display().to_string();
+        let pictures = dir.join("attachments").display().to_string();
+        [
+            rule("external_directory", format!("{board}/*/*"), "allow"),
+            rule("external_directory", format!("{pictures}/*"), "allow"),
+            rule("edit", format!("{board}/*"), "ask"),
+            rule("edit", format!("{pictures}/*"), "ask"),
+        ]
+    })
+    .collect()
 }
 
 /// Whether a shell ask only the Auto path rules made names nothing outside the project and the
@@ -216,26 +253,43 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
             last(r).is_some_and(|x| {
                 text(x, "effect") == "allow"
                     || super::control::PATHS.contains(&text(x, "resource").as_str())
-                        && words(r).iter().all(|w| named_inside(&roots, w))
+                        && (words(r).iter())
+                            .flat_map(|w| w.split(['<', '>']))
+                            .all(|w| named_inside(&roots, w))
             })
         })
 }
 
-/// The words of a command the path rules judge. The brief or message of a plain `brigadier start` or
-/// `send` (no `cd`, no shell around it) is prose, not a path: its words as the shell passes them,
-/// a positional one with spaces left out unless it starts as a path does or holds `..`; an option's
-/// value stays.
+/// The words of a command the path rules judge. Pure daemon IPC calls (`a2ui` without `--file`,
+/// `schedule`, `keep`, `search`) take JSON or text rather than paths; the brief or message of a
+/// plain `brigadier start` or `send` (no `cd`, no shell around it) is prose, not a path.
 fn words(r: &str) -> Vec<String> {
-    let agent = crate::agent::call(r)
-        .then(|| crate::agent::plain_words(r))
-        .flatten();
-    let ours = |w: &[String]| {
-        w.first()
-            .is_some_and(|p| p.rsplit('/').next() == Some("brigadier"))
-            && matches!(w.get(1).map(String::as_str), Some("start" | "send"))
+    let split = || match cfg!(windows) {
+        true => win_words(r).unwrap_or_else(|| vec!["$".into()]),
+        // An escaped space (`Application\ Support`) is part of its word; an escaped backslash isn't.
+        false => (r.replace("\\\\", "\u{2}").replace("\\ ", "\u{1}"))
+            .split_whitespace()
+            .map(|w| w.replace('\u{1}', " ").replace('\u{2}', "\\"))
+            .collect(),
     };
-    match agent {
-        Some(w) if ours(&w) => (0..w.len())
+    let Some(w) = crate::agent::call(r)
+        .then(|| crate::agent::plain_words(r))
+        .flatten()
+        .filter(|w| w.first().is_some_and(|p| is_brigadier_exe(p)))
+    else {
+        return split();
+    };
+    match w.get(1).map(String::as_str) {
+        Some("a2ui") if !w.iter().any(|x| x == "--file") => vec![],
+        Some("schedule" | "keep" | "search") => vec![],
+        // The board's briefs, directions and changes are words too; a designer's `page` is a path.
+        Some("mockup")
+            if w.get(2)
+                .is_some_and(|x| ["start", "round", "add", "tell"].contains(&x.as_str())) =>
+        {
+            vec![]
+        }
+        Some("start" | "send") => (0..w.len())
             .filter(|&i| {
                 let prose = i > 1
                     && !w[i - 1].starts_with('-')
@@ -246,17 +300,18 @@ fn words(r: &str) -> Vec<String> {
             })
             .map(|i| w[i].clone())
             .collect(),
-        _ => r.split_whitespace().map(String::from).collect(),
+        _ => w,
     }
 }
 
-/// A command's word, if it names a path, resolved against the project: `~` is home; a redirect's
-/// file (2>/dev/null) and an option's value (--out=/x) count; a word with a variable never is inside.
+/// A command's word, or its part on one side of a redirect (`2>/dev/null`), if it names a path,
+/// resolved against the project: `~` is home; an option's value (--out=/x) counts; a word with a
+/// variable never is inside.
 fn named_inside(roots: &[PathBuf], word: &str) -> bool {
-    let w = word.trim_matches(['\'', '"']);
-    let w = w
-        .rfind(['<', '>'])
-        .map_or(w, |i| w[i + 1..].trim_start_matches('&'));
+    if cfg!(windows) {
+        return named_inside_win(roots, word);
+    }
+    let w = (word.trim_start_matches('&')).trim_matches(['\'', '"']);
     let w = w.rsplit_once('=').map_or(w, |(_, v)| v);
     // `$HOME` names a path with no slash in it, so an expansion asks before anything else.
     if w.contains(['$', '`']) {
@@ -294,6 +349,31 @@ fn named_inside(roots: &[PathBuf], word: &str) -> bool {
             .any(|r| !r.as_os_str().is_empty() && out.starts_with(r))
 }
 
+fn unquote_once(s: &str) -> &str {
+    match (s.as_bytes().first(), s.as_bytes().last()) {
+        (Some(q @ (b'"' | b'\'')), Some(last)) if s.len() >= 2 && q == last => &s[1..s.len() - 1],
+        _ => s,
+    }
+}
+
+fn is_brigadier_exe(word: &str) -> bool {
+    if !cfg!(windows) {
+        return word == "brigadier" || word.ends_with("/brigadier");
+    }
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    base.eq_ignore_ascii_case("brigadier") || base.eq_ignore_ascii_case("brigadier.exe")
+}
+
+fn norm_chars(s: &str) -> Vec<char> {
+    s.chars()
+        .map(|c| match cfg!(windows) {
+            true if c == '\\' => '/',
+            true => c.to_ascii_lowercase(),
+            false => c,
+        })
+        .collect()
+}
+
 /// OpenCode's whole-value wildcard: `*` any run, `?` one character; `cmd *` also matches `cmd`.
 fn matches(pattern: &str, value: &str) -> bool {
     fn go(p: &[char], v: &[char]) -> bool {
@@ -305,6 +385,8 @@ fn matches(pattern: &str, value: &str) -> bool {
             _ => false,
         }
     }
-    let (p, v): (Vec<char>, Vec<char>) = (pattern.chars().collect(), value.chars().collect());
-    go(&p, &v) || pattern.strip_suffix(" *").is_some_and(|bare| bare == value)
+    let (p, v) = (norm_chars(pattern), norm_chars(value));
+    go(&p, &v)
+        || p.strip_suffix(&[' ', '*'])
+            .is_some_and(|bare| bare == v.as_slice())
 }

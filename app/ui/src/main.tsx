@@ -11,17 +11,14 @@ import { TooltipProvider } from "./components/tooltip";
 import { peekThread, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useHasRows, useIndexing, useThreadStatus, view } from "./daemon";
 import { HomeDraft } from "./home/home";
 import { homeProject, newChat, newSession, setHomeDraft, spaceProject, splitNewChat, useHomeDraft, useStartingRows } from "./home/start";
-import { newNote, notesPageOf } from "./notes/route";
-import { openScheduled, scheduledPageOf, waitingOf } from "./scheduled/route";
-import { ScheduleWaiting } from "./scheduled/bar";
-import { useScheduled, useScheduledFromRust } from "./scheduled/store";
+import { newNote, notesPageOf, openNote, openNotes } from "./notes/route";
+import { newSchedule, openScheduled, scheduledPageOf } from "./scheduled/route";
+import { useScheduledFromRust } from "./scheduled/store";
 import { matches } from "./shortcuts";
-import { Sheet } from "./components/dialog";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
 import { TourHost } from "./onboarding/tour";
 import { endLaunchScreen, Splash } from "./splash";
 import { closeSearch, GlobalSearch } from "./palette/palette";
-import { closeSheets } from "./palette/places";
 import { ExtensionsSheet } from "./settings/plugins-sheet";
 import { AddProjectSheet } from "./projects/sheet";
 import { landing, listenToMenu } from "./projects/adding";
@@ -40,7 +37,7 @@ import { blocked, FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
-import { appPlace, listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
+import { listenToSettingsKeys, openSettingsRoute, settingsPageOf, SettingsSheet } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { usePins } from "./sidebar/pin-store";
 import { useSeen } from "./sidebar/seen";
@@ -59,8 +56,6 @@ import { PeekHost } from "./browser/peek-view";
 import "./theme.css";
 
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
-const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
-const ScheduledPage = lazy(() => import("./scheduled/page").then((m) => ({ default: m.ScheduledPage })));
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
@@ -82,15 +77,50 @@ if (linked !== null) {
 }
 // A project's settings were a page; they're a dialog now.
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
-window.addEventListener("hashchange", () => localStorage.setItem("route", window.location.hash));
 
-// Notes and Scheduled are a sheet over the app's place, which stays drawn under it (owner, 12 Dec).
-const isSheet = (hash: string) => notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
-/** The chat open at `hash`, or under its sheet. */
-const openOf = (hash: string): string | null => {
-  const under = isSheet(hash) ? appPlace() : hash;
-  return under.startsWith("#thread/") ? decodeURIComponent(under.slice("#thread/".length)) : null;
-};
+/** Old `#notes`, `#notes/<project>/<note>`, `#scheduled`, and `#scheduled/<id>` addresses open as tabs where the user is. */
+function takeLibraryHash(hash: string): boolean {
+  const note = notesPageOf(hash);
+  if (note !== null) {
+    if (note === "") openNotes();
+    else openNote(note);
+    return true;
+  }
+  const schedule = scheduledPageOf(hash);
+  if (schedule !== null) {
+    openScheduled(schedule || undefined);
+    return true;
+  }
+  return false;
+}
+
+// Legacy `#notes` / `#scheduled` on launch open as tabs on Home.
+let lastAppHash = "";
+if (notesPageOf(window.location.hash) !== null || scheduledPageOf(window.location.hash) !== null) {
+  const initial = window.location.hash;
+  history.replaceState(null, "", location.pathname + location.search);
+  takeLibraryHash(initial);
+} else {
+  lastAppHash = window.location.hash;
+}
+window.addEventListener(
+  "hashchange",
+  () => {
+    const hash = window.location.hash;
+    if (notesPageOf(hash) !== null || scheduledPageOf(hash) !== null) {
+      history.replaceState(null, "", `${location.pathname}${location.search}${lastAppHash}`);
+      takeLibraryHash(hash);
+      return;
+    }
+    lastAppHash = hash;
+    localStorage.setItem("route", hash);
+  },
+  true,
+);
+
+/** The chat open at `hash`, or null on Home. */
+const openOf = (hash: string): string | null =>
+  hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
 
 /** The open chat, read again as the list moves: one under a sheet may go, and New chat takes its place. */
 const OpenHere = createContext<string | null>(null);
@@ -116,19 +146,14 @@ function App() {
   const { daemon, refused } = useDaemonStatus();
   const hasRows = useHasRows();
   const hash = useHash();
-  const onSheet = isSheet(hash);
   const open = use(OpenHere);
-  // Its last page, held while it fades out.
-  const sheetHash = useRef(hash);
-  if (onSheet) sheetHash.current = hash;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Over any page or sheet, Settings' too, which closes; not under a dialog or a menu.
-      if (matches(event, "new-note") && !blocked("[data-sheet]")) return (event.preventDefault(), closeSheets(), newNote());
-      if (!matches(event, "scheduled")) return;
-      event.preventDefault();
-      if (scheduledPageOf(window.location.hash) === null) openScheduled();
-      else window.location.hash = appPlace();
+      if (blocked("[data-sheet]")) return;
+      if (matches(event, "new-note")) return (event.preventDefault(), newNote());
+      if (matches(event, "new-schedule")) return (event.preventDefault(), newSchedule());
+      if (matches(event, "scheduled")) return (event.preventDefault(), openScheduled());
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
@@ -180,40 +205,15 @@ function App() {
   if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
   if (!profile.value.onboarded || playsIntro) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
-  const notes = notesPageOf(sheetHash.current);
-  const scheduled = scheduledPageOf(sheetHash.current);
-  const sheet = (
-    <Sheet open={onSheet} onClose={() => (window.location.hash = appPlace())} title={scheduled !== null ? "Scheduled" : "Notes"} page>
-      <div className="@container flex min-h-0 flex-1">
-        <Suspense fallback={null}>
-          {notes !== null ? (
-            <NotesPage open={notes || null} active={onSheet} />
-          ) : (
-            scheduled !== null && <ScheduledPage picked={scheduled} />
-          )}
-        </Suspense>
-      </div>
-    </Sheet>
-  );
   if (open !== null) {
     return (
-      <Shell hash={hash} active={open} sheet={sheet}>
+      <Shell hash={hash} active={open}>
         <SessionThread id={open} />
       </Shell>
     );
   }
-  const waiting = waitingOf(onSheet ? appPlace() : hash);
-  if (waiting !== null) {
-    return (
-      <Shell hash={hash} active={null} sheet={sheet}>
-        <TabbedMain owner={HOME} archived={false}>
-          <ScheduleWaiting id={waiting} />
-        </TabbedMain>
-      </Shell>
-    );
-  }
   return (
-    <Shell hash={hash} active={null} sheet={sheet}>
+    <Shell hash={hash} active={null}>
       <Home>
         <HomeDraft />
       </Home>
@@ -224,7 +224,7 @@ function App() {
 // The sidebar beside every screen after onboarding [D173, D174]; shown and its width kept across
 // launches. The shell [D69]: no frame, the sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both.
-function Shell({ hash, active, sheet, children }: { hash: string; active: string | null; sheet: ReactNode; children: ReactNode }) {
+function Shell({ hash, active, children }: { hash: string; active: string | null; children: ReactNode }) {
   const offline = useDaemonStatus().daemon === null;
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
@@ -316,7 +316,6 @@ function Shell({ hash, active, sheet, children }: { hash: string; active: string
         {/* In the sidebar's reach: the tour shows it. */}
         <TourHost home={home} />
       </SidebarProvider>
-      {sheet}
       <ProjectSettingsHost />
       <RemoveProjectHost />
       <FeedbackBar />
@@ -377,12 +376,10 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   const shown = useShown(rows);
   shownRows = shown;
   const titled = shown?.find((each) => each.id === active);
-  const wait = waitingOf(hash);
-  const waitName = useScheduled().schedules?.find((each) => each.id === wait)?.name;
-  useWindowShows(active, name, active === null ? (waitName ?? "New chat") : titled?.title || "Untitled");
+  useWindowShows(active, name, active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
-      <TabBar owner={active ?? HOME} row={active ? titled : undefined} title={waitName} offline={offline} under={isSheet(hash)} />
+      <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={offline} />
       <TitlebarNav hash={hash} rows={rows} />
     </>
   );

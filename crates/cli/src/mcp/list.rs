@@ -1,10 +1,10 @@
 //! `mcp list`: the servers by name, with where each is.
 
-use super::{str, through};
+use super::{refuse, str, through};
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub(super) fn list(data: &Path, cwd: &Path, all: &mut [Value]) -> Value {
+pub(super) fn list(data: &Path, cwd: &Path, all: &mut [Value], notes: &str) -> Value {
     // Who holds each one's sign-in, all checked at once [D25].
     let cwd = cwd.display().to_string();
     std::thread::scope(|t| {
@@ -32,7 +32,17 @@ pub(super) fn list(data: &Path, cwd: &Path, all: &mut [Value]) -> Value {
             })
             .collect(),
     };
-    json!({"ok": true, "servers": list, "text": text + "`brigadier mcp tools <server>` lists its tools."})
+    let (note, line) = match notes {
+        "" => (None, String::new()),
+        n => (Some(n), format!("{n}\n")),
+    };
+    json!({"ok": true, "servers": list, "note": note, "text": text + &line + "`brigadier mcp tools <server>` lists its tools."})
+}
+
+/// The refusal for a name `mcp list` doesn't have, which may be a connector `notes` tells of.
+pub(super) fn missing(name: &str, notes: &str) -> Value {
+    let line = format!("No MCP server {name:?}. `brigadier mcp list` names them. {notes}");
+    refuse(line.trim_end())
 }
 
 /// Where a server is, without what may hold a secret: a URL to its `?`, a command without its

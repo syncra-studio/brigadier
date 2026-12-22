@@ -3,7 +3,7 @@ import { cx } from "../components/cx";
 import { Radio, RadioGroup } from "../components/radio";
 
 const CHOICES: { value: Routing["picks"]; title: string; line: string }[] = [
-  { value: "brigadier", title: "Brigadier picks", line: "Each job gets the model people vote best at it, from the agents you use." },
+  { value: "brigadier", title: "Brigadier picks", line: "Each job gets the model ranked best for it, from the agents you use." },
   { value: "me", title: "I pick", line: "Set your own order for the jobs you care about. Brigadier does the rest." },
 ];
 

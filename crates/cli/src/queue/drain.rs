@@ -273,11 +273,7 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
             unanswered.set(reply.is_err());
             reply
         };
-        let mut parts = item.parts.clone();
-        // The user's, naming elements on the Mockups board, reaches their frames' agents as a send's does.
-        if item.origin.is_none() {
-            crate::relay::mockup::hear(data, id, &mut parts, &cid);
-        }
+        let parts = item.parts.clone();
         let mut msg = core::message::compose(&spec, &item.text, parts, None)?;
         if item.shell.is_some() {
             msg.agent += REPLY;

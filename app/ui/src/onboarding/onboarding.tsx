@@ -3,13 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDaemon } from "../daemon";
 import { daemonSource } from "../projects/store";
 import { AgentsStep } from "./agents";
-import { errorText, type Profile, run, setProfile } from "./api";
+import { errorText, type Profile, run, setProfile, useAgents } from "./api";
 import { BrowserStep } from "./browser";
 import { CapabilitiesStep } from "./capabilities";
 import { IntroCanvas } from "./intro-canvas";
 import "./onboarding.css";
 import { GitStep } from "./git";
-import { type Step, STEPS, TopBar } from "./parts";
+import { NEW_STEPS, type Step, STEPS, TopBar } from "./parts";
 import { ProjectsStep } from "./projects";
 import { Welcome } from "./welcome";
 
@@ -23,8 +23,21 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
  */
 export function Onboarding({ profile }: { profile: Profile }) {
   const { daemon } = useDaemon();
+  const { list, checking } = useAgents();
+  // Latched once from what was already installed on this computer before onboarding installs anything.
+  const [developer, setDeveloper] = useState<boolean | null>(null);
+  const enabledAgents = (list ?? []).filter((agent) => agent.enabled);
+  const allChecked = list !== undefined && !checking.has("*") && enabledAgents.every((agent) => agent.path !== undefined);
+  useEffect(() => {
+    if (developer !== null) return;
+    if (enabledAgents.some((agent) => Boolean(agent.path))) setDeveloper(true);
+    else if (allChecked) setDeveloper(false);
+  }, [developer, allChecked, enabledAgents]);
+  const steps = developer ? STEPS : NEW_STEPS;
   const [step, setStep] = useState<Step>(() => (profile.intro_version < profile.intro_current ? "intro" : profile.name ? "agents" : "name"));
-  const [reached, setReached] = useState(() => Math.max(STEPS.indexOf(step), 0));
+  const [reached, setReached] = useState(() => Math.max(steps.indexOf(step), 0));
+  const [finishing, setFinishing] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
   const [introClock, setIntroClock] = useState<(() => number) | null>(null);
   const [introClipped, setIntroClipped] = useState(false);
   const [introSettled, setIntroSettled] = useState(() => step !== "intro" || reducedMotion());
@@ -43,7 +56,16 @@ export function Onboarding({ profile }: { profile: Profile }) {
 
   const go = (next: Step) => {
     setStep(next);
-    setReached((current) => Math.max(current, STEPS.indexOf(next)));
+    setReached((current) => Math.max(current, steps.indexOf(next)));
+  };
+  const finish = () => {
+    setFinishing(true);
+    setFinishError(null);
+    window.location.hash = "";
+    void setProfile(["--done"], {}).catch((cause: unknown) => {
+      setFinishError(errorText(cause));
+      setFinishing(false);
+    });
   };
   const onUnavailable = useCallback(() => {
     setCanvasUnavailable(true);
@@ -63,7 +85,7 @@ export function Onboarding({ profile }: { profile: Profile }) {
         className="welcome-canvas size-full"
       />
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {step !== "intro" && <TopBar step={step} reached={reached} onStep={go} />}
+        {step !== "intro" && <TopBar steps={steps} step={step} reached={reached} onStep={go} />}
         {step === "intro" || step === "name" ? (
           <Welcome
             step={step}
@@ -91,7 +113,13 @@ export function Onboarding({ profile }: { profile: Profile }) {
             }}
           />
         ) : step === "agents" ? (
-          <AgentsStep onBack={() => go("name")} onContinue={() => go("browser")} />
+          <AgentsStep
+            plain={!developer}
+            finishing={finishing}
+            finishError={finishError}
+            onBack={() => go("name")}
+            onContinue={() => (developer ? go("browser") : finish())}
+          />
         ) : step === "browser" ? (
           <BrowserStep onBack={() => go("agents")} onContinue={() => go("git")} />
         ) : step === "git" ? (

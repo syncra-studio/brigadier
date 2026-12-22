@@ -1,4 +1,5 @@
 import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { cx } from "../../components/cx";
 import { ROW_FILL } from "../../components/nav";
@@ -40,10 +41,37 @@ export function Line({ icon, end, onClick, action, title, className, children }:
     // The fill is the whole row's, its action beside the words in place of its end, as a sidebar row's.
     <div className="group/row flex min-w-0 items-center rounded-row hover:bg-fill has-data-popup-open:bg-fill">
       {row}
-      <span data-slot="summary-row-action" className="hidden shrink-0 items-center pe-1 group-hover/row:flex group-has-focus-visible/row:flex has-data-popup-open:flex">
+      <span data-slot="summary-row-action" className="hidden shrink-0 items-center gap-0.5 pe-1 group-hover/row:flex group-has-focus-visible/row:flex has-data-popup-open:flex">
         {action}
       </span>
     </div>
+  );
+}
+
+/**
+ * The list: the first 5, then "Show N more", 5 at a time [D139]. `fold`: the first that many, then all the rest
+ * and "Show less" back to them, the one row taking turns, so it keeps the focus.
+ */
+export function Rows<T>({ items, fold, children }: { items: readonly T[]; fold?: number; children: (item: T, index: number) => ReactNode }) {
+  const first = fold ?? 5;
+  const [shown, setShown] = useState(first);
+  const less = fold !== undefined && shown > fold && items.length > fold;
+  return (
+    <>
+      {items.slice(0, shown).map(children)}
+      {(less || items.length > shown) && (
+        <Line
+          onClick={({ currentTarget, detail }) => {
+            flushSync(() => setShown(less ? first : fold ? Infinity : shown + 5));
+            // A key (detail 0) keeps its focus in view; a click on more keeps the new rows under the pointer.
+            if (less || detail === 0) currentTarget.scrollIntoView({ block: "nearest" });
+          }}
+          className="text-muted-foreground"
+        >
+          {less ? "Show less" : `Show ${items.length - shown} more`}
+        </Line>
+      )}
+    </>
   );
 }
 
@@ -51,7 +79,9 @@ export function Line({ icon, end, onClick, action, title, className, children }:
 export function Counts({ added, removed }: { added: number; removed: number }) {
   return (
     <span className="shrink-0 font-mono text-xs tabular-nums">
-      {added > 0 && <span className="text-success">+{added}</span>} {removed > 0 && <span className="text-destructive">−{removed}</span>}
+      {added > 0 && <span className="text-success">+{added}</span>}
+      {added > 0 && removed > 0 ? " " : ""}
+      {removed > 0 && <span className="text-destructive">−{removed}</span>}
     </span>
   );
 }

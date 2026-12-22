@@ -2,17 +2,20 @@
 //! address at once, and one dev server on the lead's own tree serving every direction from its own
 //! folder of the fixtures folder, so no designer waits on a worktree or a cold server of its own.
 
+mod wake;
+
+pub(crate) use wake::{AWAKE, woken};
+pub(super) use wake::{done, end, wake};
+
 use super::faults::{broken, flag, page_fault, watch};
-use super::{cmd, gate, setup};
-use crate::sessions::servers;
-use brigadier_core::board::{self, Board, Frame};
+use super::{cmd, files, gate, setup};
+use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
-use std::collections::BTreeMap;
+use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 /// The shared server's preview name, on the lead's session.
 pub(super) const SERVER: &str = "mockups";
@@ -20,14 +23,7 @@ pub(super) const SERVER: &str = "mockups";
 /// Mac's file events can come 15 s late, and a page must change as its designer draws it.
 /// A frame's edit reloads only its own page, never the other designers'. A build error is logged
 /// on one line after `faults::FAULT`, with its file: Vite's own log spreads it over several.
-const VITE: &str = r#"import { relative } from "node:path"; import { createServer } from "vite"; const at = process.env.WATCHED; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 300, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); const hot = s.environments?.client.hot ?? s.ws; const send = hot.send.bind(hot); hot.send = (m, ...more) => { if (m?.type === "error") console.log(`[mockup error] ${relative(at, m.err.id ?? m.err.loc?.file ?? at)} ${m.err.message.replace(/\s+/g, " ")}`); const page = m?.type === "full-reload" && /^f\d+$/.exec(relative(at, m.triggeredBy ?? at).split("/")[0]); send(page ? { ...m, path: `/${relative(s.config.root, at)}/${page[0]}/index.html` } : m, ...more); }; await s.listen(); s.printUrls();"#;
-/// Each frame's folder as its last announced step found it: when its newest file was written.
-static STAMPS: Mutex<BTreeMap<PathBuf, SystemTime>> = Mutex::new(BTreeMap::new());
-
-/// When Play last had a session's page server up (`wake`).
-static WOKEN: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
-/// How long a server stays up after that, and the shared one once every feature is built.
-pub(crate) const AWAKE: Duration = Duration::from_secs(60 * 60);
+const VITE: &str = r#"import { relative } from "node:path"; import { createServer } from "vite"; const at = process.env.WATCHED; const s = await createServer({ server: { port: Number(process.env.PORT), strictPort: true, watch: { usePolling: true, interval: 300, ignored: (p) => !p.startsWith(at) && !at.startsWith(p) } } }); const mg = s.environments?.client?.moduleGraph ?? s.moduleGraph; s.middlewares.use((req, _res, next) => { const m = /^\/.*\/(f\d+)\/(?:index\.html)?(?:\?|$)/.exec(req.url ?? ""); if (m && mg) for (const mod of mg.idToModuleMap?.values() ?? []) if (mod.file?.startsWith(`${at}/${m[1]}/`)) mg.invalidateModule(mod); next(); }); const hot = s.environments?.client.hot ?? s.ws; const send = hot.send.bind(hot); hot.send = (m, ...more) => { if (m?.type === "error") console.log(`[mockup error] ${relative(at, m.err.id ?? m.err.loc?.file ?? at)} ${m.err.message.replace(/\s+/g, " ")}`); const page = m?.type === "full-reload" && /^f\d+$/.exec(relative(at, m.triggeredBy ?? at).split("/")[0]); send(page ? { ...m, path: `/${relative(s.config.root, at)}/${page[0]}/index.html` } : m, ...more); }; s.watcher.on("add", (file) => { const rel = relative(at, file); if (/^f\d+\/[^/]+\.(tsx?|jsx?|mjs|css)$/.test(rel) && !mg?.getModulesByFile(file)?.size) hot.send({ type: "full-reload", triggeredBy: file }); }); await s.listen(); s.printUrls();"#;
 
 /// A Vite app in the lead's tree: its root and its fixtures folder, which one server serves.
 pub(super) struct Shared {
@@ -94,25 +90,31 @@ fn starter(name: &str, sections: &[String], s: Option<&Shared>) -> String {
 }
 
 /// Each new direction's page and address now; the shared server comes up while its designer starts.
-pub(super) fn open(data: &Path, owner: &str) {
+pub(super) fn open(data: &Path, owner: &str, frames: &[String]) {
     let shared = shared(data, owner);
-    starters(&core::session_dir(data, owner), owner, shared.as_ref());
+    starters(
+        &core::session_dir(data, owner),
+        owner,
+        shared.as_ref(),
+        frames,
+    );
     if let Some(s) = shared {
         let (data, owner) = (data.to_path_buf(), owner.to_string());
         std::thread::spawn(move || serve(&data, &owner, s));
     }
 }
 
-/// Writes each new direction's starter: in the board's own folder, its address at once, and in the
-/// fixtures where one server serves it. Each frame gets the board's copy as its address.
-fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
+/// Writes each started direction's starter: in the board's own folder, its address at once, and in
+/// the fixtures where one server serves it. Unclaimed pending `ideas` slots stay empty till claimed.
+fn starters(dir: &Path, owner: &str, s: Option<&Shared>, wanted: &[String]) {
     let Some(b) = board::read(dir) else {
         return;
     };
     let at = now_ms();
     let mut made = Vec::new();
     let frames = b.all().flat_map(|b| &b.frames);
-    for f in frames.filter(|f| f.kind == "direction" && f.url.is_empty()) {
+    for f in frames.filter(|f| wanted.contains(&f.id) && f.kind == "direction" && f.url.is_empty())
+    {
         let to = board::dir(dir).join(&f.id);
         let page = starter(&f.name, &[], None);
         if fs::create_dir_all(&to)
@@ -131,7 +133,7 @@ fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
     let _ = board::update(dir, |b| {
         b.each(|b| {
             for f in b.frames.iter_mut().filter(|f| made.contains(&f.id)) {
-                (f.url, f.at) = (format!("mockup://{owner}/{}/page?{at}", f.id), at);
+                (f.url, f.at) = (format!("mockup://{owner}/{}/page", f.id), at);
                 let own = s.map(|s| folder(s, &f.id).join("index.html"));
                 f.path = own.map(|p| p.to_string_lossy().into_owned());
             }
@@ -155,42 +157,29 @@ pub(super) fn planned(data: &Path, dir: &Path, b: &Board, frame: &str, sections:
             let _ = fs::write(&path, starter(&f.name, sections, s));
         }
     }
-    changed(f);
 }
 
-/// Whether frame `f`'s page changed since its last announced step, and stamps it as it is now.
-/// Always, where its files aren't known here.
-fn changed(f: &Frame) -> bool {
-    let folder = f.path.as_deref().and_then(|p| Path::new(p).parent());
-    let Some((folder, newest)) = folder.and_then(|d| Some((d, newest(d)?))) else {
-        return true;
-    };
-    let mut stamps = STAMPS.lock().unwrap_or_else(|e| e.into_inner());
-    stamps.insert(folder.into(), newest) != Some(newest)
-}
-
-/// The newest change in `folder`, its subfolders' too.
-fn newest(folder: &Path) -> Option<SystemTime> {
-    (fs::read_dir(folder).into_iter().flatten().flatten())
-        .filter_map(|e| match e.file_type().ok()?.is_dir() {
-            true => newest(&e.path()),
-            false => e.metadata().ok()?.modified().ok(),
-        })
-        .max()
-}
-
-/// Err: the last section announced left the page as it was.
-pub(super) fn undrawn(dir: &Path, me: &str) -> Result<(), String> {
-    let b = board::read_on(dir, |b| b.agent(me).is_some()).ok_or(cmd::NONE)?;
-    let (_, frame) = cmd::mine(&b, me)?;
-    let f = b.frame(&frame).ok_or("Your frame is gone.")?;
-    // Asked first, always: it stamps the page as the section announced next finds it.
-    match (changed(f), &f.step) {
-        (false, Some(step)) => Err(format!(
-            "Nothing on your page changed since you announced {step}. Build it first, then go on."
-        )),
-        _ => Ok(()),
+/// Syncs a drawing standalone `.html` frame from its remembered source file when edited on disk.
+pub(super) fn sync(dir: &Path, owner: &str, frame: &str) {
+    let drawing = board::read_on(dir, |b| b.has(frame))
+        .and_then(|b| b.frame(frame).map(|f| f.state == "drawing"))
+        .unwrap_or(false);
+    if !drawing || !files::sync_source(&board::dir(dir).join(frame)) {
+        return;
     }
+    let at = now_ms();
+    let _ = board::update_on(
+        dir,
+        |b| b.has(frame),
+        |b| {
+            let f = b
+                .frame_mut(frame)
+                .filter(|f| f.url.starts_with("mockup://"))
+                .ok_or("")?;
+            (f.url, f.at) = (format!("mockup://{owner}/{frame}/page"), at);
+            Ok(())
+        },
+    );
 }
 
 /// Vite up as session `dir`'s preview `name`, polling `watched`: its address once it answers, and
@@ -215,16 +204,26 @@ fn up(
     let reply = crate::preview::hold_on(dir, &args, Some(&login))
         .inspect_err(|e| eprintln!("brigadierd: the board's server: {e}"))
         .map_err(|e| e.to_string())?;
+    let url = answered(dir, name, &reply)?;
+    let log = reply["log"].as_str().map(PathBuf::from);
+    Ok((url.trim_end_matches('/').to_string(), log))
+}
+
+/// The address of session `dir`'s preview `name`, started with `reply`, once it answers.
+pub(super) fn answered(dir: &Path, name: &str, reply: &Value) -> Result<String, String> {
     let until = Instant::now() + Duration::from_secs(60);
     let mut url = reply["url"].as_str().map(String::from);
     while url.is_none() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(300));
-        url = (crate::preview::hold_on(dir, &[name.into()], None).ok())
-            .and_then(|v| v["url"].as_str().map(String::from));
+        let Ok(v) = crate::preview::hold_on(dir, &[name.into()], None) else {
+            break;
+        };
+        if v["state"] == "not running" {
+            return Err("its server exited before answering".into());
+        }
+        url = v["url"].as_str().map(String::from);
     }
-    let url = url.ok_or("it didn't answer within a minute")?;
-    let log = reply["log"].as_str().map(PathBuf::from);
-    Ok((url.trim_end_matches('/').to_string(), log))
+    url.ok_or_else(|| "it didn't answer within a minute".into())
 }
 
 /// The builder's dev server, where Vite serves its app, started as its preview `web`: its fixtures
@@ -330,6 +329,7 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
     let (data, owner, frame) = (data.to_path_buf(), owner.to_string(), frame.to_string());
     std::thread::spawn(move || {
         let dir = core::session_dir(&data, &owner);
+        sync(&dir, &owner, &frame);
         let on = |b: &Board| b.has(&frame);
         let Some(f) = board::read_on(&dir, on).and_then(|b| b.frame(&frame).cloned()) else {
             return;
@@ -342,9 +342,10 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
                 let Ok((shot, _)) = cmd::keep(&dir, &owner, &frame, &png) else {
                     return;
                 };
+                let at = now_ms();
                 let _ = board::update_on(&dir, on, |b| {
                     let f = b.frame_mut(&frame).ok_or("")?;
-                    (f.shot, f.error) = (Some(shot), None);
+                    (f.shot, f.error, f.at) = (Some(shot), None, at);
                     Ok(())
                 });
             }
@@ -352,88 +353,6 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
             Err(_) => {}
         }
     });
-}
-
-/// Whether every feature is built and nothing on the board is at work: its live pages can go.
-pub(super) fn done(b: &Board) -> bool {
-    b.all().all(|b| {
-        b.phase == "built"
-            && !(b.agents.iter()).any(|a| matches!(a.state.as_str(), "working" | "waiting"))
-            && !b.frames.iter().any(|f| f.state == "drawing")
-    })
-}
-
-/// Whether Play had session `id`'s page server up lately: its board done, it still isn't ended.
-pub(crate) fn woken(id: &str) -> bool {
-    let woken = WOKEN.lock().unwrap_or_else(|e| e.into_inner());
-    woken.get(id).is_some_and(|at| at.elapsed() < AWAKE)
-}
-
-/// Play's frame live again: its page's server started where it no longer answers, a direction's as
-/// the shared one, a Built frame's as its builder's own `web`, and every frame that was on the old
-/// address moved to the new. One start of a server at a time (`preview::hold_on`): a second call
-/// finds the first's. Err: why its page can't be had.
-pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> {
-    let dir = core::session_dir(data, owner);
-    let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
-    let f = b.frame(frame).ok_or("That frame is gone.")?;
-    if f.url.is_empty() {
-        return Err("This frame has no live page yet.".into());
-    }
-    // The board's own copy: no server to start.
-    if f.url.starts_with("mockup://") {
-        return Ok(());
-    }
-    let built = f.kind == "built";
-    let who: &str = match built {
-        true => &b.on(frame, "builder").ok_or("Its builder is gone.")?.id,
-        false => owner,
-    };
-    // First, so what ends a finished worker's servers and frees its folder leaves them.
-    (WOKEN.lock().unwrap_or_else(|e| e.into_inner())).insert(who.into(), Instant::now());
-    let was = servers::origin(&f.url);
-    if servers::answers(was) {
-        return Ok(());
-    }
-    if !core::load(data, who).is_ok_and(|s| Path::new(&s.cwd).is_dir()) {
-        return Err("The folder this page ran from is gone.".into());
-    }
-    let s = shared(data, who)
-        .ok_or("This page isn't from a Vite app, so Brigadier can't start it again.")?;
-    let path = gate::parts(&f.url).map_or("", |(.., path)| path);
-    let file = path.split('?').next().unwrap_or("").trim_matches('/');
-    if !built && !s.root.join(file).exists() {
-        return Err("This page's files are gone.".into());
-    }
-    let (name, watched) = match built {
-        true => ("web", &s.root),
-        false => (SERVER, &s.fixtures),
-    };
-    let home = core::session_dir(data, who);
-    let (base, log) = up(&home, name, (&s.cwd, &s.root, watched))
-        .map_err(|_| "This page's dev server didn't answer.")?;
-    if base != was {
-        let at = now_ms();
-        board::update(&dir, |b| {
-            b.each(|b| {
-                for f in (b.frames.iter_mut()).filter(|f| servers::origin(&f.url) == was) {
-                    (f.url, f.at) = (format!("{base}{}", &f.url[was.len()..]), at);
-                }
-            });
-            Ok(())
-        })?;
-    }
-    // A finished builder's servers are ended by its daemon's pass; the lead's by its watch.
-    if let Some(log) = log.filter(|_| !built) {
-        let (data, owner) = (data.to_path_buf(), owner.to_string());
-        std::thread::spawn(move || watch(&data, &dir, &owner, &log));
-    }
-    Ok(())
-}
-
-/// Ends the shared server, the board done with it.
-pub(super) fn end(dir: &Path) {
-    let _ = crate::preview::hold_on(dir, &[SERVER.into(), "--stop".into()], None);
 }
 
 fn sh(s: &str) -> String {

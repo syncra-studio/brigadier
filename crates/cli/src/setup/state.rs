@@ -75,5 +75,22 @@ pub fn run_state(data: &Path, id: &str, agent: Option<&dyn Adapter>) -> Value {
     json!({"id": id, "created": spec.created, "action": action, "running": running, "code": exited["code"],
         "signal": exited["signal"], "code_page": setup::code_page(&out).filter(|_| shows),
         "device_code": device_code, "error": error, "prompts": page && agent.is_some_and(|a| a.sign_in_prompts()),
-        "reason": said.then(|| setup::reason(&out)).flatten()})
+        "reason": said.then(|| setup::reason(&out)).flatten().map(plain)})
+}
+
+/// A run's reason, in our words when there was no network: the downloader's own (curl, PowerShell)
+/// say nothing to most people.
+fn plain(reason: String) -> String {
+    const OFFLINE: [&str; 5] = [
+        "could not resolve host",
+        "failed to connect to",
+        "couldn't connect to server",
+        "remote name could not be resolved",
+        "no such host is known",
+    ];
+    let low = reason.to_lowercase();
+    if OFFLINE.iter().any(|words| low.contains(words)) {
+        return "Couldn't connect. Check your internet.".into();
+    }
+    reason
 }

@@ -53,6 +53,9 @@ export function reloadAfterCrash(contents: WebContents): void {
   let waiting: ReturnType<typeof setTimeout> | undefined;
   // Reloaded meanwhile (View › Reload), the page is back: no second reload over it.
   contents.on("did-start-loading", () => clearTimeout(waiting));
+  contents.on("console-message", ({ level, message, frame }) => {
+    if (level === "error" && message.startsWith("Couldn't draw:") && frame && !frame.isDestroyed() && frame.parent === null) logCrash(message);
+  });
   contents.on("render-process-gone", () => {
     let wait: number;
     ({ again, wait } = crashWait(reloadedAt, again));

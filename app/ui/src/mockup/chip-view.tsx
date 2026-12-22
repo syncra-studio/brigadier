@@ -4,12 +4,12 @@ import { useContext } from "react";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
 import { Cursor, X } from "../icons";
-import { openTab } from "../shell/tab-store";
-import { canvasOf, setView, showFeatureOf, useFeaturesOf, useSession, type Chip } from "./board";
+import { canvasOf, featureOfFrame, setView, useFeaturesOf, useSession, type Chip } from "./board";
+import { openBoard } from "./board-card";
 import { flyOn } from "./engine";
 import { worldRect } from "./motion";
 
-/** Hover lights its element; in a sent message a click flies there, the board's tab brought to the front first. */
+/** Hover lights its element; in a sent message a click flies there, the area's tab brought to the front first. */
 export function ChipView({ chip, onRemove, fly }: { chip: Chip; onRemove?: () => void; fly?: boolean }) {
   const board = useSession();
   const thread = useContext(SessionOfThread)?.id;
@@ -25,11 +25,14 @@ export function ChipView({ chip, onRemove, fly }: { chip: Chip; onRemove?: () =>
       onClick={
         fly
           ? () => {
-              if (!board) openTab(session, "mockups");
-              setView(session, { play: null, hover: null });
-              showFeatureOf(session, chip.frame);
-              const rect = worldRect(session, chip) ?? worldRect(session, { frame: chip.frame, selector: "" });
-              if (rect) flyOn(canvasOf(session), rect);
+              const fid = featureOfFrame(session, chip.frame);
+              openBoard(session, fid);
+              setView(session, (view) => ({
+                hover: null,
+                ...(fid !== undefined ? { full: { ...view.full, [fid]: null } } : {}),
+              }));
+              const rect = worldRect(session, chip, fid) ?? worldRect(session, { frame: chip.frame, selector: "" }, fid);
+              if (rect) flyOn(canvasOf(session, fid), rect);
             }
           : undefined
       }

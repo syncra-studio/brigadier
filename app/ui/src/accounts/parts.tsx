@@ -57,12 +57,14 @@ export function AgentMark({ agent, size = "md", idle = false, dim = false }: { a
   );
 }
 
-/** An agent's plan ("Max"), beside its name; `large` beside an agent page's title. */
+/** An agent's plan ("Max"), beside its name, cut short where the row has no room; `large` beside an agent page's title. */
 export function PlanChip({ plan, large = false }: { plan: string; large?: boolean }) {
   return (
-    <Badge variant="secondary" className={cx("shrink-0", !large && "text-2xs font-normal")}>
-      {planName(plan)}
-    </Badge>
+    <span className="flex min-w-0">
+      <Badge variant="secondary" className={cx("max-w-full", !large && "text-2xs font-normal")}>
+        <span className="truncate">{planName(plan)}</span>
+      </Badge>
+    </span>
   );
 }
 

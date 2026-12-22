@@ -4,7 +4,7 @@
 //! ToolSearch. `--tools` cuts only Claude's own tools: 2.1.336 still loads every server's. The same
 //! child reaches a library server an account's own plugin holds the sign-in for [D27].
 
-use super::super::reach::{Hold, Reach, SignIn};
+use super::super::reach::{Connectors, Hold, Reach, SignIn};
 use super::super::{Adapter, cli_home, home_path, probe_as};
 use crate::Spec;
 use serde_json::{Value, json};
@@ -91,8 +91,38 @@ impl Reach for super::Claude {
         Some(MODEL)
     }
 
-    fn connectors(&self, spec: Option<&Spec>) -> Vec<String> {
-        connectors(spec)
+    /// Those its config names; none, or an account last checked as one with none: why.
+    fn connectors(&self, spec: Option<&Spec>) -> Connectors {
+        let mut names = connectors(spec);
+        let own = Spec::default();
+        let spec = spec.unwrap_or(&own);
+        let id = (spec.account.as_ref()).map_or(Some(""), |(_, home)| home.file_name()?.to_str());
+        let data = crate::data_of(spec);
+        let checked = crate::checked::kept_on(&data, self.name(), id, Path::new(&spec.cwd));
+        let out = checked.is_some_and(|c| c["signed_in"] == false || c["how"] == "API key");
+        let missing = self.exe().is_none();
+        // Its config still names those of an account since signed out: none can be called.
+        if missing || out {
+            names.clear();
+        }
+        let note = if missing {
+            None
+        } else if out {
+            Some(
+                "Claude Code isn't signed in to a Claude account, so its connectors can't be used. The user can sign in in Settings › Providers › Claude Code.",
+            )
+        } else if names.is_empty() {
+            Some(
+                "Claude Code has no connectors yet. One the user adds on claude.ai shows here after Claude Code itself has been opened once.",
+            )
+        } else {
+            None
+        };
+        Connectors {
+            names,
+            note: note.map(String::from),
+            unread: false,
+        }
     }
 }
 

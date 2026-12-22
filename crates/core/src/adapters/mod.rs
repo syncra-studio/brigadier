@@ -22,12 +22,13 @@ mod shell;
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
-    account_apps, change, counts, denied, drop_lines, encode, fill_random, home_path, own_file,
-    own_home, question, repeat, s, sha1, stopped, under, up_to_repo, user_hooks, uuid, uuid_of,
+    account_connectors, change, counts, denied, drop_lines, encode, fill_random, home_path,
+    own_file, own_home, question, repeat, s, sha1, stopped, under, up_to_repo, user_hooks, uuid,
+    uuid_of,
 };
 pub use model::{
-    Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, iso_ms, map_effort,
-    mark_superseded, sort_efforts,
+    Access, Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, is_free_plan,
+    iso_ms, map_effort, mark_superseded, sort_efforts,
 };
 pub use programs::{checks, last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
@@ -74,9 +75,6 @@ pub struct Accounts {
     /// Sign-in kinds (`Check::how`) the home keeps apart; any other is refused [D51].
     pub kinds: &'static [&'static str],
     pub trust: Option<crate::trust::Trust>,
-    /// What the apps connected to the account add, for the switch on its page in Settings
-    /// (`account_apps`); None: no such switch.
-    pub apps: Option<&'static str>,
 }
 
 /// What an adapter's CLI can do beyond a message [D109, D129, D170]: steer a running turn, stop
@@ -137,6 +135,18 @@ pub trait Adapter: Sync {
     fn short_label(&self) -> &'static str {
         self.label()
     }
+    /// The agent tool name public coding benchmarks list this CLI under.
+    fn harness(&self) -> &'static str {
+        self.label()
+    }
+    /// How the user's sign-in pays for running `model`, from this adapter's check.
+    fn access(&self, _check: &Value, model: &Value) -> Access {
+        if model["local"] == true {
+            Access::Local
+        } else {
+            Access::Unknown
+        }
+    }
     /// Its binary, and the folders under HOME its own installer puts it in.
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
         ("", &[])
@@ -168,6 +178,10 @@ pub trait Adapter: Sync {
     /// None: a generic terminal is drawn.
     fn mark(&self) -> Option<&'static str> {
         None
+    }
+    /// First-run card copy: plain name for newcomers, requirement line, and connected note.
+    fn onboarding(&self) -> links::Onboarding {
+        links::Onboarding::default()
     }
     /// Whether its sign-in prints a page that shows a code to paste back, for when the browser
     /// can't hand the sign-in back: the first `https` link it prints.
