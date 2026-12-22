@@ -32,8 +32,8 @@ fn maker(e: &Value) -> Option<&'static str> {
 }
 
 /// Review's entries by who wrote the work: those on another agent and of another company [D385],
-/// then its company's other models [D40], each in job order; and the author's own, or of a company
-/// that can't be told [D399], passed by.
+/// then another company's on the author's agent, then its company's other models [D40], each in job
+/// order; and the author's own, or of a company that can't be told [D399], passed by.
 pub(super) fn reviewers(
     groups: &[Value],
     list: Vec<Value>,
@@ -47,6 +47,12 @@ pub(super) fn reviewers(
         m.is_some() && authors.iter().all(apart)
     };
     let (others, own): (Vec<_>, Vec<_>) = list.into_iter().partition(other);
+    // One agent can run several companies' models: `other` passed these by for their agent alone.
+    let near = |e: &Value| {
+        let m = maker(e);
+        m.is_some() && (authors.iter()).all(|a| maker(a).is_some() && maker(a) != m)
+    };
+    let (mut next, own): (Vec<_>, Vec<_>) = own.into_iter().partition(near);
     let same = |e: &Value| {
         (authors.iter()).any(|a| maker(a).is_some() && maker(a) == maker(e))
             && (authors.iter()).all(|a| maker(a).is_some() && !jobs::one_model(groups, a, e))
@@ -54,7 +60,8 @@ pub(super) fn reviewers(
     let (mut same, own): (Vec<_>, Vec<_>) = own.into_iter().partition(same);
     same.iter_mut()
         .for_each(|e| e["same_company"] = true.into());
-    (others, same, own)
+    next.extend(same);
+    (others, next, own)
 }
 
 /// The pick for a worker of `parent` [D339, D387]: the agent's `--model` when it's allowed
@@ -64,9 +71,9 @@ pub(super) fn reviewers(
 /// default model; `--effort` applies to the entry taken [D392 P4]. Runs under the data dir's lock,
 /// so the reservation it makes is seen by the next. A review's (`review`: its authors, each
 /// `{agent, model}`) is the Review job's first entry on another agent and of another company, at
-/// its effort, high where it names none; it never holds. None of another company with room, the
-/// job's entries of its author's company but not its model run next, fresh and told so, labelled
-/// same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
+/// its effort, high where it names none; it never holds. None with room, another company's on the
+/// author's agent runs next, then the job's entries of its author's company but not its model,
+/// fresh and told so, labelled same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
 /// that can't be told is never taken for another one.
 /// Where the agent finds the models that make images.
 const DRAWING: &str = "`brigadier models` marks the ones that make images.";

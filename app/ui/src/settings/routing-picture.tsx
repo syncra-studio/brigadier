@@ -97,20 +97,23 @@ function JobSpot({ row, groups, roomy, coder, does, onHot }: { row: Row; groups:
   const [open, setOpen] = useState(false);
   const Icon = iconOf(job.id);
   const isReview = job.id === REVIEW_ID;
-  // A review never goes to the company that wrote the code.
-  const entries = shown.entries.filter((entry) => !isReview || entry.agent !== coder?.agent);
+  // A review leaves the agent that wrote the code, unless only that agent has a model for it.
+  const stays = isReview && !!shown.now && shown.now.agent === coder?.agent;
+  const entries = shown.entries.filter((entry) => !isReview || entry.agent !== coder?.agent || (stays && keyOf(entry) === keyOf(shown.now!)));
   const scored = entries.some((entry) => shown.states[keyOf(entry)]?.points != null);
   const said = shown.stuck
     ? shown.stuck
-    : isReview
-      ? `Always another company than ${coder ? nameOf(groups, coder) : "the code"}'s, which writes your code.`
-      : job.id === "quick"
-        ? "Only the fast, low-cost models are compared."
-        : !scored
-          ? "No benchmark scores for these yet."
-          : job.on
-            ? `Ranked on benchmarks for ${job.on}.`
-            : "Ranked on overall benchmarks.";
+    : stays
+      ? `A different model than ${nameOf(groups, coder!)}, which writes your code. Connect another agent for a more independent review.`
+      : isReview
+        ? `Always another company than ${coder ? nameOf(groups, coder) : "the code"}'s, which writes your code.`
+        : job.id === "quick"
+          ? "Only the fast, low-cost models are compared."
+          : !scored
+            ? "No benchmark scores for these yet."
+            : job.on
+              ? `Ranked on benchmarks for ${job.on}.`
+              : "Ranked on overall benchmarks.";
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger

@@ -265,7 +265,7 @@ pub(super) fn maker(id: &str) -> Option<&'static str> {
         ),
         ("DeepSeek", &["deepseek"]),
         ("Alibaba", &["alibaba", "qwen"]),
-        ("Meta", &["meta", "llama"]),
+        ("Meta", &["meta", "llama", "muse"]),
         ("Moonshot", &["moonshot", "kimi"]),
         ("Z.ai", &["zai", "zhipu", "glm"]),
         ("MiniMax", &["minimax"]),
