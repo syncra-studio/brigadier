@@ -79,8 +79,9 @@ function Steps({ plan, working }: { plan: readonly Step[]; working: boolean }) {
   );
 }
 
-/** Plans folded by hand, by session: hiding the summary unmounts it, and it comes back as it was left. */
+/** Plans and their step lists folded by hand, by session: hiding the summary unmounts them, and they come back as left. */
 const planFolds = new Map<string, boolean>();
+const listFolds = new Map<string, boolean>();
 
 /**
  * The agent's own to-do list as its CLI last wrote it (Claude Code's TodoWrite, OpenCode's todowrite, Codex's
@@ -89,7 +90,7 @@ const planFolds = new Map<string, boolean>();
  */
 export function Plan({ owner, plan, working }: { owner: string; plan: readonly Step[]; working: boolean }) {
   const [open, setOpen] = useState(() => planFolds.get(owner) ?? true);
-  const [listOpen, setListOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(() => listFolds.get(owner) ?? false);
   if (!plan.length) return null;
   const counted = plan.filter((step) => step.status !== "cancelled");
   const done = plan.filter((step) => step.status === "completed").length;
@@ -132,7 +133,7 @@ export function Plan({ owner, plan, working }: { owner: string; plan: readonly S
               <button
                 type="button"
                 aria-expanded={listOpen}
-                onClick={() => setListOpen((value) => !value)}
+                onClick={() => (listFolds.set(owner, !listOpen), setListOpen(!listOpen))}
                 className="flex h-7 shrink-0 cursor-pointer items-center gap-2 self-start rounded-row px-1.5 text-label text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
               >
                 <ChevronDown aria-hidden className={cx("size-icon-xs shrink-0 transition motion-reduce:transition-none", !listOpen && "-rotate-90")} />
