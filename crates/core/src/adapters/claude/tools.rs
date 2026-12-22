@@ -62,7 +62,25 @@ pub fn records(v: &Value) -> Vec<Event> {
 type Calls = BTreeMap<(String, u64), (Value, String)>;
 thread_local! {
     static CALLS: RefCell<Calls> = const { RefCell::new(BTreeMap::new()) };
+    /// Thinking blocks in a row up to the one each session is writing.
+    static THOUGHTS: RefCell<BTreeMap<String, u32>> = const { RefCell::new(BTreeMap::new()) };
 }
+
+/// Whether the thinking block being written is really words for the user: what it says before a call, if longer than a
+/// sentence or two, comes as a thinking block of its own after its reasoning's
+/// (platform.claude.com/docs/en/build-with-claude/thinking/progress-updates).
+fn told(v: &Value) -> bool {
+    THOUGHTS.with_borrow(|t| t.get(s(v, &["session_id"])).is_some_and(|&n| n > 1))
+}
+
+/// A whole thinking block of the main reply.
+pub fn thought(v: &Value, text: &str) -> Event {
+    match told(v) {
+        true => Event::Text(text.trim_end().into()),
+        false => Event::Reasoning(text.into()),
+    }
+}
+
 /// What a call's input names it by, as `tool_start` reads them.
 const NAMES: [&str; 9] = [
     "file_path",
@@ -85,7 +103,26 @@ pub fn streamed(v: &Value) -> Vec<Event> {
         s(v, &["session_id"]).to_string(),
         e["index"].as_u64().unwrap_or(0),
     );
-    CALLS.with_borrow_mut(|calls| call(e, at, calls))
+    if matches!(s(e, &["type"]), "message_start" | "content_block_start") {
+        let thinks = matches!(
+            s(e, &["content_block", "type"]),
+            "thinking" | "redacted_thinking"
+        );
+        THOUGHTS.with_borrow_mut(|t| {
+            let n = t.entry(at.0.clone()).or_default();
+            *n = if thinks { *n + 1 } else { 0 };
+        });
+    }
+    let events = CALLS.with_borrow_mut(|calls| call(e, at, calls));
+    if !told(v) {
+        return events;
+    }
+    // Words, not a thought: no Thinking line.
+    let words = |event| match event {
+        Event::ReasoningDelta(t) => Some(Event::TextDelta(t)),
+        _ => None,
+    };
+    events.into_iter().filter_map(words).collect()
 }
 
 fn call(e: &Value, at: (String, u64), calls: &mut Calls) -> Vec<Event> {

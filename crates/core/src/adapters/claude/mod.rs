@@ -410,7 +410,7 @@ impl Adapter for Claude {
                 .flat_map(|b| match s(b, &["type"]) {
                     "text" if parent.is_none() => vec![Event::Text(s(b, &["text"]).into())],
                     "thinking" if parent.is_none() && !s(b, &["thinking"]).is_empty() => {
-                        vec![Event::Reasoning(s(b, &["thinking"]).into())]
+                        vec![tools::thought(&v, s(b, &["thinking"]))]
                     }
                     "tool_use" => tool_start(b, parent.clone()),
                     _ => vec![],
