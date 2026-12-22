@@ -44,9 +44,12 @@ pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
         .or(resume)
         .unwrap_or("")
         .to_string();
-    let auto_avail = opened["modes"]["availableModes"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|m| m["id"] == "auto"));
+    // agy offers its own Auto only where its sandbox runs (not on stock Ubuntu 24.04): else Auto
+    // approves the edits, and every command still asks.
+    let modes = opened["modes"]["availableModes"].as_array();
+    let auto_mode = (["auto", "accept-edits"].into_iter())
+        .find(|id| modes.is_some_and(|a| a.iter().any(|m| m["id"] == *id)))
+        .unwrap_or("");
     let cur_mode = opened["modes"]["currentModeId"]
         .as_str()
         .unwrap_or("default")
@@ -65,7 +68,7 @@ pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
         st.session_id = sid.clone();
         st.session_dir = PathBuf::from(s(o, &["dir"]));
         st.fences = crate::adapters::antigravity::worker::fences(&st.session_dir);
-        st.auto_available = auto_avail;
+        st.auto_mode = auto_mode;
         st.current_mode = cur_mode;
         st.model = cur_model;
         st.effort = cur_effort;
@@ -105,13 +108,13 @@ pub(super) fn config_val(opened: &Value, id: &str) -> Option<String> {
 /// Applies live model, thinking level, and permission mode changes via ACP without restarting;
 /// each is kept only once agy confirms it, and a refusal is the error.
 pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> {
-    let (sid, cur_model, cur_mode, auto_avail, prev_level, worker) = {
+    let (sid, cur_model, cur_mode, auto_mode, prev_level, worker) = {
         let st = state.lock().unwrap();
         (
             st.session_id.clone(),
             st.model.clone(),
             st.current_mode.clone(),
-            st.auto_available,
+            st.auto_mode,
             st.level.clone(),
             !st.fences.is_empty(),
         )
@@ -163,7 +166,7 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
         }
     }
     let next_level = cfg["level"].as_str().unwrap_or(&prev_level).to_string();
-    let effective = if next_level == "auto" && !auto_avail {
+    let effective = if next_level == "auto" && auto_mode.is_empty() && !worker {
         "ask"
     } else {
         next_level.as_str()
@@ -172,7 +175,7 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
     // fenced edit without agy's auto sandbox, which breaks git in a linked worktree.
     let want_mode =
         if effective == "auto" && !worker && cfg["summary"] != true && cfg["sealed"] != true {
-            "auto"
+            auto_mode
         } else {
             "default"
         };

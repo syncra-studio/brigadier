@@ -27,6 +27,10 @@
 // `still: true` it does nothing at all: a promise of such a refusal, any other, or { still: true, modals, page } where a click or a hover's
 // control isn't moving over two frames, and typing's or a press's may go on, with the dialogs there were `before`. With `page` it answers only in that document.
 // `shownUrl`: an address as an agent sees it, from the shell.
+// In a frame (browserAgentFrames.ts) the same ops, with `frame`, its name, which its refs start with (f1e2), and `address`, what it is
+// judged by where its own says nothing. `mark` has a read tell each frame's place in it, for what that holds; `elsewhere` is the private
+// kind filled in another of the page's frames. { kind: "frameBox" | "frameAt" | "frameFocused", element } answers for a frame's element in
+// the page around it, and { kind: "filled" } the private kind filled in this one.
 (op, shownUrl = (url) => url) => {
   const REF = "data-brigadier-ref";
   const NEXT = "data-brigadier-next-ref";
@@ -61,7 +65,7 @@
       case "button": case "summary": return "button";
       case "select": return "combobox";
       case "textarea": return "textbox";
-      case "iframe": return "frame";
+      case "iframe": case "frame": return "frame";
       case "input": {
         if (element.type === "hidden") return null;
         return INPUT_ROLES[element.type] || "textbox";
@@ -258,7 +262,11 @@
   };
 
   /** `seen`: each ref's control as the last read said it, which a page reusing the node for another mustn't pass for. */
-  const refs = () => (window.__brigadierRefs ??= { next: 1, byRef: new Map(), of: new WeakMap(), seen: new Map() });
+  const refs = () => {
+    // A frame named anew has none of its old refs.
+    if (window.__brigadierRefs?.frame !== op.frame) window.__brigadierRefs = undefined;
+    return (window.__brigadierRefs ??= { frame: op.frame, next: 1, byRef: new Map(), of: new WeakMap(), seen: new Map() });
+  };
 
   const find = (ref) => {
     if (op.isolated) return refs().byRef.get(ref)?.deref() ?? null;
@@ -271,7 +279,7 @@
       const store = refs();
       let own = store.of.get(element);
       if (!own) {
-        own = `e${store.next++}`;
+        own = `${op.frame ?? ""}e${store.next++}`;
         store.of.set(element, own);
         store.byRef.set(own, new WeakRef(element));
       }
@@ -286,6 +294,9 @@
     element.setAttribute(REF, ref);
     return ref;
   };
+
+  /** A frame's place among the page's, to match what it holds to its line of a read. */
+  const frameAt = (element) => [...each(document)].filter((other) => roleOf(other) === "frame").indexOf(element);
 
   const SKIP = new Set(["script", "style", "noscript", "template", "head", "meta", "link"]);
   const BLOCK = /^(address|article|aside|blockquote|br|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/;
@@ -325,6 +336,7 @@
       if (element.disabled || element.getAttribute("aria-disabled") === "true") text += " (disabled)";
       const kind = fieldKind(element);
       if (kind) text += ` (${{ credentials: "password", card: "card", oneTimeCode: "one-time code" }[kind]} field)`;
+      if (op.mark && role === "frame") text += ` ${op.mark}:${frameAt(element)}`;
       return text;
     };
     // A label's own text is its control's name, read with the control.
@@ -376,7 +388,7 @@
     if (document.body) walk(document.body);
     flush();
     let text = lines.join("\n");
-    if (text.length > most) {
+    if (!op.mark && text.length > most) {
       const rest = text.length - most;
       text = `${text.slice(0, most)}\n(The page goes on: ${rest} more characters not shown.)`;
     }
@@ -493,22 +505,23 @@
     const needed = reasons.filter(Boolean);
     // The yes was for this page, at this address, and for what the control was then: not for what it became. One for the
     // session covers no paying, card, password, code or sign-in.
-    const yes = op.approved && op.approved === location.href;
+    const here = op.address ?? location.href;
+    const yes = op.approved && op.approved === here;
     const covers = (each) => (op.covered ? ["action", "delete", "send", "script"].includes(each) : each === "action" || !op.approvedFor || op.approvedFor.includes(each));
     const sensitive = needed.find((each) => !yes || !covers(each));
     if (!sensitive) return null;
     const what = `${controlOf(element) || element.localName} ${quoted(nameOf(element))}${words ? `, which shows ${quoted(words)}` : ""}`;
-    return { ask: { sensitive, reasons: needed, what }, url: location.href };
+    return { ask: { sensitive, reasons: needed, what }, url: here };
   };
 
   /** What a click on the control is refused or asked for, as it is now. */
   const clickStop = (element) => {
     if (handsOff(element)) return { error: HANDS_OFF };
     // A click on the frame itself lands on whatever it draws there.
-    if (FRAMES.has(element.localName)) return { error: `${op.target} is a frame, which agents can't see into, so nothing was clicked: use another control, or ask the user.` };
+    if (FRAMES.has(element.localName)) return { error: `${op.target} is a frame, so nothing was clicked: click a control in it by its own ref, such as f1e2. With none in a new read, agents can't see into it: ask the user.` };
     // A control with no role acts as a button does, whatever it's made of, so it asks as one.
     const role = controlOf(element) || "clickable";
-    const kind = role === "button" || role === "clickable" ? filledKind(scopeOf(element)) : null;
+    const kind = role === "button" || role === "clickable" ? filledKind(scopeOf(element)) || op.elsewhere : null;
     const said = role === "button" || role === "link" || role === "clickable" ? saidBy(element) : null;
     return ask([op.declared, kind, ...(said?.kinds ?? []), op.always && "action"], element, said?.words) ?? unready(element);
   };
@@ -525,7 +538,7 @@
   const typeAsk = (element) => {
     const own = fieldKind(element);
     const submits = op.submit ? submitKinds(element) : [];
-    return ask([own, op.declared, own || (op.submit ? filledKind(scopeOf(element), element) : null), ...submits, op.always && "action"], element);
+    return ask([own, op.declared, own || (op.submit ? filledKind(scopeOf(element), element) || op.elsewhere : null), ...submits, op.always && "action"], element);
   };
 
   /** Where the cursor shows a control the agent reached without the pointer (a key, a scroll): its middle, kept on the page. */
@@ -578,7 +591,7 @@
     const hovering = op.kind === "hover";
     // What a frame holds can't be seen here, and the click would be its.
     if (!hovering && hit && hit !== element && FRAMES.has(hit.localName)) {
-      return { error: `${op.target}'s middle is a frame, which agents can't see into, so nothing was clicked: use another control, or ask the user.` };
+      return { error: `${op.target}'s middle is a frame, so nothing was clicked: click a control in it by its own ref, such as f1e2. With none in a new read, agents can't see into it: ask the user.` };
     }
     const roled = roleOf(element);
     let depth = 1;
@@ -635,10 +648,10 @@
     let kind = null;
     let said = null;
     if (activates && (role === "button" || role === "link" || role === "clickable")) {
-      kind = role === "button" || role === "clickable" ? filledKind(scopeOf(element)) : null;
+      kind = role === "button" || role === "clickable" ? filledKind(scopeOf(element)) || op.elsewhere : null;
       said = saidBy(element);
     } else if (op.key === "Enter" && element !== document.body) {
-      kind = fieldKind(element) || filledKind(scopeOf(element), element);
+      kind = fieldKind(element) || filledKind(scopeOf(element), element) || op.elsewhere;
       // Shift+Enter in a text area is a new line; a plain Enter there may send, as a composer's does by its script.
       const newline = op.modifiers?.includes("shift") && (element.localName === "textarea" || element.isContentEditable);
       said = { kinds: newline ? [] : submitKinds(element) };
@@ -647,6 +660,42 @@
       kind = fieldKind(element);
     }
     return ask([op.declared, kind, ...(said?.kinds ?? []), op.always && "action"], element, said?.words) ?? (op.target ? unready(element, NO_KEYBOARD) : null);
+  };
+
+  /** Whether a frame is drawn upright and in its own proportions, as a point of it can be told on the page. */
+  const straight = (element) => {
+    for (let at = element; at; at = at.assignedSlot || around(at)) {
+      const { transform, rotate, scale, offsetPath } = getComputedStyle(at);
+      const { a, b, c, d, is2D } = new DOMMatrix(transform);
+      if (!is2D || Math.max(Math.abs(b), Math.abs(c), Math.abs(a - d)) > 0.001 || a <= 0) return false;
+      if (rotate !== "none" || offsetPath !== "none" || !/^(none|[\d.]+)$/.test(scale)) return false;
+    }
+    return true;
+  };
+
+  /**
+   * Where a frame's page is drawn on this one, and how large, by its `width` in its own pixels: for `at`, a point of its
+   * page, only if nothing here covers it; for `over`, a point of this one, only if the frame is what's there.
+   */
+  const frameBox = (element) => {
+    const who = op.target || "That frame";
+    if (!shown(element)) return later(`${who} doesn't show now.`, "it to show");
+    if (!straight(element)) return { error: `${who} is in a frame the page draws turned or stretched, where its place can't be told, so nothing was done: use another control, or ask the user.` };
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const drawn = element.offsetWidth ? rect.width / element.offsetWidth : 0;
+    const [left, right, top] = ["paddingLeft", "paddingRight", "paddingTop"].map((side) => parseFloat(style[side]) || 0);
+    const width = (element.clientWidth - left - right) * drawn;
+    if (!(width > 0 && rect.height > 0 && op.width > 0)) return later(`${who} doesn't show now.`, "it to show");
+    // The frame's own width is told in whole pixels.
+    const scale = Math.abs(width - op.width) <= 1 ? 1 : width / op.width;
+    const box = { x: rect.left + (element.clientLeft + left) * drawn, y: rect.top + (element.clientTop + top) * drawn, scale, viewport: { width: innerWidth, height: innerHeight } };
+    const spot = op.over ?? (op.at && { x: box.x + op.at.x * scale, y: box.y + op.at.y * scale });
+    if (!spot) return box;
+    if (spot.x < 0 || spot.y < 0 || spot.x >= innerWidth || spot.y >= innerHeight) return later(`${who} has no clickable area in view now.`, "it to be clickable");
+    const hit = deepest(spot.x, spot.y);
+    if (hit === element) return box;
+    return later(`${who} is covered by ${hit ? `${controlOf(hit) || hit.localName} ${quoted(nameOf(hit) || hit.innerText || "")}` : "something"} of the page around its frame: deal with that first.`, "what covers it to go");
   };
 
   /** With a ref, that control takes the focus. */
@@ -937,9 +986,30 @@
         };
         return {
           x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height, scale: devicePixelRatio,
-          viewport: { width: innerWidth, height: innerHeight },
+          viewport: { width: innerWidth, height: innerHeight }, scrolled: { x: scrollX, y: scrollY },
+          framed: Boolean(found?.element.matches("iframe, frame, :has(iframe, frame)")),
         };
       }
+      // Before the pointer moves in a frame, and after: whether it came to `at`, a moment later at the latest.
+      case "aim":
+        if (!window.__brigadierAim) {
+          const aim = (window.__brigadierAim = {});
+          addEventListener("pointermove", (event) => { if (event.isTrusted) aim.at = { x: event.clientX, y: event.clientY }; }, true);
+        }
+        window.__brigadierAim.at = null;
+        return true;
+      case "aimed": return new Promise((done) => {
+        const check = (left) => {
+          const came = window.__brigadierAim?.at;
+          if (came || !left) done(Boolean(came) && Math.abs(came.x - op.at.x) <= 1 && Math.abs(came.y - op.at.y) <= 1);
+          else setTimeout(check, 20, left - 1);
+        };
+        check(5);
+      });
+      case "frameBox": return frameBox(op.element);
+      case "frameAt": return frameAt(op.element);
+      case "frameFocused": return deepFocused() === op.element;
+      case "filled": return filledKind(document);
       case "evalAnswer": return evalAnswer(op.value);
       case "describe": return describe(op.element);
       case "void":

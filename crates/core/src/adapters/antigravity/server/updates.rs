@@ -169,7 +169,7 @@ fn mode(st: &mut State, id: &str) {
     }
     st.current_mode = id.into();
     st.level = match (id, st.level.as_str()) {
-        ("auto", _) => "auto".into(),
+        ("auto", _) | ("accept-edits", "auto") => "auto".into(),
         (_, "auto") => "ask".into(),
         (_, level) => level.into(),
     };

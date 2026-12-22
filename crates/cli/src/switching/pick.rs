@@ -16,9 +16,12 @@ pub(super) fn mark(data: &Path, v: &mut Value, spec: &Spec, f: &Fold, b: &str, c
         .or(spec.model.clone())
         .unwrap_or_default();
     let now = log::now_ms();
-    let until = (f.resets.filter(|&r| r > now))
-        .or_else(|| crate::usage::frees(data, b, cur, &model, now))
-        .unwrap_or(now + SKIP_MS);
+    // From the hit, not from now: a reset gone by before this look frees it.
+    let ended = (f.last.as_ref()).and_then(|l| l["ts"].as_u64());
+    let since = ended.unwrap_or(0).max(f.finished);
+    let until = (f.resets.filter(|&r| r > since))
+        .or_else(|| crate::usage::frees(data, b, cur, &model, since))
+        .unwrap_or(since + SKIP_MS);
     // The fullest window resetting then is the one that ran out; a tie is every model's. Times
     // from a run and a check may differ by seconds.
     let only = (crate::usage::of(data, b, cur).into_iter())
@@ -29,9 +32,11 @@ pub(super) fn mark(data: &Path, v: &mut Value, spec: &Spec, f: &Fold, b: &str, c
         .filter(|_| !f.credits);
     let key = format!("{b}/{cur}");
     // The same limit looked at again keeps its first time, so a reading since still counts.
-    let ended = (f.last.as_ref()).and_then(|l| l["ts"].as_u64());
-    let since = ended.unwrap_or(0).max(f.finished);
     let at = v["limited_at"][&key].as_u64().filter(|&at| at > since);
+    // This hit is over; a mark made since may be a newer chat's.
+    if until <= now && at.is_some() {
+        return;
+    }
     v["limited"][&key] = until.into();
     v["limited_at"][&key] = at.unwrap_or(now).into();
     v["limited_models"][&key] = only.into();

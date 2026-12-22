@@ -297,7 +297,8 @@ pub fn ids(data: &Path) -> Vec<String> {
         // A deleted session's folder kept only for a worktree another uses isn't one [D1080].
         .filter(|e| {
             let p = e.path();
-            !p.join(worktrees::RETAINED).exists() || p.join("session.json").exists()
+            // Nor is a file: older writer runs left some here.
+            p.is_dir() && !p.join(worktrees::RETAINED).exists() || p.join("session.json").exists()
         })
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();

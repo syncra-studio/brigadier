@@ -17,7 +17,7 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
                                one of yours already there is used. --new opens a second, only to compare two side
                                by side. Your tabs stay open in your group after your turn: close what you opened
                                once you're done
-  snapshot                     the page as text, each control as [ref] role \"name\"
+  snapshot                     the page as text, each control as [ref] role \"name\"; what a frame holds is set in under it
   click <ref> [--asks A] [--confirm]
                                clicks a control by its ref from the last snapshot; --confirm answers OK if the
                                page asks to confirm (it asks the user first, as a delete does)
@@ -27,7 +27,7 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
                                a key in the focused control, or in R: Enter, Escape, Tab, ArrowDown, PageDown, F5,
                                a letter, or with modifiers as Meta+K, Shift+Tab
   hover <ref>                  moves the pointer over a control, for menus that open on hover
-  scroll down|up|<ref>         scrolls a screen under the page's middle, or brings a control into view
+  scroll down|up|<ref>         scrolls a screen under the page's middle, in the frame there if one is, or brings a control into view
   wait [--text T | --gone T] [--ms N]
                                waits for text to show or go (20 s at most, or N ms), else N ms, else the page's load
   navigate <url> | --go back|forward|reload
@@ -62,7 +62,8 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
 Use one tab: go from page to page in it. Every command works on the tab you used last; --tab picks another, as
 `tabs` or an answer named it. The user's own tabs are yours to read only. A window a page opened has an id too: work in it with --tab. An action answers what
 changed on the page since your last read; after a new page, the whole page. Refs hold within one page load: read
-again after the page changes.
+again after the page changes. A control in a frame has a ref such as f1e2, used as any other; a frame that loads
+another page has new ones. eval runs in the page itself, not in its frames.
 --asks pay|send|sign-in says the action pays, sends something in the user's name or signs in: the user is asked first.
 At a sign-in, run `credentials <origin>` first. A saved login that matches goes in with `fill --credential ID
 [--submit]`: Brigadier fills it privately, at once in Auto and Full access, else once the user approves or under the

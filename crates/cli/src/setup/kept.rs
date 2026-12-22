@@ -20,8 +20,14 @@ pub(super) fn last_check(data: &Path, name: &str, cwd: &Path) -> Option<Value> {
     core::checked::saved(data, name, cwd)
 }
 
-/// Keeps the check before releasing the lock, so a waiting caller gets the same result.
+/// Keeps the check before releasing the lock, so a waiting caller gets the same result. One that
+/// couldn't be made leaves the same account's last good one kept.
 pub(super) fn keep_check(data: &Path, name: &str, cwd: &Path, out: &Value) -> io::Result<()> {
+    let good =
+        |v: Value| v["signed_in"] == true && v["error"].is_null() && v["account"] == out["account"];
+    if !out["error"].is_null() && last_check(data, name, cwd).is_some_and(good) {
+        return Ok(());
+    }
     let path = checks_path(data, name);
     let mut all: Value = fs::read(&path)
         .ok()

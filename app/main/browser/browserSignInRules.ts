@@ -55,3 +55,11 @@ export function isCaptchaFrame(url: string): boolean {
   if (host === "www.google.com" || host === "www.recaptcha.net") return /^\/recaptcha\/(api2|enterprise)\/anchor/.test(address.pathname) && address.searchParams.get("size") !== "invisible";
   return false;
 }
+
+/** Any frame of a captcha service, its puzzle and its invisible ones too: agents never look into one. */
+export function isCaptchaService(url: string): boolean {
+  const address = parsed(url);
+  if (!address) return false;
+  const { host, pathname } = address;
+  return host === "challenges.cloudflare.com" || /(^|\.)(captcha-delivery\.com|arkoselabs\.com|hcaptcha\.com)$/.test(host) || (/^www\.(google\.com|recaptcha\.net)$/.test(host) && pathname.startsWith("/recaptcha/"));
+}
