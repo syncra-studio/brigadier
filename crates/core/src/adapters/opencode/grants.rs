@@ -171,7 +171,10 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     let agent = |v: &Value| crate::agent::call(v.as_str().unwrap_or(""));
     let ours = |v: &Value| {
         let program = v.as_str().unwrap_or("").split_whitespace().next();
-        program.is_some_and(|w| w == "brigadier" || w.ends_with("/brigadier"))
+        program.is_some_and(|w| {
+            let w = w.strip_suffix(".exe").filter(|_| cfg!(windows)).unwrap_or(w);
+            w == "brigadier" || w.ends_with("/brigadier")
+        })
     };
     grants.iter().any(|g| {
         let save = g["save"].as_array().cloned().unwrap_or_default();
@@ -231,10 +234,10 @@ fn words(r: &str) -> Vec<String> {
     else {
         return r.split_whitespace().map(String::from).collect();
     };
-    if !w
-        .first()
-        .is_some_and(|p| p.rsplit('/').next() == Some("brigadier"))
-    {
+    if !w.first().is_some_and(|p| {
+        let p = p.strip_suffix(".exe").filter(|_| cfg!(windows)).unwrap_or(p);
+        p.rsplit('/').next() == Some("brigadier")
+    }) {
         return r.split_whitespace().map(String::from).collect();
     }
     match w.get(1).map(String::as_str) {

@@ -23,7 +23,8 @@ export const SCHEDULE_WORDS = {
   runs: "Runs",
   noRuns: "No runs yet",
   chatGone: "Its chat was deleted",
-  foot: "Runs while Brigadier is open or in the menu bar. A run missed while the computer slept runs once when it wakes.",
+  foot: (platform?: string) =>
+    `Runs while Brigadier is open${platform === "linux" ? "" : ` or in ${platform === "win32" ? "the notification area" : "the menu bar"}`}. A run missed while the computer slept runs once when it wakes.`,
   name: "Name",
   named: "From the prompt",
   often: "How often",

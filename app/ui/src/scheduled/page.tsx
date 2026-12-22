@@ -285,7 +285,7 @@ export function ScheduleBody({ schedule }: { schedule: Schedule }) {
       </div>
       <h3 className="shrink-0 pt-1 text-xs font-medium text-muted-foreground">{W.runs}</h3>
       <Runs schedule={schedule} />
-      <p className="shrink-0 text-xs text-faint-foreground">{W.foot}</p>
+      <p className="shrink-0 text-xs text-faint-foreground">{W.foot(window.brigadier?.platform)}</p>
     </>
   );
 }
