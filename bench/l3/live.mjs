@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import path from 'node:path'
 import os from 'node:os'
 
-const HERE = path.dirname(new URL(import.meta.url).pathname)
+const HERE = import.meta.dirname
 const BIN = process.env.BIN
 const RAW = `${process.env.RUN_DIR}/l3/raw`
 const SCRATCH = `${process.env.BENCH_SCRATCH}/l3`
@@ -364,4 +364,4 @@ async function main() {
   await Promise.all(Array.from({ length: Math.min(par, jobs.length) }, async () => { while (next < jobs.length) { const j = jobs[next++]; await runSample(...j) } }))
 }
 
-if (process.argv[1] === new URL(import.meta.url).pathname) main().catch((e) => { console.error(e); process.exit(1) })
+if (import.meta.main) main().catch((e) => { console.error(e); process.exit(1) })
