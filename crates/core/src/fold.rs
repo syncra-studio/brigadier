@@ -30,7 +30,7 @@ pub use status::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 pub use turns::{End, Turn, quit};
-pub use waiting::{NO_REPLY, WAKE};
+pub use waiting::{NO_REPLY, WAKE, no_words};
 
 /// How a lead's answer starts when it passes on the user's own, which Brigadier checked [N6].
 pub const RELAYED: &str = "(The user's answer, relayed by your lead) ";

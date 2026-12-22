@@ -11,10 +11,15 @@ pub const NO_REPLY: &str = "NO_REPLY";
 /// What each message that wakes a lead ends with: when to reply, and when to end with the marker.
 pub const WAKE: &str = "If the user wrote nothing in this turn, reply only when something is ready for them, went wrong or needs their decision, or when your task or all workers of this step are done. Otherwise do what's needed and make your whole last message the one word NO_REPLY: they see no reply.";
 
+/// Nothing to read: the marker alone, however often said, or white space.
+pub fn no_words(text: &str) -> bool {
+    text.split_whitespace().all(|w| w == NO_REPLY)
+}
+
 impl Turn {
     /// Its last message is only the marker, on a turn that isn't the user's: no news of its own.
     pub fn silent(&self) -> bool {
-        !self.users && self.reply.trim() == NO_REPLY
+        !self.users && !self.reply.trim().is_empty() && no_words(&self.reply)
     }
 }
 

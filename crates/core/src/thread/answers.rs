@@ -1,7 +1,7 @@
 //! The answers to the user's own messages stay out of their block's work fold [D57].
 
 use super::{Open, Thread};
-use crate::fold::NO_REPLY;
+use crate::fold::{NO_REPLY, no_words};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -62,8 +62,8 @@ impl Open {
 }
 
 impl Thread {
-    /// The agent's text as it shows. None on a turn that isn't the user's while it may be, or is,
-    /// only `NO_REPLY` or white space: no row, and the turn leaves its block no answer.
+    /// The agent's text as it shows. None while it may be, or is, only `NO_REPLY` or white space: no
+    /// row. A turn that isn't the user's leaves its block no answer then; the user's keeps its last.
     pub(super) fn shows<'a>(&mut self, item: &'a Value, kind: &str) -> Option<Cow<'a, Value>> {
         let Some(o) = self.open.as_mut() else {
             return Some(Cow::Borrowed(item));
@@ -75,7 +75,7 @@ impl Thread {
         };
         if kind == "text_delta" && self.streaming.is_none() {
             held += text;
-            if !t.users && NO_REPLY.starts_with(held.trim()) {
+            if NO_REPLY.starts_with(held.trim()) {
                 o.answers.unsaid = held;
                 return None;
             }
@@ -83,10 +83,9 @@ impl Thread {
             item["text"] = held.into();
             return Some(Cow::Owned(item));
         }
-        let none = |s: &str| s.trim().is_empty() || s.trim() == NO_REPLY;
-        if kind == "text" && !t.users && none(text) {
+        if kind == "text" && no_words(text) {
             // Words before it with no step between are still its reply.
-            if none(&t.reply) {
+            if !t.users && no_words(&t.reply) {
                 o.answer = o.answers.before;
             }
             return None;
