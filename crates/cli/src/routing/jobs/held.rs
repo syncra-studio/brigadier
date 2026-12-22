@@ -60,7 +60,7 @@ fn usable(rules: &[Value], groups: &[Value], id: &str, e: &Value) -> Option<bool
         return None;
     }
     let m = model_of(groups, agent, model).filter(|_| !barred(rules, agent, model));
-    Some(m.is_some_and(|m| id != IMAGES_ID || m["draws"] == true))
+    Some(m.is_some_and(|m| id != IMAGES_ID || rank::makes_images(m)))
 }
 
 /// A model as a turned-down one is kept: by name, as an agent may list a newer one under the same id.
@@ -252,6 +252,11 @@ fn pick(
         let (agent, model) = (str_of(&rec[k], "agent"), str_of(&rec[k], "model"));
         if let Some(now) = renamed::renamed(saved, groups, agent, model) {
             rec[k] = json!({"agent": agent, "model": now, "effort": null});
+        }
+        let (agent, model) = (str_of(&rec[k], "agent"), str_of(&rec[k], "model"));
+        if id == IMAGES_ID && model_of(groups, agent, model).is_some_and(|m| !rank::makes_images(m))
+        {
+            rec.as_object_mut().map(|o| o.remove(k));
         }
     }
     // Both now one model: there's no move left to tell.

@@ -114,7 +114,9 @@ pub(crate) fn next(
             }
             continue;
         };
-        let Some(adapter) = adapters::get(a).filter(|_| !images || m["draws"] == true) else {
+        let Some(adapter) =
+            adapters::get(a).filter(|_| !images || crate::routing::jobs::rank::makes_images(m))
+        else {
             continue;
         };
         let cross = a != backend.as_str();

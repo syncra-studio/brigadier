@@ -55,6 +55,7 @@ fn steps(line: &str) -> Vec<&str> {
         let next = chars.peek().map(|&(_, n)| n);
         match (quote, ch) {
             (Some('"'), '\\') => escaped = true,
+            (None, '\\') if !cfg!(windows) && next != Some('\n') => escaped = true,
             (Some(q), ch) if ch == q => quote = None,
             (None, '\'' | '"') => quote = Some(ch),
             (None, ';' | '\n') => {

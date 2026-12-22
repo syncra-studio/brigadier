@@ -88,6 +88,33 @@ pub fn stand_in(data: &Path, agent: &str) -> Option<String> {
     base(&store(data), &u, agent, there).filter(|id| !id.is_empty())
 }
 
+/// Whether an account's login kind `how` is one its own home keeps apart; "" (the computer's
+/// login) always is [D51].
+pub fn kept_apart(a: &dyn adapters::Adapter, id: &str, how: &str) -> bool {
+    id.is_empty() || a.accounts().is_some_and(|x| x.kinds.contains(&how))
+}
+
+/// Whether an adapter check `c` on account `id` can take work: isolated to its home, and either
+/// signed in or offering models that run without an account [D45, D51].
+pub fn check_usable(a: &dyn adapters::Adapter, id: &str, c: &adapters::Check) -> bool {
+    kept_apart(a, id, &c.how) && (c.signed_in == Some(true) || !c.models.is_empty())
+}
+
+/// The same one rule on a serialized account check (`kept_apart`, `signed_in`, `models`).
+pub fn check_json_usable(c: &Value) -> bool {
+    c["kept_apart"] == true
+        && (c["signed_in"] == true || c["models"].as_array().is_some_and(|m| !m.is_empty()))
+}
+
+/// What a `usage.json` account entry `e` says about whether work can run on it: `usable`, also
+/// recognizing an entry saved before accountless model lists counted as usable.
+pub fn entry_usable(e: &Value) -> Option<bool> {
+    match e["usable"].as_bool() {
+        Some(false) if e["signed_in"] == false && check_json_usable(&e["check"]) => Some(true),
+        other => other,
+    }
+}
+
 /// Whether `agent`'s account `id` ("" its computer's login) can take work by accounts.json `v` and
 /// usage.json `u`: listed, not being removed, and not known unusable [#1056].
 pub fn eligible(v: &Value, u: &Value, agent: &str, id: &str) -> bool {
@@ -96,7 +123,7 @@ pub fn eligible(v: &Value, u: &Value, agent: &str, id: &str) -> bool {
         id => (v["accounts"].as_array().into_iter().flatten())
             .any(|e| e["agent"] == agent && e["id"] == id && !marked(e)),
     };
-    listed && u[format!("{agent}/{id}")]["usable"] != false
+    listed && entry_usable(&u[format!("{agent}/{id}")]) != Some(false)
 }
 
 /// The one rule for the account new work on `agent` starts from, placement's, Providers' and a
@@ -390,12 +417,5 @@ pub(crate) fn first_run(
         return Some(run);
     }
     let checked = a.check(&run, &a.exe()?, Path::new(&run.cwd)).ok()?;
-    let usable = match a.accounts() {
-        Some(accounts) => {
-            checked.signed_in == Some(true)
-                && (id.is_empty() || accounts.kinds.contains(&checked.how.as_str()))
-        }
-        None => !checked.models.is_empty(),
-    };
-    (usable && present()).then_some(run)
+    (check_usable(a, id, &checked) && present()).then_some(run)
 }

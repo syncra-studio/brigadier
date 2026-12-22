@@ -42,7 +42,11 @@ impl Thread {
         a2ui::verify(previous, messages)
     }
 
-    pub fn a2ui_action(&self, surface: &str, submitted: &Value) -> io::Result<Vec<Value>> {
+    pub fn a2ui_action(
+        &self,
+        surface: &str,
+        submitted: &Value,
+    ) -> io::Result<(Vec<Value>, Option<String>)> {
         a2ui::check_action(surface, submitted)?;
         let messages = self
             .a2ui_row(surface)
@@ -97,13 +101,29 @@ impl Thread {
         {
             return Err(unavailable());
         }
+        let has_user_msg = action["userMessage"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty());
+        let label = match component {
+            Some("Button") => current.value(&source["label"]).as_str(),
+            Some("Form") => current
+                .value(&source["submitLabel"])
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| (!has_user_msg).then_some("Submit")),
+            Some("Callout") => current.value(&source["actionLabel"]).as_str(),
+            _ => None,
+        }
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
         let updates: Vec<_> = edits.into_iter().map(|(path, value)| {
             json!({"version":"1.0","updateDataModel":{"surfaceId":surface,"path":path,"value":value}})
         }).collect();
         if !updates.is_empty() {
             a2ui::change(messages, &updates, false)?;
         }
-        Ok(updates)
+        Ok((updates, label))
     }
 
     pub(super) fn a2ui_note(&mut self, item: &Value) {
@@ -180,7 +200,7 @@ impl Thread {
     pub(super) fn a2ui_delivered(&mut self, submitted: &Value) {
         if let Some(surface) = submitted["action"]["surfaceId"].as_str()
             && let Some(&at) = self.named.get(&format!("a2ui:{surface}"))
-            && let Ok(updates) = self.a2ui_action(surface, submitted)
+            && let Ok((updates, _)) = self.a2ui_action(surface, submitted)
             && !updates.is_empty()
         {
             self.a2ui_update(at, &updates);

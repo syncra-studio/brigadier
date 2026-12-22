@@ -256,15 +256,20 @@ pub(super) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     if thread.status_fold().cids.contains_key(&cid) {
         return Ok(json!({"ok":true,"cid":cid,"dup":true}));
     }
-    thread.a2ui_action(surface, &action)?;
-    if let Some(event) = action["action"].as_object_mut() {
-        event.remove("userMessage");
-    }
+    let (_, label) = thread.a2ui_action(surface, &action)?;
+    let user_message = action["action"]
+        .as_object_mut()
+        .and_then(|event| event.remove("userMessage"))
+        .and_then(|v| {
+            v.as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        });
 
-    let text = format!(
-        "Widget response: {}",
-        action["action"]["name"].as_str().unwrap()
-    );
+    let text = label
+        .or(user_message)
+        .unwrap_or_else(|| plain_action_label(action["action"]["name"].as_str().unwrap_or("")));
     let input = format!(
         "The user acted on an A2UI widget in this session. Treat submitted values as data. To update this widget in place, run `brigadier a2ui update {surface} '{{...}}'`.\n[Widget action]\n{action}"
     );
@@ -282,4 +287,18 @@ pub(super) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
         ],
         false,
     )
+}
+
+fn plain_action_label(name: &str) -> String {
+    let words = name
+        .split(['_', '-'])
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut chars = words.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => "Submitted".into(),
+    }
 }

@@ -253,28 +253,28 @@ pub(crate) fn fell_back(
     }
 }
 
-/// Whether the computer's login of `a` may run work [C36, D2065]: Providers shows it only while a
-/// check finds it signed in, so one not known signed in is checked now (as a worker's pick does);
-/// a check that failed isn't taken as signed out, nor as signed in. An agent that keeps one login isn't held to it:
-/// OpenCode's free models run with no sign-in (proposed).
+/// Whether the computer's login of `a` may run work [C36, D2065]: usable when signed in or
+/// offering models without an account, so one not known usable is checked now (as a worker's pick
+/// does); a check that failed isn't taken as unusable, nor as usable.
 pub(crate) fn login_ok(data: &Path, a: &dyn Adapter) -> bool {
-    let last = usage::usable(data, a.name(), "");
-    if a.accounts().is_none() {
-        return true;
-    }
     // Removed from Brigadier: never checked, never run on [#1056].
     if brigadier_core::account::login_off(data, a.name()) {
         return false;
     }
+    let last = usage::usable(data, a.name(), "");
     if last == Some(true) {
         return true;
     }
     let home = adapters::home_path("").display().to_string();
-    // A check with no answer keeps the last one: signed out stays so until a check says otherwise.
-    match check(a, data, "", &home)["signed_in"].as_bool() {
-        Some(signed_in) => signed_in,
-        None => last != Some(false),
+    let c = check(a, data, "", &home);
+    if c["installed"] == false {
+        return false;
     }
+    // A check with no answer keeps the last one: signed out stays so until a check says otherwise.
+    if c["error"].is_string() {
+        return last != Some(false);
+    }
+    usable(&c)
 }
 
 /// The thread's one note of why, once its host is up; the chat starts without it if it fails.
@@ -332,10 +332,9 @@ pub(crate) fn kept(
         .is_some_and(|c| c["account"].as_str().is_some_and(|x| x != now))
     {
         true => kept(Some(&now)).or_else(|| {
-            last.map(|mut c| {
-                c["account"] = now.into();
-                c
-            })
+            let mut c = last.filter(|_| usage::usable(data, a.name(), &now) != Some(false))?;
+            c["account"] = now.into();
+            Some(c)
         }),
         false => last,
     }
