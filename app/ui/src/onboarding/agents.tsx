@@ -192,7 +192,8 @@ export function AgentsStep({
   useEffect(() => {
     if (waiting || finishing) return;
     for (const agent of agents) {
-      if (!thenSignIn.has(agent.name)) continue;
+      // Until a Retry's run has answered, the list still holds the failure it follows.
+      if (!thenSignIn.has(agent.name) || starting[agent.name]) continue;
       const state = stateOf(agent);
       if (failed[agent.name] || runFailure(agent.setup, displayName(agent))) {
         setThenSignIn((names) => new Set([...names].filter((name) => name !== agent.name)));
@@ -202,7 +203,7 @@ export function AgentsStep({
       setThenSignIn((names) => new Set([...names].filter((name) => name !== agent.name)));
       if (state === "signIn") void begin(agent, "sign-in");
     }
-  }, [list, thenSignIn, failed, waiting, finishing]);
+  }, [list, thenSignIn, starting, failed, waiting, finishing]);
 
   const forget = (agent: Agent, showTesting = false) => {
     setUntested(({ [agent.name]: _, ...rest }) => rest);
