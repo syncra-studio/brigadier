@@ -245,10 +245,9 @@ pub(crate) fn available() -> Vec<&'static dyn Adapter> {
 /// `update`: the command its Update runs, as typed; `models_off`: its models hidden from pickers;
 /// `brand`: its onboarding card's surface once installed, where it has a mark (owner's call, D620).
 fn card(data: &Path, a: &dyn Adapter) -> Value {
-    let update = a
-        .update(None)
-        .map(|w| format!("{} {}", a.bin().0, w.join(" ")));
-    json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "install": a.install().is_some(),
+    let update = a.update(None).map(|w| format!("{} {}", a.bin().0, w.join(" ")));
+    let intro = a.onboarding();
+    json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "plain_label": intro.plain_label, "requirement": intro.requirement, "connected_note": intro.connected_note, "install": a.install().is_some(),
         "sign_in": a.sign_in().map(|(label, _)| label), "setup": setup_state(data, a),
         "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": links::docs(a.name()), "changelog": links::changelog(a.name()), "enabled": crate::settings::enabled(data, a.name()),
         "update": update.or(a.install().map(String::from)),

@@ -163,18 +163,14 @@ pub trait Adapter: Sync {
     }
     /// Its mark, one SVG drawn on its card only to name it, as the old app had it [D118, D123].
     /// None: a generic terminal is drawn.
-    fn mark(&self) -> Option<&'static str> {
-        None
-    }
+    fn mark(&self) -> Option<&'static str> { None }
+    /// First-run card copy: plain name for newcomers, requirement line, and connected note.
+    fn onboarding(&self) -> links::Onboarding { links::Onboarding::default() }
     /// Whether its sign-in prints a page that shows a code to paste back, for when the browser
     /// can't hand the sign-in back: the first `https` link it prints.
-    fn code_page(&self) -> bool {
-        false
-    }
+    fn code_page(&self) -> bool { false }
     /// Whether its sign-in asks in its own prompt (a picker, a key), so its output is shown open.
-    fn sign_in_prompts(&self) -> bool {
-        false
-    }
+    fn sign_in_prompts(&self) -> bool { false }
     /// The one-time code its sign-in printed for the user to enter on its page, the first `https`
     /// link it prints (a device code: nothing is pasted back), found in what it printed so far.
     fn device_code(&self, _out: &str) -> Option<String> {

@@ -77,6 +77,10 @@ impl Adapter for Claude {
         Some(include_str!("claude.svg"))
     }
 
+    fn onboarding(&self) -> super::links::Onboarding {
+        super::links::Onboarding { plain_label: Some("Claude"), requirement: Some("Needs a paid Claude plan"), connected_note: None }
+    }
+
     fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {
         Some(("Sign in", &["auth", "login"]))
     }
