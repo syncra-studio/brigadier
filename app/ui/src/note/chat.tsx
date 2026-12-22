@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
@@ -23,7 +23,7 @@ import { HOME } from "../shell/tab-store";
 import { Thread } from "../thread/thread";
 import { modelArgs, noteChatModel } from "../../../shared/notes";
 import { choiceOf, type ModelChoice, type ModelGroup, type ModelRow } from "../../../shared/session/model";
-import { NotesProject, runNote, useNotesProject } from "./run";
+import { runNote, useNotesProject } from "./run";
 
 /**
  * What a note's chat in `project` ("" none; undefined: no chat) starts on: the project's own model, else the last picked
@@ -96,19 +96,20 @@ export function NoteWithChat({
   // Home's chat runs on what a new chat there starts on [D287]; out of its session's project, a note is Home's there,
   // its chat on the session's agent (falling back to the project's start model when needed).
   const of = at === null ? owner : HOME;
-  const page = useContext(NotesProject);
   const notesProject = useNotesProject(owner);
   const project = at ?? notesProject;
   const ownerRow = useRow(owner === HOME ? undefined : owner);
   const ownerModel = choiceOf(ownerRow as ModelRow | undefined);
-  const needsStartModel = of === HOME && !page && !ownerModel;
+  const needsStartModel = of === HOME && !ownerModel;
   const home = useStartModel(needsStartModel ? (project ?? "") : undefined);
-  const model = page ? page.model : ownerModel ?? home.model;
-  const modelsLoading = Boolean(of === HOME && (page ? page.modelsLoading : needsStartModel && home.loading));
+  const model = ownerModel ?? home.model;
+  const modelsLoading = needsStartModel && home.loading;
   const run = useCallback((args: string[]) => runNote(of, project || null, args), [of, project]);
   const projectArgs = of === HOME && project ? ["--project", project] : [];
   const pick = of !== HOME ? [] : model ? [...modelArgs(model), ...projectArgs] : null;
 
+  // Closed, the chat shows only its composer, so what went wrong in one opens it.
+  const fail = (why: string) => (setError(why), chat && setChatOpen(true));
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.
   const open = (how?: "--new" | { reopen: string }, then?: (chat: string) => void) => {
     setWanted(true);
@@ -123,7 +124,7 @@ export function NoteWithChat({
         return;
       }
       pendingThen.current = null;
-      return setError("Pick a model for the new chat first.");
+      return void fail("Pick a model for the new chat first.");
     }
     const callback = then ?? pendingThen.current ?? undefined;
     pendingThen.current = null;
@@ -136,7 +137,7 @@ export function NoteWithChat({
       if (!reopen) releaseRuns(id, !reply.ok);
       if (!live.current) return;
       setStarting(null);
-      if (!reply.ok) return setError(failure(reply));
+      if (!reply.ok) return void fail(failure(reply));
       onChat(reply.chat);
       callback?.(reply.chat);
     });
@@ -198,7 +199,7 @@ export function NoteWithChat({
           ignoreOutsideField={false}
           onFoldReply={() => setReading(null)}
           onToggle={() => {
-            if (!id) open();
+            if (!id && !offline) open();
             setChatOpen((was) => !was);
           }}
           tools={tools}
@@ -219,7 +220,7 @@ function IdleNoteComposer({ error, offline, onStart }: { error: string | null; o
   return (
     <>
       <div data-slot="thread-empty" className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center text-sm text-quiet-foreground">
-        {error ? <ErrorLine size="sm" error={error} /> : "Ask anything about this note."}
+        Ask anything about this note.
       </div>
       <div className="w-full shrink-0 px-scrollbar pb-3">
         <div data-slot="composer" className={cx(COLUMN, "relative z-20 flex flex-col")}>

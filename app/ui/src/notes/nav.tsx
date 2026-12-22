@@ -49,7 +49,6 @@ const inFlight = new Map<string, Promise<void>>();
 const pendingRefetch = new Set<string>();
 const storeListeners = new Set<() => void>();
 let storeTick = 0;
-let lastDaemon: unknown = undefined;
 
 const subscribeBuckets = (listener: () => void) => (storeListeners.add(listener), () => void storeListeners.delete(listener));
 const getStoreTick = () => storeTick;
@@ -114,15 +113,9 @@ export function useNotes(projects: string[], query: string, active = true): { ro
   // A search looks again; the lists themselves are kept fresh above.
   useNoteChanges(useCallback(() => void (words && setSearchVersion((n) => n + 1)), [words]));
 
-  // Each list is read again as it shows or reconnects.
+  // Each list is read again as it shows or reconnects; the rows kept stay meanwhile, and while offline.
   useEffect(() => {
-    const reconnected = daemon !== lastDaemon;
-    if (reconnected) {
-      lastDaemon = daemon;
-      buckets.clear();
-      notifyBuckets();
-    }
-    if (!active) return;
+    if (!daemon || !active) return;
     if (words) setSearchVersion((n) => n + 1);
     else for (const p of projects) fetchProject(p);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -136,7 +129,7 @@ export function useNotes(projects: string[], query: string, active = true): { ro
 
   // Debounced search query (never cached in the shared empty-query buckets).
   useEffect(() => {
-    if (!words) return;
+    if (!daemon || !words) return;
     let live = true;
     const timer = window.setTimeout(
       () =>

@@ -147,14 +147,6 @@ export function dayWords(at: number, now = Date.now()): string {
   return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-/** A day of runs, as their list is split: "Today", "Yesterday", "Monday" within the week, else "12 Dec". */
-export function dayTitle(at: number, now = Date.now()): string {
-  const diff = dayDiff(at, now);
-  if (diff < -1 && diff > -7) return new Date(at).toLocaleDateString(undefined, { weekday: "long" });
-  const words = dayWords(at, now);
-  return words[0]!.toUpperCase() + words.slice(1);
-}
-
 /** "10:00". */
 export const timeWords = (at: number) => clock(new Date(at));
 

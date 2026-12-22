@@ -379,7 +379,7 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   useWindowShows(active, name, active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
-      <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={offline} under={false} />
+      <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={offline} />
       <TitlebarNav hash={hash} rows={rows} />
     </>
   );

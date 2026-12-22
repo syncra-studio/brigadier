@@ -17,8 +17,8 @@ export function scheduledPageOf(hash: string): string | null {
   }
 }
 
-/** The schedule whose tab shows its Edit form in place. */
-export const editingSchedule = store<string | null>(null);
+/** The schedules whose tabs show their Edit form in place. */
+export const editingSchedules = store<readonly string[]>([]);
 
 /** Opens the Scheduled library tab, or schedule `id`'s own tab, right where the user is. */
 export function openScheduled(id?: string): void {
@@ -31,7 +31,7 @@ export function openScheduled(id?: string): void {
 /** Opens schedule `id`'s tab directly on its Edit form, right where the user is. */
 export function editInPage(id: string): void {
   closeSheets();
-  editingSchedule.set(id);
+  editingSchedules.set([...editingSchedules.get().filter((each) => each !== id), id]);
   openTab(currentOwner(), "schedule", id);
 }
 

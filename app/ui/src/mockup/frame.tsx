@@ -58,7 +58,7 @@ export function FramePage({
   const goneRef = useRef(gone);
   goneRef.current = gone;
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const seen = useRef({ url: frame.url, at: frame.at, checkedAt: Date.now() });
+  const seen = useRef({ url: frame.url, at: frame.at, version: frame.version, versions: frame.versions, checkedAt: Date.now() });
   const blurUnfocused = () => {
     if (!inUseRef.current && iframeRef.current && document.activeElement === iframeRef.current) {
       iframeRef.current.blur();
@@ -91,9 +91,11 @@ export function FramePage({
   useEffect(() => {
     const was = seen.current;
     const now = Date.now();
-    seen.current = { url: frame.url, at: frame.at, checkedAt: now };
+    seen.current = { url: frame.url, at: frame.at, version: frame.version, versions: frame.versions, checkedAt: now };
     if (!frame.url || gone || frame.url !== was.url || frame.at === was.at) return;
-    if (alreadyUpdated(name, was.checkedAt)) return;
+    // A saved page has no hot reload, and a version put back may not reach one: what changed there was something else.
+    const putBack = frame.version !== was.version && frame.versions === was.versions;
+    if (!putBack && !frame.url.startsWith("mockup:") && alreadyUpdated(name, was.checkedAt)) return;
     if (loaded !== key) {
       setRetry((n) => n + 1);
       return;
@@ -219,7 +221,7 @@ function FrameLabel({ frame: f, fid, ready, broken, offline }: { frame: BoardFra
   const built = f.kind === "built";
   const buildState = frameBuildState(board, f);
   const dirs = board ? directions(board) : [];
-  const showMoreIdeas = !built && f.state !== "drawing" && buildState === "idle" && dirs.at(-1)?.id === f.id;
+  const showMoreIdeas = !built && f.state !== "drawing" && buildState === "idle" && board?.picked !== f.id && dirs.at(-1)?.id === f.id;
   const openFull = () => setView(session, (view) => ({ full: { ...view.full, [fid]: f.id } }));
 
   return (

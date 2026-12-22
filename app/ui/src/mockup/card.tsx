@@ -210,7 +210,7 @@ function StoppedOrFailedView({
           size="xs"
           variant="default"
           disabled={offline}
-          onClick={() => void act(session, { verb: isFailed ? "retry" : "continue", frame: frame.id })}
+          onClick={() => void act(session, { verb: isFailed && frame.kind === "direction" ? "retry" : "continue", frame: frame.id })}
         >
           {isFailed ? "Retry" : "Continue"}
         </Button>

@@ -258,9 +258,12 @@ function Canvas({ active }: { active: boolean }) {
   useEffect(() => {
     if (!active || full) return;
     const leave = () => {
-      (document.activeElement as HTMLElement | null)?.blur();
+      const at = document.activeElement;
+      // Only a live drawing in use is left: any other click moves no focus.
+      if (!viewOf(session).focused[fid] && at?.tagName !== "IFRAME") return;
+      if (at instanceof HTMLIFrameElement) at.blur();
       window.focus();
-      setView(session, (view) => (view.focused[fid] ? { focused: { ...view.focused, [fid]: null } } : {}));
+      setView(session, (view) => ({ focused: { ...view.focused, [fid]: null } }));
       leaveAllPages();
     };
     const onDown = (e: PointerEvent) => {

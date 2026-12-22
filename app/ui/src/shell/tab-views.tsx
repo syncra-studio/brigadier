@@ -86,6 +86,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const lastActive = useRef(active);
   if (lastActive.current !== active) {
     lastActive.current = active;
+    // Only this change's focus is given back, not one left tabs ago.
+    savedFocus.current = null;
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && holder.contains(focused)) {
       const box = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused : null;
@@ -136,7 +138,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
         // Another minichat tab coming to front will claim directly via moveBefore in this commit; otherwise return to
         // Chat right now before React detaches a closed tab from the DOM (preserving moveBefore and scroll state).
         const nextKind = activeTabRef.current?.kind;
-        if (nextKind === "mockups" || nextKind === "mockup" || nextKind === "note") {
+        if (nextKind === "mockups" || nextKind === "mockup") {
           queueMicrotask(() => {
             if (floatSlot.current !== null) return;
             attach(homeSlot.current);

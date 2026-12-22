@@ -40,7 +40,7 @@ export function act(session: string, ask: BoardAsk, now?: (board: Board) => Boar
 /** Starts building a direction: shows "Building" + "Stop building" at once, settled by Rust. */
 export function buildFrame(session: string, frame: string): Promise<boolean> {
   return act(session, { verb: "build", frame }, (root) =>
-    mapFeatures(root, (each) => (each.frames.some((f) => f.id === frame) ? { ...each, phase: "building", picked: frame } : each)),
+    mapFeatures(root, (each) => (each.frames.some((f) => f.id === frame) ? { ...each, phase: "building", picked: frame, frames: each.frames.filter((f) => f.kind !== "built") } : each)),
   );
 }
 

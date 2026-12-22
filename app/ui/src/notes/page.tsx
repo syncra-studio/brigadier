@@ -4,6 +4,7 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ErrorLine } from "../components/error-line";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
+import { useDaemonStatus } from "../daemon";
 import { StickyNote } from "../icons/tab";
 import { runNote } from "../note/run";
 import { copyNote, DeletedLine, downloadNote, NoteFileItems } from "../note/top-bar";
@@ -23,9 +24,12 @@ export function NotesPage({ active = true }: { active?: boolean }) {
   const { project, setPicked, ids } = useNotesProjects();
   const [query, setQuery] = useState("");
   const { rows, error } = useNotes(ids, query, active);
+  const { daemon } = useDaemonStatus();
+  const now = useTick();
+  const pins = usePins();
   // While it's in sight, a new note goes to the project it shows.
   useEffect(() => (active ? showsNotes(project) : undefined), [project, active]);
-  const group = (title: string, list: NoteRow[]) => list.length > 0 && <Group title={title}>{list.map((each) => <NoteLine key={`${each.project}/${each.id}`} note={each} />)}</Group>;
+  const group = (title: string, list: NoteRow[]) => list.length > 0 && <Group title={title}>{list.map((each) => <NoteLine key={`${each.project}/${each.id}`} note={each} now={now} pins={pins} />)}</Group>;
   return (
     <LibraryPage
       slot="notes-path"
@@ -37,10 +41,15 @@ export function NotesPage({ active = true }: { active?: boolean }) {
       onQuery={setQuery}
       project={project}
       onProject={setPicked}
-      notice={error && <ErrorLine className="px-6 pb-2" size="sm" wrap error={error} />}
+      notice={
+        <>
+          {error && <ErrorLine className="px-6 pb-2" size="sm" wrap error={error} />}
+          {!daemon && <p className="px-6 pb-2 text-xs text-faint-foreground">Reconnecting…</p>}
+        </>
+      }
     >
       {rows === null ? (
-        <div aria-label="Loading notes" className="flex flex-col gap-3 px-2 py-1">
+        <div aria-label={daemon ? "Loading notes" : "Reconnecting…"} className="flex flex-col gap-3 px-2 py-1">
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-9 w-3/4" />
@@ -50,7 +59,7 @@ export function NotesPage({ active = true }: { active?: boolean }) {
           {group(NOTE_WORDS.pinned, rows.filter((each) => each.pinned))}
           {group(NOTE_WORDS.recents, rows.filter((each) => !each.pinned))}
         </>
-      ) : query ? (
+      ) : error ? null : query ? (
         <NoMatch words={NOTE_WORDS.noMatch} />
       ) : (
         <Starters project={project} />
@@ -59,9 +68,7 @@ export function NotesPage({ active = true }: { active?: boolean }) {
   );
 }
 
-function NoteLine({ note }: { note: NoteRow }) {
-  const now = useTick();
-  const pins = usePins();
+function NoteLine({ note, now, pins }: { note: NoteRow; now: number; pins: ReturnType<typeof usePins> }) {
   const [deleting, setDeleting] = useState(false);
   const { emoji } = splitHead(note.head);
   const title = note.title || UNTITLED_NOTE;
