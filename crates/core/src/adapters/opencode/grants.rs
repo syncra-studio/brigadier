@@ -323,10 +323,7 @@ fn is_brigadier_exe(word: &str) -> bool {
         return word == "brigadier" || word.ends_with("/brigadier");
     }
     let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
-    let stem = (base.len() > 4 && base[base.len() - 4..].eq_ignore_ascii_case(".exe"))
-        .then(|| &base[..base.len() - 4])
-        .unwrap_or(base);
-    stem.eq_ignore_ascii_case("brigadier")
+    base.eq_ignore_ascii_case("brigadier") || base.eq_ignore_ascii_case("brigadier.exe")
 }
 
 /// Splits a Windows command line into tokens, keeping quoted paths with spaces intact while
