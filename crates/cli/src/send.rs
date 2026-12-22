@@ -59,7 +59,10 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     let dealt = core::fold(&spec.dir, true).map_err(unsent)?.fold.dealt;
     let held = workers::holding(data, id).then_some(dealt);
     // `--behind`: the daemon's switch of its limit is due, and goes first.
-    let behind = has(args, "--behind") || queue::takes(&spec.dir, held);
+    // Nor does what waits after a cut-off run go by itself: this message carries the chat on.
+    let stuck = || Ok(queue::cut_off(data, id)? && !queue::goes_on(data, id));
+    let behind =
+        has(args, "--behind") || queue::takes(&spec.dir, held) && !stuck().map_err(unsent)?;
     let reply = match !has(args, "--retry-of") && behind {
         true => json!({"ok": false, "error": "busy: a turn is running"}),
         false => control::send(

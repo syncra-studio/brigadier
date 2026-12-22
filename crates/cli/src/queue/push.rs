@@ -105,7 +105,18 @@ pub(super) fn steer(
                     core::message::take(data, dir, &parts, None)?;
                     control::send(data, &spec, &text, parts, Some(&cid), None, Some(of), true)?
                 }
-                None => control::steer_as(data, id, &text, &parts, Some(&cid), origin, true)?,
+                None => {
+                    let reply =
+                        control::steer_as(data, id, &text, &parts, Some(&cid), origin, true)?;
+                    // A cut-off turn takes none: as a message, it starts the agent again, as a send's does.
+                    let dead = reply["error"] == "not_running" && reply["answered"] != false;
+                    if origin == "user" && dead && cut::now(data, id)?.1 == "interrupted" {
+                        crate::owner::ensure(data, &spec)?;
+                        control::send(data, &spec, &text, parts, Some(&cid), None, None, true)?
+                    } else {
+                        reply
+                    }
+                }
             };
             let went = went(dir, &reply, &cid);
             // Logged but its agent hasn't read it: handed, till its receipt settles the row.
