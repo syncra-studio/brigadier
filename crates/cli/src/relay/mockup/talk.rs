@@ -215,7 +215,7 @@ pub(super) fn steer_as(
                 let on = |b: &Board| b.agent(&wid).is_some();
                 let b = board::read_on(&core::session_dir(&data, &owner), on);
                 if let Some(a) = b.as_ref().and_then(|b| b.agent(&wid)) {
-                    let _ = super::live::wake(&data, &owner, &a.frame);
+                    let _ = super::live::wake(&data, &owner, &a.frame, false);
                 }
             }
         });

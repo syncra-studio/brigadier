@@ -82,7 +82,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let dir = core::session_dir(data, session);
     // In every phase: a finished board's pages play too. Not under the board's lock, as it waits.
     if verb == "wake" {
-        (frame_of(v).and_then(|f| super::live::wake(data, session, &f)))
+        (frame_of(v).and_then(|f| super::live::wake(data, session, &f, true)))
             .map_err(io::Error::other)?;
         let out = board::read(&dir).map(|b| super::kept::enrich_board(data, &b));
         return Ok(json!({"ok": true, "board": out}));
@@ -409,7 +409,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
             b = board::read(&dir).unwrap_or(b);
         }
         Then::Again(frame, words) => super::designers::again(data, session, &frame, &words),
-        Then::Check(frame) => super::kept::check(data, session, &frame),
+        Then::Check(frame) => super::kept::check(data, session, &frame, true),
         Then::Nothing => {}
     }
     Ok(json!({"ok": true, "board": super::kept::enrich_board(data, &b)}))

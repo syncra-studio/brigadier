@@ -265,17 +265,17 @@ pub(super) fn put_back(data: &Path, owner: &str, frames: &[String]) {
             },
         );
         if restored.is_ok() {
-            check(data, owner, id);
+            check(data, owner, id, false);
         }
     }
 }
 
 /// Verifies a restored version through `gate::ready` off the board lock: refreshes its picture
 /// (caching `<version>.png` when missing), or marks the frame failed if the page isn't ready.
-pub(super) fn check(data: &Path, owner: &str, frame: &str) {
+pub(super) fn check(data: &Path, owner: &str, frame: &str, by_user: bool) {
     let (data, owner, frame) = (data.to_path_buf(), owner.to_string(), frame.to_string());
     std::thread::spawn(move || {
-        let asleep = super::live::wake(&data, &owner, &frame).is_err();
+        let asleep = super::live::wake(&data, &owner, &frame, by_user).is_err();
         let dir = core::session_dir(&data, &owner);
         let on = |b: &board::Board| b.has(&frame);
         let Some(f) = board::read_on(&dir, on).and_then(|b| b.frame(&frame).cloned()) else {

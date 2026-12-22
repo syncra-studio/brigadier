@@ -60,11 +60,21 @@ fn moved(dir: &Path, was: &str, base: &str, save: Option<&board::Server>) -> Res
     Ok(())
 }
 
+/// Why an agent below full access has to start its page's server itself.
+const ASLEEP: &str = "This page's server isn't running: start it again with `brigadier preview`.";
+
 /// Play's frame live again: its page's server started where it no longer answers — a remembered
 /// plain preview, a Vite direction's shared server, or a Vite Built frame's `web` — and every
 /// frame on the old address moved to the new. One start of a server at a time (`preview::hold_in`):
-/// a second call finds the first's. Err: why its page can't be had.
-pub(in crate::relay::mockup) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> {
+/// a second call finds the first's. Err: why its page can't be had. Not `by_user`, a plain
+/// preview's command starts only for a session with full access: an agent can write it, and here it
+/// would run past that agent's level.
+pub(in crate::relay::mockup) fn wake(
+    data: &Path,
+    owner: &str,
+    frame: &str,
+    by_user: bool,
+) -> Result<(), String> {
     let dir = core::session_dir(data, owner);
     let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
     let f = b.frame(frame).ok_or("That frame is gone.")?;
@@ -96,7 +106,12 @@ pub(in crate::relay::mockup) fn wake(data: &Path, owner: &str, frame: &str) -> R
     if servers::answers(was) {
         return Ok(());
     }
+    let may = |s: &str| {
+        let full = || core::load(data, s).is_ok_and(|s| s.level.as_deref() == Some("full"));
+        (by_user || full()).then_some(()).ok_or(ASLEEP)
+    };
     if let Some(srv) = &f.server {
+        may(&srv.session)?;
         let base = plain::start(data, owner, frame, srv)?;
         return moved(&dir, was, &base, None);
     }
@@ -123,6 +138,7 @@ pub(in crate::relay::mockup) fn wake(data: &Path, owner: &str, frame: &str) -> R
     }
     // Older boards without `server`: fall back to a preview record still on disk for that port.
     if let Some(rec) = plain::from_record(data, owner, who, &f.url) {
+        may(&rec.session)?;
         mark_woken(&rec.session);
         let base = plain::start(data, owner, frame, &rec)?;
         return moved(&dir, was, &base, Some(&rec));

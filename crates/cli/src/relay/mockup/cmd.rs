@@ -296,7 +296,7 @@ fn look(data: &Path, dir: &Path, me: &str, what: Option<&str>) -> Result<String,
     let (url, mobile, name) = match &fid {
         Some(id) => {
             // Its server, let go with a built board, back for the look.
-            let _ = live::wake(data, &b.session, id);
+            let _ = live::wake(data, &b.session, id, false);
             live::sync(dir, &b.session, id);
             let b = my_board(dir, me)?;
             let f = b.find_frame(id).ok_or("That frame is gone.")?;
@@ -339,7 +339,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let b = my_board(&dir, me)?;
     let (_, frame) = mine(&b, me)?;
-    let _ = live::wake(data, owner, &frame);
+    let _ = live::wake(data, owner, &frame, false);
     live::sync(&dir, owner, &frame);
     let b = my_board(&dir, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;
