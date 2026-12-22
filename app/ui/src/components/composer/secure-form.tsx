@@ -62,7 +62,7 @@ export function SecureFormCard({
         }),
       ])) as { ok?: boolean; item?: { id: string } };
       const id = reply?.item?.id;
-      if (!id) throw new Error("Could not save secret to Brigadier's Keychain store.");
+      if (!id) throw new Error("Could not save secret to Brigadier's secure storage.");
       // Only the opaque credential id is returned to resolve the card — never the secret value.
       onAnswer("allow", id);
     } catch (cause: unknown) {
@@ -104,7 +104,7 @@ export function SecureFormCard({
           </div>
           <ActionCardTitle>{approval.reason || "Enter secret privately"}</ActionCardTitle>
           <p className="text-xs text-quiet-foreground">
-            Saved directly into Brigadier&apos;s encrypted Keychain store — never sent to the chat or model.
+            Saved directly into Brigadier&apos;s encrypted storage — never sent to the chat or model.
           </p>
           <div className="grid gap-2 pt-1">
             {kind === "login" && (

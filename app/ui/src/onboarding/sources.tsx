@@ -48,7 +48,7 @@ function useRows(count: number, toggle: (at: number) => void, submit: () => void
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "ArrowDown") setAt(Math.min(here + 1, count - 1));
     else if (event.key === "ArrowUp") setAt(Math.max(here - 1, -1));
-    else if (here >= 0 && event.key === "Enter" && event.metaKey) submit();
+    else if (here >= 0 && event.key === "Enter" && (MAC ? event.metaKey : event.ctrlKey)) submit();
     else if (here >= 0 && (event.key === " " || event.key === "Enter")) toggle(here);
     else return;
     event.preventDefault();

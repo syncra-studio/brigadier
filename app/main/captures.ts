@@ -115,7 +115,7 @@ export function serveCaptures(dataDir: string): void {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (what === "failed") return alert(window, "Unable to Save Screen Capture", String(extra ?? SAVE_FAILED));
     const file = captureFile(at);
-    if (!file) return alert(window, what === "reveal" ? "Unable to Show in Finder" : "Unable to Open Screen Capture", "The file is no longer there.").then(() => "close" as const);
+    if (!file) return alert(window, what === "reveal" ? `Unable to ${SHOW_IN}` : "Unable to Open Screen Capture", "The file is no longer there.").then(() => "close" as const);
     if (what === "reveal") return (shell.showItemInFolder(file), "close" as const);
     if (what === "copy") return copy(file).then(() => "done" as const, () => alert(window, "Unable to Copy Screen Capture", "The screen capture could not be put on the clipboard."));
     if (what === "save") return saveToDesktop(file).then((saved) => ({ saved }), () => alert(window, "Unable to Save Screen Capture", SAVE_FAILED));
