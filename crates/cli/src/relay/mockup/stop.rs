@@ -188,3 +188,24 @@ pub(crate) fn ending<T>(data: &Path, lead: &str, wid: &str, halt: impl FnOnce() 
     stopped(data, lead, &ids, &back);
     halted
 }
+
+/// Drops a stopped builder's unmerged worktree, branch and claimed repo copies.
+pub(super) fn drop_unmerged(data: &Path, wid: &str) {
+    let wdir = core::session_dir(data, wid);
+    crate::preview::release_held(&wdir);
+    let _ = std::fs::remove_file(wdir.join("merge.json"));
+    for (_, rec) in core::folder::claims(&wdir) {
+        if let Ok(_lock) = core::worktrees::lock(&rec)
+            && core::worktrees::delete(&rec, true).is_ok()
+        {
+            let _ = std::fs::remove_file(rec.join(core::worktrees::RECORD));
+        }
+    }
+    if let Ok(_lock) = core::worktrees::lock(&wdir) {
+        if let Err(e) = core::worktrees::delete(&wdir, true) {
+            eprintln!("brigadierd: board stop drop worktree {wid}: {e}");
+        } else {
+            let _ = std::fs::remove_file(wdir.join(core::worktrees::RECORD));
+        }
+    }
+}
