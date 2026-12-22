@@ -216,10 +216,13 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
             if let (Some(on), Some(first)) = (judged(&id), own.first())
                 && let Some(best) = ranked(&rules, groups, &id, &skip).first()
                 && !same(first, best)
-                && (clear(&rules, groups, &id, first, best)
-                    || cost_beaten(&rules_ex, groups, &id, first))
+                // Where the best isn't clearly better, the offer is its own agent's cheaper one that is.
+                && let Some(won) = match clear(&rules, groups, &id, first, best) {
+                    true => Some(best.clone()),
+                    false => (rank::cost_beaters(&rules_ex, groups, &id, first).into_iter()).next(),
+                }
             {
-                offers.push(json!({"job": id, "entry": best, "on": on}));
+                offers.push(json!({"job": id, "entry": won, "on": on}));
             }
             j["entries"] = own.into();
         }
