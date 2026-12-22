@@ -165,11 +165,18 @@ impl Thread {
                     "childAgent" | "team" | "team_step" | "team_still"
                 )
         };
+        // The first words after them are their answer: they stay with them.
+        let says =
+            |i: &usize| vis[*i] && kind(row(*i)) == "message" && row(*i)["role"] == "assistant";
+        let answers: Vec<usize> = (cuts.iter())
+            .filter_map(|&c| (c + 1..body.len()).find(says))
+            .collect();
         let mut kept = vec![false; body.len()];
         let mut next = None;
         for i in (0..body.len()).rev().filter(|&i| vis[i]) {
             kept[i] = !strays(i) && (always_kept(row(i)) || pinned.contains(&(body[i] as u64 + 1)))
                 || Some(i) == last
+                || answers.contains(&i)
                 || retained(row(i), next.map(row));
             if !matches!(kind(row(i)), "reasoning" | "compaction" | "group") {
                 next = Some(i);
