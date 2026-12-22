@@ -29,7 +29,7 @@ import { openChat } from "../sidebar/live-parts";
 import { ProjectBadge, RowMark } from "../sidebar/row";
 import { type SessionRow, statusWords } from "../sidebar/words";
 import type { Schedule } from "../../../shared/schedules";
-import { atWords, flagValue, placeWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, whenWords } from "../../../shared/scheduled";
+import { atWords, didRun, flagValue, placeWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, whenWords } from "../../../shared/scheduled";
 import { editInPage, newSchedule, newScheduleFrom, openScheduled } from "./route";
 import { Runs } from "./runs";
 import { archiveSchedule, deleteSchedule, dismissFailed, editSchedule, rereadScheduled, runSchedule, setScheduleOn, useScheduled, useWaitingRuns } from "./store";
@@ -64,9 +64,8 @@ export function ScheduledPage({ active = true }: { active?: boolean }) {
         ))}
       </Group>
     );
-  // Adopted setup chats (no turn) and skipped/missed entries (no ran) aren't real runs.
   const last = (each: Schedule) => {
-    const ran = each.runs.find((run) => Boolean(run.turn) && run.ran !== undefined);
+    const ran = each.runs.find(didRun);
     return ran ? `Ran ${new Date(ran.ran!).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : W.noRuns;
   };
   return (
