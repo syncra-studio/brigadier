@@ -7,13 +7,10 @@ import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
-import { newChat } from "../home/start";
 import { openSearch } from "../palette/palette";
-import { notesPageOf } from "../notes/route";
-import { scheduledPageOf } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { canStep, stepHistory, stepTo, trailBlocked, useTrail } from "./history";
+import { canStep, stepHistory, trailBlocked, useTrail } from "./history";
 
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;
@@ -75,13 +72,6 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const { open, toggleSidebar } = useSidebar();
   useEffect(() => window.brigadier?.trafficLights?.(LIGHTS_X), []);
   useTrail(hash, rows);
-  // Notes and Scheduled have no session tabs: ⌘T starts a chat, ⌃Tab and ⌃⇧Tab step through the sessions visited,
-  // and ⌘W leaves the page for the place before it, or Home.
-  const tabless = notesPageOf(hash) !== null || scheduledPageOf(hash) !== null;
-  const toSession = (side: -1 | 1) => stepTo(side, (to) => to.startsWith("#thread/"));
-  const leave = () => {
-    if (!stepTo(-1, (to) => to.split("/")[0] !== hash.split("/")[0])) window.location.hash = "";
-  };
   const press = (from: "mouse" | "app", side: -1 | 1) => {
     const twin = lastPress && lastPress.from !== from && lastPress.side === side && performance.now() - lastPress.at < TWIN_MS;
     lastPress = twin ? null : { from, side, at: performance.now() };
@@ -90,8 +80,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   // Swiping's arrow at the chat's edge, driven from here, not React state, so it tracks the fingers 1:1.
   const arrow = useRef<HTMLDivElement>(null);
   // The listeners below are added once, so a lift is never missed; they read the latest render here.
-  const latest = useRef({ press, toggleSidebar, tabless, toSession, leave });
-  latest.current = { press, toggleSidebar, tabless, toSession, leave };
+  const latest = useRef({ press, toggleSidebar });
+  latest.current = { press, toggleSidebar };
   useEffect(() => {
     const press = (from: "mouse" | "app", side: -1 | 1) => latest.current.press(from, side);
     const el = arrow.current!;
@@ -130,19 +120,9 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const delta = matches(event, "back") ? -1 : matches(event, "forward") ? 1 : 0;
-      if (event.defaultPrevented) return;
-      const { tabless, toSession } = latest.current;
-      let run: (() => void) | undefined;
-      if (delta !== 0) run = () => stepHistory(delta);
-      else if (tabless && !blocked()) {
-        if (matches(event, "new-tab")) run = newChat;
-        // Ctrl+Tab, as the tab to the right, goes to the session last visited; Ctrl+Shift+Tab forward again.
-        else if (matches(event, "next-tab")) run = () => toSession(-1);
-        else if (matches(event, "previous-tab")) run = () => toSession(1);
-      }
-      if (!run) return;
+      if (event.defaultPrevented || delta === 0) return;
       event.preventDefault();
-      run();
+      stepHistory(delta);
     };
     const onMouse = (event: MouseEvent) => {
       if (event.button !== MOUSE_BACK && event.button !== MOUSE_FORWARD) return;
@@ -151,7 +131,6 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     };
     const offMenu = window.brigadier?.onMenu((command) => {
       if (command === "toggle-sidebar") latest.current.toggleSidebar();
-      if (command === "close-tab" && latest.current.tabless && !blocked()) latest.current.leave();
       // Peek hears its own (peek-view.tsx).
       if (command === "back" && !peek.get()) stepHistory(-1);
       if (command === "forward" && !peek.get()) stepHistory(1);

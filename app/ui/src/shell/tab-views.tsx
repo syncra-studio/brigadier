@@ -22,7 +22,9 @@ import { SummarySlot } from "./summary-card";
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
 const LazyMockupsTab = lazy(() => import("../mockup/canvas").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
+const LazyNotesPage = lazy(() => import("../notes/page").then((m) => ({ default: m.NotesPage })));
 const LazyScheduleTab = lazy(() => import("../scheduled/tab").then((m) => ({ default: m.ScheduleTab })));
+const LazyScheduledPage = lazy(() => import("../scheduled/page").then((m) => ({ default: m.ScheduledPage })));
 import { TerminalPanel } from "../terminal/panel";
 import { onStrip } from "../terminal/dock";
 import { CHAT, HOME, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
@@ -152,6 +154,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                   <Actions owner={owner} />
                 ) : tab.kind === "note" ? (
                   <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} tabId={tab.id} active={tab.id === active} />
+                ) : tab.kind === "notes" ? (
+                  <LazyNotesPage active={tab.id === active} />
                 ) : tab.kind === "browser" ? (
                   <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "workers" || tab.kind === "subagents" ? (
@@ -160,6 +164,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                   <LazyMockupsTab session={owner} active={tab.id === active} />
                 ) : tab.kind === "schedule" ? (
                   <LazyScheduleTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
+                ) : tab.kind === "scheduled" ? (
+                  <LazyScheduledPage active={tab.id === active} />
                 ) : (
                   // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                   <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>

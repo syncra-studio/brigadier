@@ -9,8 +9,10 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { DropdownMenuItem } from "../components/menu";
-import { Plus, Spinner, X } from "../icons";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
+import { Clock, Globe, Plus, Spinner, StickyNote, X } from "../icons";
+import { newNote } from "../notes/route";
+import { newSchedule } from "../scheduled/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
@@ -330,14 +332,7 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
-  const newTab = (
-    <TooltipIconButton look="bar" tooltip="New tab" shortcut={keysOf("new-tab")[0]} className="app-no-drag session-tab-new" onClick={() => {
-        thaw();
-        openTab(owner, "new");
-      }}>
-      <Plus />
-    </TooltipIconButton>
-  );
+  const newTab = <NewTabMenu owner={owner} onPick={thaw} />;
   const ruled = active !== CHAT && tabs[0]?.id !== active && !isHeld(carried, items[0]);
   const chat = row ? <ChatTab owner={owner} row={row} active={active === CHAT} plain={bare} separator={ruled} order={order} /> : <BlankChatTab owner={owner} project={project} title={title} active={active === CHAT} closing={bare} separator={!bare && ruled} />;
   // A pill on the row [D71].
@@ -394,5 +389,54 @@ export function TabBar({ owner, row, offline, title, under }: { owner: string; r
       />
       <CloseAllDialog />
     </>
+  );
+}
+
+/** The tab strip's `+` menu: New tab, New note and New schedule in one step, even with the sidebar folded. */
+function NewTabMenu({ owner, onPick }: { owner: string; onPick: () => void }) {
+  const [open, setOpen] = useState(false);
+  const picked = useRef(false);
+  const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
+  return (
+    <DropdownMenu
+      modal={false}
+      open={open}
+      onOpenChange={(next, { reason }) => {
+        picked.current = !next && reason === "item-press";
+        setOpen(next);
+      }}
+    >
+      <Tooltip disabled={open}>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={
+                <TooltipIconButton look="bar" tip={false} tooltip="New" className="app-no-drag session-tab-new" aria-label="New">
+                  <Plus />
+                </TooltipIconButton>
+              }
+            />
+          }
+        />
+        <TooltipContent side="bottom">New</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent side="bottom" align="start" className="w-52" finalFocus={() => !picked.current}>
+        <DropdownMenuItem onClick={() => (onPick(), openTab(owner, "new"))}>
+          <Globe />
+          New tab
+          {keys("new-tab")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => (onPick(), newNote())}>
+          <StickyNote />
+          New note
+          {keys("new-note")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => (onPick(), newSchedule())}>
+          <Clock />
+          New schedule
+          {keys("new-schedule")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

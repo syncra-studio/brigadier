@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SharedComposer } from "../components/composer/composer";
 import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
@@ -37,6 +37,7 @@ import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
 import { LatestReply } from "../mockup/reply";
 import { onPick, pickEl, setView, useFeaturesOf, useSession, useViewOf, viewOf } from "../mockup/board";
+import { LatestReplyView, MiniChatContext } from "./minichat";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
 import { failure, type Runner } from "../../../shared/session/run";
@@ -87,6 +88,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const toRow = useSteadyRow(to ?? undefined);
   const toWorker = toRow?.worker?.parent === id ? { id: toRow.id, name: toRow.title, kind: toRow.worker.kind, word: toRow.worker.word, startedAt: toRow.worker.started } : null;
   const onBoard = useSession() === id && !worker;
+  const mini = useContext(MiniChatContext);
+  const compact = onBoard || Boolean(mini);
   const boardTool = useViewOf(id, (view) => (onBoard ? view.tool : null));
   // The board works for the session: its Stop stops the board too, on the Chat tab and in the minichat alike.
   // A build whose builder hasn't joined yet works too: its stand-in.
@@ -379,7 +382,11 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   return (
     <SharedComposer isolated={isolated} rail={
         <>
-          {onBoard && <LatestReply id={id} row={row} source={source} working={turning || sending} waits={approval || waiting.questions.length > 0} />}
+          {onBoard ? (
+            <LatestReply id={id} row={row} source={source} working={turning || sending} waits={approval || waiting.questions.length > 0} />
+          ) : (
+            mini && <LatestReplyView id={id} row={row} source={source} working={turning || sending} waits={approval || waiting.questions.length > 0} state={mini} />
+          )}
           <SessionWorkersStrip id={id} />
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
@@ -403,12 +410,12 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       level={
         <>
           {!worker && <SessionLevel id={id} row={row} />}
-          {!worker && !onBoard && <SessionOvernight id={id} now={night} />}
+          {!worker && !compact && <SessionOvernight id={id} now={night} />}
           {toWorker && <ToWorkerChip worker={toWorker} sending={toSending} onClear={() => setTo(null)} />}
         </>
       }
       model={model}
-      line={onBoard && <></>}
+      line={compact && <></>}
       voice={<VoiceInput empty={empty && chips.length === 0 && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
       send={<SendButton shell={shell && !toWorker} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={turning || sending || (commands && !empty)} canStop={(busy || waits || boardBusy) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
       after={

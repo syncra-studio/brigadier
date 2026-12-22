@@ -219,7 +219,13 @@ export const justOpened = (id: string): boolean => opened.delete(id);
 const has = (now: Tabs, id: string) => id === CHAT || now.tabs.some((tab) => tab.id === id);
 
 /** Kinds a session has one of, as Rust's `ONE` [D478, D1114]. */
-const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents", "mockup", "mockups"];
+const ONE: readonly TabKind[] = ["review", "background", "notes", "actions", "workers", "subagents", "mockup", "mockups", "scheduled"];
+
+/** The open chat's id, or Home when in no chat: where new Notes, Scheduled, Note and Schedule tabs open. */
+export function currentOwner(): string {
+  const { hash } = window.location;
+  return hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : HOME;
+}
 // An attachment is one tab by its id, whichever name it was opened by, as Rust has it.
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const TEAM: readonly TabKind[] = ["workers", "subagents"];

@@ -12,7 +12,7 @@ import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { TabIndentationPlugin } from "@lexical/react/LexicalTabIndentationPlugin";
 import { TablePlugin } from "@lexical/react/LexicalTablePlugin";
-import { $getRoot, type EditorThemeClasses, type LexicalEditor } from "lexical";
+import { $getRoot, type EditorState, type EditorThemeClasses, type LexicalEditor } from "lexical";
 import { type RefObject, useState } from "react";
 
 import { openLink } from "../browser/links";
@@ -75,7 +75,7 @@ export function NoteEditor({
   placeholder?: string;
   editorRef: RefObject<LexicalEditor | null>;
   onChange?: (markdown: string) => void;
-  onDirty?: () => void;
+  onDirty?: (state: EditorState) => void;
   onSend?: (text: string, to: SendTo) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
@@ -114,7 +114,7 @@ export function NoteEditor({
       <OnChangePlugin
         ignoreSelectionChange
         onChange={(state) => {
-          if (onDirty) onDirty();
+          if (onDirty) onDirty(state);
           else if (onChange) onChange(state.read(() => $exportPage()));
         }}
       />
@@ -131,6 +131,11 @@ export function NoteEditor({
 /** Reads the editor's current content as Markdown lazily (on debounce/flush rather than every keystroke). */
 export function exportNote(editor: LexicalEditor | null): string | null {
   return editor ? editor.getEditorState().read(() => $exportPage()) : null;
+}
+
+/** Reads a captured EditorState as Markdown, safe even after LexicalComposer unmounts on tab close. */
+export function exportNoteState(state: EditorState | null): string | null {
+  return state ? state.read(() => $exportPage()) : null;
 }
 
 /** Puts the caret at the start of the note's first block. */

@@ -193,6 +193,9 @@ function keyOf(place: Place): string | null {
   if (schedule !== null) return schedule ? `schedule:${schedule}` : "page:scheduled";
   const owner = ownerOf(place);
   if (owner === null || tab === undefined) return null;
+  if (kind === "notes") return "page:notes";
+  if (kind === "scheduled") return "page:scheduled";
+  if (kind === "schedule" && place.target) return `schedule:${place.target}`;
   if (kind && kind !== "new") return `tab:${owner}:${tab}`;
   return hash === "" ? place.project ? `project:${place.project}` : null : `session:${owner}`;
 }

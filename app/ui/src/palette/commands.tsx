@@ -14,7 +14,6 @@ import { prCommands, runPrCommand } from "../panel/create-pr";
 import { openReview } from "../panel/open";
 import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
-import { newSchedule } from "../scheduled/route";
 import { toggleSide, useSide } from "../shell/right-panel";
 import { toggleSummary } from "../shell/summary-pane";
 import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-store";
@@ -61,6 +60,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   return [
     { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: () => openHome(spaceProject()) },
     press("new-note", "New note", <TAB_KINDS.note.icon />, "write"),
+    press("new-schedule", "New schedule", <TAB_KINDS.schedule.icon />, "scheduled repeat every"),
     ...(moveNote ? [{ id: "move-note", title: "Move note to project…", also: "change", icon: <Folder />, run: moveNote }] : []),
     ...(chat
       ? [
@@ -107,7 +107,6 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     press("sidebar", "Toggle sidebar", <Sidebar />, "show hide left"),
     press("focus-sidebar", "Go to the sidebar", <Sidebar />, "focus keyboard"),
     ...(here === ALL_SPACES ? [] : [{ id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) }]),
-    { id: "new-schedule", title: "New schedule…", also: "scheduled repeat every", icon: <TAB_KINDS.background.icon />, run: newSchedule },
     press("clear", "Clear finished chats", <ArrowDown />, "archive space"),
     { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },
     allSpaces

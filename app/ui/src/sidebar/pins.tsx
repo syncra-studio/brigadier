@@ -21,11 +21,12 @@ import { newSession, useHomeDraft } from "../home/start";
 import { Folder as FolderIcon, Globe } from "../icons";
 import { StarFilled } from "../icons/composer";
 import { StickyNote } from "../icons/tab";
-import { deletedNotes, notesPageOf, openNote } from "../notes/route";
-import { useKnownNoteTitle, useNoteEmoji } from "../shell/note-tab";
+import { deletedNotes, openNote, openNotes } from "../notes/route";
+import { useKnownNoteTitle, useNoteEmoji, useNoteProject } from "../shell/note-tab";
 import { CHAT, HOME, openFile, openTab, selectTab, type TabKind, tabsRead, useTabs } from "../shell/tab-store";
 import { modStyle, sheet } from "../settings/plugins-nav";
 import { openSettingsRoute, settingsPageOf } from "../settings/shell";
+import { openScheduled } from "../scheduled/route";
 import { useWaitingRuns } from "../scheduled/store";
 import { setSpaceHere } from "./here";
 import { LiveIcon } from "./live";
@@ -61,8 +62,10 @@ export function runPinCommand(id: string): boolean {
 const onHash = (listener: () => void) => (window.addEventListener("hashchange", listener), () => window.removeEventListener("hashchange", listener));
 const useHash = (): string => useSyncExternalStore(onHash, () => window.location.hash);
 
-/** Opens an app page, from its tile or ⌘K. Extensions is a Settings page, in its sheet (openSettingsRoute). */
+/** Opens an app page, from its tile or ⌘K. Notes and Scheduled open as tabs where the user is; Extensions in its sheet. */
 export function openAppPage(page: AppPagePinId): void {
+  if (page === "notes") return openNotes();
+  if (page === "scheduled") return openScheduled();
   const { hash } = appPageInfo(page);
   const settings = settingsPageOf(hash);
   if (settings === null) window.location.hash = hash;
@@ -215,21 +218,17 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   const frontBrowser = frontTab?.kind === "browser" ? browserPages.get(frontTab.id) : undefined;
   const frontWebUrl = frontTab?.kind === "browser" ? (frontBrowser?.url || frontTab.target || "") : "";
   const frontProject = active ? (rows?.find((row) => row.id === active)?.project ?? "") : homeProject;
-  const openNoteOnPage = notesPageOf(hash);
-  const activeNote =
-    openNoteOnPage && typeof openNoteOnPage !== "string" && !deletedNotes.has(openNoteOnPage.note)
-      ? openNoteOnPage
-      : frontTab?.kind === "note" && frontTab.target && !deletedNotes.has(frontTab.target)
-        ? { project: frontProject, note: frontTab.target }
-        : null;
+  const frontNoteId = frontTab?.kind === "note" && frontTab.target && !deletedNotes.has(frontTab.target) ? frontTab.target : "";
+  const frontNoteProject = useNoteProject(frontNoteId);
+  const activeNote = frontNoteId ? { project: frontNoteProject ?? frontProject, note: frontNoteId } : null;
   const activeNoteTitle = useKnownNoteTitle(activeNote?.note ?? "");
   const activeNoteEmoji = useNoteEmoji(activeNote?.note ?? "");
 
   const currentAppPage: AppPagePinId | null = extensionsOpen
     ? "extensions"
-    : hash.startsWith("#scheduled")
+    : frontTab?.kind === "scheduled"
       ? "scheduled"
-      : openNoteOnPage !== null
+      : frontTab?.kind === "notes"
         ? "notes"
         : null;
 
@@ -297,7 +296,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   } else if (activeNote) {
     const label = activeNoteTitle || UNTITLED_NOTE;
     offers.push(offerOf({ kind: "note", project: activeNote.project, note: activeNote.note, label, ...(activeNoteEmoji ? { emoji: activeNoteEmoji } : {}) }, label));
-  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note" && !(frontTab.kind === "schedule" && !frontTab.target)) {
+  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note" && frontTab.kind !== "notes" && frontTab.kind !== "scheduled" && !(frontTab.kind === "schedule" && !frontTab.target)) {
     const label = tabName(frontTab);
     offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label));
   }

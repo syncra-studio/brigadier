@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 
 import { browserPage, useBrowserPages } from "../browser/pages";
-import { peek } from "../browser/peek";
 import { NavBadge } from "../components/nav";
 import { ProviderMark } from "../components/composer/model-picker";
 import { newSession } from "../home/start";
@@ -13,14 +12,16 @@ import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
 import { GROUPS } from "../projects/settings";
 import type { Project } from "../projects/projects";
-import { addSheet, closeProject, openProject } from "../projects/store";
+import { openProject } from "../projects/store";
 import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
 import { SETTINGS_PAGES } from "../settings/pages";
 import { PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
-import { modStyle, openExtensions, setCapsView, sheet } from "../settings/plugins-nav";
-import { closeSettings, openSettings, openSettingsRoute } from "../settings/shell";
+import { modStyle, openExtensions, setCapsView } from "../settings/plugins-nav";
+import { openSettings, openSettingsRoute } from "../settings/shell";
+import { closeSheets } from "../shell/close-sheets";
 import { TabIcon, tabName } from "../shell/other-tab";
+export { closeSheets };
 import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { goSpace, setSpaceHere } from "../sidebar/here";
@@ -44,16 +45,6 @@ export type Place = Command & { place: string };
 /** The sidebar's own lists in view. Its state is its provider's, which the palette sits outside: read off the page, changed by its keys. */
 export function showSidebar(): void {
   if (document.querySelector("[data-slot=sidebar-wrapper][data-state=collapsed]")) pressShortcut("sidebar");
-}
-
-/** The sheets and Peek over the app closed: they leave only as the hash changes, and a pick may be the place under them. */
-export function closeSheets(): void {
-  const over = peek.get();
-  if (over && !over.closing) peek.set({ ...over, closing: true });
-  closeSettings();
-  closeProject();
-  addSheet.set({ ...addSheet.get(), open: false });
-  sheet.set({ open: false, detail: null });
 }
 
 export const openChat = (id: string) => void (window.location.hash = `#thread/${encodeURIComponent(id)}`);
@@ -84,7 +75,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     const home = owner === HOME || owner.startsWith(`${HOME}:`);
     const project = home ? projectOf.get(owner.slice(HOME.length + 1)) : undefined;
     const row = rowOf.get(owner);
-    if (tab.kind === "new" || (home ? owner !== HOME && !project : !row)) return [];
+    if (tab.kind === "new" || tab.kind === "notes" || tab.kind === "scheduled" || (home ? owner !== HOME && !project : !row)) return [];
     const run = () => {
       if (!home) return selectTab(owner, tab.id), openChat(owner);
       openHome(project?.id ?? null);

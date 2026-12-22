@@ -19,7 +19,7 @@ import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pin
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { PIN_WORDS } from "../../../shared/pins";
 import { DeletedLine } from "./top-bar";
-import { useNoteChanges } from "./run";
+import { useNoteChanges, useNoteRefresh } from "./run";
 import { type daemonRun, failure } from "../session/composer";
 
 
@@ -34,6 +34,7 @@ const SEARCH_AFTER_MS = 120;
 export function NotesColumn({
   note,
   project,
+  active = true,
   run,
   renaming,
   onRenaming,
@@ -44,6 +45,7 @@ export function NotesColumn({
 }: {
   note: string;
   project: string;
+  active?: boolean;
   run: typeof daemonRun;
   renaming: string | null;
   onRenaming: (id: string | null) => void;
@@ -61,6 +63,7 @@ export function NotesColumn({
   const [version, setVersion] = useState(0);
   const { daemon } = useDaemonStatus();
   useNoteChanges(useCallback(() => setVersion((n) => n + 1), []));
+  useNoteRefresh(active, () => setVersion((n) => n + 1));
   useEffect(() => {
     let live = true;
     const timer = window.setTimeout(
