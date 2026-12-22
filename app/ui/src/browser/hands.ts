@@ -35,8 +35,10 @@ const isWaiting = (answer: unknown): answer is Waiting => Boolean((answer as { w
 /** The wait of an action that starts now. */
 export const waitFrom = (id: string): Wait => ({ until: Date.now() + WAIT_MS, generation: agentPage(id).generation });
 
-/** Page pixels to the guest's input pixels: its zoom, times the scale Device sizes shows a tab's page at. */
-const scaleOf = (id: string) => agentPage(id).zoom * (isWindow(id) ? 1 : devOf(id).deviceScale || 1);
+/** Page pixels to the debugger's input pixels, the same at any zoom: the scale Device sizes shows a tab's page at. */
+const inputScaleOf = (id: string) => (isWindow(id) ? 1 : devOf(id).deviceScale || 1);
+/** Page pixels to the tab's on screen, where the cursor is drawn. */
+const scaleOf = (id: string) => agentPage(id).zoom * inputScaleOf(id);
 
 const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
 
@@ -136,7 +138,8 @@ async function ready(id: string, op: Answer, wait: Wait, refused?: Waiting): Pro
 /** How often the pointer follows a control that moves from under it. */
 const FOLLOWS = 5;
 
-type Point = { x: number; y: number; depth: number };
+/** `frame`: where it is in the page's frame that holds it (main's browser/browserAgentFrames.ts). */
+type Point = { x: number; y: number; depth: number; frame?: { ref: string } };
 const pointOf = (answer: unknown) => (answer as { point?: Point } | null)?.point;
 
 /** The cursor goes to what a key, a scroll or a script reached, beside the action: nothing waits for it. */
@@ -156,21 +159,21 @@ export async function agentRun(id: string, op: Answer, wait = waitFrom(id)): Pro
 
 async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promise<unknown> {
   const { guest, element, zoom } = agentPage(id);
-  const scale = scaleOf(id);
+  const scale = scaleOf(id), input = inputScaleOf(id);
   if (op.kind === "press") return press(id, op, wait);
   if (op.kind === "hover" || op.kind === "scroll") {
     const answer = op.kind === "hover" ? await ready(id, op, wait) : await script(guest, op);
     const point = pointOf(answer);
     if (!point) return show(id, op, answer);
-    const at = { x: point.x * scale, y: point.y * scale };
-    if (op.kind === "hover") await glideTo(id, String(op.label ?? "Brigadier"), at);
+    const at = { x: point.x * input, y: point.y * input };
+    if (op.kind === "hover") await glideTo(id, String(op.label ?? "Brigadier"), { x: point.x * scale, y: point.y * scale });
     const stop = stopOf(id, wait);
     if (stop) return stop;
     const scrolled = Number((answer as { scroll?: unknown }).scroll ?? 0) * zoom;
     // A scroll is the page's own wheel under its middle, as a person's: it reaches the list there, not only the window.
-    if (op.kind === "hover") return await agent({ call: "hover", guest, ...at });
+    if (op.kind === "hover") return await agent({ call: "hover", guest, ...at, look: point });
     show(id, op, null, point);
-    return agent({ call: "scroll", guest, ...at, deltaY: scrolled });
+    return agent({ call: "scroll", guest, ...at, look: point, deltaY: scrolled });
   }
   if (op.kind !== "click" && op.kind !== "type") return show(id, op, await script(guest, op));
   const answer = await ready(id, op, wait, refused);
@@ -195,7 +198,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
   const release = guardFocus(element, () => focusPage(null));
   try {
     const typed = await script(guest, { kind: "insert", target: op.target, text: op.text, page: wait.page, allowPassword: op.allowPassword });
-    return typed && "error" in typed || op.submit !== true ? typed : await agent({ call: "enter", guest });
+    return typed && "error" in typed || op.submit !== true ? typed : await agent({ call: "enter", guest, frame: point.frame?.ref });
   } finally {
     release();
   }
@@ -207,10 +210,10 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
  */
 async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise<unknown> {
   const { guest, element } = agentPage(id);
-  const zoom = scaleOf(id);
+  const scale = scaleOf(id), input = inputScaleOf(id);
   let at = from;
   for (let follows = 0; ; follows++) {
-    await agent({ call: "hover", guest, x: at.x * zoom, y: at.y * zoom });
+    await agent({ call: "hover", guest, x: at.x * input, y: at.y * input, look: at });
     await new Promise((resolve) => setTimeout(resolve, 50));
     const place = await look(id, { ...op, kind: "place" }, wait);
     const there = pointOf(place);
@@ -219,7 +222,7 @@ async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise
     at = there;
     if (!moved) break;
     if (follows === FOLLOWS) return { error: `${op.target} keeps moving, so it wasn't clicked. Try again in a moment.`, waits: "it to stop moving" };
-    await glideTo(id, String(op.label ?? "Brigadier"), { x: at.x * zoom, y: at.y * zoom });
+    await glideTo(id, String(op.label ?? "Brigadier"), { x: at.x * scale, y: at.y * scale });
     if (overtaken(id)) return { paused: "user" };
   }
   const stop = stopOf(id, wait);
@@ -228,7 +231,7 @@ async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise
   const release = guardFocus(element, () => focusPage(null));
   try {
     pressAt(id);
-    return await agent({ call: "click", guest, x: at.x * zoom, y: at.y * zoom, look: at, confirm: op.confirm === true });
+    return await agent({ call: "click", guest, x: at.x * input, y: at.y * input, look: at, confirm: op.confirm === true });
   } finally {
     release();
   }
@@ -245,7 +248,7 @@ async function press(id: string, op: Answer, wait: Wait): Promise<unknown> {
   show(id, op, looked);
   const release = guardFocus(element, () => focusPage(null));
   try {
-    return await agent({ call: "key", guest, key: op.key, modifiers: op.modifiers, allowPassword: op.allowPassword === true });
+    return await agent({ call: "key", guest, key: op.key, modifiers: op.modifiers, allowPassword: op.allowPassword === true, frame: looked.frame });
   } finally {
     release();
   }

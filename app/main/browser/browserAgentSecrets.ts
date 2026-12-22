@@ -42,7 +42,7 @@ const HANDLED_MOST = 10_000;
  * Where the page's own click handlers are, in document order: set as `onclick`, or by React, which keeps a node's props on
  * it. Only the page's world sees those, so the page can lie here: it only names more of its elements clickable.
  */
-const HANDLED = `(() => {
+export const HANDLED = `(() => {
   const found = [];
   const all = document.getElementsByTagName("*");
   for (let at = 0; at < all.length && found.length < ${HANDLED_MOST}; at++) {
@@ -55,9 +55,10 @@ const HANDLED = `(() => {
 
 /** A look at the page's click handlers; none if the page wouldn't say. */
 async function handledIn(guest: WebContents): Promise<number[]> {
-  const answer: unknown = await guest.executeJavaScript(HANDLED).catch(() => null);
-  return Array.isArray(answer) ? answer.filter((at) => Number.isInteger(at)).slice(0, HANDLED_MOST) : [];
+  return places(await guest.executeJavaScript(HANDLED).catch(() => null));
 }
+/** Those places as the page gave them, whatever it did. */
+export const places = (answer: unknown): number[] => (Array.isArray(answer) ? answer.filter((at) => Number.isInteger(at)).slice(0, HANDLED_MOST) : []);
 
 /** Runs the agent's script where it tells controls with no role: a read, and a click's looks. */
 export const runSeeingHandlers = async (guest: WebContents, op: object): Promise<unknown> => runScript(guest, { ...op, handled: await handledIn(guest) });
@@ -258,7 +259,7 @@ const DRAW_STEP_MS = 150;
  * Frames the page starts before it is taken. What it was before the first is drawn by the fourth: the one after next
  * starts only once it is up, and one more is for its way to the screen.
  */
-const FRAMES = `new Promise((drawn) => {
+export const FRAMES = `new Promise((drawn) => {
   let left = 4;
   const next = () => (left-- > 0 ? requestAnimationFrame(next) : drawn(true));
   next();
