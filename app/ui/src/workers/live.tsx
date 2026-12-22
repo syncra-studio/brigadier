@@ -343,9 +343,13 @@ export function AgentsCard({ owner }: { owner: string }) {
   const subagents = useMemo(() => new Set(agents.map((agent) => agent.id)), [agents]);
   const all = useMemo(() => [...workers, ...agents.map(asSubagent)], [workers, agents]);
   if (all.length === 0) return null;
+  const active = all.filter(onHand).length;
+  const done = all.length - active;
+  const foldedSummary =
+    active > 0 && done > 0 ? `${active} working, ${done} finished` : active > 0 ? `${active} working` : `${done} finished`;
   return (
     <Opens owner={owner}>
-      <CardSection title={AGENTS_LABEL} fold="workers">
+      <CardSection title={AGENTS_LABEL} fold="workers" count={all.length} foldedSummary={foldedSummary}>
         <TeamLine workers={all} subagents={subagents} />
       </CardSection>
     </Opens>

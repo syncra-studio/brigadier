@@ -41,7 +41,7 @@ export function Line({ icon, end, onClick, action, title, className, children }:
     // The fill is the whole row's, its action beside the words in place of its end, as a sidebar row's.
     <div className="group/row flex min-w-0 items-center rounded-row hover:bg-fill has-data-popup-open:bg-fill">
       {row}
-      <span data-slot="summary-row-action" className="hidden shrink-0 items-center pe-1 group-hover/row:flex group-has-focus-visible/row:flex has-data-popup-open:flex">
+      <span data-slot="summary-row-action" className="hidden shrink-0 items-center gap-0.5 pe-1 group-hover/row:flex group-has-focus-visible/row:flex has-data-popup-open:flex">
         {action}
       </span>
     </div>
@@ -79,7 +79,9 @@ export function Rows<T>({ items, fold, children }: { items: readonly T[]; fold?:
 export function Counts({ added, removed }: { added: number; removed: number }) {
   return (
     <span className="shrink-0 font-mono text-xs tabular-nums">
-      {added > 0 && <span className="text-success">+{added}</span>} {removed > 0 && <span className="text-destructive">−{removed}</span>}
+      {added > 0 && <span className="text-success">+{added}</span>}
+      {added > 0 && removed > 0 ? " " : ""}
+      {removed > 0 && <span className="text-destructive">−{removed}</span>}
     </span>
   );
 }
