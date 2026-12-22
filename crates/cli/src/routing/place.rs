@@ -168,8 +168,8 @@ pub(super) fn signed_out(v: &Value, u: &Value, a: &dyn adapters::Adapter, base: 
         .iter()
         .filter(|(id, _)| auto || id == base)
         .all(|(id, _)| {
-            usage::usable_in(u, name, id) == Some(false)
-                || u[usage::key(name, id)]["signed_in"] == false
+            !usage::usable_in(u, name, id)
+                .unwrap_or_else(|| u[usage::key(name, id)]["signed_in"] != false)
         })
 }
 
