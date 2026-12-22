@@ -66,6 +66,9 @@ const worked = (items: readonly Item[], at: number, turnId: string, kept: readon
   return false;
 };
 
+/** A drawn row's number in the session: a header's is its first folded row's. */
+export const numberOf = (line: Line): number | undefined => (line.type === "work" ? line.fold?.folded[0] : "item" in line ? line.item.n : undefined);
+
 const within = (n: number | undefined, [first, last]: [number, number]) => n !== undefined && n >= first && n <= last;
 
 export const running = (item: Item) => "progress" in item && (item.progress === "running" || item.progress === "pending");

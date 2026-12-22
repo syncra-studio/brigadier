@@ -1,7 +1,11 @@
-/** The latest turn's: still (it grows into the space), watching the work, following the work, following. */
-export type Mode = "still" | "watch" | "workFollow" | "follow";
-/** `row`: the row at the view's top when left up from the end, and `at`, its top's place in the view. */
-export type Left = { distance: number; mode: Mode; stick: boolean; row?: string; at?: number };
+/** The latest turn: done, at work (thinking, tools, notes), or answering. */
+export type Phase = "idle" | "work" | "answer";
+/** The blank space (px) under the end, in its own store (onboarding/api's `store`) so only the spacer redraws. */
+export type Space = { get(): number; set(next: number): void; use(): number };
+/** The latest turn's: still, watching it grow into a send's space (followed once it outgrows that), following. */
+export type Mode = "still" | "watch" | "follow";
+/** `row`: the row at the view's top when left up from the end, `at`, its top's place in the view, and `n`, its number in the session. */
+export type Left = { distance: number; mode: Mode; stick: boolean; row?: string; at?: number; n?: number };
 
 /** This window's sessionStorage item: the browser process keeps it, so it outlives the page. */
 const KEPT = "thread-left";

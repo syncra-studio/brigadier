@@ -2,14 +2,14 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
-import { cameUnder, lastHeld, lineMaker, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
+import { cameUnder, lastHeld, lineMaker, numberOf, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
-import { Follow, OLDER, type Phase, type Space } from "./follow";
+import { Follow, OLDER } from "./follow";
 import { KeptHold } from "./kept";
-import { heights, keepHeights, kept, store as storeItem, type Heights } from "./left";
+import { heights, keepHeights, kept, store as storeItem, type Heights, type Phase, type Space } from "./left";
 import { onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
@@ -239,13 +239,18 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         const at = drawnData.current.findIndex((line) => line.id === id);
         return at < 0 || !list.current ? undefined : { start: list.current.getItemOffset(at), size: list.current.getItemSize(at) };
       },
+      // The last row drawn from before it: the header that folds it, or a row kept out of the fold.
+      stands: ({ row, n }) => {
+        const lines = drawnData.current;
+        return n === undefined || lines.some((line) => line.id === row) ? row : lines.findLast((line) => (numberOf(line) ?? Infinity) <= n)?.id;
+      },
       // From the list's own offsets, never stale as the rows drawn can be mid-scroll.
       seen: (top) => {
         const at = list.current?.findItemIndex(top);
         const line = at === undefined ? undefined : drawnData.current[at];
         const start = line ? list.current!.getItemOffset(at!) : 0;
         // Past the last row, in the footer: none, so it's kept by the distance from the end.
-        return line && top < start + list.current!.getItemSize(at!) ? { row: line.id, at: Math.round(start - top) } : null;
+        return line && top < start + list.current!.getItemSize(at!) ? { row: line.id, at: Math.round(start - top), n: numberOf(line) } : null;
       },
     });
     return made;
@@ -253,7 +258,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const toggle = useCallback(
     (id: string) => {
       // What the user opens stays where it is instead of the list following the bottom.
-      follow.hold();
+      follow.peek();
       setOpen((was) => {
         const next = new Set(was);
         if (!next.delete(id)) next.add(id);
@@ -262,7 +267,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     },
     [follow, setOpen],
   );
-  const hold = useCallback(() => follow.hold(), [follow]);
+  const hold = useCallback(() => follow.peek(), [follow]);
   if (follow.pending && newest && [newest.id, newest.cid, newest.turnId].includes(follow.pending)) follow.pending = null;
 
   // Find in the conversation: it reads the scroller, opens folds and scrolls only through these.
@@ -284,7 +289,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       list.current?.scrollToIndex(index, { align: "start" });
     },
     scrollBy: (offset) => {
-      follow.intend(offset < 0 ? "away" : "toward", true);
+      follow.intend(offset < 0 ? "away" : "toward");
       list.current?.scrollBy(offset);
     },
     sent: (cid) => {
@@ -369,6 +374,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     // Rows added under the rest (a turn's, or a message from elsewhere) fade in as they slide into place [D130].
     const fresh = after === null ? cameUnder(drawnData.current, data) : [];
     drawnData.current = data;
+    follow.redrawn();
     follow.resized();
     if (fresh.length && follow.el) fadeIn(follow.el, fresh);
     fill();
