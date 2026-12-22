@@ -6,6 +6,14 @@ use brigadier_core::{self as core};
 use serde_json::Value;
 use std::path::Path;
 
+/// How a builder's brief names where its mockup is.
+pub(super) const BOARD: &str = "from the Mockups board";
+
+/// Whether `brief` is a mockup builder's.
+pub(crate) fn builds(brief: &str) -> bool {
+    brief.contains(BOARD)
+}
+
 /// Whether an agent's line stays on its end: its page is ready, or its build is in.
 fn ended(a: &Agent) -> bool {
     match a.role.as_str() {
@@ -58,10 +66,7 @@ fn held_builder(data: &Path, dir: &Path, parent: &str, id: &str, row: &Value, w:
     if !matches!(kind, "limit" | "needsYou") {
         return;
     }
-    let Some(brief) = w["brief"]
-        .as_str()
-        .filter(|b| b.contains(super::build::BOARD))
-    else {
+    let Some(brief) = w["brief"].as_str().filter(|b| builds(b)) else {
         return;
     };
     let resets = if kind == "limit" {

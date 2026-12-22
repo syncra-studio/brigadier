@@ -1,5 +1,6 @@
 //! Build: the picked direction, an empty Built frame beside it, and the build in it.
 
+use super::lines::BOARD;
 use super::{cmd, gate, live};
 use brigadier_core::board::{self, Board, Frame, GAP};
 use brigadier_core::{self as core};
@@ -222,9 +223,6 @@ pub(crate) fn awaits(b: &Board, brief: &str) -> Option<String> {
     (!joined).then(|| built.id.clone())
 }
 
-/// How a builder's brief names where its mockup is.
-pub(super) const BOARD: &str = "from the Mockups board";
-
 /// Takes back a waiting `Build` message if it still sits untouched in `session`'s queue.
 pub(super) fn unqueue(data: &Path, session: &str, cid: &str) {
     let args = ["queue", session, "remove", cid, "--untouched"].map(String::from);
@@ -234,7 +232,7 @@ pub(super) fn unqueue(data: &Path, session: &str, cid: &str) {
 /// Refuses a lead's `brigadier start` of a mockup builder whose direction is no longer picked
 /// (when a queued Build message was delivered at the same moment the user stopped or switched it).
 pub(crate) fn unpicked_build(data: &Path, owner: &str, brief: &str) -> Option<String> {
-    if !brief.contains(BOARD) {
+    if !super::builds(brief) {
         return None;
     }
     let b = board::read(&core::session_dir(data, owner))?;
@@ -254,7 +252,7 @@ fn feature(data: &Path, me: &str, b: &Board) -> Result<u32, String> {
     let brief = crate::workers::link(data, me)
         .map(|l| l.brief)
         .unwrap_or_default();
-    if brief.contains(BOARD) {
+    if super::builds(&brief) {
         return (b.all().find(|b| picked(b).is_some_and(|p| brief_for(&brief, p))))
             .map(|b| b.id)
             .ok_or_else(|| "The user switched this build to another mockup: yours is over. Change nothing more and end your turn.".into());

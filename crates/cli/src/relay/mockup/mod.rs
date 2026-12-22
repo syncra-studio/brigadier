@@ -28,7 +28,7 @@ use brigadier_core::board::{Agent, Board};
 pub(crate) use build::{awaits, unpicked_build};
 pub(crate) use cmd::run as agent;
 pub(crate) use designers::{ended, held, moved};
-pub(crate) use lines::pass as lines;
+pub(crate) use lines::{builds, pass as lines};
 pub(crate) use live::{AWAKE, woken};
 pub(crate) use stop::ending;
 pub use words::HELP;
