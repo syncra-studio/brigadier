@@ -108,7 +108,7 @@ export function PrsCard({ owner, prs, kept, nowMs, offline = false }: { owner: s
   const done = prs.filter((pr) => pr.state === "merged");
   const openCount = prs.filter((pr) => pr.state === "open").length;
   const failedPrs = prs.filter((pr) => pr.state === "open" && pr.health === "failed");
-  const attention = failedPrs.length > 0 ? (failedPrs.length === 1 ? "Check failed" : `${failedPrs.length} checks failed`) : undefined;
+  const attention = failedPrs.length === 0 ? undefined : failedPrs.length === 1 ? "Check failed" : `${failedPrs.length} failing`;
   const first = prs[0];
   const firstState = first ? (first.state === "open" && first.draft ? "draft" : first.state) : null;
   const foldedSummary =
