@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 
 import { attachmentFile, noteImage, PLAIN, projectLogo, sentRaster } from "./assets";
 
+import { refuseUnsafeSwitches } from "./browser/appPage";
 import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
@@ -470,7 +471,8 @@ app.on("open-file", (event, file) => {
   else opened.push(file);
 });
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
+  await refuseUnsafeSwitches();
   startDaemon();
   setMenu();
   // Off macOS the Window menu lists the windows, so it's made again as they change.
