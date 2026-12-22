@@ -21,7 +21,6 @@ use super::{
 use crate::Spec;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use tools::{tool_end, tool_start};
 
 pub struct Claude;
 
@@ -317,126 +316,7 @@ impl Adapter for Claude {
     }
 
     fn parse_with(&self, line: &str, state: &mut Value) -> Vec<Event> {
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
-            return vec![Event::Unknown(line.into())];
-        };
-        if let Some(mut events) = control::parse(&v) {
-            events.extend(turn::cancelled(&v));
-            return events;
-        }
-        let blocks = || {
-            v["message"]["content"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-        };
-        // A subagent's own steps stream here too, under the Agent call that runs it [D78].
-        let parent = v["parent_tool_use_id"].as_str().map(String::from);
-        let kind = s(&v, &["type"]);
-        // The main chain's latest entry: the resume point SDK docs say to cut at, not only replies.
-        let mark = (parent.is_none() && matches!(kind, "assistant" | "user"))
-            .then(|| v["uuid"].as_str())
-            .flatten()
-            .map(|id| Event::Mark {
-                start: None,
-                end: Some(id.into()),
-            });
-        // The inputs it took go first, so a turn's end never reads before its confirmation [D66].
-        let mut events = turn::echoed(&v);
-        events.extend(match (kind, s(&v, &["subtype"])) {
-            ("system", "init") => [
-                Some(Event::Resume(s(&v, &["session_id"]).into())),
-                v["model"].as_str().map(|m| Event::Model(m.into())),
-                Some(Event::TurnStart),
-                control::level(&v),
-                commands::commands(&v),
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
-            // Its compaction, Brigadier's `/compact` or its own [D31].
-            ("system", "status") => turn::status(&v),
-            ("system", "compact_boundary") => vec![Event::Compaction("done")],
-            ("system", "commands_changed") => commands::commands(&v).into_iter().collect(),
-            // A background subagent still listed with work of its own [D67].
-            ("system", "background_tasks_changed") => vec![turn::awaiting(&v)],
-            // A Bash command run in the background or a Monitor watch, by its description [D187].
-            ("system", "task_started") if v["is_backgrounded"] == true => vec![Event::Background(
-                s(&v, &["task_id"]).into(),
-                s(&v, &["description"]).into(),
-            )],
-            ("system", "task_started") if v["task_type"] == "local_bash" => {
-                vec![Event::Foreground(s(&v, &["task_id"]).into())]
-            }
-            // A subagent's or a background command's end, also past its call's result [D78].
-            ("system", "task_notification") if !s(&v, &["tool_use_id"]).is_empty() => {
-                vec![Event::ToolEnd(tools::notified(&v))]
-            }
-            // Retries, a reroute past a refusal, a withheld reply, a denied action: as its SDK has them [D487].
-            ("system", "api_retry") => vec![Event::Retrying {
-                attempt: v["attempt"].as_u64(),
-                max: v["max_retries"].as_u64(),
-                at: None,
-                limited: v["error_status"] == 429 || v["error"] == "rate_limit",
-            }],
-            ("system", "model_refusal_fallback") if v["scope"] != "local" => vec![Event::Rerouted(
-                v["original_model"].as_str().map(String::from),
-                s(&v, &["fallback_model"]).into(),
-            )],
-            ("system", "model_refusal_no_fallback") => {
-                vec![Event::Failed("blocked", s(&v, &["content"]).into())]
-            }
-            ("system", "permission_denied") => vec![control::denied(&v)],
-            ("stream_event", _) if parent.is_none() => tools::streamed(&v, state),
-            ("system", "hook_response") => tools::cwd(&v).into_iter().collect(),
-            // A running subagent's heartbeat, and a prompt's queued/started/completed, say nothing to show.
-            ("system", _)
-            | ("stream_event", _)
-            | ("tool_progress", _)
-            | ("command_lifecycle", _) => vec![],
-            // An API error the CLI answers for, as its SDK types it [D74].
-            ("assistant", _)
-                if parent.is_none() && turn::api_error(&v, String::new()).is_some() =>
-            {
-                let text = blocks()
-                    .iter()
-                    .filter_map(|b| b["text"].as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                turn::api_error(&v, text).into_iter().collect()
-            }
-            ("assistant", _) => blocks()
-                .iter()
-                .flat_map(|b| match s(b, &["type"]) {
-                    "text" if parent.is_none() => vec![Event::Text(s(b, &["text"]).into())],
-                    "thinking" if parent.is_none() && !s(b, &["thinking"]).is_empty() => {
-                        vec![tools::thought(&v, s(b, &["thinking"]), state)]
-                    }
-                    "tool_use" => tool_start(b, parent.clone()),
-                    _ => vec![],
-                })
-                .collect(),
-            ("user", _) => blocks()
-                .iter()
-                .filter(|b| s(b, &["type"]) == "tool_result")
-                .flat_map(|b| {
-                    let result = match &v["tool_use_result"] {
-                        Value::Null => &v["toolUseResult"],
-                        r => r,
-                    };
-                    tool_end(b, result, parent.clone())
-                })
-                .collect(),
-            ("rate_limit_event", _) => models::rate_limit(&v["rate_limit_info"]),
-            ("result", _) => {
-                *state = Value::Null;
-                turn::result(&v)
-            }
-            _ => vec![Event::Unknown(line.into())],
-        });
-        events.extend(mark);
-        events.extend(tools::records(&v));
-        events
+        turn::parse_with(line, state)
     }
 
     fn timing(&self) -> Timing {

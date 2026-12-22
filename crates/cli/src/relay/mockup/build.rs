@@ -395,10 +395,10 @@ fn drop_unmerged(data: &Path, wid: &str) {
     crate::preview::release_held(&wdir);
     let _ = std::fs::remove_file(wdir.join("merge.json"));
     for (_, rec) in core::folder::claims(&wdir) {
-        if let Ok(_lock) = core::worktrees::lock(&rec) {
-            if core::worktrees::delete(&rec, true).is_ok() {
-                let _ = std::fs::remove_file(rec.join(core::worktrees::RECORD));
-            }
+        if let Ok(_lock) = core::worktrees::lock(&rec)
+            && core::worktrees::delete(&rec, true).is_ok()
+        {
+            let _ = std::fs::remove_file(rec.join(core::worktrees::RECORD));
         }
     }
     if let Ok(_lock) = core::worktrees::lock(&wdir) {

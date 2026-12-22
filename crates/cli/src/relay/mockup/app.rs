@@ -166,10 +166,12 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
+type WatchKey = (Option<SystemTime>, Vec<(String, bool)>);
+
 /// Watches a session's board file: the board, or null, when it changed.
 #[derive(Default)]
 pub struct Watch {
-    seen: Option<(Option<SystemTime>, Vec<(String, bool)>)>,
+    seen: Option<WatchKey>,
 }
 
 impl Watch {
