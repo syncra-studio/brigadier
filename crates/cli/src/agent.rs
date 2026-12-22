@@ -201,7 +201,7 @@ pub fn run(
             }
             return crate::relay::worded(data, me, args);
         }
-        Some("terminal") => return crate::relay::worded(data, me, args),
+        Some("terminal" | "notes") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),

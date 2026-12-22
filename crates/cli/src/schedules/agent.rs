@@ -61,6 +61,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         .chain(words.iter().map(|w| w.as_str()))
         .map(String::from)
         .collect();
+    let mut from_setup = false;
     if verb == "edit" || verb == "add" {
         let mut given: Value = match serde_json::from_str(words[takes - 1]) {
             Ok(v @ Value::Object(_)) => v,
@@ -71,7 +72,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             }
         };
         let known: &[&str] = match verb {
-            "add" => &["name", "when", "same", "limit", "decide"],
+            "add" => &["name", "when", "message", "same", "limit", "decide"],
             _ => &["name", "when", "limit", "decide"],
         };
         if let Some(k) = given
@@ -86,12 +87,48 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
                 known.join(", ")
             ));
         }
-        // What each run does is this chat's own start, kept as New schedule started it.
+        // New schedule's chat keeps its own start; any other lead chat takes its place, model and
+        // effort from this chat, and the message each run sends from the JSON.
         if verb == "add" {
-            let kept = (core::load(data, me).ok())
-                .and_then(|s| serde_json::from_str::<Vec<String>>(s.opts.get("scheduling")?).ok());
-            let Some(start) = kept else {
-                return refuse("Only a chat started from New schedule adds one.");
+            let spec = match core::load(data, me) {
+                Ok(s) => s,
+                Err(e) => return refuse(&e.to_string()),
+            };
+            let message = given
+                .as_object_mut()
+                .and_then(|o| o.remove("message"))
+                .map(|v| {
+                    v.as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(String::from)
+                        .ok_or_else(|| refuse("\"message\" must be a non-empty string."))
+                })
+                .transpose();
+            let message = match message {
+                Ok(m) => m,
+                Err(e) => return e,
+            };
+            let kept = (spec.opts.get("scheduling"))
+                .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok());
+            let start = match kept {
+                Some(mut start) => {
+                    from_setup = true;
+                    if let Some(msg) = message {
+                        set_text(&mut start, msg);
+                    }
+                    start
+                }
+                None => {
+                    let Some(msg) = message else {
+                        return refuse(
+                            "`add` needs \"message\" (what each run sends). `brigadier schedule --help` shows how.",
+                        );
+                    };
+                    match start_from(&spec, &msg) {
+                        Ok(s) => s,
+                        Err(e) => return refuse(&e.to_string()),
+                    }
+                }
             };
             given["start"] = json!(start);
             call[2] = given.to_string();
@@ -107,7 +144,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
                 _ => all.find(|s| s["id"] == words[1].as_str()),
             }
             .and_then(|s| serde_json::from_value(s.clone()).ok());
-            if let Some(s) = s.as_ref().filter(|_| verb == "add")
+            if let Some(s) = s.as_ref().filter(|_| verb == "add" && from_setup)
                 && let Err(e) = adopt(data, me, &s.id)
             {
                 eprintln!(
@@ -119,6 +156,51 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         }
         Err(e) => refuse(&e.to_string()),
     }
+}
+
+/// Replaces `--text`'s value in `start`, or appends it if missing.
+fn set_text(start: &mut Vec<String>, message: String) {
+    if let Some(i) = start.iter().position(|a| a == "--text") {
+        if i + 1 < start.len() {
+            start[i + 1] = message;
+        } else {
+            start.push(message);
+        }
+    } else {
+        start.extend(["--text".into(), message]);
+    }
+}
+
+/// `start` options for a schedule added from an ordinary lead chat: this chat's place, current
+/// agent, model, effort and permission level, and the given message.
+fn start_from(spec: &core::Spec, message: &str) -> io::Result<Vec<String>> {
+    let f = core::fold(&spec.dir, true)?.fold;
+    let run = crate::side::next_run(spec, &f);
+    let mut start = vec!["--backend".into(), run.backend];
+    if let Some(project) = &spec.project {
+        start.extend(["--project".into(), project.clone()]);
+    } else if !spec.cwd.is_empty()
+        && Path::new(&spec.cwd) != spec.dir.join("scratch")
+        && Path::new(&spec.cwd).is_dir()
+    {
+        start.extend(["--cwd".into(), spec.cwd.clone()]);
+    } else {
+        start.push("--scratch".into());
+    }
+    if let Some(model) = run.model {
+        start.extend(["--model".into(), model]);
+    }
+    if let Some(effort) = run.effort {
+        start.extend(["--effort".into(), effort]);
+    }
+    if run.fast {
+        start.push("--fast".into());
+    }
+    if let Some(level) = core::overnight::own_level(&spec.dir, &spec.level) {
+        start.extend(["--level".into(), level]);
+    }
+    start.extend(["--text".into(), message.to_string()]);
+    Ok(start)
 }
 
 /// The chat that set schedule `id` up is its first run from here on: it did the task once, and it

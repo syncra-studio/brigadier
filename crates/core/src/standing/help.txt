@@ -1,35 +1,36 @@
 brigadier: your tools for your own session and workers, the other sessions in Brigadier, the user's apps and your models.
 
-  brigadier sessions          yours and your workers first, with where each stands, then the other sessions
-  brigadier read <id>[#n]     a session's last messages, or around one reference; --user for only the user's own words
-  brigadier send <id> "…"    message another session; --wait for its answer
-  brigadier wait [<id>]       wait until a session, else one of your workers, stops working, up to a timeout
-  brigadier start --title "<name>" "<task>" [--brief "…"]   start a worker in its own worktree; --brief once, for all
-  brigadier start --reviewing <id>|session "<brief>"   a review by another agent, only when the user asks for one
-  brigadier stop <id>         stop a worker you started
-  brigadier new "<message>"   only when the user asks for a new session, or a fork: starts theirs, not a worker
-  brigadier models            the agents, models and efforts you may use
-  brigadier skill [name]      the user's skills and the agents' own commands, or one whole
+  brigadier sessions  yours and your workers first, with where each stands, then the other sessions
+  brigadier read <id>[#n]  a session's last messages, or around one reference; --user for only the user's own words
+  brigadier send <id> "…"  message another session; --wait for its answer
+  brigadier wait [<id>]  wait until a session, else one of your workers, stops working, up to a timeout
+  brigadier start --title "<name>" "<task>" [--brief "…"]  start a worker in its own worktree; --brief once, for all
+  brigadier start --reviewing <id>|session "<brief>"  a review by another agent, only when the user asks for one
+  brigadier stop <id>  stop a worker you started
+  brigadier new "<message>"  only when the user asks for a new session, or a fork: starts theirs, not a worker
+  brigadier models  the agents, models and efforts you may use
+  brigadier skill [name]  the user's skills and the agents' own commands, or one whole
   brigadier skill run <name>  run one on the agent that has it, in your folder, and wait for its result
-  brigadier notes [id]        the user's notes in your project, or one whole
-  brigadier spaces            the user's spaces, projects, folders and chats; change them only when asked
-  brigadier keep "<line>"     keep a goal change or a decision for good; it starts every fresh conversation
-  brigadier search "…"        every session's past: messages, tool calls, errors holding these words
-  brigadier show <target>     show a file, url, review, terminal or tab in your session; alone lists tabs
-  brigadier context           what the user sees in the app: view, tabs, devices, git
-  brigadier a2ui form|table|chart|show|update|help   inline widgets (forms, tables, charts, cards); help first
-  brigadier check "<cmd>"     a test or build once per tree: reused at the same snapshot, not run again
+  brigadier notes [id|add]  the user's notes in your project: read, or add when asked
+  brigadier schedule …  the user's scheduled chats: list, add or change when asked
+  brigadier spaces  the user's spaces, projects, folders and chats; change them only when asked
+  brigadier keep "<line>"  keep a goal change or a decision for good; it starts every fresh conversation
+  brigadier search "…"  every session's past: messages, tool calls, errors holding these words
+  brigadier show <target>  show a file, url, review, terminal or tab in your session; alone lists tabs
+  brigadier context  what the user sees in the app: view, tabs, devices, git
+  brigadier a2ui form|table|chart|show|update|help  inline widgets (forms, tables, charts, cards); help first
+  brigadier check "<cmd>"  a test or build once per tree: reused at the same snapshot, not run again
   brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while it runs
-  brigadier terminal …        the user's terminal tabs and ! commands: list, read their output; open one for the user
+  brigadier terminal …  the user's terminal tabs and ! commands: list, read their output; open one for the user
   brigadier mcp list|tools|call  the user's MCP servers, account connectors if on, and their tools
-  brigadier browser …         your own tab in Brigadier's browser: open a page, read it, take a screenshot
-  brigadier computer …        the user's desktop apps, in the background, when files, shell and CLIs can't
-  brigadier sim …             iOS Simulators and Android emulators: set up, install, launch, tap, type, logs, show; always these, never Apple's Simulator, Device Hub, simctl boot or the emulator's own window unless the user asked for one
-  brigadier mockup start "<brief>" --direction "<name>|<why>"…   a big UI change: first offer it on a question card, worded as `help mockup` says; never small fixes
-  brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, done
-  brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
-  brigadier instructions      the user's global rules and this project's rule files
-  brigadier help [command]    this, or one command's help; `help lead`, `help reviews`, `help repos`, `help commits` for those rules
+  brigadier browser …  your own tab in Brigadier's browser: open a page, read it, take a screenshot
+  brigadier computer …  the user's desktop apps, in the background, when files, shell and CLIs can't
+  brigadier sim …  iOS Simulators and Android emulators: set up, install, launch, tap, type, logs, show; always these, never Apple's Simulator, Device Hub, simctl boot or the emulator's own window unless the user asked for one
+  brigadier mockup start "<brief>" --direction "<name>|<why>"…  a big UI change: first offer it on a question card, worded as `help mockup` says; never small fixes
+  brigadier overnight …  the user's Overnight, only once they turned it on: ready, decided, done
+  brigadier repo <name>  in a chat on a folder of repos: your own copy of a repo, before your first edit there
+  brigadier instructions  the user's global rules and this project's rule files
+  brigadier help [command]  this, or one command's help; `help lead`, `help reviews`, `help repos`, `help commits` for those rules
 
 Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
 A change in a file one of your workers made or touched goes to that worker (`send`), however small; any other very small change, do it yourself. A worker (`start`) is for independent parts that aren't very small, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, computer use, simulators and driving a page (a flow, forms, a UI test), each on the job that covers it; a quick look at a page stays in your own `brigadier browser` tab. Your own subagents are for read-only look-ups. If the user says who does a job, that wins.
