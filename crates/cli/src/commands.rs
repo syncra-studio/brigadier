@@ -98,6 +98,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if let Some(l) = commands.as_array_mut().filter(|_| picked) {
         l.retain(|c| c["instant"] != true);
     }
+    // One added to an agent since is in the library first, without Settings opened.
+    crate::plugins::sync_now(data);
     // The user's skills removed or not on for the project, whichever agent lists them; Brigadier's
     // own controls, whose CLI text never goes; servers, which are `/mcp`'s, not rows [D54].
     let hidden = core::library::hidden(data, project.as_deref());
