@@ -68,7 +68,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   // Importing, a dialog over the page, reads other browsers' profiles, each system's own way (crates/browser-data).
   { id: "browser", label: "Browser", formerly: ["Import Browser Data"], icon: Globe, tone: "bg-group-blue", group: "Browser", component: BrowserPage, rows: [...Object.values(BROWSER_ROWS), ...Object.values(BROWSER_IMPORT_ROWS)] },
   // Logins and secrets agents fill by reference, never seeing them (crates/cli/src/browser/vault).
-  { id: "vault", label: "Brigadier Vault", formerly: ["Passwords", "Credentials", "Apple Passwords", "Autofill"], icon: Key, tone: "bg-group-grey", group: "Browser", component: VaultPage, rows: Object.values(VAULT_ROWS) },
+  { id: "vault", label: "Brigadier Vault", formerly: ["Passwords", "Credentials", "Apple Passwords", "Autofill"], icon: Key, tone: "bg-group-grey", group: "Browser", component: VaultPage, rows: Object.values(VAULT_ROWS).filter((row) => row !== VAULT_ROWS.autoLock || window.brigadier?.platform === "darwin") },
   { id: "storage", label: "Storage", icon: Storage, tone: "bg-group-brown", group: "Data", component: StoragePage, rows: Object.values(STORAGE_ROWS) },
   { id: "archived", label: "Archived", icon: Archive, tone: "bg-group-grey", group: "Data", component: ArchivedPage, rows: Object.values(ARCHIVED_ROWS) },
 ];

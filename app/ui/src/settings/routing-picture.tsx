@@ -42,7 +42,7 @@ export function Picture({ rows, groups, coder, does }: { rows: Row[]; groups: Mo
             ? stuck
             : standing
               ? `Standing in for ${agentName(groups, standing.agent)}`
-              : because(doing, coder && agentName(groups, coder.agent));
+              : because(doing, coder?.agent);
         return (
           <div key={key} data-slot="who-does-what" className="flex">
             <div className="grid min-w-0 flex-1 auto-rows-fr @card-narrow:w-76 @card-narrow:flex-initial">
