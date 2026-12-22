@@ -13,7 +13,7 @@ pub const NO_GIT: &str = "Git isn't installed.";
 const MISSING: &str = "";
 
 /// `windowless("git")`, failing with `NotFound` instead of opening Apple's popup on macOS when
-/// `PATH` resolves to Apple's stub and no Command Line Tools are installed.
+/// only Apple's stub is there and no Command Line Tools are installed.
 pub fn git() -> Command {
     git_in(std::env::var_os("PATH").as_deref())
 }
@@ -65,6 +65,8 @@ mod mac {
     use std::time::{Duration, Instant};
 
     const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+    // An app opened from the Dock has a PATH without these.
+    const HOMEBREW: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
     // Short cooldown avoids spawning `xcode-select -p` repeatedly on hot paths while never
     // permanently caching a negative result if the user installs Command Line Tools meanwhile.
     const RECHECK: Duration = Duration::from_secs(2);
@@ -92,9 +94,11 @@ mod mac {
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     }
 
-    fn find_git(path: Option<&OsStr>) -> Option<PathBuf> {
+    /// Each git on `path`, then Homebrew's.
+    fn gits(path: Option<&OsStr>) -> impl Iterator<Item = PathBuf> {
         let dirs = path.unwrap_or_else(|| OsStr::new(DEFAULT_PATH));
-        std::env::split_paths(dirs).find_map(|dir| {
+        let all = std::env::split_paths(dirs).chain(HOMEBREW.map(PathBuf::from));
+        all.filter_map(|dir| {
             let dir = if dir.as_os_str().is_empty() {
                 Path::new(".")
             } else {
@@ -135,7 +139,7 @@ mod mac {
                     && std::str::from_utf8(&o.stdout)
                         .ok()
                         .map(str::trim)
-                        .is_some_and(|dir| !dir.is_empty() && Path::new(dir).is_dir())
+                        .is_some_and(|dir| executable(&Path::new(dir).join("usr/bin/git")))
             });
         if ok {
             state.ready.store(true, Ordering::Release);
@@ -156,12 +160,8 @@ mod mac {
         if state.ready.load(Ordering::Acquire) {
             return Command::new("git");
         }
-        let Some(found) = find_git(path) else {
-            return Command::new(super::MISSING);
-        };
-        if !same_file(&found, stub) || tools_installed(xcode_select, state) {
-            return Command::new(found);
-        }
-        Command::new(super::MISSING)
+        let found =
+            gits(path).find(|g| !same_file(g, stub) || tools_installed(xcode_select, state));
+        Command::new(found.unwrap_or_else(|| super::MISSING.into()))
     }
 }
