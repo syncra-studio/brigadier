@@ -281,6 +281,7 @@ pub fn rules(spec: &Spec) -> Value {
         all.extend(PATHS.iter().map(|p| rule("shell", p, "ask")));
         all.extend(RISKY.split('|').map(|c| rule("shell", c, "ask")));
     }
+    all.extend(super::grants::drawings(spec));
     all.extend(secrets);
     all.extend(folder);
     all.into()

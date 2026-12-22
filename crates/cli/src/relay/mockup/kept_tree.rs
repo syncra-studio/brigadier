@@ -10,7 +10,6 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 const MANIFEST: &str = ".worktree.json";
@@ -164,7 +163,7 @@ fn no_symlink_between(root: &Path, target: &Path) -> bool {
 }
 
 fn git_raw(wt: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
-    let mut cmd = Command::new("git");
+    let mut cmd = brigadier_frames::spawn::git();
     for key in [
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -348,10 +347,15 @@ pub(super) fn restore(tree: &DesignerTree, from: &Path) -> Result<(), String> {
     let _lock = core::worktrees::lock(&tree.wdir).map_err(|e| e.to_string())?;
     let current = diff_tree(tree).map_err(|e| format!("Could not inspect worktree: {e}"))?;
 
+    // One too big to be saved with a version stays as it is: it could never come back.
+    let too_big =
+        |rel: &str| fs::symlink_metadata(tree.wt.join(rel)).is_ok_and(|m| m.len() > MAX_FILE_BYTES);
+    saved.retain(|rel| !too_big(rel));
+
     let mut checkout_base = Vec::new();
     let mut remove = BTreeSet::new();
     for rel in &current.in_base {
-        if !saved.contains(rel) && !deleted.contains(rel) {
+        if !saved.contains(rel) && !deleted.contains(rel) && !too_big(rel) {
             checkout_base.push(rel.clone());
         }
     }
@@ -371,9 +375,7 @@ pub(super) fn restore(tree: &DesignerTree, from: &Path) -> Result<(), String> {
     }
     for rel in &remove {
         let dst = tree.wt.join(rel);
-        // One too big to be saved with a version stays: it could never come back.
-        let fits = fs::metadata(&dst).is_ok_and(|m| m.len() <= MAX_FILE_BYTES);
-        if fits && no_symlink_between(&tree.wt, &dst) && dst.is_file() {
+        if !too_big(rel) && no_symlink_between(&tree.wt, &dst) && dst.is_file() {
             let _ = fs::remove_file(&dst);
             prune_empty_parents(&tree.wt, &dst);
         }

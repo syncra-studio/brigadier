@@ -145,6 +145,7 @@ pub(super) fn building(
         }
         None => None,
     };
+    let server = url.and_then(|u| super::plain::remember(data, owner, me, u));
     let (b, first) = board::update_on(
         &dir,
         |b| b.id == id,
@@ -171,8 +172,8 @@ pub(super) fn building(
                 f.state = "drawing".into();
             }
             if let Some(u) = url {
-                let server = super::plain::remember(data, owner, me, u);
-                (f.url, f.at, f.step, f.server) = (u.into(), now_ms(), None, server);
+                (f.url, f.at, f.step) = (u.into(), now_ms(), None);
+                f.server = server.clone();
             }
             if let Some(png) = &shot {
                 f.shot = cmd::keep(&dir, owner, &fid, png)
@@ -322,6 +323,7 @@ pub(super) fn built(
     let png = screen(url, picked.w < 600.0).map_err(|e| {
         format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
     })?;
+    let server = super::plain::remember(data, owner, me, url);
     board::update_on(
         &dir,
         |b| b.id == id,
@@ -333,11 +335,10 @@ pub(super) fn built(
                 return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
             }
             let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
-            let server = super::plain::remember(data, owner, me, url);
             let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
             (f.url, f.shot, f.state, f.step, f.at) =
                 (url.into(), Some(shot), "ready".into(), None, now_ms());
-            f.server = server.or(f.server.take());
+            f.server = server.clone().or(f.server.take());
             if b.agent(me).is_none() {
                 b.add_agent(me, "builder", &fid, "Builder", "");
             }
@@ -387,30 +388,9 @@ fn already_merged(data: &Path, wid: &str) -> bool {
             .any(|(_, r)| merged_rec(r))
 }
 
-/// Drops a stopped builder's unmerged worktree, branch and claimed repo copies.
-fn drop_unmerged(data: &Path, wid: &str) {
-    let wdir = core::session_dir(data, wid);
-    crate::preview::release_held(&wdir);
-    let _ = std::fs::remove_file(wdir.join("merge.json"));
-    for (_, rec) in core::folder::claims(&wdir) {
-        if let Ok(_lock) = core::worktrees::lock(&rec)
-            && core::worktrees::delete(&rec, true).is_ok()
-        {
-            let _ = std::fs::remove_file(rec.join(core::worktrees::RECORD));
-        }
-    }
-    if let Ok(_lock) = core::worktrees::lock(&wdir) {
-        if let Err(e) = core::worktrees::delete(&wdir, true) {
-            eprintln!("brigadierd: board stop drop worktree {wid}: {e}");
-        } else {
-            let _ = std::fs::remove_file(wdir.join(core::worktrees::RECORD));
-        }
-    }
-}
-
 /// Stops building `frame` (the picked direction or its Built frame): ends its builder, drops its
 /// unmerged work, clears the pick and removes the Built frame so the board is as before Build this.
-/// Refuses without undoing if the builder already merged.
+/// Refuses without undoing if the builder already merged or didn't stop.
 pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, String> {
     let dir = core::session_dir(data, session);
     let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
@@ -434,21 +414,30 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, S
     {
         return Err("This build already merged, so stopping it won't undo those changes.".into());
     }
+    // One whose worker was deleted has nothing left to stop.
+    builders.retain(|w| crate::workers::record(data, session, w).is_some());
     let before = b.clone();
+    let build = |b: &Board| {
+        let built = b.frames.iter().filter(|f| f.kind == "built");
+        let built: Vec<String> = built.map(|f| f.id.clone()).collect();
+        (b.id, b.picked.clone(), b.build_cid.clone(), built)
+    };
     let stop_builders = |ids: &[String]| -> Result<(), String> {
         if ids.is_empty() {
             return Ok(());
         }
         let mut args = vec!["workers".into(), session.into(), "stop".into()];
         args.extend(ids.iter().cloned());
-        if let Err(e) = crate::workers::run(data, &args) {
-            eprintln!("brigadierd: board build stop: {e}");
-        }
+        let kept = |e: String| format!("The builder didn't stop, so its work was kept: {e}");
+        crate::workers::run(data, &args).map_err(|e| kept(e.to_string()))?;
         for w in ids {
             let _ = crate::workers::write_ended(data, w, false);
             let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while crate::workers::result_writing(w) && std::time::Instant::now() < until {
                 std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            if crate::workers::result_writing(w) {
+                return Err(kept("it's still finishing. Try again in a moment.".into()));
             }
         }
         if ids.iter().any(|w| already_merged(data, w)) {
@@ -458,13 +447,20 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, S
             );
         }
         for w in ids {
-            drop_unmerged(data, w);
+            super::stop::drop_unmerged(data, w);
         }
         Ok(())
     };
     stop_builders(&builders)?;
-    let (board, cid) = board::update(&dir, |b| {
+    let (board, (cid, same)) = board::update(&dir, |b| {
         let at = b.bring(|b| b.id == fid);
+        // Another build was picked while this one's builder stopped: that one goes on.
+        if build(b) != build(&before) {
+            if let Some(i) = at {
+                b.swap(i);
+            }
+            return Ok((None, false));
+        }
         let old: Vec<String> = (b.frames.iter())
             .filter(|o| o.kind == "built")
             .map(|o| o.id.clone())
@@ -483,8 +479,11 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, S
         if let Some(i) = at {
             b.swap(i);
         }
-        Ok(cid)
+        Ok((cid, true))
     })?;
+    if !same {
+        return Ok(board);
+    }
     if let Some(cid) = cid {
         unqueue(data, session, &cid);
     }
@@ -493,6 +492,8 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, S
         .filter(|r| !builders.contains(&r.wid) && awaits(&before, &r.brief).is_some())
         .map(|r| r.wid)
         .collect();
-    let _ = stop_builders(&raced);
+    if let Err(e) = stop_builders(&raced) {
+        eprintln!("brigadierd: board build stop: {e}");
+    }
     Ok(board)
 }

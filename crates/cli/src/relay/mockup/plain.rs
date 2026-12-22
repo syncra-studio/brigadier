@@ -8,7 +8,7 @@ use brigadier_core as core;
 use brigadier_core::board::Server;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn to_server(data: &Path, owner: &str, s: crate::preview::Served) -> Option<Server> {
     if s.session == owner && s.name == live::SERVER {
@@ -127,18 +127,7 @@ fn up_preview(
         used = alt_name(frame);
         reply = run_preview(dir, &used, command, &login, cwd)?;
     }
-    let until = Instant::now() + Duration::from_secs(60);
-    let mut url = reply["url"].as_str().map(String::from);
-    while url.is_none() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(300));
-        let Ok(v) = crate::preview::hold_on(dir, &[used.clone()], None) else {
-            break;
-        };
-        if v["state"] == "not running" {
-            return Err("This page's server exited before it answered.".into());
-        }
-        url = v["url"].as_str().map(String::from);
-    }
-    let url = url.ok_or("This page's server didn't answer.")?;
+    let url = live::answered(dir, &used, &reply)
+        .map_err(|e| format!("This page's server didn't start: {e}."))?;
     Ok(servers::origin(&url).replacen("://0.0.0.0", "://localhost", 1))
 }

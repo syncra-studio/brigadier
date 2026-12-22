@@ -129,7 +129,7 @@ pub(super) fn again(data: &Path, owner: &str, frame: &str, change: &str) {
 }
 
 /// A designer the board couldn't reach with `change`: it leaves its frame, and a new one starts
-/// there with it.
+/// there with it. A builder's frame shows its build failed, its work kept, with Continue.
 pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
     let dir = core::session_dir(data, owner);
     let gone = board::update_on(
@@ -137,13 +137,17 @@ pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
         |b| b.agent(wid).is_some(),
         |b| {
             let a = (b.agent_mut(wid))
-                .filter(|a| a.role == "designer" && a.state != "waiting")
+                .filter(|a| a.state != "waiting")
                 .ok_or("")?;
             (a.state, a.line) = ("failed".into(), "Couldn't be reached".into());
-            Ok(a.frame.clone())
+            let (frame, designs) = (a.frame.clone(), a.role == "designer");
+            if !designs && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing") {
+                (f.state, f.step) = ("failed".into(), None);
+            }
+            Ok(designs.then_some(frame))
         },
     );
-    if let Ok((_, frame)) = gone {
+    if let Ok((_, Some(frame))) = gone {
         again(data, owner, &frame, change);
     }
 }
@@ -294,7 +298,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
     });
     let at = brigadier_frames::log::now_ms();
     enum Note {
-        Ready(String, String, String, u32),
+        Ready(String, String, String, u32, u64),
         Failed(String, String, String, u64, String),
     }
     let told = board::update_on(
@@ -334,7 +338,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
                         (f.versions, f.version) = (v, v);
                     }
                     (f.state, f.at) = ("ready".into(), at);
-                    note = Some(Note::Ready(title, frame.clone(), name, f.versions));
+                    note = Some(Note::Ready(title, frame.clone(), name, f.versions, at));
                 } else {
                     let why = match &checked {
                         Some(Err(e)) => e.clone(),
@@ -374,8 +378,8 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
     }
     if let Ok((_, (_, Some(note)))) = &told {
         match note {
-            Note::Ready(title, frame, name, ver) => {
-                super::notify_ready(data, parent, title, frame, name, *ver);
+            Note::Ready(title, frame, name, ver, at) => {
+                super::notify_ready(data, parent, title, frame, name, *ver, *at);
             }
             Note::Failed(title, frame, name, at, why) => {
                 super::notify_failed(data, parent, title, frame, name, *at, why);

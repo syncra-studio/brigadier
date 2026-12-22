@@ -69,6 +69,7 @@ pub(super) fn notify_ready(
     frame: &str,
     name: &str,
     ver: u32,
+    at: u64,
 ) {
     let v = if ver > 1 {
         format!(" (v{ver})")
@@ -76,7 +77,8 @@ pub(super) fn notify_ready(
         String::new()
     };
     let text = format!("Mockups: \"{title}\" — {frame} ({name}) is ready{v}.");
-    let key = format!("ready-{frame}-v{}", ver.max(1));
+    // Not by its version: that number comes again after an older one is restored or at the cap.
+    let key = format!("ready-{frame}-{at}");
     if let Err(e) = crate::workers::board_notice(data, owner, frame, &key, text) {
         eprintln!("brigadierd: board notice in {owner}: {e}");
     }

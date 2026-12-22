@@ -2,13 +2,13 @@
 
 use super::{ask, faults, live};
 use crate::sessions::servers;
-use brigadier_core::board;
+use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 pub(crate) const OFF: &str = "Mockups is off in Settings › Plugins.";
 /// Why a board agent can't open a tab: they show in front of the user.
@@ -166,31 +166,40 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
-type WatchKey = (Option<SystemTime>, Vec<(String, bool)>);
+/// How often a watch looks whether a page's worktree went, which the board's file doesn't tell.
+const LOOK: Duration = Duration::from_secs(2);
 
 /// Watches a session's board file: the board, or null, when it changed.
 #[derive(Default)]
 pub struct Watch {
-    seen: Option<WatchKey>,
+    at: Option<SystemTime>,
+    board: Option<Board>,
+    gone: Vec<(String, bool)>,
+    looked: Option<Instant>,
 }
 
 impl Watch {
+    /// Asked ten times a second: the board is read only when its file changed.
     pub fn changed(&mut self, data: &Path, session: &str, force: bool) -> Option<Value> {
         let dir = core::session_dir(data, session);
-        let on = crate::mods::mockups_on(data);
         let at = fs::metadata(board::path(&dir))
             .and_then(|m| m.modified())
             .ok()
-            .filter(|_| on);
-        let b = at.and_then(|_| board::read(&dir));
-        let mask = b
-            .as_ref()
-            .map_or_else(Vec::new, |b| super::kept::gone_mask(data, b));
-        let key = (at, mask);
-        if !force && self.seen.as_ref() == Some(&key) {
+            .filter(|_| crate::mods::mockups_on(data));
+        let new = force || at != self.at;
+        if new {
+            self.at = at;
+            self.board = at.and_then(|_| board::read(&dir));
+        } else if self.board.is_none() || self.looked.is_some_and(|l| l.elapsed() < LOOK) {
             return None;
         }
-        self.seen = Some(key);
-        Some(b.map_or(Value::Null, |b| super::kept::enrich_board(data, &b)))
+        self.looked = Some(Instant::now());
+        let b = self.board.as_ref();
+        let gone = b.map_or_else(Vec::new, |b| super::kept::gone_mask(data, b));
+        if !new && gone == self.gone {
+            return None;
+        }
+        self.gone = gone;
+        Some(b.map_or(Value::Null, |b| super::kept::enrich_board(data, b)))
     }
 }

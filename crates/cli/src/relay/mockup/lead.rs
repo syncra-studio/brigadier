@@ -79,9 +79,11 @@ pub(super) fn halt(data: &Path, owner: &str, a: &Args) -> Result<String, String>
     Ok("Stopped the board's agents.".into())
 }
 
-/// Reuses an unclaimed pending frame (from `ideas`) in place, if one is waiting on `b`.
+/// Reuses an unclaimed pending frame (from `ideas`) in place, if one is waiting on `b`; never one
+/// in `taken`, already given to another direction of this round.
 fn claim_pending(
     b: &mut Board,
+    taken: &[String],
     name: &str,
     why: Option<String>,
     level: Option<u8>,
@@ -96,6 +98,7 @@ fn claim_pending(
                 && f.state == "drawing"
                 && f.url.is_empty()
                 && b.on(&f.id, "designer").is_none()
+                && !taken.contains(&f.id)
         })
         .map(|f| f.id.clone())?;
     if let Some(f) = b.frame_mut(&id) {
@@ -172,9 +175,15 @@ pub(super) fn round(
         b.level = level.unwrap_or(b.level);
         let mut frames = Vec::new();
         for (name, why) in directions {
-            let id = if let Some(claimed) =
-                claim_pending(b, &name, why.clone(), level, brief.map(String::from), at)
-            {
+            let id = if let Some(claimed) = claim_pending(
+                b,
+                &frames,
+                &name,
+                why.clone(),
+                level,
+                brief.map(String::from),
+                at,
+            ) {
                 claimed
             } else {
                 let id = b.add_in(next, &name, why, at);
@@ -213,7 +222,15 @@ pub(super) fn add(
     let (b, frame) = board::update(&dir, |b| {
         open(b, a)?;
         let at = now_ms();
-        if let Some(id) = claim_pending(b, &name, why.clone(), level, brief.map(String::from), at) {
+        if let Some(id) = claim_pending(
+            b,
+            &[],
+            &name,
+            why.clone(),
+            level,
+            brief.map(String::from),
+            at,
+        ) {
             return Ok(id);
         }
         let id = b.add_direction(&name, why, at);
