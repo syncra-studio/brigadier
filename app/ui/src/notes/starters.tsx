@@ -7,16 +7,13 @@ import { runNote } from "../note/run";
 import { failure } from "../session/composer";
 import { newId } from "../session/store";
 import { HOME } from "../shell/tab-store";
+import { NOTE_STARTERS, NOTE_WORDS } from "../../../shared/notes";
 import { ALL, openNote } from "./route";
 
 /* The Notes page's main area while there are no notes yet (mockup C): a blank note or one laid out already. Its card is Scheduled's starters' too. */
 
-const STARTERS: { icon: ComponentType<{ className?: string }>; name: string; line: string; head: string; body: string }[] = [
-  { icon: StickyNote, name: "Blank note", line: "An empty page", head: "", body: "" },
-  { icon: ListBullets, name: "Checklist", line: "Steps to tick off", head: "✅ Checklist", body: "- [ ] First thing\n- [ ] Next thing\n" },
-  { icon: Chats, name: "Meeting notes", line: "Who, what, what's next", head: "🗓️ Meeting notes", body: "## Who\n\n## What we said\n\n## Next steps\n- " },
-  { icon: Bug, name: "Bug report", line: "What broke and how to see it", head: "🐛 Bug report", body: "## What happens\n\n## Steps\n1. \n\n## Expected\n" },
-];
+/** NOTE_STARTERS' icons, in its order. */
+const STARTER_ICONS = [StickyNote, ListBullets, Chats, Bug];
 
 export function StarterCard({ icon: Icon, name, line, ...props }: { icon: ComponentType<{ className?: string }>; name: string; line: string; onClick: () => void }) {
   return (
@@ -39,7 +36,7 @@ function start(project: string, head: string, body: string) {
   if (!head) return openNote({ project, note });
   if (writing) return;
   writing = true;
-  void runNote(HOME, project || null, ["write", note, head, body], STARTERS).then((reply) => {
+  void runNote(HOME, project || null, ["write", note, head, body], Starters).then((reply) => {
     writing = false;
     if (!reply.ok) showToast(failure(reply), { tone: "error" });
     else openNote({ project, note });
@@ -50,12 +47,12 @@ export function Starters({ project }: { project: string }) {
   return (
     <div className="m-auto flex w-full max-w-lg flex-col gap-5 px-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-lg font-semibold text-foreground">Start your first note</h1>
-        <p className="text-sm text-quiet-foreground">Pick a blank page or one that's laid out already. You can change everything after.</p>
+        <h1 className="text-lg font-semibold text-foreground">{NOTE_WORDS.first}</h1>
+        <p className="text-sm text-quiet-foreground">{NOTE_WORDS.firstLine}</p>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        {STARTERS.map((each) => (
-          <StarterCard key={each.name} icon={each.icon} name={each.name} line={each.line} onClick={() => start(project === ALL ? "" : project, each.head, each.body)} />
+        {NOTE_STARTERS.map((each, at) => (
+          <StarterCard key={each.name} icon={STARTER_ICONS[at]!} name={each.name} line={each.line} onClick={() => start(project === ALL ? "" : project, each.head, each.body)} />
         ))}
       </div>
     </div>
