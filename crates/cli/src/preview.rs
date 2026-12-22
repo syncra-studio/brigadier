@@ -6,6 +6,7 @@
 mod copy;
 mod memory;
 mod pages;
+mod process;
 mod share;
 
 use brigadier_core::{self as core, agent::SESSION};
@@ -23,6 +24,7 @@ pub(crate) use copy::end_all;
 pub(crate) use memory::critical;
 use pages::url;
 pub(crate) use pages::{Served, given, recorded, serves, serving};
+use process::{GRACE, group, stop};
 pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
 
 pub const HELP: &str = "brigadier preview [--all] [--json]
@@ -47,8 +49,6 @@ Stop what you started by its pid, --restart or --stop, never pkill/killall by na
 user's own Brigadier and apps too (macOS pkill reads options after the pattern as more patterns).
 Your session's ports are $BRIGADIER_PORT to +9, other sessions' others: use them for any you pin.";
 
-/// TERM, then this long before the KILL.
-const GRACE: Duration = Duration::from_secs(5);
 /// How long a start waits for its server to answer or print its address.
 const UP: Duration = Duration::from_secs(10);
 
@@ -432,55 +432,6 @@ fn list(dir: &Path, every: bool) -> Value {
         lines.join("\n")
     };
     json!({"ok": true, "previews": previews, "text": text})
-}
-
-/// Its group's members still alive, the leader the one it was if it's there, and what they started
-/// in groups of their own: pnpm runs a script in one.
-fn group(p: &Preview) -> Vec<procs::Proc> {
-    let all = procs::all();
-    let mut members = procs::group(&all, p.pid, p.start_us);
-    for m in members.clone() {
-        for d in procs::descendants(&all, m.pid) {
-            if !members.iter().any(|x| x.pid == d.pid) {
-                members.push(d);
-            }
-        }
-    }
-    members
-}
-
-/// TERM to its group and those its members lead, the KILL after the grace, and back once all are
-/// gone. The groups are taken first: a member whose parent ends is no longer its descendant.
-fn stop(p: &Preview) -> io::Result<()> {
-    let mut groups = vec![(p.pid, p.start_us)];
-    groups.extend(
-        (group(p).into_iter()).filter_map(|m| (m.pgid == m.pid).then_some((m.pid, m.start_us))),
-    );
-    groups.sort();
-    groups.dedup();
-    let alive = || {
-        let all = procs::all();
-        (groups.iter()).any(|&(g, at)| !procs::group(&all, g, at).is_empty())
-    };
-    groups
-        .iter()
-        .for_each(|&(g, at)| _ = procs::term_group(g, at));
-    let until = Instant::now() + GRACE;
-    while alive() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    groups
-        .iter()
-        .for_each(|&(g, at)| _ = procs::kill_group(g, at));
-    let until = Instant::now() + Duration::from_secs(2);
-    while alive() {
-        if Instant::now() >= until {
-            return Err(io::Error::other(format!("process {} didn't stop", p.pid)));
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    copy::end_daemon(&p.log.with_extension("data"));
-    Ok(())
 }
 
 fn answer(name: &str, p: &Preview, how: &str, owner: &str, json: bool) -> Value {

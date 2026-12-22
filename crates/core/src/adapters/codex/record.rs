@@ -6,7 +6,7 @@ use super::Codex;
 use crate::Spec;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -238,4 +238,73 @@ pub(super) fn forget_thread(codex: &Codex, spec: &Spec, id: &str) -> Result<(), 
         let _ = std::fs::remove_file(&lock);
     }
     Ok(())
+}
+
+pub(super) fn transcript(codex: &Codex, spec: &Spec, resume: &str) -> Option<(u64, u64)> {
+    let (mut texts, mut tools) = (0, 0);
+    for path in codex.external(spec, resume) {
+        if !path
+            .file_name()?
+            .to_string_lossy()
+            .ends_with(&format!("-{resume}.jsonl"))
+        {
+            continue;
+        }
+        for v in std::fs::read_to_string(path)
+            .ok()?
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        {
+            if v["type"] != "response_item" {
+                continue;
+            }
+            match s(&v, &["payload", "type"]) {
+                "message" if s(&v, &["payload", "role"]) == "assistant" => texts += 1,
+                t if t.ends_with("_call") => tools += 1,
+                _ => {}
+            }
+        }
+    }
+    Some((texts, tools))
+}
+
+pub(super) fn diffs(resume: &str, turn: u64) -> Option<Vec<Vec<(String, String)>>> {
+    crate::check_id(resume).ok()?;
+    // Its home now, else the default one a session from before CODEX_HOME was passed keeps [D186].
+    let homes = [super::super::own_home(".codex"), home_path(".codex")];
+    let path = (homes.iter()).find_map(|h| rollouts(h, &[format!("-{resume}.jsonl")]).pop())?;
+    let (mut turns, mut edits) = (0, vec![]);
+    for v in std::fs::read_to_string(path)
+        .ok()?
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+    {
+        let p = &v["payload"];
+        match s(p, &["type"]) {
+            "task_started" => turns += 1,
+            "item_completed" if turns == turn + 1 && p["item"]["type"] == "FileChange" => {
+                let files = p["item"]["changes"].as_object()?;
+                edits.push(files.iter().map(|(f, c)| (f.clone(), diff(c))).collect());
+            }
+            _ => {}
+        }
+    }
+    (turns > turn).then_some(edits)
+}
+
+/// The thread and the agents it spawned, by the ids its log holds.
+pub(super) fn spawned(codex: &Codex, spec: &Spec, resume: &str) -> Vec<String> {
+    let mut ids = BTreeSet::from([resume.to_string()]);
+    let mut backend = String::new();
+    let _ = crate::read(&spec.dir, |item| {
+        if let Some(b) = item["backend"].as_str() {
+            backend = b.into();
+        }
+        if backend == codex.name() && item["kind"] == "tool" && item["name"] == "spawn_agent" {
+            ids.insert(s(item, &["id"]).into());
+        }
+    });
+    ids.into_iter()
+        .filter(|id| crate::check_id(id).is_ok())
+        .collect()
 }

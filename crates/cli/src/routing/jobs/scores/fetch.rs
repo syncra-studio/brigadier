@@ -35,8 +35,7 @@ fn curl_bytes(url: &str, post_json: Option<&str>) -> Option<Vec<u8>> {
     run(&mut cmd).or_else(|| run(&mut cmd))
 }
 
-fn upsert_row(
-    models: &mut BTreeMap<String, SourceModel>,
+struct RowInput {
     key: String,
     name: String,
     org: String,
@@ -44,7 +43,18 @@ fn upsert_row(
     effort: String,
     score: f64,
     cost: Option<f64>,
-) {
+}
+
+fn upsert_row(models: &mut BTreeMap<String, SourceModel>, row: RowInput) {
+    let RowInput {
+        key,
+        name,
+        org,
+        agent,
+        effort,
+        score,
+        cost,
+    } = row;
     if key.is_empty() || !score.is_finite() {
         return;
     }
@@ -128,13 +138,15 @@ pub(super) fn fetch_tb() -> Option<SourceBoard> {
         let name = strip_parens(label).trim().to_string();
         upsert_row(
             &mut models,
-            canonical_key(label),
-            name,
-            org,
-            agent,
-            effort,
-            acc,
-            cost,
+            RowInput {
+                key: canonical_key(label),
+                name,
+                org,
+                agent,
+                effort,
+                score: acc,
+                cost,
+            },
         );
     }
     (!models.is_empty()).then(|| SourceBoard {
@@ -232,13 +244,15 @@ pub(super) fn fetch_eci() -> Option<SourceBoard> {
         let effort = extract_effort(raw).to_string();
         upsert_row(
             &mut models,
-            canonical_key(raw),
-            name,
-            org,
-            String::new(),
-            effort,
-            score,
-            None,
+            RowInput {
+                key: canonical_key(raw),
+                name,
+                org,
+                agent: String::new(),
+                effort,
+                score,
+                cost: None,
+            },
         );
     }
     (!models.is_empty()).then(|| SourceBoard {
@@ -285,13 +299,15 @@ pub(super) fn fetch_lmarena(cfg: &str, cat: &str, score_col: &str) -> Option<Sou
             let effort = extract_effort(raw).to_string();
             upsert_row(
                 &mut models,
-                canonical_key(raw),
-                name,
-                org,
-                String::new(),
-                effort,
-                score,
-                None,
+                RowInput {
+                    key: canonical_key(raw),
+                    name,
+                    org,
+                    agent: String::new(),
+                    effort,
+                    score,
+                    cost: None,
+                },
             );
         }
         let total = page["num_rows_total"].as_u64().unwrap_or(0) as usize;
@@ -325,13 +341,15 @@ pub(super) fn migrate_v2_images(bytes: &[u8], now: u64) -> Option<SourceBoard> {
             if let Some(score) = s["text_to_image"].as_f64().filter(|x| x.is_finite()) {
                 upsert_row(
                     &mut models,
-                    k.clone(),
-                    k.clone(),
-                    org.clone(),
-                    String::new(),
-                    eff.clone(),
-                    score,
-                    None,
+                    RowInput {
+                        key: k.clone(),
+                        name: k.clone(),
+                        org: org.clone(),
+                        agent: String::new(),
+                        effort: eff.clone(),
+                        score,
+                        cost: None,
+                    },
                 );
             }
         }
