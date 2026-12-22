@@ -179,7 +179,7 @@ def measure(raw):
             # The old agent's summary just before the new one starts is the switch's own handover, not a start on the new agent.
             handover = any(x['origin'] == 'summary' and 0 <= sp['ts'] - x['ts'] < 5000 for x in r['intents'])
             if role == 'lead' and sw and sp['ts'] >= sw['at'] and not handover:
-                a = sw['agent']; exp = dict(agent=a, model=MODEL.get(a), effort='high'); why = f'switched by the owner to {a}: the lead job (Plan and orchestrate) on {a}'
+                a = sw['agent']; exp = dict(agent=a, model=MODEL.get(a), effort='high'); why = f'switched by the owner to {a}: the lead job (Plan & orchestrate) on {a}'
             elif role == 'lead':
                 # A lead starts on the run's model for its agent (BENCH_MODELS); OpenCode with no effort (live.mjs).
                 exp = dict(agent=s['agent'], model=MODEL.get(s['agent']), effort='high' if s['agent'] != 'opencode' else None); why = 'asked by the owner (start --model)'

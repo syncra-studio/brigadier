@@ -40,11 +40,10 @@ export function routing(agent) {
   const e = (a, effort) => (a === 'opencode' ? { agent: a, model: MODEL[a] } : { agent: a, model: MODEL[a], effort })
   const small = (a) => e(a, 'low')
   return { rules: [], jobs: [
-    { name: 'Write code', for: 'Writing or changing code, with its tests.', entries: [e(agent, 'high'), e(other, 'high')] },
-    { name: 'Look into the codebase', for: 'Reading and analysing code without changing it: tracing, audits, explaining how something works. Not reviews.', entries: [small(agent), small(other)] },
-    { name: 'Research the web', for: 'Finding and reading sources on the web, and summing them up with links.', entries: [e(agent, 'medium')] },
-    { name: 'Plan and orchestrate', for: 'Planning or designing a change, splitting it into jobs and leading the workers.', entries: [e(agent, 'high')] },
-    { name: 'Quick actions', for: 'Fast, small steps: computer use, a lookup, a one-line edit.', entries: [small(agent), small(other)] },
+    { name: 'Write code', for: 'Writing or changing code, features, refactors, and tests.', entries: [e(agent, 'high'), e(other, 'high')] },
+    { name: 'Investigate & solve', for: 'Root-cause debugging, tracing, audits, codebase analysis, and deep web research with sourced solutions.', entries: [small(agent), small(other)] },
+    { name: 'Quick actions', for: 'Driving the browser, simulators, and computer use, plus fast lookups, small edits, and simple checks.', entries: [small(agent), small(other)] },
+    { name: 'Plan & orchestrate', for: 'Lead backup on usage limits, plus delegated planning, architecture, and complex coordination.', entries: [e(agent, 'high')] },
     { name: 'Review', for: 'Adversarial reviews: try to break code or a plan.', entries: [e(other, 'high'), e(agent, 'high')] },
     { name: 'Images', for: 'Making or editing images, when your agent has no image tool of its own.', entries: [e('codex', 'medium')] },
   ] }
