@@ -29,7 +29,8 @@ const subscribe = (listener: () => void) => (listeners.add(listener), () => list
 export const useNoteTitle = (note: string) => useSyncExternalStore(subscribe, () => titles.get(note)) || UNTITLED_NOTE;
 export const useKnownNoteTitle = (note: string) => useSyncExternalStore(subscribe, () => (note ? titles.get(note) : undefined));
 export const useNoteEmoji = (note: string) => useSyncExternalStore(subscribe, () => (note ? (emojis.get(note) ?? null) : null));
-export const useNoteProject = (note: string) => useSyncExternalStore(subscribe, () => (note ? noteProjects.get(note) : undefined));
+export const noteProject = (note: string) => noteProjects.get(note);
+export const useNoteProject = (note: string) => useSyncExternalStore(subscribe, () => (note ? noteProject(note) : undefined));
 
 /** Scrolls `scroller` just enough so the active caret in `root` sits clear above the floating minichat. */
 export function keepCaretClear(scroller: HTMLElement | null, root: HTMLElement | null): void {

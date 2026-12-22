@@ -7,6 +7,7 @@ import { userUsed } from "../browser/pause";
 import { type Peek, peek, peekHost } from "../browser/peek";
 import { useDaemonProjects, view } from "../daemon";
 import { draftKey, homeProject, setHomeDraft, useHomeDraft } from "../home/start";
+import { noteProject, useNoteProject } from "../note/meta";
 import { deletedNotes, notesPageOf } from "../notes/route";
 import { store } from "../onboarding/api";
 import { visit } from "../palette/visits";
@@ -195,7 +196,10 @@ function keyOf(place: Place): string | null {
   if (owner === null || tab === undefined) return null;
   if (kind === "notes") return "page:notes";
   if (kind === "scheduled") return "page:scheduled";
-  if (kind === "schedule" && place.target) return `schedule:${place.target}`;
+  // By itself, not its tab, so one closed since is still listed; a note once its project is read.
+  const target = kind === "note" || kind === "schedule" ? readTabsOf(owner)?.tabs.find((each) => each.id === tab)?.target : undefined;
+  if (kind === "schedule" && target) return `schedule:${target}`;
+  if (kind === "note" && target) return noteProject(target) === undefined ? null : `note:${noteProject(target)}:${target}`;
   if (kind && kind !== "new") return `tab:${owner}:${tab}`;
   return hash === "" ? place.project ? `project:${place.project}` : null : `session:${owner}`;
 }
@@ -215,7 +219,8 @@ export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
   useHistory();
   const now = placeNow();
   const page = useBrowserPage(pageOf(now.place) ?? "");
-  const key = JSON.stringify([now, page?.ready, page?.canGoBack, page?.canGoForward]);
+  const project = useNoteProject(now.place.kind === "note" ? (now.place.target ?? "") : "");
+  const key = JSON.stringify([now, page?.ready, page?.canGoBack, page?.canGoForward, project]);
   // A move to another page closes what was over the last one in the same task: one step, not two.
   useEffect(() => {
     const timer = setTimeout(look);
