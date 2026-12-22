@@ -259,7 +259,7 @@ pub fn claim(spec: &Spec, name: &str) -> io::Result<String> {
         .display()
         .to_string();
     let dirty = (from.as_deref().and_then(worktrees::folder)).is_some_and(|f| {
-        brigadier_frames::spawn::windowless("git")
+        brigadier_frames::spawn::git()
             .arg("-C")
             .arg(f)
             .args(["status", "--porcelain"])

@@ -178,7 +178,7 @@ impl Store {
                 "-d",
                 "-q",
             ];
-            let mut cmd = brigadier_frames::spawn::windowless("git");
+            let mut cmd = brigadier_frames::spawn::git();
             for key in ["GIT_WORK_TREE", "GIT_INDEX_FILE"]
                 .into_iter()
                 .chain(STRIP_GIT_ENV)

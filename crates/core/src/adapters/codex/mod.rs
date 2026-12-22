@@ -61,6 +61,9 @@ impl Adapter for Codex {
     }
 
     fn bin(&self) -> (&'static str, &'static [&'static str]) {
+        #[cfg(windows)]
+        return ("codex", &["AppData/Local/Programs/OpenAI/Codex/bin", ".local/bin"]);
+        #[cfg(not(windows))]
         ("codex", &[".local/bin"])
     }
 

@@ -1,6 +1,9 @@
 //! Starting a child on pipes or on a terminal, and sizing the terminal. Nothing here knows what
 //! runs.
 
+mod git;
+pub use git::{NO_GIT, git, git_in, is_git, spawn_error};
+
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]

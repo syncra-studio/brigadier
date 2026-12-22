@@ -43,7 +43,7 @@ pub(super) fn run(data: &Path, me: &str) -> Value {
     let checkout = git::checkout(data, &git::Target::Session(me)).ok();
     let branch = checkout.as_ref().and_then(|c| git::sync::branch(c).ok());
     let head = checkout.as_ref().and_then(|c| {
-        let out = std::process::Command::new("git")
+        let out = brigadier_frames::spawn::git()
             .arg("-C")
             .arg(&c.root)
             .args(["log", "-1", "--format=%h %s"])

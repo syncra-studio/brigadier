@@ -41,7 +41,7 @@ pub fn turn_fence(data: &Path, folder: &Path) -> io::Result<Option<File>> {
 
 /// A prefix is literal, so appending a plain slug must still make a valid branch.
 pub fn check_prefix(prefix: &str) -> io::Result<()> {
-    let mut command = brigadier_frames::spawn::windowless("git");
+    let mut command = brigadier_frames::spawn::git();
     command.args(["check-ref-format", "--branch", &format!("{prefix}session")]);
     let out = crate::adapters::setup::run(&mut command, 5).map_err(io::Error::other)?;
     if out.status.success() && !prefix.starts_with('-') {
