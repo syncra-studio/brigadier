@@ -62,23 +62,44 @@ pub fn records(v: &Value) -> Vec<Event> {
 type Calls = BTreeMap<(String, u64), (Value, String)>;
 thread_local! {
     static CALLS: RefCell<Calls> = const { RefCell::new(BTreeMap::new()) };
-    /// Thinking blocks in a row up to the one each session is writing.
-    static THOUGHTS: RefCell<BTreeMap<String, u32>> = const { RefCell::new(BTreeMap::new()) };
+    /// Thinking blocks in a row up to the one each session is writing, and that one's words not shown yet.
+    static THOUGHTS: RefCell<BTreeMap<String, (u32, Option<String>)>> = const { RefCell::new(BTreeMap::new()) };
 }
 
+/// A thinking block written faster than this had no thinking in it: its words come at once, in a few ms, where the
+/// shortest thought takes half a second.
+const AT_ONCE_MS: u64 = 100;
+/// Words held till their block is whole, or known for a thought: those for the user are a sentence or two.
+const HELD: usize = 800;
+
 /// Whether the thinking block being written is really words for the user: what it says before a call, if longer than a
-/// sentence or two, comes as a thinking block of its own after its reasoning's
+/// sentence or two, comes as a thinking block of its own, after its reasoning's if it had any
 /// (platform.claude.com/docs/en/build-with-claude/thinking/progress-updates).
 fn told(v: &Value) -> bool {
-    THOUGHTS.with_borrow(|t| t.get(s(v, &["session_id"])).is_some_and(|&n| n > 1))
+    THOUGHTS.with_borrow(|t| t.get(s(v, &["session_id"])).is_some_and(|t| t.0 > 1))
 }
 
 /// A whole thinking block of the main reply.
 pub fn thought(v: &Value, text: &str) -> Event {
-    match told(v) {
+    let at_once = v["thinking_duration_ms"].as_u64();
+    match told(v) || at_once.is_some_and(|ms| ms < AT_ONCE_MS) {
         true => Event::Text(text.trim_end().into()),
         false => Event::Reasoning(text.into()),
     }
+}
+
+/// A piece of a lone block, once it's known for a thought: by the count of tokens it took, or its length.
+fn thinking(v: &Value, piece: String) -> Option<Event> {
+    THOUGHTS.with_borrow_mut(|t| {
+        let Some((_, held @ Some(_))) = t.get_mut(s(v, &["session_id"])) else {
+            return Some(Event::ReasoningDelta(piece));
+        };
+        let words = held.get_or_insert_default();
+        words.push_str(&piece);
+        let counted = v["event"]["delta"]["estimated_tokens"].as_u64() > Some(0);
+        (counted || words.len() > HELD)
+            .then(|| Event::ReasoningDelta(held.take().unwrap_or_default()))
+    })
 }
 
 /// What a call's input names it by, as `tool_start` reads them.
@@ -109,20 +130,21 @@ pub fn streamed(v: &Value) -> Vec<Event> {
             "thinking" | "redacted_thinking"
         );
         THOUGHTS.with_borrow_mut(|t| {
-            let n = t.entry(at.0.clone()).or_default();
+            let (n, held) = t.entry(at.0.clone()).or_default();
             *n = if thinks { *n + 1 } else { 0 };
+            *held = Some(String::new());
         });
     }
     let events = CALLS.with_borrow_mut(|calls| call(e, at, calls));
-    if !told(v) {
-        return events;
-    }
-    // Words, not a thought: no Thinking line.
-    let words = |event| match event {
-        Event::ReasoningDelta(t) => Some(Event::TextDelta(t)),
-        _ => None,
+    let told = told(v);
+    let sorted = |event| match event {
+        Event::ReasoningDelta(t) if told => Some(Event::TextDelta(t)),
+        Event::ReasoningDelta(t) => thinking(v, t),
+        // Words, not a thought: no Thinking line.
+        _ if told => None,
+        event => Some(event),
     };
-    events.into_iter().filter_map(words).collect()
+    events.into_iter().filter_map(sorted).collect()
 }
 
 fn call(e: &Value, at: (String, u64), calls: &mut Calls) -> Vec<Event> {
