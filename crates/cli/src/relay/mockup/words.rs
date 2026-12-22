@@ -67,7 +67,7 @@ Page: {page}{theme} Never commit.
 
 Steps:
 1. Briefly check the screen's existing copy/layout and theme CSS so your drawing fits the product.
-2. Build the whole screen cleanly in your folder: fill {w}×{h} edge to edge, use real copy (no filler), and make interactive controls work (tabs, menus, inputs, modals).
+2. Build the whole screen cleanly in your folder: fill {w}×{h} edge to edge, use real copy (no filler), and make interactive controls work (tabs, menus, inputs, modals). When designing a modal, dialog, menu, popover or sheet, open it on every load regardless of URL query parameters and include a control on the page to reopen it.
 3. Run `brigadier mockup done` when finished — it verifies your page is neither broken nor blank and saves the version. Fix any error it reports and run `done` again. (`brigadier mockup look` is optional if you want to inspect a screenshot.)
 
 Never use `brigadier browser` or `brigadier show`. Leave any dev server running.

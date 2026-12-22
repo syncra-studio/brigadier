@@ -178,13 +178,8 @@ impl Board {
     }
 
     /// `change` on the feature `is` holds for, on top while it runs.
-    pub fn with<T>(
-        &mut self,
-        is: impl Fn(&Board) -> bool,
-        change: impl FnOnce(&mut Board) -> T,
-    ) -> T {
-        let at = self.bring(is);
-        let out = change(self);
+    pub fn with<T>(&mut self, is: impl Fn(&Board) -> bool, change: impl FnOnce(&mut Board) -> T) -> T {
+        let (at, out) = (self.bring(is), change(self));
         if let Some(i) = at {
             self.swap(i);
         }
@@ -230,31 +225,19 @@ impl Board {
         self.all().find(|b| b.agent(agent).is_some())
     }
 
-    pub fn frame(&self, id: &str) -> Option<&Frame> {
-        self.frames.iter().find(|f| f.id == id)
-    }
+    pub fn frame(&self, id: &str) -> Option<&Frame> { self.frames.iter().find(|f| f.id == id) }
 
-    /// The frame an agent names by its id in any feature, else by its name in any case, this
-    /// feature's newest first.
+    /// The frame an agent names by its id in any feature, else by its name in any case, this feature's newest first.
     pub fn find_frame(&self, query: &str) -> Option<&Frame> {
-        let query = query.trim();
-        let name = query.to_lowercase();
+        let (query, name) = (query.trim(), query.trim().to_lowercase());
         (self.all().find_map(|b| b.frame(query))).or_else(|| {
             (self.all().flat_map(|b| b.frames.iter().rev())).find(|f| f.name.to_lowercase() == name)
         })
     }
 
-    pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
-        self.frames.iter_mut().find(|f| f.id == id)
-    }
-
-    pub fn agent(&self, id: &str) -> Option<&Agent> {
-        self.agents.iter().find(|a| a.id == id)
-    }
-
-    pub fn agent_mut(&mut self, id: &str) -> Option<&mut Agent> {
-        self.agents.iter_mut().find(|a| a.id == id)
-    }
+    pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> { self.frames.iter_mut().find(|f| f.id == id) }
+    pub fn agent(&self, id: &str) -> Option<&Agent> { self.agents.iter().find(|a| a.id == id) }
+    pub fn agent_mut(&mut self, id: &str) -> Option<&mut Agent> { self.agents.iter_mut().find(|a| a.id == id) }
 
     /// The live agent of a role on a frame, its newest first.
     pub fn on(&self, frame: &str, role: &str) -> Option<&Agent> {
@@ -270,14 +253,12 @@ impl Board {
     }
 
     pub fn next_pin(&self) -> u32 {
-        let pins = self.all().flat_map(|b| &b.pins);
-        pins.map(|p| p.n).max().unwrap_or(0) + 1
+        self.all().flat_map(|b| &b.pins).map(|p| p.n).max().unwrap_or(0) + 1
     }
 
     /// The newest round of directions, from 1.
     pub fn round(&self) -> u32 {
-        (self.frames.iter())
-            .filter(|f| f.kind == "direction")
+        (self.frames.iter().filter(|f| f.kind == "direction"))
             .map(|f| f.round.max(1))
             .max()
             .unwrap_or(1)
@@ -324,13 +305,37 @@ impl Board {
         id
     }
 
-    /// Removes frame `id`, its agents and its pins, and closes the horizontal gap after it in its row.
+    /// Removes frame `id`, its agents and its pins, and reflows rows in the way new frames are placed.
     pub fn remove_frame(&mut self, id: &str) -> Option<Frame> {
         let gone = self.frames.remove(self.frames.iter().position(|f| f.id == id)?);
         self.agents.retain(|a| a.frame != id);
         self.pins.retain(|p| p.frame != id);
-        for f in self.frames.iter_mut().filter(|f| f.y == gone.y && f.x > gone.x) {
-            f.x -= gone.w + GAP;
+        if gone.kind == "built" {
+            self.frames.iter_mut().filter(|f| f.y == gone.y && f.x > gone.x).for_each(|f| f.x -= gone.w + GAP);
+            return Some(gone);
+        }
+        let mut order: Vec<(usize, u32)> = (0..self.frames.len())
+            .filter(|&i| self.frames[i].kind != "built")
+            .map(|i| (i, self.frames[i].round.max(1)))
+            .collect();
+        order.sort_by(|&(a, ra), &(b, rb)| {
+            let (fa, fb) = (&self.frames[a], &self.frames[b]);
+            ra.cmp(&rb).then(fa.y.total_cmp(&fb.y)).then(fa.x.total_cmp(&fb.x))
+        });
+        let built = self.frames.iter().rposition(|f| f.kind == "built");
+        let mut y = 0.0;
+        for round in order.chunk_by(|a, b| a.1 == b.1) {
+            for row in round.chunks(ROW_MAX) {
+                let (mut x, mut h) = (0.0, 0.0_f64);
+                for &(i, _) in row {
+                    let is_picked = self.picked.as_deref() == Some(self.frames[i].id.as_str());
+                    for k in std::iter::once(i).chain(built.filter(|_| is_picked)) {
+                        (self.frames[k].x, self.frames[k].y) = (x, y);
+                        (x, h) = (x + self.frames[k].w + GAP, h.max(self.frames[k].h));
+                    }
+                }
+                y += h + GAP;
+            }
         }
         Some(gone)
     }

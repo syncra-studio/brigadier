@@ -12,7 +12,7 @@ import { loopback } from "./mockupCheck";
  * on repeat deaths as `crashes.ts` does). `refresh` loads a stuck page again.
  * Places are CSS pixels from the top left of the page's window.
  */
-type Ask = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } };
+type Ask = { at: [number, number] } | { find: string[] } | { watch: { page: string; seq: number; find: string[] } } | { reset: string };
 type Reload = { reload: true } | { refresh: true };
 type ReloadAnswer = { reloading: true } | { crashed: true; wait: number };
 type Rect = [number, number, number, number];
@@ -25,7 +25,20 @@ const SCAN_MS = 100;
 const SCRIPT = `(async (ask) => {
   if (location.protocol === "chrome-error:") return { gone: true };
   const me = (globalThis[Symbol.for("brigadier.board")] ??= (() => {
-    const kept = { page: Math.random().toString(36).slice(2), seq: 0, changes: [], wake: () => {} };
+    const kept = { page: Math.random().toString(36).slice(2), seq: 0, changes: [], wake: () => {}, interacted: false, hadModal: false };
+    const hasOpenModal = () => {
+      if (document.querySelector("dialog[open]")) return true;
+      for (const el of document.querySelectorAll('[role="dialog"], [role="alertdialog"], [aria-modal="true"], [popover]')) {
+        if (el.matches?.(":popover-open")) return true;
+        const b = el.getBoundingClientRect(), s = getComputedStyle(el);
+        if (b.width >= 1 && b.height >= 1 && s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity) > 0) return true;
+      }
+      return false;
+    };
+    kept.hasOpenModal = hasOpenModal;
+    const markUsed = () => { if (!kept.interacted) { if (hasOpenModal()) kept.hadModal = true; kept.interacted = true; } };
+    window.addEventListener("pointerdown", markUsed, true);
+    window.addEventListener("keydown", markUsed, true);
     const elOf = (node) => node && (node.nodeType === 1 ? node : node.parentElement);
     const note = (node) => {
       const el = elOf(node);
@@ -80,6 +93,9 @@ const SCRIPT = `(async (ask) => {
     }, true);
     return kept;
   })());
+
+  if (!me.interacted && me.hasOpenModal?.()) me.hadModal = true;
+  if ("reset" in ask) return { lostModal: Boolean(me.hadModal && !me.hasOpenModal?.()) };
 
   const words = (text, most = 40) => { const t = String(text || "").replace(/\\s+/g, " ").trim(); return t.length > most ? t.slice(0, most - 1) + "…" : t; };
   const LANDMARK = { header: "Header", nav: "Navigation", footer: "Footer", main: "Main", aside: "Sidebar", form: "Form", dialog: "Dialog", section: "Section", article: "Card", table: "Table", ul: "List", ol: "List", img: "Image", svg: "Icon", input: "Text field", textarea: "Text box", select: "Dropdown", button: "Button", a: "Link" };
@@ -394,6 +410,10 @@ async function ask(contents: Electron.WebContents, name: string, question: Ask) 
   const frame = pageOf(contents, name);
   if (!frame) return isFrameDead(contents, name) ? { dead: true as const } : null;
   // A server that's gone leaves the browser's own error page (it answers so below): the canvas shows the frame's picture.
+  if ("reset" in question) {
+    const target = String(question.reset || "");
+    if (target && URL.parse(frame.url)?.pathname !== URL.parse(target)?.pathname) return { reset: "navigate" as const };
+  }
   if ("find" in question) question = { find: question.find.slice(0, FIND_MOST).map(String) };
   if ("watch" in question) question = { watch: { page: String(question.watch.page), seq: Number(question.watch.seq) || 0, find: question.watch.find.slice(0, FIND_MOST).map(String) } };
   const t = trackerOf(contents);
@@ -424,6 +444,10 @@ async function ask(contents: Electron.WebContents, name: string, question: Ask) 
     return { dead: true as const };
   }
   if (said.gone === true) return { gone: true };
+  if ("reset" in question) {
+    if (said.lostModal === true && frame.reload()) return { reset: "reload" as const };
+    return { reset: false as const };
+  }
   const height = Number.isFinite(said.height) ? Number(said.height) : 0;
   const rects = Array.isArray(said.rects) ? said.rects.map(rect) : [];
   if ("at" in question) return { chain: spots(said.chain), height };

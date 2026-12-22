@@ -28,6 +28,17 @@ export function VersionControls({ frame, offline = false }: { frame: BoardFrame;
   const total = frame.versions ?? 1;
   if (total < 2) return null;
   const current = Math.max(1, Math.min(total, frame.version ?? total));
+  const worktreeGone = !!(frame as BoardFrame & { worktreeGone?: boolean }).worktreeGone;
+  if (worktreeGone) {
+    return (
+      <span
+        title="Its designer’s worktree is gone, so other versions can’t be restored"
+        className="frame-versions inline-flex shrink-0 items-center rounded-capsule bg-fill-subtle px-2 py-0.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums"
+      >
+        Version {current} of {total} · worktree gone
+      </span>
+    );
+  }
   const busy = frame.state === "drawing" || offline;
   return (
     <div role="group" aria-label={`${frame.name} versions`} className="frame-versions inline-flex shrink-0 items-center gap-0.5 rounded-capsule bg-fill-subtle px-1 py-0.5">

@@ -131,7 +131,7 @@ fn starters(dir: &Path, owner: &str, s: Option<&Shared>, wanted: &[String]) {
     let _ = board::update(dir, |b| {
         b.each(|b| {
             for f in b.frames.iter_mut().filter(|f| made.contains(&f.id)) {
-                (f.url, f.at) = (format!("mockup://{owner}/{}/page?{at}", f.id), at);
+                (f.url, f.at) = (format!("mockup://{owner}/{}/page", f.id), at);
                 let own = s.map(|s| folder(s, &f.id).join("index.html"));
                 f.path = own.map(|p| p.to_string_lossy().into_owned());
             }
@@ -196,7 +196,7 @@ pub(super) fn sync(dir: &Path, owner: &str, frame: &str) {
                 .frame_mut(frame)
                 .filter(|f| f.url.starts_with("mockup://"))
                 .ok_or("")?;
-            (f.url, f.at) = (format!("mockup://{owner}/{frame}/page?{at}"), at);
+            (f.url, f.at) = (format!("mockup://{owner}/{frame}/page"), at);
             Ok(())
         },
     );
@@ -396,9 +396,12 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str) -> Result<(), String> 
         return Ok(());
     }
     let built = f.kind == "built";
-    let who: &str = match built {
-        true => &b.on(frame, "builder").ok_or("Its builder is gone.")?.id,
-        false => owner,
+    let who: &str = if built {
+        &b.on(frame, "builder").ok_or("Its builder is gone.")?.id
+    } else if f.path.is_none() {
+        b.on(frame, "designer").map_or(owner, |a| a.id.as_str())
+    } else {
+        owner
     };
     // First, so what ends a finished worker's servers and frees its folder leaves them.
     (WOKEN.lock().unwrap_or_else(|e| e.into_inner())).insert(who.into(), Instant::now());
