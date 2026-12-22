@@ -67,7 +67,12 @@ pub(crate) fn next(
         Some(saved) => saved.clone(),
         None => (source.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default(),
     };
-    if super::board_of(&l).is_some() {
+    // Never past a model the user named (it has no job) or another agent, as at its start.
+    let mine = models::next_agent(&parent, &pf);
+    if source.is_some()
+        && super::board_of(&l).is_some()
+        && l.asked["agent"].as_str().is_none_or(|a| a == mine)
+    {
         super::add_chats_own(&mut list, &parent, &pf);
     }
     let job_id = job.map(|j| str_of(j, "id").to_string());
