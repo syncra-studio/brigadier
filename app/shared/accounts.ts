@@ -5,6 +5,10 @@
 export type Agent = {
   name: string;
   label: string;
+  /** First-run copy from the adapter: plain name for newcomers, requirement line, and connected note. */
+  plain_label?: string | null;
+  requirement?: string | null;
+  connected_note?: string | null;
   install: boolean;
   sign_in: string | null;
   /** Its mark, one SVG from its adapter [D118, D123]; none: a generic terminal. */

@@ -121,6 +121,10 @@ impl Adapter for OpenCode {
         Some(include_str!("opencode/opencode.svg"))
     }
 
+    fn onboarding(&self) -> super::links::Onboarding {
+        super::links::Onboarding { plain_label: None, requirement: Some("Free to start, no account"), connected_note: Some("Some free models may use your chats to improve them. Keep private things out of them.") }
+    }
+
     /// Its own picker, every provider and method it offers (a subscription's sign-in, a device
     /// code or an API key), in its own prompt [D45, D51, D2078].
     fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {

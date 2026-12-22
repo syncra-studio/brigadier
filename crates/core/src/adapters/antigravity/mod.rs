@@ -72,6 +72,10 @@ impl Adapter for Antigravity {
         Some(include_str!("antigravity.svg"))
     }
 
+    fn onboarding(&self) -> super::links::Onboarding {
+        super::links::Onboarding { plain_label: Some("Google Gemini"), requirement: Some("Free with a Google account"), connected_note: None }
+    }
+
     fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {
         Some(("Sign in", &["acp", "--login"]))
     }

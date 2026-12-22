@@ -89,6 +89,10 @@ impl Adapter for Codex {
         Some(include_str!("codex.svg"))
     }
 
+    fn onboarding(&self) -> super::links::Onboarding {
+        super::links::Onboarding { plain_label: Some("ChatGPT"), requirement: Some("Needs ChatGPT Plus or higher"), connected_note: None }
+    }
+
     /// The device code sign-in: no callback to this computer's browser, so any browser works.
     fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {
         Some(("Sign in", &["login", "--device-auth"]))
