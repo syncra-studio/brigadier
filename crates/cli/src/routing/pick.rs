@@ -64,6 +64,31 @@ pub(super) fn reviewers(
     (others, next, own)
 }
 
+/// Which of the board's agents worker `l` is; only its brief tells a builder.
+pub(super) fn board_of(l: &workers::Link) -> Option<String> {
+    let asked = l.asked["board"].as_str().map(String::from);
+    asked.or_else(|| crate::relay::mockup::builds(&l.brief).then(|| "builder".into()))
+}
+
+/// The board's agents come last to their chat's own model, which runs there already.
+fn add_chats_own(list: &mut Vec<Value>, parent: &Spec, f: &Fold) {
+    let mine = models::next_agent(parent, f);
+    let own = (f.models.get(mine)).or(parent.model.as_ref().filter(|_| parent.backend == mine));
+    if let Some(m) = own
+        && !(list.iter()).any(|e| e["agent"] == mine && e["model"] == m.as_str())
+    {
+        list.push(json!({"agent": mine, "model": m, "effort": null, "chats_own": true}));
+    }
+}
+
+/// The entry that ran past those before it, in its note's words.
+fn next_in(e: &Value, job: &str) -> String {
+    match e["chats_own"] == true {
+        true => "this chat's own model ran".into(),
+        false => format!("the next in {job} ran"),
+    }
+}
+
 /// The pick for a worker of `parent` [D339, D387]: the agent's `--model` when it's allowed
 /// (refused with the reason otherwise, never replaced), else its `--job`'s order; the first entry
 /// with an account that has room, a later one with a note [D375]. A start naming neither is
@@ -198,16 +223,8 @@ pub(crate) fn resolve(
             list
         }
     };
-    // The board's agents come last to their chat's own model, which runs there already.
-    if flags("board").is_some()
-        && model.is_none()
-        && let Some(m) =
-            (f.models.get(&mine)).or(parent.model.as_ref().filter(|_| parent.backend == mine))
-        && !list
-            .iter()
-            .any(|e| e["agent"] == mine.as_str() && e["model"] == m.as_str())
-    {
-        list.push(json!({"agent": mine, "model": m, "effort": null}));
+    if flags("board").is_some() && model.is_none() && agent.as_ref().is_none_or(|a| *a == mine) {
+        add_chats_own(&mut list, parent, f);
     }
     let v = accounts::load(data);
     let mut u: Option<Value> = None;
@@ -294,7 +311,7 @@ pub(crate) fn resolve(
                     (kept["label"].clone(), kept["quota"].clone());
                 if let Some(job) = name.as_ref().filter(|_| !by_why.is_empty()) {
                     pick.ran["note"] =
-                        format!("{}, so the next in {job} ran", jobs::reasons(&by_why)).into();
+                        format!("{}, so {}", jobs::reasons(&by_why), next_in(e, job)).into();
                 }
                 if pick.ran["same_company"] == true {
                     let next = pick.ran["note"]
