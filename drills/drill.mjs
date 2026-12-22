@@ -834,6 +834,8 @@ async function hang() {
 // Drill 3 ------------------------------------------------------------------------------------------
 async function catalogue() {
   freshData('catalogue')
+  // Concurrent sends queue behind a running turn, so the daemon must run to drain them.
+  startDaemon()
   const r = {}
   // Stale socket and two starts racing.
   startFake('c1')
@@ -842,6 +844,7 @@ async function catalogue() {
   const [x, y] = [cid('ra'), cid('rb')]
   const racers = [x, y].map((c) => spawn(`${BIN}/brigadier`, ['send', 'c1', `${c} say:1`, '--cid', c], { env: { ...process.env, BRIGADIER_DATA: DATA }, stdio: 'ignore' }))
   await Promise.all(racers.map((c) => new Promise((res) => c.on('exit', res))))
+  await waitFor(() => [x, y].every((c) => (ledger().recv[c] ?? 0) >= 1) && status(['c1']).c1.state === 'idle', 15000, 100)
   await sleep(500)
   const L1 = ledger()
   r.race = { owners: ps().filter((p) => p.cmd.includes(OWNER_BIN) && p.cmd.includes(DATA) && !p.cmd.includes('--watchdog')).length, agents: agentsOf('c1').length, recv: [L1.recv[x] ?? 0, L1.recv[y] ?? 0] }
@@ -850,7 +853,8 @@ async function catalogue() {
   const same = cid('same')
   const procs = [...many.map((c) => [c, c]), ...Array(5).fill([same, same])].map(([c]) => spawn(`${BIN}/brigadier`, ['send', 'c1', `${c} say:1`, '--cid', c], { env: { ...process.env, BRIGADIER_DATA: DATA }, stdio: 'ignore' }))
   await Promise.all(procs.map((c) => new Promise((res) => c.on('exit', res))))
-  await sleep(1500)
+  await waitFor(() => [...many, same].every((c) => (ledger().recv[c] ?? 0) >= 1) && status(['c1']).c1.state === 'idle', 30000, 100)
+  await sleep(500)
   const L2 = ledger()
   r.concurrent = { distinct_received_once: many.filter((c) => L2.recv[c] === 1).length, of: many.length, same_cid_received: L2.recv[same] ?? 0, dup_cids_in_log: status(['c1']).c1.dup_cids }
   // Kill between logging and writing to the agent.
