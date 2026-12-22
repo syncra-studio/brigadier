@@ -280,7 +280,7 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
               <Picture shot={built?.shot ?? chosen.shot} title={chosen.name} state={built?.shot || chosen.shot ? "ready" : "drawing"} />
               {!waiting && (
                 <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-fill">
-                  <span className="block h-full w-3/5 bg-progress motion-safe:animate-pulse" />
+                  <span className="block size-full bg-progress motion-safe:animate-pulse" />
                 </span>
               )}
             </button>
