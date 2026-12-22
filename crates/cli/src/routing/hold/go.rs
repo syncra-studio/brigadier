@@ -101,20 +101,34 @@ pub(super) fn go(
                 && !accounts_of(&v, &backend)
                     .iter()
                     .any(|(id, _)| id == &account);
-            if !switched
-                && (removed
-                    || place(
-                        data,
-                        a,
-                        model.as_deref().unwrap_or(""),
-                        &account,
-                        &spec.cwd,
-                        "",
-                        &[],
-                        false,
-                    )
-                    .is_err())
-            {
+            let placed = if removed {
+                Err(None)
+            } else {
+                let _one = lock(data)?;
+                place(
+                    data,
+                    a,
+                    model.as_deref().unwrap_or(""),
+                    &account,
+                    &spec.cwd,
+                    wid,
+                    &[],
+                    false,
+                )
+            };
+            let mut room = match placed {
+                Ok((alt, kept)) => {
+                    (account, ran["account"], ran["label"], ran["quota"]) = (
+                        alt.clone(),
+                        alt.into(),
+                        kept["label"].clone(),
+                        kept["quota"].clone(),
+                    );
+                    true
+                }
+                Err(_) => false,
+            };
+            if !room && !switched {
                 let flags = |k: &str| match k {
                     "--job" => l.asked["job"].as_str().map(String::from),
                     "--agent" => l.asked["agent"].as_str().map(String::from),
@@ -134,37 +148,16 @@ pub(super) fn go(
                         p.account.unwrap_or_default(),
                         p.ran,
                     );
+                    room = true;
                 }
-            } else if switched
-                && (removed
-                    || place(
-                        data,
-                        a,
-                        model.as_deref().unwrap_or(""),
-                        &account,
-                        &spec.cwd,
-                        "",
-                        &[],
-                        false,
-                    )
-                    .is_err())
-                && let Ok((alt, kept)) = place(
-                    data,
-                    a,
-                    model.as_deref().unwrap_or(""),
-                    &account,
-                    &spec.cwd,
-                    wid,
-                    &[],
-                    false,
-                )
+            } else if !room
+                && switched
+                && let Ok(Ok(((na, alt, m, eff), next_ran))) =
+                    crate::routing::next(data, wid, &spec, &f, &account, removed)
             {
-                (account, ran["account"], ran["label"], ran["quota"]) = (
-                    alt.clone(),
-                    alt.into(),
-                    kept["label"].clone(),
-                    kept["quota"].clone(),
-                );
+                (backend, a, model, effort, account, ran) =
+                    (na.name().into(), na, m, eff, alt, next_ran);
+                room = true;
             }
             if switched && str_of(&ran, "account") != account.as_str() {
                 ran["account"] = account.clone().into();
@@ -188,6 +181,9 @@ pub(super) fn go(
                     set_ran(data, wid, ran)?;
                 }
                 return Ok(json!({"ok": false, "error": "sign_in", "message": why}));
+            }
+            if !room {
+                return Ok(json!({"ok": false, "error": "full", "message": "Still out of quota."}));
             }
             (model, effort, account)
         }
@@ -252,7 +248,7 @@ fn unhold(
         set_ran(data, wid, ran)?;
     }
     if let Some(note) = note {
-        owner::call(data, wid, json!({"op": "note", "data": note}))?;
+        settle(data, wid, note.clone())?;
     }
     workers::begin(data, pid, wid);
     Ok(json!({"ok": true}))

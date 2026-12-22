@@ -327,7 +327,12 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             "agent" => cur += &format!("{}\n", clip(id, e, &text, agent_max)),
             "worker" => {
                 // Older worker permission-ask boilerplate crowds out real turns: keep only the ask.
-                let body = if idx < last_idx && text.contains("asks for permission") {
+                let tag = format!("({}) asks for permission (", e.who);
+                let ask = idx < last_idx
+                    && text
+                        .lines()
+                        .any(|l| l.starts_with("Worker ") && l.contains(&tag) && l.ends_with("):"));
+                let body = if ask {
                     let core = text.split("\nJudge it yourself").next().unwrap_or(&text);
                     clip(id, e, core, 400)
                 } else {

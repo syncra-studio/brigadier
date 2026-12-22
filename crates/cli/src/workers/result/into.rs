@@ -89,8 +89,11 @@ fn short(r: &Res) -> String {
         return r.text.clone();
     }
     let lines: Vec<&str> = r.text.lines().collect();
-    if r.how == "asks" && lines.len() > 36 {
-        let head = lines[..24].join("\n");
+    if r.how == "asks" {
+        if lines.len() <= LINES {
+            return r.text.clone();
+        }
+        let head = lines[..LINES - 12].join("\n");
         let tail = lines[lines.len() - 12..].join("\n");
         let omitted = r.text.len().saturating_sub(head.len() + tail.len());
         return format!(

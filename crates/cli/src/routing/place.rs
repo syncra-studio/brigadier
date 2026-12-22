@@ -159,13 +159,18 @@ pub(crate) fn spreads(v: &Value, a: &dyn adapters::Adapter) -> bool {
     a.accounts().is_some() && v["move_accounts"] == true
 }
 
-/// Whether `place` found no room on `a` because none of its accounts is signed in, by their last
-/// checks: signing in fixes that, no reset does.
-pub(super) fn signed_out(data: &Path, a: &dyn adapters::Adapter) -> bool {
-    let (v, u) = (accounts::load(data), usage::load(data));
-    let out = |id: &str| u[usage::key(a.name(), id)]["signed_in"] == false;
-    let ids = accounts_of(&v, a.name());
-    ids.is_empty() || spreads(&v, a) && ids.iter().all(|(id, _)| out(id))
+/// Whether `place` found no room on `a` because none of its eligible accounts (`base` alone unless
+/// work `spreads`) is usable, by their last checks: signing in fixes that, no reset does.
+pub(super) fn signed_out(v: &Value, u: &Value, a: &dyn adapters::Adapter, base: &str) -> bool {
+    let name = a.name();
+    let auto = spreads(v, a);
+    accounts_of(v, name)
+        .iter()
+        .filter(|(id, _)| auto || id == base)
+        .all(|(id, _)| {
+            usage::usable_in(u, name, id) == Some(false)
+                || u[usage::key(name, id)]["signed_in"] == false
+        })
 }
 
 /// Read-only `place` over a `Snapshot`, doing zero disk I/O per job entry.

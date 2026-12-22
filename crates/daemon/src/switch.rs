@@ -223,9 +223,15 @@ pub fn due(data: &Path, row: &Value) -> bool {
     let Ok(f) = brigadier_core::fold(&dir, true) else {
         return false;
     };
+    let Some(sw) = brigadier_core::fold::switchable(&f.fold) else {
+        return false;
+    };
     let mut row = row.clone();
-    row["switchable"] = brigadier_core::fold::switchable(&f.fold).into();
+    row["switchable"] = sw.into();
     row["finished"] = f.fold.finished.into();
+    if !f.fold.backend.is_empty() {
+        row["backend"] = f.fold.backend.clone().into();
+    }
     holds(data, &row, &mut None)
 }
 

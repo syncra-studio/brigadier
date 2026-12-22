@@ -27,10 +27,15 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
     let parents: Vec<String> = {
         let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
         let open = open.get_or_insert_with(|| known(data));
+        let sending = SENDING.lock().unwrap_or_else(|e| e.into_inner());
         // Drain cross-process wake markers written by CLI commands (e.g. `workers stop`/`pause`).
+        // Keep a marker while delivery runs so that pass cannot remove the parent from `OPEN`.
         for entry in fs::read_dir(open_dir(data)).into_iter().flatten().flatten() {
             if let Some(pid) = entry.file_name().to_str() {
                 open.insert(pid.to_string());
+                if sending.as_ref().is_some_and(|s| s.contains(pid)) {
+                    continue;
+                }
             }
             let _ = fs::remove_file(entry.path());
         }
@@ -69,6 +74,9 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
                 .unwrap_or_else(|e| e.into_inner())
                 .as_mut()
                 .map(|s| s.remove(&pid));
+            if open_dir(&data).join(&pid).exists() {
+                crate::queue::wake::now();
+            }
         });
     }
 }
@@ -189,19 +197,18 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         .into_iter()
         .find(|(_, r)| r.state == "written");
     let Some((path, mut r)) = next else {
-        // Read again: a message may have taken one that waited since (`went_with`).
+        let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        // Read again under `OPEN`: a message may have taken one that waited (`went_with`), or
+        // another process/thread may have written a new result or wake marker meanwhile.
         let now = all(data, pid);
-        if !held
-            && !proving
-            && !now
-                .iter()
-                .any(|(_, r)| matches!(r.state.as_str(), "sent" | "sending"))
+        let active = |r: &Res| matches!(r.state.as_str(), "written" | "held" | "sent" | "sending");
+        if !proving
+            && !open_dir(data).join(pid).exists()
+            && !now.iter().any(|(_, r)| active(r))
             && !to_say(&now)
+            && let Some(o) = open.as_mut()
         {
-            OPEN.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_mut()
-                .map(|o| o.remove(pid));
+            o.remove(pid);
         }
         return Ok(());
     };
