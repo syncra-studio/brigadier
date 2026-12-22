@@ -1768,7 +1768,8 @@ async function summaryDrill() {
   delete process.env.BRIGADIER_REBIRTH_AT
   startDaemon()
   start('w1', TMP, ['--opt', 'FAKE_WINDOW=128000', '--opt', 'FAKE_OVERHEAD=20000'])
-  const pad = Array.from({ length: 6000 }, (_, n) => ['alpha', 'bravo', 'charlie', 'delta'][n % 4]).join(' ')
+  // 4000 words (~26k chars) stays under Windows's 32,767-char CreateProcessW command-line limit.
+  const pad = Array.from({ length: 4000 }, (_, n) => ['alpha', 'bravo', 'charlie', 'delta'][n % 4]).join(' ')
   for (let n = 1; n <= 20 && !rebirths('w1').length; n++) {
     send('w1', `m${n} ${pad}`)
     await settled('w1', 60000)
