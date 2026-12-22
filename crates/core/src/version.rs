@@ -96,7 +96,7 @@ pub fn runs(exe: &Path, cwd: &Path) -> bool {
 /// The backend's CLI version, cached by executable path and modification time; empty, and not
 /// kept, when it didn't answer in its time.
 pub fn cli_version(spec: &Spec, a: &dyn adapters::Adapter) -> String {
-    cli_version_in(spec.dir.parent().and_then(Path::parent), a)
+    cli_version_in(Some(&crate::data_of(spec)), a)
 }
 
 /// `cli_version` with the cache in data folder `data`, for when there is no session yet.
