@@ -320,6 +320,12 @@ function ChatThread({ id, made, active, offline, error, focusTick }: { id: strin
             actions={failed !== "not_found" && <Button size="sm" variant="ghost" onClick={source.retry}>Try again</Button>}
           />
         )}
+        {/* Empty until it's in: marked so, the card stays short. */}
+        {!(made && (failed || shown)) && (
+          <div data-slot="thread-empty" className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm text-quiet-foreground">
+            {!made && !error && "Ask anything about this note."}
+          </div>
+        )}
         {made && !failed && shown && (
           <SessionOfThread value={{ id, offline }}>
             <Thread id={id} source={source} footer={(sending || arriving.length > 0) && <><SentBubbles id={id} source={source} /><ArrivingBubbles list={arriving} /></>} />
