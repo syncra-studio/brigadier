@@ -43,7 +43,6 @@ const readFolds = (): Record<string, boolean> => {
 export function CardSection({
   title,
   fold,
-  defaultFolded = false,
   end,
   count,
   foldedSummary,
@@ -52,14 +51,13 @@ export function CardSection({
 }: {
   title: ReactNode;
   fold: string;
-  defaultFolded?: boolean;
   end?: ReactNode | ((folded: boolean) => ReactNode);
   count?: number;
   foldedSummary?: ReactNode;
   attention?: string;
   children?: ReactNode;
 }) {
-  const [folded, setFolded] = useState(() => readFolds()[fold] ?? defaultFolded);
+  const [folded, setFolded] = useState(() => readFolds()[fold] ?? false);
   // Another window's folds since, kept: it writes the same key whole.
   const onOpenChange = (open: boolean) => {
     const next = !open;
@@ -383,8 +381,8 @@ export function ChangesCard({
   );
 }
 
-/** A sent file on the card, as `attach <id> list` gives it; `at`, when it was sent. */
-export type CardFile = { id: string; name: string; label?: string | null; mime: string; url: string; at?: number };
+/** A sent file on the card, as `attach <id> list` gives it. */
+export type CardFile = { id: string; name: string; label?: string | null; mime: string; url: string };
 
 /**
  * The old card's "Attachments": the files the session's messages carried, each opening with one click, an image in
@@ -412,7 +410,7 @@ export function AttachmentsCard({ files, onOpen }: { files: readonly CardFile[];
     .filter(Boolean)
     .join(", ");
   return (
-    <CardSection title="Attachments" fold="attachments" defaultFolded count={files.length} foldedSummary={foldedSummary}>
+    <CardSection title="Attachments" fold="attachments" count={files.length} foldedSummary={foldedSummary}>
       <Rows items={files} fold={3}>
         {(file) => (
           <Line

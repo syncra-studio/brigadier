@@ -82,7 +82,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
     let live = true;
     void daemonRun(["attach", owner, "list"]).then((reply) => {
       const sent = (reply.files ?? []).filter((file: { sent: boolean; name: string }) => file.sent);
-      sentFiles.set(owner, sent.map((file: CardFile) => ({ id: file.id, name: file.name, label: file.label, mime: file.mime, at: file.at, url: `/attachment/${owner}/${file.id}` })));
+      sentFiles.set(owner, sent.map((file: CardFile) => ({ id: file.id, name: file.name, label: file.label, mime: file.mime, url: `/attachment/${owner}/${file.id}` })));
       if (live) setRead((n) => n + 1);
     });
     return () => {
