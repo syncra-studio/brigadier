@@ -187,7 +187,7 @@ pub(super) fn round(
         }
         Ok((next, frames))
     })?;
-    live::open(data, owner);
+    live::open(data, owner, &frames);
     Ok(format!(
         "Round {next} of \"{}\" is being drawn under the earlier ones, which stay as they are:\n{}\nEnd your turn.",
         b.title,
@@ -224,7 +224,7 @@ pub(super) fn add(
         }
         Ok(id)
     })?;
-    live::open(data, owner);
+    live::open(data, owner, std::slice::from_ref(&frame));
     if let Err(e) = designers::start(data, owner, &b, &frame, None) {
         designers::unstarted(data, owner, &frame, &e);
         return Err(format!("{frame} · {name}: its designer didn't start: {e}"));
@@ -279,13 +279,17 @@ pub(super) fn drop_frames(
         let mut gone = Vec::new();
         let mut empty_features = Vec::new();
         b.each(|b| {
-            if !b.frames.iter().any(|f| on(&f.id)) {
+            let ids: Vec<String> = (b.frames.iter())
+                .filter(|f| on(&f.id))
+                .map(|f| f.id.clone())
+                .collect();
+            if ids.is_empty() {
                 return;
             }
             gone.extend((b.agents.iter().filter(|a| on(&a.frame))).map(|a| a.id.clone()));
-            b.frames.retain(|f| !on(&f.id));
-            b.agents.retain(|a| !on(&a.frame));
-            b.pins.retain(|p| !on(&p.frame));
+            for id in &ids {
+                b.remove_frame(id);
+            }
             super::designed(b);
             if b.frames.is_empty() && b.id > 0 {
                 empty_features.push(b.id);
@@ -392,7 +396,8 @@ pub(super) fn start(
     }
     let _ = crate::tabs::run(data, &tab_args);
     super::card(data, owner, b.id);
-    live::open(data, owner);
+    crate::queue::wake::now();
+    live::open(data, owner, &frames);
     let beside = match b.more.len() {
         0 => "",
         _ => ", in a new tab behind the current one",

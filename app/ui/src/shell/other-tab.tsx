@@ -10,7 +10,8 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
-import { useBoardOf } from "../mockup/board";
+import { boardTabTitle, featureId } from "../../../shared/board";
+import { useBoardOf, useViewOf } from "../mockup/board";
 import { BoardTabMark } from "../mockup/board-card";
 import { useScheduled } from "../scheduled/store";
 import { PinMenuItem } from "../sidebar/pin-menu";
@@ -33,7 +34,7 @@ export function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
 }
 
 /** A tab's face: its fill, rule and slides, its icon, title and ×. `menu`, its right-click menu; `classes`, another bar's look for its parts. */
-export function TabFace({ id, name, icon, after, selected, classes, separator, closing, fresh, onFresh, italic, folded, color, group, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; icon: ReactNode; after?: ReactNode; selected: boolean; classes?: { tab: string; button: string; title: string; close?: string }; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; italic?: boolean; folded?: boolean; color?: string | undefined; group?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
+export function TabFace({ id, name, label, icon, after, selected, classes, separator, closing, fresh, onFresh, italic, folded, color, group, sortRef, handleRef, onSelect, onClose, onDoubleClick, onKeyDown, menu }: { id: string; name: string; label?: string | undefined; icon: ReactNode; after?: ReactNode; selected: boolean; classes?: { tab: string; button: string; title: string; close?: string }; separator: boolean; closing: boolean; fresh: boolean; onFresh: () => void; italic?: boolean; folded?: boolean; color?: string | undefined; group?: string | undefined; sortRef?: Ref<HTMLDivElement>; handleRef?: Ref<HTMLButtonElement>; onSelect: () => void; onClose: () => void; onDoubleClick?: () => void; onKeyDown?: (event: ReactKeyboardEvent) => void; menu?: ReactNode }) {
   const shell = (
     <div
       ref={sortRef}
@@ -59,8 +60,9 @@ export function TabFace({ id, name, icon, after, selected, classes, separator, c
         type="button"
         role="tab"
         aria-selected={selected}
+        aria-label={label ?? name}
         tabIndex={selected ? 0 : -1}
-        title={name}
+        title={label ?? name}
         onMouseDown={noAutoscroll}
         onMouseUp={(event) => {
           if (event.button !== 1) return;
@@ -110,7 +112,10 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   const scheduleName = tab.target ? schedules?.find((each) => each.id === tab.target)?.name : SCHEDULE_WORDS.new;
   // Each Mockups tab shows one app area (feature) by `target`, named after it; no target is the front feature.
   const mockupFeature = tab.kind === "mockups" && tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined;
+  const mockupId = useBoardOf(owner, (board) => (board ? featureId(board) : (mockupFeature ?? 0)), mockupFeature);
+  const mockupUnread = useViewOf(owner, (view) => tab.kind === "mockups" && !selected && !!view.unseen[mockupId]);
   const feature = useBoardOf(owner, (board) => (tab.kind === "mockups" && board?.title) || "", mockupFeature);
+  const mockupLabel = useBoardOf(owner, (board) => (tab.kind === "mockups" ? boardTabTitle(board, mockupUnread) : ""), mockupFeature);
   const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "notes" || tab.kind === "scheduled" ? TAB_KINDS[tab.kind].name : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = knownNoteProject ?? (owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? ""));
@@ -133,6 +138,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
     <TabFace
       id={tab.id}
       name={name}
+      label={tab.kind === "mockups" ? mockupLabel || name : undefined}
       icon={<TabIcon owner={owner} tab={tab} />}
       after={tab.kind === "browser" ? tab.driver && <BrowserYourTurn tabId={tab.id} /> : tab.kind === "mockups" && <BoardTabMark session={owner} feature={mockupFeature} selected={selected} />}
       selected={selected}

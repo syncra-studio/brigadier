@@ -23,7 +23,7 @@ mod words;
 pub(crate) use app::{NO_TABS, OFF, board_feature, board_page, no_tab, off, tab};
 pub use app::{Watch, app, started};
 use brigadier_core::board::{Agent, Board};
-pub(crate) use build::awaits;
+pub(crate) use build::{awaits, unpicked_build};
 pub(crate) use cmd::run as agent;
 pub(crate) use designers::{ended, held, moved};
 pub(crate) use lines::pass as lines;
@@ -107,11 +107,38 @@ pub(super) fn notify_failed(
     }
 }
 
-/// Every direction drawn, failed or stopped: the board's designing is over.
+/// Every direction drawn, failed or stopped: the board's designing is over, and any leftover
+/// unfilled second slot from a `More ideas` pair is closed out.
 fn designed(b: &mut Board) {
-    let directions = || b.frames.iter().filter(|f| f.kind == "direction");
-    if b.phase == "designing"
-        && directions().all(|f| matches!(f.state.as_str(), "ready" | "failed" | "stopped"))
+    if b.phase != "designing" {
+        return;
+    }
+    let unclaimed = |f: &brigadier_core::board::Frame| {
+        f.kind == "direction"
+            && f.state == "drawing"
+            && f.url.is_empty()
+            && !b.agents.iter().any(|a| a.frame == f.id)
+    };
+    let claimed_done = (b.frames.iter().filter(|f| f.kind == "direction" && !unclaimed(f)))
+        .all(|f| matches!(f.state.as_str(), "ready" | "failed" | "stopped"));
+    if !claimed_done {
+        return;
+    }
+    // `ideas` adds two empty slots at the same `at`; if neither was claimed yet, the lead hasn't
+    // run. If one was claimed and finished, any leftover sibling slot goes with its gap closed.
+    let pending: Vec<(String, u64)> = (b.frames.iter())
+        .filter(|f| unclaimed(f))
+        .map(|f| (f.id.clone(), f.at))
+        .collect();
+    let half_filled: Vec<String> = (pending.iter())
+        .filter(|(_, at)| pending.iter().filter(|(_, other)| other == at).count() == 1)
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in &half_filled {
+        b.remove_frame(id);
+    }
+    if (b.frames.iter().filter(|f| f.kind == "direction"))
+        .all(|f| matches!(f.state.as_str(), "ready" | "failed" | "stopped"))
     {
         b.phase = "designed".into();
     }

@@ -94,25 +94,25 @@ fn starter(name: &str, sections: &[String], s: Option<&Shared>) -> String {
 }
 
 /// Each new direction's page and address now; the shared server comes up while its designer starts.
-pub(super) fn open(data: &Path, owner: &str) {
+pub(super) fn open(data: &Path, owner: &str, frames: &[String]) {
     let shared = shared(data, owner);
-    starters(&core::session_dir(data, owner), owner, shared.as_ref());
+    starters(&core::session_dir(data, owner), owner, shared.as_ref(), frames);
     if let Some(s) = shared {
         let (data, owner) = (data.to_path_buf(), owner.to_string());
         std::thread::spawn(move || serve(&data, &owner, s));
     }
 }
 
-/// Writes each new direction's starter: in the board's own folder, its address at once, and in the
-/// fixtures where one server serves it. Each frame gets the board's copy as its address.
-fn starters(dir: &Path, owner: &str, s: Option<&Shared>) {
+/// Writes each started direction's starter: in the board's own folder, its address at once, and in
+/// the fixtures where one server serves it. Unclaimed pending `ideas` slots stay empty till claimed.
+fn starters(dir: &Path, owner: &str, s: Option<&Shared>, wanted: &[String]) {
     let Some(b) = board::read(dir) else {
         return;
     };
     let at = now_ms();
     let mut made = Vec::new();
     let frames = b.all().flat_map(|b| &b.frames);
-    for f in frames.filter(|f| f.kind == "direction" && f.url.is_empty()) {
+    for f in frames.filter(|f| wanted.contains(&f.id) && f.kind == "direction" && f.url.is_empty()) {
         let to = board::dir(dir).join(&f.id);
         let page = starter(&f.name, &[], None);
         if fs::create_dir_all(&to)

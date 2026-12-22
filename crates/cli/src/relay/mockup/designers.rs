@@ -103,7 +103,7 @@ pub(super) fn retry(data: &Path, owner: &str, b: &Board, frame: &str) {
     if b.frame(frame)
         .is_some_and(|f| f.url.starts_with("mockup://"))
     {
-        super::live::open(data, owner);
+        super::live::open(data, owner, &[frame.to_string()]);
     }
     if let Err(e) = start(data, owner, b, frame, None) {
         unstarted(data, owner, frame, &e);

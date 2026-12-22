@@ -59,8 +59,14 @@ enum Then {
     Nothing,
     /// The user's click as the thread shows it, and the lead's brief.
     Lead(String, String),
-    /// The build's order, and the earlier build's agents to stop.
-    Build(String, Vec<String>),
+    /// The build's order, its command id, any superseded waiting build id, and agents to stop.
+    Build {
+        said: Option<String>,
+        line: String,
+        cid: String,
+        old_cid: Option<String>,
+        stop: Vec<String>,
+    },
     Stop(Vec<String>, Vec<String>),
     Retry(Vec<String>),
     Again(String, String),
@@ -144,8 +150,16 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 b.pins.push(pin);
             }
             "build" => {
-                let (line, stop) = super::build::pick(b, &frame_of(v)?, at, &dir)?;
-                return Ok(Then::Build(line, stop));
+                let cid = crate::control::new_cid();
+                let (line, stop, old_cid) =
+                    super::build::pick(b, &frame_of(v)?, Some(cid.clone()), at, &dir)?;
+                return Ok(Then::Build {
+                    said: None,
+                    line,
+                    cid,
+                    old_cid,
+                    stop,
+                });
             }
             "retry" => {
                 let frame = frame_of(v)?;
@@ -289,12 +303,20 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                                     _ => super::build::order(picked, None, &dir),
                                 };
                                 let said = format!("Continue building {}", picked.name);
+                                let cid = crate::control::new_cid();
+                                let old_cid = b.build_cid.replace(cid.clone());
                                 let f = b.frame_mut(&frame).ok_or_else(gone)?;
                                 (f.state, f.step, f.at) = ("drawing".into(), None, at);
                                 if let Some(a) = b.agent_mut(&b.session.clone()) {
                                     (a.state, a.line) = ("working".into(), "Building".into());
                                 }
-                                return Ok(Then::Lead(said, line));
+                                return Ok(Then::Build {
+                                    said: Some(said),
+                                    line,
+                                    cid,
+                                    old_cid,
+                                    stop: Vec::new(),
+                                });
                             }
                         }
                     }
@@ -344,11 +366,22 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         talk::steer_as(data, Some(session), &to, &words, None);
     }
     match then {
-        Then::Build(line, stop) => {
+        Then::Build {
+            said,
+            line,
+            cid,
+            old_cid,
+            stop,
+        } => {
+            if let Some(old) = old_cid {
+                super::build::unqueue(data, session, &old);
+            }
             stop::stop(data, session, &stop, Vec::new());
-            let name = (b.picked.as_deref()).and_then(|p| b.frame(p));
-            let said = name.map_or("Build this".into(), |f| format!("Build {}", f.name));
-            talk::lead(data, session, &said, &line);
+            let said = said.unwrap_or_else(|| {
+                let name = (b.picked.as_deref()).and_then(|p| b.frame(p));
+                name.map_or("Build this".into(), |f| format!("Build {}", f.name))
+            });
+            talk::lead_build(data, session, &said, &line, &cid);
         }
         Then::Lead(said, line) => talk::lead(data, session, &said, &line),
         Then::Stop(live, back) => stop::stop(data, session, &live, back),

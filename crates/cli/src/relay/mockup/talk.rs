@@ -236,7 +236,7 @@ fn under(cid: &str, wid: &str) -> String {
     format!("{cid}-{wid}")
 }
 
-/// The owner's message to its own session, as if typed: the board's Build.
+/// The owner's message to its own session, as if typed: the board's Build or More ideas.
 /// The thread shows only `said`, the user's click in a line; the lead reads `brief` after it.
 pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
     let parts = json!({"parts": [said], "attachmentIds": [], "brief": brief}).to_string();
@@ -245,6 +245,35 @@ pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
         let args = ["send", &session, &said, "--parts", &parts].map(String::from);
         if let Err(e) = crate::send::message(&data, &args, false) {
             eprintln!("brigadierd: board message to {session}: {e}");
+        }
+    });
+}
+
+/// A `Build` click's message to the lead under `cid`, so `Stop building` (or a switch) can take
+/// back that exact untouched waiting row — including if it stopped while this send was in flight.
+pub(super) fn lead_build(data: &Path, session: &str, said: &str, brief: &str, cid: &str) {
+    let parts = json!({"parts": [said], "attachmentIds": [], "brief": brief}).to_string();
+    let (data, session, said, cid) = (
+        data.to_path_buf(),
+        session.to_string(),
+        said.to_string(),
+        cid.to_string(),
+    );
+    std::thread::spawn(move || {
+        let active = |d: &Path, s: &str, c: &str| {
+            board::read(&core::session_dir(d, s))
+                .is_some_and(|b| b.all().any(|b| b.build_cid.as_deref() == Some(c)))
+        };
+        if !active(&data, &session, &cid) {
+            return;
+        }
+        let args = ["send", &session, &said, "--cid", &cid, "--parts", &parts].map(String::from);
+        match crate::send::message(&data, &args, false) {
+            Ok(v) if v["result"] == "queued" && !active(&data, &session, &cid) => {
+                super::build::unqueue(&data, &session, &cid);
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("brigadierd: board message to {session}: {e}"),
         }
     });
 }

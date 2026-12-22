@@ -14,9 +14,10 @@ use std::path::Path;
 pub(super) fn pick(
     b: &mut Board,
     frame: &str,
+    cid: Option<String>,
     at: u64,
     dir: &Path,
-) -> Result<(String, Vec<String>), String> {
+) -> Result<(String, Vec<String>, Option<String>), String> {
     let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
     if f.kind != "direction" {
         return Err("Pick a direction to build.".into());
@@ -31,28 +32,18 @@ pub(super) fn pick(
     b.split(frame);
     // A new id, never the earlier build's: the app keeps a frame's view by its id.
     let id = b.next_frame();
+    let old_cid = b.build_cid.take();
     let was = (b.picked.take())
         .and_then(|p| b.frame(&p))
         .map(|p| p.name.clone());
     let mut stop: Vec<String> = Vec::new();
-    let old: Vec<Frame> = b
-        .frames
-        .iter()
+    let old: Vec<String> = (b.frames.iter())
         .filter(|o| o.kind == "built")
-        .cloned()
+        .map(|o| o.id.clone())
         .collect();
-    for o in &old {
-        stop.extend(
-            (b.agents.iter())
-                .filter(|a| a.frame == o.id)
-                .map(|a| a.id.clone()),
-        );
-        b.agents.retain(|a| a.frame != o.id);
-        b.pins.retain(|p| p.frame != o.id);
-        b.frames.retain(|f| f.id != o.id);
-        for f in b.frames.iter_mut().filter(|f| f.y == o.y && f.x > o.x) {
-            f.x -= o.w + GAP;
-        }
+    for oid in &old {
+        stop.extend((b.agents.iter().filter(|a| a.frame == *oid)).map(|a| a.id.clone()));
+        b.remove_frame(oid);
     }
     let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
     let x = f.x + f.w + GAP;
@@ -75,8 +66,8 @@ pub(super) fn pick(
         at,
         ..Frame::default()
     });
-    (b.picked, b.phase) = (Some(frame.into()), "building".into());
-    Ok((order(&f, was, dir), stop))
+    (b.picked, b.build_cid, b.phase) = (Some(frame.into()), cid, "building".into());
+    Ok((order(&f, was, dir), stop, old_cid))
 }
 
 /// The lead's order to build direction `f`: its builder's start, with its brief. `was`: the
@@ -108,11 +99,14 @@ pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<St
         "Name the direction: `brigadier mockup build <frame>`; `brigadier mockup list` has them.",
     )?;
     let dir = core::session_dir(data, owner);
-    let (_, (line, stop)) = board::update(&dir, |b| {
+    let (_, (line, stop, old_cid)) = board::update(&dir, |b| {
         let id = cmd::frame_id(b, frame)?;
         b.bring(|b| b.has(&id));
-        pick(b, &id, now_ms(), &dir)
+        pick(b, &id, None, now_ms(), &dir)
     })?;
+    if let Some(old) = old_cid {
+        unqueue(data, owner, &old);
+    }
     super::stop::stop(data, owner, &stop, Vec::new());
     Ok(line)
 }
@@ -230,6 +224,27 @@ pub(crate) fn awaits(b: &Board, brief: &str) -> Option<String> {
 
 /// How a builder's brief names where its mockup is.
 pub(super) const BOARD: &str = "from the Mockups board";
+
+/// Takes back a waiting `Build` message if it still sits untouched in `session`'s queue.
+pub(super) fn unqueue(data: &Path, session: &str, cid: &str) {
+    let args = ["queue", session, "remove", cid, "--untouched"].map(String::from);
+    let _ = crate::queue::run(data, &args);
+}
+
+/// Refuses a lead's `brigadier start` of a mockup builder whose direction is no longer picked
+/// (when a queued Build message was delivered at the same moment the user stopped or switched it).
+pub(crate) fn unpicked_build(data: &Path, owner: &str, brief: &str) -> Option<String> {
+    if !brief.contains(BOARD) {
+        return None;
+    }
+    let b = board::read(&core::session_dir(data, owner))?;
+    let active = b
+        .all()
+        .any(|b| b.phase == "building" && picked(b).is_some_and(|p| brief_for(brief, p)));
+    (!active).then(|| {
+        "That mockup is no longer picked to build (the user stopped or switched the build). Start no builder for it and end your turn.".into()
+    })
+}
 
 /// The number of the feature `me` builds: the one whose pick its brief names. Refused once the user
 /// has switched that build to another direction: it never takes the new build's frame. The lead,
@@ -418,46 +433,47 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, S
             "This build already merged, so stopping it won't undo those changes.".into(),
         );
     }
-    if !builders.is_empty() {
+    let before = b.clone();
+    let stop_builders = |ids: &[String]| -> Result<(), String> {
+        if ids.is_empty() {
+            return Ok(());
+        }
         let mut args = vec!["workers".into(), session.into(), "stop".into()];
-        args.extend(builders.iter().cloned());
+        args.extend(ids.iter().cloned());
         if let Err(e) = crate::workers::run(data, &args) {
             eprintln!("brigadierd: board build stop: {e}");
         }
-        for w in &builders {
+        for w in ids {
             let _ = crate::workers::write_ended(data, w, false);
             let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while crate::workers::result_writing(w) && std::time::Instant::now() < until {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
         }
-        if builders.iter().any(|w| already_merged(data, w)) {
+        if ids.iter().any(|w| already_merged(data, w)) {
             return Err(
                 "This build already merged before it stopped, so its changes weren't undone."
                     .into(),
             );
         }
-        for w in &builders {
+        for w in ids {
             drop_unmerged(data, w);
         }
-    }
-    let (board, _) = board::update(&dir, |b| {
+        Ok(())
+    };
+    stop_builders(&builders)?;
+    let (board, cid) = board::update(&dir, |b| {
         let at = b.bring(|b| b.id == fid);
-        let old: Vec<Frame> = b
-            .frames
-            .iter()
+        let old: Vec<String> = (b.frames.iter())
             .filter(|o| o.kind == "built")
-            .cloned()
+            .map(|o| o.id.clone())
             .collect();
-        for o in &old {
-            b.pins.retain(|p| p.frame != o.id);
-            b.frames.retain(|f| f.id != o.id);
-            for f in b.frames.iter_mut().filter(|f| f.y == o.y && f.x > o.x) {
-                f.x -= o.w + GAP;
-            }
+        for oid in &old {
+            b.remove_frame(oid);
         }
         b.agents.retain(|a| a.role != "builder");
         b.picked = None;
+        let cid = b.build_cid.take();
         let drawing = b
             .frames
             .iter()
@@ -466,7 +482,16 @@ pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, S
         if let Some(i) = at {
             b.swap(i);
         }
-        Ok(())
+        Ok(cid)
     })?;
+    if let Some(cid) = cid {
+        unqueue(data, session, &cid);
+    }
+    let raced: Vec<String> = crate::workers::records(data, session)
+        .into_iter()
+        .filter(|r| !builders.contains(&r.wid) && awaits(&before, &r.brief).is_some())
+        .map(|r| r.wid)
+        .collect();
+    let _ = stop_builders(&raced);
     Ok(board)
 }
