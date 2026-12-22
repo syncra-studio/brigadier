@@ -28,7 +28,7 @@ type Switch = Extract<Item, { kind: "switch" }>;
  */
 export function SwitchRow({ item }: { item: Switch }) {
   const session = useContext(SessionOfThread);
-  const { agents, error } = useAccounts();
+  const { agents, error, switchAgents } = useAccounts();
   // `look`: its connections couldn't be read, so Try again asks again rather than switching unasked [D225].
   const [pending, setPending] = useState<{ account: string | undefined; to: string; auto?: boolean; error?: string; look?: boolean } | null>(null);
   // At its limit, or past an automatic switch that couldn't happen (Rust's `failed`): still the user's to move on.
@@ -92,7 +92,8 @@ export function SwitchRow({ item }: { item: Switch }) {
   } else if (session !== null && agents !== undefined) {
     if (!agent?.accounts) actions = <span>· {label} keeps one login</span>;
     else if (others.length === 0) {
-      actions = (
+      // Set to move on to another agent, a limit just hit is about to: "no other account" is no dead end till that fails.
+      actions = !(item.state === "limit" && switchAgents) && (
         <>
           <span>· no other signed-in {label} account</span>
           <a href={agentHref(item.backend ?? "")} className="shrink-0 text-link hover:underline">
