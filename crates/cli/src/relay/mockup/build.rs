@@ -248,7 +248,8 @@ pub(super) const BOARD: &str = "from the Mockups board";
 
 /// The number of the feature `me` builds: the one whose pick its brief names. Refused once the user
 /// has switched that build to another direction: it never takes the new build's frame. The lead,
-/// building itself, has no brief to check: the one being built last, else the one it's on.
+/// building itself, has no brief to check: the one it's building, else the one being built last,
+/// else the one it's on.
 fn feature(data: &Path, me: &str, b: &Board) -> Result<u32, String> {
     let brief = crate::workers::link(data, me)
         .map(|l| l.brief)
@@ -258,8 +259,14 @@ fn feature(data: &Path, me: &str, b: &Board) -> Result<u32, String> {
             .map(|b| b.id)
             .ok_or_else(|| "The user switched this build to another mockup: yours is over. Change nothing more and end your turn.".into());
     }
-    let last = Some(b).filter(|b| b.phase == "building");
-    Ok(last.or_else(|| b.having(me)).unwrap_or(b).id)
+    // Its own build first: a pick in another feature since must not take its screen.
+    let on = b.having(me);
+    let building = |b: &&Board| b.phase == "building";
+    Ok((on.filter(building))
+        .or(Some(b).filter(building))
+        .or(on)
+        .unwrap_or(b)
+        .id)
 }
 
 /// Whether `url` is a direction's own page: the Built frame never shows another direction.
