@@ -120,8 +120,9 @@ pub(in crate::routing::jobs) fn in_best_tier(
     model_of(groups, agent, id).is_some_and(|m| access_tier(m) == tier)
 }
 
-/// Same-agent models that beat `from` by the cost rule under `rules`; empty when the cost rule
-/// does not apply, when `from` is its agent's pick, or when `from` has no known score or cost.
+/// Same-agent models that beat `from` by the cost rule under `rules`, the agent's own pick first,
+/// then the best score; empty when the cost rule does not apply, when `from` is its agent's pick,
+/// or when `from` has no known score or cost.
 pub(in crate::routing::jobs) fn cost_beaters(
     rules: &[Value],
     groups: &[Value],
@@ -162,14 +163,16 @@ pub(in crate::routing::jobs) fn cost_beaters(
         return vec![];
     };
     let top = &scored[0];
-    scored
-        .iter()
+    let mut out: Vec<&ScoredModel> = (scored.iter())
         .filter(|c| {
             c.id != from_id
                 && c.cost.is_some_and(|cc| from_cost >= COST_RATIO * cc)
                 && ev.score - c.score < held::CLEAR - 1e-6
                 && top.score - c.score < held::CLEAR - 1e-6
         })
+        .collect();
+    out.sort_by_key(|c| c.id != chosen.id);
+    out.into_iter()
         .map(|c| json!({"agent": agent, "model": c.id, "effort": null}))
         .collect()
 }

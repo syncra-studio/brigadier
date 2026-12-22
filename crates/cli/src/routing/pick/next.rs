@@ -63,10 +63,18 @@ pub(crate) fn next(
         .then(|| l.ran["default_order"].as_array().filter(|a| !a.is_empty()))
         .flatten()
         .cloned();
-    let list = match &default_order {
+    let mut list = match &default_order {
         Some(saved) => saved.clone(),
         None => (source.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default(),
     };
+    // Never past a model the user named (it has no job) or another agent, as at its start.
+    let mine = models::next_agent(&parent, &pf);
+    if source.is_some()
+        && super::board_of(&l).is_some()
+        && l.asked["agent"].as_str().is_none_or(|a| a == mine)
+    {
+        super::add_chats_own(&mut list, &parent, &pf);
+    }
     let job_id = job.map(|j| str_of(j, "id").to_string());
     let job = job.map(|j| str_of(j, "name").to_string());
     let asked_effort = l.ran["asked_effort"].as_str().map(String::from);
@@ -171,9 +179,9 @@ pub(crate) fn next(
                         jobs::and(&out)
                     ),
                     false => format!(
-                        "{}, so the next in {} ran",
+                        "{}, so {}",
                         jobs::reasons(&by_why),
-                        job.as_deref().unwrap_or("")
+                        super::next_in(&e, job.as_deref().unwrap_or(""))
                     ),
                 };
                 let effort = runs_at.or(m["default_effort"].as_str().map(String::from));

@@ -140,6 +140,13 @@ fn job_sources(job_id: &str) -> (SourceKind, Option<SourceKind>) {
     }
 }
 
+/// Whether a source that ranks `job_id` is fresh.
+pub(super) fn ranks(board: &Board, job_id: &str) -> bool {
+    let (now, (main, fb)) = (log::now_ms(), job_sources(job_id));
+    let fresh = |k| board.fresh_source(k, now).is_some();
+    fresh(main) || fb.is_some_and(fresh)
+}
+
 fn source_fresh(src: &SourceBoard, now: u64) -> bool {
     src.fetched_ms > 0 && !src.models.is_empty() && now.saturating_sub(src.fetched_ms) < MAX_AGE_MS
 }

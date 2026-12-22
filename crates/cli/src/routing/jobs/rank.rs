@@ -7,7 +7,7 @@ mod drawing;
 pub(super) use cost::{cost_beaters, in_best_tier};
 pub(super) use drawing::rank_drawing;
 
-use super::scores::{Board, EffortCtx, ModelQuery, ScoreEval, active_dir, job_eval, load};
+use super::scores::{Board, EffortCtx, ModelQuery, ScoreEval, active_dir, job_eval, load, ranks};
 use super::*;
 use cost::{pick_agent_model, review_by_maker, scored_models};
 use std::cmp::Ordering;
@@ -161,9 +161,9 @@ pub(in crate::routing) fn points(
     model_score(board.as_deref(), rules, a, m, job_id)
 }
 
-/// Whether there are fresh scores to rank by.
-pub(super) fn scored() -> bool {
-    load(&active_dir()).is_some()
+/// Whether there are fresh scores to rank `job_id` by.
+pub(super) fn scored(job_id: &str) -> bool {
+    load(&active_dir()).is_some_and(|b| ranks(&b, job_id))
 }
 
 fn better_scored(
@@ -201,9 +201,6 @@ fn quick_pick<'a>(
     if allowed.is_empty() {
         return None;
     }
-    let cli_default_local = allowed
-        .iter()
-        .any(|m| m["default"] == true && m["local"] == true);
     let live = current_models(allowed);
     let default_model = allowed.iter().copied().find(|m| m["default"] == true);
     let default_id = default_model
@@ -220,23 +217,21 @@ fn quick_pick<'a>(
         return Some(def);
     }
     let score_of = |m: &Value| model_score(board, rules, a, m, "quick");
-    if !cli_default_local {
-        let priced: Vec<(usize, &Value, f64)> = live
-            .iter()
-            .enumerate()
-            .filter_map(|(i, m)| Some((i, *m, m["cost"].as_f64().filter(|c| *c > 0.0)?)))
-            .collect();
-        if let Some((_, m, _)) = priced.into_iter().min_by(|a, b| {
-            a.2.total_cmp(&b.2)
-                .then_with(|| {
-                    score_of(b.1)
-                        .unwrap_or(f64::NEG_INFINITY)
-                        .total_cmp(&score_of(a.1).unwrap_or(f64::NEG_INFINITY))
-                })
-                .then_with(|| a.0.cmp(&b.0))
-        }) {
-            return Some(m);
-        }
+    let priced: Vec<(usize, &Value, f64)> = live
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| Some((i, *m, m["cost"].as_f64().filter(|c| *c > 0.0)?)))
+        .collect();
+    if let Some((_, m, _)) = priced.into_iter().min_by(|a, b| {
+        a.2.total_cmp(&b.2)
+            .then_with(|| {
+                score_of(b.1)
+                    .unwrap_or(f64::NEG_INFINITY)
+                    .total_cmp(&score_of(a.1).unwrap_or(f64::NEG_INFINITY))
+            })
+            .then_with(|| a.0.cmp(&b.0))
+    }) {
+        return Some(m);
     }
     let pick_pool = |pred: fn(&Value) -> bool| -> Vec<(usize, &Value)> {
         live.iter()

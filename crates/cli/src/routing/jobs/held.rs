@@ -15,7 +15,7 @@ pub(in crate::routing) struct Settled {
     pub jobs: Vec<Value>,
     pub held: Map<String, Value>,
     pub news: Value,
-    /// Each job's mode is saved, or can be: every agent was checked and the scores are fresh.
+    /// Each job's mode is saved, or can be: every agent was checked and its scores are fresh.
     pub sure: bool,
 }
 
@@ -151,10 +151,10 @@ fn add(rec: &mut Value, k: &str, more: Vec<Value>) {
 pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
     let rules = rules_of(saved);
     let mut jobs = all(saved, groups);
-    let ready = groups.iter().any(lists)
-        && !groups.iter().any(|g| !lists(g) && g["at"].is_null())
-        && rank::scored();
-    let sure = ready || jobs.iter().all(|j| j["mode"].is_string());
+    let checked =
+        groups.iter().any(lists) && !groups.iter().any(|g| !lists(g) && g["at"].is_null());
+    let ready = |id: &str| checked && rank::scored(id);
+    let sure = (jobs.iter()).all(|j| j["mode"].is_string() || ready(str_of(j, "id")));
     for j in &mut jobs {
         // From before modes: Brigadier's where the order is its own pick, else the user's.
         if !j["mode"].is_string() {
@@ -185,7 +185,7 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
             rec = json!({});
         }
         if picks == "brigadier" || j["mode"] == "auto" {
-            j["entries"] = pick(saved, &rules, groups, &id, &mut rec, ready).into();
+            j["entries"] = pick(saved, &rules, groups, &id, &mut rec, ready(&id)).into();
             // The user switched back to it over a better pick, so nobody calls it the best.
             let best = ranked(&rules, groups, &id, &[]);
             j["kept"] = (best.first().is_some_and(|b| {
@@ -216,10 +216,13 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
             if let (Some(on), Some(first)) = (judged(&id), own.first())
                 && let Some(best) = ranked(&rules, groups, &id, &skip).first()
                 && !same(first, best)
-                && (clear(&rules, groups, &id, first, best)
-                    || cost_beaten(&rules_ex, groups, &id, first))
+                // Where the best isn't clearly better, the offer is its own agent's cheaper one that is.
+                && let Some(won) = match clear(&rules, groups, &id, first, best) {
+                    true => Some(best.clone()),
+                    false => (rank::cost_beaters(&rules_ex, groups, &id, first).into_iter()).next(),
+                }
             {
-                offers.push(json!({"job": id, "entry": best, "on": on}));
+                offers.push(json!({"job": id, "entry": won, "on": on}));
             }
             j["entries"] = own.into();
         }
@@ -405,14 +408,16 @@ pub(in crate::routing) fn answer(
         }
         ("back", _) => {
             let (from, to) = (rec["from"].clone(), rec["first"].clone());
-            if usable(&rules, groups, job, &from) != Some(true)
-                || !rank::in_best_tier(&rules, groups, job, &from)
-            {
-                let id = str_of(&from, "model");
-                let gone =
-                    (saved["seen"][str_of(&from, "agent")]["names"][id].as_str()).unwrap_or(id);
+            let id = str_of(&from, "model");
+            let gone = (saved["seen"][str_of(&from, "agent")]["names"][id].as_str()).unwrap_or(id);
+            if usable(&rules, groups, job, &from) != Some(true) {
                 return Err(format!(
                     "{gone} can't be used now, so {name} can't switch back to it."
+                ));
+            }
+            if !rank::in_best_tier(&rules, groups, job, &from) {
+                return Err(format!(
+                    "Brigadier tries plan models first, then paid, free and local ones. To keep {gone}, choose {name}'s models yourself."
                 ));
             }
             add(&mut rec, "back", vec![key(groups, &to)]);

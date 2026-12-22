@@ -167,9 +167,10 @@ pub(super) fn signed_out(v: &Value, u: &Value, a: &dyn adapters::Adapter, base: 
     accounts_of(v, name)
         .iter()
         .filter(|(id, _)| auto || id == base)
+        // One with free models is usable signed out, so it waits for its reset.
         .all(|(id, _)| {
-            usage::usable_in(u, name, id) == Some(false)
-                || u[usage::key(name, id)]["signed_in"] == false
+            !usage::usable_in(u, name, id)
+                .unwrap_or_else(|| u[usage::key(name, id)]["signed_in"] != false)
         })
 }
 
@@ -178,6 +179,7 @@ pub(super) fn place_in(
     snap: &Snapshot,
     a: &dyn adapters::Adapter,
     model: &str,
+    local: bool,
     base: &str,
 ) -> Result<String, Option<u64>> {
     let name = a.name();
@@ -197,7 +199,8 @@ pub(super) fn place_in(
         } else {
             0
         };
-        match room_in(&snap.accounts, &snap.usage, name, &id, model, n, snap.now) {
+        let (v, u) = (&snap.accounts, &snap.usage);
+        match room_in(v, u, name, &id, model, local, n, snap.now) {
             Ok((_, rank)) => with_room.push((id, rank)),
             Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
         }
@@ -232,6 +235,7 @@ pub(super) fn place(
     let v = accounts::load(data);
     let u = usage::load(data);
     let now = log::now_ms();
+    let local = local(data, name, model);
     let auto = spreads(&v, a);
     let mut held = read(&data.join(RESERVED));
     prune_in(data, &u, &mut held, now);
@@ -257,7 +261,7 @@ pub(super) fn place(
         } else {
             0
         } as u32;
-        match room_in(&v, &u, name, &id, model, n, now) {
+        match room_in(&v, &u, name, &id, model, local, n, now) {
             Ok((quota, rank)) => with_room.push((id, rank, quota)),
             Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
         }
@@ -327,18 +331,30 @@ pub(crate) fn room(
     model: &str,
     n: u32,
 ) -> Result<(Value, (u64, u32)), Option<u64>> {
-    room_in(v, &usage::load(data), name, id, model, n, log::now_ms())
+    let local = local(data, name, model);
+    let u = usage::load(data);
+    room_in(v, &u, name, id, model, local, n, log::now_ms())
 }
 
+fn local(data: &Path, agent: &str, model: &str) -> bool {
+    (crate::commit::models(data, agent).iter()).any(|m| m.local && m.id == model)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn room_in(
     v: &Value,
     u: &Value,
     name: &str,
     id: &str,
     model: &str,
+    local: bool,
     n: u32,
     now: u64,
 ) -> Result<(Value, (u64, u32)), Option<u64>> {
+    // An account's limit never keeps out a model running on this computer.
+    if local {
+        return Ok((Value::Null, (u64::MAX, 10 * n)));
+    }
     let key = format!("{name}/{id}");
     let ws: Vec<usage::Window> = (usage::of_in(u, name, id, now).into_iter())
         .filter(|w| {
