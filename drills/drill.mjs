@@ -31,7 +31,7 @@ const MAC = process.platform === 'darwin'
 let BIN = process.env.BIN && (WIN ? path.resolve(process.env.BIN).replaceAll('\\', '/') : path.resolve(process.env.BIN))
 // macOS keeps /tmp: its os.tmpdir() is a long per-user folder, which would change socket paths and results.
 const TMP = process.platform === 'darwin' ? '/tmp' : fs.realpathSync.native(os.tmpdir()).replaceAll('\\', '/')
-const ROOT = process.env.DRILL_ROOT ?? `${TMP}/brigadier-drill`
+const ROOT = process.env.DRILL_ROOT ? (WIN ? path.resolve(process.env.DRILL_ROOT).replaceAll('\\', '/') : process.env.DRILL_ROOT) : `${TMP}/brigadier-drill`
 const BUILDS = (process.env.BUILDS ?? '').split(path.delimiter).filter(Boolean) // extra build dirs to rotate in
 const OWNER_BIN = 'brigadier-host'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -83,15 +83,23 @@ const statusAll = () => Object.fromEntries(cli(['status', '--all']).all.map((s) 
 // Windows' command lines as the matches below expect them: / for \\, no quotes, no .exe.
 const unwin = (c) => c.replaceAll('\\', '/').replaceAll('"', '').replace(/\.exe(?=\s|$)/gi, '')
 function ps() {
+  if (WIN) {
+    // One snapshot on Windows: start_us and command line read from the same process handle, so a newly
+    // spawned process never arrives without a start_us [D97 D100].
+    const r = spawnSync(`${BIN}/brigadier-procs`, ['ps'], { encoding: 'utf8', maxBuffer: 1 << 26 })
+    return r.stdout.trim().split('\n').map((l) => {
+      const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/)
+      const q = m?.[6].match(/^"([^"]*)"|^\S*/)
+      return m && { pid: +m[1], start_us: +m[4] || undefined, pgid: +m[2], ppid: +m[3], stat: m[5], cmd: unwin(m[6]), prog: unwin(q[1] ?? q[0]) }
+    }).filter(Boolean)
+  }
   // Read identities before arguments: a pid reused during the snapshot then fails the signal check.
   const starts = JSON.parse(spawnSync(`${BIN}/brigadier-procs`, [], { encoding: 'utf8' }).stdout)
-  const r = WIN ? spawnSync(`${BIN}/brigadier-procs`, ['ps'], { encoding: 'utf8', maxBuffer: 1 << 26 })
-    : spawnSync('ps', [process.platform === 'linux' ? '-eo' : '-axo', 'pid=,pgid=,ppid=,stat=,command='], { encoding: 'utf8' })
+  const r = spawnSync('ps', [process.platform === 'linux' ? '-eo' : '-axo', 'pid=,pgid=,ppid=,stat=,command='], { encoding: 'utf8' })
   return r.stdout.trim().split('\n').map((l) => {
     const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/)
-    // The program: its first word, or on Windows its quoted path, which may hold spaces.
     const q = m?.[5].match(/^"([^"]*)"|^\S*/)
-    return m && { pid: +m[1], start_us: starts[m[1]], pgid: +m[2], ppid: +m[3], stat: m[4], cmd: WIN ? unwin(m[5]) : m[5], prog: WIN ? unwin(q[1] ?? q[0]) : q[0] }
+    return m && { pid: +m[1], start_us: starts[m[1]], pgid: +m[2], ppid: +m[3], stat: m[4], cmd: m[5], prog: q[0] }
   }).filter(Boolean)
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
