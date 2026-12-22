@@ -28,6 +28,16 @@ pub struct El {
     pub selector: String,
 }
 
+/// The preview server Brigadier started for a frame's local page, so `wake` can start it again.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Server {
+    pub session: String,
+    pub name: String,
+    pub command: String,
+    pub cwd: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Frame {
@@ -76,11 +86,12 @@ pub struct Frame {
     /// Which kept version is shown, from 1; absent = 1 of 1.
     #[serde(skip_serializing_if = "is_zero")]
     pub version: u32,
+    /// The preview server Brigadier started for this frame's local page, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<Server>,
 }
 
-fn is_zero(n: &u32) -> bool {
-    *n == 0
-}
+fn is_zero(n: &u32) -> bool { *n == 0 }
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(default)]
@@ -173,9 +184,7 @@ impl Board {
         self.more = more;
     }
 
-    pub fn has(&self, frame: &str) -> bool {
-        self.frame(frame).is_some()
-    }
+    pub fn has(&self, frame: &str) -> bool { self.frame(frame).is_some() }
 
     /// `change` on the feature `is` holds for, on top while it runs.
     pub fn with<T>(&mut self, is: impl Fn(&Board) -> bool, change: impl FnOnce(&mut Board) -> T) -> T {
@@ -401,13 +410,8 @@ impl Board {
 }
 
 /// The folder holding session folder `session`'s board and its pictures.
-pub fn dir(session: &Path) -> PathBuf {
-    session.join("board")
-}
-
-pub fn path(session: &Path) -> PathBuf {
-    dir(session).join("board.json")
-}
+pub fn dir(session: &Path) -> PathBuf { session.join("board") }
+pub fn path(session: &Path) -> PathBuf { dir(session).join("board.json") }
 
 /// The board of session folder `session`, or None when it has none.
 pub fn read(session: &Path) -> Option<Board> {

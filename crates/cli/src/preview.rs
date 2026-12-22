@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 pub(crate) use copy::end_all;
 pub(crate) use memory::critical;
 use pages::url;
-pub(crate) use pages::{given, serves};
+pub(crate) use pages::{Served, given, recorded, serves, serving};
 pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
 
 pub const HELP: &str = "brigadier preview [--all] [--json]
@@ -59,6 +59,8 @@ struct Preview {
     port: u16,
     command: String,
     log: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cwd: Option<PathBuf>,
 }
 
 /// The call with what follows `preview`.
@@ -86,13 +88,13 @@ fn go(args: &[String]) -> io::Result<Value> {
 }
 
 /// The call for session folder `dir`: its agent's, or Brigadier's own for a mockup's worker [mockup-rebuild D8].
-pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> {
-    hold_on(dir, args, None)
-}
+pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> { hold_in(dir, args, None, None) }
 
-/// The call, its command on `path` when given: the daemon's own starts take the login shell's, as
-/// one started from the Finder has only the system's.
-pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::Result<Value> {
+/// The call, its command on `login`'s PATH when given (the daemon has only the system's).
+pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::Result<Value> { hold_in(dir, args, login, None) }
+
+/// The call, optionally on `login`'s PATH and in working folder `cwd`.
+pub(crate) fn hold_in(dir: &Path, args: &[String], login: Option<&str>, cwd: Option<&Path>) -> io::Result<Value> {
     let (flags, command) = match args.iter().position(|a| a == "--") {
         Some(i) => (
             &args[..i],
@@ -242,6 +244,9 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     if let Some(login) = login {
         cmd.env("PATH", login);
     }
+    if let Some(at) = cwd {
+        cmd.current_dir(at);
+    }
     cmd.stdin(Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out);
@@ -254,6 +259,7 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
         port,
         command,
         log,
+        cwd: cwd.map(Path::to_path_buf).or_else(|| std::env::current_dir().ok()),
     };
     core::write_atomic(&path, &serde_json::to_vec(&p)?)?;
     drop(picking);
@@ -284,18 +290,11 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     Ok(out)
 }
 
-fn read(path: &Path) -> Option<Preview> {
-    serde_json::from_slice(&fs::read(path).ok()?).ok()
-}
+fn read(path: &Path) -> Option<Preview> { serde_json::from_slice(&fs::read(path).ok()?).ok() }
+fn id(dir: &Path) -> String { (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned()) }
 
-fn id(dir: &Path) -> String {
-    (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
-}
-
-pub(super) fn valid_name(n: &str) -> bool {
-    n.len() <= 40
-        && n.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+pub(crate) fn valid_name(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 40 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Its last port if still free, else the first free one of the session's block (`BRIGADIER_PORT`

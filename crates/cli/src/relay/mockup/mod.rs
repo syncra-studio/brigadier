@@ -16,6 +16,7 @@ mod kept_tree;
 mod lead;
 mod lines;
 mod live;
+mod plain;
 mod setup;
 mod stop;
 mod talk;

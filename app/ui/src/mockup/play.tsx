@@ -40,7 +40,7 @@ export function FullScreenLayer({ frameId, offline }: { frameId: string; offline
   const picture = !!f && (!f.url || gone);
   const [wakes, setWakes] = useState<Record<string, Wake | undefined>>({});
   const woken = wakes[frameId];
-  const failed = !picture ? "" : woken?.kind === "failed" ? woken.why : woken?.kind === "done" ? "This page's dev server stopped again." : "";
+  const failed = !picture ? "" : woken?.kind === "failed" ? woken.why : woken?.kind === "done" ? "This page's server stopped again." : "";
   const note = (id: string, next?: Wake) => setWakes((all) => ({ ...all, [id]: next }));
   const wake = async (id: string) => {
     note(id, { kind: "waking" });

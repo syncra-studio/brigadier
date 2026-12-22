@@ -1,10 +1,18 @@
 //! Where a preview answers, and whether a page is one of a session's previews.
 
-use super::{Preview, all, group};
+use super::{Preview, all, group, valid_name};
 use crate::sessions::servers;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// A session's preview record matching a local page's port.
+pub(crate) struct Served {
+    pub session: String,
+    pub name: String,
+    pub command: String,
+    pub cwd: Option<PathBuf>,
+}
 
 /// Where it answers: its port, else the first local address its log printed, either only while a
 /// process of its own listens there.
@@ -94,4 +102,85 @@ pub(crate) fn serves(data: &Path, wid: &str, url: &str) -> bool {
                 && matches_port(p)
         })
     })
+}
+
+/// Whether preview `p`'s own port or its log's printed addresses match `port`.
+fn on_port(p: &Preview, port: u16) -> Option<bool> {
+    if p.port == port {
+        return Some(true);
+    }
+    let log = fs::read(&p.log).unwrap_or_default();
+    let printed = servers::addresses(&String::from_utf8_lossy(&log));
+    printed
+        .iter()
+        .any(|u| port_of(servers::origin(u)) == port)
+        .then_some(false)
+}
+
+/// Finds `wid`'s or its lead `owner`'s live preview serving `url`'s port.
+pub(crate) fn serving(data: &Path, wid: &str, owner: &str, url: &str) -> Option<Served> {
+    let port = local_port(url)?;
+    let origin = servers::origin(url);
+    let mut best: Option<(bool, Served)> = None;
+    for sid in std::iter::once(wid).chain((owner != wid).then_some(owner)) {
+        for (name, p) in all(data, sid) {
+            if !valid_name(&name) || p.command.trim().is_empty() || group(&p).is_empty() {
+                continue;
+            }
+            let Some(exact) = on_port(&p, port) else {
+                continue;
+            };
+            let ok = if cfg!(windows) {
+                servers::answers(origin)
+            } else {
+                listens(&p, port)
+            };
+            if !ok {
+                continue;
+            }
+            let item = Served {
+                session: sid.into(),
+                name,
+                command: p.command,
+                cwd: p.cwd,
+            };
+            if exact {
+                return Some(item);
+            }
+            if best.is_none() {
+                best = Some((false, item));
+            }
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+/// Finds `wid`'s or its lead `owner`'s preview record on disk whose port or log matches `url`,
+/// live or not: fallback for older boards created before frames remembered their own server.
+pub(crate) fn recorded(data: &Path, wid: &str, owner: &str, url: &str) -> Option<Served> {
+    let port = local_port(url)?;
+    let mut best: Option<Served> = None;
+    for sid in std::iter::once(wid).chain((owner != wid).then_some(owner)) {
+        for (name, p) in all(data, sid) {
+            if !valid_name(&name) || p.command.trim().is_empty() {
+                continue;
+            }
+            let Some(exact) = on_port(&p, port) else {
+                continue;
+            };
+            let item = Served {
+                session: sid.into(),
+                name,
+                command: p.command,
+                cwd: p.cwd,
+            };
+            if exact {
+                return Some(item);
+            }
+            if best.is_none() {
+                best = Some(item);
+            }
+        }
+    }
+    best
 }

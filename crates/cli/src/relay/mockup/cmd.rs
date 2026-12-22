@@ -225,8 +225,12 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
     let b = my_board(&dir, me)?;
     let (_, frame) = mine(&b, me)?;
     let at = now_ms();
-    let (url, path) = if gate::loopback(src) {
-        (src.to_string(), None)
+    let (url, path, server) = if gate::loopback(src) {
+        (
+            src.to_string(),
+            None,
+            super::plain::remember(data, owner, me, src),
+        )
     } else if src.contains("://") {
         return Err(format!("{src} isn't a localhost page."));
     } else {
@@ -249,11 +253,12 @@ fn page(data: &Path, owner: &str, me: &str, src: Option<&str>) -> Result<String,
         (
             format!("mockup://{owner}/{frame}/page"),
             Some(to.join("page.html").to_string_lossy().into_owned()),
+            None,
         )
     };
     as_agent(&dir, me, |b, _, frame| {
         let f = b.frame_mut(frame).ok_or("Your frame is gone.")?;
-        (f.url, f.path, f.at) = (url.clone(), path.clone(), at);
+        (f.url, f.path, f.server, f.at) = (url.clone(), path.clone(), server.clone(), at);
         if f.state != "ready" {
             f.state = "drawing".into();
         }
@@ -334,6 +339,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let b = my_board(&dir, me)?;
     let (_, frame) = mine(&b, me)?;
+    let _ = live::wake(data, owner, &frame);
     live::sync(&dir, owner, &frame);
     let b = my_board(&dir, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;
@@ -350,6 +356,9 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         )
     };
     let (png, warnings) = gate::ready(&f.url, f.w < 600.0, f.path.as_deref()).map_err(refused)?;
+    let server = gate::loopback(&f.url)
+        .then(|| super::plain::remember(data, owner, me, &f.url))
+        .flatten();
     let (shot, file) = keep(&dir, owner, &frame, &png)?;
     let saved_ver = kept::keep_page(data, owner, &b, f, Some(&png));
     let (title, name, ver) = as_agent(&dir, me, |b, _, frame| {
@@ -358,6 +367,9 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
         let name = f.name.clone();
         f.drawn = f.drawn.max(1);
         (f.shot, f.step, f.error, f.good) = (Some(shot.clone()), None, None, true);
+        if let Some(s) = server.clone() {
+            f.server = Some(s);
+        }
         if let Some(v) = saved_ver {
             (f.versions, f.version) = (v, v);
         }

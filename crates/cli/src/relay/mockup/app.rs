@@ -50,6 +50,7 @@ pub fn started(data: &Path) {
                     && f.url.starts_with("http")
                     && servers::answers(servers::origin(&f.url))
             });
+            super::plain::restore_owned(&dir, &owner, &b);
             let log = core::background::temp(&dir).join(format!("previews/{}.log", live::SERVER));
             if up && log.is_file() {
                 let data = data.clone();
