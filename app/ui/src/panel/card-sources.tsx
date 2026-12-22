@@ -29,9 +29,17 @@ export function SourcesCard({ owner }: { owner: string }) {
   const [plugins, setPlugins] = useState<PluginItem[] | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   if (sources.length === 0) return null;
+  const linkCount = sources.filter((source) => source.kind === "link").length;
+  const toolCount = sources.length - linkCount;
+  const foldedSummary = [
+    linkCount > 0 && `${linkCount} ${linkCount === 1 ? "link" : "links"}`,
+    toolCount > 0 && `${toolCount} ${toolCount === 1 ? "tool" : "tools"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const add = (
     <DropdownMenu modal={false} onOpenChange={(open) => open && void run(["plugins"]).then((page) => setPlugins(page.items.filter((each: PluginItem) => each.on)))}>
-      <DropdownMenuTrigger render={<TooltipIconButton tooltip="Add" size="icon-xs" className="text-muted-foreground hover:text-foreground" />}>
+      <DropdownMenuTrigger render={<TooltipIconButton tooltip="Add source" size="icon-xs" className="text-muted-foreground hover:text-foreground" />}>
         <Plus />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -55,20 +63,22 @@ export function SourcesCard({ owner }: { owner: string }) {
     </DropdownMenu>
   );
   return (
-    <CardSection title="Sources" fold="sources" count={sources.length} end={add}>
-      <Rows items={sources} fold={3}>
-        {(source) =>
-          source.kind === "link" ? (
-            <Line key={source.url} icon={<Link />} title={source.url} onClick={() => openTab(owner, "browser", source.url)}>
-              {shownLink(source.url)}
-            </Line>
-          ) : (
-            <Line key={source.name} icon={source.kind === "server" ? <Mcp /> : <ToolsSkills />} onClick={() => openExtensions()}>
-              {source.name}
-            </Line>
-          )
-        }
-      </Rows>
+    <>
+      <CardSection title="Sources" fold="sources" defaultFolded count={sources.length} foldedSummary={foldedSummary} end={add}>
+        <Rows items={sources} fold={3}>
+          {(source) =>
+            source.kind === "link" ? (
+              <Line key={source.url} icon={<Link className="text-muted-foreground" />} title={source.url} onClick={() => openTab(owner, "browser", source.url)}>
+                {shownLink(source.url)}
+              </Line>
+            ) : (
+              <Line key={source.name} icon={source.kind === "server" ? <Mcp className="text-muted-foreground" /> : <ToolsSkills className="text-muted-foreground" />} onClick={() => openExtensions()}>
+                {source.name}
+              </Line>
+            )
+          }
+        </Rows>
+      </CardSection>
       <input
         ref={picker}
         type="file"
@@ -79,6 +89,6 @@ export function SourcesCard({ owner }: { owner: string }) {
           event.currentTarget.value = "";
         }}
       />
-    </CardSection>
+    </>
   );
 }

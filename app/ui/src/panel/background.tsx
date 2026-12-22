@@ -90,38 +90,45 @@ export function BackgroundCard({ owner }: { owner: string }) {
   );
   return (
     <CardSection
-      title={BACKGROUND_WORDS.services}
+      title={BACKGROUND_WORDS.title}
       fold="background"
       count={jobs.length}
+      foldedSummary={jobs.length === 0 ? "None running" : `${jobs.length} running`}
       end={
         ran && (
-          <TooltipIconButton tooltip={BACKGROUND_WORDS.history} size="icon-xs" onClick={() => openBackgroundHistory(owner)}>
+          <TooltipIconButton tooltip={BACKGROUND_WORDS.history} size="icon-xs" className="text-muted-foreground hover:text-foreground" onClick={() => openBackgroundHistory(owner)}>
             <Clock />
           </TooltipIconButton>
         )
       }
     >
-      <Rows items={jobs}>
-        {(job) => (
-          <Line
-            key={processKey(job)}
-            icon={job.owner ? <WorkerGlyph id={job.owner.id} /> : <Terminal />}
-            title={`${nameOf(job)}\n${[...portsOf(job), job.owner?.name ?? "This chat"].join(", ")}`}
-            end={<span className="max-w-20 truncate">{job.owner?.name ?? "This chat"}</span>}
-            action={
-              <span className="flex items-center gap-1.5 text-label text-muted-foreground tabular-nums">
-                {ranFor(job, now)}
-                {job.pid > 0 && stopButton(job)}
+      {jobs.length === 0 ? (
+        <Line icon={<Terminal className="text-faint-foreground" />} className="text-muted-foreground">
+          Nothing running
+        </Line>
+      ) : (
+        <Rows items={jobs} fold={3}>
+          {(job) => (
+            <Line
+              key={processKey(job)}
+              icon={job.owner ? <WorkerGlyph id={job.owner.id} /> : <Terminal className="text-muted-foreground" />}
+              title={`${nameOf(job)}\n${[...portsOf(job), job.owner?.name ?? "This chat"].join(", ")}`}
+              end={<span className="max-w-20 truncate text-xs">{job.owner?.name ?? "This chat"}</span>}
+              action={
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                  {ranFor(job, now)}
+                  {job.pid > 0 && stopButton(job)}
+                </span>
+              }
+            >
+              <span className="flex min-w-0">
+                <span className="truncate">{nameOf(job)}</span>
+                {portsOf(job).length > 0 && <span className="max-w-3/4 shrink-0 truncate whitespace-pre text-muted-foreground tabular-nums"> · {portsOf(job).join(", ")}</span>}
               </span>
-            }
-          >
-            <span className="flex min-w-0">
-              <span className="truncate">{nameOf(job)}</span>
-              {portsOf(job).length > 0 && <span className="max-w-3/4 shrink-0 truncate whitespace-pre text-muted-foreground tabular-nums"> · {portsOf(job).join(", ")}</span>}
-            </span>
-          </Line>
-        )}
-      </Rows>
+            </Line>
+          )}
+        </Rows>
+      )}
     </CardSection>
   );
 }
