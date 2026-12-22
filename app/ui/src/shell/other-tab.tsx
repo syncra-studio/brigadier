@@ -10,7 +10,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
-import { useBoardOf, useFeaturesOf } from "../mockup/board";
+import { useBoardOf } from "../mockup/board";
 import { BoardTabMark } from "../mockup/board-card";
 import { useScheduled } from "../scheduled/store";
 import { PinMenuItem } from "../sidebar/pin-menu";
@@ -108,10 +108,10 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   // A schedule by its name; one not made yet, New schedule.
   const schedules = useScheduled().schedules;
   const scheduleName = tab.target ? schedules?.find((each) => each.id === tab.target)?.name : SCHEDULE_WORDS.new;
-  // The Mockups tab says which feature it shows once there are several.
-  const several = useFeaturesOf(owner, (all) => tab.kind === "mockups" && all.length > 1);
-  const feature = useBoardOf(owner, (board) => (several && board?.title) || "");
-  const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "notes" || tab.kind === "scheduled" ? TAB_KINDS[tab.kind].name : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : feature || tabName(tab);
+  // Each Mockups tab shows one app area (feature) by `target`, named after it; no target is the front feature.
+  const mockupFeature = tab.kind === "mockups" && tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined;
+  const feature = useBoardOf(owner, (board) => (tab.kind === "mockups" && board?.title) || "", mockupFeature);
+  const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "notes" || tab.kind === "scheduled" ? TAB_KINDS[tab.kind].name : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);
   const browserUrl = tab.kind === "browser" ? (page?.url || tab.target || "") : "";
   const noteProject = knownNoteProject ?? (owner === HOME ? (tabsProject ?? "") : (rows?.find((row) => row.id === owner)?.project ?? ""));
   // What its sidebar pin keeps: the page, the note, or the tab itself; a New tab, a schedule not made yet and a page not on the web, none.
@@ -128,13 +128,13 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
             : null
           : tab.kind === "new" || (tab.kind === "schedule" && !tab.target)
             ? null
-            : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: feature ? tabName(tab) : name };
+            : { kind: "tab", owner: owner === HOME ? "" : owner, project: owner === HOME ? (tabsProject ?? "") : "", tab: tab.id, tabKind: tab.kind, ...(tab.target === undefined ? {} : { target: tab.target }), label: name };
   return (
     <TabFace
       id={tab.id}
       name={name}
       icon={<TabIcon owner={owner} tab={tab} />}
-      after={tab.kind === "browser" ? tab.driver && <BrowserYourTurn tabId={tab.id} /> : tab.kind === "mockups" && <BoardTabMark session={owner} selected={selected} />}
+      after={tab.kind === "browser" ? tab.driver && <BrowserYourTurn tabId={tab.id} /> : tab.kind === "mockups" && <BoardTabMark session={owner} feature={mockupFeature} selected={selected} />}
       selected={selected}
       separator={separator}
       closing={closing}

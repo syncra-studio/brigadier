@@ -445,7 +445,7 @@ function Keys({
       const paste = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "v";
       const char = event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey && !(matches(event, "answer") && document.activeElement?.closest("[data-action=question]"));
       if (!(char || paste) || event.defaultPrevented || event.isComposing || !root?.checkVisibility() || root.closest("[inert]")) return;
-      // On the Mockups canvas, single-letter tools (V/H/C) stay the canvas's unless focus is inside the minichat.
+      // On the Mockups canvas, single-letter tools (H/P) stay the canvas's unless focus is inside the minichat.
       if (root.closest("[data-minichat]") && !document.activeElement?.closest("[data-minichat]")) return;
       // A focused sidebar row's E is its triage key.
       if (document.activeElement?.closest("[data-row-id]") && matches(event, "archive-next")) return;

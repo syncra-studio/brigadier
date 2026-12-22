@@ -1,5 +1,5 @@
-// The canvas's motion: camera, one rAF loop, agent cursors, flashes and wipes. Places go to the DOM as data
-// attributes the theme reads with attr(), every frame, outside React.
+// The canvas's motion: camera, momentum and one rAF loop. Places go to the DOM as data attributes the theme reads with
+// attr(), every frame, outside React.
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Cam = { x: number; y: number; z: number };
 
@@ -67,9 +67,7 @@ export function placeOf(r: Rect) {
   return { x: a.x, y: a.y, w: r.w * cam.z, h: r.h * cam.z };
 }
 
-const minJerk = (t: number) => t * t * t * (10 - 15 * t + 6 * t * t);
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
-const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
 function setCam(next: Partial<Cam>) {
   Object.assign(cam, next);
@@ -89,11 +87,10 @@ export function animateCam(to: Cam, dur = 220, ease = easeOutCubic) {
   momentum = null;
   camAnim = { from: { ...cam }, to, t0: performance.now(), dur, ease };
 }
-/** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for the chrome. */
+/** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for headers and mini chat. */
 export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
   const s = stageRect();
-  // Clear of the feature's name above, and of the composer at rest: the latest reply's line over it, the tools under it.
-  const top = 40;
+  const top = 20;
   const bottom = Math.min(164, s.height * 0.45);
   const w = s.width - pad * 2;
   const h = s.height - top - bottom - pad * 2;
@@ -150,224 +147,4 @@ export function stopLoop() {
   if (!frameId) return;
   cancelAnimationFrame(frameId);
   frameId = 0;
-}
-
-// ---------- agent cursors ----------
-type Move = { fx: number; fy: number; tx: number; ty: number; ux: number; uy: number; arc: number; t0: number; dur: number; glide: boolean; done: () => void };
-
-export class Cursor {
-  x = 0;
-  y = 0;
-  el: HTMLElement | null = null;
-  arrow: SVGElement | null = null;
-  opacity = 0;
-  target = 0;
-  fadeMs = 200;
-  move: Move | null = null;
-  wanderAt = 0;
-  idleSince = 0;
-  anchor = { x: 0, y: 0 };
-  squishAt = -1;
-  active = false;
-  endAt = 0;
-
-  bind(el: HTMLElement | null) {
-    this.el = el;
-    this.arrow = el?.querySelector("svg") ?? null;
-  }
-  show(x?: number, y?: number) {
-    if (x !== undefined && y !== undefined && this.opacity < 0.05) {
-      this.x = x;
-      this.y = y;
-    }
-    this.anchor = { x: this.x, y: this.y };
-    this.active = true;
-    this.endAt = 0;
-    this.target = 1;
-    this.fadeMs = 200;
-    this.idleSince = performance.now();
-  }
-  /** Its agent ended: it holds 5s, then fades over 1.5s. */
-  end() {
-    if (!this.active) return;
-    this.active = false;
-    this.endAt = performance.now() + 5000;
-  }
-  moveTo(tx: number, ty: number, quick = false): Promise<void> {
-    if (!this.active) this.show();
-    const dist = Math.hypot(tx - this.x, ty - this.y) * cam.z;
-    let dur = Math.min(0.85, 0.24 + 0.08 * Math.log2(1 + dist / 24)) * (0.85 + Math.random() * 0.3) * 1000;
-    if (quick) dur *= 0.6;
-    const ux = this.x + (tx - this.x) * 0.955;
-    const uy = this.y + (ty - this.y) * 0.955;
-    const arc = (Math.random() < 0.5 ? -1 : 1) * Math.random() * 0.07 * Math.hypot(tx - this.x, ty - this.y);
-    this.move?.done();
-    return new Promise((done) => {
-      this.move = { fx: this.x, fy: this.y, tx, ty, ux, uy, arc, t0: performance.now(), dur, glide: dist > 60, done };
-    });
-  }
-  squish() {
-    this.squishAt = performance.now();
-  }
-  tick(now: number) {
-    if (this.endAt && now > this.endAt) {
-      this.target = 0;
-      this.fadeMs = 1500;
-      this.endAt = 0;
-    }
-    const step = 16.7 / this.fadeMs;
-    this.opacity = this.target > this.opacity ? Math.min(this.target, this.opacity + step) : Math.max(this.target, this.opacity - step);
-    const m = this.move;
-    if (m) {
-      const t = Math.min(1, (now - m.t0) / m.dur);
-      let px: number;
-      let py: number;
-      if (!m.glide) {
-        const e = minJerk(t);
-        px = m.fx + (m.tx - m.fx) * e;
-        py = m.fy + (m.ty - m.fy) * e;
-      } else if (t < 0.78) {
-        const e = minJerk(t / 0.78);
-        px = m.fx + (m.ux - m.fx) * e;
-        py = m.fy + (m.uy - m.fy) * e;
-      } else {
-        const e = easeOutCubic((t - 0.78) / 0.22);
-        px = m.ux + (m.tx - m.ux) * e;
-        py = m.uy + (m.ty - m.uy) * e;
-      }
-      // A slight sideways arc.
-      const dx = m.tx - m.fx;
-      const dy = m.ty - m.fy;
-      const len = Math.hypot(dx, dy) || 1;
-      const bow = Math.sin(Math.PI * Math.min(1, t / 0.9)) * m.arc;
-      this.x = px + (-dy / len) * bow;
-      this.y = py + (dx / len) * bow;
-      if (t >= 1) {
-        this.x = m.tx;
-        this.y = m.ty;
-        this.move = null;
-        this.idleSince = now;
-        this.wanderAt = now + 800 + Math.random() * 800;
-        m.done();
-      }
-    } else if (this.active && now - this.idleSince > 800 && now > this.wanderAt) {
-      // Idle wander: up to 7px, within 10px of where it rests.
-      const r = (Math.random() * 7) / cam.z;
-      const a = Math.random() * Math.PI * 2;
-      let nx = this.x + Math.cos(a) * r;
-      let ny = this.y + Math.sin(a) * r;
-      const lim = 10 / cam.z;
-      const ox = nx - this.anchor.x;
-      const oy = ny - this.anchor.y;
-      const d = Math.hypot(ox, oy);
-      if (d > lim) {
-        nx = this.anchor.x + (ox / d) * lim;
-        ny = this.anchor.y + (oy / d) * lim;
-      }
-      const anchor = { ...this.anchor };
-      this.move = { fx: this.x, fy: this.y, tx: nx, ty: ny, ux: nx, uy: ny, arc: 0, t0: now, dur: 700, glide: false, done: () => void (this.anchor = anchor) };
-      this.wanderAt = now + 1500 + Math.random() * 2000 + 700;
-    }
-    const p = toScreen(this.x, this.y);
-    put(this.el, { x: p.x, y: p.y, o: this.opacity });
-    const st = (now - this.squishAt) / 160;
-    put(this.arrow, { k: st >= 0 && st < 1 ? 1 - 0.08 * Math.sin(Math.PI * st) : 1 });
-  }
-}
-
-/** Each agent's cursor, by its worker id. */
-const cursors = new Map<string, Cursor>();
-export function cursorOf(agent: string): Cursor {
-  let cursor = cursors.get(agent);
-  if (!cursor) cursors.set(agent, (cursor = new Cursor()));
-  return cursor;
-}
-onTick((now) => cursors.forEach((cursor) => cursor.tick(now)));
-
-// ---------- flashes, wipes, scan lines ----------
-/** `clip` is the frame it belongs to: nothing of it draws outside. */
-type Fx = { el: HTMLElement; rect: () => Rect; clip: () => Rect | null; tick: (now: number) => boolean };
-const effects = new Set<Fx>();
-onTick((now) => {
-  for (const fx of effects) {
-    const r = placeOf(fx.rect());
-    const c = fx.clip();
-    const f = c ? placeOf(c) : null;
-    put(fx.el, f ? { ...r, ct: f.y - r.y, cr: r.x + r.w - f.x - f.w, cb: r.y + r.h - f.y - f.h, cl: f.x - r.x } : r);
-    if (!fx.tick(now)) {
-      fx.el.remove();
-      effects.delete(fx);
-    }
-  }
-});
-export function clearEffects() {
-  for (const fx of effects) fx.el.remove();
-  effects.clear();
-}
-function made(className: string, color: string, parent: HTMLElement) {
-  const el = document.createElement("div");
-  el.className = className;
-  el.dataset.groupColor = color;
-  parent.appendChild(el);
-  return el;
-}
-
-/** A box in the agent's colour shrinks in from +35px to +5px over 200ms, holds, fades 300ms; a read sweeps a scan line. */
-export function flash(rect: () => Rect, color: string, kind: "read" | "write", clip: () => Rect | null = () => null): Promise<void> {
-  if (!overlay) return Promise.resolve();
-  const el = made("fx-flash board-place", color, overlay);
-  const box = made("fx-flash-box", color, el);
-  const scan = kind === "read" ? made("fx-scan", color, el) : null;
-  const hold = kind === "read" ? 1500 : 400;
-  const t0 = performance.now();
-  return new Promise((done) => {
-    effects.add({
-      el,
-      rect,
-      clip,
-      tick: (now) => {
-        const t = now - t0;
-        put(box, { off: 35 - 30 * easeOutCubic(Math.min(1, t / 200)) });
-        put(el, { o: t > 200 + hold ? 1 - Math.min(1, (t - 200 - hold) / 300) : Math.min(1, t / 120) });
-        put(scan, { t: easeInOut(Math.min(1, Math.max(0, (t - 150) / (hold + 50)))) });
-        if (t <= 500 + hold) return true;
-        done();
-        return false;
-      },
-    });
-  });
-}
-
-/**
- * A dashed box wipes open from the top-left over 520ms, then breathes with a "Generating: name" label until `close`,
- * which flashes it done (0.9s) and fades it.
- */
-export function wipe(rect: () => Rect, color: string, label?: string, clip: () => Rect | null = () => null): { close: () => void } {
-  if (!overlay) return { close: () => {} };
-  const el = made("fx-wipe board-place", color, overlay);
-  const box = made("fx-wipe-box", color, el);
-  if (label) made("fx-gen", color, el).textContent = `Generating: ${label}`;
-  const t0 = performance.now();
-  let closeAt = 0;
-  effects.add({
-    el,
-    rect,
-    clip,
-    tick: (now) => {
-      const t = Math.min(1, (now - t0) / 520);
-      put(box, { e: easeOutCubic(t) });
-      if (t >= 1) el.classList.add("open");
-      if (!closeAt) return true;
-      const k = (now - closeAt) / 900;
-      put(el, { o: k < 0.4 ? 1 : 1 - (k - 0.4) / 0.6 });
-      return k < 1;
-    },
-  });
-  return {
-    close: () => {
-      if (closeAt) return;
-      closeAt = performance.now();
-      el.classList.add("done");
-    },
-  };
 }

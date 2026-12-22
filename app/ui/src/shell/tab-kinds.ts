@@ -31,7 +31,7 @@ export const TAB_KINDS = {
 } satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
 export type TabKind = keyof typeof TAB_KINDS;
 /**
- * `target`: a file tab's path, the worker or subagent the Agents tab shows (none: the one it picks) [D80], an attachment's `<id>/<name>` [D2104], a note's id [D244], a schedule's id (none: a new one), a browser tab's page. A file tab also has the line last asked for, and whether it's
+ * `target`: a file tab's path, the worker or subagent the Agents tab shows (none: the one it picks) [D80], an attachment's `<id>/<name>` [D2104], a note's id [D244], a schedule's id (none: a new one), a browser tab's page, a mockups tab's feature id (none: the front feature). A file tab also has the line last asked for, and whether it's
  * the preview the next file takes; a browser tab its profile, none for the default one.
  */
 export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean };

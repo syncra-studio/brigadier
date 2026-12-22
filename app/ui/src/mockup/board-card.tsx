@@ -4,35 +4,29 @@ import { useContext, useEffect, useState, type ReactNode } from "react";
 import { agentOf, boardBuilt, cardFrames, cardTitle, directions, featureId, FRAME_STATE, roleOf, statusWords, titled } from "../../../shared/board";
 import { boardStatus, readyCount, statusWaits, statusWorks, type Board } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
-import type { Worker } from "../../../shared/workers";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { SidebarClock } from "../icons";
 import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
-import { WorkersPanel } from "../workers/chip";
 import { act } from "./acts";
 import { setView, useBoardOf, useFeaturesOf, useViewOf } from "./board";
 
-/** The board's tab, brought to the front. */
-export const openBoard = (session: string) => void openTab(session, "mockups");
+/** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
+export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
 
-/** On the Mockups tab, the session tabs' own marks: a spinner while it draws or builds,
+/** On a Mockups tab, the session tabs' own marks for that app area: a spinner while it draws or builds,
  *  a usage limit's grey clock while it waits on one, the blue dot once it waits on the user and the tab hasn't been looked at since, else nothing. */
-export function BoardTabMark({ session, selected }: { session: string; selected: boolean }) {
-  const unseen = useViewOf(session, (view) => view.unseen);
+export function BoardTabMark({ session, feature, selected }: { session: string; feature?: number; selected: boolean }) {
+  const fid = useBoardOf(session, (board) => (board ? featureId(board) : (feature ?? 0)), feature);
+  const unseen = useViewOf(session, (view) => !!view.unseen[fid]);
   const unread = unseen && !selected;
-  // Of several features: one that came to wait on the user, else one at work, else one held at a limit.
-  const most = (all: Board[]) => {
-    const states = all.map(boardStatus);
-    return (unread && states.find(statusWaits)) || (states.find(statusWorks) ?? states.find((each) => each.phase === "waiting") ?? states.at(-1));
-  };
-  const phase = useFeaturesOf(session, (all) => most(all)?.phase);
-  const words = useFeaturesOf(session, (all) => (all.length ? statusWords(most(all)!) : ""));
+  const phase = useBoardOf(session, (board) => (board ? boardStatus(board).phase : undefined), feature);
+  const words = useBoardOf(session, (board) => (board ? statusWords(boardStatus(board)) : ""), feature);
   useEffect(() => {
-    if (selected && unseen) setView(session, { unseen: false });
-  }, [selected, unseen, session]);
+    if (selected && unseen) setView(session, (view) => ({ unseen: { ...view.unseen, [fid]: false } }));
+  }, [selected, unseen, session, fid]);
   if (phase === "drawing" || phase === "building") return <SidebarMark mark="working" label={words} />;
   if (phase === "waiting")
     return (
@@ -75,7 +69,7 @@ function Who({ color, name, word, failed, retry, again = "Retry" }: { color?: st
 /** The card's frame: one calm row the whole of which opens the board at its feature. */
 function Card({ session, board, title: words, count, children }: { session: string; board: Board; title: string; count: string; children?: ReactNode }) {
   const title = titled(board, words);
-  const open = () => (setView(session, { feature: featureId(board) }), openBoard(session));
+  const open = () => openBoard(session, featureId(board));
   return (
     <div
       role="button"
