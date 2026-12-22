@@ -4917,6 +4917,15 @@
     @media (prefers-reduced-motion: reduce) {
       animation: none;
     }
+    /* With no messages yet, a short card just over the composer: what's behind stays readable. */
+    &:is([data-slot="thread-empty"], :has([data-slot="thread-empty"])) {
+      flex-grow: 0;
+      flex-basis: auto;
+      margin-top: auto;
+      & + div {
+        margin-top: 0;
+      }
+    }
   }
 }
 /* The latest reply opened whole over the field. */

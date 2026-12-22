@@ -218,7 +218,7 @@ export function NoteWithChat({
 function IdleNoteComposer({ error, offline, onStart }: { error: string | null; offline: boolean; onStart: () => void }) {
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center text-sm text-quiet-foreground">
+      <div data-slot="thread-empty" className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center text-sm text-quiet-foreground">
         {error ? <ErrorLine size="sm" error={error} /> : "Ask anything about this note."}
       </div>
       <div className="w-full shrink-0 px-scrollbar pb-3">

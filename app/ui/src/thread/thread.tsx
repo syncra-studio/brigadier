@@ -385,7 +385,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
 
   // Words here would flash on every open; the column stays empty for the moment it takes.
   if (!listed && !session) return <Loading />;
-  if (!listed) return <p className="flex h-full items-center justify-center text-sm text-muted-foreground">No messages yet</p>;
+  if (!listed) return <p data-slot="thread-empty" className="flex h-full items-center justify-center text-sm text-muted-foreground">No messages yet</p>;
   const jumps = away || after !== null;
   return (
     // The old app's thread type: 14px, smoothed.
