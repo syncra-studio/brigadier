@@ -244,9 +244,15 @@ fn not_waiting() -> Value {
 /// A hold's answer taken: its note settles the card.
 fn taken(data: &Path, wid: &str, reply: Value, note: Value) -> io::Result<Value> {
     if reply["ok"] == true {
-        owner::call(data, wid, json!({"op": "note", "data": note}))?;
+        settle(data, wid, note)?;
     }
     Ok(reply)
+}
+
+/// Writes a hold's last note, its host started first: one waiting since before a restart has none.
+fn settle(data: &Path, wid: &str, note: Value) -> io::Result<()> {
+    owner::ensure(data, &core::load(data, wid)?)?;
+    owner::call(data, wid, json!({"op": "note", "data": note})).map(drop)
 }
 
 /// Whether Stop (not Pause) ends a start record now: one being made, or one held on its card, so
@@ -270,7 +276,7 @@ pub(crate) fn stopped(data: &Path, wid: &str, by: &str) {
         "Stop"
     };
     let note = json!({"event": "hold", "phase": "answered", "id": hold["id"], "choice": choice});
-    let _ = owner::call(data, wid, json!({"op": "note", "data": note}));
+    let _ = settle(data, wid, note);
     if f.cids.is_empty() {
         let _ = workers::unrun(data, wid);
     }
