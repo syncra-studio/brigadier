@@ -266,10 +266,6 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
         .flatten()
         .filter_map(|m| m["modelId"].as_str())
         .collect();
-    // Not every sign-in or computer has its Auto mode, so the pickers offer it only where listed.
-    let auto = opened["modes"]["availableModes"]
-        .as_array()
-        .map(|modes| modes.iter().any(|m| m["id"] == "auto"));
     let mut entries: Vec<(String, String)> = vec![];
     if let Some(opts) = model_opt.and_then(|o| o["options"].as_array()) {
         for opt in opts {
@@ -352,7 +348,6 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
                 efforts,
                 default_effort,
                 images,
-                auto,
                 default: is_default,
                 ..ModelInfo::default()
             }
