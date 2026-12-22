@@ -102,9 +102,18 @@ pub(super) fn restore_version(
             return Err(format!("Version {to} of {} isn't saved on disk.", f.id));
         }
     };
+    let html = f
+        .path
+        .as_deref()
+        .and_then(|p| Path::new(p).file_name())
+        .map(|n| from.join(n));
+    super::gate::placeholders(html.as_deref().and_then(Path::to_str))?;
     fs::create_dir_all(page).map_err(|e| format!("Could not restore {}: {e}", f.id))?;
     // What later edits added goes; the rest is written over so Vite's watcher reloads it.
     for e in fs::read_dir(page).into_iter().flatten().flatten() {
+        if e.file_name().to_str() == Some(".source") {
+            continue;
+        }
         if !from.join(e.file_name()).exists() {
             let p = e.path();
             let _ = fs::remove_dir_all(&p).or_else(|_| fs::remove_file(&p));
@@ -119,6 +128,7 @@ pub(super) fn restore_version(
     }
     let shot_file = version_shot(dir, &f.id, to);
     if let Ok(png) = fs::read(&shot_file)
+        && super::gate::ready_png(&png).is_ok()
         && let Ok((shot, _)) = super::cmd::keep(dir, owner, &f.id, &png)
     {
         f.shot = Some(shot);
@@ -158,20 +168,76 @@ pub(super) fn put_back(data: &Path, owner: &str, frames: &[String]) {
                 restore_version(&dir, owner, f, target)
             },
         );
-        if let Ok((_, false)) = restored {
-            super::live::check(data, owner, id);
+        if restored.is_ok() {
+            check(data, owner, id);
         }
     }
+}
+
+/// Verifies a restored version through `gate::ready` off the board lock: refreshes its picture
+/// (caching `<version>.png` when missing), or marks the frame failed if the page isn't ready.
+pub(super) fn check(data: &Path, owner: &str, frame: &str) {
+    let (data, owner, frame) = (data.to_path_buf(), owner.to_string(), frame.to_string());
+    std::thread::spawn(move || {
+        let _ = super::live::wake(&data, &owner, &frame);
+        let dir = core::session_dir(&data, &owner);
+        let on = |b: &board::Board| b.has(&frame);
+        let Some(f) = board::read_on(&dir, on).and_then(|b| b.frame(&frame).cloned()) else {
+            return;
+        };
+        if f.state == "drawing" || f.url.is_empty() {
+            return;
+        }
+        let (ver, at) = (f.version, f.at);
+        match super::gate::ready(&f.url, f.w < 600.0, f.path.as_deref()) {
+            Ok((png, _)) => {
+                if ver >= 1 {
+                    let shot_file = version_shot(&dir, &frame, ver);
+                    if fs::read(&shot_file)
+                        .ok()
+                        .is_none_or(|old| super::gate::ready_png(&old).is_err())
+                    {
+                        let _ = core::write_atomic(&shot_file, &png);
+                    }
+                }
+                let Ok((shot, _)) = super::cmd::keep(&dir, &owner, &frame, &png) else {
+                    return;
+                };
+                let _ = board::update_on(&dir, on, |b| {
+                    let f = b
+                        .frame_mut(&frame)
+                        .filter(|f| f.state != "drawing" && f.version == ver && f.at == at)
+                        .ok_or("")?;
+                    (f.shot, f.error, f.step) = (Some(shot), None, None);
+                    Ok(())
+                });
+            }
+            Err(e) => {
+                let _ = board::update_on(&dir, on, |b| {
+                    let f = b
+                        .frame_mut(&frame)
+                        .filter(|f| f.state != "drawing" && f.version == ver && f.at == at)
+                        .ok_or("")?;
+                    (f.state, f.step, f.error) = ("failed".into(), Some(e.clone()), Some(e));
+                    super::designed(b);
+                    Ok(())
+                });
+            }
+        }
+    });
 }
 
 fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)?.flatten() {
+        if e.file_name().to_str() == Some(".source") {
+            continue;
+        }
         let (src, dst) = (e.path(), to.join(e.file_name()));
         if e.file_type()?.is_dir() {
             copy(&src, &dst)?;
         } else {
-            fs::copy(&src, &dst)?;
+            fs::read(&src).and_then(|b| fs::write(&dst, b))?;
         }
     }
     Ok(())

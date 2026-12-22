@@ -6,6 +6,8 @@ use crate::browser;
 use crate::overnight::png;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use std::fs;
+use std::path::Path;
 
 /// Why a standalone page is refused where `app` has a UI kit of its own.
 pub(super) fn standalone(app: &App) -> String {
@@ -64,6 +66,47 @@ pub(super) fn drawn(bytes: &[u8]) -> Result<(), String> {
     }
     let why = check.reason.unwrap_or("it is one color".into());
     Err(format!("its picture shows nothing: {why}"))
+}
+
+/// Refuses an HTML file on disk that still holds Brigadier's starter placeholders.
+pub(super) fn placeholders(path: Option<&str>) -> Result<(), String> {
+    if let Some(html) = path
+        .filter(|p| Path::new(p).extension().is_some_and(|e| e == "html" || e == "htm"))
+        .and_then(|p| fs::read_to_string(p).ok())
+        && (html.contains("<p>Planning its sections…</p>") || html.contains("<p>Drawn next</p>"))
+    {
+        return Err("its page still shows starter placeholders".into());
+    }
+    Ok(())
+}
+
+/// Refuses a PNG that can't be read, is one color all over, or is nearly empty (>= 99.5% one color).
+pub(super) fn ready_png(bytes: &[u8]) -> Result<(), String> {
+    drawn(bytes)?;
+    let check = png::inspect(bytes);
+    if !check.too_large && check.blank {
+        return Err("its picture is nearly empty".into());
+    }
+    Ok(())
+}
+
+/// The stricter gate for a ready page: refuses starter placeholders left on disk, uncaught script
+/// throws, or a nearly empty viewport (>= 99.5% one color).
+pub(super) fn ready(
+    url: &str,
+    mobile: bool,
+    path: Option<&str>,
+) -> Result<(Vec<u8>, Vec<String>), String> {
+    placeholders(path)?;
+    let (png, warnings) = capture(url, mobile)?;
+    if let Some(w) = warnings
+        .iter()
+        .find(|w| w.starts_with("Uncaught ") && !w.starts_with("Uncaught (in promise)"))
+    {
+        return Err(format!("its script threw as it loaded: {w}"));
+    }
+    ready_png(&png)?;
+    Ok((png, warnings))
 }
 
 /// An http(s) address on this computer, taken apart: its scheme, host, port and path.

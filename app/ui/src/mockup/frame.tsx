@@ -10,7 +10,7 @@ import { Expand, Reload, Sparkle, Warning } from "../icons";
 import { act, moreIdeas, wakePage } from "./acts";
 import { setView, useBoard, useFeature, useSession, useView } from "./board";
 import { BuildControls, frameBuildState, VersionControls } from "./controls";
-import { lastChangedAt, loadedPage, onReload, pageName, refreshPage, useBlankPage } from "./page";
+import { alreadyUpdated, loadedPage, onReload, pageName, refreshPage, useBlankPage } from "./page";
 
 /** Whether a frame's saved page error still has a live agent fixing it. */
 const fixing = (board: Board | null, frame: BoardFrame) =>
@@ -37,7 +37,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
   const [loaded, setLoaded] = useState("");
   const loads = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const seen = useRef({ url: frame.url, at: frame.at, state: frame.state, checkedAt: Date.now() });
+  const seen = useRef({ url: frame.url, at: frame.at, checkedAt: Date.now() });
   const uncover = async () => {
     const load = ++loads.current;
     const said = await loadedPage(name);
@@ -45,16 +45,14 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
     if (said?.broken) setView(session, (view) => ({ broken: { ...view.broken, [frame.id]: true } }));
     if (!said?.gone && !said?.dead) setLoaded(key);
   };
-  // Reload a live page whose disk revision (`frame.at`) or readiness advanced without hot reload mutating its DOM
-  // (including while the Mockups tab sat behind the Chat tab or on another feature).
+  // Reload a live page once when its disk revision (`frame.at`) advances without hot reload updating it,
+  // including while the Mockups tab sits hidden behind another tab.
   useEffect(() => {
     const was = seen.current;
     const now = Date.now();
-    seen.current = { url: frame.url, at: frame.at, state: frame.state, checkedAt: now };
-    if (!frame.url || gone || frame.url !== was.url) return;
-    const becameReady = frame.state === "ready" && was.state !== "ready";
-    if (frame.at === was.at && !becameReady) return;
-    if (!becameReady && lastChangedAt(name) > was.checkedAt) return;
+    seen.current = { url: frame.url, at: frame.at, checkedAt: now };
+    if (!frame.url || gone || frame.url !== was.url || frame.at === was.at) return;
+    if (alreadyUpdated(name, was.checkedAt)) return;
     if (loaded !== key) {
       setRetry((n) => n + 1);
       return;
@@ -64,7 +62,7 @@ export function FramePage({ frame, name, reload = 0 }: { frame: BoardFrame; name
     void refreshPage(name).then((ok) => {
       if (!ok) setRetry((n) => n + 1);
     });
-  }, [name, frame.url, frame.at, frame.state, gone]);
+  }, [name, frame.url, frame.at, gone]);
   useEffect(() => () => clearTimeout(retryTimer.current), [key]);
   useEffect(() => {
     const bump = () => {
