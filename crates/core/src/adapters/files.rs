@@ -1,6 +1,6 @@
 //! Reading and trimming the files a CLI keeps for itself.
 
-use super::{Done, Event, Tool, all, home_path, setup};
+use super::{Done, Event, Tool, all, setup};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -369,4 +369,28 @@ pub fn repeat(g: &Value, command: &Value, cwd: &Value) -> bool {
     // An unknown folder never matches: the user is asked again [D391].
     let folder = !cwd.is_null() && g["cli"]["cwd"] == *cwd;
     g["grant"]["scope"] == "command" && g["grant"]["pattern"] == *command && folder
+}
+
+pub fn home_path(rest: &str) -> PathBuf {
+    // HOME, else the account's; on Windows USERPROFILE, which Windows sets and HOME it doesn't.
+    std::env::home_dir().unwrap_or_default().join(rest)
+}
+
+/// Text of a JSON line's field, or empty.
+pub fn s<'a>(v: &'a Value, path: &[&str]) -> &'a str {
+    path.iter().fold(v, |v, k| &v[*k]).as_str().unwrap_or("")
+}
+
+/// Its page's switch in Settings: `agent`'s sessions, workers' too, get the apps connected to its
+/// own account. Off unless turned on (issue 1074).
+pub fn account_apps(agent: &str) -> bool {
+    let saved = std::fs::read(crate::data_dir().join("settings.json")).unwrap_or_default();
+    let saved: Value = serde_json::from_slice(&saved).unwrap_or_default();
+    (saved["agents_apps"].as_array()).is_some_and(|on| on.iter().any(|a| a == agent))
+}
+
+/// Settings' "Run my Claude Code hooks in agents": the user's own hooks and plugins on naked
+/// agents, on unless turned off [D61].
+pub fn user_hooks() -> bool {
+    crate::writer::git_setting("user_hooks").as_deref() != Some("false")
 }

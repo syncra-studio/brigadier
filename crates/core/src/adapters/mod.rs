@@ -22,8 +22,8 @@ mod shell;
 pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
-    change, counts, denied, drop_lines, encode, fill_random, own_file, own_home, question, repeat,
-    sha1, stopped, under, up_to_repo, uuid, uuid_of,
+    account_apps, change, counts, denied, drop_lines, encode, fill_random, home_path, own_file,
+    own_home, question, repeat, s, sha1, stopped, under, up_to_repo, user_hooks, uuid, uuid_of,
 };
 pub use model::{
     Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, iso_ms, map_effort,
@@ -286,6 +286,10 @@ pub trait Adapter: Sync {
         (None, None)
     }
     fn parse(&self, line: &str) -> Vec<Event>;
+    /// Parses one line with per-log stream state owned by `Norm`, so cloned or restored folds agree.
+    fn parse_with(&self, line: &str, _state: &mut Value) -> Vec<Event> {
+        self.parse(line)
+    }
     fn can(&self) -> Can {
         Can {
             steer: false,
@@ -471,28 +475,4 @@ pub fn drive(agent: &str, input: &Value) -> Option<Value> {
 
 pub fn get(name: &str) -> Option<&'static dyn Adapter> {
     all().into_iter().find(|a| a.name() == name)
-}
-
-pub fn home_path(rest: &str) -> PathBuf {
-    // HOME, else the account's; on Windows USERPROFILE, which Windows sets and HOME it doesn't.
-    std::env::home_dir().unwrap_or_default().join(rest)
-}
-
-/// Text of a JSON line's field, or empty.
-pub fn s<'a>(v: &'a Value, path: &[&str]) -> &'a str {
-    path.iter().fold(v, |v, k| &v[*k]).as_str().unwrap_or("")
-}
-
-/// Its page's switch in Settings: `agent`'s sessions, workers' too, get the apps connected to its
-/// own account. Off unless turned on (issue 1074).
-pub fn account_apps(agent: &str) -> bool {
-    let saved = std::fs::read(crate::data_dir().join("settings.json")).unwrap_or_default();
-    let saved: Value = serde_json::from_slice(&saved).unwrap_or_default();
-    (saved["agents_apps"].as_array()).is_some_and(|on| on.iter().any(|a| a == agent))
-}
-
-/// Settings' "Run my Claude Code hooks in agents": the user's own hooks and plugins on naked
-/// agents, on unless turned off [D61].
-pub fn user_hooks() -> bool {
-    crate::writer::git_setting("user_hooks").as_deref() != Some("false")
 }
