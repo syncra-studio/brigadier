@@ -150,6 +150,19 @@ pub fn user_line(text: &str, images: &[PathBuf], cid: Option<&str>) -> Value {
     line
 }
 
+/// A background subagent still listed with work of its own [D67].
+pub fn awaiting(v: &Value) -> Event {
+    let tasks = v["tasks"].as_array().cloned().unwrap_or_default();
+    let listed = |id: &Value| tasks.iter().any(|t| t["task_id"] == *id);
+    let parents = tasks.iter().map(|t| &t["parent_task_id"]);
+    let mut awaiting: Vec<String> = (parents.filter(|p| listed(p)))
+        .filter_map(|p| p.as_str().map(String::from))
+        .collect();
+    awaiting.dedup();
+    let ids = tasks.iter().filter_map(|t| t["task_id"].as_str());
+    Event::Awaiting(ids.map(String::from).collect(), awaiting)
+}
+
 /// A status: its level, and its compaction started or refused [D31].
 pub fn status(v: &Value) -> Vec<Event> {
     let compacting = match (v["status"].as_str(), v["compact_result"].as_str()) {

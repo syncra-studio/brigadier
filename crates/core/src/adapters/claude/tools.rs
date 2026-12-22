@@ -2,7 +2,6 @@
 
 use super::super::{Done, Event, Tool, change, counts, s, shell_step, unwrap_shell};
 use serde_json::{Value, json};
-use std::{cell::RefCell, collections::BTreeMap};
 
 /// Tokens a request read: what's in the window as it was sent.
 fn read(u: &Value) -> u64 {
@@ -57,15 +56,6 @@ pub fn records(v: &Value) -> Vec<Event> {
     }
 }
 
-/// Calls being written, by session and block: the `tool_use` block and its input so far. Each
-/// reader is one thread's loop, so two reading the same chat at once never mix their calls.
-type Calls = BTreeMap<(String, u64), (Value, String)>;
-thread_local! {
-    static CALLS: RefCell<Calls> = const { RefCell::new(BTreeMap::new()) };
-    /// Thinking blocks in a row up to the one each session is writing, and that one's words not shown yet.
-    static THOUGHTS: RefCell<BTreeMap<String, (u32, Option<String>)>> = const { RefCell::new(BTreeMap::new()) };
-}
-
 /// A thinking block written faster than this had no thinking in it: its words come at once, in a few ms, where the
 /// shortest thought takes half a second.
 const AT_ONCE_MS: u64 = 100;
@@ -75,31 +65,33 @@ const HELD: usize = 800;
 /// Whether the thinking block being written is really words for the user: what it says before a call, if longer than a
 /// sentence or two, comes as a thinking block of its own, after its reasoning's if it had any
 /// (platform.claude.com/docs/en/build-with-claude/thinking/progress-updates).
-fn told(v: &Value) -> bool {
-    THOUGHTS.with_borrow(|t| t.get(s(v, &["session_id"])).is_some_and(|t| t.0 > 1))
+fn told(state: &Value) -> bool {
+    state["thoughts"].as_u64().unwrap_or(0) > 1
 }
 
 /// A whole thinking block of the main reply.
-pub fn thought(v: &Value, text: &str) -> Event {
+pub fn thought(v: &Value, text: &str, state: &Value) -> Event {
     let at_once = v["thinking_duration_ms"].as_u64();
-    match told(v) || at_once.is_some_and(|ms| ms < AT_ONCE_MS) {
+    match told(state) || at_once.is_some_and(|ms| ms < AT_ONCE_MS) {
         true => Event::Text(text.trim_end().into()),
         false => Event::Reasoning(text.into()),
     }
 }
 
 /// A piece of a lone block, once it's known for a thought: by the count of tokens it took, or its length.
-fn thinking(v: &Value, piece: String) -> Option<Event> {
-    THOUGHTS.with_borrow_mut(|t| {
-        let Some((_, held @ Some(_))) = t.get_mut(s(v, &["session_id"])) else {
-            return Some(Event::ReasoningDelta(piece));
-        };
-        let words = held.get_or_insert_default();
-        words.push_str(&piece);
-        let counted = v["event"]["delta"]["estimated_tokens"].as_u64() > Some(0);
-        (counted || words.len() > HELD)
-            .then(|| Event::ReasoningDelta(held.take().unwrap_or_default()))
-    })
+fn thinking(v: &Value, piece: String, state: &mut Value) -> Option<Event> {
+    let Some(Value::String(words)) = state.get_mut("held") else {
+        return Some(Event::ReasoningDelta(piece));
+    };
+    words.push_str(&piece);
+    let counted = v["event"]["delta"]["estimated_tokens"].as_u64() > Some(0);
+    if counted || words.len() > HELD {
+        let out = std::mem::take(words);
+        state["held"] = Value::Null;
+        Some(Event::ReasoningDelta(out))
+    } else {
+        None
+    }
 }
 
 /// What a call's input names it by, as `tool_start` reads them.
@@ -118,43 +110,55 @@ const NAMES: [&str; 9] = [
 /// The reply, its thinking and its calls as they're written; each whole follows in its message
 /// [D147, D6]. A call shows as it starts, its target once written: a long Write names its file at
 /// once.
-pub fn streamed(v: &Value) -> Vec<Event> {
+pub fn streamed(v: &Value, state: &mut Value) -> Vec<Event> {
     let e = &v["event"];
-    let at = (
-        s(v, &["session_id"]).to_string(),
-        e["index"].as_u64().unwrap_or(0),
-    );
     if matches!(s(e, &["type"]), "message_start" | "content_block_start") {
+        if !state.is_object() {
+            *state = json!({});
+        }
         let thinks = matches!(
             s(e, &["content_block", "type"]),
             "thinking" | "redacted_thinking"
         );
-        THOUGHTS.with_borrow_mut(|t| {
-            let (n, held) = t.entry(at.0.clone()).or_default();
-            *n = if thinks { *n + 1 } else { 0 };
-            *held = Some(String::new());
-        });
+        let n = state["thoughts"].as_u64().unwrap_or(0);
+        state["thoughts"] = (if thinks { n + 1 } else { 0 }).into();
+        state["held"] = Value::String(String::new());
     }
-    let events = CALLS.with_borrow_mut(|calls| call(e, at, calls));
-    let told = told(v);
-    let sorted = |event| match event {
-        Event::ReasoningDelta(t) if told => Some(Event::TextDelta(t)),
-        Event::ReasoningDelta(t) => thinking(v, t),
-        // Words, not a thought: no Thinking line.
-        _ if told => None,
-        event => Some(event),
-    };
-    events.into_iter().filter_map(sorted).collect()
+    let index = e["index"].as_u64().unwrap_or(0).to_string();
+    let events = call(e, &index, state);
+    let told = told(state);
+    events
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::ReasoningDelta(t) if told => Some(Event::TextDelta(t)),
+            Event::ReasoningDelta(t) => thinking(v, t, state),
+            // Words, not a thought: no Thinking line.
+            _ if told => None,
+            event => Some(event),
+        })
+        .collect()
 }
 
-fn call(e: &Value, at: (String, u64), calls: &mut Calls) -> Vec<Event> {
+fn calls_mut(state: &mut Value) -> &mut serde_json::Map<String, Value> {
+    if !state.is_object() {
+        *state = json!({});
+    }
+    if !state["calls"].is_object() {
+        state["calls"] = json!({});
+    }
+    state["calls"].as_object_mut().unwrap()
+}
+
+fn call(e: &Value, index: &str, state: &mut Value) -> Vec<Event> {
     let block = &e["content_block"];
     match (s(e, &["type"]), s(e, &["delta", "type"])) {
         (_, "text_delta") => vec![Event::TextDelta(s(e, &["delta", "text"]).into())],
         (_, "thinking_delta") => vec![Event::ReasoningDelta(s(e, &["delta", "thinking"]).into())],
         // Any block's start ends what a cut turn left at its index.
         ("content_block_start", _) => {
-            calls.remove(&at);
+            if let Some(calls) = state.get_mut("calls").and_then(Value::as_object_mut) {
+                calls.remove(index);
+            }
             // Its thinking may come whole at the block's end, minutes later, with nothing between.
             if matches!(
                 block["type"].as_str(),
@@ -165,35 +169,47 @@ fn call(e: &Value, at: (String, u64), calls: &mut Calls) -> Vec<Event> {
             if block["type"] != "tool_use" || !early(s(block, &["name"])) {
                 return vec![];
             }
-            calls.insert(at, (block.clone(), String::new()));
+            calls_mut(state).insert(index.into(), json!({"block": block, "json": ""}));
             tool_start(block, None)
         }
         (_, "input_json_delta") => {
-            let Some((block, json)) = calls.get_mut(&at) else {
+            let Some(calls) = state.get_mut("calls").and_then(Value::as_object_mut) else {
+                return vec![];
+            };
+            let Some(entry) = calls.get_mut(index) else {
+                return vec![];
+            };
+            let Some(Value::String(json)) = entry.get_mut("json") else {
                 return vec![];
             };
             json.push_str(s(e, &["delta", "partial_json"]));
+            let len = json.len();
             let input: serde_json::Map<String, Value> = (NAMES.into_iter())
                 .filter_map(|k| Some((k.to_string(), written(json, k)?.into())))
                 .collect();
+            let block = &mut entry["block"];
             let more = input.len() > block["input"].as_object().map_or(0, |o| o.len());
             let call = more.then(|| {
                 block["input"] = input.into();
                 tool_start(block, None)
             });
             // What names a call comes first; past that, no use reading its content.
-            if json.len() > 8192 {
-                calls.remove(&at);
+            if len > 8192 {
+                calls.remove(index);
             }
             call.unwrap_or_default()
         }
         ("content_block_stop", _) => {
-            calls.remove(&at);
+            if let Some(calls) = state.get_mut("calls").and_then(Value::as_object_mut) {
+                calls.remove(index);
+            }
             vec![]
         }
-        // A new message: what a cut one left of its session's calls is gone with it.
+        // A new message: what a cut one left of its calls is gone with it.
         ("message_start", _) => {
-            calls.retain(|(session, _), _| *session != at.0);
+            if let Some(obj) = state.as_object_mut() {
+                obj.remove("calls");
+            }
             vec![]
         }
         _ => vec![],

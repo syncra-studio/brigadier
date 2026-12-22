@@ -46,6 +46,9 @@ pub struct Norm {
     /// The commands its CLI runs in the foreground that haven't ended yet, by task id.
     #[serde(default)]
     foreground: Vec<String>,
+    /// Per-adapter stream state carried across lines of one log, owned by the active adapter.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    stream: Value,
 }
 
 /// How a `show_draft` call reads in its reply: the message card's fence, its JSON on one line
@@ -81,6 +84,9 @@ impl Norm {
             log::INTENT => {
                 let v = control();
                 if let Some(b) = v["backend"].as_str() {
+                    if self.backend != b {
+                        self.stream = Value::Null;
+                    }
                     self.backend = b.into();
                 }
                 if let Some(cid) = v["cid"].as_str().filter(|_| v["ack"] == true) {
@@ -107,6 +113,7 @@ impl Norm {
                         }
                     }
                 }
+                self.stream = Value::Null;
                 let mut v = control();
                 if frame.kind == log::SPAWNED {
                     if let Some(b) = v["backend"].as_str() {
@@ -208,7 +215,10 @@ impl Norm {
             return vec![json!({"kind": "unknown", "raw": text})];
         };
         let mut items = vec![];
-        for event in adapter.parse(&text) {
+        let mut stream = std::mem::take(&mut self.stream);
+        let events = adapter.parse_with(&text, &mut stream);
+        self.stream = stream;
+        for event in events {
             let item = match event {
                 Event::TurnStart => {
                     self.edits.clear();

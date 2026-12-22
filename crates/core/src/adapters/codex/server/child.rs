@@ -40,8 +40,8 @@ pub(super) fn activity(st: &mut State, item: &mut Value) {
         Some("started") => drop(st.running.insert(id)),
         Some("completed" | "interrupted") => {
             item["output"] = st.said.remove(&id).unwrap_or_default().into();
-            st.running.remove(&id);
-            if st.running.is_empty() && st.turn.is_empty() && !st.stopped {
+            if st.running.remove(&id) && st.running.is_empty() && st.turn.is_empty() && !st.stopped
+            {
                 wake(
                     st,
                     "Your subagents have finished. Carry on with their results.",

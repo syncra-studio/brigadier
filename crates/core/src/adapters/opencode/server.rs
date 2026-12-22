@@ -5,7 +5,7 @@
 use super::grants::{allow, grant, granted, inside, skipping};
 use super::http::Server;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::process::{self, Child};
 use std::sync::{Arc, Mutex};
@@ -43,14 +43,8 @@ pub(super) struct State {
     dir: String,
     /// The folders it may write beyond its own [C73].
     writes: Vec<String>,
-    /// Its commands running in the background, by shell id → the call that sent it there: each
-    /// one's end wakes the session.
-    shells: BTreeMap<String, String>,
-    /// Shells that exited, by id → that event, as it can come before their call says it went to the background.
-    exited: HashMap<String, Value>,
-    /// The model of its latest step, and each one's window as its server gives it.
-    model: String,
-    windows: HashMap<String, Option<u64>>,
+    /// Background shells and model context windows (steps.rs).
+    steps: steps::Steps,
     /// Steers OpenCode holds in its inbox, by its inbox id → Brigadier's cid: each is confirmed when
     /// OpenCode says it took it in (`session.inbox.delivered`), never when it was only accepted [D6].
     steering: HashMap<String, String>,
@@ -102,6 +96,7 @@ pub(super) fn start(
     connected
         .recv_timeout(Duration::from_secs(30))
         .map_err(|_| "OpenCode's events never connected")?;
+    steps::warm(&server, &state, None);
     Ok((server, state, lease))
 }
 
@@ -278,7 +273,7 @@ pub(super) fn say(v: Value) {
 /// Follows the event stream for good. After a drop it catches up from the session's own record
 /// and lists the waiting requests again, since the stream keeps nothing for a client that was away.
 fn listen(
-    server: &Server,
+    server: &Arc<Server>,
     state: &Shared,
     child: &Mutex<Child>,
     ready: std::sync::mpsc::Sender<()>,
@@ -306,7 +301,7 @@ fn listen(
 }
 
 /// One event: the session's own (its reply's deltas only), and the requests of any of its sessions.
-fn event(server: &Server, state: &Shared, mut v: Value) {
+fn event(server: &Arc<Server>, state: &Shared, mut v: Value) {
     steps::window(server, state, &mut v);
     let mut st = state.lock().unwrap();
     let d = &v["data"];

@@ -3,10 +3,11 @@
 use super::super::http::Server;
 use super::{Shared, event, say};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 /// After a reconnect: what the session recorded meanwhile (from its messages, its own record),
 /// printed once each, the turn's real outcome if it ended, then the requests still waiting.
-pub(super) fn catch_up(server: &Server, state: &Shared) {
+pub(super) fn catch_up(server: &Arc<Server>, state: &Shared) {
     let session = state.lock().unwrap().session.clone();
     if session.is_empty() {
         return;
@@ -148,7 +149,7 @@ pub(super) fn catch_up(server: &Server, state: &Shared) {
 }
 
 /// A background subagent's report (`payload`) its stream missed, as that stream gives it.
-fn report(server: &Server, state: &Shared, session: &str, payload: &Value) {
+fn report(server: &Arc<Server>, state: &Shared, session: &str, payload: &Value) {
     if payload["metadata"]["source"] == "subagent" {
         let item = json!({"payload": payload});
         let data = json!({"sessionID": session, "item": item});
