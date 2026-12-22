@@ -143,8 +143,8 @@ pub(super) fn tell(
     ))
 }
 
-/// What a stopped agent reads when the user has it go on.
-pub(super) fn go_on(role: &str) -> String {
+/// What an agent on a `state` frame, stopped or failed, reads when the user has it go on.
+pub(super) fn go_on(role: &str, state: &str) -> String {
     let what = match role {
         "designer" => {
             "Your page is as you left it: finish drawing it, then run `brigadier mockup done`."
@@ -153,7 +153,11 @@ pub(super) fn go_on(role: &str) -> String {
             "Finish the build from where it stopped, as your brief says, then `brigadier mockup built <its address>`."
         }
     };
-    format!("The user stopped you, and now asks you to go on. {what}")
+    let why = match state {
+        "failed" => "Your turn ended before the build was done",
+        _ => "The user stopped you",
+    };
+    format!("{why}, and now the user asks you to go on. {what}")
 }
 
 pub(super) fn comment(pin: &Pin) -> String {

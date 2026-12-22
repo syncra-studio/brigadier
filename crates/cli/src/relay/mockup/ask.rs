@@ -210,8 +210,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                         return Err("That feature is gone.".into());
                     }
                     stop::mark(b, None, &mut live, &mut back);
-                } else if let Some(id) = focused.filter(|id| *id == u64::from(b.id)) {
-                    let _ = id;
+                } else if focused == Some(u64::from(b.id)) {
                     stop::mark(b, None, &mut live, &mut back);
                 } else {
                     b.each(|b| stop::mark(b, None, &mut live, &mut back));
@@ -275,7 +274,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 return Ok(Then::Lead(said, brief));
             }
             // A stopped frame's work goes on where it stopped: a direction's designer, or the build's
-            // builder.
+            // builder, whose build may also have failed: only a new pick would start it otherwise.
             "continue" => {
                 let frame = frame_of(v)?;
                 let f = b.frame(&frame).ok_or_else(gone)?.clone();
@@ -297,27 +296,33 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                         if b.phase == "designed" {
                             b.phase = "designing".into();
                         }
-                        (stopped(b, "designer").filter(ran), talk::go_on("designer"))
+                        (
+                            stopped(b, "designer").filter(ran),
+                            talk::go_on("designer", &f.state),
+                        )
                     }
-                    ("built", "stopped") if b.phase == "building" => {
+                    ("built", "stopped" | "failed") if b.phase == "building" => {
                         match b.on(&frame, "builder").map(|a| a.id.clone()) {
                             // The lead built it itself, or its builder never ran: the lead goes on.
                             Some(w) if w != b.session && ran(&w) => {
-                                (Some(w), talk::go_on("builder"))
+                                (Some(w), talk::go_on("builder", &f.state))
                             }
                             w => {
                                 let picked = (b.picked.as_deref())
                                     .and_then(|p| b.frame(p))
                                     .ok_or_else(gone)?;
                                 let line = match w {
-                                    Some(ref id) if id == &b.session => talk::go_on("builder"),
+                                    Some(ref id) if id == &b.session => {
+                                        talk::go_on("builder", &f.state)
+                                    }
                                     _ => super::build::order(picked, None, &dir),
                                 };
                                 let said = format!("Continue building {}", picked.name);
                                 let cid = crate::control::new_cid();
                                 let old_cid = b.build_cid.replace(cid.clone());
                                 let f = b.frame_mut(&frame).ok_or_else(gone)?;
-                                (f.state, f.step, f.at) = ("drawing".into(), None, at);
+                                (f.state, f.step, f.error, f.at) =
+                                    ("drawing".into(), None, None, at);
                                 if let Some(a) = b.agent_mut(&b.session.clone()) {
                                     (a.state, a.line) = ("working".into(), "Building".into());
                                 }
@@ -331,12 +336,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                             }
                         }
                     }
-                    _ => return Err("Nothing stopped there to continue.".into()),
+                    _ => return Err("Nothing stopped or failed there to continue.".into()),
                 };
-                if f.state == "stopped" {
-                    let f = b.frame_mut(&frame).ok_or_else(gone)?;
-                    (f.state, f.step, f.at) = ("drawing".into(), None, at);
-                }
+                let f = b.frame_mut(&frame).ok_or_else(gone)?;
+                (f.state, f.step, f.error, f.at) = ("drawing".into(), None, None, at);
                 if let Some(a) = who.as_deref().and_then(|w| b.agent_mut(w)) {
                     let line = if a.role == "builder" {
                         "Building"
