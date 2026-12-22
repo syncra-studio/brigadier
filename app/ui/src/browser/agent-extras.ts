@@ -101,7 +101,7 @@ function sweepAgentTabs(): void {
   const stale: { owner: string; driver: string; tabId: string; endedAt: number; epoch: number | undefined }[] = [];
   for (const { owner, tab } of allTabs()) {
     const driver = tab.driver;
-    if (!driver || driver === owner || tab.kind !== "browser" || tab.given) continue;
+    if (!driver || driver === owner || !cleanableTab(tab, driver)) continue;
     if (cleanupTimers.has(tab.id) || dueToClose.has(tab.id) || sweeping.has(tab.id)) continue;
     const row = rows.get(driver);
     if (!row?.worker || !finished(row.worker) || row.worker.kind === "paused") continue;

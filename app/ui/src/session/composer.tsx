@@ -391,7 +391,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
           <NamedQueue {...card} canEdit={isBlank} onEdit={edit} />
-          <SessionQuestions id={id} run={run} waiting={waiting} backend={row?.picked?.backend ?? row?.backend} images={takesImages(row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, modelScope(id, row))} night={night?.state === "asking"} />
+          <SessionQuestions id={id} run={run} waiting={waiting} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }
       above={<SessionApprovals id={id} run={run} waiting={waiting} onEsc={(arms) => cardEsc.current?.(arms) ?? false} />}

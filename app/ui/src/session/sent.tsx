@@ -15,7 +15,7 @@ import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
 import { daemonRun, type Runner } from "./composer";
 import { drafts } from "./draft";
-import { saidDraft, urlOf } from "./files";
+import { sentTiles } from "./files";
 import { type ComposerRow, inThread } from "./queued";
 import { flagOf, forget, type Going, uncertain, useGoingOf } from "./uncertain";
 
@@ -65,7 +65,7 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
         const parts = flagOf(each.op, "--parts");
         const draft = parts ? (JSON.parse(parts) as Draft) : each.draft;
         // Its tiles above, as its row will have them; what's in its words shows there as a chip.
-        const files = saidDraft(id, { parts: [], attachmentIds: draft.attachmentIds }, 0).files.map((file) => ({ ...file, url: urlOf(id, file.id) }));
+        const files = sentTiles(id, draft.attachmentIds);
         return (
           <UserBubble
             key={each.cid}

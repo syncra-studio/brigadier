@@ -23,7 +23,7 @@ import { activeSpace } from "../sidebar/active";
 import { daemonRun } from "../session/composer";
 import type { Draft } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
-import { saidDraft, urlOf } from "../session/files";
+import { sentTiles } from "../session/files";
 import { SentAttachments } from "../components/composer/attachments";
 import { openAttachment } from "../shell/tab-store";
 import { LevelPicker } from "../session/level";
@@ -389,7 +389,7 @@ export function StartingBubble({ id }: { id: string }) {
   }
   const draft = entry.parts ? (JSON.parse(entry.parts) as Draft) : undefined;
   // Its tiles above, as its row will have them (sent.tsx).
-  const files = saidDraft(id, { parts: [], attachmentIds: draft?.attachmentIds ?? [] }, 0).files.map((file) => ({ ...file, url: urlOf(id, file.id) }));
+  const files = sentTiles(id, draft?.attachmentIds);
   // The footer's gap is the first row's (thread.tsx), so Rust's row takes its place without a shift.
   return (
     <UserBubble
