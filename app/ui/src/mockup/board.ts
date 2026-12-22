@@ -4,7 +4,6 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 
 import { featureId, features } from "../../../shared/board";
 import { boardStatus, statusWaits, type Board, type BoardEl, type BoardFrame } from "../../../shared/mockup";
-import { openTab, tabsOf } from "../shell/tab-store";
 
 /** A picked thing of a frame's page; an empty selector is the whole frame. */
 export type Chip = BoardEl;
@@ -115,17 +114,6 @@ export function setBoard(session: string, board: Board | null | undefined): void
     if (!after.some((each) => featureId(each) === fid) && unseen[fid]) {
       delete unseen[fid];
       unseenChanged = true;
-    }
-  }
-  // A new app area opens quietly behind when another Mockups tab is open already.
-  const added = after.filter((each) => !before.has(featureId(each)));
-  if (added.length) {
-    const tabs = tabsOf(session).tabs;
-    if (tabs.some((t) => t.kind === "mockups")) {
-      for (const each of added) {
-        const target = String(featureId(each));
-        if (!tabs.some((t) => t.kind === "mockups" && t.target === target)) openTab(session, "mockups", target, undefined, true);
-      }
     }
   }
   if (unseenChanged) setView(session, { unseen });

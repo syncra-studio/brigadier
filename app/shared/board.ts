@@ -8,6 +8,13 @@ export const features = (board: Board | null | undefined): Board[] => (board ? [
 export const featureId = (board: Board) => board.id ?? 0;
 /** What a feature's card says, under the feature's own title. */
 export const titled = (board: Board, words: string) => [board.title, words].filter(Boolean).join(" · ");
+/** What an area's Mockups tab reads in full: its area name, with its status while at work, held or unseen. */
+export function boardTabTitle(board: Board | null | undefined, unread = false): string {
+  if (!board) return "";
+  const status = boardStatus(board);
+  const active = status.phase === "drawing" || status.phase === "building" || status.phase === "waiting" || unread;
+  return active ? titled(board, statusWords(status)) : board.title;
+}
 /** Once a direction is picked, the feature's others are drawn dimmed. A board from before features may hold several in one,
  *  so there only the picked one's own round is. */
 export function dimmed(board: Board | null, id: string): boolean {

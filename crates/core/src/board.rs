@@ -130,6 +130,9 @@ pub struct Board {
     pub pins: Vec<Pin>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<String>,
+    /// Command id of `picked`'s waiting `Build` message, so stopping takes back that untouched row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_cid: Option<String>,
     pub started_at: u64,
     /// The lead's brief, which each designer starts from and a retry starts from again, but in a
     /// round with a brief of its own.
@@ -321,6 +324,17 @@ impl Board {
         id
     }
 
+    /// Removes frame `id`, its agents and its pins, and closes the horizontal gap after it in its row.
+    pub fn remove_frame(&mut self, id: &str) -> Option<Frame> {
+        let gone = self.frames.remove(self.frames.iter().position(|f| f.id == id)?);
+        self.agents.retain(|a| a.frame != id);
+        self.pins.retain(|p| p.frame != id);
+        for f in self.frames.iter_mut().filter(|f| f.y == gone.y && f.x > gone.x) {
+            f.x -= gone.w + GAP;
+        }
+        Some(gone)
+    }
+
     /// An agent on the board, with the next colour no other agent has. One taking over a frame's
     /// role (a retry) takes its old row's place and colour.
     pub fn add_agent(&mut self, id: &str, role: &str, frame: &str, name: &str, model: &str) {
@@ -330,12 +344,9 @@ impl Board {
         let used = |c: &&&str| self.agents.iter().filter(|a| a.color == **c).count();
         let color = match &old {
             Some(a) => a.color.clone(),
-            None => COLORS
-                .iter()
-                .min_by_key(used)
-                .unwrap_or(&COLORS[0])
-                .to_string(),
+            None => (*COLORS.iter().min_by_key(used).unwrap_or(&COLORS[0])).to_string(),
         };
+        let line = if role == "builder" { "Building" } else { "Drawing" }.into();
         self.agents.retain(|a| a.id != id);
         self.agents.push(Agent {
             id: id.into(),
@@ -345,11 +356,7 @@ impl Board {
             model: model.into(),
             color,
             state: "working".into(),
-            line: match role {
-                "builder" => "Building",
-                _ => "Drawing",
-            }
-            .into(),
+            line,
         });
     }
 
@@ -372,33 +379,16 @@ impl Board {
             self.title, self.phase, self.level
         );
         for f in &self.frames {
-            let picked = if self.picked.as_deref() == Some(&f.id) {
-                " · picked"
-            } else {
-                ""
-            };
-            let src = f.path.as_deref().unwrap_or(if f.url.is_empty() {
-                "no page yet"
-            } else {
-                &f.url
-            });
-            out += &format!(
-                "\n{} · {} ({}) · {}{picked} · {src}",
-                f.id, f.name, f.kind, f.state
-            );
+            let picked = if self.picked.as_deref() == Some(&f.id) { " · picked" } else { "" };
+            let url = if f.url.is_empty() { "no page yet" } else { &f.url };
+            let src = f.path.as_deref().unwrap_or(url);
+            out += &format!("\n{} · {} ({}) · {}{picked} · {src}", f.id, f.name, f.kind, f.state);
             for a in self.agents.iter().filter(|a| a.frame == f.id) {
                 out += &format!("\n  {} {} · {} · {}", a.role, a.id, a.state, a.line);
             }
             for p in self.pins.iter().filter(|p| p.frame == f.id) {
-                out += &format!(
-                    "\n  {} {} ({}) at {},{}: {}",
-                    p.kind,
-                    p.n,
-                    p.state,
-                    p.x.round(),
-                    p.y.round(),
-                    p.text
-                );
+                let (x, y) = (p.x.round(), p.y.round());
+                out += &format!("\n  {} {} ({}) at {x},{y}: {}", p.kind, p.n, p.state, p.text);
             }
         }
         out

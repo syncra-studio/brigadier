@@ -43,12 +43,18 @@ pub(super) fn mark(
     }
     // Unclaimed pending frames from `ideas` (never started) leave cleanly on a feature stop.
     if only.is_none() {
-        b.frames.retain(|f| {
-            !(f.kind == "direction"
-                && f.state == "stopped"
-                && f.url.is_empty()
-                && !b.agents.iter().any(|a| a.frame == f.id))
-        });
+        let unclaimed: Vec<String> = (b.frames.iter())
+            .filter(|f| {
+                f.kind == "direction"
+                    && f.state == "stopped"
+                    && f.url.is_empty()
+                    && !b.agents.iter().any(|a| a.frame == f.id)
+            })
+            .map(|f| f.id.clone())
+            .collect();
+        for id in &unclaimed {
+            b.remove_frame(id);
+        }
     }
     super::designed(b);
     stopped.extend(live);
@@ -76,7 +82,7 @@ pub(super) fn mark_frame(
             && !b.agents.iter().any(|a| a.frame == frame)
     });
     if unclaimed {
-        b.frames.retain(|f| f.id != frame);
+        b.remove_frame(frame);
     } else if let Some(f) = b.frame_mut(frame) {
         if f.state != "drawing" {
             if f.kind == "direction" && f.good && !live.is_empty() {
