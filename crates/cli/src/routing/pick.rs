@@ -192,6 +192,7 @@ pub(crate) fn resolve(
         }
     };
     let v = accounts::load(data);
+    let mut u: Option<Value> = None;
     let (mut first, mut out, mut soonest) = (None, vec![], None::<u64>);
     // Every entry passed by, and why: never skipped in silence [D375].
     let mut by_why: Vec<(String, &str)> = own_why;
@@ -297,7 +298,14 @@ pub(crate) fn resolve(
                 }
                 return Ok(pick);
             }
-            Err(_) if signed_out(data, adapter) => {
+            Err(_)
+                if signed_out(
+                    &v,
+                    u.get_or_insert_with(|| usage::load(data)),
+                    adapter,
+                    &base,
+                ) =>
+            {
                 if model.is_some() {
                     return Err(refuse(&accounts::no_account(adapter, "worker")));
                 }

@@ -6,7 +6,7 @@
 use super::estimate::tokens;
 use super::records::key;
 use super::state::{newest, rows, short, since};
-use super::text::clock;
+use super::text::{clock, upto};
 use super::{Past, pointers};
 use crate::Spec;
 use crate::fold::Fold;
@@ -32,18 +32,6 @@ const CUT: &str = "\n(The rest of this part was cut to fit the note: `brigadier 
 
 /// Said in the note's first line [D33].
 pub(super) const START: &str = "Look at \"Before you go on\" at the end first, then do the next step. `brigadier` is yours at any time for anything this note doesn't hold: `brigadier read` gives the user's words and workers' results, `brigadier sessions` where each worker stands, `brigadier notes` and `brigadier search` the decisions, `brigadier help` the rest. Find a specific fact with `brigadier search` or `brigadier read";
-
-/// `s` cut to `max` bytes on a character boundary, marked where cut.
-fn upto(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        return s.into();
-    }
-    let mut at = max.saturating_sub('…'.len_utf8());
-    while !s.is_char_boundary(at) {
-        at -= 1;
-    }
-    format!("{}…", &s[..at])
-}
 
 /// The brief a worker started from, its lead's words, from its link [plan D3006].
 pub(super) fn brief(spec: &Spec) -> Option<String> {

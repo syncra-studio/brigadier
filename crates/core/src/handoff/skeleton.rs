@@ -10,7 +10,7 @@ mod live;
 use self::blocks::{TurnBlock, blocks, clip, words};
 use self::live::live;
 pub(super) use self::live::todo;
-use super::text::{head, head_lines, tail_lines};
+use super::text::{head, head_lines, tail_lines, upto};
 use super::{Past, note, records};
 use crate::{Spec, fold::Fold};
 
@@ -72,28 +72,8 @@ fn ruling(text: &str) -> bool {
 /// where the cap cut the rest.
 fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     let id = spec.id.as_str();
-    let mut lines = vec![];
-    if let Some(b) = note::brief(spec) {
-        let b = head(&b, (cap / 2).max(512));
-        lines.push(format!("Your brief from your lead, verbatim:\n{b}\n"));
-    }
     let mut users = p.entries.iter().filter(|e| e.from == "user");
-    if let Some(e) = users.next() {
-        let goal = clip(id, e, &words(&spec.dir, e), (cap / 4).clamp(512, 4_000));
-        let files = if e.sent.is_empty() {
-            String::new()
-        } else {
-            format!(" [files: {}]", e.sent.join(", "))
-        };
-        lines.push(format!("- [{id}#{} goal] {goal}{files}\n", e.at));
-    }
-    for l in crate::keeps::list(&spec.dir) {
-        let t = match l.ts {
-            0 => String::new(),
-            ts => format!(" {}", records::when(ts)),
-        };
-        lines.push(format!("- [kept{t}] {}\n", l.text.trim()));
-    }
+    let first = users.next();
     let mut pinned: Vec<_> = (users.filter(|e| ruling(&e.text)))
         .map(|e| {
             let said = clip(id, e, &words(&spec.dir, e), 1_000).replace('\n', " ");
@@ -121,15 +101,60 @@ fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     }
     pinned.sort_by_key(|(ord, _)| *ord);
     let pinned: Vec<String> = pinned.into_iter().map(|(_, l)| l).collect();
+    // The rulings and card answers keep their own room: kept lines never crowd them out, and on
+    // overflow the newest rules and answers are kept rather than older ones.
+    let room = pinned.iter().map(String::len).sum::<usize>().min(cap / 2);
+    let base = cap.saturating_sub(room);
+    let kept: Vec<String> = crate::keeps::list(&spec.dir)
+        .into_iter()
+        .map(|l| {
+            let t = match l.ts {
+                0 => String::new(),
+                ts => format!(" {}", records::when(ts)),
+            };
+            format!("- [kept{t}] {}\n", l.text.trim())
+        })
+        .collect();
+    let kept_room = kept.iter().map(String::len).sum::<usize>().min(base / 4);
+    let mut lines = vec![];
+    let mut used = 0;
+    if let Some(b) = note::brief(spec) {
+        let heading = "Your brief from your lead, verbatim:\n";
+        let max = match first.is_some() {
+            true => base / 2,
+            false => base.saturating_sub(kept_room),
+        };
+        let body = upto(&b, max.saturating_sub(heading.len() + 1));
+        let line = format!("{heading}{body}\n");
+        used += line.len();
+        lines.push(line);
+    }
+    if let Some(e) = first {
+        let prefix = format!("- [{id}#{} goal] ", e.at);
+        let files = if e.sent.is_empty() {
+            String::new()
+        } else {
+            format!(" [files: {}]", e.sent.join(", "))
+        };
+        let max = base
+            .saturating_sub(used + kept_room)
+            .min((cap / 4).clamp(512, 4_000));
+        let body_max = max.saturating_sub(prefix.len() + files.len() + 1);
+        let goal = clip(id, e, &words(&spec.dir, e), body_max);
+        let line = format!("{prefix}{goal}{files}\n");
+        let line = match line.len() <= max {
+            true => line,
+            false => format!("{}\n", upto(line.trim_end(), max.saturating_sub(1))),
+        };
+        lines.push(line);
+    }
+    lines.extend(kept);
     let mut out =
         String::from("\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n");
     if lines.is_empty() && pinned.is_empty() {
         out += "(all user messages are in Sections 2–3 below)\n";
     }
-    // The rulings and card answers keep their own room: kept lines never crowd them out, and on
-    // overflow the newest rules and answers are kept rather than older ones.
-    let room = pinned.iter().map(String::len).sum::<usize>().min(cap / 2);
-    let left = put(&mut out, &lines, cap - room, id, p);
+    let left = put(&mut out, &lines, base, id, p);
     put_newest(&mut out, &pinned, left + room, id, p);
     out
 }

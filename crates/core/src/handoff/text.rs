@@ -11,6 +11,18 @@ pub(super) fn head(s: &str, max: usize) -> String {
     }
 }
 
+/// `s` cut to `max` bytes on a character boundary, marked where cut.
+pub(super) fn upto(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.into();
+    }
+    let mut at = max.saturating_sub('…'.len_utf8());
+    while !s.is_char_boundary(at) {
+        at -= 1;
+    }
+    format!("{}…", &s[..at])
+}
+
 /// The last `max` bytes, on a character boundary.
 pub(super) fn tail(s: &str, max: usize) -> &str {
     let mut at = s.len().saturating_sub(max);

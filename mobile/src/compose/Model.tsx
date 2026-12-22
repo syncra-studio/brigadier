@@ -50,8 +50,8 @@ export function warmModels(pk: string) {
  * glass and its one-line look, so a blur never unmounts it mid-show.
  */
 export function useModelPill({ id, row, connected, open: opened = false }: { id: string; row: ModelRow | undefined; connected: boolean; /** Open at first (a sample screen). */ open?: boolean }) {
-  const { models: lists, run } = forMac();
   const pk = macNow();
+  const { models: lists, run } = forMac(pk);
   const scope = modelScope(id, row);
   const [listed, setListed] = useState<{ scope: string; groups: ModelGroup[] } | null>(null);
   const ownGroups = listed?.scope === scope ? listed.groups : null;
@@ -143,7 +143,8 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     setPending({ ...to, id });
     setError(null);
     const args = setArgs(id, to.choice, to.op, to.account);
-    void trackSet(id, () => (to.choice.provider === row?.backend && to.account === undefined ? run(args) : signed(args))).then((reply) => {
+    const mac = pk;
+    void trackSet(id, () => (to.choice.provider === row?.backend && to.account === undefined ? run(args) : signed(args, undefined, mac))).then((reply) => {
       if (reply.ok) {
         modelPicks.settle(id, to.op);
         setTimeout(() => setPending((now) => (now?.op === to.op ? null : now)), 3000);
@@ -221,6 +222,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       {switching ? (
         <SwitchAsk
           id={id}
+          mac={pk}
           to={switching}
           groups={groups}
           name={switching.account !== undefined ? loginName(switching.account, switching.choice.provider) : undefined}
@@ -242,13 +244,13 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
 
 /** "Switch to X?" as the desktop asks it, the agent and model named whole, then signed. */
 /** `name`: another login's, whose connections that differ it names [D225]. */
-function SwitchAsk({ id, to, groups, name: login, onDone }: { id: string; to: { op: string; choice: ModelChoice; account?: string; connections?: Connections }; groups: ModelGroup[] | null; name?: string; onDone: (reply: Record<string, any> | null) => void }) {
+function SwitchAsk({ id, mac, to, groups, name: login, onDone }: { id: string; mac: string; to: { op: string; choice: ModelChoice; account?: string; connections?: Connections }; groups: ModelGroup[] | null; name?: string; onDone: (reply: Record<string, any> | null) => void }) {
   const group = groups?.find((each) => each.provider === to.choice.provider);
   const name = login ?? group?.label ?? to.choice.provider;
   const model = group?.models.find((each) => each.id === to.choice.model)?.name ?? to.choice.model;
   const ask = switchAsk(name, false, to.connections);
   const effort = to.choice.effort ? `, ${effortLabel(to.choice.effort)}` : "";
-  return <Confirm title={ask.title} body={ask.description} confirm={ask.confirm} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op, to.account)} onDone={onDone} />;
+  return <Confirm title={ask.title} body={ask.description} confirm={ask.confirm} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op, to.account)} mac={mac} onDone={onDone} />;
 }
 
 // The pill's words 15 pt; the notes small.

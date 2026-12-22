@@ -27,7 +27,7 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     crate::relay::mockup::hear(data, id, &mut parts, &cid);
     // A command typed out in full never steers in: it waits for the turn's end, as a picked one does [D54, D219].
     let typed = || core::message::typed_in(&core::load(data, id)?, text, &parts);
-    if has(args, "--steer") && !typed().map_err(unsent)? {
+    if has(args, "--steer") && !has(args, "--behind") && !typed().map_err(unsent)? {
         // A worker's message from its parent's composer brings the parent's files [D3013].
         if let Some(from) = flag(args, "--from") {
             let dir = core::load(data, id).map_err(unsent)?.dir;
