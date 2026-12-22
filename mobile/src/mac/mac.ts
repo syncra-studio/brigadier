@@ -206,7 +206,8 @@ export function rememberThreadPlace(mac: string, session: Session, place?: Threa
 thread.subscribe(() => {
   const open = thread.get();
   if (open?.status !== "ready") return;
-  const { session } = open;
+  // Its subagents come whole with each fresh snapshot; kept here, their logs would grow the copy without end.
+  const session = { ...open.session, subagents: undefined };
   const { items } = session;
   let cut = items.length - TRIM;
   // From a turn's first row, as Rust's pages start.
