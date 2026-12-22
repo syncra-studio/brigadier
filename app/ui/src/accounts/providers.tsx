@@ -282,24 +282,27 @@ function AgentRow({
     <div data-setting={agent.label} onClick={open} className="relative flex cursor-pointer items-center gap-3.5 px-4 py-3 transition-colors hover:bg-fill-subtle">
       <a href={agentHref(agent.name)} aria-label={`${agent.label}: open its accounts and models`} className="absolute inset-0 focus-visible:focus-ring" />
       <AgentMark agent={agent} dim={!on} />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className={cx(ROW_TITLE, "shrink-0 whitespace-nowrap", !on && "text-quiet-foreground")}>{agent.label}</span>
-          {plan && <PlanChip plan={plan} />}
-        </span>
-        <span className="flex min-w-0 items-center gap-1.75">
-          <StateDot tone={tone} />
-          <span className={cx("truncate text-xs", tone === "needs" ? "text-warning" : "text-quiet-foreground")}>{line}</span>
-        </span>
-        <ErrorLine error={error} />
-      </div>
-      {main ? (
-        <div className="me-2 flex max-w-52 min-w-32 flex-1 items-center justify-end">
-          <UsageMeter limit={main} limits={live} now={now} dim={!on} />
+      {/* The meter goes under the name where both don't fit side by side. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-2">
+        <div className="flex min-w-48 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className={cx(ROW_TITLE, "shrink-0 whitespace-nowrap", !on && "text-quiet-foreground")}>{agent.label}</span>
+            {plan && <PlanChip plan={plan} />}
+          </span>
+          <span className="flex min-w-0 items-center gap-1.75">
+            <StateDot tone={tone} />
+            <span className={cx("truncate text-xs", tone === "needs" ? "text-warning" : "text-quiet-foreground")}>{line}</span>
+          </span>
+          <ErrorLine error={error} />
         </div>
-      ) : limited ? (
-        <Badge variant="warning" className={cx("me-2 shrink-0", !on && "opacity-disabled")}>At limit</Badge>
-      ) : null}
+        {main ? (
+          <div className="me-2 flex max-w-52 min-w-32 flex-1 items-center justify-end">
+            <UsageMeter limit={main} limits={live} now={now} dim={!on} />
+          </div>
+        ) : limited ? (
+          <Badge variant="warning" className={cx("me-2 shrink-0", !on && "opacity-disabled")}>At limit</Badge>
+        ) : null}
+      </div>
       <Switch checked={on} disabled={!online} aria-label={`Use ${agent.label}`} onCheckedChange={onEnable} className="relative" />
       <ChevronRight aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
     </div>

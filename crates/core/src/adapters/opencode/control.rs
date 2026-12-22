@@ -443,7 +443,7 @@ pub(super) const WIN_INSTALL: &str = concat!(
     "if($actual -cne $sri.Substring(7)){throw \"Integrity check failed for $pkg@$ver\"};",
     "& $tar -xzf $tgz -C $tmp package/bin/opencode.exe;if($LASTEXITCODE -ne 0){throw \"tar failed with exit code $LASTEXITCODE\"};",
     "$src=Join-Path $tmp 'package\\bin\\opencode.exe';if(-not (Test-Path -LiteralPath $src -PathType Leaf)){throw 'Archive did not contain package/bin/opencode.exe'};",
-    "New-Item -ItemType Directory -Force -Path $dir|Out-Null;$staged=Join-Path $dir ('opencode.exe.tmp.'+[Guid]::NewGuid().ToString('N'));",
+    "New-Item -ItemType Directory -Force -Path $dir|Out-Null;$staged=Join-Path $dir ('opencode.tmp.'+[Guid]::NewGuid().ToString('N')+'.exe');",
     "Copy-Item -LiteralPath $src -Destination $staged -Force;Unblock-File -LiteralPath $staged -ErrorAction SilentlyContinue;",
     "& $staged --version|Out-Null;if($LASTEXITCODE -ne 0){throw \"Downloaded opencode.exe failed verification (exit $LASTEXITCODE)\"};",
     "Move-Item -LiteralPath $staged -Destination (Join-Path $dir 'opencode.exe') -Force;$staged=$null;",
