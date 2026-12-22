@@ -146,16 +146,17 @@ impl Thread {
                     }
                     self.changed_items.insert(at);
                     if let Some(id) = item["id"].as_str() {
+                        self.items[at]["names"][id] = item["title"].clone();
                         self.runs.insert(id.into(), at);
                     }
                     return;
                 }
                 let at = self.items.len();
-                self.team_row(
-                    json!({"kind": "team", "word": "started", "workers": ids}),
-                    false,
-                    ts,
-                );
+                let mut row = json!({"kind": "team", "word": "started", "workers": ids});
+                if let Some(id) = item["id"].as_str() {
+                    row["names"] = json!({id: item["title"]});
+                }
+                self.team_row(row, false, ts);
                 if let Some(id) = item["id"].as_str() {
                     self.runs.insert(id.into(), at);
                 }

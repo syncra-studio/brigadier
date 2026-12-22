@@ -323,9 +323,10 @@ export type Item = Base &
     /**
      * Workers in the parent's thread, from Rust's notes and results [D3009, D3010]: started (in one turn, merged), ended, Stop
      * left running. A start's `done` are those whose run is over; a result's `how` is its worker's (`context`, `refused`, …).
+     * A start's `names`: its workers' titles, for the moment before their rows arrive.
      * `runs`: when each run that is over began and ended (ms), fixed once written; none when its start isn't known.
      */
-    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[]; runs?: Record<string, { from: number; to: number }> }
+    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[]; names?: Record<string, string | null>; runs?: Record<string, { from: number; to: number }> }
     | { kind: "team_step"; type: "stopped"; byUser: boolean; rewound?: boolean; workers: string[] }
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
