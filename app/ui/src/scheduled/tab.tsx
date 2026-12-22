@@ -19,17 +19,17 @@ import { LEVEL_WORDS, MODEL_WORDS } from "../../../shared/session/composer";
 import { ScheduleForm } from "./form";
 import { NewSchedule } from "./new";
 import { ScheduleActions, ScheduleBody } from "./page";
-import { editingSchedule, openScheduled } from "./route";
+import { editingSchedules, openScheduled } from "./route";
 import { dismissFailed, rereadScheduled, useScheduled } from "./store";
 
 /** A schedule's tab: a new one, asked one step at a time, or the page of the one it has (with Edit in place). */
 export function ScheduleTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const { schedules } = useScheduled();
-  const form = editingSchedule.use();
+  const editing = editingSchedules.use();
   if (tab.target) {
     const schedule = schedules?.find((each) => each.id === tab.target);
-    if (schedule && form === schedule.id) {
-      const close = () => editingSchedule.set(null);
+    if (schedule && editing.includes(schedule.id)) {
+      const close = () => editingSchedules.set(editingSchedules.get().filter((id) => id !== schedule.id));
       return (
         <>
           <PathBar slot="schedule-path">

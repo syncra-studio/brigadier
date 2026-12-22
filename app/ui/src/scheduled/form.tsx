@@ -18,9 +18,6 @@ import { Advanced, Away } from "./advanced";
 import { editSchedule } from "./store";
 import { ready, usePicking, WhenRows, whenOf } from "./when";
 
-// Its composer's own key, for its files only: its words stay in the form, Home's draft untouched.
-const KEY = `${HOME_DRAFT}:schedule`;
-
 /** The draft a schedule's start arguments say: its project, place, model, level and account, as Home would send them. */
 function stateOf(start: string[]): DraftState {
   const arg = (flag: string) => flagValue(start, flag);
@@ -64,6 +61,8 @@ export const DETAIL_HEAD = "flex min-h-12 shrink-0 items-center gap-2 px-4 pt-2"
 
 /** Edit, in the page's detail: what each run does, in Home's own composer on a draft of its own, and when; the rest is folded away. */
 export function ScheduleForm({ schedule: editing, onClose }: { schedule: Schedule; onClose: () => void }) {
+  // Its composer's own key, for its files only: its words stay in the form, Home's draft untouched.
+  const key = `${HOME_DRAFT}:schedule:${editing.id}`;
   const [name, setName] = useState(editing.name);
   const [draft, setDraft] = useState(() => stateOf(editing.start));
   const words = useRef<Draft>(wordsOf(editing.start));
@@ -76,7 +75,7 @@ export function ScheduleForm({ schedule: editing, onClose }: { schedule: Schedul
   const [error, setError] = useState<string | null>(null);
   const submit = useRef<(() => void) | null>(null);
   // Its files go with it, so a cancelled form's don't turn up in the next.
-  useEffect(() => () => dropTiles(KEY), []);
+  useEffect(() => () => dropTiles(key), [key]);
 
   // The composer's send lands here with Home's start arguments; nothing starts now.
   const onStart = (start: string[]) => {
@@ -125,7 +124,7 @@ export function ScheduleForm({ schedule: editing, onClose }: { schedule: Schedul
           own={{
             draft,
             set: (change) => setDraft((now) => ({ ...now, ...change })),
-            key: KEY,
+            key,
             words: words.current,
             onWords: (next) => ((words.current = next), setError(carriesFiles(next) ? W.files : null)),
             onStart,
