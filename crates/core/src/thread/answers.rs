@@ -84,8 +84,19 @@ impl Thread {
             return Some(Cow::Owned(item));
         }
         if kind == "text" && no_words(text) {
-            // Words before it with no step between are still its reply.
-            if !t.users && no_words(&t.reply) {
+            if t.users && o.answer.is_none() && o.own_words() {
+                // The user's own turn has an answer: the words it last said, on the way or not.
+                let mine = |r: &Value| r["kind"] == "message" && r["turnId"] == o.id.as_str();
+                let last = (o.from..self.items.len()).rfind(|&at| mine(&self.items[at]));
+                if let Some(at) = last.filter(|&at| self.items[at]["role"] == "assistant") {
+                    self.items[at]
+                        .as_object_mut()
+                        .map(|r| r.remove("commentary"));
+                    self.changed_items.insert(at);
+                    o.answer = Some(at as u64 + 1);
+                }
+            } else if !t.users && no_words(&t.reply) {
+                // Words before it with no step between are still its reply.
                 o.answer = o.answers.before;
             }
             return None;
