@@ -12,14 +12,14 @@ import { openExtensions } from "../settings/plugins-nav";
 import { openTab } from "../shell/tab-store";
 import type { Item } from "../thread/item";
 import { shownLink, sourcesOf } from "../../../shared/session/sources";
-import { CardLine } from "./card-faces";
-import { Line } from "./source/rows";
+import { CardSection } from "./card";
+import { Line, Rows } from "./source/rows";
 
 const NONE: readonly Item[] = [];
 
 /**
- * Sources, a line of the card [D146 D153 D154 D155]: a row a link, opening in a browser tab, and a row a plugin the
- * session called, opening Settings › Plugins. Its + uses a plugin (an @ chip in the
+ * Sources [D146 D153 D154 D155]: a row a link, opening in a browser tab, and a row a plugin the session
+ * called, opening Settings › Plugins; folded as Attachments [D139, D151]. Its + uses a plugin (an @ chip in the
  * composer) or attaches files through the composer's own attach. None when there's nothing to list.
  */
 export function SourcesCard({ owner }: { owner: string }) {
@@ -55,27 +55,20 @@ export function SourcesCard({ owner }: { owner: string }) {
     </DropdownMenu>
   );
   return (
-    <>
-      <CardLine
-        id="sources"
-        icon={<Link />}
-        label="Sources"
-        sum={sources.length}
-        action={add}
-        items={sources}
-        named={(source) => (source.kind === "link" ? source.url : source.name)}
-        row={(source) =>
+    <CardSection title="Sources" fold="sources" count={sources.length} end={add}>
+      <Rows items={sources} fold={3}>
+        {(source) =>
           source.kind === "link" ? (
-            <Line key={source.url} icon={<Link className="text-muted-foreground" />} title={source.url} onClick={() => openTab(owner, "browser", source.url)}>
+            <Line key={source.url} icon={<Link />} title={source.url} onClick={() => openTab(owner, "browser", source.url)}>
               {shownLink(source.url)}
             </Line>
           ) : (
-            <Line key={source.name} icon={source.kind === "server" ? <Mcp className="text-muted-foreground" /> : <ToolsSkills className="text-muted-foreground" />} onClick={() => openExtensions()}>
+            <Line key={source.name} icon={source.kind === "server" ? <Mcp /> : <ToolsSkills />} onClick={() => openExtensions()}>
               {source.name}
             </Line>
           )
         }
-      />
+      </Rows>
       <input
         ref={picker}
         type="file"
@@ -86,6 +79,6 @@ export function SourcesCard({ owner }: { owner: string }) {
           event.currentTarget.value = "";
         }}
       />
-    </>
+    </CardSection>
   );
 }

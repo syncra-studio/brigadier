@@ -1,4 +1,5 @@
 import { type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { cx } from "../../components/cx";
 import { ROW_FILL } from "../../components/nav";
@@ -44,6 +45,33 @@ export function Line({ icon, end, onClick, action, title, className, children }:
         {action}
       </span>
     </div>
+  );
+}
+
+/**
+ * The list: the first 5, then "Show N more", 5 at a time [D139]. `fold`: the first that many, then all the rest
+ * and "Show less" back to them, the one row taking turns, so it keeps the focus.
+ */
+export function Rows<T>({ items, fold, children }: { items: readonly T[]; fold?: number; children: (item: T, index: number) => ReactNode }) {
+  const first = fold ?? 5;
+  const [shown, setShown] = useState(first);
+  const less = fold !== undefined && shown > fold && items.length > fold;
+  return (
+    <>
+      {items.slice(0, shown).map(children)}
+      {(less || items.length > shown) && (
+        <Line
+          onClick={({ currentTarget, detail }) => {
+            flushSync(() => setShown(less ? first : fold ? Infinity : shown + 5));
+            // A key (detail 0) keeps its focus in view; a click on more keeps the new rows under the pointer.
+            if (less || detail === 0) currentTarget.scrollIntoView({ block: "nearest" });
+          }}
+          className="text-muted-foreground"
+        >
+          {less ? "Show less" : `Show ${items.length - shown} more`}
+        </Line>
+      )}
+    </>
   );
 }
 
