@@ -113,8 +113,6 @@ fn retire(jobs: &mut Vec<Value>, id: &str, names: &[&str], lines: &[&str]) {
     let ours =
         names.contains(&str_of(old, "name")) && lines.contains(&str_of(old, "for")) && plain(old);
     let entries = old["entries"].clone();
-    let mode = old["mode"].clone();
-    let own = old["own"].clone();
     if ours {
         jobs.remove(i);
     } else {
@@ -124,14 +122,7 @@ fn retire(jobs: &mut Vec<Value>, id: &str, names: &[&str], lines: &[&str]) {
         return;
     };
     if fits(jobs, shipped(new).0) {
-        let mut job = default_job(new, entries);
-        if mode.is_string() {
-            job["mode"] = mode;
-        }
-        if own.is_array() {
-            job["own"] = own;
-        }
-        jobs.insert(i, job);
+        jobs.insert(i, default_job(new, entries));
     }
 }
 
@@ -158,9 +149,6 @@ fn add_orchestrate(jobs: &mut Vec<Value>) {
         true => "auto".into(),
         false => code["mode"].clone(),
     };
-    if code["own"].is_array() {
-        job["own"] = code["own"].clone();
-    }
     let at = jobs
         .iter()
         .position(|j| j["id"] == REVIEW_ID || j["id"] == IMAGES_ID)

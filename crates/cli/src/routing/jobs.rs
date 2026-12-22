@@ -10,7 +10,7 @@ pub(super) mod held;
 mod migrate;
 mod quick;
 pub(super) use migrate::{after_entries, moved};
-pub(super) use quick::{check_entries, instructions_of, job_of, limits, set_all_auto};
+pub(super) use quick::{instructions_of, job_of, limits};
 pub(super) mod rank;
 pub(super) mod scores;
 
@@ -182,9 +182,6 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
         .filter_map(|(_, l)| l.as_array_mut())
     {
         for i in 0..l.len() {
-            if held::is_auto(&l[i]) {
-                continue;
-            }
             let agent = str_of(&l[i], "agent").to_string();
             let Some(id) = renamed::renamed(saved, groups, &agent, str_of(&l[i], "model")) else {
                 continue;
@@ -219,7 +216,7 @@ pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
             .iter()
             .flat_map(|j| [&j["entries"], &j["own"]])
             .flat_map(|l| l.as_array().into_iter().flatten())
-            .filter(|e| !held::is_auto(e) && e["agent"] == agent)
+            .filter(|e| e["agent"] == agent)
             .map(|e| str_of(e, "model").to_string())
             .collect()
     } else {

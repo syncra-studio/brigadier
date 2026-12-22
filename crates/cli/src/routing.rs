@@ -272,44 +272,77 @@ fn entry_error(groups: &[Value], e: &Value) -> Option<String> {
     (!has).then(|| format!("{id} has no effort {effort:?}."))
 }
 
+/// An Images entry of a model that doesn't make images [D298].
+fn drawing_error(groups: &[Value], e: &Value) -> Option<String> {
+    let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
+    let m = model_of(groups, agent, id)?;
+    let name = m["name"].as_str().unwrap_or(id);
+    (m["draws"] != true).then(|| {
+        format!(
+            "{name} doesn't make images, so it can't be in {}.",
+            jobs::IMAGES
+        )
+    })
+}
+
 /// A whole new value checked against the table as it stands: what's already in it isn't checked
 /// again, only what the user just added is refused. The first save writes the whole list and
 /// drops the carried rows [D388 Q4]; no `jobs` keeps the list as it stands.
 fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Value, String> {
-    let mut out = if saved.is_object() {
-        saved.clone()
-    } else {
-        json!({})
+    let kept = |x: &Value| {
+        (now["jobs"].as_array().into_iter().flatten())
+            .flat_map(|j| [&j["entries"], &j["own"]])
+            .any(|l| l.as_array().is_some_and(|l| l.contains(x)))
+    };
+    let mut out = match saved {
+        Value::Object(_) => saved.clone(),
+        _ => json!({}),
     };
     let rules = rules::checked(groups, v, now)?;
-    let all_auto = match v["picks"].as_str() {
-        Some("brigadier") => true,
-        Some("me") => false,
-        None if v["picks"].is_null() => saved["picks"] == "brigadier" && v["jobs"].is_null(),
+    out["picks"] = match v["picks"].as_str() {
+        Some("brigadier" | "me") => v["picks"].clone(),
+        None if v["picks"].is_null() => now["picks"].clone(),
         _ => return Err("Who picks is \"brigadier\" or \"me\".".into()),
     };
     if let Some(sent) = v["jobs"].as_array() {
         let was = now["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-        let mut list = jobs::limits(sent, was)?;
-        if all_auto {
-            jobs::set_all_auto(&mut list);
+        let list = jobs::limits(sent, was)?;
+        // An older app's new order counts, even where Brigadier picked for every job.
+        if v["picks"].is_null() && jobs::held::reordered(sent, &list, was) {
+            out["picks"] = "me".into();
         }
-        jobs::check_entries(groups, &rules, &list, now)?;
+        if let Some(why) = (list.iter())
+            .flat_map(|j| j["own"].as_array().cloned().unwrap_or_default())
+            .filter(|e| !kept(e))
+            .find_map(|e| {
+                entry_error(groups, &e).or_else(|| rules::barred_error(groups, &rules, &e))
+            })
+        {
+            return Err(why);
+        }
+        // Only a model that makes images joins Images, wherever it was before [D298].
+        let images = |l: &[Value]| {
+            (jobs::named(l, jobs::IMAGES).and_then(|j| j["own"].as_array().cloned()))
+                .unwrap_or_default()
+        };
+        let had = images(was);
+        if let Some(why) = (images(&list).iter())
+            .filter(|e| !had.contains(e))
+            .find_map(|e| drawing_error(groups, e))
+        {
+            return Err(why);
+        }
         out["jobs"] = list.into();
         if let Some(o) = out.as_object_mut() {
             o.remove("rows");
             o.remove("images"); // the old Images pick, now Images' first [D298]
         }
-    } else if all_auto
-        && let Some(list) = out["jobs"].as_array_mut()
-    {
-        jobs::set_all_auto(list);
     }
+    // Left out, the switch stays as it is.
     let review = v.get("review").unwrap_or(&now["review"]) == true;
     (out["rules"], out["reviews"]) = (rules.into(), review.into());
     if let Some(o) = out.as_object_mut() {
-        o.remove("review");
-        o.remove("picks");
+        o.remove("review"); // the old key, no longer read [beat-competitors D49]
     }
     Ok(out)
 }
