@@ -156,11 +156,19 @@ impl Thread {
         let last = (end.and(o.answer).map(|n| n as usize - 1))
             .and_then(|at| (tail..body.len()).find(|&i| body[i] == at && vis[i]));
         let pinned = o.kept_till(u64::MAX);
+        // Under the user's words taken mid-turn, a line about helpers is out of sight of its header:
+        // it folds with the rest.
+        let strays = |i: usize| {
+            cuts.first().is_some_and(|&c| i > c)
+                && matches!(
+                    kind(row(i)),
+                    "childAgent" | "team" | "team_step" | "team_still"
+                )
+        };
         let mut kept = vec![false; body.len()];
         let mut next = None;
         for i in (0..body.len()).rev().filter(|&i| vis[i]) {
-            kept[i] = always_kept(row(i))
-                || pinned.contains(&(body[i] as u64 + 1))
+            kept[i] = !strays(i) && (always_kept(row(i)) || pinned.contains(&(body[i] as u64 + 1)))
                 || Some(i) == last
                 || retained(row(i), next.map(row));
             if !matches!(kind(row(i)), "reasoning" | "compaction" | "group") {
