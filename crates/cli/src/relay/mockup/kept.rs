@@ -65,11 +65,8 @@ pub(super) fn build_source(dir: &Path, f: &Frame) -> String {
     f.url.clone()
 }
 
+/// A new version's number, the oldest dropped to make room past the cap.
 fn next_slot(dir: &Path, frame: &str) -> u32 {
-    let root = versions_dir(dir, frame);
-    if !root.exists() && legacy(dir, frame).is_dir() {
-        let _ = copy(&legacy(dir, frame), &version_dir(dir, frame, 1));
-    }
     let count = latest_on_disk(dir, frame);
     if count >= MAX_VERSIONS {
         let _ = fs::remove_dir_all(version_dir(dir, frame, 1));
@@ -98,31 +95,39 @@ pub(super) fn keep_page(
 ) -> Option<u32> {
     let dir = core::session_dir(data, owner);
     let page = f.path.as_deref().and_then(|p| Path::new(p).parent());
-    if let Some(page) = page {
-        if !page.is_dir() {
-            return None;
-        }
-        let next = next_slot(&dir, &f.id);
-        let to = version_dir(&dir, &f.id, next);
-        let _ = fs::remove_dir_all(&to);
-        if let Err(e) = copy(page, &to) {
-            eprintln!("brigadierd: board page {} v{next}: {e}", f.id);
-            return None;
-        }
-        if let Some(png) = png {
-            let _ = core::write_atomic(&version_shot(&dir, &f.id, next), png);
-        }
-        return Some(next);
-    }
-    let tree = kept_tree::designer_tree(data, owner, b, &f.id).ok()?;
-    let next = next_slot(&dir, &f.id);
-    let to = version_dir(&dir, &f.id, next);
-    let _ = fs::remove_dir_all(&to);
-    if let Err(e) = kept_tree::snapshot(&tree, &to) {
-        let _ = fs::remove_dir_all(&to);
-        eprintln!("brigadierd: board tree {} v{next}: {e}", f.id);
+    if page.is_some_and(|p| !p.is_dir()) {
         return None;
     }
+    let tree = match page {
+        Some(_) => None,
+        None => Some(kept_tree::designer_tree(data, owner, b, &f.id).ok()?),
+    };
+    let root = versions_dir(&dir, &f.id);
+    if !root.exists() && legacy(&dir, &f.id).is_dir() {
+        let _ = copy(&legacy(&dir, &f.id), &version_dir(&dir, &f.id, 1));
+    }
+    // Saved whole before an older version makes room for it: a failed save loses none.
+    let new = root.join(".new");
+    let _ = fs::remove_dir_all(&new);
+    let saved = match (page, &tree) {
+        (Some(page), _) => copy(page, &new),
+        (_, Some(tree)) => kept_tree::snapshot(tree, &new),
+        _ => return None,
+    };
+    let kept = saved.and_then(|()| {
+        let next = next_slot(&dir, &f.id);
+        let to = version_dir(&dir, &f.id, next);
+        let _ = fs::remove_file(version_shot(&dir, &f.id, next));
+        fs::rename(&new, &to).map(|()| next)
+    });
+    let next = match kept {
+        Ok(next) => next,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&new);
+            eprintln!("brigadierd: board page {}'s version: {e}", f.id);
+            return None;
+        }
+    };
     if let Some(png) = png {
         let _ = core::write_atomic(&version_shot(&dir, &f.id, next), png);
     }
@@ -158,15 +163,7 @@ pub(super) fn restore_version(
             .map(|n| from.join(n));
         super::gate::placeholders(html.as_deref().and_then(Path::to_str))?;
         fs::create_dir_all(page).map_err(|e| format!("Could not restore {}: {e}", f.id))?;
-        for e in fs::read_dir(page).into_iter().flatten().flatten() {
-            if e.file_name().to_str() == Some(".source") {
-                continue;
-            }
-            if !from.join(e.file_name()).exists() {
-                let p = e.path();
-                let _ = fs::remove_dir_all(&p).or_else(|_| fs::remove_file(&p));
-            }
-        }
+        prune(&from, page);
         copy(&from, page).map_err(|e| format!("Could not restore {} v{to}: {e}", f.id))?;
         // Keep a standalone page's source file in the designer's own worktree in sync too.
         if let Ok(src_raw) = fs::read_to_string(page.join(".source"))
@@ -176,7 +173,12 @@ pub(super) fn restore_version(
             && core::os::path_starts_with(&src_canon, &tree.wt)
             && from.join("page.html").is_file()
         {
-            let _ = fs::copy(from.join("page.html"), src_canon);
+            // The files beside it too, or its next edit brings the later ones back.
+            let html = from.join("page.html");
+            if let Some(beside) = src_canon.parent() {
+                let _ = super::files::copy_assets(&html, beside);
+            }
+            let _ = fs::copy(html, src_canon);
         }
     } else if kept_tree::is_tree_snapshot(&from) {
         let tree = match kept_tree::designer_tree(data, owner, b, &f.id) {
@@ -294,23 +296,22 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
         }
         match super::gate::ready(&f.url, f.w < 600.0, f.path.as_deref()) {
             Ok((png, _)) => {
-                if ver >= 1 {
-                    let shot_file = version_shot(&dir, &frame, ver);
-                    if fs::read(&shot_file)
-                        .ok()
-                        .is_none_or(|old| super::gate::ready_png(&old).is_err())
-                    {
-                        let _ = core::write_atomic(&shot_file, &png);
-                    }
-                }
-                let Ok((shot, _)) = super::cmd::keep(&dir, &owner, &frame, &png) else {
-                    return;
-                };
                 let _ = board::update_on(&dir, on, |b| {
                     let f = b
                         .frame_mut(&frame)
                         .filter(|f| f.state != "drawing" && f.version == ver && f.at == at)
                         .ok_or("")?;
+                    // Only now: another version picked meanwhile keeps its own picture.
+                    if ver >= 1 {
+                        let shot_file = version_shot(&dir, &frame, ver);
+                        if fs::read(&shot_file)
+                            .ok()
+                            .is_none_or(|old| super::gate::ready_png(&old).is_err())
+                        {
+                            let _ = core::write_atomic(&shot_file, &png);
+                        }
+                    }
+                    let (shot, _) = super::cmd::keep(&dir, &owner, &frame, &png)?;
                     (f.shot, f.error, f.step) = (Some(shot), None, None);
                     Ok(())
                 });
@@ -328,6 +329,22 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str) {
             }
         }
     });
+}
+
+/// Removes from `page` what version `from` doesn't have, in its subfolders too.
+fn prune(from: &Path, page: &Path) {
+    for e in fs::read_dir(page).into_iter().flatten().flatten() {
+        if e.file_name().to_str() == Some(".source") {
+            continue;
+        }
+        let (kept, p) = (from.join(e.file_name()), e.path());
+        let folder = e.file_type().is_ok_and(|t| t.is_dir());
+        if folder && kept.is_dir() {
+            prune(&kept, &p);
+        } else if folder || !kept.is_file() {
+            let _ = fs::remove_dir_all(&p).or_else(|_| fs::remove_file(&p));
+        }
+    }
 }
 
 fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
