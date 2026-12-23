@@ -1,25 +1,28 @@
 // The composer's `/`, `@` and + menus, as the desktop's composer/menus.tsx, kind-icons.tsx and tools.tsx: `/` and `@`
-// a glass list as wide as the card just over it, in the rail's place, headed by kind, each row an icon, the name with
-// the letters typed in bold, and its line in grey after it. The + is its own sheet (Plus.tsx).
+// a glass list as wide as the card just over it, in the rail's place: a few likely picks, then a row for each section,
+// which a press opens. A pick is an icon, the name with the letters typed in bold, and its line in grey after it. The + is its own sheet (Plus.tsx).
 import { Spinning } from "../Loader";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { cached, keep } from "../cache";
 import { macNow, request } from "../link";
-import { color, fontWeight, mono, opacity, space, touch } from "../theme";
+import { color, fontWeight, space, touch } from "../theme";
 import { Glass } from "../Glass";
 import { haptic } from "../haptics";
-import { COMMAND_TONES, CommandSymbol, MentionSymbol } from "./KindIcons";
+import { COMMAND_TONES, CommandSymbol, MentionSymbol, SectionSymbol } from "./KindIcons";
 import { forMac } from "./state";
-import { commandHeading, MENU_NOTES, NEW_SESSION_WORDS, matchedRuns, OVERNIGHT_WORDS, TOOL_LINES, WINDOWS_COMPUTER_TOOL_LINE } from "../../../app/shared/session/composer";
+import { MENU_NOTES, NEW_SESSION_WORDS, matchedRuns, OVERNIGHT_WORDS, TOOL_LINES, WINDOWS_COMPUTER_TOOL_LINE } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
-import { commandMatches, type CommandKind, fuzzyMatch, type ListedCommand, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
+import { type CommandKind, commandName, fuzzyMatch, type ListedCommand, listedCommand, type Mention, type MentionAnswer, type MentionGroup, mentionHint, type MentionSection, mentionView, type MenuRow as Row, type MenuView, pathLike, pickOf, slashView } from "../../../app/shared/menus";
+import { ChevronLeft, ChevronRight } from "../../../app/ui/src/icons";
+import { Search } from "../../../app/ui/src/icons/tab";
+import { NOT_CONNECTED } from "../powers/powers";
 import { isLinux, osOf } from "../pair/pair";
 export { fuzzyMatch };
 export type { Mention };
 
 /** A `/` list row: the agent's command, or Brigadier's own; `run`, one the composer runs itself (/overnight). */
-export type Command = { id: string; kind: CommandKind; label: string; description?: string; instant: boolean; /** Its own icon from Rust: an SVG mark or an image. */ icon?: string | null; /** Its other names, which find it too. */ aliases?: readonly string[]; /** Another agent's, which runs there [D54]. */ from?: string; hint?: string; library?: boolean; chip?: string };
+export type Command = { id: string; kind: CommandKind; label: string; /** Its name without its plugin's, and as its server writes it (listedCommand). */ title?: string; name?: string; plugin?: string; description?: string; instant: boolean; /** Its own icon from Rust: an SVG mark or an image. */ icon?: string | null; /** Its other names, which find it too. */ aliases?: readonly string[]; /** Another agent's, which runs there [D54]. */ from?: string; hint?: string; library?: boolean; chip?: string };
 
 /** Brigadier's own tools, as the desktop's tools.tsx. */
 const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));
@@ -69,38 +72,6 @@ export function MatchedText({ words, query }: { words: string; query: string }) 
   return <>{runs.map((each) => <Text key={each.from} style={each.hit && { fontWeight: fontWeight.semibold }}>{each.text}</Text>)}</>;
 }
 
-/** The panel: glass over the card, as wide as it; it scrolls past about seven rows' worth. */
-export function Panel({ children }: { children: ReactNode }) {
-  return (
-    <Glass style={st.panel}>
-      <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={st.gutter} keyboardShouldPersistTaps="always">
-        {children}
-      </ScrollView>
-    </Glass>
-  );
-}
-export const MenuHeading = ({ children }: { children: string }) => <Text style={st.heading}>{children}</Text>;
-export const MenuNote = ({ children }: { children: string }) => (
-  <View style={st.note}>
-    <Text style={st.noteText}>{children}</Text>
-  </View>
-);
-
-/**
- * One row, as the desktop's itemClasses with its MenuRow: icon, name, its line in grey after it, a hint at its end
- * (`mono`: a worker's); as tall as a finger needs.
- */
-export function MenuRow({ icon, title, detail, hint, mono: code = false, disabled, onPress }: { icon?: ReactNode; title: ReactNode; detail?: string; hint?: string; mono?: boolean; disabled?: boolean; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={() => (haptic.select(), onPress())} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
-      {icon !== undefined ? <View style={st.icon}>{icon}</View> : null}
-      <Text style={[st.title, detail ? { flexShrink: 1 } : { flex: 1 }]} numberOfLines={1}>{title}</Text>
-      {detail ? <Text style={[st.detail, { flex: 1 }]} numberOfLines={1}>{detail}</Text> : null}
-      {hint ? <Text style={[st.hint, code && { fontFamily: mono }]} numberOfLines={1}>{hint}</Text> : null}
-    </Pressable>
-  );
-}
-
 /** Each session's `/` list as its composer last read it, for the chips its answers draw, as the desktop's listedOf [D251]. */
 export const listedOf = store<ReadonlyMap<string, Command[]>>(new Map());
 const NONE: Command[] = [];
@@ -127,6 +98,7 @@ export function useCommands(id: string, fresh: unknown, opened: number, home?: {
       const list: (ListedCommand & { icon?: string | null })[] = reply.ok ? (reply.commands ?? []) : [];
       const commands = list.map((each) => ({ ...listedCommand(each), icon: each.icon }));
       listedOf.set(new Map(listedOf.get()).set(key, commands));
+      if (reply.ok && Array.isArray(reply.picks)) setPicks(pk, reply.picks);
       // shortcut: the newest 20 sessions' lists only, by when they were read; enough for the threads the cache keeps.
       if (reply.ok) keep(pk, "commands", Object.fromEntries([...Object.entries(cached<Record<string, Command[]>>(pk, "commands") ?? {}).filter(([each]) => each !== key).slice(-19), [key, commands]]));
     });
@@ -143,71 +115,194 @@ export function useCommands(id: string, fresh: unknown, opened: number, home?: {
   return { listed, chats };
 }
 
-/** The `/` menu: Brigadier's tools first, then the agent's commands and `extra`, under their kinds' headings. */
-export function Commands({ listed, extra, query, onPick }: { listed: Command[] | null; extra: Command[]; query: string; onPick: (command: Command) => void }) {
-  const shown = listed ? commandMatches([...tools(), ...listed, ...extra], query) : [];
+/** Each computer's latest picks, newest first, as its `commands` reply last gave them. */
+const picksOf = store<ReadonlyMap<string, string[]>>(new Map());
+const NO_PICKS: string[] = [];
+const setPicks = (pk: string, picks: string[]) => (keep(pk, "picks", picks), picksOf.set(new Map(picksOf.get()).set(pk, picks)));
+function usePicks() {
+  const pk = macNow();
+  return useSyncExternalStore(picksOf.subscribe, () => picksOf.get().get(pk) ?? cached<string[]>(pk, "picks") ?? NO_PICKS);
+}
+/** A row picked in `id`'s menu: first of the likely ones at once, and kept by the computer. An older one refuses it, which loses nothing. */
+function keepPick(id: string, row: Step) {
+  const pick = pickOf(row);
+  if (!pick) return;
+  const pk = macNow();
+  setPicks(pk, [pick, ...(picksOf.get().get(pk) ?? cached<string[]>(pk, "picks") ?? []).filter((each) => each !== pick)]);
+  void forMac().run(["commands", id, "picked", pick]);
+}
+
+type Step = Row<Command>;
+/** What a menu draws, for the query and section it answers. */
+type Drawn = { view: MenuView<Command>; query: string; at: string | null };
+
+/** Waiting longer than a moment: a reply that comes within it shows with nothing drawn before it, as the desktop's step-menu.tsx. */
+function useSlow(waiting: boolean) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setSlow(true), 150);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  return slow;
+}
+
+/**
+ * A menu's view, as the desktop's step-menu.tsx by touch: a press on a section opens it, the row on top goes back.
+ * `now`: the view for what's typed, null till it's answered; the last one stays till then. `onErase` takes away what's typed.
+ */
+function StepMenu({ now, query, at, setAt, waitWords, onPick, onErase }: { now: MenuView<Command> | null; query: string; at: string | null; setAt: (at: string | null) => void; waitWords: string; onPick: (row: Step) => void; onErase: () => void }) {
+  const kept = useRef<Drawn | null>(null);
+  const ready = !!now && !now.waiting;
+  if (ready) kept.current = { view: now, query, at };
+  const slow = useSlow(!ready);
+  const waits = slow && !ready && (!kept.current || !!now);
+  const drawn: Drawn | null = waits ? { view: { blocks: [], section: now?.section, waiting: true }, query, at } : kept.current;
+  const list = useRef<ScrollViewInstance>(null);
+  // Another view, or other words, start at the top; rows that come in later move nothing.
+  useLayoutEffect(() => list.current?.scrollTo({ y: 0, animated: false }), [drawn?.query, drawn?.at]);
+  if (!drawn) return null;
+  const { blocks, section } = drawn.view;
+  const press = (row: Step) => {
+    if (row.type === "everywhere") return setAt(null);
+    if (row.type !== "section") return onPick(row);
+    // Found by its own name: what's typed named the section, and searches nothing in it.
+    if (row.named && query) onErase();
+    setAt(row.id);
+  };
   return (
-    <Panel>
-      {shown.map((each, at) => (
-        <View key={each.id}>
-          {at === 0 || commandHeading(shown[at - 1]) !== commandHeading(each) ? <MenuHeading>{commandHeading(each)}</MenuHeading> : null}
-          <MenuRow icon={<CommandSymbol command={each} />} title={<MatchedText words={each.label} query={query} />} detail={each.description} hint={each.hint} onPress={() => onPick(each)} />
-        </View>
-      ))}
-      {shown.length === 0 ? listed ? <MenuNote>{MENU_NOTES.noCommands}</MenuNote> : <Spinning words={MENU_NOTES.loading} /> : null}
-    </Panel>
+    <Glass style={st.panel}>
+      {section ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Back from ${section.title}`} accessibilityHint="Shows every section" onPress={() => (haptic.select(), setAt(null))} style={({ pressed }) => [st.row, st.back, pressed && { backgroundColor: color.fill }]}>
+          <View style={st.icon}><ChevronLeft width={20} height={20} color={color.mutedForeground} /></View>
+          <Text style={[st.title, { fontWeight: fontWeight.semibold }]} numberOfLines={1}>{section.title}</Text>
+          <Text style={st.detail}>{section.count}</Text>
+        </Pressable>
+      ) : null}
+      <ScrollView ref={list} style={{ flexGrow: 0 }} contentContainerStyle={st.gutter} keyboardShouldPersistTaps="always">
+        {waits ? <Spinning words={waitWords} /> : null}
+        {blocks.map((block, index) => (
+          <View key={block.title ?? `block-${index}`}>
+            {block.title ? <Text accessibilityRole="header" style={st.heading}>{block.title}</Text> : null}
+            {block.note ? <View style={st.note}><Text style={st.noteText}>{block.note}</Text></View> : null}
+            {block.rows.map((row) => <StepRow key={row.key} row={row} query={drawn.query} onPress={() => press(row)} />)}
+          </View>
+        ))}
+      </ScrollView>
+    </Glass>
   );
 }
 
-/** The `@` menu: the Mac's groups for the query, only the last asked shown [D127]; `onDirect`, a Message directly row. */
-export function Mentions({ id, project, query, onPick, onDirect }: { id: string; /** Home's draft's project. */ project?: string; query: string; onPick: (item: Mention) => void; onDirect?: (worker: Mention) => void }) {
-  const [found, setFound] = useState<{ query: string; groups: MentionGroup[] } | null>(null);
-  const asked = useRef(query);
+/** One row, as tall as a finger needs: a pick's icon, name, its line in grey and a hint at its end; a section's name, count and ›. */
+function StepRow({ row, query, onPress }: { row: Step; query: string; onPress: () => void }) {
+  const shared = { accessibilityRole: "button" as const, onPress: () => (haptic.select(), onPress()), style: ({ pressed }: { pressed: boolean }) => [st.row, pressed && { backgroundColor: color.fill }] };
+  if (row.type === "section" || row.type === "everywhere") {
+    const more = row.type === "section" && row.more;
+    const label = row.type === "section" ? row.label : "Search everywhere";
+    return (
+      <Pressable {...shared} accessibilityLabel={row.count === undefined ? label : `${label}, ${row.count}`} accessibilityHint={row.type === "section" ? "Opens this section" : "Leaves this section"}>
+        {more ? null : <View style={st.icon}>{row.type === "section" ? <SectionSymbol id={row.id} /> : <Search width={20} height={20} color={color.mutedForeground} />}</View>}
+        <Text style={[st.title, { flexShrink: 1 }, more && { color: color.mutedForeground }]} numberOfLines={1}>{label}</Text>
+        <Text style={[st.detail, { flex: 1 }]}>{row.count}</Text>
+        <ChevronRight width={13} height={13} color={color.mutedForeground} />
+      </Pressable>
+    );
+  }
+  const [symbol, name, detail, hint] = row.type === "mention"
+    ? [<MentionSymbol item={row.item} />, row.item.name ?? row.item.label, row.item.detail, mentionHint(row.item, Date.now())]
+    : [<CommandSymbol command={row.command} />, commandName(row.command), row.command.description, row.command.plugin ?? row.command.hint];
+  return (
+    <Pressable {...shared}>
+      <View style={st.icon}>{symbol}</View>
+      <Text style={[st.title, detail ? { flexShrink: 1 } : { flex: 1 }]} numberOfLines={1}><MatchedText words={name} query={query} /></Text>
+      {detail ? <Text style={[st.detail, { flex: 1 }]} numberOfLines={1}>{detail}</Text> : null}
+      {hint ? <Text style={st.hint} numberOfLines={1}>{hint}</Text> : null}
+    </Pressable>
+  );
+}
+
+/** The `/` menu: Brigadier's tools, the agent's commands and `extra`. `id`: whose, for its picks. Keyed by where its trigger is, so it opens on its first view. */
+export function Commands({ id, listed, extra, query, onPick, onErase }: { id: string; listed: Command[] | null; extra: Command[]; query: string; onPick: (command: Command) => void; onErase: () => void }) {
+  const [at, setAt] = useState<string | null>(null);
+  const picks = usePicks();
+  const pick = (row: Step) => {
+    if (row.type !== "command") return;
+    onPick(row.command);
+    keepPick(id, row);
+  };
+  return <StepMenu now={listed && slashView([...tools(), ...listed, ...extra], picks, at, query)} query={query} at={at} setAt={setAt} waitWords={MENU_NOTES.loading} onPick={pick} onErase={onErase} />;
+}
+
+/** The sections an older computer's groups, which have no ids, make: one for each kind of row it sent. */
+const OLD_SECTIONS: [Mention["type"], string][] = [["note", "Notes"], ["chat", "Chats"], ["worker", "Workers"], ["direct", "Message directly"], ["tab", "Browser tabs"], ["file", "Files"], ["folder", "Folders"]];
+function oldAnswer(query: string, groups: MentionGroup[], paths: boolean): MentionAnswer {
+  const all = groups.flatMap((group) => group.items ?? []).map((item) => ({ ...item, rank: fuzzyMatch(item.name ?? item.label, query)?.rank ?? 2 }));
+  return {
+    query,
+    groups: OLD_SECTIONS.filter(([type]) => (type === "file" || type === "folder") === paths).map(([type, title]) => {
+      const items = all.filter((item) => item.type === type);
+      return { id: type, title, items, total: items.length, of: items.length };
+    }),
+  };
+}
+
+/** What the computer answered for `query`: `files` null while it still lists them; `failed`, why it answered nothing. */
+type Found = { query: string; rest: MentionAnswer; files: MentionAnswer | null; failed?: string };
+
+/** The `@` menu: the computer's sections for the query, only the last asked shown [D127], with `listed`'s skills, servers and tools; `onDirect`, Message directly. */
+export function Mentions({ id, project, listed, query, onPick, onCommand, onDirect, onErase }: { id: string; /** Home's draft's project. */ project?: string; listed: Command[] | null; query: string; onPick: (item: Mention) => void; onCommand: (command: Command) => void; onDirect?: (worker: Mention) => void; onErase: () => void }) {
+  const [at, setAt] = useState<string | null>(null);
+  const [found, setFound] = useState<Found | null>(null);
   useEffect(() => {
-    asked.current = query;
-    const go = () => {
+    let live = true;
+    let rest: MentionAnswer | null = null;
+    let files: MentionAnswer | null = null;
+    const none: MentionAnswer = { query, groups: [] };
+    const show = () => rest && setFound({ query, rest, files });
+    const fail = (failed: string) => setFound({ query, rest: none, files: none, failed });
+    const ask = (part: "rest" | "paths" | null, answered: (reply: Record<string, any>) => void) => {
       try {
-        request({ op: "mention", owner: id, q: query, ...(project ? { project } : {}) }, (reply) => {
-          if (reply.ok && reply.query === asked.current) setFound({ query: reply.query, groups: reply.groups });
-        });
+        request({ op: "mention", owner: id, q: query, ...(part && { part }), ...(project ? { project } : {}) }, (reply) => { if (live) answered(reply); });
       } catch {
-        // Not connected: the menu stays as it was.
+        fail(NOT_CONNECTED);
       }
     };
-    if (!query) return void go();
-    const timer = setTimeout(go, 150);
-    return () => clearTimeout(timer);
+    const parted = (reply: Record<string, any>) => reply.ok && Array.isArray(reply.groups) && reply.groups.every((group: Partial<MentionSection>) => group.id);
+    const go = () => {
+      ask("rest", (reply) => {
+        if (parted(reply)) return (rest = reply as MentionAnswer), show();
+        // An older computer knows no parts: everything in one answer.
+        ask(null, (whole) => {
+          if (!whole.ok || !Array.isArray(whole.groups)) return fail(whole.error ?? NOT_CONNECTED);
+          rest = oldAnswer(query, whole.groups, false);
+          files = oldAnswer(query, whole.groups, true);
+          show();
+        });
+      });
+      // Files that can't be listed are none; never over an older computer's, which came with the rest.
+      ask("paths", (reply) => ((files = parted(reply) ? (reply as MentionAnswer) : (files ?? none)), show()));
+    };
+    const timer = setTimeout(go, query ? 150 : 0);
+    return () => { live = false; clearTimeout(timer); };
   }, [id, project, query]);
-  const answered = found?.query === query;
-  // Files and folders are the session's checkout's, as git lists them (the Mac keeps out any other); Message directly only where it goes.
-  const groups = (found?.groups ?? []).map((group) => ({ ...group, items: group.items.filter((item) => item.type !== "direct" || onDirect) }));
-  const empty = groups.every((group) => group.items.length === 0 && !group.note);
-  return (
-    <Panel>
-      {groups.map((group, at) =>
-        group.items.length === 0 && !group.note ? null : (
-          <View key={group.title ?? `results-${at}`}>
-            {group.title ? <MenuHeading>{group.title}</MenuHeading> : null}
-            {group.items.map((item) => (
-              <MenuRow
-                key={`${item.type}:${item.id}`}
-                icon={<MentionSymbol item={item} />}
-                title={<MatchedText words={item.name ?? item.label} query={query} />}
-                detail={item.detail}
-                hint={item.type === "chat" ? "Chat" : item.hint}
-                mono={item.type === "worker"}
-                onPress={() => (item.type === "direct" ? onDirect?.(item) : onPick(item))}
-              />
-            ))}
-            {group.note ? <MenuNote>{group.note}</MenuNote> : null}
-          </View>
-        ),
-      )}
-      {!answered ? <Spinning words={MENU_NOTES.searching} /> : empty ? <MenuNote>{MENU_NOTES.noResults}</MenuNote> : null}
-    </Panel>
-  );
+  const results = found?.query === query ? found : null;
+  // A path is looked for among the files: a moment for them to come first, so they land above nothing already read.
+  const holding = useSlow(!!results && !results.files && pathLike(query));
+  const view = (): MenuView<Command> | null => {
+    if (!results || (!results.files && pathLike(query) && !holding)) return null;
+    if (results.failed) return { blocks: [{ rows: [], note: results.failed }], waiting: false };
+    // Message directly only where it goes.
+    const rest = onDirect ? results.rest : { ...results.rest, groups: results.rest.groups.filter((group) => group.id !== "direct") };
+    return mentionView(rest, results.files, listed && [...tools(), ...listed], at, query);
+  };
+  const pick = (row: Step) => {
+    if (row.type === "command") onCommand(row.command);
+    else if (row.type === "mention") row.item.type === "direct" ? onDirect?.(row.item) : onPick(row.item);
+    keepPick(id, row);
+  };
+  return <StepMenu now={view()} query={query} at={at} setAt={setAt} waitWords={MENU_NOTES.searching} onPick={pick} onErase={onErase} />;
 }
-
 
 // iOS's own list in a menu: 17 pt rows a finger tall, a 13 pt grey heading over each group, no borders, on glass.
 const st = StyleSheet.create({
@@ -218,6 +313,7 @@ const st = StyleSheet.create({
   note: { minHeight: touch, justifyContent: "center", paddingHorizontal: 16 },
   noteText: { fontSize: 15, color: color.mutedForeground },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: touch, paddingHorizontal: 16 },
+  back: { borderBottomWidth: 1, borderBottomColor: color.border },
   icon: { width: 24, alignItems: "center", justifyContent: "center" },
   title: { fontSize: 17, color: color.foreground },
   detail: { fontSize: 15, color: color.mutedForeground },
