@@ -160,34 +160,6 @@ impl Fold {
         }
     }
 
-    /// A subagent asks after its parent's turn ended, held for it: the ask gets a turn of its own,
-    /// so it waits on the user and can be answered [D128, D131].
-    pub(super) fn held_ask(&mut self, ts: u64) {
-        if self.turn.is_none() && !self.agents.is_empty() {
-            self.turn = Some(super::Turn {
-                id: format!("a{}", self.items),
-                origin: "agent".into(),
-                backend: self.backend.clone(),
-                ts,
-                delivered: Some(ts),
-                began: true,
-                held: true,
-                ..Default::default()
-            });
-        }
-    }
-
-    /// That turn goes once nothing it was opened for waits, nor an answer its agent may still refuse.
-    pub(super) fn unhold(&mut self) {
-        if self
-            .turn
-            .as_ref()
-            .is_some_and(|t| t.held && t.asks.is_empty() && self.claimed.is_empty())
-        {
-            self.close_held();
-        }
-    }
-
     /// Who answers a request instead of the user: Brigadier, an exact repeat of a command allowed
     /// for the session, as Codex's and OpenCode's helpers do [D389], or a plain computer use call;
     /// or a worker's parent agent.
