@@ -191,9 +191,11 @@ type DesignsProps = {
   swipe?: boolean;
   /** Opens them side by side; the sheet that already does has none. */
   onSide?: () => void;
+  /** Not shown as a set yet: nothing to do but look through them. */
+  draft?: boolean;
 };
 
-export function Designs({ board, designs, screen, set, swipe = false, onSide }: DesignsProps) {
+export function Designs({ board, designs, screen, set, swipe = false, onSide, draft = false }: DesignsProps) {
   const { id, mac } = useThreadSession();
   const connected = useConnected();
   const still = useStill();
@@ -263,12 +265,12 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
           </View>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Next design" disabled={count < 2} hitSlop={UPDOWN} onPress={() => (haptic.select(), go(at + 1))} style={({ pressed }) => [s.arrow, pressed && s.pressed, count < 2 && s.off]}><ChevronRight width={15} height={15} color={color.mutedForeground} /></Pressable>
-        <View style={s.line} />
-        <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />
+        {draft ? null : <View style={s.line} />}
+        {draft ? null : <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />}
       </View>
       {tight ? side : null}
-      <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />
-      <CopyDesign key={design.name} design={design} />
+      {draft ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />}
+      {draft ? null : <CopyDesign key={design.name} design={design} />}
     </View>
   );
   return (

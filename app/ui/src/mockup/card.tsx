@@ -1,17 +1,21 @@
 // A set of designs in the thread: one live design on a dotted stage with one row of controls, and the stage while they're drawn.
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { listNames } from "../../../shared/accounts";
 import { COMMENT_WORDS, type DesignComment, type DesignPin, designPins } from "../../../shared/chips";
 import { type Board, type BoardDesign, type BoardScreen, shownOf } from "../../../shared/mockup";
 import type { PageMessage } from "../../../shared/design";
+import { asWorker } from "../../../shared/workers";
+import { duration } from "../../../shared/words";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
+import { useRow } from "../daemon";
 import { Plus } from "../icons";
 import { Grid } from "../icons/tab";
 import { addChip, dropChips, useChips } from "../panel/chips";
 import { openTab } from "../shell/tab-store";
+import { useSecond } from "../thread/words";
 import { designKey, setKey, show, touch, under, useShowing } from "./bridge";
 import { ControlRow, isNewest } from "./controls";
 import { LiveDesign } from "./frame";
@@ -110,9 +114,9 @@ export const AskLink = ({ session, link, onDone }: { session: string; link: stri
 /** `words`: they fade out behind the words in the middle. */
 const Dots = ({ words }: { words?: boolean }) => <div aria-hidden data-words={words || undefined} className="design-dots pointer-events-none absolute inset-0" />;
 
-type DesignCardProps = { row: string; session: string; board: Board; version: number; title: string; screen: BoardScreen; designs: BoardDesign[]; offline?: boolean; onSide: (name: string) => void };
+type DesignCardProps = { row: string; session: string; board: Board; version: number; title: string; screen: BoardScreen; designs: BoardDesign[]; offline?: boolean; /** Opens them side by side; drafts have none. */ onSide?: (name: string) => void; /** What is still being drawn, under drafts. */ children?: ReactNode };
 
-export function DesignCard({ row, session, board, version, title, screen, designs, offline = false, onSide }: DesignCardProps) {
+export function DesignCard({ row, session, board, version, title, screen, designs, offline = false, onSide, children }: DesignCardProps) {
   const feature = board.id ?? 0;
   const set = setKey(session, feature, version);
   const showing = useShowing(set);
@@ -182,22 +186,42 @@ export function DesignCard({ row, session, board, version, title, screen, design
         commenting={commenting && newest}
         onCommenting={setCommenting}
         offline={offline}
-        side={{ tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
+        side={onSide && { tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
       />
+      {children}
       <AskLink session={session} link={link} onDone={() => setLink(null)} />
     </div>
   );
 }
 
-/** The place the designs come to, while they're drawn: as tall as their card. `held`: why the drawing waits. */
-export function Stage({ screen, names, held }: { screen: BoardScreen; names: string[]; held?: string }) {
+type StageProps = { names: string[]; /** Who draws them, and the board they are drawn on. */ worker?: string | null; board?: Board; /** Why the drawing waits. */ held?: string };
+
+/** What the set's worker does now, as its row says it, and for how long the set has been drawn. */
+export function StageLine({ names, worker: id, board, held, className }: StageProps & { className?: string }) {
+  const row = useRow(id ?? undefined);
+  const worker = row?.worker && asWorker({ ...row, worker: row.worker });
+  // Paused or held at a limit, it says so and stands still.
+  const still = held ?? (worker && worker.kind !== "working" ? worker.word : undefined);
+  const since = board?.stage?.at;
+  const now = useSecond(since !== undefined);
+  return (
+    <div className={cx("flex items-center justify-center gap-1.5 px-4 text-center text-sm", className)}>
+      <p role="status" className="min-w-0">
+        {still ? <span className="text-muted-foreground">{still}</span> : <span className="shimmer">{worker?.now ?? `Drawing ${listNames(names) || "the designs"}`}</span>}
+      </p>
+      {since !== undefined && <span className="shrink-0 text-faint-foreground tabular-nums">{duration(now - since)}</span>}
+    </div>
+  );
+}
+
+/** The place the designs come to, till the first of them works: as tall as their card. */
+export function Stage({ screen, ...doing }: StageProps & { screen: BoardScreen }) {
+  const phone = screen === "phone";
   return (
     <div role="group" aria-label="Drawing designs" className="relative">
       <Dots words />
-      <div className="design-box relative mx-auto my-3.5" data-width={screen === "phone" ? 360 : undefined} data-ratio={screen === "phone" ? 0.65 : 1.6}>
-        <p role="status" className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm">
-          {held ? <span className="text-muted-foreground">{held}</span> : <span className="shimmer">Drawing {listNames(names) || "the designs"}</span>}
-        </p>
+      <div className="design-box design-stage relative mx-auto my-3.5" data-width={phone ? 393 : undefined} data-ratio={phone ? 0.65 : 1.6}>
+        <StageLine {...doing} className="absolute inset-0" />
       </div>
       <div className="h-8.5" />
     </div>

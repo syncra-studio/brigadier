@@ -3,9 +3,9 @@
 //! does. The chat's own agent draws only where no worker can start.
 
 use super::cmd::Args;
-use super::{comments, old, pages, setup, talk, words};
+use super::{comments, drafts, old, pages, setup, talk, words};
 use crate::workers;
-use brigadier_core::board::{self, Board};
+use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
@@ -38,13 +38,14 @@ pub(super) fn draw(
     }
     if let Some(level) = a.value("--level") {
         let b = new(&dir, owner, to, said, level, a)?;
-        return begin(data, owner, b.id, None, a);
+        let names = named(a).iter().map(|d| d.0.to_string()).collect();
+        return begin(data, owner, b.id, None, names, a);
     }
     let design = old.as_ref().and_then(|b| b.find_frame(to).map(|f| (b, f)));
     if let Some((b, f)) = design {
         let id = b.all().find(|b| b.has(&f.id)).map_or(b.id, |b| b.id);
         let said = format!("On {}: {said}", f.name);
-        return change(data, owner, id, Some(&f.id), &said, a);
+        return change(data, owner, id, Some(f), &said, a);
     }
     let there: Vec<String> = (old.iter().flat_map(Board::all))
         .map(|b| format!("\"{}\"", b.title))
@@ -155,18 +156,23 @@ fn change(
     data: &Path,
     owner: &str,
     id: u32,
-    on: Option<&str>,
+    on: Option<&Frame>,
     said: &str,
     a: &Args,
 ) -> Result<String, String> {
     let b = read(data, owner, id)?;
+    let names: Vec<String> = match on {
+        Some(f) => vec![f.name.clone()],
+        None => named(a).iter().map(|d| d.0.to_string()).collect(),
+    };
     if b.on("", "designer").is_some_and(|a| a.state == "waiting") {
         return Err(HELD.into());
     }
     let working = |w: &str| b.agent(w).is_some_and(|a| a.state == "working");
     let Some(wid) = drawer(data, &b).filter(|w| working(w) || !heavy(data, w)) else {
-        return begin(data, owner, id, Some(said), a);
+        return begin(data, owner, id, Some(said), names, a);
     };
+    let going = working(&wid);
     let (b, _) = board::update_on(
         &core::session_dir(data, owner),
         |b| b.id == id,
@@ -180,11 +186,12 @@ fn change(
             Ok(())
         },
     )?;
-    stage(data, owner, &b, Some(&wid), a);
+    drafts::start(data, owner, id, Some(&wid), names.clone(), going);
+    let on = on.map(|f| f.id.as_str());
     let marked = comments::marked(&core::session_dir(data, owner), &b, on);
     match heard(data, &wid, &format!("{said}{marked}")) {
         true => Ok(told(&b.title)),
-        false => begin(data, owner, id, Some(said), a),
+        false => begin(data, owner, id, Some(said), names, a),
     }
 }
 
@@ -210,33 +217,13 @@ fn told(title: &str) -> String {
     )
 }
 
-/// The set's card while it's drawn: `worker` None, by the chat's own agent.
-fn stage(data: &Path, owner: &str, b: &Board, worker: Option<&str>, a: &Args) {
-    let mut names: Vec<&str> = named(a).into_iter().map(|d| d.0).collect();
-    if names.is_empty() {
-        names = (b.frames.iter().filter(|f| f.kind == "direction"))
-            .map(|f| f.name.as_str())
-            .collect();
-    }
-    if names.is_empty() {
-        names.push(&b.title);
-    }
-    let screen = if b.screen == "phone" {
-        "phone"
-    } else {
-        "desktop"
-    };
-    let card = json!({"event": "board", "card": "stage", "feature": b.id, "title": b.title,
-        "screen": screen, "names": names, "worker": worker});
-    super::note(data, owner, card);
-}
-
 /// Starts set `id`'s worker, in the set's folder with its newest source, for `said` or for all of it.
 fn begin(
     data: &Path,
     owner: &str,
     id: u32,
     said: Option<&str>,
+    names: Vec<String>,
     a: &Args,
 ) -> Result<String, String> {
     // Designs from before packed pages get their source kept the same way.
@@ -255,7 +242,7 @@ fn begin(
     let newest = pages::newest(&b);
     if let Some(from) = newest
         .as_ref()
-        .filter(|_| !folder.join("index.html").exists())
+        .filter(|_| super::checks::inside(&folder).is_empty())
     {
         pages::copy(from, &folder).map_err(|e| format!("Could not bring its source back: {e}"))?;
     }
@@ -274,6 +261,14 @@ fn begin(
     }
     there += &comments::marked(&core::session_dir(data, owner), &b, None);
     let folder = folder.to_string_lossy();
+    board::update_on(
+        &core::session_dir(data, owner),
+        |b| b.id == id,
+        |b| {
+            b.folder = folder.clone().into_owned();
+            Ok(())
+        },
+    )?;
     let brief = words::designer(&b, &folder, &app, &there, said);
     let flags = |k: &str| match k {
         "--title" => Some(b.title.clone()),
@@ -286,7 +281,7 @@ fn begin(
     };
     let reply = workers::ours(data, owner, &brief, &flags);
     let Some(wid) = reply["id"].as_str().filter(|_| reply["ok"] == true) else {
-        stage(data, owner, &b, None, a);
+        drafts::start(data, owner, id, None, names, false);
         let why = reply["error"].as_str().unwrap_or("no reason given");
         return Ok(format!(
             "No worker could start ({why}), so draw it yourself this time:\n\n{brief}"
@@ -313,7 +308,7 @@ fn begin(
     );
     match added {
         Ok((b, ())) => {
-            stage(data, owner, &b, Some(wid), a);
+            drafts::start(data, owner, id, Some(wid), names, false);
             Ok(told(&b.title))
         }
         Err(e) => {
@@ -460,6 +455,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             parent,
             json!({"event": "board", "card": "stage", "feature": b.id, "over": true}),
         );
+        drafts::end(data, parent, b.id);
     }
     if designs && !shown && how != "stopped" {
         let mut why = last.split_whitespace().collect::<Vec<_>>().join(" ");

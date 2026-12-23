@@ -38,7 +38,7 @@ pub struct Turn {
     #[serde(default)]
     pub printed: bool,
     pub tools: BTreeSet<String>,
-    /// When the earliest of its open tools started (ms).
+    /// When the earliest of its open tools started, or with none open the last one ended (ms).
     #[serde(default)]
     pub tools_since: u64,
     /// When its first tool started (ms); 0 before any.

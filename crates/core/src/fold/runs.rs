@@ -402,7 +402,9 @@ impl Fold {
         }
         self.run_done(item, ts);
         if let Some(t) = self.turn.as_mut() {
-            t.tools.remove(&id);
+            if t.tools.remove(&id) && t.tools.is_empty() {
+                t.tools_since = ts;
+            }
             t.edit_done(item);
         }
     }

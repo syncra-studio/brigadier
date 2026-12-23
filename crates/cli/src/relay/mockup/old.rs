@@ -19,9 +19,8 @@ pub(super) fn renew(data: &Path, owner: &str, frame: &str) -> Result<bool, Strin
     let Some(page) = source(data, owner, &dir, f) else {
         return Ok(false);
     };
-    let made = pages::make(data, owner, &page)?;
-    let src =
-        pages::keep(&dir, &page, made.n).map_err(|e| format!("Could not keep its source: {e}"))?;
+    let made = super::checks::make(data, owner, &page)?;
+    let src = pages::keep(&dir, &[page]).map_err(|e| format!("Could not keep its source: {e}"))?;
     board::update_on(
         &dir,
         |b| b.has(frame),
