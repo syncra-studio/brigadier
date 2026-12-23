@@ -5,6 +5,7 @@ import type { Item, Session, Setup, Turn, Work, WorkFold } from "./thread";
 import { foldKind } from "./words";
 
 export type Group = Extract<Item, { kind: "group" }>;
+type TeamItem = Extract<Item, { kind: "team" }>;
 
 /** Space above a row: the first row, the user's message, a steer into a running turn, a new turn, a new part of a turn,
  * the next step of an opened group, the user's message right under another (one stack, as in the CLI) [D189, D193]. */
@@ -14,8 +15,9 @@ export type Line =
   | { type: "setup"; id: string; gap: Gap; setup: NonNullable<Session["setup"]> }
   /** A finished answer's actions, after the turn's rows. */
   | { type: "marks"; id: string; gap: Gap; item: Extract<Item, { kind: "message" }>; turn: Turn | undefined }
-  /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first. */
-  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
+  /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first; `results`, how each of
+   * several workers ended, one after another, its item first. */
+  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: TeamItem[]; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
   /**
    * A group row. `steps`: what it shows opened, in one capped box; `live`: its running step or thinking, drawn under its line;
    * `members`: every step it holds, which its words say [D755].
@@ -69,9 +71,42 @@ const worked = (items: readonly Item[], at: number, turnId: string, kept: readon
 /** A drawn row's number in the session: a header's is its first folded row's. */
 export const numberOf = (line: Line): number | undefined => (line.type === "work" ? line.fold?.folded[0] : "item" in line ? line.item.n : undefined);
 
+/** How a worker's run ended. */
+const isResult = (item: Item): item is TeamItem => item.kind === "team" && item.word !== "started";
+
+/** Brigadier's own words to the agent (a Resume, a carry-on): no row, as the old app's, only the work they start shows. */
+const unsaid = (item: Item): item is Extract<Item, { kind: "message" }> & { origin: "system" } => item.kind === "message" && item.role === "user" && item.origin === "system";
+
 const within = (n: number | undefined, [first, last]: [number, number]) => n !== undefined && n >= first && n <= last;
 
 export const running = (item: Item) => "progress" in item && (item.progress === "running" || item.progress === "pending");
+
+/** A group's steps that show, thoughts only where they do. */
+const stepsOf = (items: readonly Item[], at: number, span: [number, number], thoughts: boolean) => {
+  const steps: Item[] = [];
+  for (let next = at + 1; next < items.length && within(items[next]!.n, span); next++) if (!items[next]!.hidden && (thoughts || items[next]!.kind !== "reasoning")) steps.push(items[next]!);
+  return steps;
+};
+
+/**
+ * From a worker's result at `at`, till anything else shows: every result, on one line, and the steps between and after
+ * them as one group under it, `members` its steps; `to`: the last row either holds.
+ */
+function resultRun(items: readonly Item[], at: number, thoughts: boolean) {
+  const run: { results: TeamItem[]; group?: Group; members: Item[]; to: number } = { results: [], members: [], to: 0 };
+  for (let next = at; next < items.length; next++) {
+    const item = items[next]!;
+    if (item.hidden) continue;
+    if (item.turnId !== items[at]!.turnId || item.n === undefined) break;
+    if (isResult(item)) run.results.push(item);
+    else if (item.kind === "group") {
+      run.members.push(...stepsOf(items, next, item.span, thoughts));
+      run.group = run.group ? { ...run.group, run: item.run, span: [run.group.span[0], item.span[1]] } : item;
+    } else if (!within(item.n, run.group?.span ?? [0, 0]) && item.kind !== "reasoning" && !unsaid(item)) break;
+    run.to = item.n;
+  }
+  return run;
+}
 
 /** Whether the thread's last row already draws a live working indicator, so Thread shouldn't draw a second one. */
 function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn: string | undefined): boolean {
@@ -176,6 +211,7 @@ function oneFold(turn: Turn, work: Work): WorkFold {
 function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, latest: string | undefined, hasNewer: boolean): void {
   let fold: Fold | null = null;
   let group: { span: [number, number]; line: GroupLine } | null = null;
+  let results: ReturnType<typeof resultRun> | null = null;
   let before: Item | undefined;
   // A turn its agent woke for on its own, with no input: its header goes over its first step, reply or steer [D106, D118, D189].
   let woke: string | null = null;
@@ -244,6 +280,7 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       finish();
       fold = null;
       group = null;
+      results = null;
       starts.push(at);
       counts.push(out.length);
       turn = turns.get(item.turnId);
@@ -288,13 +325,15 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     before = item;
     // Thoughts show only in a settled fold opened, never in the live thread, as the CLIs keep thinking out of view [D172].
     const thoughts = fold?.thoughts === true;
-    // Brigadier's own words to the agent (a Resume, a carry-on) are no row, as the old app's: only the work they start shows.
-    if (item.kind === "message" && item.role === "user" && item.origin === "system") {
+    if (unsaid(item)) {
       if (!item.steer) input = out.length;
       continue;
     }
 
     if (fold && !fold.open && !fold.kept.includes(n!)) continue;
+    if (results && !within(n, [0, results.to])) results = null;
+    // On the line of the first result of its run, or in the one group under it.
+    if (results && (isResult(item) || (item.kind === "group" && item.id !== results.group?.id))) continue;
     if (group && within(item.n, group.span)) {
       // A running step is its group's line until it ends, and the run's latest thought while nothing runs: it never
       // shows apart and moves [D173, D227, D230]. A thought once the run went on is one of its lines [D752].
@@ -309,22 +348,24 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     }
     group = null;
     if (item.kind === "reasoning" && !thoughts) continue;
+    // What came after the reply follows it, so the reply's actions stay directly under it [D204].
+    if (item.after) end();
     if (item.kind === "group") {
       // Every run of steps between the agent's words, one step or many, is one group line, the same live,
       // ended, stopped, resumed or reloaded: one line saying what its steps did [D697, D755].
-      const members: Item[] = [];
-      for (let next = at + 1; next < items.length && within(items[next]!.n, item.span); next++) if (!items[next]!.hidden && (thoughts || items[next]!.kind !== "reasoning")) members.push(items[next]!);
+      const all = results?.group ?? item;
+      const members = results?.members ?? stepsOf(items, at, item.span, thoughts);
       // A run that ended with one step is that step's own row: nothing to sum up [D762]. Thoughts alone are each their
       // own row, by their first words, never a bare "Thought" [D172].
       const [only] = members;
-      if (!(live && item.run) && ((members.length === 1 && !running(only!)) || members.every((member) => member.kind === "reasoning"))) continue;
-      const line: GroupLine = { type: "group", id: item.id, gap: gap(item, false), item, turn, open: open.has(item.id), steps: [], members };
+      if (!(live && all.run) && ((members.length === 1 && !running(only!)) || members.every((member) => member.kind === "reasoning"))) continue;
+      const line: GroupLine = { type: "group", id: item.id, gap: gap(item, false), item: all, turn, open: open.has(item.id), steps: [], members };
       push(line);
-      group = { span: item.span, line };
+      group = { span: all.span, line };
       continue;
     }
     // A send-as-new line, a `!` command, Overnight's moment or a pick in a held block follows the reply, so the reply's actions stay directly under it [D204, D316, D76].
-    if (item.after || item.kind === "started" || item.kind === "forked" || item.kind === "shell" || item.kind === "overnight" || item.kind === "switch" || (item.kind === "line" && item.reason === "model")) end();
+    if (item.kind === "started" || item.kind === "forked" || item.kind === "shell" || item.kind === "overnight" || item.kind === "switch" || (item.kind === "line" && item.reason === "model")) end();
     // A turn's actions stay on its last reply, never under the divider that ended it; with no reply drawn, none [D171, D186].
     if (marks && item.kind === "line" && ["stopped", "interrupted", "paused", "review-ended", "stalled"].includes(item.reason)) {
       const reply = out.findLast((line) => line.type === "item" && line.item === marks!.item);
@@ -340,10 +381,11 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       last.batch = [...(last.batch ?? [last.item]), item];
       continue;
     }
+    if (isResult(item)) results = resultRun(items, at, thoughts);
     const space = gap(item, false);
     // A copy, not a change: an earlier walk's line may be kept as it was.
     if (space === "stack") out[out.length - 1] = { ...(out.at(-1) as StepLine), under: true };
-    push({ type: "item", id: item.id, gap: space, item, turn, step: false });
+    push({ type: "item", id: item.id, gap: space, item, turn, step: false, ...(isResult(item) && results!.results.length > 1 ? { results: results!.results } : {}) });
     if (opens(item)) input = out.length;
   }
   finish();

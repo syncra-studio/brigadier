@@ -12,7 +12,7 @@ impl Thread {
     /// started run on, it stays one open block. After a reply it folds at once. Independent
     /// background workers live in their own sessions, so the lead's block settles cleanly; a
     /// subagent still running stays shown, out of the fold.
-    pub(super) fn end_work(&mut self, mut o: Open, status: &str, ts: u64) {
+    pub(super) fn end_work(&mut self, o: Open, status: &str, ts: u64) {
         if status != "done" && !o.cut() {
             self.end_turn_children(&o.id, o.at, status, ts);
         }
@@ -26,8 +26,7 @@ impl Thread {
             self.held.insert(o.id.clone(), (o, Value::Null));
             self.worker_waits(ts);
         } else {
-            self.project(&mut o, Some((status, ts)));
-            self.ended = Some(o);
+            self.ended = Some(self.settle_block(o, status, ts));
         }
     }
 
@@ -153,16 +152,14 @@ impl Thread {
             .as_str()
             .unwrap_or("done")
             .to_string();
-        self.project(&mut o, Some((&status, ended)));
+        let o = self.settle_block(o, &status, ended);
         // Kept to carry on from, its waits while held are no worked time there either.
-        for e in self
-            .ended
-            .iter_mut()
-            .chain(&mut self.aside)
-            .filter(|e| e.id == o.id)
-        {
-            o.spoke |= e.spoke;
+        if let Some(e) = self.ended.as_mut().filter(|e| e.id == id) {
             *e = o.clone();
+        }
+        // A turn nobody sees may have come since: the next wake finds it aside.
+        if !o.quiet && !o.internal {
+            self.aside = Some(o);
         }
     }
 

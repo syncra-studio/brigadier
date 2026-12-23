@@ -51,7 +51,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       ) : props.item.kind === "switch" ? (
         <SwitchRow item={props.item} />
       ) : props.item.kind === "team" || props.item.kind === "team_step" || props.item.kind === "team_still" ? (
-        <TeamRow item={props.item} />
+        <TeamRow item={props.item} results={props.results} />
       ) : props.item.kind === "childAgent" ? (
         <SubagentRow items={props.batch ?? [props.item]} />
       ) : props.item.kind === "board_line" ? (

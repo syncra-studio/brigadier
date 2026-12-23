@@ -267,6 +267,10 @@ impl Thread {
         let wakes = (matches!(t.origin.as_str(), "agent" | "system")
             || t.origin.starts_with("result:") && !asks)
             && (t.switch.is_null() || (cut && t.origin == "system"));
+        // Settled now, while the block above still waits aside to take it in.
+        if !wakes && !asks && !self.cids.contains(&t.id) {
+            self.settle_held_all();
+        }
         // Resume after the user's Stop is a block of its own under the stopped one, which stays as it
         // ended, as the next message after a stop is in any CLI [D693]. The agent waking on its own,
         // for a command it left running that ended after its block folded, carries that block on: no

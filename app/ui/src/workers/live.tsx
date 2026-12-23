@@ -33,7 +33,7 @@ import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 ;
 import type { WorkerRow } from "../../../shared/rows";
-import { asWorker, familyOf, liveBackground, reviewersOf, teamNamed, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
+import { asWorker, batchNames, batchWords, familyOf, liveBackground, resultIds, resultsNamed, resultWords, reviewersOf, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
 
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
@@ -97,13 +97,14 @@ export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "w
 /** The parent's thread rows Rust builds from its notes and results [D3009, D3010]. */
 type TeamItem = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 
-export function TeamRow({ item }: { item: TeamItem }) {
+export function TeamRow({ item, results = item.kind === "team" ? [item] : [] }: { item: TeamItem; results?: Extract<Item, { kind: "team" }>[] }) {
   const owner = useThreadId() ?? "";
-  const workers = useNamed(item.workers);
+  const workers = useNamed(item.kind === "team" ? resultIds(results) : item.workers);
+  const named = resultsNamed(results, workers);
   const row =
     item.kind === "team" ? (
       // A batch's start, and how each run ended in its own place: "X finished · Merged into main" [D103, D175, D328].
-      <BatchRow keep={item.id} workers={teamNamed(item, workers)} endRows={item.word === "started"} />
+      <BatchRow keep={item.id} workers={named} words={item.word === "started" ? `${batchNames(named)} ${batchWords(named, true)}` : resultWords(named)} />
     ) : item.kind === "team_step" ? (
       <TeamStepRow
         keep={item.id}
