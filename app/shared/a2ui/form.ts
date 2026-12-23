@@ -1,5 +1,6 @@
 import { createContext, useState } from "react";
-import { binding, eventOf, fields, string, type WidgetNode } from "./surface";
+import { dateTime } from "./date-time";
+import { binding, eventOf, fields, string, tree, type WidgetNode } from "./surface";
 import type { WidgetView } from "./use-surface";
 
 type FormState = { errors: ReadonlyMap<string, string>; required: ReadonlySet<string>; submit: () => void };
@@ -23,11 +24,13 @@ export function useWidgetForm(node: WidgetNode, view: WidgetView) {
       if (attempted && key !== undefined) errors.set(key, string(message) || "This field is required.");
     }
   }
+  // Its own field says so, at once.
+  const outside = tree(view, node.id).some(each => each.component === "DateTimeInput" && dateTime(each, view.value).error);
   const disabled = view.disabled || !string(event.name);
   const submit = () => {
     if (disabled) return;
     setAttempted(true);
-    if (!invalid) view.submit(node);
+    if (!invalid && !outside) view.submit(node);
   };
   return { scope: { errors, required, submit }, disabled, invalid: attempted && invalid };
 }

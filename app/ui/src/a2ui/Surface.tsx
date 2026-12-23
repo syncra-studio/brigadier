@@ -1,12 +1,16 @@
-import { useContext, useId, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { A2uiAction } from "../../../shared/a2ui";
+import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import { A2UI_WORDS } from "../../../shared/words";
 import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, string, type Fields, type WidgetNode } from "../../../shared/a2ui/surface";
+import { compact } from "../../../shared/a2ui/record";
+import { dateTime } from "../../../shared/a2ui/date-time";
 import { sliderValues } from "../../../shared/a2ui/slider";
 import { fieldKey, FormFields, useWidgetForm } from "../../../shared/a2ui/form";
 import { table } from "../../../shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../shared/a2ui/chart";
+import type { WidgetAnswer } from "../../../shared/a2ui/use-answer";
 import { useSurface, type WidgetView } from "../../../shared/a2ui/use-surface";
 import { SessionOfThread } from "../accounts/limit";
 import { ChevronRightAlt } from "../icons";
@@ -24,6 +28,7 @@ import { KeyValueList, Stat } from "../components/stat";
 import { Timeline } from "../components/timeline";
 import { Button } from "../components/button";
 import { CheckboxRow } from "../components/checkbox-row";
+import { cx } from "../components/cx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { Grid } from "../components/grid";
 import { Input } from "../components/input";
@@ -35,19 +40,49 @@ import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
 import { Table } from "../components/table";
 import { Textarea } from "../components/textarea";
+import { HALF_HOURS, hhmmOf, TimeSelect } from "../components/time-select";
 import { Anchor } from "../thread/markdown";
+import { AnswerRecord } from "./record";
 
-export function A2uiSurface({ surfaceId, messages, draftKey, fallback, pending, onAction }: {
+export function A2uiSurface({ surfaceId, messages, draftKey, fallback, answer, onAction, onSkip, onRetry, onEdit }: {
   surfaceId: string;
   messages: readonly unknown[];
   draftKey: string;
   fallback?: string;
-  pending: boolean;
+  answer?: WidgetAnswer;
   onAction?: (action: A2uiAction) => void;
+  onSkip?: () => void;
+  onRetry?: () => void;
+  onEdit?: () => void;
 }) {
-  const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
-  return view ? <div role="group" aria-label="Interactive reply" className="min-w-0"><Widget id="root" view={view} /></div>
-    : <p role="status" className="text-sm text-muted-foreground">{fallback || A2UI_WORDS.waiting}</p>;
+  const view = useSurface({ surfaceId, messages, draftKey, onAction, onSkip, record: answer?.id });
+  const state = answer?.state;
+  const was = useRef(state);
+  const box = useRef<HTMLDivElement>(null);
+  // Sending, trying again and editing each take away the button just pressed: its focus goes to what took its place.
+  useEffect(() => {
+    if (was.current !== state && (!state || state === "sending") && document.activeElement === document.body) box.current?.focus({ preventScroll: true });
+    was.current = state;
+  }, [state]);
+  if (!view) return <p role="status" className="text-sm text-muted-foreground">{fallback || A2UI_WORDS.waiting}</p>;
+  if (answer) return <AnswerRecord ref={box} view={view} answer={answer} render={id => <Widget id={id} view={view} />} onRetry={onRetry} onEdit={onEdit} />;
+  return <div ref={box} tabIndex={-1} role="group" aria-label={A2UI_WORDS.group} className={cx("min-w-0 outline-none", compact(view) && "max-w-card-narrow")}><Widget id="root" view={view} /></div>;
+}
+
+/** An input as a Settings row is: its label, then a small control at the end, under the label where both don't fit. */
+function Field({ id, label, error, above, children }: { id?: string; label: string; error?: string; above?: boolean; children: ReactNode }) {
+  const words = "min-w-0 wrap-anywhere";
+  return (
+    <div className="flex max-w-card-narrow min-w-0 flex-col gap-1 text-sm">
+      {above ? <><label htmlFor={id} className={words}>{label}</label>{children}</> : (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-1">
+          <label htmlFor={id} className={cx(words, "flex-1 basis-24")}>{label}</label>
+          <div className="flex max-w-full min-w-0 items-center gap-2">{children}</div>
+        </div>
+      )}
+      {error && <div id={id && `${id}-error`}><ErrorLine error={error} /></div>}
+    </div>
+  );
 }
 
 function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: (id: unknown) => ReactNode }) {
@@ -71,7 +106,10 @@ function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetVi
         onSubmit={event => { event.preventDefault(); scope.submit(); }} className="flex min-w-0 flex-col gap-3">
         {children}
         <ErrorLine error={invalid ? A2UI_WORDS.required : undefined} />
-        <Button type="submit" className="w-fit max-w-full" disabled={disabled}>{string(view.value(node.submitLabel)) || "Submit"}</Button>
+        <div className="mt-1.5 flex min-w-0 items-center gap-1">
+          <Button type="submit" className="max-w-full" disabled={disabled}>{string(view.value(node.submitLabel)) || A2UI_WORDS.submit}</Button>
+          <Button variant="ghost" className="text-muted-foreground" disabled={view.disabled || !view.skip} onClick={view.skip}>{A2UI_WORDS.skip}</Button>
+        </div>
       </form>
     </FormFields>
   );
@@ -82,6 +120,8 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
   const form = useContext(FormFields);
   const owner = useContext(SessionOfThread)?.id;
   const node = view.nodes.get(id);
+  // Longer than a row's field shows: it gets the whole width. As it came, so typing doesn't move it.
+  const [long] = useState(() => [node?.value, node?.placeholder].some(each => string(view.value(each)).length > 22));
   if (!node) return null;
   const get = (name: string) => view.value(node[name]);
   const text = (name: string) => string(get(name));
@@ -91,6 +131,8 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
   const disabled = view.disabled || get("disabled") === true;
   const locked = disabled || !binding(node.value)?.length;
   const change = (next: unknown) => view.change(node.value, next);
+  const key = fieldKey(node.value);
+  const required = key === undefined ? undefined : form?.errors.get(key);
 
   switch (node.component) {
     case "Form": return <WidgetForm node={node} view={view}>{children()}</WidgetForm>;
@@ -101,7 +143,7 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
       return (
         <NoticeRow text={[text("title"), text(alert ? "message" : "text")].filter(Boolean).join(" · ")}
           level={calloutTone(get("tone"))} announce={alert} link={
-            !alert && action && string(eventOf(node).name) ? (
+            !alert && !view.record && action && string(eventOf(node).name) ? (
               <Button variant="link-blue" size="inline" className="ms-2" disabled={disabled} onClick={() => view.submit(node)}>{action}</Button>
             ) : undefined
           } />
@@ -109,7 +151,7 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
     }
     case "Slider": {
       const range = sliderValues(get("value"), get("min"), get("max"), get("step"));
-      return range ? <Slider label={label} unit={text("unit")} range={range} disabled={locked} onChange={change} /> : null;
+      return range ? <div className="max-w-card-narrow"><Slider row label={label} unit={text("unit")} range={range} disabled={locked} onChange={change} /></div> : null;
     }
     case "Image": {
       const attachment = attachmentId(get("attachmentId"));
@@ -130,27 +172,45 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
     case "Button": return <Button className="w-fit max-w-full" variant={text("variant") === "secondary" ? "secondary" : "default"} disabled={disabled || !string(eventOf(node).name)} onClick={() => view.submit(node)}>{label}</Button>;
     case "CheckBox": return <CheckboxRow label={label} checked={get("value") === true} disabled={locked} onCheckedChange={change} />;
     case "Switch": return (
-      <div className="flex items-center gap-2 text-sm">
-        <Switch id={htmlId} checked={get("value") === true} disabled={locked} onCheckedChange={change} />
-        <label htmlFor={htmlId}>{label}</label>
-      </div>
+      <Field id={htmlId} label={label}><Switch id={htmlId} checked={get("value") === true} disabled={locked} onCheckedChange={change} /></Field>
     );
     case "TextField":
     case "TextArea": {
-      const key = fieldKey(node.value);
-      const error = key === undefined ? undefined : form?.errors.get(key);
       const props = {
         id: htmlId, value: text("value"), disabled: locked, placeholder: text("placeholder"),
         "aria-required": key === undefined ? undefined : form?.required.has(key),
-        "aria-invalid": error ? true : undefined,
-        "aria-describedby": error ? `${htmlId}-error` : undefined,
+        "aria-invalid": required ? true : undefined,
+        "aria-describedby": required ? `${htmlId}-error` : undefined,
       };
+      if (node.component === "TextArea") return <Field above id={htmlId} label={label} error={required}><Textarea {...props} onChange={event => change(event.currentTarget.value)} /></Field>;
+      const number = text("variant") === "number";
       return (
-        <div className="flex min-w-0 flex-col gap-1 text-sm">
-          <label htmlFor={htmlId}>{label}</label>
-          {node.component === "TextField" ? <Input {...props} onValueChange={change} /> : <Textarea {...props} onChange={event => change(event.currentTarget.value)} />}
-          {error && <div id={`${htmlId}-error`}><ErrorLine error={error} /></div>}
-        </div>
+        <Field above={!number && long} id={htmlId} label={label} error={required}>
+          {number ? <div className="w-24"><Input {...props} inputMode="numeric" onValueChange={next => change(next.replace(/\D/g, ""))} /></div>
+            : <div className={long ? "w-full" : "w-48"}><Input {...props} onValueChange={change} /></div>}
+        </Field>
+      );
+    }
+    case "DateTimeInput": {
+      const { hasDate, hasTime, date, time, from, to, minDate, maxDate, error, times, pick } = dateTime(node, view.value);
+      const allowed = (at: string) => (!from || at >= from) && (!to || at <= to);
+      const wrong = error ?? required;
+      const describedBy = wrong ? `${htmlId}-error` : undefined;
+      return (
+        <Field id={htmlId} label={label} error={wrong}>
+          {hasDate && (
+            <div className="w-36">
+              <Input id={htmlId} type="date" value={date} min={minDate || undefined} max={maxDate || undefined} disabled={locked}
+                aria-required={key === undefined ? undefined : form?.required.has(key)} aria-invalid={wrong ? true : undefined} aria-describedby={describedBy}
+                onValueChange={next => change(pick({ date: next }))} />
+            </div>
+          )}
+          {hasTime && (
+            <TimeSelect id={hasDate ? undefined : htmlId} label={hasDate ? `${label}, ${SCHEDULE_WORDS.time}` : label} value={time} placeholder={A2UI_WORDS.choose}
+              slots={HALF_HOURS.filter(allowed)} none={times ?? SCHEDULE_WORDS.pickTime} disabled={locked} aria-describedby={describedBy}
+              typed={text => { const at = hhmmOf(text); return at && allowed(at) ? at : undefined; }} onChange={next => change(pick({ time: next }))} />
+          )}
+        </Field>
       );
     }
     case "RadioGroup": return (
@@ -160,16 +220,12 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
       </RadioGroup>
     );
     case "Select": return (
-      <div className="flex min-w-0 flex-col gap-1 text-sm">
-        <label htmlFor={htmlId}>{label}</label>
-        <Select id={htmlId} label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} placeholder="Choose" align="start" />
-      </div>
+      <Field id={htmlId} label={label} error={required}>
+        <Select id={htmlId} label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} placeholder={A2UI_WORDS.choose} />
+      </Field>
     );
     case "SegmentedControl": return (
-      <div className="flex min-w-0 flex-col gap-1 text-sm">
-        {label && <span>{label}</span>}
-        <Segmented label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} fill />
-      </div>
+      <Field label={label} error={required}><Segmented label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} fill /></Field>
     );
     case "Tabs": return <Tabs label={label} tabs={records(get("tabs"))} render={render} />;
     case "Accordion": return (
