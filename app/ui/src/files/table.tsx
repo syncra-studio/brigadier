@@ -19,7 +19,9 @@ export function TableView({ text, path, truncated }: { text: string; path: strin
     const [head = [], ...rows] = parseTable(text, path);
     if (truncated) rows.pop();
     const all = rows.reduce((most, row) => Math.max(most, row.length), head.length);
-    const sample = rows.slice(0, 200);
+    // Some from all through it, as a count's last rows are its widest.
+    const every = Math.ceil(rows.length / 500);
+    const sample = rows.filter((_, at) => at % every === 0 || at === rows.length - 1);
     const columns = Array.from({ length: Math.min(all, COLUMNS) }, (_, at) => {
       const cells = sample.map((row) => row[at] ?? "");
       const longest = cells.reduce((most, cell) => Math.max(most, cell.length), (head[at] ?? "").length);
@@ -58,9 +60,9 @@ export function TableView({ text, path, truncated }: { text: string; path: strin
           </colgroup>
           <thead>
             <tr aria-rowindex={1} className="h-8">
-              <td className="sticky top-0 border-b border-border bg-background" />
+              <td className="sticky top-0 border-b border-border ground-fill" />
               {columns.map(({ numeric }, at) => (
-                <th key={at} scope="col" title={head[at]} className={cx(cell, "sticky top-0 bg-background font-medium text-foreground", numeric ? "text-end" : "text-start")}>
+                <th key={at} scope="col" title={head[at]} className={cx(cell, "sticky top-0 ground-fill font-medium text-foreground", numeric ? "text-end" : "text-start")}>
                   {head[at]}
                 </th>
               ))}

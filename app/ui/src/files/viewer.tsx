@@ -185,12 +185,12 @@ export function FileViewer({
         <Stopped title={read.carried ? "This file isn't in this chat's copy" : FILE_WORDS.gone} detail={read.carried ? undefined : FILE_WORDS.goneDetail} again={again} />
       ) : read.state === "failed" ? (
         <Stopped title={FILE_WORDS.failed} detail={read.error} again={again} />
+      ) : file!.size === 0 ? (
+        <EmptyState variant="centered" as="div" title={FILE_WORDS.empty} className="m-auto" />
       ) : media ? (
         <Media key={file!.at} file={file!} path={path} />
       ) : text === null ? (
         <FileCard file={file!} path={path} />
-      ) : text === "" ? (
-        <EmptyState variant="centered" as="div" title={FILE_WORDS.empty} className="m-auto" />
       ) : (
         <>
           {file!.truncated && (
