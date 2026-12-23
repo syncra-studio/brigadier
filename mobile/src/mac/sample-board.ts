@@ -104,6 +104,8 @@ export function loadBoard(screen: string) {
     const about = { ...card, feature: 0, title: board.title, screen: name === "phone" ? "phone" : "desktop" };
     if (names) {
       board.screen = about.screen as Board["screen"];
+      // One worker draws a set.
+      board.agents = board.agents.slice(0, 1);
       board.frames = names.map((each, at) => ({ ...board.frames[at % 3]!, id: `f${at + 1}`, name: each, url: designUrl(`mockup://s1/p${name === "broken" && at === 0 ? 2 : 1}/page`, each), ...(name === "phone" && { w: 393, h: 640 }) }));
       if (!screen.endsWith("-offline")) loadDesigns(board);
     }
