@@ -29,7 +29,7 @@ import { ViewImage } from "./view-image";
 export type Hit = { path: string; at?: string; folder: boolean; image: boolean; outside?: boolean; opens?: boolean };
 type RefScopeValue = {
   owner: string | undefined;
-  found: Record<string, Hit>;
+  found: Record<string, Hit | null>;
   commands: ReadonlyMap<string, Command>;
   rows: ReadonlyMap<string, SessionRow>;
   prs: ReadonlyMap<number, PullRequest>;

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Virtualizer } from "virtua";
 
 import { cx } from "../components/cx";
@@ -24,6 +24,7 @@ import { px } from "../components/resize-handle";
 import { duration, hhmm, useSecond } from "../thread/words";
 import { useProviderMark } from "../session/model";
 import { AgentKindTag, finished, onHand, waiting, type Worker } from "./chip";
+import { pathsSeen, subscribePaths } from "../../../shared/markdown";
 import { liveLine } from "../../../shared/session/turn";
 import { reviewerModel, reviewTime, reviewWork } from "../../../shared/workers";
 
@@ -226,7 +227,7 @@ function thinking(rows: readonly Shown[]): boolean {
  * folded once it's over ("4 previous messages"), its last three, the live line while it works, and what it waits for.
  */
 /** A thread's rows as the panel draws them: Rust's groups, without the thread's turn headers and answer actions, each group opening on its own. */
-function useShown(items: readonly Item[], turns: readonly Turn[]) {
+function useShown(id: string, items: readonly Item[], turns: readonly Turn[]) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) =>
     setOpened((was) => {
@@ -236,7 +237,8 @@ function useShown(items: readonly Item[], turns: readonly Turn[]) {
     });
   const lines = useMemo(lineMaker, []);
   const byId = useMemo(() => new Map(turns.map((turn) => [turn.id, turn])), [turns]);
-  const rows = useMemo(() => lines(items, byId, NO_WORK, opened).filter((line): line is Shown => line.type === "item" || line.type === "group" || line.type === "files"), [lines, items, byId, opened]);
+  const found = useSyncExternalStore(subscribePaths, () => pathsSeen<{ path: string; at: string }>(id));
+  const rows = useMemo(() => lines(items, byId, NO_WORK, opened, false, found).filter((line): line is Shown => line.type === "item" || line.type === "group" || line.type === "files"), [lines, items, byId, opened, found]);
   return { rows, toggle };
 }
 
@@ -254,7 +256,7 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
   reviews?: readonly TimelineReview[];
 }) {
   const [open, setOpen] = useState(false);
-  const { rows, toggle } = useShown(items, turns);
+  const { rows, toggle } = useShown(worker.id, items, turns);
   // Each review before the first row of a turn begun after it, else after its last.
   const place = reviews.map((review) => {
     const at = rows.findIndex((line) => (line.turn?.startedAt ?? 0) > review.at);
@@ -350,7 +352,7 @@ const HEAD = "head" as const;
 export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worker; items: readonly Item[]; turns: readonly Turn[]; onEnd: () => void }) {
   // Its brief is the review's ask, not its work.
   const work = useMemo(() => reviewWork(items), [items]);
-  const { rows, toggle } = useShown(work, turns);
+  const { rows, toggle } = useShown(reviewer.id, work, turns);
   const live = onHand(reviewer);
   const now = useSecond(live);
   const model = reviewerModel(reviewer);

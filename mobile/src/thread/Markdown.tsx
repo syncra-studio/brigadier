@@ -17,7 +17,8 @@ import { chipTone, type Command } from "../compose/Menus";
 import type { Named } from "../compose/parts";
 import type { Mention } from "../../../app/shared/menus";
 import { RefWord } from "./Refs";
-import { InlineImage } from "../powers/View";
+import { Inline, InlineImage, InlineImages } from "../powers/View";
+import { picturesMeet, pictureRows, rowPictures } from "../../../app/shared/picture-rows";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
@@ -129,6 +130,7 @@ const MARGINS: Record<string, [number, number]> = {
   h5: [space(3), space(1)],
   h6: [space(3), space(1)],
   table: [space(3), space(3)],
+  figure: [space(3), space(3)],
   pre: [space(4.5), space(4.5)],
   // A reply's card, the code card's frame (reply-cards.tsx FRAME).
   card: [space(3), space(3)],
@@ -330,6 +332,8 @@ const components: Components = {
     const words = <Words>{children}</Words>;
     return local ? <InlineImage src={String(image!.src ?? "")} alt={String(image!.alt ?? "")} fallback={words} /> : words;
   },
+  // Only a row of pictures (pictureRows).
+  figure: ({ node }) => <InlineImages pictures={rowPictures(node as Node | undefined)} />,
   h1: ({ children }) => <Heading level={1}>{children}</Heading>,
   h2: ({ children }) => <Heading level={2}>{children}</Heading>,
   h3: ({ children }) => <Heading level={3}>{children}</Heading>,
@@ -390,6 +394,8 @@ const collapse = () => (tree: Node) => {
 const keepUrl = (url: string) => url;
 const REMARK_PLUGINS = [remarkGfm, remarkBreaks, remarkRefs];
 const REHYPE_PLUGINS = [callouts, collapse, box];
+/** A reply's: its pictures that follow each other in a row; `true`, its end while it's written. */
+const [ROWS, OPEN_ROWS] = [false, true].map((open) => [callouts, collapse, pictureRows(open), box]);
 
 /** Splits streaming markdown into fence-safe top-level blocks so finished paragraphs skip AST re-parsing on each token. */
 function splitBlocks(source: string): string[] {
@@ -401,7 +407,7 @@ function splitBlocks(source: string): string[] {
     const inFence = walk(lines[i]!) !== null;
     if (!inFence && lines[i] === "" && i > start && i + 1 < lines.length) {
       const next = lines[i + 1]!;
-      if (next !== "" && !/^[ \t>*+\-|]|^\d+\./.test(next)) {
+      if (next !== "" && !/^[ \t>*+\-|]|^\d+\./.test(next) && !picturesMeet(lines.slice(start, i).join("\n"), next)) {
         blocks.push(lines.slice(start, i).join("\n"));
         start = i + 1;
       }
@@ -411,11 +417,12 @@ function splitBlocks(source: string): string[] {
   return blocks;
 }
 
-const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd }: { source: string; index: number; openEnd: number }) {
+const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail }: { source: string; index: number; openEnd: number; tail: boolean }) {
+  const rows = useContext(Inline) && (tail ? OPEN_ROWS : ROWS);
   return (
     <ChunkIndex.Provider value={index}>
       <OpenEnd.Provider value={openEnd}>
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rows ?? REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
           {source}
         </ReactMarkdown>
       </OpenEnd.Provider>
@@ -448,11 +455,11 @@ export const Markdown = memo(function Markdown({ text, keep, style, bubble = fal
       {blocks.length > 1 ? (
         <View style={{ gap: space(3.5) }}>
           {blocks.map((block, i) => (
-            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} />
+            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} tail={streaming && i === blocks.length - 1} />
           ))}
         </View>
       ) : (
-        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} />
+        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} tail={streaming} />
       )}
     </Look.Provider>
   );
