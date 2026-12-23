@@ -1,13 +1,11 @@
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useState } from "react";
 
-import { amount, axis, chart } from "../../../shared/a2ui/chart";
-import { records, scalar, string } from "../../../shared/a2ui/surface";
+import { amount, axis, chart, chartLines, type Graph, linePath, valueAt } from "../../../shared/a2ui/chart";
 import { WIDGET_WORDS as W } from "../../../shared/a2ui/words";
 import { Button } from "./button";
 import { cx } from "./cx";
 import { DrawBoundary } from "./thread/error-state";
 
-type Graph = NonNullable<ReturnType<typeof chart>>;
 /** Each series' colour, by its place. */
 const FILL = ["bg-toggle-on", "bg-group-grey", "bg-group-pink", "bg-group-orange"];
 const STROKE = ["stroke-toggle-on", "stroke-group-grey", "stroke-group-pink", "stroke-group-orange"];
@@ -21,7 +19,6 @@ const Key = ({ color, name, children }: { color: number; name: string; children?
     <span aria-hidden className={cx("h-0.5 w-3 shrink-0 rounded-capsule", FILL[color])} /><span className="wrap-anywhere">{name}</span>{children}
   </li>
 );
-const valueAt = (series: Graph["series"][number], label: string) => series.points.find((point) => point.label === label)?.value;
 
 /** Bars from one side, each value at its bar's end. With a main one, it alone is blue. */
 function Bars({ graph, name, unit }: { graph: Graph; name: string; unit: string }) {
@@ -82,13 +79,6 @@ function Lines({ graph, name, unit }: { graph: Graph; name: string; unit: string
   const last = labels.length - 1;
   const x = (index: number) => (last ? (index / last) * 100 : 50);
   const y = (value: number) => 100 - ((value - from) / (to - from)) * 100;
-  // A point with none beside it is a dot.
-  const path = (each: Graph["series"][number]) => labels.map((label, index) => {
-    const value = valueAt(each, label);
-    if (value === undefined) return "";
-    const joined = index > 0 && valueAt(each, labels[index - 1]!) !== undefined;
-    return `${joined ? "L" : "M"}${x(index)} ${y(value)}${joined ? "" : "h0"}`;
-  }).join("");
   const point = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     setAt(Math.max(0, Math.min(last, Math.round(((event.clientX - box.left) / box.width) * last))));
@@ -124,7 +114,7 @@ function Lines({ graph, name, unit }: { graph: Graph; name: string; unit: string
               {at !== null && <line x1={`${x(shown)}%`} x2={`${x(shown)}%`} y1="0" y2="100%" shapeRendering="crispEdges" className="stroke-scrim" />}
             </svg>
             <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" className={PLOT}>
-              {drawn.map((each) => <path key={each.label} d={path(each)} vectorEffect="non-scaling-stroke" className={STROKE[each.color]} />)}
+              {drawn.map((each) => <path key={each.label} d={linePath(labels.map((label) => valueAt(each, label)), x, y)} vectorEffect="non-scaling-stroke" className={STROKE[each.color]} />)}
             </svg>
             <svg aria-hidden className={PLOT}>
               {drawn.map((each) => {
@@ -144,18 +134,18 @@ function Lines({ graph, name, unit }: { graph: Graph; name: string; unit: string
 
 /** A chart that couldn't be drawn, as its text. */
 function Words({ data, unit, onRetry }: { data: unknown; unit: string; onRetry?: () => void }) {
-  const lines = records(data).map(({ x, y, series }) => [[string(series), scalar(x)].filter(Boolean).join(", "), typeof y === "number" ? amount(y, unit) : scalar(y)] as const).filter(([label, value]) => label && value);
+  const lines = chartLines(data, unit);
   if (!lines.length) return null;
   return (
     <div className="-mt-2 flex flex-col gap-2 text-chat text-chat-foreground">
-      <ul className="ms-6 list-disc">{lines.map(([label, value], index) => <li key={index} className="ps-1 wrap-anywhere">{label}: {value}</li>)}</ul>
+      <ul className="ms-6 list-disc">{lines.map(({ label, value }, index) => <li key={index} className="ps-1 wrap-anywhere">{label}: {value}</li>)}</ul>
       <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">{W.chartFailed}{onRetry && <Button variant="link-blue" size="inline" onClick={onRetry}>Try again</Button>}</p>
     </div>
   );
 }
 
 function Drawn({ name, data, unit, kind }: { name: string; data: unknown; unit: string; kind: "line" | "bar" }) {
-  const graph = chart(data, kind === "bar");
+  const graph = chart(data);
   if (!graph) return <Words data={data} unit={unit} />;
   return kind === "bar" ? <Bars graph={graph} name={name} unit={unit} /> : <Lines graph={graph} name={name} unit={unit} />;
 }
@@ -166,13 +156,13 @@ export const Chart = (props: { name: string; data: unknown; unit: string; kind: 
 
 /** A figure with its last stretch as a small line. */
 export function Sparkline({ label, value, data }: { label: string; value: string; data: unknown }) {
-  const graph = chart(data, false);
+  const graph = chart(data);
   if (!graph) return null;
   const line = graph.series[0]!;
   const values = line.points.map((point) => point.value);
   const [low, high] = [Math.min(...values), Math.max(...values)];
   const y = (each: number) => (high === low ? 50 : 100 - ((each - low) / (high - low)) * 100);
-  const path = values.map((each, index) => `${index ? "L" : "M"}${values.length > 1 ? (index / (values.length - 1)) * 100 : 50} ${y(each)}${index ? "" : "h0"}`).join("");
+  const path = linePath(values, (index) => (values.length > 1 ? (index / (values.length - 1)) * 100 : 50), y);
   return (
     <div className="flex w-full min-w-0 items-center gap-4 text-sm">
       <span className="min-w-0 wrap-anywhere text-muted-foreground">{label}</span>

@@ -1,17 +1,14 @@
 // The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
 import React, { Children, createContext, Fragment, isValidElement, type ReactNode, type Ref, type RefObject, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { Animated, Dimensions, Easing, type FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Animated, Dimensions, Easing, type FlatList, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
 import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import { haptic } from "./haptics";
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
+import { Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { sliderText, snapSlider, stepSlider, type SliderRange } from "../../app/shared/a2ui/slider";
-import { useTable, type TableProps } from "../../app/shared/a2ui/table";
-import { TABLE_WORDS } from "../../app/shared/words";
-import { MarkdownLink } from "./thread/Markdown";
 import { StateDot } from "./StateDot";
 import { color, container, fontWeight, mono, opacity, radius, shadow, space, text, touch } from "./theme";
 
@@ -226,105 +223,6 @@ export function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-export function Table({ title, columns, cells, searchable }: TableProps) {
-  const table = useTable({ columns, cells, searchable });
-  // Columns past the right edge: the edge fades, so the table reads as one that scrolls sideways.
-  const [more, setMore] = useState(false);
-  const size = useRef({ view: 0, content: 0, x: 0 }).current;
-  const edge = (change: Partial<typeof size>) => (Object.assign(size, change), setMore(size.content - size.view - size.x > 1));
-  if (!columns.length) return null;
-  const cell = { width: space(28), paddingHorizontal: space(2), paddingVertical: space(2) };
-  return (
-    <Card style={{ overflow: "hidden" }}>
-      <View>
-        {title ? <Text accessibilityRole="header" style={[text.sm, { color: color.foreground, padding: space(3) }]}>{title}</Text> : null}
-        {searchable ? (
-          <Input label={title ? `Search ${title}` : TABLE_WORDS.search} placeholder={TABLE_WORDS.search} value={table.query} onChange={table.search}
-            autoCapitalize="none" style={{ paddingHorizontal: space(3), paddingBottom: space(2) }} />
-        ) : null}
-        <View>
-          <ScrollView horizontal keyboardShouldPersistTaps="handled" scrollEventThrottle={32} onLayout={(e) => edge({ view: e.nativeEvent.layout.width })}
-            onContentSizeChange={(content) => edge({ content })} onScroll={(e) => edge({ x: e.nativeEvent.contentOffset.x })}>
-            <View>
-              <View style={{ flexDirection: "row", backgroundColor: color.fillSubtle }}>
-                {columns.map(({ key, label, sortable }, column) => {
-                  const direction = table.sort?.key === key ? table.sort.direction : undefined;
-                  const Icon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowDownUp;
-                  return sortable ? (
-                    <Pressable key={column} accessibilityRole="button"
-                      accessibilityLabel={direction ? `Sort by ${label}, sorted ${direction}` : `Sort by ${label}`}
-                      onPress={() => (haptic.select(), table.order(key))} style={[cell, { minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(1) }]}>
-                      <Text style={[text.xs, { flexShrink: 1, color: color.foreground }]}>{label}</Text>
-                      <Icon width={14} height={14} color={color.mutedForeground} />
-                    </Pressable>
-                  ) : (
-                    <View key={column} style={[cell, { minHeight: touch, justifyContent: "center" }]}>
-                      <Text accessibilityRole="header" style={[text.xs, { color: color.mutedForeground }]}>{label}</Text>
-                    </View>
-                  );
-                })}
-              </View>
-              {table.rows.map((row, index) => (
-                <View key={index} style={{ flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.divider }}>
-                  {row.map((value, column) => (
-                    <View key={column} style={cell}>
-                      {value.href ? <MarkdownLink url={value.href}>{value.text || value.href}</MarkdownLink> : (
-                        <Text accessibilityLabel={`${columns[column]?.label}: ${value.text}`} style={[text.sm, { color: color.foreground }]}>{value.text}</Text>
-                      )}
-                    </View>
-                  ))}
-                </View>
-              ))}
-              {searchable && !table.rows.length ? <Text accessibilityLiveRegion="polite" style={[text.sm, { padding: space(3), color: color.mutedForeground }]}>{TABLE_WORDS.empty}</Text> : null}
-            </View>
-          </ScrollView>
-          {more ? (
-            <Svg pointerEvents="none" width={space(8)} height="100%" style={k.edge}>
-              <Defs>
-                <LinearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
-                  <Stop offset={0} stopColor={color.card} stopOpacity={0} />
-                  <Stop offset={1} stopColor={color.card} stopOpacity={1} />
-                </LinearGradient>
-              </Defs>
-              <Rect width="100%" height="100%" fill="url(#edge)" />
-            </Svg>
-          ) : null}
-        </View>
-      </View>
-    </Card>
-  );
-}
-
-export function Stat({ label, value, delta }: { label: string; value: string; delta?: string }) {
-  return (
-    <View style={{ flexGrow: 1, minWidth: space(24), maxWidth: "100%" }}>
-      <Card>
-        <View style={{ padding: space(3), gap: space(1) }}>
-          <Text style={[text.xs, dataStyles.quiet]}>{label}</Text>
-          <Text style={[text.lg, dataStyles.ink, { fontVariant: ["tabular-nums"] }]}>{value}</Text>
-          {delta ? <Text style={[text.xs, dataStyles.quiet]}>{delta}</Text> : null}
-        </View>
-      </Card>
-    </View>
-  );
-}
-
-export function KeyValueList({ title, items }: { title?: string; items: readonly { label: string; value: string }[] }) {
-  return (
-    <View style={{ gap: space(2) }}>
-      {title ? <Heading title={title} /> : null}
-      <Card>
-        {items.map((item, index) => (
-          <View key={index} style={{ flexDirection: "row", justifyContent: "space-between", gap: space(2), padding: space(3) }}>
-            <Text style={[text.sm, dataStyles.quiet, { flexShrink: 1 }]}>{item.label}</Text>
-            <Text style={[text.sm, dataStyles.ink, { flexShrink: 1, textAlign: "right" }]}>{item.value}</Text>
-          </View>
-        ))}
-      </Card>
-    </View>
-  );
-}
-
 export function Badge({ label, tone }: { label: string; tone?: "success" | "warning" | "destructive" }) {
   const fill = tone === "success" ? color.successWash : tone === "warning" ? color.warningWash : tone === "destructive" ? color.destructiveWash : color.muted;
   const ink = tone === "success" ? color.success : tone === "warning" ? color.warning : tone === "destructive" ? color.destructive : color.foreground;
@@ -429,7 +327,6 @@ const THUMB_GAP = 3;
 
 const k = StyleSheet.create({
   fade: { position: "absolute", top: 0, left: 0, right: 0 },
-  edge: { position: "absolute", top: 0, right: 0, bottom: 0 },
   track: { ...TRACK, borderRadius: radius.capsule, justifyContent: "center" },
   thumb: { width: THUMB, height: THUMB, borderRadius: radius.capsule, backgroundColor: color.foreground, boxShadow: shadow.thumb },
   trigger: { flexDirection: "row", alignItems: "center", gap: space(1.5), height: 34, maxWidth: 200, paddingHorizontal: space(3.5), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.divider, backgroundColor: color.fillFaint },

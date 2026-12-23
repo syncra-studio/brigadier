@@ -8,6 +8,7 @@ import { asks, compact } from "../../../shared/a2ui/record";
 import { dateTime } from "../../../shared/a2ui/date-time";
 import { sliderValues } from "../../../shared/a2ui/slider";
 import { fieldKey, FormFields, useWidgetForm } from "../../../shared/a2ui/form";
+import { buttonsOf, factsOf, figureOf, figuresOf, momentsOf, stepsOf } from "../../../shared/a2ui/parts";
 import { table } from "../../../shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../shared/a2ui/chart";
 import type { WidgetAnswer } from "../../../shared/a2ui/use-answer";
@@ -23,7 +24,7 @@ import { EmptyState } from "../components/empty-state";
 import { Kbd } from "../components/kbd";
 import { ProgressLine } from "../components/progress-line";
 import { Skeleton } from "../components/skeleton";
-import { type Figure, Stats } from "../components/stat";
+import { Stats } from "../components/stat";
 import { Button } from "../components/button";
 import { CheckboxRow } from "../components/checkbox-row";
 import { cx } from "../components/cx";
@@ -41,7 +42,7 @@ import { Textarea } from "../components/textarea";
 import { HALF_HOURS, hhmmOf, TimeSelect } from "../components/time-select";
 import { Anchor } from "../thread/markdown";
 import { Block, Heading, Place } from "./block";
-import { AlertLine, Facts, type Moment, Moments, Steps } from "./pieces";
+import { AlertLine, Facts, Moments, Steps } from "./pieces";
 import { AnswerRecord } from "./record";
 
 export function A2uiSurface({ surfaceId, messages, draftKey, fallback, answer, onAction, onSkip, onRetry, onEdit }: {
@@ -120,15 +121,6 @@ function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetVi
   );
 }
 
-const figureOf = (node: WidgetNode, view: WidgetView): Figure => {
-  const get = (name: string) => view.value(node[name]);
-  const [trend, tone] = [get("trend"), get("tone")];
-  return {
-    label: string(get("label")), value: scalar(get("value")), delta: string(get("delta")),
-    trend: trend === "up" || trend === "down" ? trend : undefined, tone: tone === "success" || tone === "destructive" ? tone : undefined,
-  };
-};
-
 /** `quiet`: the lesser of two buttons side by side. */
 function Widget({ id, view, quiet }: { id: string; view: WidgetView; quiet?: boolean }) {
   const htmlId = useId();
@@ -143,8 +135,7 @@ function Widget({ id, view, quiet }: { id: string; view: WidgetView; quiet?: boo
   const text = (name: string) => string(get(name));
   const render = (child: unknown) => typeof child === "string" ? <Widget key={child} id={child} view={view} /> : null;
   const children = () => ids(get("children")).map(render);
-  const held = () => ids(get("children")).flatMap(child => view.nodes.get(child) ?? []);
-  const figures = () => { const nodes = held(); return nodes.length > 0 && nodes.every(each => each.component === "Stat") && <Stats figures={nodes.map(each => figureOf(each, view))} />; };
+  const figures = () => { const all = figuresOf(node, view); return all && <Stats figures={all} />; };
   const block = (content: ReactNode) => <Block title={text("title")} subtitle={text("subtitle")} live={binding(node.subtitle) !== undefined}>{content}</Block>;
   const label = text("label");
   const disabled = view.disabled || get("disabled") === true;
@@ -180,8 +171,7 @@ function Widget({ id, view, quiet }: { id: string; view: WidgetView; quiet?: boo
     }
     case "Column": return <div className="flex min-w-0 flex-col gap-3">{children()}</div>;
     case "Row": {
-      const buttons = held().every(each => each.component === "Button");
-      const lead = buttons && held().some(each => view.value(each.variant) !== "secondary");
+      const { buttons, lead } = buttonsOf(node, view);
       return figures() || (
         <div className={cx("flex min-w-0 flex-wrap items-start", buttons ? "gap-1" : "gap-3")}>
           {ids(get("children")).map(child => <Widget key={child} id={child} view={view} quiet={lead} />)}
@@ -276,18 +266,8 @@ function Widget({ id, view, quiet }: { id: string; view: WidgetView; quiet?: boo
       <Field label={label} error={required}><Segmented label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} fill /></Field>
     );
     case "Tabs": {
-      const tabs = records(get("tabs"));
-      if (text("variant") !== "steps") return <Tabs label={label} tabs={tabs} render={render} />;
-      return <Steps label={label} owner={owner} steps={tabs.map(tab => {
-        const child = view.nodes.get(string(tab.child));
-        const inside = child?.component === "Column" ? ids(view.value(child.children)) : child ? [child.id] : [];
-        const picture = inside.map(each => view.nodes.get(each)).find(each => each?.component === "Image");
-        const attachment = attachmentId(view.value(picture?.attachmentId));
-        return {
-          title: string(tab.title), words: inside.filter(each => !attachment || each !== picture?.id).map(render),
-          picture: attachment ? { attachment, name: string(view.value(picture?.description)) } : undefined,
-        };
-      })} />;
+      if (text("variant") !== "steps") return <Tabs label={label} tabs={records(get("tabs"))} render={render} />;
+      return <Steps label={label} owner={owner} steps={stepsOf(node, view).map(step => ({ ...step, words: step.words.map(render) }))} />;
     }
     case "Accordion": return (
       <div className="flex min-w-0 flex-col gap-2">
@@ -326,10 +306,7 @@ function Widget({ id, view, quiet }: { id: string; view: WidgetView; quiet?: boo
       const progress = percent(get("value"));
       return <ProgressLine title={label || "Progress"} done={progress} total={100} meta={`${progress}%`} />;
     }
-    case "Timeline": return <Moments moments={records(get("items")).map((event): Moment => ({
-      title: string(event.title), time: string(event.time), detail: string(event.description),
-      when: event.status === "current" || event.status === "upcoming" ? event.status : "done",
-    }))} />;
+    case "Timeline": return <Moments moments={momentsOf(node, view)} />;
     case "Skeleton": return (
       <div className="flex flex-col gap-2" role="status" aria-label={label || "Loading"}>
         {Array.from({ length: skeletonRows(get("rows")) }, (_, index) =>
@@ -338,7 +315,7 @@ function Widget({ id, view, quiet }: { id: string; view: WidgetView; quiet?: boo
     );
     case "EmptyState": return <EmptyState as="div" variant="centered" title={text("title")} detail={text("description")} />;
     case "Stat": return <Stats figures={[figureOf(node, view)]} />;
-    case "KeyValueList": return block(<Facts label={text("title")} items={records(get("items")).map(item => ({ label: string(item.label), value: scalar(item.value), code: item.code === true }))} />);
+    case "KeyValueList": return block(<Facts label={text("title")} items={factsOf(node, view)} />);
     case "LineChart":
     case "BarChart": return block(<Chart name={text("title")} data={get("data")} unit={text("unit")} kind={node.component === "LineChart" ? "line" : "bar"} />);
     case "Sparkline": return <Sparkline label={label} value={scalar(get("value"))} data={sparkData(get("values"))} />;

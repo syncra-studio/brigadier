@@ -1,7 +1,6 @@
+import type { Figure } from "../../../shared/a2ui/parts";
 import { ArrowDown, ArrowUp } from "../icons";
 import { cx } from "./cx";
-
-export type Figure = { label: string; value: string; delta?: string; /** Which way it went. */ trend?: "up" | "down"; /** Whether that's good. */ tone?: "success" | "destructive" };
 
 /** Figures in a row. The arrow says which way each went; the colour, whether that's good. */
 export const Stats = ({ figures }: { figures: readonly Figure[] }) => (
