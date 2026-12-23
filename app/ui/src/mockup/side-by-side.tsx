@@ -202,6 +202,7 @@ function SideBySide({ session, feature, active }: Props) {
       )}
       {some && <ZoomPill onFit={fit} />}
       <MiniChat
+        session={session}
         active={active}
         open={open}
         onOpenChange={(next) => setView(session, { chat: next })}

@@ -55,7 +55,6 @@ export function MiniChat({
   shown = true,
   bodyRef,
   tools,
-  bar,
   attached = false,
   ignoreOutsideField = true,
   onEscapeBefore,
@@ -72,8 +71,6 @@ export function MiniChat({
   shown?: boolean;
   bodyRef?: Ref<HTMLDivElement>;
   tools?: ReactNode;
-  /** In place of the tools and the pill: a row of its own that opens the chat too. */
-  bar?: ReactNode;
   /** The bar is the chat's own, moving and folding with it; else it stays at the tab's foot. */
   attached?: boolean;
   ignoreOutsideField?: boolean;
@@ -118,9 +115,7 @@ export function MiniChat({
   }, [active]);
 
   const toggle = onToggle ?? (() => onOpenChange(!open));
-  const foot = bar ? (
-    <div data-minichat-bar="" className="pointer-events-auto mb-3 w-full max-w-reading">{bar}</div>
-  ) : (tools || shown) && (
+  const foot = (tools || shown) && (
     <div data-minichat-bar="" className="canvas-chrome pointer-events-auto relative! mb-3 flex shrink-0 items-center gap-1 self-center p-1">
       {tools}
       {tools && shown && <span className="mx-0.5 h-4 w-px bg-divider" />}
