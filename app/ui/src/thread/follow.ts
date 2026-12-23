@@ -112,6 +112,7 @@ export class Follow {
   /** At the end, following it; `slides`, as a turn adds to the end: the rows slide from where they were drawn [D130]. */
   private toEnd(slides = false) {
     this.stick = true;
+    if (this.phase !== "idle") this.rows.ready(this.el);
     this.setDistance(0);
     this.snap();
     if (this.phase !== "idle") this.rows.move(this.el, slides && !this.intent && performance.now() - this.opened > OPEN_MS);
@@ -261,8 +262,7 @@ export class Follow {
   }
   /** The space's own: gone at once, or trimmed. */
   private clear() {
-    this.reserve = 0;
-    this.decay = 0;
+    this.reserve = this.decay = 0;
     this.space.set(0);
   }
   private trim(to: number) {

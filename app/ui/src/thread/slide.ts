@@ -53,6 +53,8 @@ export function survivors() {
     }
     return by;
   };
+  /** Before the view moves: where they stand is known, just as following starts too, so what comes first slides like the rest. */
+  const ready = (el: HTMLElement | null) => void (seen.size || see(el));
   /** From where they last stood; nothing while that isn't known. */
   const move = (el: HTMLElement | null, slides = true) => {
     if (!el || !seen.size) return;
@@ -68,7 +70,7 @@ export function survivors() {
     // Virtua's corrected heights come after the next frame's callbacks, still before its paint.
     requestAnimationFrame(() => requestAnimationFrame(forget));
   };
-  return { measured, move, forget };
+  return { ready, measured, move, forget };
 }
 
 /** The rows of these ids in `scroller`'s view fade in. */
