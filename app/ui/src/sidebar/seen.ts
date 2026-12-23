@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { CHAT, useTabs, useTabsRead } from "../shell/tab-store";
-import { keptUnread, seen } from "./actions";
+import { seen } from "./actions";
 import type { SessionRow } from "./words";
 
 const onFocus = (listener: () => void) => {
@@ -26,9 +26,6 @@ export function useSeen(open: SessionRow | undefined): void {
   const chatInFront = tabs.active === CHAT || tabs.tabs.find((tab) => tab.id === tabs.active)?.kind === "mockups";
   const focused = useSyncExternalStore(onFocus, () => document.hasFocus());
   useEffect(() => {
-    keptUnread.set(null);
-  }, [id]);
-  useEffect(() => {
-    if (id && keptUnread.get() !== id && read && chatInFront && focused) seen(id, finished);
+    if (id && read && chatInFront && focused) seen(id, finished);
   }, [id, finished, read, chatInFront, focused]);
 }

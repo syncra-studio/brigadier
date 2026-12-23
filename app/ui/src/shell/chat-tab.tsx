@@ -4,17 +4,15 @@ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../componen
 import { cx } from "../components/cx";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { showToast } from "../components/toast";
-import { newChatIn, setHomeDraft } from "../home/start";
+import { setHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
-import { Archive, Chat, ChatCompose, DotsHorizontal, Pencil, X } from "../icons";
+import { Archive, Chat, DotsHorizontal, X } from "../icons";
 import { useProjects } from "../projects/projects";
-import { openProject } from "../projects/store";
 import { useMark } from "../session/turn";
 import { rename } from "../sidebar/actions";
 import { RenameDialog, RowMenuItems } from "../sidebar/menu";
-import { PinMenuItem } from "../sidebar/pin-menu";
 import { ProjectBadge, SidebarMark } from "../sidebar/row";
 import { type SessionRow, useStatusWords } from "../sidebar/words";
 import { CHAT, closeOthers, closeRight, HOME, selectTab } from "./tab-store";
@@ -102,24 +100,14 @@ function ProjectIcon({ project }: { project: string | null | undefined }) {
   return named ? <ProjectBadge id={named.id} name={named.name} icon={named.icon} colour={named.colour} /> : <Chat aria-hidden className="size-icon-md shrink-0" />;
 }
 
-/** A project's icon opens its settings: a 24 square over the icon's spot in the tab's button (theme.css anchors it there),
- *  hovered as the tab's "…" is. None for a chat with no project. */
-function ProjectSettingsButton({ named }: { named: { id: string; name: string; icon?: string | null; colour?: number | null } }) {
-  return (
-    <TooltipIconButton look="bar" tooltip="Project settings" onMouseDown={noAutoscroll} onClick={() => openProject(named.id)} className="tab-project-settings size-6 cursor-pointer">
-      <ProjectBadge id={named.id} name={named.name} icon={named.icon} colour={named.colour} />
-    </TooltipIconButton>
-  );
-}
-
 /** The chat's title, as its tab shows it: a start Rust hasn't titled yet shows no name, not "Chat", for the moment until
  *  its title lands [D102]. */
 export const chatTitle = (row: Pick<SessionRow, "title" | "state">) => row.title || (row.state === "starting" ? "" : CHAT_TAB_WORDS.untitled);
 
 /** A chat or session's first tab, never moved: its title and its state, and its "…" with the row's actions. It has no
- *  × [D45 D427 D197]; ⌘W, middle-click and Close leave it. `plain` while it's the only tab: no chip, its title plain in
+ *  × [D45 D427 D197]; ⌘W and middle-click leave it. `plain` while it's the only tab: no chip, its title plain in
  *  the titlebar, until a tab opens and it grows into tab 1 [D196]. */
-export function ChatTab({ owner, row, active, plain, separator, order }: { owner: string; row: SessionRow; active: boolean; plain: boolean; separator: boolean; order: string[] }) {
+export function ChatTab({ owner, row, active, plain, separator }: { owner: string; row: SessionRow; active: boolean; plain: boolean; separator: boolean }) {
   const [renaming, setRenaming] = useState(false);
   const words = useStatusWords(row);
   const archived = Boolean(row.archived);
@@ -130,28 +118,13 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
   const startRename = archived ? undefined : () => setRenaming(true);
   const label = archived ? `${title} (Archived)` : words ? [title, words].filter(Boolean).join(" · ") : title;
   const icon = archived ? <Archive className="size-icon-md shrink-0" /> : <ProjectIcon project={row.project} />;
-  const named = (useProjects() ?? []).find((each) => each.id === row.project);
-  const settingsButton = named && !archived ? <ProjectSettingsButton named={named} /> : null;
+  const project = (useProjects() ?? []).find((each) => each.id === row.project);
   const middleLeaves = (event: ReactMouseEvent) => {
     if (event.button !== 1) return;
     event.preventDefault();
     leave(row);
   };
-  // The chat's actions [D37]: New chat in this worktree, a one-off [D152], then the row's menu [D185].
-  const actions = (
-    <DropdownMenuContent align={plain ? "start" : "end"}>
-      {row.project && row.folder && (
-        <>
-          <DropdownMenuItem onClick={() => newChatIn(row.project!, row.folder!, row.title)}>
-            <ChatCompose />
-            New chat in this worktree
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-        </>
-      )}
-      <RowMenuItems row={row} chatTab onRename={() => setRenaming(true)} />
-    </DropdownMenuContent>
-  );
+  const actions = <RowMenuItems row={row} project={project} onRename={() => setRenaming(true)} />;
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div data-tab-id={CHAT} data-plain={plain || undefined} data-separator={separator || undefined} data-active={active || undefined} data-marked={shown ? true : undefined} className={cx(TAB, LOOK(active))} />}>
@@ -168,18 +141,16 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
           // Plain, it's a title, not a button [D230].
           className={cx(BUTTON, plain && "cursor-default!")}
         >
-          {settingsButton ? <span className="tab-icon-spot size-icon-md shrink-0" /> : icon}
+          {icon}
           <span className={TITLE}>{title}</span>
         </button>
-        {/* After the button it sits on, so its spot is laid out first. */}
-        {settingsButton}
         {/* Never at the row's end [D200]: its own toggle right after the plain title [D222], or in the tab where another's × is. */}
         {!archived && (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip={CHAT_TAB_WORDS.actions} className={cx("ms-1.5 shrink-0", shown && cx("opacity-0", SWAP_IN))} /> : <button type="button" data-slot="tab-close" aria-label={CHAT_TAB_WORDS.actions} className={cx(DOTS_AT_REST, shown ? SWAP_IN : CLOSE_SHOWS)} />}>
               <DotsHorizontal className={plain ? undefined : "size-icon-sm"} />
             </DropdownMenuTrigger>
-            {actions}
+            <DropdownMenuContent align={plain ? "start" : "end"}>{actions}</DropdownMenuContent>
           </DropdownMenu>
         )}
         {/* Over the "…"'s own square, so the title's width holds as they swap. */}
@@ -189,15 +160,7 @@ export function ChatTab({ owner, row, active, plain, separator, order }: { owner
           </span>
         )}
       </ContextMenuTrigger>
-      <ContextMenuContent>
-        <DropdownMenuItem disabled={!startRename} onClick={startRename}>
-          <Pencil />
-          Rename
-        </DropdownMenuItem>
-        {owner !== HOME && <PinMenuItem place={{ kind: "session", session: row.id, label: title }} />}
-        <DropdownMenuSeparator />
-        <TabMenuItems owner={owner} id={CHAT} order={order} onClose={() => leave(row)} />
-      </ContextMenuContent>
+      <ContextMenuContent>{actions}</ContextMenuContent>
       <RenameDialog row={renaming ? row : null} onClose={() => setRenaming(false)} onRename={(name, branch) => rename(row, name, branch)} />
     </ContextMenu>
   );

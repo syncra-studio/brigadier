@@ -20,23 +20,21 @@ import { openInNewWindow } from "../windows/windows";
 import { openProject } from "../projects/store";
 import { ArchiveMenuItem } from "../sessions/archive";
 import { DeleteMenuItem } from "../sessions/archived";
-import { ForkMenuItem } from "../session/fork";
 import { ask, useFolderChat } from "../daemon";
 import { showToast } from "../components/toast";
 import { keysOf } from "../shortcuts";
-import { pin, snooze, unread } from "./actions";
+import { pin, snooze } from "./actions";
 import { PinMenuItem } from "./pin-menu";
-import { LabelMenu } from "./labels";
 import { useBranchPreview } from "./rename-branch";
 import type { Project, SessionRow } from "./words";
 import { fileManager } from "../../../shared/files";
 import { snoozeTimes } from "../../../shared/snooze";
 
 /**
- * A row's actions, in its ⋯ menu and its right-click menu alike, as the old app worded and grouped them [D185]; with `project`, its settings too,
- * where no row of the project's own has them. Label, Mark unread and Fork only in the chat tab's (`chatTab`), not the sidebar's.
+ * A chat's actions, one menu for its sidebar row and its chat tab, by ⋯ and by right-click, as the old app worded and
+ * grouped them [D185]; with `project`, its settings too.
  */
-export function RowMenuItems({ row, project, canPin = true, chatTab = false, onRename }: { row: SessionRow; project?: Project; canPin?: boolean; chatTab?: boolean; onRename: () => void }) {
+export function RowMenuItems({ row, project, onRename }: { row: SessionRow; project: Project | undefined; onRename: () => void }) {
   const pinned = Boolean(row.pinned);
   const folder = useFolderChat(row.id);
   const copies: [string, string | null | undefined][] = [
@@ -54,24 +52,13 @@ export function RowMenuItems({ row, project, canPin = true, chatTab = false, onR
           <DropdownMenuSeparator />
         </>
       )}
-      {canPin && (
-        <DropdownMenuItem onClick={() => pin(row, !pinned)}>
-          {pinned ? <Unpin /> : <Pin />}
-          {pinned ? "Unpin" : "Pin"}
-          <DropdownMenuShortcut>{keysOf("pin")[0]}</DropdownMenuShortcut>
-        </DropdownMenuItem>
-      )}
+      <DropdownMenuItem onClick={() => pin(row, !pinned)}>
+        {pinned ? <Unpin /> : <Pin />}
+        {pinned ? "Unpin" : "Pin"}
+        <DropdownMenuShortcut>{keysOf("pin")[0]}</DropdownMenuShortcut>
+      </DropdownMenuItem>
       {/* "Pin" keeps the row at the top of its list; this makes it a tile in the sidebar's pinned places. */}
       <PinMenuItem place={{ kind: "session", session: row.id, label: row.title }} />
-      {chatTab && <LabelMenu row={row} />}
-      {chatTab && !row.archived && row.finished > 0 && (
-        <DropdownMenuItem onClick={() => unread(row, row.mark !== "unread")}>
-          <span aria-hidden className="flex size-icon-md items-center justify-center">
-            <span className="size-1.5 rounded-capsule bg-link" />
-          </span>
-          {row.mark === "unread" ? "Mark read" : "Mark unread"}
-        </DropdownMenuItem>
-      )}
       {!row.archived &&
         (row.snoozed ? (
           <DropdownMenuItem onClick={() => snooze(row, null)}>
@@ -100,7 +87,6 @@ export function RowMenuItems({ row, project, canPin = true, chatTab = false, onR
         Rename
         <DropdownMenuShortcut>{keysOf("rename")[0]}</DropdownMenuShortcut>
       </DropdownMenuItem>
-      {chatTab && <ForkMenuItem row={row} />}
       <DropdownMenuSeparator />
       <DropdownMenuSub>
         <DropdownMenuSubTrigger>

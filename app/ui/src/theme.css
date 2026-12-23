@@ -3166,8 +3166,7 @@
   }
   /* Chat's mark, in its icon's place. */
   .session-tab[data-marked] {
-    & > [role="tab"] > :first-child,
-    & > .tab-project-settings {
+    & > [role="tab"] > :first-child {
       visibility: hidden;
     }
   }
@@ -3176,20 +3175,6 @@
     margin-inline: auto;
   }
 }
-/* The project's settings button on Chat's icon spot, wherever centring puts it (chat-tab.tsx). */
-.tab-icon-spot {
-  anchor-name: --tab-icon;
-}
-.tab-project-settings {
-  position: absolute;
-  position-anchor: --tab-icon;
-  left: anchor(center);
-  top: anchor(center);
-  translate: -50% -50%;
-  /* It goes with its icon at once, never after it. */
-  transition-property: color, background-color, opacity, scale;
-}
-
 /* "+", 28 square, a little past the last tab [D44], beside the session's name with only the chat (uB9LC). */
 .session-tab-new {
   margin-inline-start: calc(var(--spacing) * -1);

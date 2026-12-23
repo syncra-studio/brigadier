@@ -16,7 +16,6 @@ import { useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
-import { LabelAsk } from "./labels";
 import { LivePullsEditor } from "./live";
 import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
@@ -448,7 +447,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
         }}
       />
       <RemoveAllSpacesAsk />
-      <LabelAsk />
       <LivePullsEditor />
       <ProjectAsk />
       <RenameDialog row={renaming} onClose={() => setRenaming(null)} onRename={(title, branch) => renaming && rename(renaming, title, branch)} />

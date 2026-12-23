@@ -19,7 +19,7 @@ import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
 import { forkArgs } from "../../../shared/session/fork";
 import { flushChips } from "../panel/chips";
-import { carryHome, CHAT, dropTabs, HOME, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
+import { carryHome, dropTabs, rereadTabs, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
 import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
@@ -57,8 +57,6 @@ export type HomeDraft = {
   overnight?: boolean;
   /** Bumped to put the cursor in the field. */
   focus: number;
-  /** A chat's "New chat in this worktree": this draft only works in that worktree, the project's saved place untouched [D152]. */
-  once?: { project: string; worktree: string; name: string };
   /** Existing worktree picked here with none to work in yet, for that project: shown till one is, never saved without one. */
   existing?: string;
   /** No checkout picked here, for that project: a draft of its own's (a schedule's) only. */
@@ -94,13 +92,6 @@ export function newSession(project: string | null): void {
   window.location.hash = "";
 }
 
-/** Home in `project`, its next session working in `worktree` (`name`: its chat's) once: a chat's "New chat in this worktree" [D152]. */
-export function newChatIn(project: string, worktree: string, name: string): void {
-  newSession(project);
-  setHomeDraft({ once: { project, worktree, name } });
-  selectTab(HOME, CHAT);
-}
-
 /** New chat's project: the one last picked in the space showing (sidebar/active.ts). */
 export { spaceProject };
 export const newChat = () => newSession(spaceProject());
@@ -131,10 +122,10 @@ export async function pickHomeProject(project: string | null): Promise<void> {
   const now = draft.get();
   if (isEmpty(theirs) && there.tabs.length === 0) {
     // Its level and the like go along; its model and a chat's worktree are this project's only.
-    kept.set(to, { ...now, once: undefined, pickedModel: kept.get(to)?.pickedModel });
+    kept.set(to, { ...now, pickedModel: kept.get(to)?.pickedModel });
     moveWords(from, to);
     takeTabs(from, to, here.tabs.filter((tab) => anywhere(tab, now.project)).map((tab) => tab.id));
-    draft.set({ ...now, accounts: undefined, once: undefined });
+    draft.set({ ...now, accounts: undefined });
   }
   setHomeDraft({ project });
 }
@@ -348,7 +339,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   placeOnOpen(id, cid);
   if (!own) {
     // The next new session starts on the project's default level again, as the old app's did.
-    setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, pickedModel: undefined });
+    setHomeDraft({ level: undefined, overnight: undefined, accounts: undefined, pickedModel: undefined });
     // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
     keepDraft(daemonRun, key, EMPTY_DRAFT);
   }

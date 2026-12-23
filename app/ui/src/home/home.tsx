@@ -97,15 +97,14 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const asked = useRef(0);
   const id = project?.id;
   // A folder of repos has no placement: each chat works in its own folder and claims copies there [D494].
-  const once = draft.once?.project === project?.id ? draft.once : undefined;
   const read = useRepo(id, Boolean(daemon));
   // A schedule's runs start from the repository's default branch, not the one checked out as it's made.
   const repo = mine && read.info?.default ? { ...read, info: { ...read.info, current: read.info.default } } : read;
   // The project's saved place, Existing worktree's gone from it once read: New worktree.
   const saved = savedWorkIn(project, repo.info?.worktrees);
-  const waiting = !once && id !== undefined && draft.existing === id;
+  const waiting = id !== undefined && draft.existing === id;
   const scratch = id !== undefined && draft.scratch === id;
-  const workIn = mine || project?.kind === "folder" ? "worktree" : once || waiting ? "existing" : saved.workIn;
+  const workIn = mine || project?.kind === "folder" ? "worktree" : waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, effectiveAccount(agent, undefined, now, allowAccountSwitch)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
@@ -116,13 +115,12 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   // The checked-out branch's uncommitted work, brought into the new worktree when asked (off by default).
   const [carry, setCarry] = useState(false);
   const carryShown = workIn === "worktree" && !mine && carries(repo.info, base);
-  // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
-  const worktree = once?.worktree ?? (waiting ? null : saved.worktree);
+  const worktree = waiting ? null : saved.worktree;
   /** A place picked here is the project's own from now on, shown at once [D30]. */
   const saveWorkIn = (next: WorkIn, path?: string) => {
     if (!project) return;
     const pick = workInPick(project, repo.info?.worktrees, next, path);
-    setHomeDraft({ once: undefined, existing: pick ? undefined : project.id });
+    setHomeDraft({ existing: pick ? undefined : project.id });
     if (!pick) return;
     setProject(project, pick.change, ["--work-in", pick.arg]).catch((cause) => showToast(`Couldn't save where ${project.name}'s chats work: ${errorText(cause)}`, { tone: "error" }));
   };
@@ -280,13 +278,12 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
         onWorkIn={(next) => (mine ? next !== "worktree" && void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn(next))}
         repo={repo}
         base={base}
-        onBase={(branch) => id && set({ spot: { project: id, base: branch }, once: undefined, scratch: undefined })}
+        onBase={(branch) => id && set({ spot: { project: id, base: branch }, scratch: undefined })}
         scratch={scratch}
         onScratch={mine && (() => set({ scratch: id }))}
         carry={carry}
         onCarry={carryShown ? setCarry : undefined}
         worktree={worktree}
-        worktreeName={once?.name}
         onWorktree={(path) => (mine ? void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn("existing", path))}
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}

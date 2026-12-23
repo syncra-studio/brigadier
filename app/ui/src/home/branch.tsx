@@ -55,16 +55,15 @@ type BranchChoice = {
   base: string | null;
   /** The existing worktree picked here. */
   worktree: string | null;
-  worktreeName?: string;
   onBase: (branch: string) => void;
   onWorktree: (path: string) => void;
 };
 
 /** What the branch pick reads: the checkout's branch, the worktree picked, or the base a new worktree starts from. */
-export function branchLabel({ workIn, repo, base, worktree, worktreeName }: Pick<BranchChoice, "workIn" | "repo" | "base" | "worktree" | "worktreeName">): string {
+export function branchLabel({ workIn, repo, base, worktree }: Pick<BranchChoice, "workIn" | "repo" | "base" | "worktree">): string {
   const { info, loading } = repo;
   if (workIn === "local") return info?.current ?? (loading ? "…" : "No branch");
-  if (workIn === "existing") return worktree ? (worktreeName ?? folderName(worktree)) : "Pick a worktree";
+  if (workIn === "existing") return worktree ? folderName(worktree) : "Pick a worktree";
   return base ?? info?.current ?? (loading ? "…" : HOME_WORDS.pickBranch);
 }
 
