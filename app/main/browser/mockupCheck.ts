@@ -324,19 +324,19 @@ export function guardMockupFrames(contents: Electron.WebContents): void {
   const pressed = () => void presses.set(contents, (presses.get(contents) ?? 0) + 1);
   contents.on("before-mouse-event", (_event, mouse) => mouse.type === "mouseDown" && pressed());
   contents.on("before-input-event", (_event, input) => input.type === "keyDown" && !input.isAutoRepeat && pressed());
-  contents.on("will-frame-navigate", (details) => {
-    const own = details.frame?.url ?? "";
+  // Chromium checks the parent's frame-src before this event. Keep the network and data URL
+  // restrictions here so a refused navigation leaves the document in place.
+  const guard = (details: Electron.Event<Electron.WebContentsWillFrameNavigateEventParams>) => {
     if (details.isMainFrame) return;
-    if (loopback(own)) {
-      if (URL.parse(details.url)?.origin !== URL.parse(own)?.origin) {
-        console.warn("A local preview frame's navigation refused:", own, "to", details.url);
-        details.preventDefault();
-      }
-      return;
-    }
-    if (!(details.url.startsWith("mockup:") || own.startsWith("mockup:"))) return;
-    if (details.initiator === contents.mainFrame || details.url === own) return;
-    console.warn("A mockup frame's navigation refused:", own, "to", details.url);
-    details.preventDefault();
-  });
+    const { frame, initiator, url } = details;
+    const own = frame?.url ?? "";
+    if (fromDesign(frame) || fromDesign(initiator)) return details.preventDefault();
+    if (url.startsWith("mockup:")) {
+      if (initiator !== contents.mainFrame) details.preventDefault();
+    } else if (loopback(own)) {
+      if (URL.parse(url)?.origin !== URL.parse(own)?.origin) details.preventDefault();
+    } else if (/^(https?|data):/i.test(url) && !loopback(url)) details.preventDefault();
+  };
+  contents.on("will-frame-navigate", guard);
+  contents.on("will-redirect", guard);
 }
