@@ -152,17 +152,19 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
   }, [ref]);
   useLayoutEffect(() => {
     const dialog = sheet.current;
-    if (!over || !dialog) return;
+    if (!over || !dialog) {
+      // What opened over it could not take the focus while this was up.
+      const on = large ? cover() : null;
+      if (on && !on.contains(document.activeElement)) (on.querySelector("input") ?? on).focus();
+      return;
+    }
     dialog.showModal();
     ref.current?.focus();
     return () => {
       dialog.close();
-      // What opened over it could not take the focus while this was up.
-      const on = cover();
-      if (on && !on.contains(document.activeElement)) (on.querySelector("input") ?? on).focus();
       setLargeHeight(undefined);
     };
-  }, [over, ref]);
+  }, [over, large, ref]);
   return (
     <div className="relative">
       {height === undefined && <div className="absolute inset-0"><Room /></div>}

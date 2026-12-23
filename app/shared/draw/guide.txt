@@ -42,11 +42,14 @@ Never draw for decoration. One drawing answers one question: leave out the rest.
 - Fill the width with what is worth looking at: a chart, a diagram, pictures, a wide table. Fields, short words and
   single numbers keep their own width: don't stretch them, put them side by side or beside the main thing.
 - Few controls: only those that change the answer, one to three. Start them on the user's own numbers or the likeliest
-  ones, so the first look already answers.
+  ones, so the first look already answers. A number to play with is a slider, and the answer moves with it; a field is
+  for one the user knows exactly.
 - Show little, keep more behind a press or a tip: a part of a diagram that explains itself, a row that opens.
 - Space separates better than borders. One box at the most around what belongs together, never a box in a box.
-- Choose the form from the content. How something works is a picture of its parts with what moves between them, not a
-  list of steps in boxes. Change over time is a line. A few things compared are side by side.
+- Choose the form from the content. Change over time is a line. A few things compared are side by side.
+- How something works is a picture: its parts, each in one place, and all that happens drawn between them or on them, in
+  order, with two to six words on each step. Numbered sentences are prose, also with an arrow among them: they go in the
+  reply. Cover the sentences: what is left must still tell it.
 
 4. RULES
 

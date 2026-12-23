@@ -21,6 +21,7 @@ First look at the pictures: how many, what shape, what the user wants from them.
 Look
 - Screenshots and art whole: object-fit: contain, or their own shape. Photos may be cropped to one shape: aspect-ratio: 4 / 3
   and object-fit: cover, so rows line up.
+- One row, one shape: a wide one among square ones is cropped like them, so none looks lost. The large view shows it whole.
 - Always give an aspect-ratio (or width and height), so nothing jumps while they load. Words under a picture: a name and
   at most one short line, in <figcaption>. The picture leads.
 - alt is the picture's name: the app shows it in the large view.
