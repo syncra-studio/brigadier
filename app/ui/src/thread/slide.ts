@@ -31,6 +31,34 @@ export function slid(scroller: Element) {
   return clip && rows ? rows.getBoundingClientRect().top - clip.getBoundingClientRect().top : 0;
 }
 
+/** A fold removes rows above the last reply at the same time as it adds the answer below.
+ * Ease from the last visible row that survived, not from the list's change in height. */
+export function foldSlide() {
+  const seen = new Map<string, number>();
+  return (el: HTMLElement | null, running: boolean) => {
+    if (!el || reduced()) return seen.clear();
+    if (!running && !seen.size) return;
+    const rows = el.firstElementChild?.firstElementChild;
+    if (!rows) return;
+    const top = el.getBoundingClientRect().top + (running ? slid(el) : 0);
+    let by = 0;
+    if (running) seen.clear();
+    for (const node of rows.querySelectorAll<HTMLElement>("[data-item]")) {
+      const id = node.dataset.item!;
+      const box = node.getBoundingClientRect();
+      const y = box.top - top;
+      if (running) {
+        if (y < el.clientHeight && y + box.height > 0) seen.set(id, y);
+      } else if (seen.has(id)) by = seen.get(id)! - y;
+    }
+    if (!running) {
+      // The footer and then Virtua's corrected heights can resize twice before one paint.
+      requestAnimationFrame(() => seen.clear());
+      slide(rows, by, el.clientHeight);
+    }
+  };
+}
+
 /** The rows of these ids in `scroller`'s view fade in. */
 export function fadeIn(scroller: Element, ids: readonly string[]) {
   if (reduced()) return;

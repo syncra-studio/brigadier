@@ -25,7 +25,7 @@ import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
-import { cameUnder, type Line, lineMaker, openedWith, threadSetup, withSetup } from "../../../app/shared/lines";
+import { cameUnder, type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows } from "./Find";
 import { useSeen } from "./seen";
 import { SessionOfThread } from "./session-context";
@@ -272,12 +272,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   useFindGoTo(session.id, lines, hidden, reach, list, setOpened, leave);
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
   const toggle = useCallback(
-    (id: string) =>
-      setOpened((was) => {
-        const next = new Set(was);
-        next.has(id) ? next.delete(id) : next.add(id);
-        return next;
-      }),
+    (id: string) => setOpened((was) => toggleLine(was, id, current.current.lines)),
     [],
   );
   const newest = useCallback(() => {

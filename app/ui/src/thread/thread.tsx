@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
-import { cameUnder, lastHeld, lineMaker, numberOf, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
+import { cameUnder, lastHeld, lineMaker, numberOf, openedWith, threadActivity, threadSetup, toggleLine, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
@@ -134,7 +134,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // its next scroll end it holds every resize to the list's end, so a row growing below would move the screen. So when
   // rows arrive above, everything stays as drawn for one painted frame, in which Virtua measures what was drawn before
   // they came; then they go in, and the rows from the old first on stay as drawn until Virtua's scroll end, the only
-  // place it leaves that mode. Virtua is pinned at 0.54.2: an upgrade must re-run the prepend and both-ends checks.
+  // place it leaves that mode. A Virtua upgrade must re-run the prepend and both-ends checks.
   const drawn = useRef<readonly Line[]>([]);
   const held = useRef<readonly Line[] | null>(null);
   // Older rows waiting for a painted frame: false while they wait, true once it has passed.
@@ -253,11 +253,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     (id: string) => {
       // What the user opens stays where it is instead of the list following the bottom.
       follow.peek();
-      setOpen((was) => {
-        const next = new Set(was);
-        if (!next.delete(id)) next.add(id);
-        return next;
-      });
+      setOpen((was) => toggleLine(was, id, drawnData.current));
     },
     [follow, setOpen],
   );
@@ -289,8 +285,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     sent: (cid) => {
       sourceRef.current.latest?.();
       follow.pending = cid;
-      // Once the bubble is drawn in the footer.
-      requestAnimationFrame(() => follow.place());
+      // Release the end snap before the pending bubble grows the footer.
+      follow.place();
     },
   }), [follow, running]);
 
@@ -326,7 +322,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     addEventListener("pointerup", follow.release);
     addEventListener("pointercancel", follow.release);
     const observer = new ResizeObserver(() => {
-      follow.resized();
+      follow.measured();
       fill();
     });
     observer.observe(el);
@@ -369,7 +365,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     const fresh = after === null ? cameUnder(drawnData.current, data) : [];
     drawnData.current = data;
     follow.redrawn();
-    follow.resized();
+    if (phase === "idle") follow.measured();
+    else follow.resized();
     if (fresh.length && follow.el) fadeIn(follow.el, fresh);
     fill();
   }, [follow, data]);
@@ -447,7 +444,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             {after !== null && <Newer after={after} newer={source.newer} />}
             {line && <div className="pt-3"><LiveLine line={line} turn={last?.status === "running" || last?.held ? last.id : undefined} /></div>}
             {/* With no rows yet, the footer is the first row, with a first row's gap (rows.tsx). */}
-            {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${rows.length > 0 ? "pt-3" : "pt-8"} empty:hidden`}>{footer}</div>}
+            {/* SentBubbles adds 20 above its first bubble. Match a steer's 24 or a new turn's 32. */}
+            {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${!rows.length ? "pt-8" : running && follow.pending ? "pt-1" : "pt-3"} empty:hidden`}>{footer}</div>}
             <Spacer space={space} />
           </div>
           <div data-end aria-hidden className="end-snap-target" />

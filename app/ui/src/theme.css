@@ -2048,9 +2048,13 @@
   opacity: var(--sidebar-fold);
   overflow: clip;
 }
-/* The fold's own spring and sidebar resize move the room, tabs and nav: they don't ease meanwhile. */
+/* The fold and either pane's drag move the tabs and nav. Only check the two pane edges here:
+   a descendant :has() invalidates the entire window on changes deep inside a chat. */
 [data-paging] :is(.sidebar-room, .titlebar-clear, .titlebar-nav),
-[data-slot="sidebar-wrapper"]:has([data-resizing]) :is(.titlebar-nav, .session-tab-bar[data-slot]) {
+[data-slot="sidebar-wrapper"]:has(
+  > [data-slot="sidebar-panel"] > [data-resizing],
+  > .content-card > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing]
+) > :is(.titlebar-nav, .session-tab-bar[data-slot]) {
   transition: none;
 }
 /* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
