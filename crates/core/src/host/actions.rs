@@ -157,7 +157,7 @@ impl Pr {
         };
         match gh(repo, self.account.as_deref()) {
             Some(gh) => Ok((repo, gh)),
-            None => err(super::no_gh(repo, self.account.as_deref())),
+            None => err(self.no_gh(repo, self.account.as_deref())),
         }
     }
 

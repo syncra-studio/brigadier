@@ -92,7 +92,7 @@ export function SpacePage({ space, projects, rows }: { space: Space; projects: S
         <div className={CARD}>
           <ThemeRow label="Theme" space={space} onChange={save} />
         </div>
-        {/* A project takes these from the space it is in, never from All spaces. */}
+        {/* A project follows the space it is in, never All spaces. */}
         {!isAll && <AccountsCard space={space} onChange={save} />}
         <section className="flex shrink-0 flex-col gap-1.5">
           <h3 className="px-1 text-xs font-medium text-faint-foreground">Projects</h3>

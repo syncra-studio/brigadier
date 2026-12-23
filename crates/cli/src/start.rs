@@ -89,8 +89,8 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
             let command = parts_of.clone().any(|p| p["kind"] == "command")
                 || core::message::typed_in(&spec, text, &parts)?;
             // Nor does its child have the token of a GitHub login or agent account picked since.
-            let login = project.as_ref().and_then(|p| p.github_account.clone());
-            let moved = login.unwrap_or_default() != gh || warm_account != spec.starts_on;
+            let login = login_of(data, project.as_ref());
+            let moved = login != gh || warm_account != spec.starts_on;
             if warmed && (command || moved || project.as_ref().is_some_and(scripts)) {
                 let unknown = json!({"event": "retuned", "setup": {"unknown": true}});
                 owner::call(data, &spec.id, json!({"op": "note", "data": unknown}))?;
@@ -106,6 +106,12 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         None => Ok(json!({"ok": true, "id": spec.id})),
     }
+}
+
+/// The GitHub account a launch in `project` takes, as the `WARM` mark keeps it; "" for none.
+fn login_of(data: &Path, project: Option<&core::projects::Project>) -> String {
+    let pick = project.and_then(|p| core::projects::account(data, p).ok()?);
+    pick.map(|(login, _)| login).unwrap_or_default()
 }
 
 /// Whether a new worktree's first launch runs the project's setup or background script first.
@@ -251,8 +257,8 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         // Marked before its record is written, so no list ever shows it.
         if warm {
             fs::create_dir_all(&dir)?;
-            let login = project.as_ref().and_then(|p| p.github_account.clone());
-            fs::write(dir.join(core::WARM), login.unwrap_or_default())?;
+            let login = login_of(data, project.as_ref());
+            fs::write(dir.join(core::WARM), login)?;
         }
         // A loose chat's space goes first, so its row never shows in another: `--space`'s, else the
         // first (spaces.ts). Never holds up its start.

@@ -103,38 +103,43 @@ impl Places {
     ) -> io::Result<String> {
         if let Some(tab) = tab {
             core::check_id(tab)?;
-            if let Some(id) = crate::tabs::profile(data, session, tab) {
-                return Ok(if self.known(&id).is_ok() {
-                    id
-                } else {
-                    self.default_id.clone()
-                });
+            if let Some(id) = crate::tabs::profile(data, session, tab)
+                && self.known(&id).is_ok()
+            {
+                return Ok(id);
             }
         }
+        // One deleted counts as no pick, at every level: the next answers.
         let known = |id: &String| self.known(id).is_ok();
+        let of_project = |id: &str| {
+            let spaces = core::spaces::read(data).ok()?;
+            let project = core::projects::get(data, id).ok()?;
+            core::projects::browser_profile(&project, &spaces, |id| self.known(id).is_ok())
+        };
         let of_site = || {
             let site = url.and_then(site_key)?;
             self.sites.get(&site).cloned().filter(known)
         };
         let default = || self.default_id.clone();
-        // Home has no chat to remember a pick for: the site decides, then where Home stands.
+        // Home has no chat to remember a pick for: the site decides, then where Home stands, its
+        // project (and that one's space) or its space.
         if session == "-" || session == crate::HOME_DRAFT {
-            let of_project = || core::projects::get(data, project?).ok()?.browser_profile;
             let of_space = || {
                 let spaces = core::spaces::read(data).ok()?.spaces;
                 let space = spaces.into_iter().find(|s| Some(s.id.as_str()) == space)?;
                 space.browser_profile
             };
-            return Ok(of_site()
-                .or_else(|| of_project().filter(known))
-                .or_else(|| of_space().filter(known))
-                .unwrap_or_else(default));
+            let here = || match project {
+                Some(id) => of_project(id),
+                None => of_space().filter(known),
+            };
+            return Ok(of_site().or_else(here).unwrap_or_else(default));
         }
         let mut seen = HashSet::new();
         let mut at = Some(session.to_string());
-        // The nearest session's project pick, or its space's for a loose chat, used when no session
-        // on the way picked [D769].
-        let mut of_project = None;
+        // The nearest session's project's (its own, else its space's), or a loose chat's space's,
+        // used when no session on the way picked [D769].
+        let mut placed = None;
         while let Some(id) = at.filter(|id| id != "-") {
             if id != crate::HOME_DRAFT {
                 core::check_id(&id)?;
@@ -142,40 +147,30 @@ impl Places {
             if !seen.insert(id.clone()) {
                 break;
             }
-            if let Some(picked) = self.sessions.get(&id) {
-                return Ok(if self.known(picked).is_ok() {
-                    picked.clone()
-                } else {
-                    self.default_id.clone()
-                });
+            if let Some(picked) = self.sessions.get(&id).filter(|id| known(id)) {
+                return Ok(picked.clone());
             }
             if id == crate::HOME_DRAFT {
                 break;
             }
             let next = parent(data, &id)?;
             // A loose chat's is its space's; a side chat's or worker's, its parent's.
-            if of_project.is_none() {
-                of_project = core::load(data, &id)
+            if placed.is_none() {
+                placed = core::load(data, &id)
                     .ok()
                     .and_then(|spec| match spec.project {
-                        Some(p) => core::projects::get(data, &p).ok()?.browser_profile,
+                        Some(p) => Some(of_project(&p)),
                         None if next.is_some() => None,
-                        None => {
-                            let s = core::spaces::read(data).ok()?;
+                        None => Some(core::spaces::read(data).ok().and_then(|s| {
                             let at = s.of_chat(&id, None);
-                            s.spaces
-                                .iter()
-                                .find(|x| x.id == at)?
-                                .browser_profile
-                                .clone()
-                        }
-                    })
-                    .filter(known);
+                            let space = s.spaces.iter().find(|x| x.id == at)?;
+                            space.browser_profile.clone().filter(known)
+                        })),
+                    });
             }
             at = next;
         }
-        // One whose project's move was cut short by a crash is the default one too.
-        Ok(of_project.or_else(of_site).unwrap_or_else(default))
+        Ok(placed.flatten().or_else(of_site).unwrap_or_else(default))
     }
 
     pub fn run(&mut self, data: &Path, session: &str, args: &[String]) -> io::Result<Value> {
@@ -283,11 +278,7 @@ impl Places {
                             return Err(io::Error::other("The last profile can't be deleted"));
                         }
                         self.profiles[at].deleting = true;
-                        for profile in self.sessions.values_mut() {
-                            if profile == id {
-                                *profile = self.default_id.clone();
-                            }
-                        }
+                        self.sessions.retain(|_, profile| profile != id);
                         self.sites.retain(|_, profile| profile != id);
                     }
                 }
@@ -298,7 +289,7 @@ impl Places {
             self.write(data)?;
         }
         if matches!(op, "delete-mark" | "forget") {
-            core::projects::to_default_profile(data, Some(get(1)?))?;
+            core::projects::drop_profile(data, get(1)?)?;
         }
         let mut out = serde_json::to_value(&*self)?;
         out["ok"] = true.into();

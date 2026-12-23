@@ -133,7 +133,7 @@ impl Pr {
         match repo.kind {
             Kind::GitHub => {
                 let gh =
-                    gh(repo, self.pick(repo)).ok_or_else(|| super::no_gh(repo, self.pick(repo)))?;
+                    gh(repo, self.pick(repo)).ok_or_else(|| self.no_gh(repo, self.pick(repo)))?;
                 let repos: Vec<String> = repos.iter().map(|r| format!("repo:{}", r.path)).collect();
                 let scope = format!("{} is:pr", repos.join(" "));
                 self.search_as(&gh, repo, &scope, queries, after, many_hosts)
