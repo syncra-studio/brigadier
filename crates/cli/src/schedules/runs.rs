@@ -109,8 +109,9 @@ fn new_session(data: &Path) -> String {
     }
 }
 
-/// The options that only pick who works in a chat, or what it's told; the rest say where it is.
-const TOLD: [&str; 7] = [
+/// The options that only pick who works in a chat, what it's told, or its space, which a run's chat
+/// leaves for Scheduled; the rest say where it is.
+const TOLD: [&str; 8] = [
     "--text",
     "--parts",
     "--backend",
@@ -118,6 +119,7 @@ const TOLD: [&str; 7] = [
     "--effort",
     "--account",
     "--level",
+    "--space",
 ];
 
 /// `start`'s options that say where its chat works.

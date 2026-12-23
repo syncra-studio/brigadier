@@ -130,8 +130,8 @@ fn gone(dir: &Path) -> bool {
     core::worktrees::folder(dir).is_some_and(|p| !p.exists())
 }
 
-/// Whether chat `sid`'s worktree is gone and its branch too, so no run can go on there.
+/// Whether chat `sid`'s worktree is gone and all its work with it, so no run can go on there.
 pub(super) fn lost(data: &Path, sid: &str) -> bool {
     let dir = core::session_dir(data, sid);
-    gone(&dir) && matches!(core::worktrees::branch(&dir), Ok(None))
+    gone(&dir) && matches!(core::worktrees::unrestorable(&dir), Ok(true))
 }

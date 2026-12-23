@@ -168,6 +168,12 @@ impl Freed {
         format!("{REFS}{}", self.branch)
     }
 
+    /// Whether its commit is still there for `bring_back`.
+    pub(super) fn there(&self, repo: &Path) -> bool {
+        let commit = format!("{}^{{commit}}", self.commit);
+        git(repo, &["cat-file", "-e", &commit]).is_ok()
+    }
+
     /// Its branch, while the ref keeps a commit its base doesn't hold: one tucked away unmerged
     /// (`base_at` none) or whose base was reset past the commit that proved it landed.
     pub(super) fn unmerged(&self, owned: &Owned) -> Option<String> {
