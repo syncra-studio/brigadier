@@ -227,7 +227,7 @@ fn of(dir: &Path, fold: &Fold, all: &[Proc], fresh: Duration, links: &mut Links)
             .filter(|c| !c.exited)
             .map(|c| (c.pid, c.start_us)),
     );
-    let owned = owned_in(dir, all, fresh);
+    let owned = by_owner(dir, all, Some(fresh), |id, me| id.is_some() && id == me);
     if seeds.is_empty() && owned.is_empty() && links.is_empty() {
         return vec![];
     }
@@ -247,51 +247,31 @@ fn of(dir: &Path, fold: &Fold, all: &[Proc], fresh: Duration, links: &mut Links)
     grow(dir, &all, &seeds, links)
 }
 
-fn with_marks<T>(
+/// The processes in `all` whose session `keep` takes, given it and this one's id; who owns each is
+/// read again where it's older than `fresh`.
+fn by_owner(
     dir: &Path,
     all: &[Proc],
     fresh: Option<Duration>,
-    f: impl FnOnce(&Marks) -> T,
-) -> T {
+    keep: impl Fn(Option<&str>, Option<&str>) -> bool,
+) -> Vec<Proc> {
     let mut marks = MARKS.lock().unwrap_or_else(|e| e.into_inner());
     let marks = marks.get_or_insert_default();
-    if let Some(fresh) = fresh {
-        let stale = |(t, root): &(Instant, PathBuf)| t.elapsed() >= fresh || *root != sessions(dir);
-        if marks.at.as_ref().is_none_or(stale) {
-            marks.read(dir, all);
-        }
+    let stale =
+        |(t, root): &(Instant, PathBuf), fresh| t.elapsed() >= fresh || *root != sessions(dir);
+    if fresh.is_some_and(|f| marks.at.as_ref().is_none_or(|at| stale(at, f))) {
+        marks.read(dir, all);
     }
-    f(marks)
-}
-
-/// Processes in `all` known to belong to this session.
-fn owned_in(dir: &Path, all: &[Proc], fresh: Duration) -> Vec<Proc> {
     let me = dir.file_name().and_then(|n| n.to_str());
-    with_marks(dir, all, Some(fresh), |marks| {
-        all.iter()
-            .filter(|p| {
-                marks.owner.get(&(p.pid, p.start_us)).map(String::as_str) == me && me.is_some()
-            })
-            .copied()
-            .collect()
-    })
+    let owner = |p: &Proc| marks.owner.get(&(p.pid, p.start_us)).map(String::as_str);
+    (all.iter().filter(|p| keep(owner(p), me)))
+        .copied()
+        .collect()
 }
 
 /// Every process in `all` except those known to belong to another session.
 fn not_others(dir: &Path, all: &[Proc], fresh: Option<Duration>) -> Vec<Proc> {
-    let me = dir.file_name().and_then(|n| n.to_str());
-    with_marks(dir, all, fresh, |marks| {
-        all.iter()
-            .filter(|p| {
-                marks
-                    .owner
-                    .get(&(p.pid, p.start_us))
-                    .map(String::as_str)
-                    .is_none_or(|id| Some(id) == me)
-            })
-            .copied()
-            .collect()
-    })
+    by_owner(dir, all, fresh, |id, me| id.is_none() || id == me)
 }
 
 fn under_shared(dir: &Path, p: &Proc, at: &HashMap<i32, &Proc>) -> bool {
