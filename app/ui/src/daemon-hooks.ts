@@ -87,12 +87,12 @@ if (typeof document !== "undefined") {
   });
 }
 
-/** Listeners by key, told only of their own key's changes. `deferWhenHidden` pauses UI-only updates while the window is hidden. */
+/** Listeners by key, told only of their own key's changes. `deferWhenHidden` pauses UI-only updates while the window is hidden, once its first screen is in: one that loads covered is ready when it shows. */
 function channel(deferWhenHidden = false) {
   const byKey = new Map<string, Set<Listener>>();
   const mark = (listeners: Set<Listener> | undefined) => {
     if (!listeners) return;
-    if (deferWhenHidden && typeof document !== "undefined" && document.hidden) {
+    if (deferWhenHidden && typeof document !== "undefined" && document.hidden && !document.getElementById("splash")) {
       heldDirty.add(listeners);
       return;
     }

@@ -21,7 +21,7 @@ const launchClock = () => {
 };
 const stillMark = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Fades the launch screen (index.html) out over the first screen once its mark has drained to white, no longer saying it’s still starting, and held a moment; at once under the intro, which needs the window clear. */
+/** Fades the launch screen (index.html) out over the first screen once its mark has drained to white, no longer saying it’s still starting, and held a moment; at once in a covered window, and under the intro, which needs the window clear. */
 export function endLaunchScreen(now = false): void {
   const splash = document.getElementById("splash");
   if (!splash || (!now && lastLoop < Infinity)) return;
@@ -33,7 +33,7 @@ export function endLaunchScreen(now = false): void {
     // A timer, not transitionend: a covered window runs no transitions.
     setTimeout(() => splash.remove(), now ? 0 : (parseFloat(style.transitionDelay) + parseFloat(style.transitionDuration)) * 1000);
   };
-  if (now || stillMark()) leave();
+  if (now || document.hidden || stillMark()) leave();
   else setTimeout(leave, ((lastLoop + 1) * LOOP_S - s) * 1000);
 }
 
