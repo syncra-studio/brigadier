@@ -21,6 +21,8 @@ const ENTER = FadeIn.duration(180);
 
 /** `dated`: a user's message with its date above, as `datedMessages` says; `fresh`: it just came, at the newest row. */
 export const Row = memo(function Row({ line, onToggle, dated, fresh, session, mac }: { line: Line; onToggle: (id: string) => void; dated?: boolean; fresh?: boolean; session?: string; mac?: string }) {
+  // A widget's response is shown on its widget: a computer yet to update still sends a message for it.
+  if (line.type === "item" && line.item.kind === "message" && line.item.draft?.a2ui) return null;
   const at = dated && line.type === "item" && line.item.kind === "message" ? line.item.sentAt : undefined;
   return (
     <Reanimated.View entering={fresh ? ENTER : undefined} style={{ paddingTop: GAPS[line.gap] }}>
