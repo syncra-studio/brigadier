@@ -156,6 +156,7 @@ async function check(url: string, viewport: Viewport = "desktop"): Promise<Check
 }
 
 export function installMockupCheck(): void {
+  handleFromApp("brigadier:presses", (event) => presses.get(event.sender) ?? 0);
   handleFromApp("brigadier:mockup-check", (_event, url: string, viewport?: Viewport) =>
     check(String(url), viewport === "mobile" ? "mobile" : "desktop"),
   );
@@ -203,7 +204,9 @@ const HEADERS = {
 };
 
 const HTML = "text/html; charset=utf-8";
-const DRAWING_HEAD = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script></head><body>';
+// What the page's own scroller takes, as `inner` in the thread has it, stays the page's.
+const WHEEL = '<script>addEventListener("wheel", (e) => e.defaultPrevented || e.ctrlKey || e.shiftKey || (e.deltaY < 0 && e.composedPath().some((n) => n.scrollTop > 0)) || parent.postMessage({ brigadier: 1, type: "wheel", x: e.deltaX, y: e.deltaY }, "*"), { passive: true })</script>';
+const DRAWING_HEAD = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script>' + WHEEL + "</head><body>";
 
 /**
  * Serves a board frame's standalone page at `mockup://<session>/<frame>/page` from
@@ -239,9 +242,15 @@ export function serveMockupPages(dataDir: string, uiDist: string, theme: string)
   session.fromPartition(PARTITION).protocol.handle("mockup", handler);
 }
 
+const presses = new WeakMap<Electron.WebContents, number>();
+
 /** Guards sandboxed `mockup:` iframes and local preview iframes hosted inside the app page: each stays on its own origin. */
 export function guardMockupFrames(contents: Electron.WebContents): void {
   contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+  // The user's presses, in its frames too: a drawing sends one message for each (thread/drawing-frame.tsx).
+  const pressed = () => void presses.set(contents, (presses.get(contents) ?? 0) + 1);
+  contents.on("before-mouse-event", (_event, mouse) => mouse.type === "mouseDown" && pressed());
+  contents.on("before-input-event", (_event, input) => input.type === "keyDown" && !input.isAutoRepeat && pressed());
   contents.on("will-frame-navigate", (details) => {
     const own = details.frame?.url ?? "";
     if (details.isMainFrame) return;

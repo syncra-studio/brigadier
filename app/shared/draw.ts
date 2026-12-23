@@ -24,7 +24,8 @@ export type FromPage =
   | { type: "values"; values: DrawValue[]; valid: boolean }
   | { type: "ask"; text: string }
   | { type: "error"; message: string }
-  | { type: "state"; state: string };
+  | { type: "state"; state: string }
+  | { type: "wheel"; x: number; y: number };
 export type ToPage = { type: "init"; state: string | null; theme: DrawTheme } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" };
 
 const STATE_BYTES = 16 * 1024;
@@ -62,6 +63,8 @@ export function fromPage(data: unknown): FromPage | null {
       return typeof said.message === "string" ? { type: "error", message: said.message.slice(0, 2_000) } : null;
     case "state":
       return words(said.state, STATE_BYTES) && new TextEncoder().encode(said.state).length <= STATE_BYTES ? { type: "state", state: said.state } : null;
+    case "wheel":
+      return Number.isFinite(said.x) && Number.isFinite(said.y) ? { type: "wheel", x: said.x as number, y: said.y as number } : null;
     default:
       return null;
   }

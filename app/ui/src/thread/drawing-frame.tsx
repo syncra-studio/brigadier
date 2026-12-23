@@ -24,18 +24,18 @@ function themeNow(): DrawTheme {
   return { scheme: getComputedStyle(root).colorScheme === "light" ? "light" : "dark", vars };
 }
 
-let spent = false;
-/**
- * Whether the user just pressed something in `frame`, true once a press: the browser counts a press for some seconds,
- * so after one is taken the next waits till those are over.
- */
-export function pressedIn(frame: HTMLIFrameElement | null): boolean {
-  if (spent || !frame || document.activeElement !== frame || !navigator.userActivation.isActive) return false;
-  spent = true;
+/** The press last taken, as main counts them; none once the browser counts it no more, for one main can't hear (a touch). */
+let taken: number | undefined;
+/** Whether the user just pressed something in `frame`, true once a press. */
+export async function pressedIn(frame: HTMLIFrameElement | null): Promise<boolean> {
+  if (!frame || document.activeElement !== frame || !navigator.userActivation.isActive) return false;
+  const press = (await window.brigadier?.presses?.()) ?? 0;
+  if (taken === press) return false;
+  taken = press;
   const timer = setInterval(() => {
     if (navigator.userActivation.isActive) return;
     clearInterval(timer);
-    spent = false;
+    if (taken === press) taken = undefined;
   }, 100);
   return true;
 }
@@ -63,6 +63,8 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, onSaid, onSilent
       keep(heights, src, said.px);
       setHeight(said.px);
     } else if (said.type === "state") keep(states, keptBy, said.state);
+    // The thread hears it as over any other row: it scrolls by itself, but its listeners don't hear a frame's wheel.
+    else if (said.type === "wheel") ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaX: said.x, deltaY: said.y, bubbles: true }));
     else {
       if (said.type === "ready") {
         tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeNow() });

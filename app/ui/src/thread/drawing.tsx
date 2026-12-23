@@ -85,7 +85,7 @@ export function DrawingRow({ item }: Row) {
     else if (said.type === "values") {
       setFilled({ rev, values: said.values, valid: said.valid });
       if (said.valid) setMissing(false);
-    } else if (said.type === "ask" && able && pressedIn(frame.current)) void sendMessage(daemonRun, able, said.text);
+    } else if (said.type === "ask" && able) void pressedIn(frame.current).then((pressed) => pressed && void sendMessage(daemonRun, able, said.text));
   };
   const page = (
     <DrawingFrame key={rev} ref={frame} src={`mockup://${session}/${drawing}/${rev}`} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
