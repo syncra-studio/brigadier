@@ -4,9 +4,10 @@
 // the user answers, the offer runs out or the tab's page goes. Nothing logs one.
 import { randomUUID } from "node:crypto";
 
-import type { WebContents } from "electron";
+import type { WebContents, WebFrameMain } from "electron";
 
 import { handleFromApp } from "./appPage";
+import { sameSite, siteOfUrl } from "./browserFillSecret";
 import { profileOfStorage } from "./profiles";
 
 /** A sign-in is judged by the next this long: a page without its password box means it worked. */
@@ -30,8 +31,33 @@ function loginSite(url: string): string | null {
   }
 }
 
+/** Tells the app's page whether a guest shows a box a saved login goes in, in any frame a fill reaches. */
+function tellTakesLogin(guest: WebContents): void {
+  const from = guest.id;
+  const frames = new Set<WebFrameMain>();
+  let told = false;
+  const tell = () => {
+    for (const frame of frames) if (frame.isDestroyed()) frames.delete(frame);
+    const host = guest.hostWebContents;
+    if (told === frames.size > 0 || !host || host.isDestroyed()) return;
+    told = !told;
+    host.send("brigadier:guest-login", { from, takesLogin: told });
+  };
+  guest.ipc.on("brigadier:guest-takes-login", (event, takes: boolean) => {
+    const frame = event.senderFrame;
+    if (frame && takes && (frame === guest.mainFrame || sameSite(siteOfUrl(frame.url), siteOfUrl(guest.getURL())))) frames.add(frame);
+    else if (frame) frames.delete(frame);
+    tell();
+  });
+  guest.on("did-navigate", () => {
+    frames.clear();
+    tell();
+  });
+}
+
 /** Watches a tab's guest for the user's sign-ins. */
 export function installGuestLogins(guest: WebContents): void {
+  tellTakesLogin(guest);
   // An agent's temporary profile lives in memory only, so it has no folder: its sign-ins are never offered.
   if (!profileOfStorage(guest.session.storagePath ?? null)) return;
   const from = guest.id;

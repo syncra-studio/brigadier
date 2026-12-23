@@ -35,7 +35,10 @@ pub(super) fn wakes(
     }
     let between = matches!(state, "idle" | "idle_jobs" | "stopped" | "failed");
     let q = &e.marks.queue;
-    (results && crate::workers::will_deliver(data, id, state, f))
+    (between
+        && results
+        && !fold::resumable(f, state)
+        && crate::workers::will_deliver(data, id, state, f))
         || (between
             && !e.held.1.is_empty()
             && !fold::resumable(f, state)

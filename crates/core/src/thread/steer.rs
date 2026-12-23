@@ -61,36 +61,45 @@ impl Thread {
             .for_each(|v| *v = moved);
     }
 
-    /// A carried steer whose earlier turn replied before taking it: hide the optimistic steer
-    /// bubble in that ended turn (re-projecting it) so the new block draws the message at its top.
-    pub(super) fn move_carried_steer(&mut self, cid: &str, prev: Option<Open>, ts: u64) -> bool {
-        let floor = (self.turns.iter().rev())
-            .find(|t| !super::work::unseen(t) && t["id"] != cid)
-            .and_then(|t| t["id"].as_str())
-            .and_then(|id| self.first_rows.get(id).copied())
-            .unwrap_or_else(|| self.items.len());
-        let found = (floor..self.items.len()).rev().find(|&at| {
-            let r = &self.items[at];
-            r["kind"] == "message"
-                && r["steer"] == true
-                && r["hidden"] != true
-                && r["cid"] == cid
-                && r["turnId"] != cid
-        });
-        let Some(at) = found else {
-            return false;
-        };
-        let tid = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
-        self.hide(at);
-        self.changed_items.insert(at);
-        if let Some(mut prev) = prev.filter(|o| o.id == tid) {
-            let status = self.turns[prev.at]["status"]
-                .as_str()
-                .unwrap_or("done")
-                .to_string();
-            let ended = self.turns[prev.at]["endedAt"].as_u64().unwrap_or(ts);
+    /// Steers a new block's agent has still to take in, their earlier turn over: each bubble leaves
+    /// that ended turn (`prev`), to be drawn again where its agent takes it, in that order. `cid`
+    /// is the message the block opens with.
+    pub(super) fn move_carried_steers(&mut self, cid: &str, prev: Option<Open>, ts: u64) {
+        let waiting = self.fold.waiting.iter().filter_map(|w| w.cid.clone());
+        let cids: Vec<String> = waiting.chain([cid.to_string()]).collect();
+        self.take_back(&cids, prev, ts);
+    }
+
+    /// A steer its agent never read leaves the thread; whether `cid` was one's.
+    pub(super) fn refused_steer(&mut self, cid: &str, ts: u64) -> bool {
+        self.take_back(&[cid.to_string()], self.ended.clone(), ts)
+    }
+
+    /// These steers' bubbles go, and their ids with them, so the thread no longer says it has them;
+    /// their ended turn (`prev`) is shaped again. Whether any was there.
+    fn take_back(&mut self, cids: &[String], prev: Option<Open>, ts: u64) -> bool {
+        let (mut went, mut shape) = (false, false);
+        for cid in cids {
+            let bubble = |r: &Value| {
+                r["kind"] == "message" && r["steer"] == true && r["cid"] == cid.as_str()
+            };
+            let known = self.cids.contains(cid);
+            let Some(at) = known.then(|| self.items.iter().rposition(bubble)).flatten() else {
+                continue;
+            };
+            self.cids.remove(cid);
+            self.items[at].as_object_mut().map(|r| r.remove("cid"));
+            self.hide(at);
+            self.changed_items.insert(at);
+            shape |= (prev.as_ref()).is_some_and(|o| self.items[at]["turnId"] == o.id.as_str());
+            went = true;
+        }
+        if let Some(mut prev) = prev.filter(|_| shape) {
+            let turn = &self.turns[prev.at];
+            let status = turn["status"].as_str().unwrap_or("done").to_string();
+            let ended = turn["endedAt"].as_u64().unwrap_or(ts);
             self.project(&mut prev, Some((&status, ended)));
         }
-        true
+        went
     }
 }

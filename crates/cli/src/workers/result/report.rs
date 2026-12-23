@@ -433,11 +433,9 @@ pub(in crate::workers) fn write_as(
         }
         write_json(&path, &res)?;
     }
-    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
-    open(data, &l.parent);
     let link_path = dir.join("worker.json");
     if dir.exists()
-        && let Ok(lock) = crate::queue::hold(&dir)
+        && let Ok(_lock) = crate::queue::hold(&dir)
         && let Some(mut l) = read_json::<Link>(&link_path)
     {
         // With no commits of its own, nothing of its own waits to land: "Finished", not "not merged" [O18 N2].
@@ -446,13 +444,16 @@ pub(in crate::workers) fn write_as(
             "commits": commits, "added": added, "removed": removed, "cause": cause,
             "cut": how == "failed" && cut && error.is_none()});
         crate::routing::real(&dir, &mut l.ran);
-        write_json(&link_path, &l)?;
-        drop(lock);
-        // Its outcomes are its parent's asks; a turn the user started isn't one [D2038].
-        if spec.is_some() && !direct && !board {
-            let end = json!({"event": "outcome", "phase": "end", "how": how, "commits": commits, "at": res.at, "temporary": why.is_some(), "reason": why, "cause": cause});
-            let _ = owner::call(data, wid, json!({"op": "note", "data": end}));
-        }
+        let _ = write_json(&link_path, &l);
+    }
+    crate::queue::wake::now();
+    // Its row says how it ended before its parent hears it: never done in the chat, working beside it.
+    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
+    open(data, &l.parent);
+    // Its outcomes are its parent's asks; a turn the user started isn't one [D2038].
+    if dir.exists() && spec.is_some() && !direct && !board {
+        let end = json!({"event": "outcome", "phase": "end", "how": how, "commits": commits, "at": res.at, "temporary": why.is_some(), "reason": why, "cause": cause});
+        let _ = owner::call(data, wid, json!({"op": "note", "data": end}));
     }
     // Its end row, after its record, which says whether Brigadier cut it: a review's, whose result
     // goes to the work it reviewed [D115, D456], and a turn the user started's, its words quiet

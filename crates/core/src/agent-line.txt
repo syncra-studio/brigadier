@@ -1,1 +1,1 @@
-Temp files: `$TMPDIR`, no bare mktemp. Search the project or a named folder, never from / or ~: the system may ask the user about private folders.
+Temp files: `$TMPDIR`, no bare mktemp; don't delete them, Brigadier does. Search the project or a named folder, never from / or ~: the system may ask the user about private folders.

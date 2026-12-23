@@ -5,6 +5,7 @@
 
 use super::{Open, Thread};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 fn kind(r: &Value) -> &str {
     r["kind"].as_str().unwrap_or("")
@@ -15,15 +16,12 @@ fn steer(r: &Value) -> bool {
     kind(r) == "message" && r["role"] == "user" && r["steer"] == true && r["origin"] != "system"
 }
 
-/// A row above the turn's work that opens it: its message and the lines about the model or limit
-/// it runs on.
+/// A row above the turn's work that opens it: its message and the lines about the model it
+/// runs on.
 fn opening(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user" && r["steer"] != true,
-        "line" => matches!(
-            r["reason"].as_str(),
-            Some("model" | "limit-reset" | "retried")
-        ),
+        "line" => matches!(r["reason"].as_str(), Some("model" | "retried")),
         "switch" | "forked" => true,
         "notice" => r["reason"] == "untrusted",
         _ => false,
@@ -31,7 +29,7 @@ fn opening(r: &Value) -> bool {
 }
 
 /// A row a turn's work goes under. A worker's line never is: it is work, under the header.
-pub(super) fn above(r: &Value) -> bool {
+fn above(r: &Value) -> bool {
     r["hidden"] == true || opening(r)
 }
 
@@ -93,8 +91,14 @@ fn trigger(r: &Value) -> bool {
     }
 }
 
-/// An assistant reply that stays shown for what comes right after it, no work between.
-fn retained(r: &Value, next: Option<&Value>) -> bool {
+/// It still runs, or waits to.
+fn runs(r: &Value) -> bool {
+    matches!(r["progress"].as_str(), Some("running" | "pending"))
+}
+
+/// An assistant reply that stays shown for what comes right after it, no work between; `ends`:
+/// that is a reply that stays with only thoughts after it, or its turn's answer.
+fn retained(r: &Value, next: Option<&Value>, ends: bool) -> bool {
     let reply = kind(r) == "message" && r["role"] == "assistant" && r["commentary"] != true;
     let Some(n) = next.filter(|_| reply) else {
         return false;
@@ -106,7 +110,7 @@ fn retained(r: &Value, next: Option<&Value>) -> bool {
         "question" | "approval" => asks_user(n),
         "board" | "a2ui" | "drawing" => true,
         "message" if steer(n) => !text.is_empty() && !(len < 40 && cut),
-        "message" => n["role"] == "assistant" && (len >= 80 || text.contains('\n')) && !cut,
+        "message" => ends && n["role"] == "assistant" && (len >= 80 || text.contains('\n')) && !cut,
         _ => false,
     }
 }
@@ -139,10 +143,8 @@ impl Thread {
     /// `o`'s rows as they show: live, or settled (`end`: its status and when it ended), when its
     /// final reply is marked and its folds go out as its Work, by turn id.
     pub(super) fn project(&mut self, o: &mut Open, end: Option<(&str, u64)>) {
-        let rows: Vec<usize> = (o.from..self.items.len())
-            .filter(|&at| self.items[at]["turnId"] == o.id.as_str())
-            .collect();
-        let quiet = self.quieten(o, &rows);
+        let quiet = self.quieten(o);
+        let rows = self.rows_of(o);
         let items = &self.items;
         let start = (rows.iter())
             .position(|&at| !above(&items[at]))
@@ -150,7 +152,9 @@ impl Thread {
         let body = &rows[start..];
         let row = |i: usize| &items[body[i]];
         let vis: Vec<bool> = (0..body.len()).map(|i| row(i)["hidden"] != true).collect();
-        let (mut first_cut, mut tail, mut wants_answer) = (None, 0, false);
+        // The answer to a message taken mid-turn: said before any more work, or in more than a
+        // line; one line between steps is only a word on them.
+        let (mut tail, mut wants_answer, mut worked) = (0, false, false);
         let mut answer = vec![false; body.len()];
         for i in 0..body.len() {
             if !vis[i] {
@@ -158,30 +162,50 @@ impl Thread {
             }
             let r = row(i);
             if steer(r) {
-                first_cut.get_or_insert(i);
                 tail = i + 1;
-                wants_answer = true;
-            } else if wants_answer && kind(r) == "message" && r["role"] == "assistant" {
-                answer[i] = true;
-                wants_answer = false;
+                (wants_answer, worked) = (true, false);
+            } else if kind(r) != "message" {
+                worked |= real(r);
+            } else if wants_answer && r["role"] == "assistant" {
+                let lines = r["text"].as_str().unwrap_or("").trim().contains('\n');
+                answer[i] = !worked || lines;
+                wants_answer = !answer[i];
             }
         }
         let last = (end.and(o.answer).map(|n| n as usize - 1))
             .and_then(|at| (tail..body.len()).find(|&i| body[i] == at && vis[i]));
         let pinned = o.kept_till(u64::MAX);
-        // Under the user's words taken mid-turn, a worker line is out of sight of its header:
-        // it folds with the rest; running subagents and "still running" stay shown.
-        let strays = |i: usize| {
-            first_cut.is_some_and(|c| i > c) && matches!(kind(row(i)), "team" | "team_step")
-        };
         let mut kept = vec![false; body.len()];
-        let mut next = None;
+        let (mut next, mut after) = (None, false);
+        // While it runs, also the agent's latest words, the run of steps it is in, what still runs
+        // or waits, and a worker that failed or waits on the user.
+        let live = end.is_none();
+        let latest = (0..body.len()).rfind(|&i| {
+            live && vis[i] && kind(row(i)) == "message" && row(i)["role"] == "assistant"
+        });
+        let asks = |r: &Value| {
+            let has = |k: &str, w: &str| r[k].as_array().is_some_and(|a| a.iter().any(|x| x == w));
+            r["word"] == "started"
+                && (self.asking.iter()).any(|w| has("workers", w) && !has("done", w))
+        };
+        let mut going: BTreeSet<usize> = o.group.into_iter().filter(|_| live).collect();
         for i in (0..body.len()).rev().filter(|&i| vis[i]) {
+            if live && runs(row(i)) {
+                going.insert(self.member.get(&body[i]).copied().unwrap_or(body[i]));
+            }
+            let ends = next.is_some_and(|j: usize| kept[j]) && !(live && after);
+            after |= kind(row(i)) != "message" && real(row(i));
             kept[i] = always_kept(row(i))
-                || (!strays(i) && pinned.binary_search(&(body[i] as u64 + 1)).is_ok())
+                || pinned.binary_search(&(body[i] as u64 + 1)).is_ok()
                 || Some(i) == last
                 || answer[i]
-                || retained(row(i), next.map(row));
+                || Some(i) == latest
+                || going.contains(&body[i])
+                || live
+                    && (row(i)["word"] == "failed"
+                        || asks(row(i))
+                        || self.pending.contains(&body[i]))
+                || retained(row(i), next.map(row), ends);
             if !matches!(kind(row(i)), "reasoning" | "compaction" | "group") {
                 next = Some(i);
             }
@@ -189,24 +213,24 @@ impl Thread {
         let n = |i: usize| body[i] as u64 + 1;
         let shown = |i: &usize| kept[*i] && vis[*i];
         let kept_ns: Vec<u64> = (0..body.len()).filter(shown).map(n).collect();
-        let work = |i: usize| {
-            let r = row(i);
-            vis[i] && !kept[i] && (kind(r) != "message" && real(r) || r["commentary"] == true)
-        };
-        let live = end.is_none() && !quiet;
+        // A run that shows says its own steps; one of workers' lines alone has none to say yet.
+        let stepped: BTreeSet<usize> = (0..body.len())
+            .filter(|&i| vis[i] && !matches!(kind(row(i)), "reasoning" | "team" | "team_step"))
+            .filter_map(|i| self.member.get(&body[i]).copied())
+            .filter(|g| going.contains(g))
+            .collect();
+        let said = |i: usize| (self.member.get(&body[i])).is_some_and(|g| stepped.contains(g));
+        let work = |i: usize| vis[i] && !kept[i] && real(row(i)) && !said(i);
+        let shows = live && !quiet;
         // Its header sits over its first row, whatever that is, or where that will be, so none
         // comes late or moves.
         let first = body.first().map_or(items.len(), |&at| at) as u64 + 1;
         let fields = [
             ("kept", Some(json!(kept_ns))),
+            ("workStart", live.then(|| json!(shows.then_some(first)))),
             (
-                "workStart",
-                end.is_none().then(|| json!(live.then_some(first))),
-            ),
-            (
-                "liveFoldable",
-                end.is_none()
-                    .then(|| json!(live && (0..body.len()).any(work))),
+                "liveFolds",
+                live.then(|| json!(shows && (0..body.len()).any(work))),
             ),
         ];
         // Only its last reply, once settled, reads as its answer.
@@ -223,7 +247,14 @@ impl Thread {
         if let Some((status, ended)) = settled {
             let free: Vec<usize> = (0..body.len()).filter(|&i| vis[i] && !kept[i]).collect();
             let drawn = |i: usize| vis[i] && !matches!(kind(row(i)), "reasoning" | "group");
-            if (0..body.len()).any(drawn) {
+            // Another session's message its agent took and had nothing to say to: the header says so,
+            // over no work at all too, or the message looks ignored.
+            let silent = status == "done"
+                && kept_ns.is_empty()
+                && rows[..start]
+                    .iter()
+                    .any(|&at| items[at]["origin"] == "peer");
+            if silent || (0..body.len()).any(drawn) {
                 // The header it showed live stays, over an empty span when nothing folds.
                 let works = free.iter().any(|&i| real(row(i)));
                 let b = free.last().filter(|_| works).map_or(first - 1, |&i| n(i));
@@ -246,6 +277,11 @@ impl Thread {
                 }
                 if denied > 0 {
                     fold["denied"] = denied.into();
+                }
+                if silent {
+                    fold["silent"] = true.into();
+                } else if o.silent && last.is_none() {
+                    fold["waits"] = true.into();
                 }
                 if matches!(fold_kind, "stopped" | "failed") {
                     fold["openWhenLatest"] = true.into();
@@ -333,28 +369,30 @@ impl Thread {
         }
     }
 
+    fn rows_of(&self, o: &Open) -> Vec<usize> {
+        (o.from..self.items.len())
+            .filter(|&at| self.items[at]["turnId"] == o.id.as_str())
+            .collect()
+    }
+
     /// A quiet turn hides whole, its rows hidden by quietness alone, never those hidden for
     /// themselves; any row the user should see shows it all. A summary or compaction turn stays
     /// quiet, its divider and the user's stop shown. Whether the turn is quiet.
-    fn quieten(&mut self, o: &mut Open, rows: &[usize]) -> bool {
+    fn quieten(&mut self, o: &mut Open) -> bool {
         if o.quiet || o.internal {
             // Its own rows: those hidden for themselves stay as they are.
-            let span: Vec<usize> = (rows.iter().copied())
+            let span: Vec<usize> = (self.rows_of(o).into_iter())
                 .filter(|&at| at >= o.quiet_at)
                 .filter(|at| self.items[*at]["hidden"] != true || o.quiet_hidden.contains(at))
                 .collect();
             if !o.internal && o.quiet && span.iter().any(|&at| trigger(&self.items[at])) {
-                o.quiet = false;
-                // Showing a previously quiet turn settles any held block so only one block is live.
-                self.settle_held_all();
+                self.show_quiet(o);
             }
             let mut moved = false;
-            for &at in &span {
+            for &at in span.iter().filter(|_| o.quiet || o.internal) {
                 let r = &self.items[at];
-                let show = !o.quiet
-                    || o.internal
-                        && (kind(r) == "compaction"
-                            || kind(r) == "line" && r["reason"] == "stopped");
+                let show = o.internal
+                    && (kind(r) == "compaction" || kind(r) == "line" && r["reason"] == "stopped");
                 if show != (r["hidden"] == true) {
                     continue;
                 }

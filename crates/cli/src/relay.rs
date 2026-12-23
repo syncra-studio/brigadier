@@ -44,7 +44,7 @@ agent's, each marked with the agents it runs on, less those removed or off for i
 With a name, prints that skill's SKILL.md whole and its folder; read its other files there yourself.
 `run` runs one on the agent that has it (--on picks one), in your folder, and waits for its result,
 up to S seconds (600 by default and at most): give your shell call that long. It runs at your level,
-and its prompts and questions come to you: answer with `brigadier send <id> --allow`, `--deny
+and its prompts and questions come to you: answer with `brigadier send <id>#<request> --allow`, `--deny
 \"<reason>\"` or `\"<answer>\"`, then `brigadier wait <id>`. Your stop stops it.",
             &[],
             &[],

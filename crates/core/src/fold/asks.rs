@@ -22,12 +22,10 @@ pub fn outlives(request: &Value) -> bool {
     request["outlives"] == true
 }
 
-/// A steer its agent answers only once it reads it: it waits till then, as an inbox row does.
-pub(super) fn reads_later(item: &Value) -> bool {
-    item["steer"] == true
-        && item["ack"] == true
-        && adapters::get(item["backend"].as_str().unwrap_or(""))
-            .is_some_and(|a| a.steer_waits_for_ack())
+/// Whether request `new` takes the place of `old`, a question a limit left up: asked again, or
+/// another under its id, as an agent's new conversation may count from the start.
+pub(crate) fn again(old: &Value, new: &Value) -> bool {
+    old["id"] == new["id"] || old["items"].is_array() && old["items"] == new["items"]
 }
 
 impl Fold {
@@ -60,13 +58,17 @@ impl Fold {
     pub(super) fn owner_started(&mut self, ts: u64) {
         self.unsettled();
         let signal = std::mem::take(&mut self.signal);
+        let died = signal.is_null();
         self.interrupt(
             serde_json::json!({"owner_restarted": true, "signal": signal}),
             ts,
         );
         self.turns_mut()
             .filter(|t| t.delivered.is_none())
-            .for_each(|t| t.orphaned = true);
+            .for_each(|t| {
+                t.died |= died && !t.orphaned && !t.stopping;
+                t.orphaned = true;
+            });
         self.grants.clear();
         self.granting.clear();
     }
@@ -77,8 +79,7 @@ impl Fold {
         for t in self.waiting.extract_if(.., |t| t.inbox) {
             let cid = t.cid.unwrap_or_default();
             if self.acking.remove(&cid).is_some() {
-                let gone =
-                    serde_json::json!({"id": cid, "error": "Its agent ended before it read it."});
+                let gone = serde_json::json!({"id": cid, "error": "Its agent ended before it read it.", "steer": true, "gone": t.backend});
                 self.replies.insert(cid, gone);
             }
         }
@@ -92,8 +93,6 @@ impl Fold {
         };
         child.exited = true;
         (self.agents, self.pending) = Default::default();
-        // shortcut: one OpenCode took in while its event stream was down, the helper gone before it
-        // came back, goes twice; reconcile with its inbox at the next open if that ever shows.
         let per_turn = adapters::get(&child.backend).is_some_and(|a| a.per_turn());
         self.inbox_gone();
         self.unsettled();
@@ -111,7 +110,11 @@ impl Fold {
         {
             // It died before confirming its message, which it may have taken: uncertain,
             // as when its owner dies, so a Recover asks its record first [D66].
-            self.turns_mut().for_each(|t| t.orphaned = true);
+            let died = super::status::unchosen(&json!({"child_exited": item}));
+            self.turns_mut().for_each(|t| {
+                t.died |= died && !t.orphaned && !t.stopping;
+                t.orphaned = true;
+            });
         } else {
             if mute && let Some(c) = first {
                 self.acking.remove(&c);
@@ -141,6 +144,7 @@ impl Fold {
             self.held_ask(ts);
         }
         let mut request = item["request"].clone();
+        request["asked"] = ts.into();
         if let Some(to) = self.to(item) {
             request["to"] = to.into();
         }
@@ -148,37 +152,15 @@ impl Fold {
             self.kept.insert(id.into(), request);
             return;
         }
+        let taken = |r: &Value| r["left"].is_u64() && again(r, &request);
+        let old = (self.kept.iter()).find_map(|(k, r)| taken(r).then(|| k.clone()));
+        if let Some(old) = old {
+            self.kept.remove(&old);
+            self.closed.insert(old, "withdrawn".into());
+        }
         self.plan_asked(&mut request);
         if let Some(t) = self.turn.as_mut().filter(|_| !id.is_empty()) {
             t.asks.insert(id.into(), request);
-        }
-    }
-
-    /// A subagent asks after its parent's turn ended, held for it: the ask gets a turn of its own,
-    /// so it waits on the user and can be answered [D128, D131].
-    pub(super) fn held_ask(&mut self, ts: u64) {
-        if self.turn.is_none() && !self.agents.is_empty() {
-            self.turn = Some(super::Turn {
-                id: format!("a{}", self.items),
-                origin: "agent".into(),
-                backend: self.backend.clone(),
-                ts,
-                delivered: Some(ts),
-                began: true,
-                held: true,
-                ..Default::default()
-            });
-        }
-    }
-
-    /// That turn goes once nothing it was opened for waits.
-    pub(super) fn unhold(&mut self) {
-        if self
-            .turn
-            .as_ref()
-            .is_some_and(|t| t.held && t.asks.is_empty())
-        {
-            self.close_held();
         }
     }
 
@@ -190,10 +172,17 @@ impl Fold {
         let cwd = &r["cli"]["cwd"];
         // Or a plain `brigadier computer` call, which asks on its own card where it must [D31]; by
         // the line its CLI runs, as a card's may be cut to what matters of it.
-        if r["grant"]["scope"] == "command"
-            && ((self.grants.iter()).any(|g| crate::adapters::repeat(g, &r["command"], cwd))
-                || r["whole"].as_str().is_some_and(crate::agent::computer))
+        let command = r["grant"]["scope"] == "command";
+        if command && (self.grants.iter()).any(|g| crate::adapters::repeat(g, &r["command"], cwd))
+            || (command || r["safety"] == true)
+                && r["whole"].as_str().is_some_and(crate::agent::computer)
         {
+            return Some("brigadier");
+        }
+        // Or a command its CLI's own check asks about on Full access, till Brigadier has read
+        // whether it only deletes in the chat's own folders.
+        let full = (self.given.as_ref()).is_some_and(|g| g["level"] == "full");
+        if r["safety"] == true && full {
             return Some("brigadier");
         }
         if self.held_for_review(item) {
@@ -225,13 +214,33 @@ impl Fold {
                 .any(|l| matches!(l.as_str(), Some("auto" | "full")))
     }
 
-    /// Whether a card its ended turn left up waits on the user, not on its parent agent.
+    /// A request Brigadier won't answer goes to its answerer: a delete not proven to stay in the
+    /// chat's own folders (a `removal` note), or its own yes refused.
+    pub(super) fn hand_on(&mut self, id: &str) {
+        let parent = self.for_parent(&json!({"kind": "approval"}));
+        let asked = self.turn.as_mut().and_then(|t| t.asks.get_mut(id));
+        if let Some(r) = asked.filter(|r| r["to"] == "brigadier") {
+            r["to"] = parent.then_some("parent").into();
+        }
+    }
+
+    /// Whether a card its ended turn left up, or one whose agent refused Brigadier's own answer,
+    /// waits on the user, not on its parent agent.
     pub fn left_to_user(&self) -> bool {
-        self.kept.values().any(|r| r["to"].is_null())
+        self.kept.values().any(|r| r["to"].is_null()) || self.tried().is_some()
+    }
+
+    /// When the running turn's agent first refused an answer Brigadier gave for an away user, its
+    /// card still up: it's never answered for them again.
+    pub fn tried(&self) -> Option<u64> {
+        let asks = self.turn.iter().flat_map(|t| t.asks.values());
+        asks.filter_map(|r| r["tried"].as_u64()).min()
     }
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.
     pub(super) fn end_ask(&mut self, id: &str, why: &str) {
+        // One an answer has claimed is over too: a late refusal must not bring it back.
+        (self.claimed).retain(|cid, _| self.claims.get(cid).is_none_or(|c| c != id));
         if self.kept.remove(id).is_some() {
             self.closed.insert(id.into(), why.into());
         }
@@ -250,15 +259,22 @@ impl Fold {
     }
 
     /// Every pending request of the first turn leaves: the turn ended [D77]. Brigadier's own stays
-    /// up, its answer told to the agent as a message.
-    pub(super) fn end_asks(&mut self, why: &str) {
+    /// up, its answer told to the agent as a message; so does a question at a limit (`left`, when).
+    pub(super) fn end_asks(&mut self, why: &str, ts: u64) {
+        self.claimed.clear();
         let ids: Vec<String> = (self.turn.as_ref())
             .map(|t| t.asks.keys().cloned().collect())
             .unwrap_or_default();
         for id in ids {
-            let kept = (self.turn.as_mut()).filter(|t| t.asks.get(&id).is_some_and(outlives));
+            let stays = |r: &Value| outlives(r) || why == "limited" && r["items"].is_array();
+            let kept = (self.turn.as_mut()).filter(|t| t.asks.get(&id).is_some_and(stays));
             match kept.and_then(|t| t.asks.remove(&id)) {
-                Some(r) => drop(self.kept.insert(id, r)),
+                Some(mut r) => {
+                    if !outlives(&r) {
+                        r["left"] = ts.into();
+                    }
+                    self.kept.insert(id, r);
+                }
                 None => self.end_ask(&id, why),
             }
         }
@@ -283,9 +299,10 @@ impl Fold {
                         t.question = None;
                     }
                     self.plan_left(&request, &c["decision"], &c["by"]);
-                    if c["decision"] == "allowSession" {
-                        self.granting.insert(cid.into(), request);
+                    if c["decision"] == "allowSession" && request["grant"].is_object() {
+                        self.granting.insert(cid.into(), request.clone());
                     }
+                    self.claimed.insert(cid.into(), request);
                     self.claims.insert(cid.into(), id.into());
                     self.closed.insert(id.into(), "uncertain".into());
                 }
@@ -327,7 +344,7 @@ impl Fold {
             // says it read it, its bubble below the steps run before that.
             _ => {
                 let t = self.turn.as_mut().filter(|t| t.began);
-                let read = reads_later(item);
+                let read = super::input::reads_later(item);
                 let joins =
                     item["steer"] == true && item["delivery"] != "queue" && !read && t.is_some();
                 if let Some(t) = t.filter(|_| joins) {
@@ -357,7 +374,7 @@ impl Fold {
     }
 
     /// The agent's reply to an input it acks [D222]: success delivers it; an error refuses it with
-    /// the agent's reason, closing its request or failing its turn. No reply keeps it uncertain.
+    /// the agent's reason: its request waits again, or its turn fails. No reply keeps it uncertain.
     pub(super) fn acked(&mut self, item: &Value, ts: u64) {
         let cid = item["id"].as_str().unwrap_or("");
         let Some(input) = self.acking.remove(cid) else {
@@ -380,16 +397,45 @@ impl Fold {
             return self.delivered(cid, ts);
         };
         if let Some(id) = self.claims.remove(cid) {
-            self.closed.insert(id, "refused".into());
+            // Still open there: it waits for an answer again.
+            match (self.turn.as_mut(), self.claimed.remove(cid)) {
+                (Some(t), Some(mut r)) => {
+                    // Refused what Brigadier said for an away user: the card is the user's now.
+                    if input["by"] == "overnight" {
+                        r["tried"] = ts.into();
+                    }
+                    if r["items"].is_array() {
+                        t.question = r["items"][0]["text"].as_str().map(Into::into);
+                    }
+                    t.asks.insert(id.clone(), r);
+                    self.closed.remove(&id);
+                    self.hand_on(&id);
+                }
+                _ => drop(self.closed.insert(id, "refused".into())),
+            }
         }
         self.granting.remove(cid);
         // Never taken in, it's no turn to come: a stop's promote mustn't open it [D75 T2].
         self.waiting.retain(|w| w.cid.as_deref() != Some(cid));
+        let turn = self.turn.as_mut();
+        let own = turn.as_ref().is_some_and(|t| t.cid.as_deref() == Some(cid));
+        if let Some(t) = turn {
+            t.joined.retain(|j| j != cid);
+        }
+        if let Some(r) = self.replies.get_mut(cid).filter(|_| !own) {
+            r["steer"] = input["steer"].clone();
+        }
         // A Stop's own (its interrupt cancelled the message unread): its turn ends as the Stop
         // has it, so Resume carries it on [D66].
         if (self.turn.as_ref()).is_some_and(|t| t.cid.as_deref() == Some(cid) && !t.stopping) {
             self.close("failed", serde_json::json!({"refused": error}), ts);
         }
+    }
+
+    /// Whether steer `cid` was never read: its agent refused it, a Stop cancelled it, or its agent
+    /// ended first. One that was a turn of its own by then is that turn's to say.
+    pub fn unread(&self, cid: &str) -> bool {
+        (self.replies.get(cid)).is_some_and(|r| r["error"].is_string() && r["steer"] == true)
     }
 
     /// Written to the agent: delivery, unless only its reply says so [D222].
@@ -403,8 +449,20 @@ impl Fold {
     /// it (`accepted`), it went again inside the input `as`, or neither is known (`unknown`).
     pub(super) fn confirmed(&mut self, item: &Value) {
         let cid = item["cid"].as_str().unwrap_or("");
-        if self.acking.remove(cid).is_some() {
+        // One its agent ended with, taken in unseen: its bubble shows now [D75 T1].
+        let taken = item["how"] == "accepted" && self.unread(cid);
+        if self.acking.remove(cid).is_some() || taken {
             self.replies.insert(cid.into(), item.clone());
+        }
+        if taken {
+            self.joined_now = Some(super::Turn {
+                id: cid.into(),
+                origin: item["origin"].as_str().unwrap_or("user").into(),
+                text: item["text"].as_str().unwrap_or("").into(),
+                parts: item["parts"].clone(),
+                ts: item["at"].as_u64().unwrap_or(0),
+                ..Default::default()
+            });
         }
     }
 
@@ -413,9 +471,11 @@ impl Fold {
         if let Some(id) = self.claims.remove(cid) {
             self.closed.insert(id, "answered".into());
         }
+        self.claimed.remove(cid);
         if let Some(request) = self.granting.remove(cid) {
             self.grants.push(request);
         }
+        self.unhold();
     }
 }
 

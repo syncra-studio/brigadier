@@ -121,6 +121,8 @@ function usePlace(host: HTMLElement) {
   return place;
 }
 
+const menusOver = new WeakMap<HTMLElement, number>();
+
 /**
  * The three composer menus' panel (`@`, `/` and +): the app's glass, as wide as the card and 4px from it, above it or
  * below as `usePlace` says (over the rail, hidden meanwhile); its rows scroll past 10.5, `top` (+'s filter) and
@@ -128,6 +130,20 @@ function usePlace(host: HTMLElement) {
  */
 export function ComposerMenu({ column, children, top, footer, list, steps }: { column: HTMLElement; steps?: boolean; children: ReactNode; top?: ReactNode; footer?: ReactNode; list?: ComponentProps<"div"> }) {
   const place = usePlace(column);
+  const over = (place?.["data-side"] ?? "top") === "top";
+  useLayoutEffect(() => {
+    if (!over) return;
+    menusOver.set(column, (menusOver.get(column) ?? 0) + 1);
+    column.setAttribute("data-menu-over", "");
+    return () => {
+      const left = (menusOver.get(column) ?? 1) - 1;
+      if (left > 0) menusOver.set(column, left);
+      else {
+        menusOver.delete(column);
+        column.removeAttribute("data-menu-over");
+      }
+    };
+  }, [column, over]);
   return (
     <div
       data-slot="composer-menu"

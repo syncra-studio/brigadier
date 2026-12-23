@@ -16,7 +16,6 @@ use std::path::Path;
 pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
     let off = f.limit.is_none()
         || !f.turn.is_none()
-        || f.picked.is_some()
         || worker
         || core::session::retired(&spec.dir).is_some()
         || core::overnight::load(&spec.dir).night();
@@ -203,6 +202,9 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
             json!({"cid": cid, "error": e}).to_string().as_bytes(),
         )?,
         None => _ = std::fs::remove_file(spec.dir.join(REFUSED)),
+    }
+    if reply["ok"] == true {
+        crate::queue::late(data, id);
     }
     reply["recovered"] = "reset".into();
     Ok(reply)

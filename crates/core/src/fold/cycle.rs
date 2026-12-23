@@ -85,6 +85,10 @@ impl super::Fold {
             self.cycle.unread = false;
             self.cycle.after = used.map(|u| u.saturating_sub(self.cycle.sent));
         }
-        self.context = Some(crate::rebirth::reading(self.context.as_ref(), item));
+        let model = self
+            .given
+            .as_ref()
+            .map_or(Value::Null, |g| g["model"].clone());
+        self.context = Some(crate::rebirth::reading(self.context.as_ref(), item, &model));
     }
 }

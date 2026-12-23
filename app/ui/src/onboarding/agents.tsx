@@ -31,7 +31,7 @@ const closingRuns = new Set<string>();
  * What drives an agent's card: its install or sign-in run, checked again while it goes and closed once it ends well,
  * and why one failed; a finished install waits for its Sign in to be pressed. Onboarding's step and the model picker's Set up share it.
  */
-export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
+export function useAgentSetup(list: Agent[] | undefined, online: unknown) {
   const starting = startingRuns.use();
   const verifying = verifyingRuns.use();
   const [failed, setFailed] = useState<Record<string, string>>({});
@@ -136,7 +136,7 @@ export function AgentsStep({
   // Set once every agent has finished its live check, so cards don't freeze on stale cache or jump.
   const [order, setOrder] = useState<string[] | null>(null);
   const online = Boolean(daemon);
-  const { starting, failed, begin, close } = useAgentSetup(list, online);
+  const { starting, failed, begin, close } = useAgentSetup(list, daemon);
   const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
   const [retried, setRetried] = useState<ReadonlySet<string>>(new Set());
   const [waiting, setWaiting] = useState(false);
@@ -145,8 +145,8 @@ export function AgentsStep({
   const lastFocusCheck = useRef(0);
 
   useEffect(() => {
-    if (online) void checkAll(true);
-  }, [online]);
+    if (daemon) void checkAll(true);
+  }, [daemon]);
 
   // Installed some other way meanwhile (a terminal): recheck on focus, throttled and never during an active setup run.
   const missing = list?.some((agent) => stateOf(agent) === "install");
@@ -254,7 +254,7 @@ export function AgentsStep({
   useEffect(() => {
     if (online && readyKey) for (const agent of ready) void ask(agent);
     // readyKey names exactly what ready holds.
-  }, [readyKey, online]);
+  }, [readyKey, daemon]);
 
   // All answered goes on, else their cards say why, and Continue again goes on with those that did.
   const testThenContinue = async () => {

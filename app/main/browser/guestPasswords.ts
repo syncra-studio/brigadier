@@ -1,6 +1,7 @@
 // Every guest's top frame, in its own isolated world: the page can't reach this or forge what it sends. It tells main
 // when a password box comes or goes, and catches what the user signs in with. It decides nothing: main judges whether the
 // sign-in worked (browserLogins.ts), and the app's page whether to offer a save (app/ui/src/browser/login-offers.ts).
+// Every frame also says whether it has a box a saved login goes in, which is when the address bar shows its key.
 import { ipcRenderer } from "electron";
 
 const NAME_HINT = /user|login|email|identifier|account/i;
@@ -45,6 +46,30 @@ function nameStep(): HTMLInputElement | null {
   return null;
 }
 
+/** A page whose address says it signs people in: there an email box takes a login, elsewhere a newsletter's. */
+const SIGN_IN_ADDRESS = /log-?[io]n|sign-?in|auth(?!or)|account|\bsso\b/i;
+const CODE_HINT = /otp|mfa|2fa|two.?factor|one.?time|verif|auth\w*.?code|passcode/i;
+
+/** Whether a saved login's username, password or one-time code goes in this box. */
+function takesLogin(field: HTMLInputElement): boolean {
+  if (isPassword(field) || /\b(username|one-time-code)\b/.test(field.autocomplete)) return true;
+  if (!textLike(field) && field.type !== "number") return false;
+  if (CODE_HINT.test([field.name, field.id, field.getAttribute("aria-label"), field.placeholder].join(" "))) return true;
+  return SIGN_IN_ADDRESS.test(location.host + location.pathname + location.hash) && (field.type === "email" || NAME_HINT.test(`${field.name} ${field.id}`));
+}
+
+/** The login box the user last went into: a box inside a page's web component is seen no other way. */
+let entered: HTMLInputElement | null = null;
+let toldTakes = false;
+
+function reportTakes(gone = false): void {
+  const boxes = () => [...document.querySelectorAll<HTMLInputElement>("input"), ...(entered?.isConnected ? [entered] : [])];
+  const takes = !gone && boxes().some((field) => takesLogin(field) && shown(field));
+  if (takes === toldTakes) return;
+  toldTakes = takes;
+  ipcRenderer.send("brigadier:guest-takes-login", takes);
+}
+
 let reported: boolean | null = null;
 let loaded = false;
 
@@ -56,13 +81,16 @@ function report(): void {
   ipcRenderer.send("brigadier:guest-login-fields", hasPassword);
 }
 
-let due: ReturnType<typeof setTimeout> | null = null;
-function reportSoon(): void {
-  if (due) return;
-  due = setTimeout(() => {
-    due = null;
-    report();
-  }, FIELD_WAIT_MS);
+/** Runs `look` now and, at most once in a while, after the page changes. */
+function watch(look: () => void): void {
+  let due: ReturnType<typeof setTimeout> | null = null;
+  look();
+  new MutationObserver(() => {
+    due ??= setTimeout(() => {
+      due = null;
+      look();
+    }, FIELD_WAIT_MS);
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "class", "hidden", "type", "aria-hidden"] });
 }
 
 /** The user pressed to go on: what the boxes hold now goes to main, which keeps it until the sign-in worked or failed. */
@@ -82,6 +110,17 @@ function caught(target: EventTarget | null): void {
   if (name?.value) ipcRenderer.send("brigadier:guest-login-name", name.value);
 }
 
+window.addEventListener("DOMContentLoaded", () => watch(() => reportTakes()));
+window.addEventListener("focusin", (event) => {
+  const field = event.composedPath()[0];
+  if (!(field instanceof HTMLInputElement) || !takesLogin(field)) return;
+  entered = field;
+  reportTakes();
+}, true);
+// A page left, or a frame taken out, has none; Back can bring the same document again.
+window.addEventListener("pagehide", () => reportTakes(true));
+window.addEventListener("pageshow", () => reportTakes());
+
 // The preload runs in subframes too (browserHost.ts lets the passkey one in), where nothing is caught. Only https and
 // localhost are secure contexts.
 if (window === window.top && window.isSecureContext) {
@@ -95,10 +134,7 @@ if (window === window.top && window.isSecureContext) {
   window.addEventListener("keydown", (event) => {
     if (event.isTrusted && event.key === "Enter" && event.target instanceof HTMLInputElement) caught(event.target);
   }, true);
-  window.addEventListener("DOMContentLoaded", () => {
-    report();
-    new MutationObserver(reportSoon).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "class", "hidden", "type", "aria-hidden"] });
-  });
+  window.addEventListener("DOMContentLoaded", () => watch(report));
   window.addEventListener("load", () => {
     setTimeout(() => {
       loaded = true;

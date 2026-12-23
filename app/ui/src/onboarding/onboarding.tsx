@@ -52,7 +52,7 @@ export function Onboarding({ profile }: { profile: Profile }) {
   const online = Boolean(daemon);
   useEffect(() => {
     if (online && !profile.onboarded) run(["projects", "warm"]).catch(() => {});
-  }, [online, profile.onboarded]);
+  }, [daemon, profile.onboarded]);
 
   const go = (next: Step) => {
     setStep(next);

@@ -137,7 +137,14 @@ pub(crate) fn asked(data: &Path, wid: &str) -> io::Result<()> {
     let turn = f.turn.as_ref().map_or("", |t| t.id.as_str());
     // One at a time, the one `answer` settles, so the parent's reply is for the ask it read.
     match waiting(data, wid, None, false) {
-        Some((id, r)) => write(data, &l, wid, (&id, &id, W), said(&l.title, wid, &r), turn),
+        Some((id, r)) => write(
+            data,
+            &l,
+            wid,
+            (&id, &id, W),
+            said(&l.title, (wid, &id), &r),
+            turn,
+        ),
         None => Ok(()),
     }
 }
@@ -159,11 +166,12 @@ pub(crate) fn tell_lead(data: &Path, wid: &str, mid: &str, text: &str) -> io::Re
 }
 
 /// Lead `me`'s words to worker `wid`, as the user's (`user`) only once the user's own words reached
-/// it after `wid` last asked it (proposed) [N6, D65 Q5].
+/// it after `wid` asked it, that `request` where it answers one (proposed) [N6, D65 Q5].
 pub(crate) fn relay(
     data: &Path,
     me: &str,
     wid: &str,
+    request: Option<&str>,
     text: &str,
     user: bool,
 ) -> Result<String, Value> {
@@ -175,6 +183,7 @@ pub(crate) fn relay(
     }
     let asked = (super::result::all(data, me).into_iter())
         .filter(|(_, r)| r.wid == wid && r.how == "asks" && !r.turn.is_empty())
+        .filter(|(_, r)| request.is_none_or(|q| q == r.turn))
         .map(|(_, r)| r.at)
         .max();
     let heard = core::fold(&core::session_dir(data, me), true).map_or(0, |f| f.fold.heard);
@@ -276,8 +285,8 @@ const W: &str = "written";
 /// Where a lead's answer is refused, the way on, never the user's settings [D69].
 const ALONE: &str = "Run that command alone, not chained; if it's still refused, tell the user so, never to change their permission settings.";
 
-/// What the parent reads: what its worker asks and how to answer it.
-fn said(title: &str, wid: &str, r: &Value) -> String {
+/// What the parent reads: what its worker asks and how to answer that request.
+fn said(title: &str, (wid, id): (&str, &str), r: &Value) -> String {
     let field = |k: &str| r[k].as_str().unwrap_or("").trim().to_string();
     let mut text = match r["items"].as_array() {
         Some(items) => {
@@ -300,7 +309,7 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
                 }
             }
             t + &format!(
-                "\nAnswer it from its brief, the user's words and the code: `brigadier send {wid} \"<your answer>\"`. Only if just the user can answer, ask them with your tool for asking the user (no reply of yours here is shown), then pass their answer on as theirs: `brigadier send {wid} --user \"<their answer>\"`."
+                "\nAnswer it from its brief, the user's words and the code: `brigadier send {wid}#{id} \"<your answer>\"`. Only if just the user can answer, ask them with your tool for asking the user (no reply of yours here is shown), then pass their answer on as theirs: `brigadier send {wid}#{id} --user \"<their answer>\"`."
             )
         }
         None if r["action"] == "plan" => {
@@ -312,7 +321,7 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
                 t += &format!("{}.\n", field("reviewed"));
             }
             t + &format!(
-                "\nJudge it against its brief and the user's words: `brigadier send {wid} --allow` builds it; `brigadier send {wid} \"<what to change>\"` keeps it planning, and its agent reads your words."
+                "\nJudge it against its brief and the user's words: `brigadier send {wid}#{id} --allow` builds it; `brigadier send {wid}#{id} \"<what to change>\"` keeps it planning, and its agent reads your words."
             )
         }
         None => {
@@ -331,7 +340,7 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
                 );
             }
             t + &format!(
-                "\nJudge it yourself against its brief and the user's words: `brigadier send {wid} --allow`, or `brigadier send {wid} --deny \"<reason>\"`, which its agent reads. {ALONE}"
+                "\nJudge it yourself against its brief and the user's words: `brigadier send {wid}#{id} --allow`, or `brigadier send {wid}#{id} --deny \"<reason>\"`, which its agent reads. {ALONE}"
             )
         }
     };
@@ -360,7 +369,9 @@ pub fn for_user(data: &Path, me: &str, id: &str) -> Option<String> {
     let next = match link(data, id).is_some_and(|l| l.parent == me) {
         true => "End your turn: its result comes to you when it's done.".to_string(),
         false => {
-            format!("Nothing from it comes to you by itself: `brigadier wait {id}` again later.")
+            format!(
+                "Nothing from it comes to you by itself: `brigadier wait {id}` once they answered."
+            )
         }
     };
     if let Some(h) = &f.hold {
@@ -370,7 +381,7 @@ pub fn for_user(data: &Path, me: &str, id: &str) -> Option<String> {
         ));
     }
     let asks = f.turn.iter().flat_map(|t| &t.asks).chain(&f.kept);
-    let (_, r) = asks.into_iter().find(|(_, r)| r["to"].is_null())?;
+    let (k, r) = asks.into_iter().find(|(_, r)| r["to"].is_null())?;
     let what = match r["items"].is_array() {
         true => "to answer its question".to_string(),
         false => format!(
@@ -379,8 +390,14 @@ pub fn for_user(data: &Path, me: &str, id: &str) -> Option<String> {
             subject(r)
         ),
     };
+    let on = match r["items"].is_array() {
+        true => format!("`brigadier send {id}#{k} --user \"<their answer>\"`"),
+        false => format!(
+            "`brigadier send {id}#{k} --allow --user` or `--deny \"<their reason>\" --user`"
+        ),
+    };
     Some(format!(
-        "{id} waits for the user {what}\nOnly the user can answer it: on its card, or by telling you, after which you pass their own answer on: `brigadier send {id} --allow --user` or `--deny \"<their reason>\" --user`. {ALONE} {next}"
+        "{id} waits for the user {what}\nOnly the user can answer it: on its card, or by telling you, after which you pass their own answer on: {on}. {ALONE} {next}"
     ))
 }
 
@@ -389,14 +406,14 @@ pub fn asks_parent(data: &Path, me: &str, wid: &str, user: bool) -> bool {
     link(data, wid).is_some_and(|l| l.parent == me) && waiting(data, wid, None, user).is_some()
 }
 
-/// `brigadier send <wid> --allow | --deny "<reason>" | [--user] "<answer>"` from its parent: answers
-/// the request it waits on, through the worker's CLI's own channel, as the parent's [D131]. The
-/// answer says whose it is: its lead's, or the user's relayed (`user`), which may also answer a card
-/// that waits on the user [N6, D69].
+/// `brigadier send <wid>#<request> --allow | --deny "<reason>" | [--user] "<answer>"` from its
+/// parent: answers that request through the worker's CLI's own channel, as the parent's, never
+/// another, and refuses with none named [D131]. The answer says whose it is: its lead's, or the
+/// user's relayed (`user`), which may also answer a card that waits on the user [N6, D69].
 pub fn answer(
     data: &Path,
     me: &str,
-    wid: &str,
+    (wid, request): (&str, Option<&str>),
     allow: bool,
     deny: Option<&str>,
     text: &str,
@@ -405,9 +422,15 @@ pub fn answer(
     if link(data, wid).is_none_or(|l| l.parent != me) {
         return refuse("You can answer only your own workers.");
     }
-    let Some((id, r)) = waiting(data, wid, None, user) else {
-        return refuse(&for_user(data, me, wid).unwrap_or(format!("{wid} isn't waiting on you.")));
+    let Some((id, r)) = waiting(data, wid, request, user) else {
+        let gone = || match request {
+            Some(_) => format!("{wid} doesn't wait for that answer any more."),
+            None => format!("{wid} isn't waiting on you."),
+        };
+        return refuse(&for_user(data, me, wid).unwrap_or_else(gone));
     };
+    // With no request named, the way to name it is all it says.
+    let named = request.is_some();
     // A yes or no passed on needs no words of its own; the user's having spoken since is checked.
     let said = match (allow, deny) {
         (true, None) if text.trim().is_empty() => "yes",
@@ -415,7 +438,7 @@ pub fn answer(
         _ => text,
     };
     let by = if user { "relayed" } else { "parent" };
-    let text = match relay(data, me, wid, said, user) {
+    let text = match relay(data, me, wid, Some(&id), said, user) {
         Ok(_) if user && (allow || deny.is_some()) => String::new(),
         Err(no) => return no,
         Ok(t) if user || t.trim().is_empty() => t,
@@ -423,9 +446,9 @@ pub fn answer(
     };
     let text = text.as_str();
     let (question, plan) = (r["items"].is_array(), r["action"] == "plan");
-    let reply = match (question || plan, allow, deny) {
-        (true, false, None) if !text.trim().is_empty() => {
-            control::reply(data, wid, text, &Value::Null, None, Some("parent"))
+    let reply = match (question || plan, allow && named, deny.filter(|_| named)) {
+        (true, false, None) if named && !text.trim().is_empty() => {
+            control::reply(data, wid, &id, text, "parent")
         }
         (true, true, None) if plan => control::answer_as(data, wid, &id, "allow", None, by),
         (true, false, Some(why)) if plan && user => {
@@ -433,12 +456,12 @@ pub fn answer(
         }
         (true, ..) if plan => {
             return refuse(&format!(
-                "{wid} asks to build its plan: `brigadier send {wid} --allow`, or reply with what to change, `brigadier send {wid} \"<what to change>\"`."
+                "{wid} asks to build its plan: `brigadier send {wid}#{id} --allow`, or reply with what to change, `brigadier send {wid}#{id} \"<what to change>\"`."
             ));
         }
         (true, ..) => {
             return refuse(&format!(
-                "{wid} asks a question: answer it with `brigadier send {wid} \"<your answer>\"`."
+                "{wid} asks a question: answer it with `brigadier send {wid}#{id} \"<your answer>\"`."
             ));
         }
         // A browser ask's yes holds for its site for the rest of the job (asks.rs in browser/hub);
@@ -450,12 +473,12 @@ pub fn answer(
         (false, false, Some(why)) => control::answer_as(data, wid, &id, "deny", Some(why), by),
         (false, ..) if user => {
             return refuse(&format!(
-                "{wid} asks for permission: pass the user's yes with `brigadier send {wid} --allow --user`, or their no with `--deny \"<their reason>\" --user`."
+                "{wid} asks for permission: pass the user's yes with `brigadier send {wid}#{id} --allow --user`, or their no with `--deny \"<their reason>\" --user`."
             ));
         }
         (false, ..) => {
             return refuse(&format!(
-                "{wid} asks for permission: `brigadier send {wid} --allow`, or `--deny \"<reason>\"`."
+                "{wid} asks for permission: `brigadier send {wid}#{id} --allow`, or `--deny \"<reason>\"`."
             ));
         }
     };

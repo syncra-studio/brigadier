@@ -233,7 +233,11 @@ function under(screen: Element, at: Rect, full: Rect, radius: number, whole: boo
       // Under the screen's branch: lower, or as high and before it.
       const low = level(sibling);
       if (sibling === child || !shown(sibling) || low > own || (low === own && after.has(sibling))) continue;
-      if (meets(sibling, body?.contains(sibling) ? full : at)) hole(sibling, "under");
+      // Peek's page shows over the app through a hole in it (browser/hole.ts), so over the screen too: only what's round it is cut.
+      const peeked = sibling.querySelector(":scope > [data-peek]") !== null;
+      for (const each of peeked ? [...sibling.children].filter((child) => !child.matches("[data-peek]") && shown(child)) : [sibling]) {
+        if (meets(each, body?.contains(each) ? full : at)) hole(each, "under");
+      }
     }
   }
   return found;

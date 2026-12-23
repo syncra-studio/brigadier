@@ -7,6 +7,7 @@ import { guestPage } from "./layer";
 
 type Login = { site: string; username: string; password: string };
 type Seen = { from: number; offerId: string; gone?: true; site?: string; username?: string };
+type Takes = { from: number; takesLogin: boolean };
 /** A sign-in that worked, waiting for the user's answer; `itemId`: the saved login whose password it changes. */
 export type SaveOffer = { id: string; tab: string; origin: string; site: string; username: string; itemId?: string };
 export type OfferAnswer = "save" | "never" | "notNow";
@@ -15,11 +16,15 @@ export type OfferAnswer = "save" | "never" | "notNow";
 const shell = window.brigadierShell as typeof window.brigadierShell & {
   logins(op: "claim", args: { offerId: string }): Promise<Login | null>;
   logins(op: "dismiss", args: { offerId: string }): Promise<void>;
-  onGuestLogin(listener: (details: Seen) => void): void;
+  onGuestLogin(listener: (details: Seen | Takes) => void): void;
 };
 
 const offers = store<SaveOffer[]>([]);
 export const useSaveOffer = (tab: string): SaveOffer | undefined => offers.use().findLast((offer) => offer.tab === tab);
+
+/** The pages with a box a saved login goes in, by guest: only there does the address bar show its key. */
+const takesLogin = store<ReadonlySet<number>>(new Set());
+export const useTakesLogin = takesLogin.use;
 
 const credentials = (...args: string[]) => run(["browser", "-", "credentials", ...args]);
 const claim = async (offerId: string) => {
@@ -48,7 +53,12 @@ async function signedIn({ from, offerId, site: origin = "", username = "" }: See
 }
 
 shell?.onGuestLogin?.((seen) => {
-  if (seen.gone) offers.set(offers.get().filter((offer) => offer.id !== seen.offerId));
+  if ("takesLogin" in seen) {
+    const pages = new Set(takesLogin.get());
+    if (seen.takesLogin) pages.add(seen.from);
+    else pages.delete(seen.from);
+    takesLogin.set(pages);
+  } else if (seen.gone) offers.set(offers.get().filter((offer) => offer.id !== seen.offerId));
   else signedIn(seen).catch((cause: unknown) => console.error("offering to save a sign-in failed", cause));
 });
 

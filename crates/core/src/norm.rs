@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// Bumped whenever the items, or the fold over them, would change for the same frames; old
 /// checkpoints and `index.db` are then rebuilt.
-pub const VERSION: u32 = 55;
+pub const VERSION: u32 = 56;
 const MAX_LINE: usize = 8 << 20;
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -147,10 +147,12 @@ impl Norm {
                             .insert(moved.into(), v["turns"].as_u64().unwrap_or(0));
                     }
                 }
-                // Brigadier's own card for a browser action, an app or a simulator, as any agent's approval [D518, D31].
+                // Brigadier's own card for a browser action, an app or a simulator, as any agent's approval
+                // [D518, D31]; or its close of a question a limit left up.
                 if (v["event"] == "browser"
                     || v["event"] == "computer"
-                    || v["event"] == "simulator")
+                    || v["event"] == "simulator"
+                    || v["event"] == "question")
                     && v["item"].is_object()
                 {
                     v = v["item"].take();

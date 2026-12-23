@@ -273,13 +273,14 @@ function Asked({ chat, onOpen }: { chat: string; onOpen: () => void }) {
   const source = useMemo(() => withAnswers(sideSource(chat)), [chat]);
   const shown = useSyncExternalStore(source.subscribe, source.get);
   const waiting = useDecisions(chat, source);
+  const open = useRef(null);
   if (!shown) return null;
   return (
     <div className="mt-2 mb-6 flex shrink-0 flex-col items-start gap-3">
       {waiting.approvals.length + waiting.questions.length > 0 ? (
         <div className="w-full">
           <SessionApprovals id={chat} run={daemonRun} waiting={waiting} onEsc={() => false} />
-          <SessionQuestions id={chat} run={daemonRun} waiting={waiting} images={false} />
+          <SessionQuestions id={chat} run={daemonRun} waiting={waiting} open={open} images={false} />
         </div>
       ) : (
         <Button size="sm" variant="outline" onClick={onOpen}>

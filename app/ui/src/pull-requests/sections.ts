@@ -170,7 +170,7 @@ export function useLiveSearch(query: string | null, on: boolean, account?: strin
   }, [online, on, key]);
   const again = useCallback(() => { if (key) folders.again(key); }, [key]);
   const more = useCallback(() => { if (key) folders.more(key); }, [key]);
-  return { ...snap, online, again, more };
+  return { ...snap, online: Boolean(online), again, more };
 }
 
 /** `accountKeys`: each account whole, `forge:host:login`. */

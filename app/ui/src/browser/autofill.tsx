@@ -13,16 +13,21 @@ import { openVaultSettings } from "../settings/browser-parts";
 import { unlockVault, useVault, type VaultItem } from "../settings/vault-modals";
 import { isLocalHost } from "./address";
 import { guestOf } from "./layer";
+import { useTakesLogin } from "./login-offers";
+import { useBrowserPage } from "./pages";
 import { userUsed } from "./pause";
 
 /** Each origin's logins, as of one load of the vault: any later load asks again. */
 const seen = new Map<string, { vault: VaultItem[]; items: VaultItem[] }>();
 const MAX_SEEN = 128;
 
-/** The address bar's autofill key for tab `id` showing `url`; nothing when no saved login matches. */
+/** The address bar's autofill key for tab `id` showing `url`; nothing when no saved login matches or the page has no box for one. */
 export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { id: string; url: string; active: boolean; /** Before it opens Settings, on the Vault. */ onBeforeSettings?: () => void }) {
   const settings = useSettings().value;
   const [open, setOpen] = useState(false);
+  const takesLogin = useTakesLogin();
+  // A page has no guest to ask for until it's ready.
+  const ready = useBrowserPage(id)?.ready;
   const page = useMemo(() => {
     try {
       const parsed = new URL(url);
@@ -65,7 +70,7 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
       clearTimeout(timer);
     };
   }, [origin, vault, active]);
-  if (!origin || logins.length === 0) return null;
+  if (!origin || logins.length === 0 || !ready || !takesLogin.has(guestOf(id))) return null;
 
   const fillPage = async (field: "both" | "password" | "totp", value: string, username = "") =>
     (await window.brigadierShell.agent({
@@ -113,7 +118,7 @@ export function BrowserAutofillButton({ id, url, active, onBeforeSettings }: { i
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<TooltipIconButton tooltip="Fill a saved login" size="icon-md" className="shrink-0 rounded-capsule" dot="bg-toggle-on" />}>
+      <PopoverTrigger render={<TooltipIconButton tooltip="Fill a saved login" size="icon-md" className="shrink-0 rounded-capsule" />}>
         <Key aria-hidden />
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-72 flex-col rounded-menu p-1">

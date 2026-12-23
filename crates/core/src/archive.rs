@@ -77,7 +77,13 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
         "tool" => (
             "tool",
             s("name").into(),
-            capped(s("input")),
+            // A shell edit's input names only its file: what it ran comes under it.
+            match s("command") {
+                ran if s("step") == "edit" && !ran.is_empty() && ran != s("input") => {
+                    capped(&format!("{}\n{ran}", s("input")))
+                }
+                _ => capped(s("input")),
+            },
             paths(&item["changes"]),
         ),
         "tool_done" if item["ok"] == false => (

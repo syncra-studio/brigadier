@@ -70,6 +70,12 @@ pub fn switch(
         return json!({"ok": false, "error": format!("unknown backend {}", to.backend)});
     };
     let mut run = as_run(spec, f, to.backend, Some(to.account));
+    // The user's own pick, run at the limit: theirs, whoever starts it, with its effort and Fast.
+    let pick = f
+        .picked
+        .as_ref()
+        .filter(|p| p.goes(to.backend, to.account, to.model));
+    let auto = auto && pick.is_none();
     // A switched turn passes the gate of any turn start: the target's CLI has the trust answer
     // first, and a held project runs under Ask or not at all [D166, D182, D222].
     if let Err(e) = crate::trust::ensure(&run, a) {
@@ -183,6 +189,9 @@ pub fn switch(
     }
     if let Some(e) = to.effort {
         run.effort = Some(e.into());
+    }
+    if let Some(p) = pick {
+        (run.effort, run.fast) = (p.effort.clone(), p.fast);
     }
     // The effort and Fast it ran with go on, unless the move names an effort: the fold takes a
     // switch's own, so one left out would drop the user's pick.

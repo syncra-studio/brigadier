@@ -45,6 +45,7 @@ impl Thread {
         }
         if kind == "plan" {
             self.steps.wrote(&self.fold.plan.shown(), self.items.len());
+            self.on_the_way();
         }
         // The agent's next output ends a wait on the user [D77]; an open turn's own output settles any open limit row.
         if matches!(
@@ -199,9 +200,6 @@ impl Thread {
                     "options": item["options"].as_array().cloned().unwrap_or_default(), "answer": null,
                     "request": item["request"]}));
                 self.keys.insert(key(str_of("id")), at);
-                if let Some(o) = self.open.as_mut() {
-                    o.asked = Some(at);
-                }
                 self.wait_on(at, ts, item);
             }
             "approval" => {
@@ -234,6 +232,11 @@ impl Thread {
                 };
                 self.wait_on(at, ts, item);
             }
+            // A question a limit left up, answered by a message: its row shows that answer.
+            "resolved" if item["control"].is_object() => {
+                self.control(item, ts);
+                self.delivered(&str_of("cid"));
+            }
             "resolved" => {
                 self.withdraw(&str_of("id"), item["decision"].as_str(), &item["by"], ts);
                 self.end_wait(ts);
@@ -250,12 +253,15 @@ impl Thread {
                 if let Some(&at) = self.keys.get(&key(str_of("id"))) {
                     self.items[at]["answer"] = item["text"].clone();
                     self.changed_items.insert(at);
-                    if let Some(o) = self.open.as_mut().filter(|o| o.asked == Some(at)) {
-                        o.asked = None;
-                    }
                 }
                 self.unwait(&str_of("id"));
                 self.end_wait(ts);
+            }
+            // An answer its agent refused: its card is back. A steer refused, or cancelled by a Stop,
+            // unread: it waits in the queue again.
+            "reply" if item["error"].is_string() => {
+                self.refused(&str_of("id"), ts);
+                self.refused_steer(&str_of("id"), ts);
             }
             // A process gone ends its background subagents with it, and no wake can come for them.
             "exited" => {
@@ -283,7 +289,7 @@ impl Thread {
             }
             // A limit (or a refused resume) is no error of the turn: one row that a switch turns into the switched line in place, as compaction's row changes, never a second row [D51, D132].
             "limited" | "unresumable" => {
-                if self.limit_again(item, kind, &turn, ts) {
+                if self.limit_again(item, kind, &turn) {
                     return;
                 }
                 self.break_group();
@@ -305,7 +311,6 @@ impl Thread {
                     "backend": backend, "account": account, "handoff": false, "automatic": false,
                     "text": item["message"], "resets": item["resets"]}));
                 self.limit_row = Some(at);
-                self.reset_at = item["resets"].as_u64().filter(|&r| r > ts);
             }
             // Kept out of the work fold: where the model changed shows once the turn is done [D92].
             "rerouted" => {
@@ -392,12 +397,9 @@ impl Thread {
                 self.add(json!({"kind": "unknown", "raw": raw}));
             }
             "note" if item["event"] == "limit_resets" => {
-                if let Some(r) = item["resets"].as_u64() {
-                    if let Some(at) = self.limit_row {
-                        self.items[at]["resets"] = r.into();
-                        self.changed_items.insert(at);
-                    }
-                    self.reset_at = (r > ts).then_some(r);
+                if let (Some(r), Some(at)) = (item["resets"].as_u64(), self.limit_row) {
+                    self.items[at]["resets"] = r.into();
+                    self.changed_items.insert(at);
                 }
             }
             "note" if item["event"] == "switch_failed" => self.switch_failed(item),
@@ -444,6 +446,7 @@ impl Thread {
             "note" if item["event"] == "peer" => self.peer(item),
             "note" if item["event"] == "shell" => self.shell(item),
             "note" if item["event"] == "plan_review" => self.plan_review(item, ts),
+            "note" if item["event"] == "removal" => self.removal(item, ts),
             // A native fork whose first launch fell to the hand-off: its line says so [D90].
             "note" if item["event"] == "unforked" => {
                 let forked = self.items.iter().rposition(|r| r["kind"] == "forked");

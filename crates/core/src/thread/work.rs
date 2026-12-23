@@ -1,6 +1,5 @@
 //! A block's last reply, the wakes that carry it on, and the rows that come after its end.
 
-use super::project::above;
 use super::{Open, Thread};
 use crate::fold::Turn;
 use serde_json::Value;
@@ -37,18 +36,20 @@ impl Thread {
             .and_then(|i| i["text"].as_str().map(String::from))
     }
 
-    /// The newest block that ended without a reply, with only turns nobody sees after it.
-    pub(super) fn last_silent(&mut self) -> Option<Open> {
+    /// The newest block the user sees that ended, with only turns nobody sees after it.
+    pub(super) fn last_block(&mut self) -> Option<Open> {
         let aside = self.aside.take();
         (self.ended.clone())
-            .filter(|o| !o.quiet && !o.internal && !o.replied())
+            .filter(|o| !o.quiet && !o.internal)
             .or(aside)
     }
 
     /// The ended block the turn `t` goes on in, if any: one that left no reply, for a message it
-    /// showed already or its agent's next wake. A reply is a wall: work after it goes under it.
+    /// showed already or its agent's next wake. A reply is a wall: work after it goes under it, in
+    /// one block that every wake carries on till one replies.
     pub(super) fn carries(&mut self, t: &Turn, carried: bool) -> Option<Open> {
-        let silent = self.last_silent();
+        let above = self.aside.clone();
+        let block = self.last_block();
         let ended = self.ended.take();
         let done = |o: &Open| self.turns[o.at]["status"] == "done";
         let last = |o: &Open| o.at + 1 == self.turns.len();
@@ -56,20 +57,132 @@ impl Thread {
         if t.origin == "system" && crate::rules::sent_back(&t.text) {
             return ended.filter(|o| last(o) && done(o));
         }
-        if t.quiet {
-            self.aside = silent;
-            return None;
-        }
         let result = t.origin.starts_with("result:");
-        silent.filter(|o| {
+        let on = block.clone().filter(|o| {
             // A limit's switch sends a failed result again in a block of its own.
             let wakes = t.origin == "agent"
                 || result && o.stop.0.is_none() && (t.switch.is_null() || done(o));
-            carried && last(o)
-                || wakes
-                    && !self.held.contains_key(&o.id)
-                    && self.turns[o.at + 1..].iter().all(unseen)
-        })
+            !t.quiet
+                && !o.replied()
+                && (carried && last(o)
+                    || wakes
+                        && !self.held.contains_key(&o.id)
+                        && self.turns[o.at + 1..].iter().all(unseen))
+        });
+        if on.is_none() && (t.quiet || result || matches!(t.origin.as_str(), "agent" | "system")) {
+            // While a block is held, what's above it still waits.
+            self.aside = block.filter(|o| !self.held.contains_key(&o.id)).or(above);
+        }
+        on
+    }
+
+    /// Shows quiet block `o`, its rows hidden by quietness alone with it. Any held block settles, so
+    /// only one is live.
+    pub(super) fn show_quiet(&mut self, o: &mut Open) {
+        o.quiet = false;
+        self.settle_held_all();
+        for at in std::mem::take(&mut o.quiet_hidden) {
+            self.items[at].as_object_mut().map(|r| r.remove("hidden"));
+            self.changed_items.insert(at);
+        }
+        for at in o.quiet_at..self.items.len() {
+            if in_block(&self.items[at], &o.id) && self.items[at]["kind"] == "group" {
+                self.recount(at);
+            }
+        }
+        self.join_above(o);
+    }
+
+    /// The turn of a worker's ask ended on words for the user: they show, as its block's answer.
+    pub(super) fn told(&mut self) {
+        let Some(mut o) = self.open.take() else {
+            return;
+        };
+        let said = |at: &usize| {
+            let r = &self.items[*at];
+            in_block(r, &o.id)
+                && r["kind"] == "message"
+                && r["role"] == "assistant"
+                && r["commentary"] != true
+                && (r["hidden"] != true || o.quiet_hidden.contains(at))
+        };
+        let last = (o.from..self.items.len()).rfind(said);
+        o.answer = last.map(|at| at as u64 + 1).or(o.answer);
+        if o.quiet {
+            self.show_quiet(&mut o);
+        }
+        self.open = Some(o);
+    }
+
+    /// A block shown only now goes on from the ended one that left no reply right above it, as a
+    /// wake would have (`carries`): one block, in `o`, which still runs.
+    fn join_above(&mut self, o: &mut Open) {
+        let asked = |r: &Value| {
+            in_block(r, &o.id)
+                && r["kind"] == "message"
+                && r["role"] == "user"
+                && r["origin"] != "system"
+        };
+        let alone = !self.items.range(o.from..self.items.len()).any(asked);
+        let turns = &self.turns;
+        let above = self.aside.take_if(|a| {
+            alone
+                && a.at < o.at
+                && !a.replied()
+                && !a.quiet
+                && !a.internal
+                && a.stop.0.is_none()
+                && turns[a.at]["status"] == "done"
+                && turns[a.at + 1..o.at].iter().all(unseen)
+        });
+        let Some(mut a) = above else {
+            return;
+        };
+        for at in a.from..o.from {
+            if self.items[at]["turnId"] == a.id.as_str() {
+                self.items[at]["turnId"] = o.id.clone().into();
+                self.items[at].as_object_mut().map(|r| r.remove("after"));
+                self.changed_items.insert(at);
+            }
+        }
+        self.lines_rejoined(a.from, &o.id);
+        self.rejoin_intervening(a.from, &o.id);
+        for start in self.starts.iter_mut().filter(|s| s.1 == a.id) {
+            start.1.clone_from(&o.id);
+        }
+        if let Some(&first) = self.first_rows.get(&a.id) {
+            self.first_rows.insert(o.id.clone(), first);
+        }
+        // Its clock counts what both worked, never the gaps between.
+        let gaps: u64 = o.idle.iter().map(|&(a, b)| b.saturating_sub(a)).sum();
+        self.skip_idle(&mut a, o.started.saturating_sub(gaps));
+        o.started = a.started + gaps;
+        o.idle.splice(..0, a.idle);
+        o.waits.splice(..0, a.waits);
+        o.waited += a.waited;
+        o.denials.splice(..0, a.denials);
+        o.kept.splice(..0, a.kept);
+        o.from = a.from;
+        o.input |= a.input;
+        let turn = &mut self.turns[o.at];
+        turn["startedAt"] = o.started.into();
+        turn["waitedMs"] = o.waited.into();
+        // Nobody sees its turn: what comes before the next is the block's (`turn_id`).
+        let turn = &mut self.turns[a.at];
+        turn["quiet"] = true.into();
+        turn["into"] = o.id.clone().into();
+        self.changed_turns.extend([a.at, o.at]);
+        self.drop_work(&a.id);
+    }
+
+    /// The view keeps the work it has of block `id` until its new work replaces it by turn id.
+    pub(super) fn drop_work(&mut self, id: &str) {
+        if let Some(i) = self.work.iter().position(|w| w["turnId"] == id) {
+            self.work.remove(i);
+            if i < self.sent_work {
+                self.sent_work -= 1;
+            }
+        }
     }
 
     /// Between turns, ends what no frame may ever say ended, as `interrupt` does for a turn: the
@@ -86,22 +199,22 @@ impl Thread {
         self.settle_unwoken(cuts, now);
     }
 
-    /// Adds a worker's row to a block, always: `stays`, it shows with that block shut. Between turns
-    /// it goes in the one still held, else the last, when that left no reply or was cut short, else
-    /// one of its own under the reply, which the next wake carries on.
-    pub(super) fn team_row(&mut self, row: Value, stays: bool, ts: u64) -> usize {
+    /// Adds a worker's row to the block on screen: the open one, between turns the one still held,
+    /// else the last, under its reply. It folds with that block's work whenever it came. In a turn
+    /// it is a step of the run it came in; a failure, or one running on past a Stop, a row of its own.
+    pub(super) fn team_row(&mut self, row: Value, ts: u64) -> usize {
+        if self.open.is_some() && row["kind"] != "team_still" && row["word"] != "failed" {
+            return self.step(row);
+        }
         self.break_group();
+        let at = self.add(row);
         if self.open.is_some() {
-            let at = self.add(row);
-            (self.open.iter_mut().filter(|_| stays)).for_each(|o| o.kept.push(at as u64 + 1));
             return at;
         }
         let turns = &self.turns;
         let latest = |o: &Open| turns[o.at + 1..].iter().all(unseen);
-        if let Some((o, _)) = self.held.values_mut().find(|(o, _)| latest(o)) {
-            stays.then(|| o.kept.push(self.items.len() as u64 + 1));
+        if let Some((o, _)) = self.held.values().find(|(o, _)| latest(o)) {
             let (from, id) = (o.from, o.id.clone());
-            let at = self.add(row);
             self.put_in(at, from, &id);
             return at;
         }
@@ -112,42 +225,18 @@ impl Thread {
         } else {
             &mut self.ended
         };
-        let goes_on = |o: &Open| !o.replied() || self.turns[o.at]["status"] != "done";
-        let own = |o: &Open| o.id.starts_with("idle:");
-        let mut o = match last.take_if(|o| goes_on(o)) {
-            Some(o) => o,
-            None => {
-                let id = format!("idle:{}", self.items.len());
-                let backend = self.fold.backend.clone();
-                self.new_turn(
-                    &Turn {
-                        id,
-                        backend,
-                        ..Turn::default()
-                    },
-                    ts,
-                );
-                let Some(o) = self.open.take() else {
-                    return self.add(row);
-                };
-                self.turns[o.at]["status"] = "done".into();
-                self.turns[o.at]["endedAt"] = ts.into();
-                o
-            }
+        let Some(mut o) = last.take_if(|o| latest(o)) else {
+            return at;
         };
-        let at = self.add(row);
         self.put_in(at, o.from, &o.id);
-        if stays || own(&o) {
-            o.kept.push(at as u64 + 1);
-        }
         let turn = &self.turns[o.at];
         let status = turn["status"].as_str().unwrap_or("done").to_string();
         let ended = turn["endedAt"].as_u64().unwrap_or(ts);
         self.project(&mut o, Some((&status, ended)));
-        // One of its own is the last block now; one that waited aside still does.
-        match aside && !own(&o) {
-            true => self.aside = Some(o),
-            false => self.ended = Some(o),
+        if aside {
+            self.aside = Some(o);
+        } else {
+            self.ended = Some(o);
         }
         at
     }
@@ -172,8 +261,7 @@ impl Thread {
     }
 
     /// Worker results land once no step runs, or at their turn's end (`ends`), never under a step
-    /// still running; a subagent's line may run on for long and settles in place. One that comes
-    /// while the agent is idle, or before its turn's first step, stays shown with its block shut.
+    /// still running; a subagent's line may run on for long and settles in place.
     pub(super) fn land_results(&mut self, ends: bool, ts: u64) {
         let runs = |r: &Value| {
             matches!(r["kind"].as_str(), Some("tool" | "fileChange"))
@@ -189,15 +277,7 @@ impl Thread {
             return;
         }
         for (key, _, row) in std::mem::take(&mut self.results) {
-            let from = self.starts.last().map_or(self.items.len(), |s| s.2);
-            let first = self.open.as_ref().is_none_or(|o| {
-                (from..self.items.len()).all(|i| {
-                    let r = &self.items[i];
-                    let result = r["kind"] == "team" && o.kept.contains(&(i as u64 + 1));
-                    above(r) || result || r["kind"] == "compaction"
-                })
-            });
-            let at = self.team_row(row, first, ts);
+            let at = self.team_row(row, ts);
             key.map(|key| self.named.insert(key, at));
         }
     }

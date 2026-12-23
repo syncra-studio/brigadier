@@ -64,6 +64,7 @@ type Answer = { q: string; hits?: Hit[]; error?: string };
  */
 function useTextSearch(query: string, search: TextSearch, offline: boolean) {
   const [answer, setAnswer] = useState<Answer>({ q: "" });
+  const daemon = useOnline();
   const [slowFor, setSlowFor] = useState("");
   useEffect(() => {
     if (!query || offline) return;
@@ -81,7 +82,7 @@ function useTextSearch(query: string, search: TextSearch, offline: boolean) {
       clearTimeout(slow);
       clearTimeout(debounce);
     };
-  }, [query, search, offline]);
+  }, [query, search, offline, daemon]);
   const answered = answer.q === query;
   const slow = !answered && slowFor === query;
   // Until the new answer, the last one stays rather than flash empty; once slow, "Searching…" says why.

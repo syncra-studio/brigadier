@@ -288,6 +288,7 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
     for item in &items {
         let s = |k: &str| item[k].as_str().unwrap_or("");
         let body = match s("kind") {
+            "tool" if !s("command").is_empty() => s("command").to_string(),
             "tool" => s("input").to_string(),
             "tool_done" => s("output").to_string(),
             "input" => core::archive::answer(item).unwrap_or_else(|| s("text").to_string()),

@@ -223,7 +223,7 @@ pub(super) fn steer_as(
                     || matches!(r, Some("delivered" | "logged" | "sent" | "queued"));
                 ok.then_some(()).ok_or_else(|| v.to_string())
             };
-            let sent = crate::send::message(&data, &args, false);
+            let sent = crate::send::send(&data, &args);
             if let Err(e) = sent.map_err(|e| e.to_string()).and_then(heard) {
                 eprintln!("brigadierd: board message to {wid}: {e}");
                 if let Some(owner) = owner {
@@ -261,7 +261,7 @@ pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
     let (data, session, said) = (data.to_path_buf(), session.to_string(), said.to_string());
     std::thread::spawn(move || {
         let args = ["send", &session, &said, "--parts", &parts].map(String::from);
-        if let Err(e) = crate::send::message(&data, &args, false) {
+        if let Err(e) = crate::send::send(&data, &args) {
             eprintln!("brigadierd: board message to {session}: {e}");
         }
     });
@@ -286,7 +286,7 @@ pub(super) fn lead_build(data: &Path, session: &str, said: &str, brief: &str, ci
             return;
         }
         let args = ["send", &session, &said, "--cid", &cid, "--parts", &parts].map(String::from);
-        match crate::send::message(&data, &args, false) {
+        match crate::send::send(&data, &args) {
             Ok(v) if v["result"] == "queued" && !active(&data, &session, &cid) => {
                 super::build::unqueue(&data, &session, &cid);
             }

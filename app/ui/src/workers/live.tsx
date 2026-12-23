@@ -19,7 +19,7 @@ import { ArrivingBubbles, useArriving } from "../peers/live";
 import { type ComposerRow, SessionComposer } from "../session/composer";
 import { SentBubbles, useSending } from "../session/sent";
 import { withAnswers } from "../session/decisions";
-import { finished, onHand, reviewer, type Worker, WorkerChip, WorkersPanel } from "./chip";
+import { finished, onHand, reviewer, waiting, type Worker, WorkerChip, WorkersPanel } from "./chip";
 import { AGENTS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { ComputerRow, computerStep, WorkersStrip } from "./strip";
@@ -33,7 +33,7 @@ import { ReviewBlock, WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 ;
 import type { WorkerRow } from "../../../shared/rows";
-import { asWorker, familyOf, liveBackground, reviewersOf, teamNamed, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
+import { asWorker, batchNames, batchWords, familyOf, liveBackground, resultIds, resultsNamed, resultWords, reviewersOf, UNKNOWN_WORKER, workersOf, workerThread } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
 
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
@@ -97,13 +97,14 @@ export function MentionedWorker({ id, onOpen }: { id: string; onOpen?: (kind: "w
 /** The parent's thread rows Rust builds from its notes and results [D3009, D3010]. */
 type TeamItem = Extract<Item, { kind: "team" | "team_step" | "team_still" }>;
 
-export function TeamRow({ item }: { item: TeamItem }) {
+export function TeamRow({ item, results = item.kind === "team" ? [item] : [] }: { item: TeamItem; results?: Extract<Item, { kind: "team" }>[] }) {
   const owner = useThreadId() ?? "";
-  const workers = useNamed(item.workers);
+  const workers = useNamed(item.kind === "team" ? resultIds(results) : item.workers);
+  const named = resultsNamed(results, workers);
   const row =
     item.kind === "team" ? (
       // A batch's start, and how each run ended in its own place: "X finished · Merged into main" [D103, D175, D328].
-      <BatchRow keep={item.id} workers={teamNamed(item, workers)} endRows={item.word === "started"} />
+      <BatchRow keep={item.id} workers={named} words={item.word === "started" ? `${batchNames(named)} ${batchWords(named, true)}` : resultWords(named)} />
     ) : item.kind === "team_step" ? (
       <TeamStepRow
         keep={item.id}
@@ -327,7 +328,7 @@ function TimelineReview({ reviewer, owner, follow }: { reviewer: Worker; owner: 
 
 /**
  * The card's one row for a session's workers and its CLI's own subagents [D142 D150]: up to 4 glyphs (a subagent's
- * outlined), those at work first, and "2 working", with "1 finished" at its end when some finished; else "2 finished"
+ * outlined), those at work first, and "2 working, 1 waiting", with "1 finished" at its end when some finished; else "2 finished"
  * [D176]. It opens the Agents tab on the one it picks; no controls here, they're in the composer strip and the thread.
  */
 export function AgentsCard({ owner }: { owner: string }) {
@@ -336,10 +337,8 @@ export function AgentsCard({ owner }: { owner: string }) {
   const subagents = useMemo(() => new Set(agents.map((agent) => agent.id)), [agents]);
   const all = useMemo(() => [...workers, ...agents.map(asSubagent)], [workers, agents]);
   if (all.length === 0) return null;
-  const active = all.filter(onHand).length;
-  const done = all.length - active;
-  const foldedSummary =
-    active > 0 && done > 0 ? `${active} working, ${done} finished` : active > 0 ? `${active} working` : `${done} finished`;
+  const done = all.length - all.filter(onHand).length;
+  const foldedSummary = [teamWords(all), done > 0 && `${done} finished`].filter(Boolean).join(", ");
   return (
     <Opens owner={owner}>
       <CardSection title={AGENTS_LABEL} fold="workers" count={all.length} foldedSummary={foldedSummary}>
@@ -347,6 +346,14 @@ export function AgentsCard({ owner }: { owner: string }) {
       </CardSection>
     </Opens>
   );
+}
+
+/** Those on hand by what they do, as the strip counts them: "1 working, 1 waiting". */
+function teamWords(workers: readonly Worker[]): string {
+  const held = workers.filter((worker) => waiting(worker) || worker.word === "Waiting").length;
+  const paused = workers.filter((worker) => worker.kind === "paused").length;
+  const counts = [[workers.filter(onHand).length - held - paused, "working"], [held, "waiting"], [paused, "paused"]] as const;
+  return counts.filter(([count]) => count > 0).map(([count, word]) => `${count} ${word}`).join(", ");
 }
 
 function TeamLine({ workers, subagents }: { workers: readonly Worker[]; subagents: ReadonlySet<string> }) {
@@ -361,7 +368,7 @@ function TeamLine({ workers, subagents }: { workers: readonly Worker[]; subagent
       end={active.length > 0 && done > 0 && `${done} finished`}
       className={active.length === 0 ? "text-muted-foreground" : undefined}
     >
-      {active.length > 0 ? `${active.length} working` : `${done} finished`}
+      {teamWords(workers) || `${done} finished`}
     </Line>
   );
 }

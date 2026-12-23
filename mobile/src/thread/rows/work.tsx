@@ -3,39 +3,39 @@ import { useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
-import { shutKey, workKey } from "../../../../app/shared/lines";
-import { workHeaderStats } from "../../../../app/shared/workers";
+import { workKey } from "../../../../app/shared/lines";
+import { waitsOnWorkers, workHeaderStats } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
 import { useSecond } from "../../../../app/shared/thread-rows";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { color } from "../../theme";
-import { Chevron, s } from "./parts";
+import { Chevron, Live, s } from "./parts";
 
 export { useSecond };
 
 /**
  * Over a turn's work, with no hairline [D93]: "Working for 12s" ticking from the turn's start [D128], with what it
  * waits on and "· waiting for you" [D551]; then "Worked for 3m 4s ›" (with "· waited for 1m 2s"), which opens and shuts
- * the turn's folded work; while it runs, a tap shuts its work away till it ends [D93].
+ * the turn's folded work, as it runs too [D93]. "· waiting for 2 workers" shimmers: not stopped.
  */
-export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
+export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; waiting?: boolean; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
   const owner = useThreadSession().id;
   // Narrow derived summary: skips re-renders on unrelated list updates.
   const stats = useSyncExternalStore(lists.subscribe, () => {
-    if (!live || !owner) return "0:0:0";
+    if (!(live || waiting) || !owner) return "0:0:0";
     const { activeCount, pausedCount, lastHeard } = workHeaderStats(lists.get().rows, owner);
     return `${activeCount}:${pausedCount}:${lastHeard}`;
   });
   const [activeCount, pausedCount, lastHeard] = stats.split(":").map(Number);
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard ?? 0);
-  const label = workHeaderWords(turn, work, now, activeCount ?? 0, pausedCount ?? 0, heard, fold);
-  const words = <Text style={st.label}>{label}</Text>;
+  const label = workHeaderWords(turn, work, now, activeCount ?? 0, pausedCount ?? 0, heard, fold, waiting);
+  const words = waitsOnWorkers(fold, waiting, activeCount ?? 0, pausedCount ?? 0) ? <Live style={st.label}>{label}</Live> : <Text style={st.label}>{label}</Text>;
   if (open === null) return <View style={st.rule}>{words}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle(toggleKey ?? (live ? shutKey(turn.id) : (fold?.id ?? workKey(turn.id)))))} hitSlop={6} style={({ pressed }) => [st.rule, s.with, pressed && { opacity: 0.6 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle(toggleKey ?? fold?.id ?? workKey(turn.id)))} hitSlop={6} style={({ pressed }) => [st.rule, s.with, pressed && { opacity: 0.6 }]}>
       {words}
       <Chevron open={open} faint />
     </Pressable>

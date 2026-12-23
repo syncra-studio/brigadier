@@ -45,12 +45,17 @@ fn user_range(id: &str, p: &Past) -> String {
     }
 }
 
-/// A short user message that reads as a standing rule, correction or decision.
+/// A user message that reads as a standing rule, correction or decision; a long one by its
+/// opening, which is what its pinned line keeps.
 fn ruling(text: &str) -> bool {
-    if text.len() > 1_000 {
-        return false;
-    }
-    let t = text.trim_start().to_lowercase().replace('\u{2019}', "'");
+    let text = text.trim_start();
+    let open = if text.len() > 1_000 { 500 } else { 1_000 };
+    let t = text
+        .chars()
+        .take(open)
+        .collect::<String>()
+        .to_lowercase()
+        .replace('\u{2019}', "'");
     if t.starts_with("no,") || t.starts_with("no.") || t.starts_with("update:") {
         return true;
     }

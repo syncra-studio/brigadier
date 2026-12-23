@@ -10,7 +10,7 @@ import type { ModelPick, ModelPicks } from "../../shared/session/model";
  */
 
 export type View = {
-  /** undefined until the first answer, then the running daemon or null. */
+  /** undefined until the first answer, then the running daemon, or null once it's been gone a few seconds (QUIET_MS). */
   daemon: Daemon | null | undefined;
   refused?: string;
   /** Unanswered for LASTING_MS: said quietly where it's waited on, never as the whole window [D2]. */
@@ -87,12 +87,12 @@ if (typeof document !== "undefined") {
   });
 }
 
-/** Listeners by key, told only of their own key's changes. `deferWhenHidden` pauses UI-only updates while the window is hidden. */
+/** Listeners by key, told only of their own key's changes. `deferWhenHidden` pauses UI-only updates while the window is hidden, once its first screen is in: one that loads covered is ready when it shows. */
 function channel(deferWhenHidden = false) {
   const byKey = new Map<string, Set<Listener>>();
   const mark = (listeners: Set<Listener> | undefined) => {
     if (!listeners) return;
-    if (deferWhenHidden && typeof document !== "undefined" && document.hidden) {
+    if (deferWhenHidden && typeof document !== "undefined" && document.hidden && !document.getElementById("splash")) {
       heldDirty.add(listeners);
       return;
     }
@@ -274,8 +274,8 @@ const useField = <K extends keyof View>(key: K): View[K] => useKey(fields, key, 
 /** Every field at once: redraws on every list update, so only for what reads most of it. */
 export const useDaemon = (): View => useKey(fields, ANY, () => view);
 
-/** Whether the daemon is connected. */
-export const useOnline = (): boolean => useKey(fields, "daemon", () => Boolean(view.daemon));
+/** The daemon while connected, else null: a new one on each reconnect, so an effect keyed on it runs again though a short drop never showed. */
+export const useOnline = (): Daemon | null => useKey(fields, "daemon", () => view.daemon ?? null);
 /** The connection alone: a new `daemon` on each reconnect. */
 export const useDaemonStatus = (): Pick<View, "daemon" | "refused" | "stuck"> => ({ daemon: useField("daemon"), refused: useField("refused"), stuck: useField("stuck") });
 export const useDaemonProjects = (): View["projects"] => useField("projects");

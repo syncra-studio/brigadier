@@ -1,4 +1,4 @@
-import { type Ref, type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, type RefObject, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
 import { ArrowUp, ArrowUpRight, PlayTriangle, Stop } from "../../icons";
 import { keysOf, matches } from "../../shortcuts";
@@ -41,6 +41,7 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
     }
     return false;
   });
+  const stopNow = useEffectEvent(onStop);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matches(event, "stop") || event.defaultPrevented || document.querySelector(TAKES_ESC)) return;
@@ -68,7 +69,7 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
       if (armed) {
         if (host) event.stopPropagation();
         setArmedAt(null);
-        onStop();
+        stopNow();
       } else {
         setArmedAt(event.timeStamp);
         setByCard(false);
@@ -76,7 +77,7 @@ function useEscToStop(stoppable: boolean, onStop: () => void, button: RefObject<
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [stoppable, armedAt, byCard, onStop, button]);
+  }, [stoppable, armedAt, byCard, button]);
   useEffect(() => {
     if (armedAt === null) return;
     const timer = setTimeout(() => setArmedAt(null), ESC_WINDOW_MS);

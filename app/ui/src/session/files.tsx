@@ -270,15 +270,33 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
       <AttachmentTiles ids={hidden.size ? files.tiles.filter((each) => !hidden.has(each)) : files.tiles} onRemove={remove} onPointHover={hoverPointTile} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
     </AttachmentsContext>
   );
-  const tilesRow = tilesRowWithout(new Set());
   if (main) {
     attachers.set(owner, attach);
     fields.set(owner, field);
   }
   // The tiles as they are now, before a draw shows a restore.
   const tilesNow = () => filesOf(draft).tiles;
-  return { attachments: files.all, tileIds: files.tiles, tilesNow, tiles, attach, remove, sent, restore, mentions, hold, onDrop, onDragOver, tilesRow, tilesRowWithout };
+  return {
+    attachments: files.all,
+    tileIds: files.tiles,
+    tilesNow,
+    tiles,
+    attach,
+    remove,
+    sent,
+    restore,
+    mentions,
+    hold,
+    onDrop,
+    onDragOver,
+    get tilesRow() {
+      return tilesRowWithout(EMPTY_SET);
+    },
+    tilesRowWithout,
+  };
 }
+
+const EMPTY_SET: ReadonlySet<string> = new Set();
 
 /** What a drop holds: each folder by its path, each file to attach. */
 export function dropped(event: DragEvent, onFolder: (path: string) => void, attach: (id: string, file: File, inText: boolean) => void): void {

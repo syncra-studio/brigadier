@@ -256,7 +256,7 @@ export function Loader({ words, transparent }: { words?: string; transparent?: b
       <View style={st.markBox}>
         <Mark size={SPLASH_MARK_SIZE} />
       </View>
-      {words && <Shimmer style={st.words}>{words}</Shimmer>}
+      {words && <View style={st.under}><Shimmer style={st.words}>{words}</Shimmer></View>}
     </View>
   );
 }
@@ -336,7 +336,8 @@ const st = StyleSheet.create({
   bars: { gap: space(2) },
   bar: { height: space(3), borderRadius: space(1), backgroundColor: color.fillHover },
   short: { width: "35%", height: space(2), backgroundColor: color.fill },
-  words: { position: "absolute", top: "50%", marginTop: 70, fontSize: 15, color: color.mutedForeground },
+  under: { position: "absolute", top: "50%", marginTop: 70 },
+  words: { fontSize: 15, color: color.mutedForeground },
   spinning: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(2) },
   small: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingVertical: 6 },
   smallWords: { fontSize: 13, color: color.mutedForeground },

@@ -3,7 +3,7 @@
 // are in front, so a screen inside a session reaches that session's computer; `linkOf` reaches any.
 import Link, { type Via } from "../modules/link";
 import type { Usage } from "../../app/shared/away";
-import { client, type Frame } from "../../app/shared/client";
+import { client, type Frame, QUIET_MS } from "../../app/shared/client";
 import { PROTO } from "../../app/shared/proto";
 import { store } from "../../app/shared/store";
 
@@ -33,8 +33,6 @@ let hushedAll = 0;
 const hushedOne = new Map<string, number>();
 const hushedUntil = (pk: string) => hushedOne.get(pk) ?? hushedAll;
 let hushTimer: ReturnType<typeof setTimeout> | undefined;
-/** How long a cut stream, a return to the app, or a launch with saved lists signs in quietly. */
-export const QUIET_MS = 5_000;
 /** Whether computer `pk` is in such a quiet time: what says "Connecting…" for it waits till it ends. */
 export const quietOn = (pk: string) => Date.now() < hushedUntil(pk);
 /** Changes as any computer's quiet time starts or ends. */

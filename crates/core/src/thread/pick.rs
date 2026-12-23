@@ -40,8 +40,6 @@ impl Thread {
         note: &Value,
         (was, back, was_named): (Option<String>, bool, bool),
     ) {
-        // A pick at a limit is the user's answer to it: no later switch takes that row [D51].
-        self.end_limit();
         match note["pick"] == true {
             false => self.model_picked(s(note, &["backend"]).into(), was, note, back, was_named),
             true if note["to_label"].is_string() => self.agent_picked(note),
@@ -76,16 +74,10 @@ impl Thread {
             return;
         };
         let named = |k: &str, id: String| note[k].as_str().map_or(id, String::from);
-        let live = self.open.is_some();
         let to_name = named("name", model.clone());
         let prev_line = self.pick_row.filter(|&at| self.items[at]["kind"] == "line");
-        // Same pending model, only effort or Fast changed: keep the row in place and settle by op.
-        if let Some(at) = prev_line
-            && self.items[at]["to"] == to_name
-            && self.items[at]["live"] == live
-        {
-            self.items[at]["op"] = note["op"].clone();
-            self.changed_items.insert(at);
+        // Same pending model, only effort or Fast changed: its row stays, under the op that drew it.
+        if prev_line.is_some_and(|at| self.items[at]["to"] == to_name) {
             self.ran = Some((backend, model));
             return;
         }
@@ -112,14 +104,47 @@ impl Thread {
             true => named("was", from),
             false => from,
         });
-        // Waiting for the next turn while one runs, which it doesn't reach [D241;
-        // session-design-research D103].
+        // Waiting till the running child is on it (`pick_taken`), or the next turn is [D241].
         let at = self.pick_line(
-            json!({"kind": "line", "reason": "model", "why": "changed", "live": live,
+            json!({"kind": "line", "reason": "model", "why": "changed", "live": true,
             "from": from_name, "to": to_name, "op": note["op"]}),
         );
         self.pick_row = Some(at);
         self.ran = Some((backend, model));
+    }
+
+    /// Whether the running child is on the model picked: its agent confirmed it, or a request of its
+    /// showed it.
+    pub(super) fn on_pick(&self) -> bool {
+        let picked = self.ran.as_ref().map(|(_, m)| m.as_str());
+        (self.fold.given.as_ref()).is_some_and(|g| {
+            picked.is_some() && (g["model"].as_str() == picked || g["real"].as_str() == picked)
+        })
+    }
+
+    /// A model's line says it switched only once the running child is on it. It stays the pick's
+    /// till that child shows something more: another pick before then takes its place.
+    pub(super) fn pick_taken(&mut self, kind: &str) {
+        let line = |at: &usize| self.items[*at]["kind"] == "line";
+        let at = self.pick_row.filter(line);
+        if let Some(at) = at.filter(|_| matches!(kind, "note" | "model") && self.on_pick()) {
+            self.switched(at);
+        }
+    }
+
+    /// The model's line still waiting when a turn on `backend` starts; another agent's turn, which
+    /// no pick of the user's led to, leaves it nothing to wait for.
+    pub(super) fn pick_waits(&mut self, backend: &str) -> Option<usize> {
+        let at = self
+            .pick_row
+            .filter(|&at| self.items[at]["kind"] == "line")?;
+        if self.ran.as_ref().is_some_and(|(b, _)| b == backend) {
+            return Some(at);
+        }
+        self.pick_row = None;
+        self.hide(at);
+        self.changed_items.insert(at);
+        None
     }
 
     /// Another agent picked: its switch row at once, which the turn that goes to it takes in
@@ -159,8 +184,8 @@ impl Thread {
     /// new model carries on under it [D124]; between turns in none, so the last one's answer keeps
     /// its actions above it.
     fn pick_line(&mut self, row: Value) -> usize {
-        // A pick replaced before any turn ran on it never took effect: hide it; one already
-        // switching settles to switched [session-design-research D103].
+        // A pick replaced before anything ran on it never took effect: hide it; one already
+        // switching settles to switched.
         if let Some(at) = self.pick_row.take() {
             match self.items[at]["kind"] == "line" || self.items[at]["state"] == "next" {
                 true => self.hide(at),
@@ -252,6 +277,9 @@ impl Thread {
         if let Some(at) = self.switching.take_if(|_| shown) {
             self.switched(at);
         }
+        // A model taken mid-turn and since at work is no longer a pick to take back.
+        let used = |at: &mut usize| self.items[*at]["live"] == false;
+        self.pick_row.take_if(|at| shown && used(at));
     }
 
     /// A switch's turn ended before any output, or a picking one with no cut to carry it on: the
@@ -278,7 +306,7 @@ impl Thread {
             self.changed_items.insert(at);
         }
         // An agent's or login's switch waits for the next input and runs on till the new one's
-        // first output, a model's for the next turn [D229; session-design-research D98, D99, D103].
+        // first output, a model's for the next turn [D229; session-design-research D98, D99].
         let waits = |at: &usize| self.items[*at]["kind"] == "line" || self.fold.picked.is_some();
         let picked = self.pick_row.filter(|at| !cut && !waits(at));
         for at in self.switching.take().into_iter().chain(picked) {

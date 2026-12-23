@@ -21,6 +21,16 @@ impl Turn {
     pub fn silent(&self) -> bool {
         !self.users && !self.reply.trim().is_empty() && no_words(&self.reply)
     }
+
+    /// A worker's ask woke it, for its parent alone to handle [D119].
+    pub fn of_ask(&self) -> bool {
+        self.origin.starts_with("result:asks:")
+    }
+
+    /// Such a turn ended on words, not the marker: they are for the user after all.
+    pub fn tells(&self) -> bool {
+        self.of_ask() && !no_words(&self.reply)
+    }
 }
 
 impl Fold {
@@ -89,6 +99,34 @@ impl Fold {
         // with Brigadier's `/compact` turn that ended with none.
         self.unsettled();
         self.close(outcome, by, ts);
+    }
+
+    /// A subagent asks after its parent's turn ended, held for it: the ask gets a turn of its own,
+    /// so it waits on the user and can be answered [D128, D131].
+    pub(super) fn held_ask(&mut self, ts: u64) {
+        if self.turn.is_none() && !self.agents.is_empty() {
+            self.turn = Some(super::Turn {
+                id: format!("a{}", self.items),
+                origin: "agent".into(),
+                backend: self.backend.clone(),
+                ts,
+                delivered: Some(ts),
+                began: true,
+                held: true,
+                ..Default::default()
+            });
+        }
+    }
+
+    /// That turn goes once nothing it was opened for waits, nor an answer its agent may still refuse.
+    pub(super) fn unhold(&mut self) {
+        if self
+            .turn
+            .as_ref()
+            .is_some_and(|t| t.held && t.asks.is_empty() && self.claimed.is_empty())
+        {
+            self.close_held();
+        }
     }
 
     /// A turn opened only for a held ask goes, leaving no end of its own.

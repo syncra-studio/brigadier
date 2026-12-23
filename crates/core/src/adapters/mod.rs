@@ -93,6 +93,9 @@ pub enum Delivery {
     Stdin(String),
 }
 
+/// A reply's error that is no failure: the agent takes the change with its next message only.
+pub const LATER: &str = "later";
+
 /// How a running child takes a new model, effort or level before a turn's message.
 pub enum Retune {
     /// The message itself carries it.
@@ -312,6 +315,10 @@ pub trait Adapter: Sync {
     fn retune(&self, _last: &Spec, _next: &Spec) -> Retune {
         Retune::Restart
     }
+    /// The same while its turn runs; one only a turn's start takes (`InMessage`) waits for it.
+    fn retune_live(&self, last: &Spec, next: &Spec) -> Retune {
+        self.retune(last, next)
+    }
     /// A control message for the running agent [D159]: `{kind: "answer", request, decision,
     /// reason, answers, reply}` (the request as pending; `reply` is a plain message that answers a
     /// question), `{kind: "steer", text}` or `{kind: "interrupt"}`.
@@ -383,11 +390,6 @@ pub trait Adapter: Sync {
     }
     /// Whether the backend's own record names input `cid`, by id: proof it took it. False proves nothing: it may not have written it down yet.
     fn accepted(&self, _spec: &Spec, _resume: &str, _cid: &str) -> bool {
-        false
-    }
-    /// Whether its own record proves it never took input `cid`: only a record written before
-    /// anything is acted on, whose failure stops the agent, can [D66]. Else nothing is proven.
-    fn missed(&self, _spec: &Spec, _resume: &str, _cid: &str) -> bool {
         false
     }
     /// Whether its own record of conversation `resume` is gone, so resuming would go on empty.

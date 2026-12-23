@@ -49,12 +49,17 @@ fn due(spec: &Spec, f: &Fold, origin: &str, text: &str, command: bool) -> bool {
 
 /// Carries on a last turn a passing failure or a death nobody chose ended, in the same
 /// conversation, under the command id `fold::reconnect` gives that try, so it goes once
-/// [D339, D54, D58]; a death's also settles the steers its gone child never confirmed [D66].
+/// [D339, D54, D58]; a death's also settles the steers its gone child never confirmed [D66]. A
+/// message a crash left unproven is recovered instead, as a person's Recover would.
 /// `now`: the user's Try again.
 pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -> Value {
     let Some(due) = fold::reconnect(f, now) else {
         return json!({"ok": false, "error": "not_due"});
     };
+    if due["unread"] == true {
+        let live = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all());
+        return recover(spec, f, &live, child, call, &Message::default(), false);
+    }
     let (cid, of) = (due["cid"].as_str().unwrap_or(""), due["of"].as_str());
     if f.cids.contains_key(cid) {
         return json!({"ok": false, "error": "not_due"});
@@ -109,9 +114,9 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
     reply
 }
 
-/// The one recovery. An unproven delivery is re-sent only when a person asks (never by itself), and
-/// to an agent that acks only when the log proves no child read it [D54, D82, D222]; an interrupted
-/// turn continues through the backend's resume id. `more`: what goes with the user's Resume [D329].
+/// The one recovery. An unproven delivery goes again unless its agent's own record shows it took it,
+/// by itself once after a crash, else when a person asks [D54, D66, D82]; an interrupted turn
+/// continues through the backend's resume id. `more`: what goes with the user's Resume [D329].
 /// `waiting`: a message of the user's waits to go next, which carries a stopped turn on alone [D196].
 pub fn recover(
     spec: &Spec,
@@ -126,42 +131,18 @@ pub fn recover(
     let state = status["state"].as_str().unwrap_or("");
     let now = log::now_ms();
     let note = |data: Value| call(json!({"op": "note", "data": data}));
+    let unread = f.turn.as_ref().filter(|t| t.delivered.is_none()).cloned();
+    let unsent = (f.last.as_ref())
+        .filter(|l| f.turn.is_none() && l["reason"]["undelivered"].is_string())
+        .map(unsent);
     match state {
-        "uncertain" => {
-            let (Some(turn), true) = (f.turn.as_ref(), child.is_none()) else {
-                return json!({"ok": false, "recovered": "uncertain", "error": "The agent is still running and hasn't confirmed this message. Stop it to move on."});
-            };
+        "uncertain" if child.is_some() => {
+            json!({"ok": false, "recovered": "uncertain", "error": "The agent is still running and hasn't confirmed this message. Stop it to move on."})
+        }
+        "uncertain" | "undelivered" | "reconnecting" if unread.is_some() => {
+            let turn = unread.unwrap_or_default();
             let Some(a) = adapters::get(&turn.backend) else {
                 return json!({"ok": false, "error": format!("unknown backend {}", turn.backend)});
-            };
-            let cid = turn.cid.as_deref().unwrap_or("");
-            let run = if f.picked.is_some() {
-                Some(as_run(spec, f, &turn.backend, None))
-            } else {
-                first_run(spec, f, &turn.backend, Some(cid))
-            };
-            let Some(run) = run else {
-                return unavailable_login();
-            };
-            let resume = f.resume.get(&turn.backend);
-            // Its own record proves it never took it: it goes again, once [D66].
-            if !resume.is_some_and(|id| a.accepted(&run, id, cid))
-                && resume.is_some_and(|id| a.missed(&run, id, cid))
-            {
-                return resend(spec, f, child, call, turn, more);
-            }
-            if !resume.is_some_and(|id| a.accepted(&run, id, cid)) {
-                let e = format!(
-                    "{} didn't confirm this message, and there's no proof it wasn't received, so it wasn't sent again. If it's missing from the conversation, send it again.",
-                    a.label()
-                );
-                return json!({"ok": false, "recovered": "uncertain", "error": e});
-            }
-            taken(spec, child, call, more, cid)
-        }
-        "undelivered" => {
-            let Some(turn) = f.turns().find(|t| t.delivered.is_none()) else {
-                return json!({"ok": false});
             };
             // The agent is asked first: one its record shows it took never goes twice [D66].
             let cid = turn.cid.as_deref().unwrap_or("");
@@ -173,13 +154,14 @@ pub fn recover(
             let Some(run) = run else {
                 return unavailable_login();
             };
-            let a = adapters::get(&turn.backend);
-            if a.is_some_and(|a| {
-                (f.resume.get(&turn.backend)).is_some_and(|id| a.accepted(&run, id, cid))
-            }) {
+            if (f.resume.get(&turn.backend)).is_some_and(|id| a.accepted(&run, id, cid)) {
                 return taken(spec, child, call, more, cid);
             }
-            resend(spec, f, child, call, turn, more)
+            resend(spec, f, child, call, &turn, more)
+        }
+        // Its resend was noted, then couldn't go: the message is still the one to send.
+        "interrupted" if unsent.is_some() => {
+            resend(spec, f, child, call, &unsent.unwrap_or_default(), more)
         }
         "interrupted" => {
             let swept = sweep(f, &spec.dir);
@@ -329,7 +311,7 @@ fn followed(mut msg: Message, more: &Message) -> Message {
 }
 
 /// `msg` sent as `cid` after the words of the steers a gone child never confirmed and its agent's
-/// record proves it never took, each settled by this one's reply: a Recover's, a Resume's, or what
+/// record doesn't show it took, each settled by this one's reply: a Recover's, a Resume's, or what
 /// carries on a turn a switch cut [D66].
 #[allow(clippy::too_many_arguments)]
 pub fn with_back(
@@ -392,6 +374,19 @@ fn taken(spec: &Spec, child: Running, call: Call, more: &Message, cid: &str) -> 
     let mut reply = recover(spec, &f, &live, child, call, more, false);
     reply["accepted"] = cid.into();
     reply
+}
+
+/// The message of an ended turn, `last` as the fold keeps it.
+fn unsent(last: &Value) -> fold::Turn {
+    let text = |k: &str| last[k].as_str().unwrap_or("").to_string();
+    fold::Turn {
+        cid: Some(text("cid")),
+        text: text("text"),
+        parts: last["parts"].clone(),
+        origin: text("origin"),
+        backend: text("backend"),
+        ..Default::default()
+    }
 }
 
 /// The turn's own message again, with Resume's held results, under a new id that names it [D54].

@@ -4,6 +4,7 @@ import { COLUMN } from "../components/composer/composer";
 import { AnswerMarks } from "../components/thread/message";
 import { Body, GroupLine } from "../components/thread/body";
 import { RewindContext } from "../components/thread/rewind";
+import { LiveTurn } from "../components/thread/swap";
 import { WorkHeader } from "../components/thread/work";
 import { SwitchRow } from "../accounts/limit";
 import { SideLine } from "../session/side";
@@ -15,15 +16,14 @@ import { DrawBoundary } from "../components/thread/error-state";
 import { Pictures } from "../components/thread/pictures";
 import { PeerRow } from "../peers/live";
 import { OvernightRow } from "../sessions/overnight-row";
-import { TeamRow } from "../workers/live";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
 import { DrawingRow } from "./drawing";
-import type { Gap, Line } from "./lines";
+import { type Gap, isLive, type Line } from "./lines";
 import "./markdown.css";
 
 // The first row 32 under the pane's top, find's bar over it [D205]; then an even 12 between rows [D84], and 32 over
-// the user's message: 64 from the answer's words, its actions between; 24 over a steer.
+// the user's message: 64 from the answer's words, its actions between; 24 over and under a steer.
 const GAPS: Record<Gap, string> = { first: "pt-8", input: "pt-8", steer: "pt-6", turn: "pt-3", part: "pt-3", step: "pt-1", stack: "pt-3" };
 
 type LineProps = Line & { onToggle: (id: string) => void; dated?: boolean; older?: boolean };
@@ -36,7 +36,10 @@ export const LineRow = memo(function LineRow(props: LineProps) {
   const rewind = useContext(RewindContext);
   const gone = rewind?.gone("item" in props ? props.item.n : undefined, "turn" in props ? props.turn?.id : undefined);
   const fork = "turn" in props && props.turn && <ForkAction at={props.turn.id} />;
+  // A lone step takes its run's live line's place.
+  const lone = props.type === "item" && (props.item.kind === "tool" || props.item.kind === "fileChange") && isLive(props.turn) ? props.item.turnId : undefined;
   return (
+    <LiveTurn value={lone}>
     <div className={`${COLUMN} ${GAPS[props.gap]} ${gone ? "opacity-row-disabled" : ""}`} data-item={props.id}>
       {/* A row that throws while it's drawn leaves the rest of the thread standing (D490). */}
       <DrawBoundary summary={props.type === "item" && props.item.kind === "message" ? "This message couldn’t be shown" : "This part couldn’t be shown"}>
@@ -45,13 +48,11 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       ) : props.type === "marks" ? (
         <AnswerMarks text={props.item.text} time={props.item.sentAt} fork={fork} older={props.older} />
       ) : props.type === "work" ? (
-        <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} open={props.open} onToggle={props.onToggle} />
+        <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} waiting={props.waiting} open={props.open} onToggle={props.onToggle} />
       ) : props.type === "group" ? (
         <GroupLine {...props} />
       ) : props.item.kind === "switch" ? (
         <SwitchRow item={props.item} />
-      ) : props.item.kind === "team" || props.item.kind === "team_step" || props.item.kind === "team_still" ? (
-        <TeamRow item={props.item} />
       ) : props.item.kind === "childAgent" ? (
         <SubagentRow items={props.batch ?? [props.item]} />
       ) : props.item.kind === "board_line" ? (
@@ -82,6 +83,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
           dated={props.dated}
           older={props.older}
           under={props.under}
+          results={props.results}
           actions={props.item.kind !== "message" || !props.item.final || props.actions === true}
           fork={fork}
           again={
@@ -95,5 +97,6 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       )}
       </DrawBoundary>
     </div>
+    </LiveTurn>
   );
 });

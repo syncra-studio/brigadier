@@ -205,6 +205,14 @@ let daemons = []
 const UNITS = process.platform === 'linux' && process.env.BRIGADIER_SYSTEMD !== '0' && fs.existsSync(`${process.env.XDG_RUNTIME_DIR}/systemd/private`)
 const unitEnv = [] // per unit start: the daemon got this drill's HOME and data folder
 const systemctl = (...a) => spawnSync('systemctl', ['--user', ...a], { encoding: 'utf8' }).stdout.trim()
+// When our own child started: read again for up to a second, as a busy Mac may not list a new one at once.
+function startOf(d) {
+  for (let i = 0; i < 20; i++) {
+    const start = record(d.pid)?.start_us
+    if (start || !d.pid) return start
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+  }
+}
 function startDaemon(bin = BIN) {
   // macOS's as the install's launchd job has it (proposed, O134).
   const env = { ...process.env, BRIGADIER_DATA: DATA, ...(process.platform === 'darwin' && { MallocLargeCache: '0' }) }
@@ -214,7 +222,7 @@ function startDaemon(bin = BIN) {
     let d
     try { d = spawn(`${bin}/brigadierd`, [], { env, detached: true, stdio: ['ignore', 'ignore', log_] }) } finally { fs.closeSync(log_) }
     d.unref()
-    d.start_us = record(d.pid)?.start_us
+    d.start_us = startOf(d)
     return daemons.push(d)
   }
   const unit = `brigadier-drill-${cid('d')}.service`
@@ -926,7 +934,7 @@ async function catalogue() {
   verdict('catalogue', {
     race: r.race.owners === 1 && r.race.agents === 1 && r.race.recv.every((x) => x === 1),
     concurrent: r.concurrent.distinct_received_once === r.concurrent.of && r.concurrent.same_cid_received === 1 && r.concurrent.dup_cids_in_log === 0,
-    crash_after_log: r.crash_after_log.state === 'undelivered' && r.crash_after_log.recover === 'resent' && r.crash_after_log.received === 1 && r.crash_after_log.after === 'idle',
+    crash_after_log: r.crash_after_log.state === 'reconnecting' && r.crash_after_log.recover === 'resent' && r.crash_after_log.received === 1 && r.crash_after_log.after === 'idle',
     states: Object.entries(want).every(([k, v]) => r.states[k] === v),
     untrusted: r.untrusted.state === 'idle' && r.untrusted.unknown_count === 4 && r.untrusted.compactions === 1,
     stops: Object.values(r.stops).every((x) => x.ok === x.of),
@@ -1666,14 +1674,17 @@ async function handoffChat(seed, long) {
   // Each in the agent's words; `+` is a space to the fake.
   for (const x of of('agent')) await turn(`go ${said(x.text)} say:1`)
   for (const x of of('pick')) { await turn(`which ${said(`1. red-${seed}`)} ${said(`2. ${x.text}`)}`); await turn('2') }
-  for (const x of of('answer')) { cli(['send', id, 'ask ask']); await waitFor(() => status([id])[id]?.state === 'waiting_answer', 8000, 50); cli(['send', id, x.text]); await settledFast(id, 30000) }
+  for (const x of of('answer')) {
+    cli(['send', id, 'ask ask']); await waitFor(() => status([id])[id]?.state === 'waiting_answer', 8000, 50)
+    cli(['answer', id, cli(['read', id]).all.findLast((i) => i.kind === 'question')?.id, '--answers', JSON.stringify([x.text])]); await settledFast(id, 30000)
+  }
   for (const x of of('peer')) { cli(['send', peer, `go brigadier:send+${id}+"${x.text.replaceAll(' ', '+')}"`]); await waitFor(() => cli(['read', id]).all.some((i) => i.kind === 'input' && i.text?.includes(x.text)), 15000, 200); await settledFast(id, 30000) }
   for (const x of of('file')) await turn(`note write:${dir}/${x.text}`)
   for (const x of of('commit')) await turn(`commit brigadier:help>/dev/null;git+-C+${dir}+add+-A;git+-C+${dir}+commit+-qm+"${x.text.replaceAll(' ', '+')}"`)
   for (const x of items.filter((x) => x.now)) await turn(`${x.now} say:1`)
   // The entry each was said in, as a hand-off names it.
   for (const it of cli(['read', id]).all) {
-    const text = it.kind === 'input' ? it.control?.reply ?? it.text ?? '' : it.kind === 'text' ? it.text ?? '' : ''
+    const text = it.kind === 'input' ? it.control?.answers?.[0] ?? it.control?.reply ?? it.text ?? '' : it.kind === 'text' ? it.text ?? '' : ''
     for (const x of items) {
       if (it.kind !== 'input' || it.control?.kind === 'answer' || it.origin !== 'brigadier') {
         if (x.where !== 'file' && x.where !== 'commit' && text.includes(x.text)) at[x.id] ??= String(it.f)
@@ -1952,7 +1963,7 @@ async function peersDrill() {
     stopDaemon()
     const d = spawn(`${BIN}/brigadierd`, [], { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_CRASH_AT: at }, detached: true, stdio: 'ignore' })
     d.unref()
-    d.start_us = record(d.pid)?.start_us
+    d.start_us = startOf(d)
     daemons.push(d)
     return d
   }
@@ -1970,7 +1981,7 @@ async function peersDrill() {
     waited.push({ id, error: q.items[0].error, behind: q.items.length - 1 })
     await cliAsync(['queue', id, 'resume'])
   }
-  const back = async (id) => { await cliAsync(['up', id]); const st = status([id])[id]?.state; if (['interrupted', 'undelivered', 'uncertain'].includes(st)) await cliAsync(['recover', id]); await settleQueue(id) }
+  const back = async (id) => { await cliAsync(['up', id]); const st = status([id])[id]?.state; if (['interrupted', 'undelivered', 'uncertain', 'reconnecting'].includes(st)) await cliAsync(['recover', id]); await settleQueue(id) }
   const hit = async (step) => {
     const r = receivers[Math.floor(Math.random() * receivers.length)], s = senders[Math.floor(Math.random() * senders.length)]
     const ev = { step, at: now(), id: step.startsWith('sender') ? s : step.startsWith('receiver') ? r : 'daemon' }
@@ -2019,12 +2030,14 @@ async function peersDrill() {
     await sleep(2000)
   }
   await sleep(2000)
+  // The records before the ledger: one read between the two would look lost.
+  const outs = peerOuts(senders)
   // What each agent read, in order: the lines of a message's text in the ledger, its own and a steer's.
   const read = new Map(), order = []
   for (const m of fs.readFileSync(`${DATA}/ledger`, 'utf8').matchAll(/\bpm\d{5}x\.\d+/g)) { read.set(m[0], (read.get(m[0]) ?? 0) + 1); order.push(m[0]) }
   // Each run of a command has a text, so a record, of its own: a recovered sender's second run is told by its text,
   // and what one was read is never counted for another. Records of one text are judged together.
-  const outs = peerOuts(senders), byText = Map.groupBy(outs, (o) => o.text), byToken = Map.groupBy(outs, (o) => o.text.split('.')[0])
+  const byText = Map.groupBy(outs, (o) => o.text), byToken = Map.groupBy(outs, (o) => o.text.split('.')[0])
   const near = (token) => events.filter((e) => e.token === token || Math.abs(e.at - sent.get(token).at) < 12000 && [sent.get(token).to, sent.get(token).from, 'daemon'].includes(e.id)).map((e) => e.step)
   const inRecord = (id, mid) => fileJson(`${DATA}/sessions/${id}/peers/in/${mid}.json`)
   const why = (text, list = []) => { const token = text.split('.')[0]; return { text, ...sent.get(token), states: list.map((o) => o.state), mids: list.map((o) => o.mid), read: read.get(text) ?? 0, near: near(token) } }
@@ -2600,7 +2613,7 @@ function side(name, bin, data) {
       fs.mkdirSync(this.data, { recursive: true, mode: 0o700 })
       const d = spawn(`${this.bin}/brigadierd`, [], { env: { ...process.env, HOME: home, BRIGADIER_DATA: this.data }, detached: true, stdio: 'ignore' })
       d.unref()
-      d.start_us = record(d.pid)?.start_us
+      d.start_us = startOf(d)
       daemons.push(d)
       this.process = daemons.at(-1)
       for (const kv of (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean)) this.cli(['settings', 'agent-path', ...kv.split('=')])
@@ -3404,13 +3417,13 @@ async function asksLead() {
   await idle(w1)
   r.ask = { w1, out: asked.out.slice(0, 70), card: c1, lead: status(['l0']).l0?.state }
   r.kept = !!c1 && !asksResolved(w1, c1)
-  cli(['send', 'l0', 'yes'])
+  cli(['answer', 'l0', asksItems('l0').findLast((i) => i.kind === 'question')?.id, '--answers', JSON.stringify(['yes'])])
   await idle('l0')
   r.reached_lead = (await waitFor(() => told('l0', `(${w1}) asks for permission (browser)`), 20000)).ok
   const results = `${DATA}/sessions/l0/results`
   r.record = fs.readdirSync(results).filter((f) => f.startsWith(`${w1}.${c1}`)).map((f) => JSON.parse(fs.readFileSync(`${results}/${f}`, 'utf8')).state)
   await idle('l0')
-  const allow = await lead(['send', w1, '--allow'])
+  const allow = await lead(['send', `${w1}#${c1}`, '--allow'])
   r.allow = allow.out.slice(0, 80)
   r.lead_answered = allow.out.includes(`Sent to ${w1}`) && (await waitFor(() => told(w1, '[decision] Your lead said yes: Send something'), 15000)).ok
 
@@ -3424,12 +3437,12 @@ async function asksLead() {
   await idle(w2)
   await waitFor(() => told('l0', `(${w2}) asks for permission (browser)`), 20000)
   await idle('l0')
-  const early = await lead(['send', w2, '--allow', '--user'])
+  const early = await lead(['send', `${w2}#${c2}`, '--allow', '--user'])
   r.early = early.out.slice(0, 80)
   cli(['send', 'l0', 'say:1'])
   await waitFor(() => told('l0', 'say:1'), 10000)
   await idle('l0')
-  const relayed = await lead(['send', w2, '--allow', '--user'])
+  const relayed = await lead(['send', `${w2}#${c2}`, '--allow', '--user'])
   r.relayed = relayed.out.slice(0, 80)
   const row = (await waitFor(() => asksItems(w2).find((i) => i.kind === 'resolved' && i.id === c2), 15000)).v
   r.relayed_by = row?.by ?? null

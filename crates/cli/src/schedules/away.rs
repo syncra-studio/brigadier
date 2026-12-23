@@ -5,7 +5,7 @@ use crate::overnight::{BEGIN_MS, JOBS_MS, SILENT_MS, halt};
 use crate::{control, owner, sessions};
 use brigadier_core as core;
 use brigadier_frames::{log, procs};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::io;
 use std::path::Path;
 
@@ -28,13 +28,6 @@ pub fn decide(data: &Path, id: &str) -> io::Result<u64> {
     let Some(turn) = f.turn.as_ref() else {
         return Ok(2_000);
     };
-    if !(turn.asks.values()).any(|r| r["to"].is_null() && r["items"].is_array()) {
-        return Ok(2_000);
-    }
-    let left = (turn.asked_at + after * MIN).saturating_sub(log::now_ms());
-    if left > 0 {
-        return Ok(left);
-    }
     let minutes = if after == 1 {
         "1 minute".into()
     } else {
@@ -43,8 +36,20 @@ pub fn decide(data: &Path, id: &str) -> io::Result<u64> {
     let text = format!(
         "This is a scheduled run and nobody answered in {minutes}. Decide it yourself and say what you assumed."
     );
-    control::reply(data, id, &text, &Value::Null, None, Some("overnight"))?;
-    Ok(2_000)
+    // Each question by its own wait: a later one isn't told before its time.
+    let mut next: Option<u64> = None;
+    for (request, r) in &turn.asks {
+        // One whose agent refused this once stays up for the user.
+        if !r["to"].is_null() || !r["items"].is_array() || r["tried"].is_u64() {
+            continue;
+        }
+        let asked = r["asked"].as_u64().unwrap_or(turn.asked_at);
+        match (asked + after * MIN).saturating_sub(log::now_ms()) {
+            0 => drop(control::reply(data, id, request, &text, "overnight")?),
+            left => next = Some(next.map_or(left, |n| n.min(left))),
+        }
+    }
+    Ok(next.unwrap_or(2_000))
 }
 
 /// The schedule whose run's turn session `id`, or the chat it works for, is on.

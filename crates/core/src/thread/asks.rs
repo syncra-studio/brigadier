@@ -7,10 +7,20 @@ use serde_json::{Value, json};
 impl Thread {
     /// A request's row starts waiting, and its turn's wait starts [D77]. A question stays out of
     /// the work fold with its answer [D99]; an approval folds with the work it allowed [D118]. One
-    /// the parent agent answers is a quiet step in the fold instead, with no card and no wait for
-    /// the user [D119, D122].
+    /// the parent agent answers is a quiet step in the fold instead, with no card, its turn's wait
+    /// its lead's [D119, D122].
     pub(super) fn wait_on(&mut self, at: usize, ts: u64, item: &Value) {
         let to = self.fold.to(item);
+        // One a limit left up, asked again: this card takes its place.
+        let left = (self.pending.iter()).position(|&p| {
+            self.items[p]["turnId"] != self.items[at]["turnId"]
+                && self.items[p]["kind"] == "question"
+                && crate::fold::again(&self.items[p]["request"], &item["request"])
+        });
+        if let Some(p) = left {
+            let old = self.pending.remove(p);
+            self.withdraw_row(old);
+        }
         self.pending.push(at);
         self.pending_changed = true;
         // A repeat Brigadier answers itself never shows: its step runs on as if never asked [D391].
@@ -19,11 +29,18 @@ impl Thread {
             self.hide(at);
             return self.resume_group();
         }
+        self.waits_on(at, to, ts);
+    }
+
+    /// The request at row `at` waits on `to`, or on the user.
+    pub(super) fn waits_on(&mut self, at: usize, to: Option<&str>, ts: u64) {
         self.approval_tool(at, None);
         self.agent_waits(at, true);
         if let Some(to) = to {
             self.items[at]["to"] = to.into();
-            return;
+            return if to == "parent" {
+                self.turn_waits(at, ts)
+            };
         }
         self.user_waits(at, ts);
     }
@@ -35,14 +52,7 @@ impl Thread {
             r.remove("to");
         }
         self.changed_items.insert(at);
-        let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
-        // Or the turn held for the subagent that asks: it waits on the user as a running one [D128].
-        let held = self.held.get_mut(&turn).map(|(o, _)| o);
-        if let Some(o) = self.open.as_mut().or(held).filter(|o| o.wait.is_none()) {
-            o.wait = Some(ts);
-            self.turns[o.at]["waitingSince"] = ts.into();
-            self.changed_turns.insert(o.at);
-        }
+        self.turn_waits(at, ts);
     }
 
     /// A plan's review moved on (fold `plan.rs`): its card names its reviewer, or the plan goes to
@@ -67,7 +77,10 @@ impl Thread {
         self.review_waits();
         match r["to"].as_str() {
             Some("review") => {}
-            Some(to) => self.items[at]["to"] = to.into(),
+            Some(to) => {
+                self.items[at]["to"] = to.into();
+                self.turn_waits(at, ts);
+            }
             None => self.user_waits(at, ts),
         }
     }
@@ -144,11 +157,27 @@ impl Thread {
         }
     }
 
-    /// The turn's wait on the user ends once nothing waits on them any more [D128]; so does a held
+    /// The turn's wait ends once nothing waits on the user or its lead any more [D128]; so does a held
     /// turn's, whose subagent asked. A worker's wait keeps only a held one waiting: a turn that
     /// runs works on meanwhile [D551].
     pub(super) fn end_wait(&mut self, ts: u64) {
-        if (self.pending.iter()).any(|&at| self.items[at]["to"].is_null()) {
+        // A card an earlier turn left up is none of this turn's wait.
+        let kept = |r: &Value| (r["id"].as_str()).is_some_and(|id| self.fold.kept.contains_key(id));
+        if (self.pending.iter().map(|&at| &self.items[at]))
+            .any(|r| r["to"].is_null() && !kept(&r["request"]))
+        {
+            return;
+        }
+        let lead = (self.pending.iter()).find(|&&at| self.items[at]["to"] == "parent");
+        if let Some(o) = self
+            .open
+            .as_ref()
+            .filter(|o| lead.is_some() && o.wait.is_some())
+        {
+            if self.turns[o.at]["waitsOnLead"] != true {
+                self.turns[o.at]["waitsOnLead"] = true.into();
+                self.changed_turns.insert(o.at);
+            }
             return;
         }
         let asks = self.worker_asks();
@@ -176,7 +205,7 @@ impl Thread {
 
     /// A subagent waits on the user while any request for it, or one it asks (`parent` names its
     /// call), waits; then it works on. Its step that asks waits with it, as the thread's do [D141].
-    fn agent_waits(&mut self, at: usize, waits: bool) {
+    pub(super) fn agent_waits(&mut self, at: usize, waits: bool) {
         let Some(a) = self.agent_of(at) else {
             return;
         };
@@ -204,12 +233,6 @@ impl Thread {
         }
     }
 
-    pub(super) fn unwait_row(&mut self, at: usize) {
-        if let Some(id) = self.items[at]["request"]["id"].as_str().map(String::from) {
-            self.unwait(&id);
-        }
-    }
-
     /// An answer logged: its request stops waiting at once; its row shows it once delivered.
     pub(super) fn control(&mut self, item: &Value, ts: u64) {
         let c = &item["control"];
@@ -226,7 +249,9 @@ impl Thread {
         if c["kind"] != "answer" {
             return;
         }
-        if let Some(at) = self.unwait(c["request"].as_str().unwrap_or("")) {
+        let id = c["request"].as_str().unwrap_or("");
+        self.let_go(id, &c["by"], ts);
+        if let Some(at) = self.unwait(id) {
             self.withdraw_row(at);
             let cid = item["cid"].as_str().unwrap_or("").to_string();
             // When it was given: an allowed subagent starts then.
@@ -247,6 +272,10 @@ impl Thread {
         }
         let row = &mut self.items[at];
         if row["kind"] == "approval" {
+            // A delete it allowed itself says so in its step; a repeat was the user's own yes.
+            if c["by"] == "brigadier" && row["request"]["safety"] == true {
+                row["request"]["by"] = "brigadier".into();
+            }
             // A reply to a plan is its deny with words: the agent plans on [D177].
             row["decision"] = if c["decision"] == "deny" || c["reply"].is_string() {
                 "denied"
@@ -266,9 +295,6 @@ impl Thread {
             row["files"] = c["files"].clone();
             row["withdrawn"] = false.into();
             row["cid"] = cid.into();
-            if let Some(o) = self.open.as_mut().filter(|o| o.asked == Some(at)) {
-                o.asked = None;
-            }
         }
         // A plan sent back keeps its card while its agent revises it [D401].
         if row["kind"] == "approval"
@@ -392,43 +418,11 @@ impl Thread {
         row
     }
 
-    /// The turn's last group takes steps again when nothing shows after it, as when the ask that
-    /// broke it went inside its step: no two groups side by side for one run of steps.
-    fn resume_group(&mut self) {
-        let Some(o) = self.open.as_ref().filter(|o| o.group.is_none()) else {
-            return;
-        };
-        let g = (self.items.range(o.from..self.items.len()))
-            .rposition(|r| r["kind"] == "group")
-            .map(|g| o.from + g);
-        let quiet = |i: usize| {
-            let r = &self.items[i];
-            r["hidden"] == true || r["kind"] == "reasoning" || self.member.get(&i) == g.as_ref()
-        };
-        let g = g.filter(|&g| (g + 1..self.items.len()).all(quiet));
-        if let (Some(o), Some(g)) = (self.open.as_mut(), g) {
-            o.group = Some(g);
-            self.items[g]["run"] = true.into();
-            self.changed_items.insert(g);
-        }
-    }
-
-    /// A step's row changed: its group counts it again.
-    pub(super) fn step_changed(&mut self, at: usize) {
-        self.changed_items.insert(at);
-        if let Some(&g) = self.member.get(&at) {
-            self.recount(g);
-        }
-    }
-
     fn withdraw_row(&mut self, at: usize) {
         if self.items[at]["kind"] == "approval" {
             self.items[at]["decision"] = "withdrawn".into();
         } else {
             self.items[at]["withdrawn"] = true.into();
-            if let Some(o) = self.open.as_mut().filter(|o| o.asked == Some(at)) {
-                o.asked = None;
-            }
         }
         self.changed_items.insert(at);
     }
@@ -438,10 +432,11 @@ impl Thread {
         let ids: Vec<(usize, String)> = (self.pending.iter())
             // A mockup offer outlives its turn: a later pick comes as a message [D2055]. So does
             // Brigadier's own approval card, a later answer too [D518, D31], and a worker's
-            // routing hold card [D2028].
+            // routing hold card [D2028], and a question a limit left up.
             .filter(|&&at| self.items[at]["offer"] != true && self.items[at]["held"] != true)
             .filter(|&&at| !crate::fold::outlives(&self.items[at]["request"]))
             .filter_map(|&at| Some((at, self.items[at]["request"]["id"].as_str()?.to_string())))
+            .filter(|(_, id)| !self.fold.kept.contains_key(id))
             .collect();
         for (at, id) in ids {
             self.withdraw(&id, None, &Value::Null, 0);

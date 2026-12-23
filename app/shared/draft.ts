@@ -59,15 +59,6 @@ export function swapWords(parts: Draft["parts"], was: string, now: string): Draf
   return parts.with(at, now || after.trim() ? next : next.trimEnd());
 }
 
-/** How a message goes: at once, or while a turn runs, queued after it or steered into it. */
-type SendMode = "now" | "queue" | "steer";
-
-/** The way a send goes: while a turn runs Enter queues, ⌘Enter (`other`) steers where the agent can [D65 Q7]. */
-export function sendMode(running: boolean, other: boolean, canSteer: boolean): SendMode {
-  if (!running) return "now";
-  return other && canSteer ? "steer" : "queue";
-}
-
 /** A command of the agent's own is in the draft: it never steers in, it waits for the turn's end [D54]. */
 export const picksCommand = (parts: Draft["parts"]) =>
   parts.some((part) => typeof part !== "string" && part.kind === "command" && ["command", "skill", "prompt"].includes(part.type) && part.id.includes(":") && !part.id.startsWith("run:"));
@@ -75,6 +66,8 @@ export const picksCommand = (parts: Draft["parts"]) =>
 /** The draft as Rust takes it, when it holds more than words; none for plain text [D109]. */
 export const payload = (parts: Draft["parts"], tiles: readonly string[]): string | undefined =>
   parts.some((part) => typeof part !== "string") || tiles.length > 0 ? JSON.stringify({ parts, attachmentIds: tiles }) : undefined;
+/** A message's parts with what waited above the field after them, as words. */
+export const withSent = (parts: Draft["parts"], sent: readonly PanelChip[]): Draft["parts"] =>
+  sent.length === 0 ? parts : [...parts, `${isEmpty({ parts, attachmentIds: [] }) ? "" : "\n\n"}${withChips("", sent)}`];
 /** The draft for Rust, which builds the agent's words from its parts: the chips' words go after them, as in the text. */
-export const body = (parts: Draft["parts"], tiles: readonly string[], sent: readonly PanelChip[]) =>
-  payload(sent.length === 0 ? parts : [...parts, `${isEmpty({ parts, attachmentIds: [] }) ? "" : "\n\n"}${withChips("", sent)}`], tiles);
+export const body = (parts: Draft["parts"], tiles: readonly string[], sent: readonly PanelChip[]) => payload(withSent(parts, sent), tiles);

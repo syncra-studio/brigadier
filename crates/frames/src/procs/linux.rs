@@ -93,9 +93,14 @@ fn words(pid: i32, file: &str) -> Option<Vec<String>> {
     )
 }
 
+/// A process's arguments, without reading its environment.
+pub(super) fn argv(pid: i32) -> Option<Vec<String>> {
+    words(pid, "cmdline")
+}
+
 /// A process's arguments and the environment it was started with, from the kernel. Only the
 /// same user's processes answer, as on macOS: `environ` is the owner's alone.
-pub fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
+pub(super) fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
     Some((words(pid, "cmdline")?, words(pid, "environ")?))
 }
 
@@ -110,7 +115,7 @@ pub(super) fn short(pid: i32) -> Option<(i32, Vec<u8>)> {
 }
 
 /// The file a process runs.
-pub fn exe(pid: i32) -> Option<PathBuf> {
+pub(super) fn exe(pid: i32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
@@ -170,7 +175,7 @@ pub fn listening(pid: i32) -> BTreeSet<u16> {
 
 /// The pipe or socket ends a process has as its stdin and stdout, by the kernel's own ids: the same
 /// in another one it passed them on to. None when either is neither.
-pub fn stdio(pid: i32) -> Option<[u64; 2]> {
+pub(super) fn stdio(pid: i32) -> Option<[u64; 2]> {
     let end = |fd| {
         let link = fd_link(pid, fd)?;
         inode(&link, "pipe").or_else(|| inode(&link, "socket"))

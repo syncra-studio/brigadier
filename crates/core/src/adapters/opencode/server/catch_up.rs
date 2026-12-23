@@ -91,11 +91,21 @@ pub(super) fn catch_up(server: &Arc<Server>, state: &Shared) {
         report(server, state, &session, &item["payload"]);
     }
     super::inbox::took_while_away(server, state);
-    let permissions = get("/permission");
-    let forms: Vec<Value> = get("/form")
-        .into_iter()
-        .filter(|f| f["metadata"]["kind"] == "question")
-        .collect();
+    // Its subagents' too. A list that couldn't be read proves none of its requests gone.
+    let children: Vec<String> = state.lock().unwrap().children.keys().cloned().collect();
+    let (mut permissions, mut forms, mut unread) = (vec![], vec![], false);
+    for s in std::iter::once(&session).chain(&children) {
+        for (kind, list) in [("permission", &mut permissions), ("form", &mut forms)] {
+            let path = format!("/api/session/{s}/{kind}");
+            let read = (server.request("GET", &path, &Value::Null).ok())
+                .filter(|(code, _)| *code < 300)
+                .and_then(|(_, body)| serde_json::from_str::<Value>(&body).ok())
+                .and_then(|v| v["data"].as_array().cloned());
+            unread |= read.is_none();
+            list.extend(read.unwrap_or_default());
+        }
+    }
+    forms.retain(|f| f["metadata"]["kind"] == "question");
     let gone: Vec<String> = {
         let st = state.lock().unwrap();
         let listed = |id: &String| {
@@ -107,7 +117,7 @@ pub(super) fn catch_up(server: &Arc<Server>, state: &Shared) {
         st.asked
             .keys()
             .chain(&st.forms)
-            .filter(|id| !listed(id))
+            .filter(|id| !unread && !listed(id))
             .cloned()
             .collect()
     };

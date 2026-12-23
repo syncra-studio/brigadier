@@ -160,7 +160,7 @@ fn compact_window(spec: &Spec) -> Option<u64> {
 /// its cached prefix holds; a fresh one gets it rendered anew.
 pub fn standing(spec: &Spec) -> Vec<String> {
     let load = concat!("\n\n", include_str!("../../standing/claude-todo.txt"));
-    // Its `PostToolUse` hook hands what waits in the strip over at each step's end [D49].
+    // Its `PostToolBatch` hook hands what waits in the strip over at each step's end [D49].
     let me = brigadier_frames::beside("brigadier");
     let hook = |what: &str| {
         format!(
@@ -182,7 +182,7 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
     let step = super::hooks::step(&spec.dir, &hook("step claude"));
-    settings["hooks"]["PostToolUse"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
+    settings["hooks"]["PostToolBatch"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
     // After each compaction, its own safety net's too, the note's facts it may drop go back in [session-design-research D101].
     settings["hooks"]["SessionStart"] =
         json!([{"matcher": "compact", "hooks": [{"type": "command", "command": hook("recall")}]}]);
@@ -321,9 +321,12 @@ fn approval(id: &str, r: &Value) -> Event {
     let content = (suggested.first()).map(|rule| s(rule, &["ruleContent"]).to_string());
     // The ask names its step, for the thread to find it: allowed, the step reads after its ask.
     let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"]});
+    // Its own check asks each time, whatever is allowed: no yes covers the next one.
     let mut grant = |scope: &str, pattern: &str, rules: Vec<Value>| {
-        a["grant"] = json!({"scope": scope, "pattern": pattern});
-        a["cli"] = json!({"rules": rules});
+        if r["suppress_always_allow_rule"] != true {
+            a["grant"] = json!({"scope": scope, "pattern": pattern});
+            a["cli"] = json!({"rules": rules});
+        }
     };
     match tool {
         "Bash" => {
@@ -358,6 +361,9 @@ fn approval(id: &str, r: &Value) -> Event {
             a["action"] = "command".into();
             a["command"] = field("command").into();
             a["whole"] = a["command"].clone();
+            a["safety"] = (r["decision_reason_type"] == "safetyCheck").into();
+            let why = s(r, &["decision_reason"]).to_lowercase();
+            a["removal"] = why.contains("dangerous r").into(); // A "removal" or an "rm".
             if let Some(p) = r["blocked_path"].as_str() {
                 a["paths"] = json!([p]);
             }
@@ -377,11 +383,8 @@ fn approval(id: &str, r: &Value) -> Event {
             let url = field("url");
             let host = content.as_deref().and_then(|c| c.strip_prefix("domain:"));
             if let Some(host) = host.or(Some(self::host(&url))).filter(|h| !h.is_empty()) {
-                grant(
-                    "network",
-                    host,
-                    vec![json!({"toolName": tool, "ruleContent": format!("domain:{host}")})],
-                );
+                let rule = json!({"toolName": tool, "ruleContent": format!("domain:{host}")});
+                grant("network", host, vec![rule]);
             }
             a["action"] = "network".into();
             a["host"] = self::host(&url).into();
@@ -394,11 +397,8 @@ fn approval(id: &str, r: &Value) -> Event {
         _ => {
             let pattern = content.as_deref().filter(|c| !c.is_empty());
             let pattern = pattern.map_or(tool.to_string(), |c| format!("{tool}({c})"));
-            grant(
-                "tool",
-                &pattern,
-                vec![(suggested.first().cloned()).unwrap_or(json!({"toolName": tool}))],
-            );
+            let rule = (suggested.first().cloned()).unwrap_or(json!({"toolName": tool}));
+            grant("tool", &pattern, vec![rule]);
             a["input"] = format!("{tool} {input}").into();
         }
     }

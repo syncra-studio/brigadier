@@ -74,7 +74,9 @@ export type Turn = {
   backend?: string;
   /** When the running turn began waiting on the user (a question or an approval); null when it isn't waiting. */
   waitingSince?: number | null;
-  /** How long the turn has waited on the user in all (ms). */
+  /** That wait is a worker's on its lead alone, not on the user. */
+  waitsOnLead?: boolean | null;
+  /** How long the turn has waited in all, on the user or its lead (ms). */
   waitedMs?: number;
   /** Drawn stopped by the UI while the user's Stop is on its way to Rust [D693]. */
   stopping?: true;
@@ -82,7 +84,7 @@ export type Turn = {
   helpers?: number;
   /** Answered while its subagents run, or till the agent wakes once they ended: one open block, drawn as running [D118]. */
   held?: boolean;
-  /** Rows of its block that stay visible while it runs shut, as once it folds [D63]. */
+  /** Rows of its block that stay visible while it is shut, as once it folds [D63]: running, its latest words and its live run too. */
   kept?: number[];
   /** When those subagents last did anything (ms); past 30 minutes of quiet, the block offers Stop. */
   heardAt?: number;
@@ -90,8 +92,8 @@ export type Turn = {
   quiet?: boolean;
   /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null for a quiet turn. */
   workStart?: number | null;
-  /** Live: it has a row its header can shut away. */
-  liveFoldable?: boolean;
+  /** Live: its header holds rows folded away; absent from a computer on an older version, whose `kept` leaves out the agent's latest words. */
+  liveFolds?: boolean;
 };
 
 /** What a step of work did, provider-neutral. */
@@ -109,7 +111,7 @@ export type Work = { turnId: string; ms: number; folded: [number, number]; kept?
 export type FoldKind = "work" | "continued" | "stopped" | "failed";
 
 /** One fold of a turn's work; `openWhenLatest`: opened while its turn is the newest (a stop or a failure). */
-export type WorkFold = { id: string; kind: FoldKind; ms: number; waitedMs?: number; folded: [number, number]; kept?: number[]; denied?: number; openWhenLatest?: boolean };
+export type WorkFold = { id: string; kind: FoldKind; ms: number; waitedMs?: number; folded: [number, number]; kept?: number[]; denied?: number; openWhenLatest?: boolean; /** Another session's message its agent had nothing to answer. */ silent?: boolean; /** It ended with no reply, its agent waiting on its workers. */ waits?: boolean };
 
 /** How far an action has got. */
 export type Progress = "pending" | "running" | "done" | "failed" | "cancelled";
@@ -277,6 +279,8 @@ export type Item = Base &
         account?: string;
         /** When the limit resets (ms), if its CLI said; null otherwise [D74]. */
         resets?: number | null;
+        /** When Brigadier carried the chat on once it reset (ms) [C34, C54]. */
+        carried?: number | null;
         /** `op`: the app's pick it came from, to take its pending line's place [D76]. */
         op?: string;
         /** The side switched to, for its logo in place of `agent`, its name (D231); `login` where it names one (D133). */
@@ -307,12 +311,12 @@ export type Item = Base &
         left?: string[] | null;
       }
     /**
-     * A line across the thread where something changed, its words written here (D487): a usage limit that reset
-     * (`at`, ms); a model the same agent moved to, picked between turns or the CLI's own reroute; the user's Stop
+     * A line across the thread where something changed, its words written here (D487): a model the same agent moved to, picked between turns or the CLI's own reroute; the user's Stop
      * (`ms` since the turn started; null when not known), or a worker's Pause in its own thread; a turn the agent's
      * automatic reviewer ended; a failed turn's message sent again in its place (D492); a run that stopped before its
      * turn ended (D92).
      */
+    /** Only from a computer on an older version. */
     | { kind: "line"; reason: "limit-reset"; at: number; carried?: number | null }
     /** `op`: the app's pick it came from, to take its pending line's place [D76]; `live` till the new model draws a row [D241]. */
     | { kind: "line"; reason: "model"; why: "changed" | "rerouted"; from: string | null; to: string; op?: string; live?: boolean }

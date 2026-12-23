@@ -54,8 +54,10 @@ pub struct Turn {
     /// Who stopped it (user, rebirth, stall): its end's reason, as a process stop's is.
     #[serde(default)]
     pub stop_by: Value,
-    /// Logged, then its owner died before delivering it.
+    /// Logged, then its owner died before delivering it; `died`: of a crash nobody chose [D54].
     pub orphaned: bool,
+    #[serde(default)]
+    pub died: bool,
     /// How long it waited on an answer (ms), and since when its open asks wait.
     #[serde(default)]
     pub waited: u64,
@@ -374,9 +376,9 @@ impl Fold {
     }
 
     pub(super) fn close(&mut self, outcome: &str, reason: Value, ts: u64) {
-        if let Some(turn) = self.turn.as_ref().cloned() {
+        if let Some(mut turn) = self.turn.as_ref().cloned() {
             // Interrupted stays so: its agent stopped, not the CLI withdrawing them.
-            self.end_asks(outcome);
+            self.end_asks(outcome, ts);
             if turn.held {
                 return self.close_held();
             }
@@ -401,11 +403,11 @@ impl Fold {
             // A plan sent back, unbuilt when its turn ends, ends its review: the next is reviewed anew.
             self.plans.now = Value::Null;
             let silent = outcome == "done" && turn.silent();
+            turn.quiet &= outcome != "done" || !turn.tells();
             if !turn.quiet {
                 self.finished = if silent { self.finished } else { ts };
                 // A worker's ask a Steer made tell is no result: only `took` says one went in [D48].
-                let result =
-                    turn.origin.starts_with("result:") && !turn.origin.starts_with("result:asks:");
+                let result = turn.origin.starts_with("result:") && !turn.of_ask();
                 if turn.took || result {
                     self.dealt = ts;
                 }
@@ -421,8 +423,7 @@ impl Fold {
                     .flatten(),
                 edited: turn.edited.clone(),
             };
-            let ends = self.ends.entry(turn.report().into()).or_default();
-            ends.push(end);
+            self.ends.entry(turn.report().into()).or_default().push(end);
             self.close_agents(&turn, outcome, &reason);
             self.runs.agent.extend(turn.edited.iter().cloned());
             self.bound(&turn);

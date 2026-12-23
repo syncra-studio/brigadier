@@ -4,6 +4,14 @@ use super::Thread;
 use serde_json::{Value, json};
 
 impl Thread {
+    /// A step's row changed: its group counts it again.
+    pub(super) fn step_changed(&mut self, at: usize) {
+        self.changed_items.insert(at);
+        if let Some(&g) = self.member.get(&at) {
+            self.recount(g);
+        }
+    }
+
     /// Adds a step's row under the open group, starting one when none is open.
     pub(super) fn step(&mut self, row: Value) -> usize {
         // A subagent is its own row, never a step under a group's header [D115].
@@ -52,6 +60,27 @@ impl Thread {
     pub(super) fn break_group(&mut self) {
         if let Some(g) = self.open.as_mut().and_then(|o| o.group.take()) {
             self.items[g]["run"] = false.into();
+            self.changed_items.insert(g);
+        }
+    }
+
+    /// The turn's last group takes steps again when nothing shows after it, as when the ask that
+    /// broke it went inside its step: no two groups side by side for one run of steps.
+    pub(super) fn resume_group(&mut self) {
+        let Some(o) = self.open.as_ref().filter(|o| o.group.is_none()) else {
+            return;
+        };
+        let g = (self.items.range(o.from..self.items.len()))
+            .rposition(|r| r["kind"] == "group")
+            .map(|g| o.from + g);
+        let quiet = |i: usize| {
+            let r = &self.items[i];
+            r["hidden"] == true || r["kind"] == "reasoning" || self.member.get(&i) == g.as_ref()
+        };
+        let g = g.filter(|&g| (g + 1..self.items.len()).all(quiet));
+        if let (Some(o), Some(g)) = (self.open.as_mut(), g) {
+            o.group = Some(g);
+            self.items[g]["run"] = true.into();
             self.changed_items.insert(g);
         }
     }

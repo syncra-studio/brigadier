@@ -31,7 +31,7 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
         <ul className="flex min-w-0 flex-col">
           <AgentCard
             agent={agent}
-            online={online}
+            online={Boolean(online)}
             starting={Boolean(name && starting[name])}
             retrying={Boolean(name && checking.has(name))}
             failed={name ? failed[name] : undefined}

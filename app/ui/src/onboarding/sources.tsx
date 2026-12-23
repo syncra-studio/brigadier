@@ -6,6 +6,7 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
 import { TooltipIconButton } from "../components/icon-button";
+import { useOnline } from "../daemon";
 import { Branch, ChevronRight, Desktop, Folder, FolderOpen, FolderPlus, MagnifyingGlassSearch, Spinner } from "../icons";
 import { Avatar } from "../landing/pr-parts";
 import { BOX, BOX_INPUT, cloneUrl, folderFromUrl, folderProblem } from "../projects/clone";
@@ -159,6 +160,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   // Asked once a new repository needs a first commit and git has no name or email; saved as the button goes on.
   const [who, setWho] = useState<GitIdentity | null>(null);
   const online = !offline;
+  const daemon = useOnline();
 
   useEffect(() => {
     if (!online) return;
@@ -169,7 +171,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
     return () => {
       live = false;
     };
-  }, [online, source]);
+  }, [online, daemon, source]);
 
   const paths = found && [...byHand.filter((path) => !found.includes(path)), ...found].filter((path) => !added.includes(path));
   const apply = (check: FolderCheck) => {
@@ -190,7 +192,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
   const take = useEffectEvent((path: string) => source.check(path).then(apply, (cause: unknown) => setError(errorText(cause))));
   useEffect(() => {
     if (initialPath && online) void take(initialPath);
-  }, [initialPath, online]);
+  }, [initialPath, online, daemon]);
   const pick = async () => {
     setError(null);
     setBusy("picking");

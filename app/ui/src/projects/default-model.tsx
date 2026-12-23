@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { type ModelChoice, type ModelGroup, ModelPicker, type PickerProps } from "../components/composer/model-picker";
 import { Select, SelectTrigger } from "../components/select";
 import { useAccounts } from "../accounts/api";
-import { useDaemon } from "../daemon";
+import { useOnline } from "../daemon";
 import { run } from "../onboarding/api";
 import { asGroups } from "../session/model";
 import { accountChoices, accountId } from "../../../shared/accounts";
@@ -15,7 +15,7 @@ import type { Project } from "./projects";
  * it's on, its model and effort, which new chats here start on. With none saved it's Automatic, the project's last model.
  */
 export function DefaultModel({ project, onSave }: { project: Project; onSave: (change: Partial<Project>, args: string[]) => void }) {
-  const online = Boolean(useDaemon().daemon);
+  const online = useOnline();
   const agents = useAccounts().agents;
   // The account picked here for an agent, its models listed for it till one of them is picked.
   const [picks, setPicks] = useState<Record<string, string>>({});

@@ -144,6 +144,7 @@ impl Index {
         full: bool,
         hooks: &mut impl Hooks,
     ) -> io::Result<(Vec<Value>, Vec<String>)> {
+        let _scope = procs::scope();
         let mut all = None;
         let mut ids = core::sessions(&self.data);
         let projects_changed = self.projects.refresh(&self.data);
@@ -222,6 +223,7 @@ impl Index {
             // Its agent started after this pass's snapshot: read again with one that has it.
             if (live.child).is_some_and(|c| !all.iter().any(|p| p.pid == c.pid)) {
                 *all = procs::all();
+                procs::reset_scope();
                 live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
             }
             let status = fold::status(&f.fold, &live);

@@ -4,6 +4,9 @@
 export type Frame = Record<string, any>;
 type Reply = (frame: Frame) => void;
 
+/** How long a cut link comes back quietly, the screens as they were: a daemon restarting or updating takes about a second. */
+export const QUIET_MS = 5_000;
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const EMPTY = new Uint8Array(0);

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
-import { forgetQuestions, type Given, type PendingQuestion, QuestionCard, standing } from "../components/composer/question";
+import { forgetQuestions, type PendingQuestion, QuestionCard } from "../components/composer/question";
 import { forgetCard, withMessage } from "../components/composer/question-kept";
 import type { Draft } from "../components/composer/draft";
 import type { CardEsc } from "../components/composer/send-button";
@@ -14,6 +14,7 @@ import type { Source } from "../thread/thread";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
 import { answering, approvalPrioritySort, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers } from "../../../shared/cards-state";
 import { NIGHT_WORDS } from "../../../shared/session/composer";
+import { ownCard } from "../../../shared/session/send";
 import { familyOf } from "../../../shared/workers";
 import type { Runner } from "./composer";
 import { BrowserActivityRail } from "./browser-rail";
@@ -106,35 +107,19 @@ const send = (run: Runner, session: string, answer: Omit<Answer, "state">, onSta
     if (error !== null) throw new Error(error);
   });
 
-// Each session's question card shown while it can take words (not held, not stale), and what brings it back from aside.
-// More than one while the Mockups board shows the same chat: each takes out only its own.
-const openCards = new Map<string, Set<{ question: PendingQuestion; show: () => void }>>();
-/** The question card in `session` that waits on the user and can take words now, if one does. */
-export const openQuestion = (session: string) => [...(openCards.get(session) ?? [])].at(-1) ?? null;
-
 /**
- * A message sent while the open card has answers given on it goes as that card's answer, in its open question, so they
- * aren't lost; a plain send would end the card with the message alone. Whether it went so; refused, `onRefused`.
- * `request`: only that card, answers given or not, never another open by then. `onStale`: the card closed first, so the
- * message answered nothing.
+ * A message sent while `question` is open, as that card's answer, in its open question, with the answers given on it so
+ * they aren't lost. `taken`: Rust has it. `back`: it answered nothing, refused (why) or the card closed first.
  */
-export function answerWith(
-  run: Runner,
-  session: string,
-  message: Draft,
-  onRefused?: (error: string) => void,
-  options?: { request?: string; onStale?: () => void },
-): boolean {
-  const question = openQuestion(session)?.question;
+export function answerWith(run: Runner, session: string, question: PendingQuestion, message: Draft, taken: () => void, back: (error?: string) => void): void {
   // A worker's card is kept under the worker, as its files are.
-  const target = (question as Partial<FromWorker> | undefined)?.session ?? session;
-  const takes = options?.request ? question?.id === options.request : question && standing(target, question).some((given) => given !== null);
-  if (!question || !takes) return false;
-  void send(run, target, { request: question, answers: withMessage(target, question, message) }, options?.onStale, session).then(
-    () => forgetCard(target, question),
-    (cause: Error) => onRefused?.(cause.message),
+  const target = (question as Partial<FromWorker>).session ?? session;
+  let closed = false;
+  const onStale = () => ((closed = true), back());
+  void send(run, target, { request: question, answers: withMessage(target, question, message) }, onStale, session).then(
+    () => (forgetCard(target, question), closed || taken()),
+    (cause: Error) => back(cause.message),
   );
-  return true;
 }
 
 /** A worker's approval or question on its parent's cards: the worker answers it. */
@@ -156,12 +141,15 @@ function useWorkerAsks(owner: string): Asked {
   // Each worker's row as last asked: an unchanged one isn't asked again; a failed peek, or a reconnect, asks again.
   const asked = useRef(new Map<string, number>());
   const online = useOnline();
+  const last = useRef(online);
   // A failed peek tries again shortly: a waiting worker's row doesn't change to ask it again.
   const [retry, setRetry] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    if (!online) return void asked.current.clear();
+    if (last.current !== online) asked.current.clear();
+    last.current = online;
+    if (!online) return;
     const now = new Set(asking.map((row) => row.id));
     for (const id of asked.current.keys()) if (!now.has(id)) asked.current.delete(id);
     setFound((was) => ([...was.keys()].every((id) => now.has(id)) ? was : new Map([...was].filter(([id]) => now.has(id)))));
@@ -278,9 +266,9 @@ export function SessionQuestions(props: QuestionsProps) {
   );
 }
 
-type QuestionsProps = { id: string; run: Runner; waiting: Decisions; /** Asked before a night, which starts once they're answered. */ night?: boolean; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean };
+type QuestionsProps = { id: string; run: Runner; waiting: Decisions; /** Kept as the card a message typed in this composer answers. */ open: RefObject<PendingQuestion | null>; /** Asked before a night, which starts once they're answered. */ night?: boolean; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean };
 
-function Questions({ id, run, waiting, night, ...takes }: QuestionsProps) {
+function Questions({ id, run, waiting, open, night, ...takes }: QuestionsProps) {
   const { questions, error, dismiss } = waiting;
   const [aside, setAside] = useState(false);
   // The card shown, by id, so another coming or going doesn't change it; where it was, for the one after it when it goes.
@@ -289,13 +277,12 @@ function Questions({ id, run, waiting, night, ...takes }: QuestionsProps) {
   const at = found >= 0 ? found : Math.min(shown.index, questions.length - 1);
   const question = questions[at];
   if (shown.id !== (question?.id ?? null)) setShown({ id: question?.id ?? null, index: Math.max(at, 0) });
-  const taking = question && !question.held && !dismiss(question.id) ? question : null;
+  // The one on screen, a worker's too; put aside, only the session's own, which its agent waits on. Not held, not stale.
+  const answerable = (card: PendingQuestion) => !card.held && !dismiss(card.id);
+  const taking = aside ? ownCard<PendingQuestion>(question, questions, answerable) : question && answerable(question) ? question : undefined;
   useEffect(() => {
-    if (!taking) return;
-    const mine = { question: taking, show: () => setAside(false) };
-    const cards = openCards.get(id) ?? new Set();
-    openCards.set(id, cards.add(mine));
-    return () => void cards.delete(mine);
+    open.current = taking ?? null;
+    return () => void (open.current = null);
   });
   if (!question) return null;
   const target = "session" in question ? question.session : id;

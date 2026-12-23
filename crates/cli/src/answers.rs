@@ -95,5 +95,5 @@ pub(super) fn send(data: &Path, spec: &Spec, cid: String, submitted: Value) -> i
     if turn.is_some_and(|turn| !turn.stopping) {
         send.push("--steer".into());
     }
-    super::send::message(data, &send, false)
+    super::send::send(data, &send)
 }

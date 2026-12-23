@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { memo, type MouseEvent, useEffect, useState } from "react";
 
 import { cx } from "../components/cx";
 import { NavRow } from "../components/nav";
@@ -15,7 +15,7 @@ import { type DropZone, FOLDER_DRAG, PROJECT_DRAG, useDragEnd } from "./drop";
 import { type FolderEntry, FolderItem, type LevelProps } from "./folders";
 import { autoShown, SessionPullsFolder } from "./live";
 import { Groups, LaidGroup, NewChatRow } from "./groups";
-import { ROW_DRAG } from "./row";
+import { ROW_DRAG, SessionRowItem } from "./row";
 import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
 import { type Spaces, useSpaces } from "./spaces";
@@ -53,21 +53,58 @@ const bySpace = (entries: FolderEntry[]) => [...Map.groupBy(entries, (entry) => 
 
 const folderList = (entries: FolderEntry[], level: Omit<LevelProps, "project" | "zone">) => entries.map((entry) => <FolderItem key={entry.folder.id} entry={entry} depth={0} {...level} />);
 
-export function Slide({ each, laid, here, slides, active, loading, row, zone, onNewSpace }: {
+export const Slide = memo(function Slide({
+  each,
+  laid,
+  here,
+  only,
+  active,
+  loading,
+  projectOf,
+  offline,
+  picks,
+  keycaps,
+  onOpen,
+  onClick,
+  onRename,
+  zone,
+  onNewSpace,
+}: {
   each: Space;
   laid: Lay;
   /** The slide showing, whose lists take drops. */
   here: boolean;
-  slides: Space[];
+  only: boolean;
   active: string | null;
   loading: boolean;
-  row: (each: SessionRow, badged: boolean, indent?: number) => ReactNode;
+  projectOf: ReadonlyMap<string, Project>;
+  offline: boolean;
+  picks: ReadonlySet<string>;
+  keycaps: ReadonlyMap<string, string>;
+  onOpen: (id: string) => void;
+  onClick: (event: MouseEvent, row: SessionRow) => void;
+  onRename: (row: SessionRow) => void;
   zone: DropZone;
   onNewSpace: () => void;
 }) {
   const { pinned, sections, folders, groups, snoozed } = laid;
   const drop: DropZone = (...args) => (here ? zone(...args) : {});
-  const only = slides.filter((slide) => slide.id !== ALL_SPACES).length === 1;
+  const row = (item: SessionRow, badged: boolean, indent = 0) => (
+    <SessionRowItem
+      key={item.id}
+      row={item}
+      indent={indent}
+      project={item.project === null ? undefined : projectOf.get(item.project)}
+      active={item.id === active}
+      badged={badged}
+      offline={offline}
+      onOpen={onOpen}
+      picked={picks.has(item.id)}
+      onClick={onClick}
+      onRename={onRename}
+      keycap={keycaps.get(item.id)}
+    />
+  );
   const level = { space: each.id, active, row, drop };
   const projectsView = each.space?.view === "projects";
   const [projectsFolded, foldProjects] = useFold(`projects:${each.id}`);
@@ -126,7 +163,7 @@ export function Slide({ each, laid, here, slides, active, loading, row, zone, on
       </div>
     </SpaceContextMenu>
   );
-}
+});
 
 /** Folders at a space's top, each space's a list of its own: only its own move in it. */
 const FolderLists = ({ name, entries, level }: { name: string; entries: FolderEntry[]; level: Omit<LevelProps, "project" | "zone"> }) =>
@@ -137,14 +174,15 @@ const FolderLists = ({ name, entries, level }: { name: string; entries: FolderEn
   ));
 
 /** Whether a chat, project or folder is held now, which the pinned take. */
-function useHolding() {
+function useHolding(here: boolean) {
   const [on, setOn] = useState(false);
   useEffect(() => {
+    if (!here) return void setOn(false);
     // A frame after it starts: the list changing under it as it starts would end it.
     const start = (event: DragEvent) => event.dataTransfer?.types.some((type) => type === ROW_DRAG || type === PROJECT_DRAG || type === FOLDER_DRAG) && setTimeout(() => setOn(true));
     addEventListener("dragstart", start);
     return () => removeEventListener("dragstart", start);
-  }, []);
+  }, [here]);
   useDragEnd(on, () => setOn(false));
   return on;
 }
@@ -157,7 +195,7 @@ function PinnedPart({ here, pinned, live, ...level }: Omit<LevelProps, "project"
   const { space, row, drop } = level;
   const [folded, fold] = useFold(`pinned:${space}`);
   const auto = autoShown.use().filter((key) => key.slice(key.indexOf(":") + 1) === space).length;
-  const holding = useHolding();
+  const holding = useHolding(here);
   const count = pinned.length + live.length + auto;
   const open = !folded || count === 0;
   // On All spaces each is drawn as in the space it's in.

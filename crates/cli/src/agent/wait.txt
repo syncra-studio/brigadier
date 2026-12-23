@@ -1,0 +1,8 @@
+brigadier wait [<id>] [--timeout S] [--json]
+
+Says at once whether the session stopped working or needs its user, with its state and last message;
+with no id, the first of your workers. Still working, it messages you when it stops, so end your
+turn: never wait again in a loop. --timeout holds the command for that up to S seconds, at most 60.
+Your own workers' results and questions come to you by themselves. Results come together, up to a
+minute after the first; the last one, questions and failures at once. Only a skill's run is waited on
+for real, 60 seconds unless you say, at most 600: keep S under your own shell tool's time limit.

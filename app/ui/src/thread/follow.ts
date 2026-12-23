@@ -8,7 +8,7 @@
 
 import { inner, keyWay, touches, type Way } from "./inner";
 import { keepLeft, left, toPlace, type Left, type Mode, type Phase, type Space } from "./left";
-import { canSnap, reduced, slide, slid, toEndEased } from "./slide";
+import { canSnap, reduced, slide, slid, survivors, toEndEased } from "./slide";
 
 /** Within this of the end counts as at the end. */
 const AT_END = 24;
@@ -42,7 +42,6 @@ export class Follow {
   /** The distance at the last scroll seen, and the offset it was seen at. */
   private last = 0;
   private top = 0;
-  /** The rows' and footer's drawn height, all but the space. */
   private content: number | null = null;
   /** What a send reserved, the content plus its space, which shrinking gives back up to (0: given up; -1: not measured). */
   private reserve = 0;
@@ -55,18 +54,19 @@ export class Follow {
   private height = 0;
   /** The row that came last with no turn running, kept in view until the user or a turn moves on. */
   private arriving: string | null = null;
-  /** Followed until the user opened a row (`peek`). */
   private peeking = false;
   /** Where to bring back once the rows are drawn (a session opened again). */
   private restore: Left | null = null;
-  /** The row at the view's top as last seen, and its top's place in the view. */
+  /** The row at the view's top as last seen, and its top's place in the view; `anchor`: the first that starts in the view, held there while watched. */
   private seen: { row: string; at: number; n?: number } | null = null;
+  private anchor: Follow["seen"] = null;
   private opened = 0;
+  private rows = survivors();
 
   constructor(
     readonly space: Space,
-    /** `offset`: where row `id` starts in the list and its height, measured or guessed, none if it isn't held; `stands`: the row left at, or the one it folded into; `seen`: the row at `top`. */
-    private readonly hooks: { older(): void; changed(): void; offset(id: string): { start: number; size: number } | undefined; stands(place: Left): string | undefined; seen(top: number): Follow["seen"] },
+    /** `offset`: where row `id` starts in the list and its height, measured or guessed, none if it isn't held; `stands`: the row left at, or the one it folded into; `seen`: the row at `top`, or the first that starts there or under it (`whole`). */
+    private readonly hooks: { older(): void; changed(): void; offset(id: string): { start: number; size: number } | undefined; stands(place: Left): string | undefined; seen(top: number, whole?: boolean): Follow["seen"] },
   ) {}
 
   /** Opened: at the end, or where the session was left. */
@@ -111,14 +111,13 @@ export class Follow {
   }
   /** At the end, following it; `slides`, as a turn adds to the end: the rows slide from where they were drawn [D130]. */
   private toEnd(slides = false) {
-    const from = this.top;
     this.stick = true;
+    if (this.phase !== "idle") this.rows.ready(this.el);
     this.setDistance(0);
     this.snap();
-    if (slides && !this.intent && this.el && this.phase !== "idle" && performance.now() - this.opened > OPEN_MS) slide(this.el.firstElementChild?.firstElementChild, this.el.scrollTop - from, this.el.clientHeight);
+    if (this.phase !== "idle") this.rows.move(this.el, slides && !this.intent && performance.now() - this.opened > OPEN_MS);
   }
-  private ceiling() {
-    const view = this.el?.clientHeight ?? 0;
+  private ceiling(view: number) {
     return Math.round(Math.max(0, Math.min(view * (2 / 3), view - 240)));
   }
   private spacer() {
@@ -150,21 +149,18 @@ export class Follow {
     if (!this.el) return;
     this.stopJump();
     this.hold();
+    this.intent = this.restore = null;
     this.mode = "watch";
     this.decay = 0;
     this.reserve = -1;
-    this.space.set(this.ceiling());
+    this.space.set(this.ceiling(this.el.clientHeight));
     if (glide) this.glide();
   }
   private glide() {
     const el = this.el;
     if (!el) return;
     this.stopPlacing();
-    let frame = 0;
-    let start = 0;
-    let from = 0;
-    let moved = 0;
-    let remainder = 0;
+    let [frame, start, from, moved, remainder] = [0, 0, 0, 0, 0];
     // Apply only this frame's movement, preserving compensation for rows measured or grown on the way.
     const step = (now: number) => {
       if (!start) {
@@ -180,8 +176,8 @@ export class Follow {
       const next = t >= 1 ? from : from * (1 - (1 + PLACE_RATE * s) * Math.exp(-PLACE_RATE * s));
       const distance = Math.max(1, this.distance() + remainder - (next - moved));
       this.setDistance(distance);
-      remainder = distance - this.distance();
-      moved = next;
+      this.anchor = this.hooks.seen(this.top, true);
+      [remainder, moved] = [distance - this.distance(), next];
       if (t < 1 && from > 0) frame = requestAnimationFrame(step);
       else this.placing = null;
     };
@@ -193,17 +189,15 @@ export class Follow {
     this.stopPlacing();
     this.clear();
   }
-  /** A wheel, touch, press or key on the thread stops the glide where it is. */
   stopPlacing = () => {
     this.arriving = null;
     this.placing?.();
     this.placing = null;
   };
-  /** Stop following: the view stays where it is. */
   hold() {
     this.unsnap();
     this.stick = this.peeking = false;
-    this.mode = "still";
+    [this.mode, this.anchor] = ["still", null];
     this.stopPlacing();
   }
   /** The user opens or shuts a row: it stays put; followed again once it's shut and the end is back in view. */
@@ -245,7 +239,6 @@ export class Follow {
     this.hold();
     this.clear();
   }
-  /** The rows' end is in view, as last seen. */
   private atEnd() {
     return this.placing === null && this.pending === null && this.restore === null && this.last - this.space.get() <= AT_END;
   }
@@ -269,8 +262,7 @@ export class Follow {
   }
   /** The space's own: gone at once, or trimmed. */
   private clear() {
-    this.reserve = 0;
-    this.decay = 0;
+    this.reserve = this.decay = 0;
     this.space.set(0);
   }
   private trim(to: number) {
@@ -288,7 +280,6 @@ export class Follow {
     if (spacer.getBoundingClientRect().top >= el.getBoundingClientRect().bottom - 1) this.trim(0);
   }
 
-  /** The latest turn changed phase. */
   setPhase(next: Phase) {
     const was = this.phase;
     if (was === next) return;
@@ -360,7 +351,6 @@ export class Follow {
   touchMove = this.touch.move;
   touchEnd = this.touch.end;
 
-  /** The scroller scrolled, by anyone. */
   scroll() {
     const el = this.el;
     if (!el) return;
@@ -374,15 +364,16 @@ export class Follow {
     const now = this.distance();
     this.last = now;
     this.top = el.scrollTop;
-    this.seen = this.hooks.seen(this.top);
+    [this.seen, this.anchor] = [this.hooks.seen(this.top), this.hooks.seen(this.top, true)];
     const intent = this.intent;
+    if (intent) this.rows.forget();
     if (!this.scrolling()) this.intent = null;
     else if (intent && (now > before ? "away" : now < before ? "toward" : null) === intent.way) {
       intent.at = performance.now();
       this.restore = null;
       if (now > before && el.scrollTop <= OLDER) this.hooks.older();
-      this.stick = now <= AT_END;
       this.byUser(now, before);
+      this.stick = now <= AT_END && (this.mode !== "watch" || this.space.get() === 0);
       if (now <= AT_END && intent.way === "toward") this.intent = null;
     }
     if ((!intent || this.intent) && now < before) this.snap();
@@ -410,7 +401,6 @@ export class Follow {
     });
   }
 
-  /** Something was drawn, measured or resized: the view, the rows, the space. */
   resized() {
     const el = this.el;
     if (!el) return;
@@ -423,7 +413,7 @@ export class Follow {
     if (viewChanged) {
       // The space fits the new view; a glide under way starts again from where it is.
       const gliding = this.placing !== null;
-      this.trim(this.ceiling());
+      this.trim(this.ceiling(view));
       if (gliding) this.glide();
       // The view shrank under rows that were in it (an approval card, a taller composer): they stay in it, with the
       // footer's padding under them, so it doesn't stop short of the end and show the jump button.
@@ -431,9 +421,10 @@ export class Follow {
       const pad = spacer ? Math.max(0, (el.querySelector("[data-end]")?.getBoundingClientRect().top ?? spacer.bottom) - spacer.bottom) : 0;
       const end = spacer?.top;
       const top = el.getBoundingClientRect().top;
-      if (!gliding && end !== undefined && end <= top + was && end + pad > top + el.clientHeight) el.scrollTop += end + pad - top - el.clientHeight;
+      if (!gliding && end !== undefined && end <= top + was && end + pad > top + el.clientHeight) [el.scrollTop, this.anchor] = [el.scrollTop + end + pad - top - el.clientHeight, null];
     }
-    this.grew(!viewChanged);
+    // A send empties the composer after place(). Reserve against the taller view.
+    this.grew(view >= was, view > was && this.placing !== null);
     this.bring();
     // Snapped at the end, the browser keeps it there; a snap that missed is put right here.
     if (this.snapping() && this.distance() <= 1) return this.hooks.changed();
@@ -444,7 +435,12 @@ export class Follow {
     else if (el.scrollTop === this.top) this.last = now;
     this.hooks.changed();
   }
-  /** The rows changed: a view up from the end keeps the row at its top where it was, whatever came, went or folded over it. */
+  /** After Virtua measured the turn: smooth its last fold only while following at the end. */
+  measured() {
+    this.resized();
+    this.rows.measured(this.stick ? this.el : null, this.phase !== "idle");
+  }
+  /** Keep the top row where it was, even if rows above it folded. */
   redrawn() {
     if (!this.seen || this.restore || this.stick || this.arriving !== null || this.placing || this.scrolling() || this.last - this.space.get() <= AT_END) return;
     this.restore = { distance: this.last, mode: this.mode, stick: false, ...this.seen };
@@ -464,24 +460,28 @@ export class Follow {
   drawn = () => void (this.restore !== null && this.resized());
 
   /** The rows grew: followed (no slide for a view resized), or taken from the space; the work that outgrows the view starts being followed. */
-  private grew(slides = true) {
+  private grew(slides: boolean, refit: boolean) {
     const el = this.el;
     const spacer = this.spacer();
     const rows = el?.firstElementChild as HTMLElement | null | undefined;
     const footer = spacer?.closest<HTMLElement>("[data-footer]");
     if (!el || !spacer || !rows || !footer) return void (this.content = null);
     const content = rows.offsetHeight + footer.offsetHeight - Number(spacer.getAttribute("height"));
-    const grown = this.content === null ? 0 : content - this.content;
+    const grown = refit || this.content === null ? 0 : content - this.content;
     this.content = content;
-    if (this.reserve < 0) this.reserve = content + this.space.get();
+    if (refit) this.space.set(this.ceiling(this.height));
+    if (refit || this.reserve < 0) this.reserve = content + this.space.get();
     // Growth comes out of the space and shrinking gives it back up to what the send reserved (a fold, a stop, a sent
     // message's row taking its bubble's place before Virtua has measured it), so the view a send placed never moves.
     // Written now, not on the spacer's render, so a view the browser clamped as rows shrank goes back unpainted [D45].
     this.space.set(Math.max(0, Math.min(this.space.get() - grown, this.reserve - content)));
     this.clearIfFits();
-    spacer.setAttribute("height", String(this.space.get()));
-    // Virtua can pull a send up when a row above it shrinks, even if new work below grew by more in the same pass.
-    if ((grown < 0 || this.mode === "watch") && !this.intent && !this.drag && this.reserve > 0 && el.scrollTop < this.top) el.scrollTop = this.top;
+    if (Number(spacer.getAttribute("height")) !== this.space.get()) spacer.setAttribute("height", String(this.space.get()));
+    // Only a send's space holds the view (else Virtua's anchor does), but never against a scroll under way. Watched, by
+    // its first whole row: rows over it can shrink as work under it grows, and the offset alone can't tell them apart.
+    const row = this.mode === "watch" && this.anchor ? this.hooks.offset(this.anchor.row) : undefined;
+    const held = row ? Math.max(0, row.start - this.anchor!.at) : grown < 0 ? Math.max(el.scrollTop, this.top) : el.scrollTop;
+    if (!this.scrolling() && this.reserve > 0 && Math.abs(el.scrollTop - held) >= 1) el.scrollTop = held;
     if (this.peeking && grown < 0 && this.distance() - this.space.get() <= AT_END) [this.peeking, this.mode] = [false, "watch"];
     if (this.mode === "follow") {
       if (this.stick && !this.leaving() && this.distance() > (this.snapping() ? 1 : 0)) this.toEnd(slides);

@@ -233,6 +233,9 @@ pub fn drop_copy(dir: &Path, copy: &Path) -> io::Result<Vec<String>> {
     sessions
         .iter()
         .for_each(|s| worktrees::prune::unregister_under(s));
+    for adapter in crate::adapters::all() {
+        adapter.uninstall(&real)?;
+    }
     crate::os::remove_tree(&real).map(|()| kept)
 }
 
