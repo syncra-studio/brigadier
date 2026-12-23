@@ -1,14 +1,11 @@
-import { type KeyboardEvent, useId, useState } from "react";
+import { useState } from "react";
 
 import { cx } from "../components/cx";
 import { Input } from "../components/input";
-import { itemClasses, MenuRow } from "../components/menu";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { Segment, SegmentedRoot } from "../components/segmented";
-import { Select, SelectTrigger } from "../components/select";
+import { Select } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
-import { PickerSearch } from "../home/pills";
-import { Check } from "../icons";
+import { HALF_HOURS, hhmmOf, TimeSelect } from "../components/time-select";
 import type { When } from "../../../shared/schedules";
 import { FormRow } from "./advanced";
 import { DAYS, dayOfMonth, EVERY_HOURS, firstRun, OFTEN, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
@@ -19,12 +16,6 @@ type Picking = { kind: When["kind"]; time: string; minute: string; date: string;
 const pad = (n: number) => String(n).padStart(2, "0");
 const dateOf = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 const tomorrow = () => dateOf(new Date(Date.now() + 86_400_000));
-
-/** "9:05" as "09:05"; nothing for what isn't a time. */
-function hhmmOf(text: string): string | undefined {
-  const time = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(text);
-  return time ? `${pad(Number(time[1]))}:${time[2]}` : undefined;
-}
 
 function picking(when?: When): Picking {
   const start: Picking = { kind: "weekdays", time: "09:00", minute: "0", date: tomorrow(), days: [1], hours: "4", day: "1" };
@@ -122,9 +113,9 @@ export function WhenRows({ value, onChange }: { value: Picking; onChange: (next:
       )}
       <FormRow label={W.time}>
         {value.kind === "hourly" || value.kind === "every" ? (
-          <TimeSelect value={`:${value.minute.padStart(2, "0")}`} slots={MINUTES} none={W.pickMinute} typed={(text) => /^:?([0-5]?\d)$/.exec(text)?.[1]?.padStart(2, "0").replace(/^/, ":")} onChange={(at) => set({ minute: String(Number(at.slice(1))) })} />
+          <TimeSelect label={W.time} value={`:${value.minute.padStart(2, "0")}`} slots={MINUTES} none={W.pickMinute} typed={(text) => /^:?([0-5]?\d)$/.exec(text)?.[1]?.padStart(2, "0").replace(/^/, ":")} onChange={(at) => set({ minute: String(Number(at.slice(1))) })} />
         ) : (
-          <TimeSelect value={value.time} slots={HALF_HOURS} none={W.pickTime} typed={hhmmOf} onChange={(time) => set({ time })} />
+          <TimeSelect label={W.time} value={value.time} slots={HALF_HOURS} none={W.pickTime} typed={hhmmOf} onChange={(time) => set({ time })} />
         )}
       </FormRow>
     </SettingsCard>
@@ -132,55 +123,3 @@ export function WhenRows({ value, onChange }: { value: Picking; onChange: (next:
 }
 
 const MINUTES = Array.from({ length: 12 }, (_, at) => `:${pad(at * 5)}`);
-const HALF_HOURS = Array.from({ length: 48 }, (_, at) => `${pad(Math.floor(at / 2))}:${at % 2 ? "30" : "00"}`);
-
-/** A time from a list, or any other one typed over it. ↑/↓ move over the list, Enter picks. */
-function TimeSelect({ value, slots, none, typed, onChange }: { value: string; slots: string[]; none: string; typed: (text: string) => string | undefined; onChange: (time: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [at, setAt] = useState(0);
-  const list = useId();
-  const text = query.trim();
-  const exact = text ? typed(text) : undefined;
-  const found = slots.filter((each) => each.includes(text) && each !== exact);
-  const shown = exact ? [exact, ...found] : found;
-  const pick = (time: string | undefined) => time && (onChange(time), setOpen(false));
-  const onKeyDown = (event: KeyboardEvent) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (event.key === "Enter") event.preventDefault(), pick(shown[at]);
-    else if (step && shown.length) event.preventDefault(), setAt((at + step + shown.length) % shown.length);
-  };
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        setQuery("");
-        setAt(Math.max(0, slots.indexOf(value)));
-      }}
-    >
-      <PopoverTrigger render={<SelectTrigger label={W.time}>{value}</SelectTrigger>} />
-      <PopoverContent side="bottom" align="end" className="w-48">
-        <PickerSearch list={list} label={W.typeTime} value={query} onChange={(next) => (setQuery(next), setAt(0))} onKeyDown={onKeyDown} />
-        <div id={list} role="listbox" aria-label={W.time} className="max-h-command-list overflow-y-auto">
-          {shown.map((each, index) => (
-            <button
-              key={each}
-              ref={index === at ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined}
-              type="button"
-              role="option"
-              aria-selected={each === value}
-              data-highlighted={index === at || undefined}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => pick(each)}
-              className={cx(itemClasses, "w-full text-start hover:bg-fill")}
-            >
-              <MenuRow title={each} hint={each === value && <Check aria-hidden />} />
-            </button>
-          ))}
-          {shown.length === 0 && <p className="px-2 py-1 text-sm text-muted-foreground">{none}</p>}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}

@@ -69,8 +69,8 @@ export function resolveValue(value: unknown, model: unknown) {
   return path ? lookup(model, path) : value;
 }
 
-function childIds(node: WidgetNode, model: unknown) {
-  const value = (key: string) => resolveValue(node[key], model);
+export function childIds(node: WidgetNode, resolve: (value: unknown) => unknown) {
+  const value = (key: string) => resolve(node[key]);
   switch (node.component) {
     case "Column":
     case "Row":
@@ -86,6 +86,18 @@ function childIds(node: WidgetNode, model: unknown) {
     default:
       return [];
   }
+}
+
+/** A node and all it holds, in reading order. Only of a `validTree`. */
+export function tree({ nodes, value }: { nodes: ReadonlyMap<string, WidgetNode>; value: (value: unknown) => unknown }, id = "root"): WidgetNode[] {
+  const node = nodes.get(id);
+  return node ? [node, ...childIds(node, value).flatMap(child => tree({ nodes, value }, child))] : [];
+}
+
+/** Whether pressing `source` sends what `input` holds. */
+export function sends(source: WidgetNode, input: WidgetNode) {
+  const path = binding(input.value);
+  return path !== undefined && Object.values(fields(eventOf(source).context)).some(value => binding(value)?.every((part, at) => path[at] === part));
 }
 
 /** Interpret the Rust-owned surface snapshot for display. A missing, cyclic or oversized tree waits for a valid update. */
@@ -130,7 +142,7 @@ export function validTree(surface: Surface, model: unknown) {
     const form = node.component === "Form";
     if (form && inForm) return false;
     parents.add(id);
-    const valid = childIds(node, model).every(child => visit(child, inForm || form));
+    const valid = childIds(node, value => resolveValue(value, model)).every(child => visit(child, inForm || form));
     parents.delete(id);
     return valid;
   }

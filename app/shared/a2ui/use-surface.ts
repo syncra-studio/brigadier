@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { A2uiAction } from "../a2ui";
+import { dropAnswer } from "./use-answer";
 import { binding, eventOf, fields, readSurface, resolveValue, setValue, string, validTree, type Fields, type WidgetNode } from "./surface";
 
 /** `sent`: the responses an edit went with, by their action id (also their queue id), while it's unchanged since. */
@@ -20,6 +21,7 @@ export function dropSent(id: string) {
     drafts.set(key, { ...draft, values });
   }
   listeners.forEach((listener) => listener());
+  dropAnswer(id);
 }
 
 export type WidgetView = {
@@ -28,14 +30,21 @@ export type WidgetView = {
   value: (value: unknown) => unknown;
   change: (property: unknown, value: unknown) => void;
   submit: (node: WidgetNode) => void;
+  /** Leaves its form unanswered. */
+  skip?: () => void;
+  /** It's answered: drawn read-only, with no control on it. */
+  record?: boolean;
 };
 
-export function useSurface({ surfaceId, messages, draftKey, pending, onAction }: {
+export function useSurface({ surfaceId, messages, draftKey, pending = false, onAction, onSkip, record }: {
   surfaceId: string;
   messages: readonly unknown[];
   draftKey: string;
-  pending: boolean;
+  pending?: boolean;
   onAction?: (action: A2uiAction) => void;
+  onSkip?: () => void;
+  /** The id of the answer it's a record of: it shows the edits that went with that one, whatever the agent changed since. */
+  record?: string;
 }): WidgetView | undefined {
   const surface = useMemo(() => readSurface(surfaceId, messages), [surfaceId, messages]);
   const [draft, setDraft] = useState(() => drafts.get(draftKey));
@@ -44,13 +53,16 @@ export function useSurface({ surfaceId, messages, draftKey, pending, onAction }:
     listeners.add(dropped);
     return () => void listeners.delete(dropped);
   }, [draftKey]);
-  const active = draft?.count === messages.length ? draft.values : undefined;
+  const active = useMemo(() => {
+    if (record !== undefined) return new Map([...(draft?.values ?? [])].filter(([, edit]) => edit.sent?.includes(record)));
+    return draft?.count === messages.length ? draft.values : undefined;
+  }, [draft, messages.length, record]);
   const model = useMemo(() => {
     let model = surface?.model;
     for (const edit of active?.values() ?? []) model = setValue(model, edit.path, edit.value);
     return model;
   }, [surface, active]);
-  const disabled = pending || !onAction;
+  const disabled = pending || !onAction || record !== undefined;
   if (!surface || !validTree(surface, model)) return;
   const value = (property: unknown) => resolveValue(property, model);
   const change = (property: unknown, next: unknown) => {
@@ -75,5 +87,5 @@ export function useSurface({ surfaceId, messages, draftKey, pending, onAction }:
     if (active?.size) keep({ count: messages.length, values: new Map([...active].map(([at, edit]) => [at, { ...edit, sent: [...(edit.sent ?? []), id] }])) });
     onAction?.({ id, name, source: node.id, context });
   };
-  return { nodes: surface.nodes, disabled, value, change, submit };
+  return { nodes: surface.nodes, disabled, value, change, submit, skip: onSkip, record: record !== undefined };
 }
