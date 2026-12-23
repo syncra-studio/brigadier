@@ -205,6 +205,14 @@ let daemons = []
 const UNITS = process.platform === 'linux' && process.env.BRIGADIER_SYSTEMD !== '0' && fs.existsSync(`${process.env.XDG_RUNTIME_DIR}/systemd/private`)
 const unitEnv = [] // per unit start: the daemon got this drill's HOME and data folder
 const systemctl = (...a) => spawnSync('systemctl', ['--user', ...a], { encoding: 'utf8' }).stdout.trim()
+// When our own child started: read again for up to a second, as a busy Mac may not list a new one at once.
+function startOf(d) {
+  for (let i = 0; i < 20; i++) {
+    const start = record(d.pid)?.start_us
+    if (start || !d.pid) return start
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+  }
+}
 function startDaemon(bin = BIN) {
   // macOS's as the install's launchd job has it (proposed, O134).
   const env = { ...process.env, BRIGADIER_DATA: DATA, ...(process.platform === 'darwin' && { MallocLargeCache: '0' }) }
@@ -214,7 +222,7 @@ function startDaemon(bin = BIN) {
     let d
     try { d = spawn(`${bin}/brigadierd`, [], { env, detached: true, stdio: ['ignore', 'ignore', log_] }) } finally { fs.closeSync(log_) }
     d.unref()
-    d.start_us = record(d.pid)?.start_us
+    d.start_us = startOf(d)
     return daemons.push(d)
   }
   const unit = `brigadier-drill-${cid('d')}.service`
@@ -1955,7 +1963,7 @@ async function peersDrill() {
     stopDaemon()
     const d = spawn(`${BIN}/brigadierd`, [], { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_CRASH_AT: at }, detached: true, stdio: 'ignore' })
     d.unref()
-    d.start_us = record(d.pid)?.start_us
+    d.start_us = startOf(d)
     daemons.push(d)
     return d
   }
@@ -2603,7 +2611,7 @@ function side(name, bin, data) {
       fs.mkdirSync(this.data, { recursive: true, mode: 0o700 })
       const d = spawn(`${this.bin}/brigadierd`, [], { env: { ...process.env, HOME: home, BRIGADIER_DATA: this.data }, detached: true, stdio: 'ignore' })
       d.unref()
-      d.start_us = record(d.pid)?.start_us
+      d.start_us = startOf(d)
       daemons.push(d)
       this.process = daemons.at(-1)
       for (const kv of (process.env.AGENT_PATHS ?? '').split(',').filter(Boolean)) this.cli(['settings', 'agent-path', ...kv.split('=')])
