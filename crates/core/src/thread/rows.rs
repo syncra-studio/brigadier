@@ -45,6 +45,7 @@ impl Thread {
         }
         if kind == "plan" {
             self.steps.wrote(&self.fold.plan.shown(), self.items.len());
+            self.on_the_way();
         }
         // The agent's next output ends a wait on the user [D77]; an open turn's own output settles any open limit row.
         if matches!(

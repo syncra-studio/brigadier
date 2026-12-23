@@ -8,7 +8,7 @@
 
 import { inner, keyWay, touches, type Way } from "./inner";
 import { keepLeft, left, toPlace, type Left, type Mode, type Phase, type Space } from "./left";
-import { canSnap, foldSlide, reduced, slide, slid, toEndEased } from "./slide";
+import { canSnap, reduced, slide, slid, survivors, toEndEased } from "./slide";
 
 /** Within this of the end counts as at the end. */
 const AT_END = 24;
@@ -60,7 +60,7 @@ export class Follow {
   /** The row at the view's top as last seen, and its top's place in the view. */
   private seen: { row: string; at: number; n?: number } | null = null;
   private opened = 0;
-  private fold = foldSlide();
+  private rows = survivors();
 
   constructor(
     readonly space: Space,
@@ -110,11 +110,10 @@ export class Follow {
   }
   /** At the end, following it; `slides`, as a turn adds to the end: the rows slide from where they were drawn [D130]. */
   private toEnd(slides = false) {
-    const from = this.top;
     this.stick = true;
     this.setDistance(0);
     this.snap();
-    if (slides && !this.intent && this.el && this.phase !== "idle" && performance.now() - this.opened > OPEN_MS) slide(this.el.firstElementChild?.firstElementChild, this.el.scrollTop - from, this.el.clientHeight);
+    if (this.phase !== "idle") this.rows.move(this.el, slides && !this.intent && performance.now() - this.opened > OPEN_MS);
   }
   private ceiling(view: number) {
     return Math.round(Math.max(0, Math.min(view * (2 / 3), view - 240)));
@@ -370,6 +369,7 @@ export class Follow {
     this.top = el.scrollTop;
     this.seen = this.hooks.seen(this.top);
     const intent = this.intent;
+    if (intent) this.rows.forget();
     if (!this.scrolling()) this.intent = null;
     else if (intent && (now > before ? "away" : now < before ? "toward" : null) === intent.way) {
       intent.at = performance.now();
@@ -438,10 +438,10 @@ export class Follow {
     else if (el.scrollTop === this.top) this.last = now;
     this.hooks.changed();
   }
-  /** After Virtua measured the turn: smooth a fold only while following at the end. */
+  /** After Virtua measured the turn: smooth its last fold only while following at the end. */
   measured() {
     this.resized();
-    this.fold(this.stick ? this.el : null, this.phase !== "idle");
+    this.rows.measured(this.stick ? this.el : null, this.phase !== "idle");
   }
   /** Keep the top row where it was, even if rows above it folded. */
   redrawn() {

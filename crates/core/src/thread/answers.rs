@@ -149,6 +149,21 @@ impl Thread {
         Some(Cow::Borrowed(item))
     }
 
+    /// The plan, written with no row of its own, follows the agent's line: said on the way to it.
+    pub(super) fn on_the_way(&mut self) {
+        let Some(o) = &self.open else { return };
+        let Some(at) = self.items.iter().rposition(|r| r["kind"] != "reasoning") else {
+            return;
+        };
+        let r = &mut self.items[at];
+        let said = r["kind"] == "message" && r["role"] == "assistant" && r["streaming"] != true;
+        let line = |r: &Value| !r["text"].as_str().unwrap_or("").trim().contains('\n');
+        if said && r["turnId"] == o.id.as_str() && line(r) {
+            r["commentary"] = true.into();
+            self.changed_items.insert(at);
+        }
+    }
+
     /// A row added: the user's own message is one its block took.
     pub(super) fn asked(&mut self, row: &Value, n: u64) {
         let user = row["kind"] == "message" && row["role"] == "user" && row["origin"] == "user";
