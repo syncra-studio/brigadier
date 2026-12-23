@@ -1,199 +1,20 @@
-//! The pages of a set's designs: `look` checks one and gives its pictures, `show` puts it in the
-//! chat as the set's next card, `drop` takes designs out. A packed page is
+//! The pages of a set's designs: `look` checks those that changed and puts them in the set's stage,
+//! `show` puts the set in the chat as its next card, `drop` takes designs out. A packed page is
 //! `board/pages/<n>.html`, never changed once shown, and what it was drawn from `board/src<n>/`.
 
-use super::gate::{self, Named};
-use super::pack::{Packed, pack};
+use super::checks::{Drawn, address, every, looks};
+use super::drafts;
 use super::setup::FOLDER;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 /// Where a kept source was drawn.
 const SOURCE: &str = ".source";
-/// A page past this is slow to open, so its agent hears what weighs most; it's shown all the same.
-const LARGE: u64 = 2 << 20;
-/// How many designs the app checks at once.
-const AT_ONCE: usize = 4;
-
-/// A page packed under its own number.
-pub(super) struct Page {
-    pub n: u32,
-    pub file: PathBuf,
-    pub url: String,
-    packed: Packed,
-}
-
-/// A design checked: its picture, and its height.
-struct Drawn {
-    name: String,
-    h: f64,
-    png: Vec<u8>,
-}
-
-/// The page `what` names, from the folder of session `me`: a folder's `index.html`, or a file.
-fn found(data: &Path, me: &str, what: &str) -> Result<PathBuf, String> {
-    let cwd = core::load(data, me).map_err(|_| "Could not load your session.")?;
-    let at = Path::new(&cwd.cwd).join(what);
-    let page = if at.is_dir() {
-        at.join("index.html")
-    } else {
-        at
-    };
-    let html = (page.extension())
-        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
-    match html && page.is_file() {
-        true => Ok(page),
-        false => Err(format!(
-            "There is no page at {}: write it first.",
-            page.display()
-        )),
-    }
-}
-
-/// The app a page is drawn in: above its `mockup-fixtures`, else the nearest package, else its folder.
-fn root(page: &Path) -> &Path {
-    let above = |is: &dyn Fn(&Path) -> bool| page.ancestors().skip(1).find(|d| is(d));
-    (above(&|d| d.file_name().is_some_and(|n| n == FOLDER)).and_then(Path::parent))
-        .or_else(|| above(&|d| d.join("package.json").is_file()))
-        .or(page.parent())
-        .unwrap_or(page)
-}
-
-/// Packs `page` as the session's next one.
-pub(super) fn make(data: &Path, owner: &str, page: &Path) -> Result<Page, String> {
-    let to = board::dir(&core::session_dir(data, owner)).join("pages");
-    let wrong = |e: io::Error| format!("Could not keep the page: {e}");
-    fs::create_dir_all(&to).map_err(wrong)?;
-    let newest = (fs::read_dir(&to).map_err(wrong)?.flatten())
-        .filter_map(|e| e.path().file_stem()?.to_str()?.parse::<u32>().ok())
-        .max();
-    let mut n = newest.unwrap_or(0) + 1;
-    let file = loop {
-        let file = to.join(format!("{n}.html"));
-        match OpenOptions::new().write(true).create_new(true).open(&file) {
-            Ok(_) => break file,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
-            Err(e) => return Err(wrong(e)),
-        }
-    };
-    match pack(data, root(page), page, &file) {
-        Ok(packed) => Ok(Page {
-            n,
-            file,
-            url: format!("mockup://{owner}/p{n}/page"),
-            packed,
-        }),
-        Err(e) => {
-            let _ = fs::remove_file(&file);
-            Err(e)
-        }
-    }
-}
-
-/// A design's address in its page, as `designUrl` in app/shared/design.ts writes it.
-fn address(page: &str, name: &str) -> String {
-    let name: String = (name.bytes())
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
-                (b as char).to_string()
-            }
-            b' ' => "+".into(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect();
-    format!("{page}#design={name}")
-}
-
-/// Refuses a page that names no design, or one name twice.
-fn names(designs: &[Named]) -> Result<(), String> {
-    if designs.is_empty() {
-        return Err("The page names no design. Put each in its own <section data-design=\"its name\">, or draw it with mockup.design(\"its name\", …).".into());
-    }
-    for (i, d) in designs.iter().enumerate() {
-        if d.name.is_empty() {
-            return Err("A design has no name: give each a short one of its own.".into());
-        }
-        if (designs[..i].iter()).any(|o| o.name.to_lowercase() == d.name.to_lowercase()) {
-            return Err(format!(
-                "Two designs are named {}. Give each its own name.",
-                d.name
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Every design of a page, opened on its own as the user will see it. Err: which don't work, and why.
-fn check(url: &str, phone: bool) -> Result<Vec<Drawn>, String> {
-    let designs = gate::named(url, phone)?;
-    names(&designs)?;
-    let one = |d: &Named| match gate::capture(&address(url, &d.name), phone) {
-        Ok((png, _)) => Ok(Drawn {
-            name: d.name.clone(),
-            h: d.h,
-            png,
-        }),
-        Err(e) => Err(format!("{}: {e}", d.name)),
-    };
-    let mut done = Vec::new();
-    for some in designs.chunks(AT_ONCE) {
-        std::thread::scope(|s| {
-            let at: Vec<_> = some.iter().map(|d| s.spawn(move || one(d))).collect();
-            let ended = |t: std::thread::ScopedJoinHandle<_>| {
-                t.join()
-                    .unwrap_or_else(|_| Err("its check broke off".into()))
-            };
-            done.extend(at.into_iter().map(ended));
-        });
-    }
-    let (ok, bad): (Vec<_>, Vec<_>) = done.into_iter().partition(Result::is_ok);
-    let bad: Vec<String> = bad.into_iter().filter_map(Result::err).collect();
-    match bad.is_empty() {
-        true => Ok(ok.into_iter().flatten().collect()),
-        false => Err(bad.join("\n")),
-    }
-}
-
-/// Packs and checks the page at `what`. Err: what is wrong and how to go on; nothing is kept.
-fn ready(data: &Path, owner: &str, page: &Path, phone: bool) -> Result<(Page, Vec<Drawn>), String> {
-    let made = make(data, owner, page).map_err(|e| {
-        format!("It couldn't be packed: {e}\nFix that and run this again. If it can't be fixed, draw the same designs as one plain HTML file in the project's colors and fonts, its styles and scripts written in it: that needs no build and always shows.")
-    })?;
-    match check(&made.url, phone) {
-        Ok(designs) => Ok((made, designs)),
-        Err(e) => {
-            let _ = fs::remove_file(&made.file);
-            Err(format!(
-                "{e}\nNothing was shown. Fix it and run this again."
-            ))
-        }
-    }
-}
-
-/// What a page goes without, and what weighs most in a large one.
-fn weight(p: &Packed) -> String {
-    let mb = |b: u64| format!("{:.1} MB", b as f64 / f64::from(1 << 20));
-    let mut out = format!(" {}.", mb(p.bytes));
-    if !p.left_out.is_empty() {
-        out += &format!(
-            " Left out, as the page works without: {}.",
-            p.left_out.join(", ")
-        );
-    }
-    if p.bytes > LARGE && !p.biggest.is_empty() {
-        let parts: Vec<String> = (p.biggest.iter())
-            .map(|b| format!("{} {}", b.name, mb(b.bytes)))
-            .collect();
-        out += &format!(" It opens slower than it could: {}.", parts.join(", "));
-    }
-    out
-}
-
 /// The set a page is for: its folder's, else its agent's, else the one being worked on.
 fn set(b: &Board, owner: &str, me: &str, page: &Path) -> u32 {
     let folder = page.parent().and_then(|d| d.file_name()?.to_str());
@@ -203,25 +24,52 @@ fn set(b: &Board, owner: &str, me: &str, page: &Path) -> u32 {
         .map_or(b.id, |b| b.id)
 }
 
-/// `look <folder | file.html>`: each design's picture, for its agent alone.
+/// `look <folder | file.html>`: checks its pages that changed. Those that work are in the set's stage
+/// at once, and their pictures are for its agent.
 pub(super) fn look(data: &Path, owner: &str, me: &str, what: &str) -> Result<String, String> {
-    let page = found(data, me, what)?;
+    let pages = super::checks::found(data, me, what)?;
     let dir = core::session_dir(data, owner);
-    let phone = board::read(&dir).is_some_and(|b| {
-        let id = set(&b, owner, me, &page);
-        b.all().any(|b| b.id == id && b.screen == "phone")
+    let top = board::read(&dir);
+    let id = top.as_ref().map(|b| set(b, owner, me, &pages[0]));
+    let b = top.iter().flat_map(Board::all).find(|b| Some(b.id) == id);
+    let (good, bad) = every(data, owner, &pages, b);
+    let staged = id.map(|_| {
+        board::update_on(
+            &dir,
+            |b| Some(b.id) == id,
+            |b| {
+                let here = Some(b.id) == id && b.stage.is_some();
+                for c in &good {
+                    if here {
+                        drafts::add(&dir, owner, b, c)?;
+                    }
+                    drafts::unused(&dir, b, &c.url);
+                }
+                Ok(here)
+            },
+        )
     });
-    let (made, designs) = ready(data, owner, &page, phone)?;
-    let _ = fs::remove_file(&made.file);
-    let to = board::dir(&dir).join("looks").join(format!("p{}", made.n));
-    fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-    let mut out = String::from("It works. Read each picture before you show it:");
-    for (i, d) in designs.iter().enumerate() {
-        let file = to.join(format!("{}.png", i + 1));
-        core::write_atomic(&file, &d.png).map_err(|e| e.to_string())?;
-        out += &format!("\n- {}, {} px tall: {}", d.name, d.h, file.display());
+    if !bad.is_empty() {
+        return Err(bad.join("\n\n"));
     }
-    Ok(format!("{out}\n{}", weight(&made.packed).trim_start()))
+    let here = staged.transpose()?.is_some_and(|(_, here)| here);
+    let mut out = String::from(match here {
+        true => "It works, and the user can try it now. Read each new picture:",
+        false => "It works. Read each new picture:",
+    });
+    for c in &good {
+        for (i, d) in c.designs.iter().enumerate() {
+            out += &match c.kept {
+                true => format!("\n- {}: as it was, so not checked again", d.name),
+                false => {
+                    let file = looks(&dir, c.n).join(format!("{}.png", i + 1));
+                    format!("\n- {}, {} px tall: {}", d.name, d.h, file.display())
+                }
+            };
+        }
+        out += &c.weight;
+    }
+    Ok(out)
 }
 
 /// The set's design of this name.
@@ -238,53 +86,69 @@ fn same(dir: &Path, b: &Board, d: &Drawn) -> bool {
     })
 }
 
-/// `show <folder | file.html>`: the page's designs join their set by name, and the set as it is now
+/// Which designs differ from what set `b` shows by their names.
+pub(super) fn changed(dir: &Path, b: &Board, designs: &[Drawn]) -> Vec<bool> {
+    let same: Vec<bool> = designs.iter().map(|d| same(dir, b, d)).collect();
+    // All alike: the change is in how they behave, and which one it's in can't be told.
+    let hidden = same.iter().all(|s| *s);
+    same.into_iter().map(|s| hidden || !s).collect()
+}
+
+/// `show <folder | file.html>`: the pages' designs join their set by name, and the set as it is now
 /// goes in the chat as a new card.
 pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<String, String> {
-    let page = found(data, me, what)?;
+    let pages = super::checks::found(data, me, what)?;
     let dir = core::session_dir(data, owner);
-    let b =
+    let top =
         board::read(&dir).ok_or("There is no set yet: start one with `brigadier mockup draw`.")?;
-    let id = set(&b, owner, me, &page);
-    let phone = b.all().any(|b| b.id == id && b.screen == "phone");
-    let (made, designs) = ready(data, owner, &page, phone)?;
-    let src = keep(&dir, &page, made.n).map_err(|e| format!("Could not keep its source: {e}"))?;
+    let id = set(&top, owner, me, &pages[0]);
+    let b = top.all().find(|b| b.id == id).unwrap_or(&top);
+    let (mut good, bad) = every(data, owner, &pages, Some(b));
+    if !bad.is_empty() {
+        good.iter().for_each(|c| drafts::unused(&dir, b, &c.url));
+        return Err(bad.join("\n\n"));
+    }
+    // New ones join in the order they were drawn.
+    good.sort_by_key(|c| {
+        let one = |f: &Frame| drafts::page(&f.url) == c.url;
+        (drafts::all(b).position(one)).unwrap_or(usize::MAX)
+    });
+    let src = keep(&dir, &pages).map_err(|e| format!("Could not keep its source: {e}"))?;
     let at = now_ms();
     let (b, said) = board::update_on(
         &dir,
         |b| b.id == id,
         |b| {
             let (version, mut said) = (b.version + 1, Vec::new());
-            let same: Vec<bool> = designs.iter().map(|d| same(&dir, b, d)).collect();
-            // All alike: the change is in how they behave, and which one it's in can't be told.
-            let hidden = same.iter().all(|s| *s);
-            for (d, same) in designs.iter().zip(same) {
-                let old = named(b, &d.name).map(|f| f.id.clone());
-                let same = same && !hidden;
-                said.push(match &old {
-                    Some(_) if same => format!("{} (looks the same)", d.name),
-                    Some(_) => format!("{} (changed)", d.name),
-                    None => format!("{} (new)", d.name),
-                });
-                let fid = old.unwrap_or_else(|| b.add_design(&d.name, None));
-                let (shot, _) = super::cmd::keep_as(
-                    &dir,
-                    owner,
-                    &format!("board-{fid}-{version}"),
-                    &fid,
-                    &d.png,
-                )?;
-                let w = b.wide();
-                for p in b.pins.iter_mut().filter(|p| p.frame == fid) {
-                    p.state = "done".into();
+            for c in &good {
+                // A page the set shows already has nothing new in it.
+                let shown = (b.frames.iter()).any(|f| drafts::page(&f.url) == c.url);
+                let differ: Vec<bool> = match shown {
+                    true => c.designs.iter().map(|d| !same(&dir, b, d)).collect(),
+                    false => changed(&dir, b, &c.designs),
+                };
+                for (d, differs) in c.designs.iter().zip(differ) {
+                    let old = named(b, &d.name).map(|f| f.id.clone());
+                    said.push(match &old {
+                        Some(_) if !differs => format!("{} (looks the same)", d.name),
+                        Some(_) => format!("{} (changed)", d.name),
+                        None => format!("{} (new)", d.name),
+                    });
+                    let fid = old.unwrap_or_else(|| b.add_design(&d.name, None));
+                    let att = format!("board-{fid}-{version}");
+                    let (shot, _) = super::cmd::keep_as(&dir, owner, &att, &fid, &d.png)?;
+                    let w = b.wide();
+                    for p in b.pins.iter_mut().filter(|p| p.frame == fid) {
+                        p.state = "done".into();
+                    }
+                    let f = b.frame_mut(&fid).ok_or("That design is gone.")?;
+                    (f.name, f.url) = (d.name.clone(), address(&c.url, &d.name));
+                    (f.path, f.shot) = (Some(src.to_string_lossy().into_owned()), Some(shot));
+                    (f.w, f.h, f.drawn) = (w, d.h, 1);
+                    f.at = if differs { at } else { f.at };
+                    (f.state, f.good, f.versions, f.version) = ("ready".into(), true, 0, 0);
+                    (f.error, f.step, f.server) = (None, None, None);
                 }
-                let f = b.frame_mut(&fid).ok_or("That design is gone.")?;
-                (f.name, f.url) = (d.name.clone(), address(&made.url, &d.name));
-                (f.path, f.shot) = (Some(src.to_string_lossy().into_owned()), Some(shot));
-                (f.w, f.h, f.drawn) = (w, d.h, 1);
-                f.at = if same { f.at } else { at };
-                (f.state, f.good, f.versions, f.version) = ("ready".into(), true, 0, 0);
-                (f.error, f.step, f.server) = (None, None, None);
             }
             b.version = version;
             b.reflow();
@@ -295,7 +159,9 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
             Ok(said)
         },
     )?;
-    card(data, owner, &b);
+    card(data, owner, &b, false);
+    // Once the card has its place: the drafts were on screen till then.
+    drafts::end(data, owner, b.id);
     let what = format!(
         "\"{}\", version {}: {}",
         b.title,
@@ -310,14 +176,12 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
     }
     let count = b.frames.iter().filter(|f| f.kind == "direction").count();
     let s = if count == 1 { "" } else { "s" };
-    Ok(format!(
-        "Shown in {what}. {count} design{s}.{}",
-        weight(&made.packed)
-    ))
+    let weight: String = good.into_iter().map(|c| c.weight).collect();
+    Ok(format!("Shown in {what}. {count} design{s}.{weight}"))
 }
 
-/// The set as it is now, as a card in the chat.
-fn card(data: &Path, owner: &str, b: &Board) {
+/// The set as it is now, as a card in the chat: where it was drawn, or a new one with designs `dropped`.
+fn card(data: &Path, owner: &str, b: &Board, dropped: bool) {
     let designs: Vec<Value> = (b.frames.iter())
         .filter(|f| f.kind == "direction" && !f.url.is_empty())
         .map(|f| json!({"name": f.name, "frame": f.id, "url": f.url, "shot": f.shot, "w": f.w, "h": f.h, "at": f.at}))
@@ -328,20 +192,33 @@ fn card(data: &Path, owner: &str, b: &Board) {
         "desktop"
     };
     let card = json!({"event": "board", "card": "set", "feature": b.id, "version": b.version,
-        "title": b.title, "screen": screen, "designs": designs});
+        "title": b.title, "screen": screen, "designs": designs, "dropped": dropped});
     super::note(data, owner, card);
 }
 
-/// What page `n` was drawn from, kept for a later change or its builder: its set's folder, else
-/// the file alone.
-pub(super) fn keep(dir: &Path, page: &Path, n: u32) -> io::Result<PathBuf> {
-    let to = board::dir(dir).join(format!("src{n}"));
-    let from = page.parent().unwrap_or(page);
+/// What `pages`, of one folder, were drawn from, kept for a later change or their builder: their
+/// set's folder, else the files alone.
+pub(super) fn keep(dir: &Path, pages: &[PathBuf]) -> io::Result<PathBuf> {
+    let kept = fs::read_dir(board::dir(dir))?.flatten();
+    let n = kept.filter_map(|e| {
+        e.file_name()
+            .to_str()?
+            .strip_prefix("src")?
+            .parse::<u32>()
+            .ok()
+    });
+    let to = board::dir(dir).join(format!("src{}", n.max().unwrap_or(0) + 1));
+    let from = pages[0].parent().unwrap_or(&pages[0]);
     let own = (from.parent()).is_some_and(|d| d.ancestors().any(|d| d.ends_with(FOLDER)));
     fs::create_dir_all(&to)?;
-    match own {
-        true => copy(from, &to)?,
-        false => drop(fs::copy(page, to.join("index.html"))?),
+    match (own, pages) {
+        (true, _) => copy(from, &to)?,
+        (false, [page]) => drop(fs::copy(page, to.join("index.html"))?),
+        (false, _) => {
+            for page in pages {
+                fs::copy(page, to.join(page.file_name().unwrap_or_default()))?;
+            }
+        }
     }
     fs::write(to.join(SOURCE), from.to_string_lossy().as_bytes())?;
     Ok(to)
@@ -425,7 +302,7 @@ pub(super) fn drop_designs(data: &Path, owner: &str, named: &[&str]) -> Result<S
     let mut empty = Vec::new();
     for id in sets {
         match b.all().find(|b| b.id == id && !b.frames.is_empty()) {
-            Some(b) => card(data, owner, b),
+            Some(b) => card(data, owner, b, true),
             None => empty.push(id),
         }
     }

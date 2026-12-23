@@ -77,7 +77,7 @@ function BuildButton({ session, board, design, disabled }: { session: string; bo
   );
 }
 
-/** The one row of controls under designs, in the chat and side by side: `side` goes to the other of the two. */
+/** The one row of controls under designs, in the chat and side by side: `side` goes to the other of the two. Drafts have none, and nothing to do but look through them. */
 export function ControlRow({ session, board, designs, at, onAt, commenting, onCommenting, offline = false, side }: {
   session: string;
   board: Board | null;
@@ -87,7 +87,7 @@ export function ControlRow({ session, board, designs, at, onAt, commenting, onCo
   commenting: boolean;
   onCommenting: (on: boolean) => void;
   offline?: boolean;
-  side: { tooltip: string; icon: ReactNode; onClick: () => void };
+  side?: { tooltip: string; icon: ReactNode; onClick: () => void };
 }) {
   const design = designs[at]!;
   // One drawn again since has its own card; one with nothing to see yet can't be judged.
@@ -96,7 +96,7 @@ export function ControlRow({ session, board, designs, at, onAt, commenting, onCo
   const arrow = "h-full! w-9! rounded-none! text-muted-foreground hover:text-foreground";
   return (
     <div className="relative z-10 flex h-8.5 items-center justify-between gap-2">
-      <div className="flex w-19 min-w-8.5"><Round tooltip={side.tooltip} onClick={side.onClick}>{side.icon}</Round></div>
+      <div className="flex w-19 min-w-8.5">{side && <Round tooltip={side.tooltip} onClick={side.onClick}>{side.icon}</Round>}</div>
       <div className={cx(QUIET, "flex h-8.5 min-w-0 items-center rounded-capsule")}>
         <TooltipIconButton tooltip="Previous" shortcut="←" side="top" disabled={designs.length < 2} onClick={() => step(-1)} className={cx(arrow, "rounded-s-capsule!")}><ChevronLeft /></TooltipIconButton>
         <DropdownMenu>
@@ -128,13 +128,13 @@ export function ControlRow({ session, board, designs, at, onAt, commenting, onCo
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <TooltipIconButton tooltip="Next" shortcut="→" side="top" disabled={designs.length < 2} onClick={() => step(1)} className={arrow}><ChevronRight /></TooltipIconButton>
-        <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
-        <BuildButton key={design.name} session={session} board={board} design={design} disabled={off} />
+        <TooltipIconButton tooltip="Next" shortcut="→" side="top" disabled={designs.length < 2} onClick={() => step(1)} className={cx(arrow, !side && "rounded-e-capsule!")}><ChevronRight /></TooltipIconButton>
+        {side && <span aria-hidden className="h-4 w-px shrink-0 bg-border" />}
+        {side && <BuildButton key={design.name} session={session} board={board} design={design} disabled={off} />}
       </div>
-      <div className="flex shrink-0 gap-2">
-        <Round tooltip={commenting ? "Stop commenting" : "Comment"} pressed={commenting} disabled={off} onClick={() => onCommenting(!commenting)}><Comment /></Round>
-        <CopyDesign key={design.name} shot={design.shot} />
+      <div className="flex min-w-19 shrink-0 gap-2">
+        {side && <Round tooltip={commenting ? "Stop commenting" : "Comment"} pressed={commenting} disabled={off} onClick={() => onCommenting(!commenting)}><Comment /></Round>}
+        {side && <CopyDesign key={design.name} shot={design.shot} />}
       </div>
     </div>
   );

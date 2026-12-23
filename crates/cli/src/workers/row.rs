@@ -86,10 +86,10 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
     let live = (dir.parent().and_then(Path::parent))
         .and_then(|data| super::review::live_line(data, &l.review));
     // On hand and on its lead's Mockups board.
-    let boarded = matches!(kind, "working" | "needsYou" | "limit" | "paused")
-        && (dir.parent().and_then(Path::parent))
-            .and_then(|data| core::board::read(&core::session_dir(data, &l.parent)))
-            .is_some_and(|b| b.having(wid).is_some());
+    let board = (dir.parent().and_then(Path::parent))
+        .filter(|_| matches!(kind, "working" | "needsYou" | "limit" | "paused"))
+        .and_then(|data| core::board::read(&core::session_dir(data, &l.parent)));
+    let boarded = board.as_ref().is_some_and(|b| b.having(wid).is_some());
     // As the receipt draws it: "GPT-6.1-Sol · High" [D3018].
     let shown = ran["name"].as_str().or(ran["model"].as_str());
     let effort = ran["effort"].as_str().map(crate::routing::level);
@@ -103,6 +103,8 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // A folder chat's worker: the repos it claimed, for its row [D494].
         "repos": core::folder::claims(dir).into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "now": if kind == "working" { f.calls.last() } else { None },
+        // What it does now on the set of designs it draws.
+        "drawing": board.as_ref().filter(|_| kind == "working").and_then(|b| crate::relay::mockup::step(b, wid, f)),
         // On its lead's Mockups board, what it's there to do.
         "board": l.asked["board"].as_str().or(boarded.then_some("builder")),
         // Its newest words this turn, for its line on a Mockups board.

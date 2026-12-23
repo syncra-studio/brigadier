@@ -15,6 +15,9 @@ export function shownOf(designs: readonly BoardDesign[], showing: string | undef
   return Math.max(0, chosen < 0 ? designs.findIndex((each) => each.at === newest) : chosen);
 }
 
+/** The designs that work already of the set being drawn. */
+export const draftsOf = (board: Board | undefined): BoardDesign[] => (board?.stage?.drafts ?? []).map(({ id, name, url, shot, w, h, at }) => ({ name, frame: id, url, shot: shot ?? "", w, h, at }));
+
 /** One element of a frame's page, as a pick, a chip, a pin or a reply names it. */
 export type BoardEl = { frame: string; name: string; selector: string };
 
@@ -106,6 +109,8 @@ export type Board = {
   /** Its work ended, however it did, since the user last had its tab in front. */
   unseen?: boolean;
   startedAt: number;
+  /** While its designs are drawn: since when, and those that work already, tried on the stage before their card comes. */
+  stage?: { at: number; names: string[]; drafts: BoardFrame[] };
   /** The thread row of its card, to go back to it. */
   n?: number;
   more?: Board[];

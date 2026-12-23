@@ -14,10 +14,22 @@ impl Thread {
                 }
                 false => return,
             },
-            // Stays as it was: a later one never changes it.
+            // It takes the place it was drawn in, and one shown again before that work ends takes
+            // it too. Else it stays as it was: a later one never changes it.
             Some("set") => {
-                self.stage_over(|r| r["feature"] == *feature);
-                json!({"kind": "board", "card": "set", "feature": feature, "version": item["version"], "title": item["title"], "screen": item["screen"], "designs": item["designs"]})
+                let row = json!({"kind": "board", "card": "set", "feature": feature, "version": item["version"], "title": item["title"], "screen": item["screen"], "designs": item["designs"]});
+                let at = (self.items.iter()).rposition(|r| r["feature"] == *feature && drawing(r));
+                // A design taken out is no work of its own: what is being drawn goes on.
+                if let (Some(at), Value::Object(row), false) = (at, &row, item["dropped"] == true) {
+                    if let Some(r) = self.items[at].as_object_mut() {
+                        r.remove("names");
+                        r.extend(row.clone());
+                        r.insert("open".into(), true.into());
+                    }
+                    self.changed_items.insert(at);
+                    return;
+                }
+                row
             }
             Some("stage") => {
                 self.stage_over(|r| r["feature"] == *feature);
@@ -44,12 +56,22 @@ impl Thread {
 
     /// The sets still being drawn that `is` holds for aren't any more.
     pub(super) fn stage_over(&mut self, is: impl Fn(&Value) -> bool) {
-        let live = |r: &Value| r["card"] == "stage" && r["over"] != true && is(r);
         loop {
-            let at = self.items.iter().rposition(&live);
+            let at = (self.items.iter()).rposition(|r| drawing(r) && is(r));
             let Some(at) = at else { return };
-            self.items[at]["over"] = true.into();
+            let r = &mut self.items[at];
+            if r["card"] == "stage" {
+                r["over"] = true.into();
+            } else if let Some(r) = r.as_object_mut() {
+                r.remove("open");
+            }
             self.changed_items.insert(at);
         }
     }
+}
+
+/// Whether row `r` is where a set is being drawn: its stage, or its card while that work goes on.
+fn drawing(r: &Value) -> bool {
+    r["kind"] == "board"
+        && (r["card"] == "stage" && r["over"] != true || r["card"] == "set" && r["open"] == true)
 }

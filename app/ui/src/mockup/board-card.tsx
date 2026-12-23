@@ -2,7 +2,7 @@
 import { useContext, useEffect, useState } from "react";
 
 import { featureId, PAST_CARD, statusWords, tabWords, titled } from "../../../shared/board";
-import { boardStatus } from "../../../shared/mockup";
+import { boardStatus, draftsOf } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
@@ -13,7 +13,7 @@ import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { seeBoard } from "./acts";
 import { useBoardOf, useFeaturesOf } from "./board";
 import { setKey, show } from "./bridge";
-import { DesignCard, Stage } from "./card";
+import { DesignCard, Stage, StageLine } from "./card";
 
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
 export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
@@ -81,8 +81,17 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const fid = item.feature ?? 0;
   const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
   if (item.card === "stage") {
-    const worker = board?.agents.find((agent) => agent.id === item.worker);
-    return item.over ? null : <Stage screen={item.screen} names={item.names} held={worker?.state === "waiting" ? worker.line : undefined} />;
+    if (item.over) return null;
+    const agent = board?.agents.find((each) => each.id === item.worker);
+    const doing = { names: item.names, worker: item.worker, board, held: agent?.state === "waiting" ? agent.line : undefined };
+    const drafts = draftsOf(board);
+    if (!board || !drafts.length) return <Stage screen={item.screen} {...doing} />;
+    // The same card as the set's to come, of the version it will be: what is open in it stays as that takes over.
+    return (
+      <DesignCard row={item.id} session={session} board={board} version={(board.version ?? 0) + 1} title={item.title} screen={item.screen} designs={drafts} offline={thread?.offline}>
+        <StageLine {...doing} className="mt-2" />
+      </DesignCard>
+    );
   }
   if (!board) return null;
   if (item.card === "set") {

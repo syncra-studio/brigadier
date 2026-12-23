@@ -17,16 +17,17 @@ One worker draws a set and makes each later change to it. You never draw, and ne
    - How should they look? My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2).
    Never ask before changing a set that is there.
 2) draw, with the user's words as they wrote them, then what they mean by them: the screen, its files, how many
-   directions. Also: --screen phone for a phone app, --design \"<name>|<angle>\" for each direction the user
-   described, --dir <folder> when the project has several apps. Then end your turn: you hear when the designs are
-   in the chat. Don't wait, and don't describe them.
+   directions. Always --design \"<name>|<angle>\" for each direction, in the user's words where they described it, else
+   a short name and an idea of your own: the user sees them drawn one by one, by these names. Also: --screen phone for
+   a phone app, --dir <folder> when the project has several apps. Then end your turn: you hear when the designs are in
+   the chat. Don't wait, and don't describe them.
 3) What the user says about a design:
    - A change, a comment, another idea: pass it on with draw, word for word, with the path of any picture they gave.
    - A question: answer it, and change nothing.
    - \"Build this\": run build. It starts the builder; never build it yourself.
 
 A design keeps its name through changes. Older cards stay as they were.
-The worker's own: `brigadier mockup look <folder | file.html>` checks its page, `show` puts it in the chat.
+The worker's own: `brigadier mockup look <folder | file.html>` checks what it drew, `show` puts it in the chat.
 ";
 
 /// How a page is written, checked and shown: in the drawing worker's brief alone.
@@ -60,7 +61,7 @@ pub(super) fn designer(
     change: Option<&str>,
 ) -> String {
     let screen = match b.screen.as_str() {
-        "phone" => "a phone, 393 px wide or less",
+        "phone" => "a phone",
         _ => "a desktop",
     };
     let now = match change {
@@ -80,13 +81,15 @@ How it should look: {}
 Write in {folder}, and nowhere else. {app}
 Commit nothing and start no server.
 
-1) Read the screen's own code, its copy and its theme first, briefly.
-2) Write index.html there with every design in it, and what it needs beside it.
-3) `brigadier mockup look \"{folder}\"` checks it and gives you each design's picture. Read them and fix what is wrong. The user sees nothing yet.
-4) `brigadier mockup show \"{folder}\"` puts the set in the chat as a new card.
+The user is watching and wants the first design within two minutes. So:
 
-A design is known by its name. Show it again under that name and it is replaced; a new name joins the set; one you leave out of the page stays as it is.
-Later messages bring the user's changes and comments: change only what they ask, look, and show again. For a question, answer and change nothing.
+1) Read only what this screen needs: the part of its code that lays it out, its copy, its theme. Search, then read small parts, never a whole large file or folder. Start drawing as soon as you know what the screen says and how it looks.
+2) Draw one design at a time, the first one named above first, each in a page of its own, named as the design is: \"Waiting for you\" is waiting-for-you.html. Files already in that folder are this set's own: go on from them.
+3) `brigadier mockup look \"{folder}/<its file>.html\"` as soon as it's whole. Once it works the user can try it, so look before you start the next. Read its picture, and fix what is wrong. Take no picture of other states unless the design is about one.
+4) Go on till every design has passed. Then `brigadier mockup show \"{folder}\"` puts the whole set in the chat.
+
+A design is known by its name. Draw it again under that name and it is replaced; a new name joins the set; one with no page there stays as it is.
+Later messages bring the user's changes and comments: change only what they ask, in the page that design is in, look at that page, and show again. For a question, answer and change nothing.
 End with one short plain sentence on what you drew.
 
 {GUIDE}",

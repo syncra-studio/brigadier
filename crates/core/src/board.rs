@@ -7,7 +7,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod stage;
 mod store;
+pub use stage::Stage;
 pub use store::{dir, path, read, read_on, start, update, update_on, write};
 
 /// A built frame's page size, the room between frames, and how wide a design is drawn for a desktop
@@ -167,6 +169,11 @@ pub struct Board {
     /// round with a brief of its own.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub brief: String,
+    /// Where it's drawn.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
     /// The session's other features, on the top board only. Frame ids and pin numbers are one count
     /// over them all.
     #[serde(skip_serializing_if = "Vec::is_empty")]
