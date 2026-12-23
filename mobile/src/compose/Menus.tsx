@@ -237,7 +237,9 @@ export function Commands({ id, listed, extra, query, onPick, onErase }: { id: st
 /** The sections an older computer's groups, which have no ids, make: one for each kind of row it sent. */
 const OLD_SECTIONS: [Mention["type"], string][] = [["note", "Notes"], ["chat", "Chats"], ["worker", "Workers"], ["direct", "Message directly"], ["tab", "Browser tabs"], ["file", "Files"], ["folder", "Folders"]];
 function oldAnswer(query: string, groups: MentionGroup[], paths: boolean): MentionAnswer {
-  const all = groups.flatMap((group) => group.items ?? []).map((item) => ({ ...item, rank: fuzzyMatch(item.name ?? item.label, query)?.rank ?? 2 }));
+  // By its name or its label (a path whole); one found by neither holds the words in a note's text, which the row doesn't carry.
+  const rank = (item: Mention) => Math.min(...[item.name ?? item.label, item.label].map((text) => fuzzyMatch(text, query)?.rank ?? 9));
+  const all = groups.flatMap((group) => group.items ?? []).map((item) => ({ ...item, rank: rank(item) === 9 ? 1 : rank(item) }));
   return {
     query,
     groups: OLD_SECTIONS.filter(([type]) => (type === "file" || type === "folder") === paths).map(([type, title]) => {
