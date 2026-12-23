@@ -19,7 +19,8 @@ import { openChip } from "../../session/commands";
 import { urlOf } from "../../session/files";
 import { useSettings } from "../../settings/api";
 import { SaveAsNote } from "../../note/save";
-import { OpeningRow, StepIcon, Words } from "./activity-row";
+import { OpeningRow, ROW, StepIcon, Words } from "./activity-row";
+import { LiveTurn, SwapIcon } from "./swap";
 import { ToolBox } from "./tool";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
@@ -392,11 +393,13 @@ export function WorkingMark() {
 export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
   const words = heading || workingWord(turn);
   return (
-    <p data-slot="working" className="flex w-fit max-w-full items-center gap-2 text-sm leading-5.25">
-      {/* Brigadier's colourful intro mark turning while the agent works [D187]. */}
-      <WorkingMark />
-      <span key={words} data-shimmer="" className="truncate shimmer">{words}</span>
-    </p>
+    <LiveTurn value={turn ?? ""}>
+      <p data-slot="working" className={ROW}>
+        {/* Brigadier's colourful intro mark turning while the agent works [D187]. */}
+        <SwapIcon name="mark" live><WorkingMark /></SwapIcon>
+        <Words verb={words} live />
+      </p>
+    </LiveTurn>
   );
 }
 

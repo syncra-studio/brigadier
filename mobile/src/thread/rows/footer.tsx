@@ -12,7 +12,7 @@ import { sideLines } from "../../../../app/shared/session/side";
 import { liveLine, STARTING_CONVERSATION, STILL_STARTING } from "../../../../app/shared/session/turn";
 import { flagOf } from "../../../../app/shared/session/uncertain";
 import type { Session } from "../../../../app/shared/thread";
-import { statusLineOf } from "../../../../app/shared/thread-rows";
+import { statusLineOf, useWorkWord } from "../../../../app/shared/thread-rows";
 import { datedAfter, datedWords } from "../../../../app/shared/words";
 import { CopyButton } from "../../Button";
 import { Link, OnItsWay, st as cs } from "../../compose/parts";
@@ -65,7 +65,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   const setup = told ? (waiting ? launching(told, waiting.worktree?.cli ?? null) : told) : waiting?.worktree ? pendingSetup(waiting.worktree.base) : null;
   const last = session?.turns.at(-1);
   // The running turn's own line, the desktop's in its rows: over what's sent since.
-  const line = threadActivity(tail, last, session?.after, row);
+  const line = useWorkWord(threadActivity(tail, last, session?.after, row), tail);
   const status = statusLineOf(row);
   let progress: ReactNode;
   if (setup) {

@@ -18,6 +18,7 @@ import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
 import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
+import { useWorkWord } from "../../../shared/thread-rows";
 
 /**
  * Where the session comes from: null while it loads. After find went to an island far up (`after` set), `newer` asks
@@ -221,7 +222,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // Thinking whenever a turn is actively running and the bottom row isn't already drawing a live indicator,
   // suppressed when Rust's state has its own card or status line [D170, D327].
   const row = useRow(session?.id ?? id);
-  const line = threadActivity(tail, last, after, row);
+  const line = useWorkWord(threadActivity(tail, last, after, row), tail);
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const space = useMemo(() => store(0), []);

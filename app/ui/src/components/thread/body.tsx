@@ -69,13 +69,13 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
   const meta = useGroupRow({ item, turn, live, members, open, line });
-  if (meta === "thinking") return <LiveLine line={line} heading={live?.kind === "reasoning" ? live.heading : undefined} turn={turn?.id} />;
   if (!meta) return null;
+  if (meta.wait && line === "starting") return <LiveLine line={line} turn={turn?.id} />;
   // Opened, the running steps come last, whole: a skill's own steps, a command's output.
   const shown: StepLine[] = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
   return (
     <div className="flex min-w-0 flex-col">
-      <GroupRow item={item} meta={meta} open={open} onToggle={onToggle} />
+      <GroupRow item={item} turn={turn} meta={meta} open={open} onToggle={onToggle} />
       {/* Opened: all its steps 12 apart, under the words, on a guide line under the line's icon [D95, D762]. */}
       {shown.length > 0 && (
         <div className={STEPS}>

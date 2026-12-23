@@ -601,7 +601,7 @@
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* One sweep in the first second of every four, triggered by daemon-hooks so Blink doesn't tick at 120Hz during the 3s rest. */
-  --animate-shimmer: shimmer 1s steps(30, end) 1 both;
+  --animate-shimmer: shimmer 1s steps(60, end) 1 both;
   @keyframes shimmer {
     0% {
       background-position: -100% 0;
@@ -874,6 +874,37 @@
     &[data-shimmer] {
       animation: var(--animate-shimmer);
     }
+  }
+}
+
+/* The live line changing in place: the old words fade out in 130ms as the new ones fade in, or the next
+   file's come in from their start under the shimmer's band. At once with less motion. */
+@utility swap-out {
+  pointer-events: none;
+  animation: fade-in 130ms ease-in reverse both;
+  @media (prefers-reduced-motion: reduce) {
+    display: none;
+  }
+}
+@utility swap-in {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fade-in 200ms ease-out 80ms both;
+  }
+}
+@utility swap-wipe {
+  @media (prefers-reduced-motion: no-preference) {
+    mask-image: linear-gradient(to right, black 48%, transparent 52%);
+    mask-size: 300% 100%;
+    mask-repeat: no-repeat;
+    animation: swap-wipe 1s steps(60, end) both;
+  }
+}
+@keyframes swap-wipe {
+  from {
+    mask-position: 82.5% 0;
+  }
+  to {
+    mask-position: -5% 0;
   }
 }
 

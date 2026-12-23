@@ -38,7 +38,7 @@ export const workKey = (turnId: string) => `work:${turnId}`;
 /** What a running turn's header toggles, and the latest stopped or failed one's: its work, open till shut. */
 export const shutKey = (turnId: string) => `shut:${turnId}`;
 
-const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
+export const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
 
 /** Set while a group opened as its turn ran is open: it shows in its shut block, after the turn too, till the block is clicked. */
 const insideKey = (turnId: string) => `inside:${workKey(turnId)}`;
@@ -132,7 +132,7 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   const { item } = tail;
   if (item.kind === "childAgent") return (tail.batch ?? [item]).some(running);
   if (running(item)) return true;
-  if (item.kind === "reasoning") return item.streaming;
+  if (item.kind === "reasoning" || (item.kind === "message" && item.role === "assistant")) return item.streaming === true;
   if (item.kind === "approval") return item.decision === null;
   if (item.kind === "question") return item.answer === null && !item.withdrawn;
   if (item.kind === "switch") return item.state === "switching";
@@ -142,7 +142,7 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   return false;
 }
 
-/** Show activity until a step or the session's own status takes over, under a streaming reply too, and while an answered turn is held open. */
+/** Show activity until a step, a streaming reply or the session's own status takes over, and while an answered turn is held open. */
 export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; holding?: boolean; reconnect?: { turn: string } | null }) {
   const working = last?.status === "running" || (last?.held === true && row?.holding === true);
   if (after != null || !working || last.quiet || tailLive(tail, last, row?.reconnect?.turn)) return null;

@@ -2,7 +2,7 @@
 // components/thread/* and the phone's thread/rows/*.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./draft";
-import { type Group, isStep, running } from "./lines";
+import { type Group, isStep, type Line, running } from "./lines";
 import { retryWords } from "./rows";
 import { failure, type Runner } from "./session/run";
 import { type liveLine, STATUS_LINES, workingWord } from "./session/turn";
@@ -90,8 +90,8 @@ export function diffShown(change: FileChange, text: string) {
   return { diff, count, empty };
 }
 
-/** A run of steps' row: its words, `live` while they shimmer; its icon by `kind` (none: a thought's) or `mcp`, or Brigadier's `mark` while the agent thinks; `counts`: its object counts up in place. */
-export type GroupMeta = { verb: string; what?: string | null; kind?: StepKind; mcp?: boolean; mark?: boolean; counts?: boolean; live: boolean };
+/** A run of steps' row: its words, `live` while they shimmer; its icon by `kind` (none: a thought's) or `mcp`, or Brigadier's `mark` while the agent thinks; `counts`: its object counts up in place; `wait`: it has no step yet, so it doesn't open. */
+export type GroupMeta = { verb: string; what?: string | null; kind?: StepKind; mcp?: boolean; mark?: boolean; counts?: boolean; wait?: boolean; live: boolean };
 
 /** What steps did, the first kind's icon; only MCP tools the MCP glyph [D666, D697]. */
 function summary(members: readonly Item[], live: boolean): GroupMeta {
@@ -141,15 +141,16 @@ type GroupState = { item: Group; turn: Turn | undefined; live?: Item; members: r
 /**
  * A run of steps' one row, changing in place. Live: the running step, and between two a thought's heading, else the last
  * step's words. Opened live, its steps say themselves under it, so it sums up the ended ones, as it does once the run
- * ends. "thinking": it's live with no step yet. `line`: the session's live line, none while it waits on the user.
+ * ends. With no step yet it says the agent thinks. `line`: the session's live line, none while it waits on the user.
  */
-function groupRowMeta({ item, turn, live, members, open, line }: GroupState, slow: string | undefined): GroupMeta | "thinking" | null {
+function groupRowMeta({ item, turn, live, members, open, line }: GroupState, slow: string | undefined): GroupMeta | null {
   const said = (member: Item) => isStep(member) && (member.id === slow || !blank(member));
   const step = live && running(live) && said(live) ? live : undefined;
   const now = Boolean(step || (line && (live || (item.run && turn?.status === "running" && !turn.quiet))));
   const last = members.findLast(said);
-  if (now && !step && !last) return "thinking";
-  if (now && !open) return live?.kind === "reasoning" && live.heading ? { verb: live.heading, mark: true, live: true } : doing((step ?? last)!, members, slow);
+  const heading = live?.kind === "reasoning" ? live.heading : undefined;
+  if (now && !step && !last) return { verb: heading || workingWord(turn?.id), mark: true, wait: true, live: true };
+  if (now && !open) return heading ? { verb: heading, mark: true, live: true } : doing((step ?? last)!, members, slow);
   const ended = members.filter((member) => !running(member) && (member.kind === "reasoning" ? !member.streaming : isStep(member)));
   if (ended.length > 0) return summary(ended, now);
   return now ? { verb: workingWord(turn?.id), mark: true, live: true } : null;
@@ -159,7 +160,7 @@ function groupRowMeta({ item, turn, live, members, open, line }: GroupState, slo
 const innermost = (item: Item | undefined): string | undefined => (item?.kind === "tool" && item.log?.length ? innermost(item.log.findLast(running)) : item && running(item) ? item.id : undefined);
 
 /** `groupRowMeta` over time: a step's own words come once it has run a moment, and live words stay long enough to read. */
-export function useGroupRow(state: GroupState): GroupMeta | "thinking" | null {
+export function useGroupRow(state: GroupState): GroupMeta | null {
   const id = innermost(state.live);
   const [slow, setSlow] = useState<string>();
   useEffect(() => {
@@ -172,7 +173,7 @@ export function useGroupRow(state: GroupState): GroupMeta | "thinking" | null {
   const was = shown.current;
   const { live, open } = state;
   // A step or thought with nothing to say yet leaves the heading before it.
-  if (was.next && was.next !== "thinking" && was.next.mark && next && !open && !was.open && live && live.id !== slow && (live.kind === "reasoning" ? !live.heading : blank(live))) next = was.next;
+  if (was.next?.mark && !was.next.wait && next && !open && !was.open && live && live.id !== slow && (live.kind === "reasoning" ? !live.heading : blank(live))) next = was.next;
   const same = sweepOf(was.next) === sweepOf(next);
   const left = same || open || was.open || !sweepOf(next) || !sweepOf(was.next) ? 0 : was.since + MOMENT - Date.now();
   useEffect(() => {
@@ -186,8 +187,20 @@ export function useGroupRow(state: GroupState): GroupMeta | "thinking" | null {
   return left > 0 ? was.next : next;
 }
 
+/** The thread's live line, held back a moment after the agent's words: its next step comes in their place, or the turn ends. */
+export function useWorkWord(line: ReturnType<typeof liveLine>, tail: Line | undefined) {
+  const after = line && tail && (tail.type === "marks" || (tail.type === "item" && tail.item.kind === "message" && tail.item.role === "assistant")) ? tail.item.id : undefined;
+  const [waited, setWaited] = useState<string>();
+  useEffect(() => {
+    if (!after) return;
+    const timer = setTimeout(() => setWaited(after), MOMENT);
+    return () => clearTimeout(timer);
+  }, [after]);
+  return after && waited !== after ? null : line;
+}
+
 /** What starts a live row's sweep again: new words, never a count going up; none while it's still. */
-const sweepOf = (meta: GroupMeta | "thinking" | null) => (meta && meta !== "thinking" && meta.live ? (meta.counts ? meta.verb : `${meta.verb} ${meta.what ?? ""}`) : undefined);
+const sweepOf = (meta: GroupMeta | null) => (meta?.live && !meta.wait ? (meta.counts ? meta.verb : `${meta.verb} ${meta.what ?? ""}`) : undefined);
 
 /** Markdown's marks dropped; an underscore inside a word (`tool_sleep`) is the word's own. */
 export const unmarked = (text: string) => text.replace(/[*`#>]+|(?<!\w)_+|_+(?!\w)/g, "");

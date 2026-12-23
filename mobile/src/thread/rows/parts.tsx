@@ -86,12 +86,12 @@ export const Chevron = ({ open, faint = false }: { open: boolean; faint?: boolea
   </View>
 );
 
-/** A row that opens and shuts, its chevron after its words, then `trail`. */
-export function Toggle({ open, label, onPress, children, trail }: { open: boolean; label: string; onPress: () => void; children: ReactNode; trail?: ReactNode }) {
+/** A row that opens and shuts, its chevron after its words, then `trail`; `empty` while it has nothing to open to. */
+export function Toggle({ open, label, onPress, children, trail, empty = false }: { open: boolean; label: string; onPress: () => void; children: ReactNode; trail?: ReactNode; empty?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onPress())} hitSlop={6} style={({ pressed }) => [s.line, pressed && { opacity: 0.6 }]}>
+    <Pressable accessibilityRole="button" disabled={empty} accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onPress())} hitSlop={6} style={({ pressed }) => [s.line, pressed && { opacity: 0.6 }]}>
       {children}
-      <Chevron open={open} />
+      {!empty && <Chevron open={open} />}
       {trail ? <View style={s.trail}>{trail}</View> : null}
     </Pressable>
   );

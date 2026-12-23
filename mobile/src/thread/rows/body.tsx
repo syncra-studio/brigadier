@@ -8,6 +8,7 @@ import type { Item, Turn } from "../../../../app/shared/thread";
 import { type Group, running, type StepLine } from "../../../../app/shared/lines";
 import { useGroupRow, handoffStatusWords } from "../../../../app/shared/thread-rows";
 import { DialogButton } from "../../Button";
+import { Swap } from "../../lists/motion";
 import { sheet } from "../../sheets/open";
 import { StateDot } from "../../StateDot";
 import { color } from "../../theme";
@@ -135,17 +136,19 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   const { id } = useThreadSession();
   const line = liveLine(useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.state));
   const meta = useGroupRow({ item, turn, live, members, open, line });
-  if (meta === "thinking") return line === "starting" ? <Text style={s.row}>{STILL_STARTING}</Text> : <ThinkingLine heading={live?.kind === "reasoning" ? live.heading : undefined} turn={turn?.id} />;
   if (!meta) return null;
-  const { verb, what, kind, mcp, mark, live: moving } = meta;
+  if (meta.wait && line === "starting") return <Text style={s.row}>{STILL_STARTING}</Text>;
+  const { verb, what, kind, mcp, mark, counts, live: moving } = meta;
+  const icon = !kind ? Lightbulb : mcp ? Mcp : undefined;
   // Opened, the running steps come last, whole: a skill's own steps, a command's output.
   const shown: typeof steps = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
   return (
     <View>
-      <Toggle open={open} label={what ? `${verb} ${what}` : verb} onPress={() => onToggle(item.id)}>
+      <Toggle open={open} label={what ? `${verb} ${what}` : verb} empty={meta.wait} onPress={() => onToggle(item.id)}>
         {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-        {mark ? <WorkingMark /> : <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />}
-        <Words verb={verb} object={what} live={moving} />
+        <Swap name={mark ? "mark" : mcp ? "mcp" : (kind ?? "thought")} live={!!moving}>{mark ? <WorkingMark /> : <StepIcon kind={kind} icon={icon} />}</Swap>
+        {/* A count going up changes in place. */}
+        <Swap name={`${counts || !what ? verb : `${verb} ${what}`}${moving ? "…" : ""}`} live={!!moving} style={s.shrink}><Words verb={verb} object={what} live={moving} /></Swap>
       </Toggle>
       {shown.length > 0 && (
         <View style={s.steps}>

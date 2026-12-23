@@ -16,6 +16,7 @@ import { CopyButton, ToggleIconButton } from "../../Button";
 import { haptic } from "../../haptics";
 import { Card, type Named, named } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
+import { Swap } from "../../lists/motion";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { ReplyImages } from "../../powers/View";
@@ -284,7 +285,7 @@ export function ThinkingLine({ heading, turn }: { heading?: string | null; turn:
   return (
     <View accessibilityLiveRegion="polite" style={s.line}>
       <WorkingMark />
-      <Live key={words} style={{ flexShrink: 1 }}>{words}</Live>
+      <Swap name={words} live style={s.shrink}><Live>{words}</Live></Swap>
     </View>
   );
 }

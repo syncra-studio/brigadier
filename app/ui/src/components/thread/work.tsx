@@ -2,7 +2,7 @@ import { useThreadId } from "../../daemon";
 import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
-import { type Group, workKey } from "../../thread/lines";
+import { type Group, isLive, workKey } from "../../thread/lines";
 import { workHeaderWords } from "../../../../shared/words";
 import { type GroupMeta, thoughtTitle } from "../../../../shared/thread-rows";
 import { useSecond } from "../../thread/words";
@@ -12,6 +12,7 @@ import { AnswerRefs } from "../../thread/refs";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
 import { workHeaderStats } from "../../../../shared/workers";
 import { WorkingMark } from "./message";
+import { LiveTurn, SwapIcon } from "./swap";
 
 const RULE = "flex w-fit max-w-full items-center";
 // One line at any width: a ticking label that wraps would change the row's height every second.
@@ -59,16 +60,19 @@ export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ i
 
 /**
  * Steps that came one after another, as one row saying what they did: "Read Calculator's window and listed Brigadier
- * sessions", with the first kind's icon [D697, D755]. While they go, the same row says the running one (useGroupRow).
+ * sessions", with the first kind's icon [D697, D755]. While they go, the same row says the running one, or that the
+ * agent thinks (useGroupRow), each change in place. `wait`: no step yet, so nothing to open.
  */
-export function GroupRow({ item, meta: { verb, what, kind, mcp, mark, counts, live }, open, onToggle }: { item: Group; meta: GroupMeta; open: boolean; onToggle: (id: string) => void }) {
+export function GroupRow({ item, turn, meta: { verb, what, kind, mcp, mark, counts, live, wait }, open, onToggle }: { item: Group; turn: Turn | undefined; meta: GroupMeta; open: boolean; onToggle: (id: string) => void }) {
   return (
-    <button type="button" aria-expanded={open} onClick={() => onToggle(item.id)} className={cx(ROW, TOGGLE)}>
-      {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-      {mark ? <WorkingMark /> : <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />}
-      <Words verb={verb} object={what} live={live} counts={counts} />
-      <Chevron />
-    </button>
+    <LiveTurn value={isLive(turn) ? item.turnId : undefined}>
+      <button type="button" disabled={wait} aria-expanded={wait ? undefined : open} onClick={() => onToggle(item.id)} className={cx(ROW, !wait && TOGGLE)}>
+        {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
+        {mark ? <SwapIcon name="mark" live={live}><WorkingMark /></SwapIcon> : <StepIcon live={live} kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />}
+        <Words verb={verb} object={what} live={live} counts={counts} />
+        {!wait && <Chevron />}
+      </button>
+    </LiveTurn>
   );
 }
 

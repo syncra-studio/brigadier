@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useContext } from "react";
 
 import { ChevronRightAlt, EditPencil, File, Folder, Globe, MagnifyingGlassSmSearch, RobotHead, Terminal, Tools, ToolsSkills } from "../../icons";
 import type { IconProps } from "../../icons";
@@ -6,6 +6,7 @@ import type { StepKind } from "../../thread/item";
 import { useKept } from "../../thread/kept";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { cx } from "../cx";
+import { LiveTurn, Swap, SwapIcon } from "./swap";
 
 /** One 21px line of 60% words, 8 after its 16 icon, as wide as its words, cut at the column's edge. */
 export const ROW = "flex w-fit max-w-full min-h-5.25 min-w-0 items-center gap-2 text-sm leading-5.25 text-row-foreground";
@@ -42,14 +43,23 @@ const ICONS: Record<StepKind, ComponentType<IconProps>> = {
 };
 
 /** A step's icon, by its kind (or any icon). */
-export function StepIcon({ kind, icon: Icon = ICONS[kind ?? "other"] }: { kind?: StepKind; icon?: ComponentType<IconProps> }) {
-  return <Icon className="size-4 shrink-0" />;
+export function StepIcon({ kind, icon: Icon = ICONS[kind ?? "other"], live }: { kind?: StepKind; icon?: ComponentType<IconProps>; live?: boolean }) {
+  return (
+    <SwapIcon name={Icon} live={live}>
+      <Icon className="size-4 shrink-0" />
+    </SwapIcon>
+  );
 }
 
-/** "Read" in the row's colour, then its object ("blocks.ts") quieter, both white while the row is hovered. New live words come in with a sweep. */
+/**
+ * "Read" in the row's colour, then its object ("blocks.ts") quieter, both white while the row is hovered. New live words come in
+ * with a sweep; in the live line they take the old ones' place, wiped in where only the object is new, as the next file read.
+ */
 export function Words({ verb, object, live = false, counts = false }: { verb: string; object?: ReactNode; live?: boolean; /** The object counts up in place, with no new sweep. */ counts?: boolean }) {
-  return (
-    <span key={live ? (counts ? verb : `${verb}${String(object)}`) : undefined} data-shimmer={live ? "" : undefined} className={cx("min-w-0 truncate", live && "shimmer")}>
+  const turn = useContext(LiveTurn);
+  const name = counts ? verb : `${verb} ${String(object ?? "")}`;
+  const words = (
+    <span key={live ? name : undefined} data-shimmer={live ? "" : undefined} className={cx("min-w-0 truncate", live && "shimmer")}>
       {verb}
       {object && (
         <>
@@ -58,6 +68,12 @@ export function Words({ verb, object, live = false, counts = false }: { verb: st
         </>
       )}
     </span>
+  );
+  if (turn === undefined) return words;
+  return (
+    <Swap turn={turn} slot="words" name={`${name}${live ? "…" : ""}`} live={live} wipe={(was) => live && String(was).endsWith("…") && String(was).startsWith(`${verb} `)}>
+      {words}
+    </Swap>
   );
 }
 
