@@ -7,7 +7,7 @@ export type Node = {
   type: string;
   tagName?: string;
   value?: string;
-  properties?: { className?: unknown; dataAt?: number; dataRef?: string; dataCallout?: string };
+  properties?: { className?: unknown; dataAt?: number; dataRef?: string; dataCallout?: string; checked?: boolean };
   data?: { meta?: string };
   position?: { start: { offset?: number }; end: { offset?: number } };
   children?: Node[];

@@ -295,6 +295,8 @@ function ZoomPage({
   onClose: () => void;
 }) {
   const { uri, failed, retry } = usePicture(picture);
+  const [zoomed, setZoomed] = useState(false);
+  const zoom = (on: boolean) => (setZoomed(on), onZoomChange(on));
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const tx = useSharedValue(0);
@@ -305,6 +307,7 @@ function ZoomPage({
   // Reset zoom cleanly whenever swiping away from this page.
   useEffect(() => {
     if (!active) {
+      setZoomed(false);
       scale.value = 1;
       savedScale.value = 1;
       tx.value = 0;
@@ -332,10 +335,10 @@ function ZoomPage({
         savedScale.value = 1;
         savedTx.value = 0;
         savedTy.value = 0;
-        runOnJS(onZoomChange)(false);
+        runOnJS(zoom)(false);
       } else {
         savedScale.value = scale.value;
-        runOnJS(onZoomChange)(true);
+        runOnJS(zoom)(true);
       }
     });
 
@@ -366,6 +369,8 @@ function ZoomPage({
         dragY.value = withSpring(0);
       }
     });
+  // Unzoomed, only a downward drag is this page's (it closes the viewer): a sideways one is the list's, to the next picture.
+  if (!zoomed) pan.activeOffsetY(12).failOffsetX([-12, 12]);
 
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
@@ -378,7 +383,7 @@ function ZoomPage({
         savedScale.value = 1;
         savedTx.value = 0;
         savedTy.value = 0;
-        runOnJS(onZoomChange)(false);
+        runOnJS(zoom)(false);
       } else {
         const target = 2.5;
         const maxX = ((target - 1) * width) / 2;
@@ -391,12 +396,13 @@ function ZoomPage({
         savedScale.value = target;
         savedTx.value = nextX;
         savedTy.value = nextY;
-        runOnJS(onZoomChange)(true);
+        runOnJS(zoom)(true);
       }
     });
 
   const singleTap = Gesture.Tap()
     .numberOfTaps(1)
+    .maxDistance(10)
     .requireExternalGestureToFail(doubleTap)
     .onEnd(() => runOnJS(onToggleChrome)());
 
