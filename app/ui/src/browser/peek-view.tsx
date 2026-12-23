@@ -300,6 +300,8 @@ function PeekCard({ now }: { now: Peek }) {
       const { left: x, top: y, width, height } = area.current!.getBoundingClientRect();
       box.current = { x, y, width, height };
     }
+    // Back and Forward took the page there already.
+    if (opened.current && now.found?.walked && now.found.url === now.url) opened.current.url = now.url;
     if (profile && !opening && !closing && (opened.current?.url !== now.url || opened.current.profile !== profile)) open();
   }, [now, profile, opening]);
   /** An address typed in Peek opens on the profile it's on, the one already open again too. */
@@ -307,7 +309,7 @@ function PeekCard({ now }: { now: Peek }) {
     if (closing) return;
     if (opened.current) opened.current.url = "";
     if (!profile) setTries((n) => n + 1);
-    peek.set({ ...now, url: to, profile });
+    peek.set({ ...now, url: to, profile, found: undefined });
   };
 
   useLayoutEffect(() => {

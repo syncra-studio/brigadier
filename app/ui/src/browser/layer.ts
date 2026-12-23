@@ -276,7 +276,7 @@ function listen(page: Page): void {
     });
   };
   // Each document, whatever Chromium says: it sent nothing for the second page of a site with the same icon.
-  on("dom-ready", favicon);
+  on("dom-ready", () => { page.ready = true; history(); favicon(); });
   // And a page that changes its icon later.
   on("page-favicon-updated", favicon);
   // A web page that can't load gets its own page (main's browser/guestFailedLoad.ts); any other scheme can't open here.
