@@ -178,10 +178,12 @@ const helper = (pin: string) => String.raw`(() => {
       low = Math.max(low, box.top + Math.max(box.height, style.overflowY === "visible" ? each.scrollHeight : 0) + (parseFloat(style.marginBottom) || 0));
     }
     if (body.childNodes.length > body.children.length && flows.length === body.children.length) low = Math.max(low, range.getBoundingClientRect().bottom);
-    if (low + scrollY < 1) return innerHeight;
+    // A page can give the body itself a screen height with just one short line inside.
+    const bottom = body.getBoundingClientRect().bottom + scrollY;
+    if (low + scrollY < 1 && !body.offsetHeight) return innerHeight;
     const style = getComputedStyle(body);
     const around = (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.marginBottom) || 0);
-    return Math.ceil(Math.max(low + scrollY + around, style.minHeight.endsWith("px") ? parseFloat(style.minHeight) : 0));
+    return Math.ceil(Math.max(low + scrollY + around, bottom));
   };
 
   let ready = false, told = 0;

@@ -106,14 +106,22 @@ function Pins({ pins, next, size, page, commenting, onUnder, onAdd, onRemove }: 
   );
 }
 
-type DrawnProps = { board: Board; design: BoardDesign; size: { width: number; height: number }; rounded: boolean; live: boolean; shown: boolean; commenting: boolean; page: RefObject<Page | null> };
+/** Fit one screen in the chat. Longer pages scroll inside that same space. */
+export function chatSize(screen: BoardScreen, room: number, screenHeight: number) {
+  const [w, h] = screen === "phone" ? [393, 852] : [1024, 640];
+  const zoom = Math.min(1, room / w, screenHeight * 0.6 / h);
+  return { width: w * zoom, height: h * zoom, zoom };
+}
+
+type DrawnProps = { zoom: number; board: Board; design: BoardDesign; size: { width: number; height: number }; rounded: boolean; live: boolean; shown: boolean; commenting: boolean; page: RefObject<Page | null> };
 /** One design in its place, with its comments. */
-function Drawn({ board, design, size, rounded, live, shown, commenting, page }: DrawnProps) {
+function Drawn({ zoom, board, design, size, rounded, live, shown, commenting, page }: DrawnProps) {
   const { id, mac } = useThreadSession();
   const { chips } = forMac(mac);
   const waiting = useSyncExternalStore(chips.chips.subscribe, () => chips.of(id));
   const [side, setSide] = useState({ x: 0, width: 0 });
   const wide = { x: side.x, width: side.width || size.width };
+  const scaled = { width: size.width * zoom, height: size.height * zoom };
   const { pins, next } = designPins(board, design, waiting);
   const add = async ({ x, y }: Spot, under: string, words: string) => {
     const comment = { frame: design.frame, name: design.name, x: Math.round(x * wide.width), y: Math.round(y * size.height), w: Math.round(wide.width), h: size.height, under: under || null, text: words };
@@ -121,9 +129,13 @@ function Drawn({ board, design, size, rounded, live, shown, commenting, page }: 
     if (!reply.ok) Alert.alert(failure(reply));
   };
   return (
-    <View style={[s.design, size, rounded && s.rounded]}>
-      {live ? <LiveDesign id={designKey(mac, id, board.id ?? 0, design.name)} design={design} shown={shown} page={page} onSide={setSide} /> : null}
-      <Pins pins={pins} next={next} size={size} page={wide} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
+    <View style={[s.design, scaled, rounded && s.rounded]}>
+      {live ? (
+        <View style={[size, { transformOrigin: "top left", transform: [{ scale: zoom }] }]}>
+          <LiveDesign key={size.width} width={size.width} zoom={zoom} id={designKey(mac, id, board.id ?? 0, design.name)} design={design} shown={shown} page={page} onSide={setSide} />
+        </View>
+      ) : null}
+      <Pins pins={pins} next={next} size={scaled} page={{ x: wide.x * zoom, width: wide.width * zoom }} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
     </View>
   );
 }
@@ -189,15 +201,18 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
   const showing = useShowing(set);
   const at = shownOf(designs, showing);
   const design = designs[at]!;
-  const { width: screenWidth, fontScale } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   const [room, setRoom] = useState(screenWidth - 2 * space(4));
   const [commenting, setCommenting] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const picker = useRef<React.ComponentRef<typeof View>>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const page = useRef<Page | null>(null);
-  const width = screen === "phone" ? Math.min(room, 393) : room;
-  const heightOf = (each: BoardDesign) => heights.get(each.url) ?? Math.round(width * (each.w && each.h ? each.h / each.w : 0.625));
+  const chat = chatSize(screen, room, screenHeight);
+  const zoom = swipe ? 1 : chat.zoom;
+  const natural = screen === "phone" ? 393 : 1024;
+  const width = swipe ? (screen === "phone" ? Math.min(room, natural) : room) : natural;
+  const heightOf = (each: BoardDesign) => heights.get(`${width}:${each.url}`) ?? Math.round(width * (each.w && each.h ? each.h / each.w : screen === "phone" ? 852 / 393 : 0.625));
   // One drawn again since has its own card further down.
   const off = !connected || board.frames.find((f) => f.id === design.frame)?.url !== design.url;
   const count = designs.length;
@@ -214,11 +229,13 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
     const shown = index === at;
     const away = (index - at + count) % count;
     // The ones a step away are ready before they're asked for.
-    const live = <Drawn board={board} design={each} size={{ width, height: heightOf(each) }} rounded={screen === "desktop"} live={away <= 1 || away === count - 1} shown={shown} commenting={commenting && shown && !off} page={shown ? page : other} />;
+    const live = <Drawn zoom={zoom} board={board} design={each} size={{ width, height: heightOf(each) }} rounded={screen === "desktop"} live={away <= 1 || away === count - 1} shown={shown} commenting={commenting && shown && !off} page={shown ? page : other} />;
     if (swipe) return <View key={each.name} style={{ width: room, alignItems: "center" }}>{live}</View>;
     return (
       <Animated.View key={each.name} pointerEvents={shown ? "auto" : "none"} accessibilityElementsHidden={!shown} style={[s.layer, { opacity: shown ? 1 : 0, zIndex: shown ? 1 : 0 }, !still && FADE]}>
-        {live}
+        <ScrollView bounces={false} keyboardShouldPersistTaps="handled" scrollEnabled={heightOf(each) * zoom > chat.height} style={{ maxHeight: chat.height, width: chat.width }}>
+          {live}
+        </ScrollView>
       </Animated.View>
     );
   });
@@ -258,7 +275,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={s.card}>
       {swipe ? controls : null}
       {/* As tall as the design shown. */}
-      <Animated.View style={[s.stack, { height: heightOf(design) }, !still && GROW]}>
+      <Animated.View style={[s.stack, { height: swipe ? heightOf(design) : Math.min(chat.height, heightOf(design) * zoom) }, !still && GROW]}>
         {swipe ? (
           <ScrollView ref={scroll} horizontal pagingEnabled scrollEnabled={!commenting} keyboardShouldPersistTaps="handled" contentOffset={{ x: at * room, y: 0 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => go(Math.min(count - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.x / room))))}>
             {drawn}

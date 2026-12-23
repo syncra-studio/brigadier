@@ -31,8 +31,8 @@ const SIZES: Record<"desktop" | "mobile", { width: number; height: number }> = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 393, height: 852 },
 };
-/** As wide as a desktop design's card grows in the chat. */
-const DESIGN_WIDTH = 1024;
+/** The screen a desktop design starts on, before the chat scales it. */
+const DESIGN = { width: 1024, height: 640 };
 /** The most a picture can be tall (app/shared/design.ts's LIMITS). */
 const TALLEST = 20_000;
 /** Past any real page of designs: a broken one mustn't open windows for ever. */
@@ -180,7 +180,8 @@ async function look(url: string, viewport: Viewport): Promise<{ checked: Checked
   if (!/^mockup:/i.test(url) && !loopback(url)) return { checked: { ok: false, blank: true, fatal: [`unsupported mockup address: ${url}`], errors: [], png: null } };
   made ??= checkSession();
   const design = /^mockup:\/\/[^/]+\/p\d+\//i.test(url);
-  const size = typeof viewport === "number" ? { ...SIZES.desktop, width: Math.min(Math.max(Math.round(viewport), 200), 4096) } : { ...SIZES[viewport], ...(design && viewport === "desktop" && { width: DESIGN_WIDTH }) };
+  const screen = viewport === "mobile" || (design && viewport === SIZES.mobile.width) ? SIZES.mobile : design ? DESIGN : SIZES.desktop;
+  const size = typeof viewport === "number" ? { ...screen, width: Math.min(Math.max(Math.round(viewport), 200), 4096) } : screen;
   const page = new BrowserWindow({
     show: false,
     width: size.width,

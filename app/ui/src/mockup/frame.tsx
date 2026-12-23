@@ -25,7 +25,7 @@ type LiveDesignProps = {
   children?: ReactNode;
 };
 
-/** A design, live at the width it gets and as tall as its page says; its picture till then, and when it won't start. */
+/** A design, live at its own width and as tall as its page says; its picture till then, and when it won't start. */
 export function LiveDesign(props: LiveDesignProps) {
   const [tries, setTries] = useState(0);
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
@@ -40,7 +40,7 @@ function spotOf(el: HTMLIFrameElement, { x, y }: { x: number; y: number }) {
 
 /** How long a page has to say it's ready. */
 const START_MS = 10_000;
-function DesignPage({ session, id, design: { name, frame, url, shot, w, h }, screen, offline = false, onMessage, ref, children, onAgain }: LiveDesignProps & { onAgain: () => void }) {
+function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen, offline = false, onMessage, ref, children, onAgain }: LiveDesignProps & { onAgain: () => void }) {
   const address = designUrl(url, name);
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -94,10 +94,12 @@ function DesignPage({ session, id, design: { name, frame, url, shot, w, h }, scr
   }, [id, address, offline]);
 
   return (
-    <div className="design-box relative" data-width={phone ? Math.min(w || 393, 393) : undefined} data-height={height} data-ratio={w && h ? w / h : phone ? 0.65 : 1.6}>
+    <div className="design-box relative" data-width={phone ? 393 : 1024} data-height={height ?? (h || (phone ? 852 : 640))}>
       {(!ready || offline) && shot && <img src={shot} alt={name} className={cx("absolute inset-0 size-full object-cover object-top", !phone && "rounded-panel")} />}
       {!offline && (
-        <iframe ref={el} name={state} src={address} title={name} sandbox="allow-scripts allow-forms" className={cx("design-page relative block size-full", !phone && "rounded-panel", !ready && "opacity-0")} />
+        <div className="absolute inset-0 overflow-clip">
+          <iframe ref={el} data-start={ready ? undefined : phone ? 852 : 640} name={state} src={address} title={name} sandbox="allow-scripts allow-forms" className={cx("design-page relative block size-full", !phone && "rounded-panel", !ready && "opacity-0")} />
+        </div>
       )}
       {children}
       {broken && !offline && (
