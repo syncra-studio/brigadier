@@ -55,7 +55,7 @@ export function StepIcon({ kind, icon: Icon = ICONS[kind ?? "other"], live }: { 
  * "Read" in the row's colour, then its object ("blocks.ts") quieter, both white while the row is hovered. New live words come in
  * with a sweep; in the live line they take the old ones' place, wiped in where only the object is new, as the next file read.
  */
-export function Words({ verb, object, live = false, counts = false }: { verb: string; object?: ReactNode; live?: boolean; /** The object counts up in place, with no new sweep. */ counts?: boolean }) {
+export function Words({ verb, object, live = false, counts = false, late }: { verb: string; object?: ReactNode; live?: boolean; /** The object counts up in place, with no new sweep. */ counts?: boolean; late?: boolean }) {
   const turn = useContext(LiveTurn);
   const name = counts ? verb : `${verb} ${String(object ?? "")}`;
   const words = (
@@ -71,7 +71,7 @@ export function Words({ verb, object, live = false, counts = false }: { verb: st
   );
   if (turn === undefined) return words;
   return (
-    <Swap turn={turn} slot="words" name={`${name}${live ? "…" : ""}`} live={live} wipe={(was) => live && String(was).endsWith("…") && String(was).startsWith(`${verb} `)}>
+    <Swap turn={turn} slot="words" name={`${name}${live ? "…" : ""}`} live={live} late={late} wipe={(was) => live && String(was).endsWith("…") && String(was).startsWith(`${verb} `)}>
       {words}
     </Swap>
   );

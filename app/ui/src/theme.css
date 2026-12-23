@@ -891,20 +891,26 @@
     animation: fade-in 200ms ease-out 80ms both;
   }
 }
+/* A thought right after the agent's words: seen only if it lasts, or its step comes in its place unannounced. */
+@utility swap-late {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fade-in 200ms ease-out 1s both;
+  }
+}
 @utility swap-wipe {
   @media (prefers-reduced-motion: no-preference) {
-    mask-image: linear-gradient(to right, black 48%, transparent 52%);
-    mask-size: 300% 100%;
+    mask-image: linear-gradient(to right, black 48.5%, transparent 51.5%);
+    mask-size: 400% 100%;
     mask-repeat: no-repeat;
     animation: swap-wipe 1s steps(60, end) both;
   }
 }
 @keyframes swap-wipe {
   from {
-    mask-position: 82.5% 0;
+    mask-position: 71.5% 0;
   }
   to {
-    mask-position: -5% 0;
+    mask-position: 13% 0;
   }
 }
 

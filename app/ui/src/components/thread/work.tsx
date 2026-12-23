@@ -68,8 +68,8 @@ export function GroupRow({ item, turn, meta: { verb, what, kind, mcp, mark, coun
     <LiveTurn value={isLive(turn) ? item.turnId : undefined}>
       <button type="button" disabled={wait} aria-expanded={wait ? undefined : open} onClick={() => onToggle(item.id)} className={cx(ROW, !wait && TOGGLE)}>
         {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-        {mark ? <SwapIcon name="mark" live={live}><WorkingMark /></SwapIcon> : <StepIcon live={live} kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />}
-        <Words verb={verb} object={what} live={live} counts={counts} />
+        {mark ? <SwapIcon name="mark" live={live} late={wait}><WorkingMark /></SwapIcon> : <StepIcon live={live} kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />}
+        <Words verb={verb} object={what} live={live} counts={counts} late={wait} />
         {!wait && <Chevron />}
       </button>
     </LiveTurn>

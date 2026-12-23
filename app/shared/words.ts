@@ -2,6 +2,7 @@
 import type { FileChange, FoldKind, Item, Progress, SetupStep, StepKind, Turn, Work, WorkFold } from "./thread";
 import type { Reset, Row } from "./rows";
 import { maskEmails } from "./accounts";
+import { absolute, baseName } from "./files";
 import { effortLabel } from "./session/composer";
 
 /** A step's verb while it runs, once done and while it waits to start ("Reading", "Read", "read"), by kind. */
@@ -170,7 +171,7 @@ function connectorName(server: string): string {
 
 /** What a step acted on: a command, a path, a query; another tool's own name, an MCP tool's server ("Atlassian"). */
 export const toolObject = (kind: StepKind, name: string, input: string, server?: string | null) =>
-  kind === "skill" ? skillObject(name, input) : kind === "other" ? (server ? connectorName(server) : name) : input || name;
+  kind === "skill" ? skillObject(name, input) : kind === "other" ? (server ? connectorName(server) : name) : (kind === "read" && absolute(input) && baseName(input)) || input || name;
 
 /** A skill by its name and what it was given: "code-review on" a PR by its number or repo and number, read from short arguments [D211, D227]. */
 const skillObject = (name: string, input: string) => `${name || "a skill"}${input ? ` on ${target(input)}` : ""}`;
