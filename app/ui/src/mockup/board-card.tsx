@@ -12,6 +12,7 @@ import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { seeBoard } from "./acts";
 import { useBoardOf, useFeaturesOf } from "./board";
+import { setKey, show } from "./bridge";
 import { DesignCard, Stage } from "./card";
 
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
@@ -86,7 +87,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   if (!board) return null;
   if (item.card === "set") {
     if (!item.designs.length) return null;
-    return <DesignCard row={item.id} session={session} board={board} version={item.version} title={item.title} screen={item.screen} designs={item.designs} offline={thread?.offline} onSide={() => openBoard(session, fid)} />;
+    return <DesignCard row={item.id} session={session} board={board} version={item.version} title={item.title} screen={item.screen} designs={item.designs} offline={thread?.offline} onSide={(name) => (show(setKey(session, fid, board.version), name), openBoard(session, fid))} />;
   }
   // From before design cards: its board is in its tab, and this says where.
   return (

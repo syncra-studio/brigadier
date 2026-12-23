@@ -115,7 +115,6 @@ export type Board = {
 
 /** What the app asks of Rust about a session's board: `mockup <session> <verb> <json of the rest>`. */
 export type BoardAsk =
-  | { verb: "pin"; frame: string; x: number; y: number; el?: BoardEl | null; text: string }
   /** Marks the design and starts its builder, in one step; again while it builds changes nothing. Also Try again and Continue. */
   | { verb: "build"; frame: string }
   /** A design's page threw before `ready`, or never started: its agent is told once per `url`, unless the design has a newer page. */

@@ -20,7 +20,7 @@ import { Side, useDevicesExpanded } from "./right-panel";
 import { SummarySlot } from "./summary-card";
 
 const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
-const LazyMockupsTab = lazy(() => import("../mockup/canvas").then((m) => ({ default: m.MockupsTab })));
+const LazyMockupsTab = lazy(() => import("../mockup/side-by-side").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyNotesPage = lazy(() => import("../notes/page").then((m) => ({ default: m.NotesPage })));
 const LazyScheduledPage = lazy(() => import("../scheduled/page").then((m) => ({ default: m.ScheduledPage })));

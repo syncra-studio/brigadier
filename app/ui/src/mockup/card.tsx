@@ -1,88 +1,118 @@
 // A set of designs in the thread: one live design on a dotted stage with one row of controls, and the stage while they're drawn.
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import type { Board, BoardDesign, BoardPin, BoardScreen } from "../../../shared/mockup";
+import { COMMENT_WORDS, type DesignComment, type DesignPin, designPins } from "../../../shared/chips";
+import type { Board, BoardDesign, BoardScreen } from "../../../shared/mockup";
 import type { PageMessage } from "../../../shared/design";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
-import { ArrowUp, Check } from "../icons";
+import { Check, Plus } from "../icons";
 import { Grid } from "../icons/tab";
+import { addChip, dropChips, useChips } from "../panel/chips";
 import { openTab } from "../shell/tab-store";
-import { act } from "./acts";
-import { designKey, show, touch, under, useShowing } from "./bridge";
+import { designKey, setKey, show, touch, under, useShowing } from "./bridge";
 import { ControlRow, isNewest } from "./controls";
 import { LiveDesign } from "./frame";
 
 /** A spot on a design, as parts of its width and height. */
 type Spot = { x: number; y: number };
-const PIN = "design-pin absolute flex size-6 -translate-y-full items-center justify-center rounded-mockup-pin bg-mockup-pin text-xs font-semibold text-foreground shadow-mockup-pin";
+const PIN = "design-pin absolute flex size-6 -translate-y-full items-center justify-center rounded-mockup-pin text-xs font-semibold text-foreground shadow-mockup-pin";
+const SENT = "bg-mockup-pin", WAITING = "border-2 border-mockup-pin bg-card";
 /** What opens beside a pin is this wide, its gap included. */
 const BESIDE = 296;
 
-/** A design's comments: numbered pins at their spots, each opening its words, and the box for a new one. */
-export function Pins({ pins, next, commenting, onDone, onSend }: { pins: (BoardPin & Spot)[]; next: number; commenting: boolean; onDone: () => void; onSend: (spot: Spot, at: { x: number; y: number }, words: string) => Promise<boolean> }) {
-  const [draft, setDraft] = useState<(Spot & { at: { x: number; y: number } }) | null>(null);
+/** A comment's place on a design's page as it's laid out now, and what the live page says lies there. */
+async function placeOf(design: BoardDesign, live: HTMLIFrameElement | null, spot: Spot, box: DOMRect): Promise<Omit<DesignComment, "text">> {
+  const w = Math.round(live?.offsetWidth || design.w || box.width), h = Math.round(live?.offsetHeight || design.h || box.height);
+  const x = Math.round(spot.x * w), y = Math.round(spot.y * h);
+  return { frame: design.frame, name: design.name, x, y, w, h, under: (live && (await under(live, x, y))) || null };
+}
+
+type PinsProps = { session: string; board: Board; design: BoardDesign; live: () => HTMLIFrameElement | null; commenting: boolean; /** The one selected of several: only its box for a new one stays open. */ active?: boolean; onDone: () => void };
+
+/** A design's comments: numbered pins at their spots, each opening its words, and the box for a new one, which waits in the composer. */
+export function Pins({ session, board, design, live, commenting, active = true, onDone }: PinsProps) {
+  const { pins, next } = designPins(board, design, useChips(session));
+  const [draft, setDraft] = useState<(Spot & { place: ReturnType<typeof placeOf> }) | null>(null);
   const [words, setWords] = useState("");
-  const [open, setOpen] = useState<number | null>(null);
-  // Sent, till the board has it.
-  const [sending, setSending] = useState<(Spot & { words: string }) | null>(null);
+  const [open, setOpen] = useState<string | number | null>(null);
   const [inside, setInside] = useState(false);
-  const drop = () => (setDraft(null), setWords(""), onDone());
-  useEffect(() => void (commenting || (setDraft(null), setWords(""))), [commenting]);
+  const layer = useRef<HTMLDivElement>(null);
+  // What had the keyboard goes: Escape and the arrows stay with the designs.
+  const clear = () => (setDraft(null), setWords(""), setOpen(null), layer.current?.focus({ preventScroll: true }));
+  useEffect(() => void ((commenting && active) || (setDraft(null), setWords(""))), [commenting, active]);
   const fit = (el: Element, x: number) => setInside(x + BESIDE > (el.closest("[data-room]") ?? document.documentElement).getBoundingClientRect().right);
-  const send = async () => {
+  const add = () => {
     const text = words.trim();
     if (!draft || !text) return;
-    setSending({ ...draft, words: text });
-    drop();
-    await onSend(draft, draft.at, text);
-    setSending(null);
+    void draft.place.then((place) => addChip(session, { kind: "design", id: crypto.randomUUID(), comment: { ...place, text } }));
+    clear();
   };
-  const opened = pins.find((each) => each.n === open);
+  const idOf = (pin: DesignPin) => pin.chip ?? pin.n;
+  const opened = pins.find((each) => idOf(each) === open);
   return (
     <div
-      className={cx("absolute inset-0 z-10", commenting ? "cursor-crosshair" : "pointer-events-none")}
+      ref={layer}
+      tabIndex={-1}
+      className={cx("absolute inset-0 z-10 outline-none", commenting ? "cursor-crosshair" : "pointer-events-none")}
       onClick={(event) => {
         if (!commenting || event.target !== event.currentTarget) return;
         const box = event.currentTarget.getBoundingClientRect();
-        const at = { x: event.clientX - box.left, y: event.clientY - box.top };
+        const spot = { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
         setOpen(null);
         fit(event.currentTarget, event.clientX);
-        setDraft({ x: at.x / box.width, y: at.y / box.height, at });
+        setDraft({ ...spot, place: placeOf(design, live(), spot, box) });
       }}
     >
       {pins.map((each) => (
-        <button key={each.n} type="button" data-x={each.x} data-y={each.y} aria-expanded={open === each.n} aria-label={`Comment ${each.n}: ${each.text}`} onClick={(event) => (fit(event.currentTarget, event.currentTarget.getBoundingClientRect().left), setOpen(open === each.n ? null : each.n))} className={cx(PIN, "pointer-events-auto cursor-pointer focus-visible:focus-ring", each.state === "done" && "opacity-60")}>
+        <button key={idOf(each)} type="button" data-x={each.x} data-y={each.y} aria-expanded={open === idOf(each)} aria-label={`Comment ${each.n}${each.chip ? ", not sent yet" : ""}: ${each.text}`} onClick={(event) => (fit(event.currentTarget, event.currentTarget.getBoundingClientRect().left), setOpen(open === idOf(each) ? null : idOf(each)))} className={cx(PIN, each.chip ? WAITING : SENT, "pointer-events-auto cursor-pointer focus-visible:focus-ring", each.state === "done" && "opacity-60")}>
           {each.state === "done" ? <Check className="size-icon-xs" /> : each.n}
         </button>
       ))}
-      {opened && <p data-x={opened.x} data-y={opened.y} data-inside={inside || undefined} className="design-beside pointer-events-auto absolute z-30 w-60 rounded-panel border border-popover-edge bg-popover px-3.5 py-2.5 text-label shadow-raised animate-fade-in">{opened.text}</p>}
-      {(sending ?? draft) && <span aria-hidden data-x={(sending ?? draft)!.x} data-y={(sending ?? draft)!.y} className={cx(PIN, "pointer-events-none")}>{next}</span>}
+      {opened && (
+        <div data-x={opened.x} data-y={opened.y} data-inside={inside || undefined} className="design-beside pointer-events-auto absolute z-30 w-60 rounded-panel border border-popover-edge bg-popover px-3.5 py-2.5 text-label shadow-raised animate-fade-in">
+          <p className="wrap-break-word">{opened.text}</p>
+          {opened.chip && <Button variant="link-blue" size="inline" className="mt-1.5" aria-label={COMMENT_WORDS.remove} onClick={() => (dropChips(session, [opened.chip!]), clear())}>Remove</Button>}
+        </div>
+      )}
+      {draft && <span aria-hidden data-x={draft.x} data-y={draft.y} className={cx(PIN, WAITING, "pointer-events-none")}>{next}</span>}
       {draft && (
         <form
-          onSubmit={(event) => (event.preventDefault(), void send())}
-          onKeyDown={(event) => (event.stopPropagation(), event.key === "Escape" && drop())}
+          onSubmit={(event) => (event.preventDefault(), add())}
+          onKeyDown={(event) => (event.stopPropagation(), event.key === "Escape" && (clear(), onDone()))}
           data-x={draft.x}
           data-y={draft.y}
           data-inside={inside || undefined}
           className="design-beside absolute z-30 flex h-11 w-64 cursor-default items-center rounded-capsule border border-popover-edge bg-popover ps-4 pe-2 shadow-raised animate-fade-in"
         >
           <input autoFocus aria-label="Your comment" placeholder="What should change here?" value={words} onChange={(event) => setWords(event.target.value)} className="min-w-0 flex-1 bg-transparent text-label outline-none placeholder:text-faint-foreground" />
-          <Button type="submit" size={null} variant={null} disabled={!words.trim()} aria-label="Send comment" className={cx("flex size-7 rounded-capsule transition-colors", words.trim() ? "bg-foreground text-background" : "bg-fill-hover text-foreground")}><ArrowUp className="size-icon-sm" /></Button>
+          <Button type="submit" size={null} variant={null} disabled={!words.trim()} aria-label="Add comment" title="Add comment" className={cx("flex size-7 rounded-capsule transition-colors", words.trim() ? "bg-foreground text-background" : "bg-fill-hover text-foreground")}><Plus className="size-icon-sm" /></Button>
         </form>
       )}
     </div>
   );
 }
 
+/** A design's link opens only once the user says so. */
+export const AskLink = ({ session, link, onDone }: { session: string; link: string | null; onDone: () => void }) => (
+  <ConfirmDialog
+    open={link !== null}
+    onOpenChange={(open) => open || onDone()}
+    title={link && "Open this link?"}
+    description={<span className="break-all">{link}</span>}
+    confirm="Open"
+    onConfirm={() => (openTab(session, "browser", link!), onDone())}
+  />
+);
+
 const Dots = () => <div aria-hidden className="design-dots pointer-events-none absolute inset-0" />;
 
-type DesignCardProps = { row: string; session: string; board: Board; version: number; title: string; screen: BoardScreen; designs: BoardDesign[]; offline?: boolean; onSide: () => void };
+type DesignCardProps = { row: string; session: string; board: Board; version: number; title: string; screen: BoardScreen; designs: BoardDesign[]; offline?: boolean; onSide: (name: string) => void };
 
 export function DesignCard({ row, session, board, version, title, screen, designs, offline = false, onSide }: DesignCardProps) {
   const feature = board.id ?? 0;
-  const set = `${session}:${feature}:${version}`;
+  const set = setKey(session, feature, version);
   const showing = useShowing(set);
   const at = Math.max(0, designs.findIndex((each) => each.name === showing));
   const design = designs[at]!;
@@ -93,7 +123,6 @@ export function DesignCard({ row, session, board, version, title, screen, design
   const newest = isNewest(board, design);
 
   const go = (next: number) => {
-    setCommenting(false);
     // The frame in use goes inert: the arrows stay with the card.
     if (document.activeElement === live.current) card.current?.focus({ preventScroll: true });
     show(set, designs[(next + designs.length) % designs.length]!.name);
@@ -112,11 +141,6 @@ export function DesignCard({ row, session, board, version, title, screen, design
     if (message.type === "key") press(message.key);
     if (message.type === "link") setLink(message.url);
   };
-  const comment = async (spot: Spot, on: { x: number; y: number }, text: string) => {
-    const name = await under(live.current, on.x, on.y);
-    return act(session, { verb: "pin", frame: design.frame, x: Math.round(spot.x * design.w), y: Math.round(spot.y * design.h), el: name ? { frame: design.frame, name, selector: "" } : null, text });
-  };
-  const pinsOf = (each: BoardDesign) => board.pins.filter((pin) => pin.frame === each.frame).map((pin) => ({ ...pin, x: pin.x / (each.w || 1), y: pin.y / (each.h || 1) }));
 
   return (
     <div
@@ -141,7 +165,7 @@ export function DesignCard({ row, session, board, version, title, screen, design
           return (
             <div key={each.name} inert={!shown} data-shown={shown || undefined} className="flex w-full justify-center">
               <LiveDesign ref={shown ? live : undefined} session={session} id={designKey(session, feature, each.name)} design={each} screen={screen} offline={offline} onMessage={shown ? hear : undefined}>
-                <Pins pins={pinsOf(each)} next={Math.max(0, ...board.pins.map((pin) => pin.n)) + 1} commenting={commenting && shown && newest} onDone={() => setCommenting(false)} onSend={comment} />
+                <Pins session={session} board={board} design={each} live={() => live.current} commenting={commenting && shown && newest} onDone={() => setCommenting(false)} />
               </LiveDesign>
             </div>
           );
@@ -153,19 +177,12 @@ export function DesignCard({ row, session, board, version, title, screen, design
         designs={designs}
         at={at}
         onAt={go}
-        commenting={commenting}
+        commenting={commenting && newest}
         onCommenting={setCommenting}
         offline={offline}
-        side={{ tooltip: "Open side by side", icon: <Grid />, onClick: onSide }}
+        side={{ tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
       />
-      <ConfirmDialog
-        open={link !== null}
-        onOpenChange={(open) => open || setLink(null)}
-        title={link && "Open this link?"}
-        description={<span className="break-all">{link}</span>}
-        confirm="Open"
-        onConfirm={() => (openTab(session, "browser", link!), setLink(null))}
-      />
+      <AskLink session={session} link={link} onDone={() => setLink(null)} />
     </div>
   );
 }
