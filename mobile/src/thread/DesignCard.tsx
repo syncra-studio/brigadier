@@ -3,7 +3,7 @@
 import { type ComponentType, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { type BuildSays, buildOf } from "../../../app/shared/board";
+import { type BuildSays, buildOf, features } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
 import { type Board, type BoardDesign, type BoardScreen, shownOf } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
@@ -116,13 +116,14 @@ export function chatSize(screen: BoardScreen, room: number, screenHeight: number
 type DrawnProps = { zoom: number; board: Board; design: BoardDesign; size: { width: number; height: number }; rounded: boolean; live: boolean; shown: boolean; commenting: boolean; page: RefObject<Page | null> };
 /** One design in its place, with its comments. */
 function Drawn({ zoom, board, design, size, rounded, live, shown, commenting, page }: DrawnProps) {
-  const { id, mac } = useThreadSession();
+  const { id, mac, session } = useThreadSession();
   const { chips } = forMac(mac);
   const waiting = useSyncExternalStore(chips.chips.subscribe, () => chips.of(id));
   const [side, setSide] = useState({ x: 0, width: 0 });
   const wide = { x: side.x, width: side.width || size.width };
   const scaled = { width: size.width * zoom, height: size.height * zoom };
-  const { pins, next } = designPins(board, design, waiting);
+  // Numbered on from every set's comments, as Rust does once they're sent and as their chips show.
+  const { pins, next } = designPins({ ...board, more: features(session?.board) }, design, waiting);
   const add = async ({ x, y }: Spot, under: string, words: string) => {
     const comment = { frame: design.frame, name: design.name, x: Math.round(x * wide.width), y: Math.round(y * size.height), w: Math.round(wide.width), h: size.height, under: under || null, text: words };
     const reply = await chips.add(id, { kind: "design", id: newId(), comment });

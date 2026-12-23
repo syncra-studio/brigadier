@@ -1,7 +1,7 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, designCommentAt, designCommentWords, pickChipLabel } from "../../../app/shared/chips";
+import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, designCommentAt, designCommentWords, designPins, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
 import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
 import { absolute } from "../../../app/shared/files";
@@ -15,6 +15,7 @@ import { color, spacing, radius, text, shadow, opacity, mono, touch } from "../t
 import { usePulse } from "./motion";
 import { chipTone, NEW_SESSION } from "./Menus";
 import { ThreadImage } from "../thread/Image";
+import { useThreadSession } from "../thread/session-context";
 import { type Attachment, forMac, type ToLost } from "./state";
 
 export type { ComposerRow, Op, Sub } from "../../../app/shared/session/queued";
@@ -97,9 +98,11 @@ export const isWide = (part: Draft["parts"][number]) => typeof part !== "string"
  * Backspace in an empty one leaves the mode, as deleting the `!` would.
  */
 export function Field({ words, chips, shell, placeholder, compact, dim, caret, onChange, onCursor, onFocus, input }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; compact?: boolean; /** Dictating: the words grey till the new ones are in. */ dim?: boolean; /** Where to put the caret after an insert, till the field says it's there. */ caret?: number; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void; input?: React.Ref<React.ComponentRef<typeof TextInput>> }) {
-  const { height } = useWindowDimensions();
+  const { height, fontScale } = useWindowDimensions();
   const [scrolled, setScrolled] = useState(false);
   const shownText = shell ? words.slice(1) : words;
+  // One line of it at the text size the app draws, capped in TextCap.swift; a change while open reports the uncapped one.
+  const line = Math.ceil(22 * Math.min(fontScale, 1.353));
   useEffect(() => {
     if (!shownText && scrolled) setScrolled(false);
   }, [shownText, scrolled]);
@@ -118,7 +121,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
       ) : null}
       <TextInput
         ref={input}
-        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, !shownText && { height: compact ? 36 : spacing.composer }, dim && { opacity: opacity.disabled }]}
+        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, !shownText && { height: compact ? Math.max(36, line + 16) : Math.max(spacing.composer, line + 20) }, dim && { opacity: opacity.disabled }]}
         onFocus={() => (NativeLink.setImagePasteEnabled?.(true), onFocus?.(true))}
         onBlur={() => (NativeLink.setImagePasteEnabled?.(false), onFocus?.(false))}
         multiline
@@ -231,7 +234,7 @@ export const Pulsing = () => <Animated.View style={[StyleSheet.absoluteFill, { b
  * What waits above the field for the agent, as the desktop's CommentChip, AgentChipTile and PickTile: a diff comment, a
  * Resolve or a Fix with agent, a page pick; its ✕ takes it away (a page pick has none: it is the Mac's).
  */
-function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void }) {
+function ChipTile({ chip, pin, onRemove }: { chip: PanelChip; /** The number of its pin on the design. */ pin?: number; onRemove: () => void }) {
   if (chip.kind === "comment") {
     const at = commentAt(chip.comment);
     // The place, then the excerpt in mono, as the desktop's CommentChip.
@@ -249,7 +252,7 @@ function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void })
   }
   if (chip.kind === "design")
     return (
-      <Card wide icon={<Comment width={20} height={20} color={color.foreground} />} title={chip.comment.text} detail={designCommentAt(chip.comment)} label={designCommentWords(chip.comment)}>
+      <Card wide icon={pin ? <View style={st.pin}><Text style={st.pinN} maxFontSizeMultiplier={1.2}>{pin}</Text></View> : <Comment width={20} height={20} color={color.foreground} />} title={chip.comment.text} detail={designCommentAt(chip.comment)} label={`${pin ? `Comment ${pin}, ` : ""}${designCommentWords(chip.comment)}`}>
         <Remove label={COMMENT_WORDS.remove} onPress={onRemove} image={false} />
       </Card>
     );
@@ -270,9 +273,11 @@ function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void })
 /** They wait in one line, however many, the newest in sight, so they never push the thread off a small phone. */
 export function Chips({ chips, onRemove }: { chips: readonly PanelChip[]; onRemove: (chip: string) => void }) {
   const row = useRef<ScrollViewInstance>(null);
+  const board = useThreadSession().session?.board;
+  const pinOf = (chip: PanelChip) => (board && chip.kind === "design" ? designPins(board, { ...chip.comment, url: "", shot: "" }, chips).pins.find((each) => each.chip === chip.id)?.n : undefined);
   return (
     <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" onContentSizeChange={() => row.current?.scrollToEnd()} style={st.chips} contentContainerStyle={st.chipsIn}>
-      {chips.map((chip) => <ChipTile key={chip.id} chip={chip} onRemove={() => onRemove(chip.id)} />)}
+      {chips.map((chip) => <ChipTile key={chip.id} chip={chip} pin={pinOf(chip)} onRemove={() => onRemove(chip.id)} />)}
     </ScrollView>
   );
 }
@@ -348,6 +353,9 @@ export const st = StyleSheet.create({
   centred: { alignItems: "center", justifyContent: "center" },
   fileCard: { width: spacing.attachmentCard, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 8, padding: 6, paddingRight: 28, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   iconBox: { width: spacing.controlLg, height: spacing.controlLg, borderRadius: radius.iconButton, backgroundColor: color.background, alignItems: "center", justifyContent: "center" },
+  // A waiting comment's pin, as it is on its design.
+  pin: { width: 24, height: 24, alignItems: "center", justifyContent: "center", borderRadius: 12, borderBottomLeftRadius: 3, backgroundColor: color.popover, borderWidth: 2, borderColor: color.mockupPin },
+  pinN: { ...text.xs, fontWeight: "600", color: color.foreground },
   wideCard: { width: "auto", minWidth: spacing.attachmentCard, maxWidth: 1.4 * spacing.attachmentCard },
   cardTitle: { fontSize: 15, color: color.foreground },
   cardDetail: { fontSize: 13, color: color.mutedForeground },

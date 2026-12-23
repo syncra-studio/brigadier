@@ -98,8 +98,40 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
   const designs = drawn.map(({ id: frame, name, url, shot, w, h, at }): BoardDesign => ({ name, frame, url, shot: shot ?? "", w, h, at }));
   const others = rest.length > 0 && <Frames key={`${featureId(board)}-frames`} board={board} frames={rest} />;
 
+  const agents = (
+    <Card>
+      {board.agents.map((agent) => {
+        const frame = frameName(board, agent.frame);
+        const detail = [frame !== agent.name ? frame : "", agent.model].filter(Boolean).join(" · ");
+        return (
+          <Line key={agent.id} icon={<View style={[s.dot, { backgroundColor: groupColor(agent.color) }]} />} end={agentState(agent) ? <Text style={st.note}>{agentState(agent)}</Text> : <Spinning size="small" />}>
+            <View>
+              <Text style={st.lineText} numberOfLines={1}>
+                {agent.name}
+                {detail ? (
+                  <>
+                    {"  "}
+                    <Text style={st.note}>{detail}</Text>
+                  </>
+                ) : null}
+              </Text>
+              <Text style={agent.state === "failed" ? st.error : st.note} numberOfLines={2}>{agent.line || "Waiting"}</Text>
+            </View>
+          </Line>
+        );
+      })}
+    </Card>
+  );
+  // In sight under a design of any height: what to know of comments, and its agent; several scroll with the rest.
+  const foot = (
+    <View style={s.foot}>
+      {board.agents.length === 1 && agents}
+      <Text style={[st.note, s.center]}>Comments wait over the message field in the chat, till you send them.</Text>
+    </View>
+  );
+
   return (
-    <Sheet title={board.title || TAB_NAMES.mockups} description={connected ? statusWords(boardStatus(board)) : RECONNECTING} onClose={onClose}>
+    <Sheet pin footer={foot} title={board.title || TAB_NAMES.mockups} description={connected ? statusWords(boardStatus(board)) : RECONNECTING} onClose={onClose}>
       {all.length > 1 && (
         <Card>
           {all.map((each) => (
@@ -116,30 +148,7 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
         </Revealing>
       )}
       {!built && others}
-      {board.agents.length > 0 && (
-        <Card>
-          {board.agents.map((agent) => {
-            const frame = frameName(board, agent.frame);
-            const detail = [frame !== agent.name ? frame : "", agent.model].filter(Boolean).join(" · ");
-            return (
-              <Line key={agent.id} icon={<View style={[s.dot, { backgroundColor: groupColor(agent.color) }]} />} end={agentState(agent) ? <Text style={st.note}>{agentState(agent)}</Text> : <Spinning size="small" />}>
-                <View style={s.fill}>
-                  <Text style={st.lineText} numberOfLines={1}>
-                    {agent.name}
-                    {detail ? (
-                      <>
-                        {"  "}
-                        <Text style={st.note}>{detail}</Text>
-                      </>
-                    ) : null}
-                  </Text>
-                  <Text style={agent.state === "failed" ? st.error : st.note} numberOfLines={2}>{agent.line || "Waiting"}</Text>
-                </View>
-              </Line>
-            );
-          })}
-        </Card>
-      )}
+      {board.agents.length > 1 && agents}
       {board.pins.length > 0 && <Text style={group.heading}>Pins</Text>}
       {board.pins.length > 0 && (
         <Card>
@@ -153,7 +162,6 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
           ))}
         </Card>
       )}
-      <Text style={[st.note, s.center]}>Comments wait over the message field in the chat, till you send them.</Text>
     </Sheet>
   );
 }
@@ -168,5 +176,6 @@ const s = StyleSheet.create({
   pin: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   pinN: { ...text.xs, fontWeight: fontWeight.semibold, color: color.background },
   fill: { flex: 1 },
+  foot: { gap: space(3) },
   center: { textAlign: "center" },
 });
