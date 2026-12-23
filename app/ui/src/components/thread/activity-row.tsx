@@ -46,10 +46,10 @@ export function StepIcon({ kind, icon: Icon = ICONS[kind ?? "other"] }: { kind?:
   return <Icon className="size-4 shrink-0" />;
 }
 
-/** "Read" in the row's colour, then its object ("blocks.ts") quieter, both white while the row is hovered. */
-export function Words({ verb, object, live = false }: { verb: string; object?: ReactNode; live?: boolean }) {
+/** "Read" in the row's colour, then its object ("blocks.ts") quieter, both white while the row is hovered. New live words come in with a sweep. */
+export function Words({ verb, object, live = false, counts = false }: { verb: string; object?: ReactNode; live?: boolean; /** The object counts up in place, with no new sweep. */ counts?: boolean }) {
   return (
-    <span key={live ? `${verb}${String(object)}` : undefined} className={cx("min-w-0 truncate", live && "shimmer")}>
+    <span key={live ? (counts ? verb : `${verb}${String(object)}`) : undefined} data-shimmer={live ? "" : undefined} className={cx("min-w-0 truncate", live && "shimmer")}>
       {verb}
       {object && (
         <>
