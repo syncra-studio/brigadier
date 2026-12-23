@@ -331,8 +331,9 @@ export type Item = Base &
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }
-    /** The Mockups board's card for a feature, from its start: its directions, then its build (Rust's board). */
-    | { kind: "board"; card: "live"; feature?: number | null }
+    /** The Mockups board's card for a feature: its directions, then its build (Rust's board). It comes again where a change
+     *  was asked for, and is "past" where it was before. */
+    | { kind: "board"; card: "live" | "past"; feature?: number | null }
     /** What a board's designer or builder said as it finished, under its cursor's colour; `frame` is the one it drew. */
     | { kind: "board_line"; name: string; color: string; frame: string; text: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */

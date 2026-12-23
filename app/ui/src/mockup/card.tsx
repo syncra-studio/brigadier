@@ -2,8 +2,8 @@
 // with fixed heights per layout count so loading pictures and phase transitions never jump the thread.
 import { useState } from "react";
 
-import { agentOf, directions, featureId, roleOf } from "../../../shared/board";
-import { boardStatus, type Board, type BoardFrame } from "../../../shared/mockup";
+import { directions, featureId, frameWords, frameWork, notStarted } from "../../../shared/board";
+import { boardStatus, nextVersion, type Board, type BoardFrame } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Check, SidebarClock, SidebarSpinner } from "../icons";
@@ -51,7 +51,6 @@ function Picture({ shot, title, state }: { shot?: string | null; title: string; 
 
   return (
     <div className="relative size-full overflow-hidden bg-mockup-stage">
-      {state === "drawing" && <div aria-hidden className="absolute inset-0 image-making" />}
       {src && (
         <img
           src={src}
@@ -60,9 +59,11 @@ function Picture({ shot, title, state }: { shot?: string | null; title: string; 
           decoding="async"
           loading="lazy"
           onError={() => setFailedShot(src)}
-          className={cx("relative block size-full object-cover object-top select-none", muted && "opacity-75")}
+          className={cx("relative block size-full object-cover object-top select-none", state === "drawing" ? "opacity-45" : muted && "opacity-75")}
         />
       )}
+      {/* Over the picture too: a whole drawing being changed. */}
+      {state === "drawing" && <div aria-hidden className="absolute inset-0 image-making" />}
     </div>
   );
 }
@@ -86,13 +87,12 @@ function DirectionTile({
   offline: boolean;
   onOpenFrame: (frameId: string) => void;
 }) {
-  const agent = agentOf(board, frame.id);
+  const work = frameWork(board, frame);
+  const words = frameWords(board, frame);
   const isReady = frame.state === "ready";
   const isFailed = frame.state === "failed";
   const isStopped = frame.state === "stopped";
-  const isWaiting = frame.state === "drawing" && agent?.state === "waiting";
-  const isPending = frame.state === "drawing" && !isWaiting && !frame.shot && frame.drawn === 0 && !frame.step && !agent?.line;
-  const isDrawing = frame.state === "drawing" && !isPending && !isWaiting;
+  const isPending = notStarted(board, frame);
   const canOpen = !isPending;
 
   return (
@@ -115,34 +115,29 @@ function DirectionTile({
         <span
           title={frame.name}
           className={cx(
-            "min-w-0 truncate font-medium",
+            "truncate font-medium",
             compact ? "text-xs" : "text-label",
             isPending ? "text-muted-foreground" : "text-foreground",
-            isReady && "flex-1",
+            isReady && !words ? "min-w-0 flex-1" : "max-w-1/2 shrink-0",
           )}
         >
           {frame.name}
         </span>
 
-        {isWaiting && (
-          <span className="ms-auto inline-flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground">
-            <SidebarClock className="size-icon-xs shrink-0" />
-            <span className="truncate">{agent?.line || "Waiting"}</span>
+        {work && (
+          <span title={words} className="ms-auto inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            {work === "waiting" ? <SidebarClock className="size-icon-xs shrink-0" /> : <SidebarSpinner className="size-icon-xs shrink-0 text-foreground motion-safe:animate-row-spin" />}
+            <span className="truncate">{words}</span>
           </span>
         )}
 
-        {isDrawing && (
-          <span className="ms-auto inline-flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground">
-            <SidebarSpinner className="size-icon-xs shrink-0 text-foreground motion-safe:animate-row-spin" />
-            <span className="truncate">{agent?.line || frame.step || "Drawing"}</span>
-          </span>
-        )}
-
-        {isPending && <span className="ms-auto shrink-0 text-xs text-faint-foreground">Not started</span>}
+        {isPending && <span className="ms-auto shrink-0 text-xs text-faint-foreground">{words}</span>}
 
         {(isStopped || isFailed) && (
-          <div className="ms-auto flex min-w-0 shrink items-center gap-1.5">
-            <span className="min-w-0 truncate text-xs text-destructive">{isFailed ? "Failed" : "Stopped"}</span>
+          <div className="ms-auto flex min-w-0 items-center gap-1.5">
+            <span title={words} className="min-w-0 truncate text-xs text-destructive">
+              {words}
+            </span>
             <Button
               size="xs"
               variant="default"
@@ -154,12 +149,19 @@ function DirectionTile({
           </div>
         )}
 
+        {isReady && words && (
+          <span title={words} className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {words}
+          </span>
+        )}
+
         {isReady && (
           <div className="flex shrink-0 items-center gap-1">
             <Button size="xs" variant="default" disabled={offline} onClick={() => void buildFrame(session, frame.id)}>
               Build this
             </Button>
-            <OpenAction label={frame.name} onClick={() => onOpenFrame(frame.id)} />
+            {/* Its picture opens it too, where words need the room. */}
+            {!words && <OpenAction label={frame.name} onClick={() => onOpenFrame(frame.id)} />}
           </div>
         )}
       </div>
@@ -169,6 +171,7 @@ function DirectionTile({
 
 function StoppedOrFailedView({
   session,
+  board,
   frame,
   name,
   heightClass,
@@ -176,6 +179,7 @@ function StoppedOrFailedView({
   onOpenFrame,
 }: {
   session: string;
+  board: Board;
   frame: BoardFrame;
   name: string;
   heightClass: string;
@@ -183,7 +187,7 @@ function StoppedOrFailedView({
   onOpenFrame: (frameId: string) => void;
 }) {
   const isFailed = frame.state === "failed";
-  const reason = frame.error || frame.step || (isFailed ? "Failed before finishing" : "Stopped before finishing");
+  const reason = nextVersion(frame) ? frameWords(board, frame) : frame.error || frame.step || (isFailed ? "Failed before finishing" : "Stopped before finishing");
 
   return (
     <div className="flex min-w-0 flex-col">
@@ -196,7 +200,7 @@ function StoppedOrFailedView({
           heightClass,
         )}
       >
-        <Picture shot={frame.shot} title={name} state={frame.state} />
+        <Picture shot={frame.shot ?? board.frames.find((f) => f.id === board.picked)?.shot} title={name} state={frame.state} />
       </button>
 
       <div className="mt-2 flex h-control-sm min-w-0 items-center gap-2">
@@ -226,8 +230,9 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
   const list = dirs.length ? dirs : board.frames;
   const status = boardStatus(board);
   const built = board.frames.findLast((f) => f.kind === "built");
-  const builder = roleOf(board, "builder");
   const heightClass = pictureHeightClass(list.length || 1, multiArea);
+  // After the build, a drawing held at a usage limit says so on its own tile: the build isn't what waits.
+  const drawing = status.phase === "drawing" || (status.phase === "waiting" && built?.state === "ready" && !frameWork(board, built));
 
   const openFrame = (frameId?: string) => {
     if (frameId) setView(session, (view) => ({ focused: { ...view.focused, [fid]: frameId } }));
@@ -257,7 +262,7 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
         </div>
       </div>
     );
-  } else if (board.picked && status.phase !== "drawing") {
+  } else if (board.picked && !drawing) {
     const chosen = list.find((f) => f.id === board.picked) ?? board.frames.find((f) => f.id === board.picked) ?? list[0]!;
     const others = dirs.filter((f) => f.id !== chosen.id);
     const buildTarget = built ?? chosen;
@@ -267,7 +272,7 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
     if (isBuilding) {
       const side = others.slice(0, 2);
       const waiting = status.phase === "waiting";
-      const line = waiting ? status.line : builder?.line || built?.step || "Building";
+      const line = (built && frameWords(board, built)) || "Building";
       body = (
         <div className="flex min-w-0 flex-col">
           <div className={cx("flex min-w-0 gap-2.5", heightClass)}>
@@ -319,8 +324,8 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
               <span className="truncate">{line}</span>
             </span>
             <div className="flex shrink-0 items-center gap-1">
-              <Button size="xs" variant="soft" disabled={offline} onClick={() => void stopBuilding(session, chosen.id)}>
-                Stop building
+              <Button size="xs" variant="soft" disabled={offline} onClick={() => void stopBuilding(session, buildTarget.id)}>
+                {built?.state === "ready" ? "Stop" : "Stop building"}
               </Button>
               <OpenAction label={chosen.name} onClick={() => openFrame(chosen.id)} />
             </div>
@@ -366,6 +371,7 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
       body = (
         <StoppedOrFailedView
           session={session}
+          board={board}
           frame={buildTarget}
           name={chosen.name}
           heightClass={heightClass}
@@ -379,6 +385,7 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
     body = (
       <StoppedOrFailedView
         session={session}
+        board={board}
         frame={only}
         name={only.name}
         heightClass={heightClass}

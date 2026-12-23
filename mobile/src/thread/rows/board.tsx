@@ -2,7 +2,7 @@
 // row: no timer, no spinners. Tapping it opens the board's sheet; the phone only reads it.
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { agentOf, cardFrames, featureId, features, FRAME_STATE, statusWords, titled } from "../../../../app/shared/board";
+import { agentOf, cardFrames, featureId, features, FRAME_STATE, frameWords, PAST_CARD, statusWords, titled } from "../../../../app/shared/board";
 import { boardStatus, type Board, type BoardFrame } from "../../../../app/shared/mockup";
 import type { Item } from "../../../../app/shared/thread";
 import { Grid } from "../../../../app/ui/src/icons/tab";
@@ -48,12 +48,12 @@ function LiveCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
           const picture = pictureOf(f);
           return (
             <View key={f.id} style={s.tile}>
-              <View pointerEvents="none">{picture ? <ThreadImage {...picture} style={s.pic} /> : <View style={[s.pic, s.stage]} />}</View>
+              <View pointerEvents="none">{picture ? <ThreadImage {...picture} style={[s.pic, f.state === "drawing" && s.changing]} /> : <View style={[s.pic, s.stage]} />}</View>
               <View style={s.name}>
                 <View style={[s.dot, { backgroundColor: groupColor(agentOf(board, f.id)?.color) }]} />
                 <Text style={s.nameText} numberOfLines={1}>{f.name}</Text>
               </View>
-              <Text style={[s.state, f.state === "failed" && s.failed]} numberOfLines={1}>{FRAME_STATE[f.state]}</Text>
+              <Text style={[s.state, f.state === "failed" && s.failed]} numberOfLines={2}>{frameWords(board, f) || FRAME_STATE[f.state]}</Text>
             </View>
           );
         })}
@@ -69,6 +69,13 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const board = useFeature(id, feature);
   if (!board) return null;
   const onOpen = () => sheet.set({ id, kind: "board", feature });
+  // Changed again further down: its card is there now, and this says where it was.
+  if (item.card === "past")
+    return (
+      <Pressable onPress={onOpen} accessibilityRole="button" style={s.said}>
+        <Text style={s.line} numberOfLines={1}>{titled(board, PAST_CARD)}</Text>
+      </Pressable>
+    );
   return <LiveCard board={board} onOpen={onOpen} />;
 }
 
@@ -96,6 +103,7 @@ const s = StyleSheet.create({
   tiles: { flexDirection: "row", gap: space(2) },
   tile: { flex: 1, gap: space(1), minWidth: 0 },
   pic: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.control },
+  changing: { opacity: 0.45 },
   stage: { backgroundColor: color.mockupStage },
   name: { flexDirection: "row", alignItems: "center", gap: space(1) },
   nameText: { ...text.xs, color: color.foreground, flexShrink: 1 },

@@ -113,7 +113,8 @@ export type BoardAsk =
 
 /** Where the whole board stands, the one status every place shows: read from its frames and its build. */
 export type BoardStatus =
-  | { phase: "drawing"; ready: number; of: number }
+  /** `next`: each drawing at work's coming version, null for one's first. */
+  | { phase: "drawing"; ready: number; of: number; next: (number | null)[] }
   | { phase: "building"; name: string }
   | { phase: "waiting"; line: string }
   | { phase: "ready" }
@@ -127,6 +128,11 @@ export const statusWaits = (status: BoardStatus) => status.phase === "ready" || 
 
 /** A stopped direction drawn far enough to play and build. */
 export const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state === "stopped" && f.drawn > 0);
+
+/** The version a whole drawing is being changed into, or failed to become; null for a first drawing, and for a kept
+ *  version put back whose page won't open (its step says so). Rust keeps 25: past that the newest stays the 25th. */
+export const nextVersion = (f: BoardFrame): number | null =>
+  f.kind === "direction" && f.good && (f.state === "drawing" || (f.state === "failed" && !f.step?.startsWith("Didn't open"))) ? Math.min((f.versions ?? 1) + 1, 25) : null;
 
 /** The directions in a line: how many are ready of all of them, and how many stopped or failed. */
 export function readyCount(dirs: BoardFrame[]): string {
@@ -143,7 +149,8 @@ export function boardStatus(board: Board): BoardStatus {
   };
   const dirs = board.frames.filter((f) => f.kind === "direction");
   const ready = dirs.filter((f) => f.state === "ready").length;
-  const drawing = () => (dirs.some((f) => f.state === "drawing") ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready, of: dirs.length } as const)) : null);
+  const next = dirs.filter((f) => f.state === "drawing").map(nextVersion);
+  const drawing = () => (next.length ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready, of: dirs.length, next } as const)) : null);
   if (!board.picked) return drawing() ?? (ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(dirs) });
   const name = board.frames.find((f) => f.id === board.picked)?.name ?? "";
   const built = board.frames.findLast((f) => f.kind === "built");

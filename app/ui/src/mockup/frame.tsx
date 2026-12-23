@@ -2,14 +2,14 @@
 import { memo, useEffect, useRef, useState } from "react";
 
 import { agentOf, dimmed, directions, featureId } from "../../../shared/board";
-import { hasPage, type Board, type BoardFrame } from "../../../shared/mockup";
+import { hasPage, nextVersion, type Board, type BoardFrame } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { showToast } from "../components/toast";
 import { Expand, Reload, Sparkle, Warning } from "../icons";
-import { act, moreIdeas, wakePage } from "./acts";
+import { act, moreIdeas, stepVersion, wakePage } from "./acts";
 import { setView, useBoard, useFeature, useSession, useView } from "./board";
-import { BuildControls, frameBuildState, VersionControls } from "./controls";
+import { BuildControls, FrameStatus, VersionControls } from "./controls";
 import { alreadyUpdated, leavePage, loadedPage, onPageLeft, onReload, pageName, refreshPage, resetPage, touchPage, useBlankPage } from "./page";
 
 /** Whether a frame's saved page error still has a live agent fixing it. */
@@ -18,8 +18,9 @@ const fixing = (board: Board | null, frame: BoardFrame) =>
   (frame.state === "drawing" ||
     !!board?.agents.some((a) => a.frame === frame.id && (a.state === "working" || a.state === "waiting" || (a.state === "idle" && a.line === "Fixing a page error"))));
 
-/** What a frame shows while its page isn't there to see: its last picture, else the quiet making look. */
-const Waiting = ({ shot }: { shot?: string | null }) => (shot ? <img src={shot} alt="" className="frame-page" /> : <div className="frame-making image-making" />);
+/** What a frame shows while its page isn't there to see: its last picture, else the quiet making look, none once its work stopped. */
+const Waiting = ({ frame }: { frame: BoardFrame }) =>
+  frame.shot ? <img src={frame.shot} alt="" className="frame-page" /> : frame.state !== "stopped" && frame.state !== "failed" && <div className="frame-making image-making" />;
 
 /**
  * A frame's page: live while its server answers, else the picture last taken of it. Until the page has loaded (the first
@@ -129,11 +130,11 @@ export function FramePage({
     };
   }, [name, session, frame.id]);
   if (gone && loaded) setLoaded("");
-  if (!frame.url || gone) return <Waiting shot={frame.shot} />;
+  if (!frame.url || gone) return <Waiting frame={frame} />;
   const hidden = loaded !== key || broken || blank || fixingErr;
   return (
     <>
-      {hidden && <Waiting shot={frame.shot} />}
+      {hidden && <Waiting frame={frame} />}
       <iframe
         ref={iframeRef}
         key={key}
@@ -170,6 +171,10 @@ export const FrameView = memo(function FrameView({ id, interactive = false, offl
   if (!f) return null;
   const built = f.kind === "built";
   const ready = (built ? f.state !== "drawing" : hasPage(f)) && !!(f.url || f.shot) && !broken;
+  const next = nextVersion(f);
+  const changing = f.state === "drawing" && !!next;
+  // A kept version put back whose page didn't open.
+  const unopened = !!f.good && !next;
   const live = interactive && f.state !== "drawing" && !!f.url && !gone && !broken;
   return (
     <div
@@ -182,21 +187,29 @@ export const FrameView = memo(function FrameView({ id, interactive = false, offl
       className={cx("frame-wrap", built && "frame-slide", dim && !selected && "frame-dim", full && "frame-played")}
     >
       <FrameLabel frame={f} fid={fid} ready={ready} broken={broken} offline={offline} />
-      <div data-live={live || undefined} className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting")}>
+      <div data-live={live || undefined} className={cx("frame-box", f.url || f.shot ? "frame-live" : "frame-idle", built && !f.url && "frame-starting", changing && "frame-changing")}>
         <FramePage frame={f} name={pageName(session, id)} reload={reload} inUse={focused || full} holdReset={pointing || selected} />
+        {changing && <div aria-hidden className="frame-making image-making" />}
       </div>
       {f.state === "failed" && !built && (
         <div className="frame-fail">
           <div className="flex w-80 flex-col items-center gap-3 rounded-surface border border-destructive-border bg-card p-4 text-center shadow-mockup-control">
             <Warning className="size-5 text-destructive" />
-            <div className="text-sm font-medium">{f.step?.startsWith("Didn't start") ? "This direction didn't start" : "This drawing failed"}</div>
-            <div className="text-xs text-quiet-foreground">What&apos;s drawn so far stays.</div>
-            {canRetry && (
-              <Button size="sm" variant="secondary" disabled={offline} onPointerDown={(e) => e.stopPropagation()} onClick={() => act(session, { verb: "retry", frame: id })}>
-                <Reload />
-                Retry
-              </Button>
-            )}
+            <div className="text-sm font-medium">{next ? `Version ${next} failed` : unopened ? `Version ${f.version ?? 1} didn't open` : f.step?.startsWith("Didn't start") ? "This direction didn't start" : "This drawing failed"}</div>
+            <div className="text-xs text-quiet-foreground">{next ? `Version ${f.version ?? 1} is kept.` : unopened ? "Show another version, or draw it again." : "What's drawn so far stays."}</div>
+            <div className="flex items-center gap-2" onPointerDown={(e) => e.stopPropagation()}>
+              {canRetry && (
+                <Button size="sm" variant="secondary" disabled={offline} onClick={() => act(session, { verb: "retry", frame: id })}>
+                  <Reload />
+                  Retry
+                </Button>
+              )}
+              {next && !f.worktreeGone && (
+                <Button size="sm" variant="secondary" disabled={offline} onClick={() => void stepVersion(session, id, f.version ?? 1)}>
+                  Show version {f.version ?? 1}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -219,9 +232,8 @@ function FrameLabel({ frame: f, fid, ready, broken, offline }: { frame: BoardFra
   };
 
   const built = f.kind === "built";
-  const buildState = frameBuildState(board, f);
   const dirs = board ? directions(board) : [];
-  const showMoreIdeas = !built && f.state !== "drawing" && buildState === "idle" && board?.picked !== f.id && dirs.at(-1)?.id === f.id;
+  const showMoreIdeas = !built && f.state !== "drawing" && board?.picked !== f.id && dirs.at(-1)?.id === f.id;
   const openFull = () => setView(session, (view) => ({ full: { ...view.full, [fid]: f.id } }));
 
   return (
@@ -229,16 +241,12 @@ function FrameLabel({ frame: f, fid, ready, broken, offline }: { frame: BoardFra
       <div className="frame-row">
         <span className="frame-name text-label font-medium text-foreground">{f.name}</span>
         <VersionControls frame={f} offline={offline} />
-        {f.state === "drawing" && buildState !== "building" && <span className="frame-status shrink-0 text-xs text-muted-foreground">Drawing</span>}
-        {f.state === "stopped" && (
-          <>
-            <span className="frame-status shrink-0 text-xs text-muted-foreground">Stopped</span>
-            <button type="button" disabled={offline} className="frame-btn frame-continue cursor-pointer disabled:cursor-not-allowed disabled:opacity-disabled" onClick={() => act(session, { verb: "continue", frame: f.id })}>
-              Continue
-            </button>
-          </>
+        {(built || f.state !== "failed") && <FrameStatus frame={f} />}
+        {!built && f.state === "stopped" && (
+          <button type="button" disabled={offline} className="frame-btn frame-continue cursor-pointer disabled:cursor-not-allowed disabled:opacity-disabled" onClick={() => act(session, { verb: "continue", frame: f.id })}>
+            Continue
+          </button>
         )}
-        {built && f.state === "failed" && <span className="frame-status shrink-0 text-xs text-destructive">Failed</span>}
         <span className="frame-spacer flex-1" />
         {showMoreIdeas && (
           <button
