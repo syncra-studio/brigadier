@@ -1,13 +1,14 @@
 // What the thread's rows say and do in both apps, each drawing them its own way [D58]: the desktop's
 // components/thread/* and the phone's thread/rows/*.
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./draft";
+import { type Group, running } from "./lines";
 import { retryWords } from "./rows";
 import { failure, type Runner } from "./session/run";
-import { STATUS_LINES } from "./session/turn";
+import { type liveLine, STATUS_LINES, workingWord } from "./session/turn";
 import { store } from "./store";
-import type { FileChange, Item, Progress, StepKind } from "./thread";
-import { actionWords, FILE_VERBS, groupWords, ORDER, toolObject, type ToolFix, VERBS } from "./words";
+import type { FileChange, Item, Progress, StepKind, Turn } from "./thread";
+import { actionWords, countedWords, FILE_VERBS, groupWords, ORDER, toolObject, type ToolFix, VERBS } from "./words";
 
 /** The time, to the second; it ticks only while `live`, on one timer shared by every live time. */
 let second = Date.now();
@@ -89,13 +90,104 @@ export function diffShown(change: FileChange, text: string) {
   return { diff, count, empty };
 }
 
-/** A run of steps' line: what they did, the first kind's icon; only MCP tools the MCP glyph [D666, D697]. */
-export function groupRowMeta(members: readonly Item[]) {
+/** A run of steps' row: its words, `live` while they shimmer; its icon by `kind` (none: a thought's) or `mcp`, or Brigadier's `mark` while the agent thinks; `counts`: its object counts up in place. */
+export type GroupMeta = { verb: string; what?: string | null; kind?: StepKind; mcp?: boolean; mark?: boolean; counts?: boolean; live: boolean };
+
+/** What steps did, the first kind's icon; only MCP tools the MCP glyph [D666, D697]. */
+function summary(members: readonly Item[], live: boolean): GroupMeta {
   const kinds = members.map((m): StepKind | null => (m.kind === "fileChange" ? "edit" : m.kind === "childAgent" ? "agent" : m.kind === "tool" ? (m.step ?? "other") : null));
   const kind = ORDER.find((k) => kinds.includes(k));
   const mcp = kind === "other" && members.every((m) => m.kind !== "tool" || Boolean(m.server));
-  return { words: groupWords(members), kind, mcp };
+  return { verb: groupWords(members), kind, mcp, live };
 }
+
+/** Words stay at least this long, and a step that runs this long says its own. */
+const MOMENT = 1000;
+
+/** What a step acts on, to count: a file or a query once, a command or tool call each time. */
+const actedOn = (item: Item, kind: StepKind, server?: string | null): string[] => {
+  if (item.kind === "fileChange") return kind === "edit" ? item.changes.map((change) => change.path) : [];
+  if (item.kind !== "tool" || (item.step ?? "other") !== kind || (item.server ?? null) !== (server ?? null)) return [];
+  return [kind === "run" || kind === "other" ? item.id : item.input];
+};
+
+/**
+ * A step as it runs, its words held after it ends till the next one's. A quick one counts with the run's others of its
+ * kind, "Reading 4 files"; a lone one, or one that takes a moment (`slow`), says its own; a skill, its own steps'.
+ */
+function doing(item: Item, members: readonly Item[], slow: string | undefined): GroupMeta {
+  const inner = item.kind === "tool" ? (item.log?.findLast((step) => running(step) && !blank(step)) ?? item.log?.findLast((step) => !blank(step))) : undefined;
+  if (item.kind === "tool" && inner) return doing(inner, item.log!, slow);
+  const tool = item.kind === "tool" ? item : undefined;
+  const change = item.kind === "fileChange" ? item.changes.at(-1) : undefined;
+  if (!tool && !change) return summary([item], true);
+  const kind = tool ? (tool.step ?? "other") : "edit";
+  const icon = { kind, mcp: Boolean(tool?.server) };
+  const long = slow === item.id || (tool?.startedAt && tool.endedAt ? tool.endedAt - tool.startedAt >= MOMENT : false);
+  const count = new Set(members.flatMap((member) => actedOn(member, kind, tool?.server))).size;
+  const pending = "progress" in item && item.progress === "pending";
+  const counted = count > 1 && !long && !pending && countedWords(kind, count, tool?.server);
+  if (counted) return { ...counted, ...icon, live: true };
+  const progress = pending ? "pending" : "running";
+  const { verb, what, shimmer } = tool ? toolRowWords({ ...tool, kind, line: tool.command, progress }) : fileChangeRowWords(change!, progress);
+  return { verb, what, ...icon, live: shimmer };
+}
+
+/** A step whose input hasn't come yet: it has nothing to say. */
+const blank = (item: Item | undefined) => item !== undefined && running(item) && (item.kind === "tool" ? !item.input && !item.server : item.kind === "fileChange" && !item.changes.some((change) => change.path));
+
+type GroupState = { item: Group; turn: Turn | undefined; live?: Item; members: readonly Item[]; open: boolean; line: ReturnType<typeof liveLine> };
+
+/**
+ * A run of steps' one row, changing in place. Live: the running step, and between two a thought's heading, else the last
+ * step's words. Opened live, its steps say themselves under it, so it sums up the ended ones, as it does once the run
+ * ends. "thinking": it's live with no step yet. `line`: the session's live line, none while it waits on the user.
+ */
+function groupRowMeta({ item, turn, live, members, open, line }: GroupState, slow: string | undefined): GroupMeta | "thinking" | null {
+  const said = (member: Item) => member.kind !== "reasoning" && (member.id === slow || !blank(member));
+  const step = live && running(live) && said(live) ? live : undefined;
+  const now = Boolean(step || (line && (live || (item.run && turn?.status === "running" && !turn.quiet))));
+  const last = members.findLast(said);
+  if (now && !step && !last) return "thinking";
+  if (now && !open) return live?.kind === "reasoning" && live.heading ? { verb: live.heading, mark: true, live: true } : doing((step ?? last)!, members, slow);
+  const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
+  if (ended.length > 0) return summary(ended, now);
+  return now ? { verb: workingWord(turn?.id), mark: true, live: true } : null;
+}
+
+/** The step that runs under a live one: a skill's own, once it has some. */
+const innermost = (item: Item | undefined): string | undefined => (item?.kind === "tool" && item.log?.length ? innermost(item.log.findLast(running)) : item && running(item) ? item.id : undefined);
+
+/** `groupRowMeta` over time: a step's own words come once it has run a moment, and live words stay long enough to read. */
+export function useGroupRow(state: GroupState): GroupMeta | "thinking" | null {
+  const id = innermost(state.live);
+  const [slow, setSlow] = useState<string>();
+  useEffect(() => {
+    const timer = id ? setTimeout(() => setSlow(id), MOMENT) : undefined;
+    return () => clearTimeout(timer);
+  }, [id]);
+  let next = groupRowMeta(state, slow);
+  const shown = useRef({ next, open: state.open, since: Date.now() });
+  const [, look] = useState({});
+  const was = shown.current;
+  const { live, open } = state;
+  // A step or thought with nothing to say yet leaves the heading before it.
+  if (was.next && was.next !== "thinking" && was.next.mark && next && !open && !was.open && live && live.id !== slow && (live.kind === "reasoning" ? !live.heading : blank(live))) next = was.next;
+  const same = sweepOf(was.next) === sweepOf(next);
+  const left = same || open || was.open || !sweepOf(next) || !sweepOf(was.next) ? 0 : was.since + MOMENT - Date.now();
+  useEffect(() => {
+    if (left <= 0) {
+      shown.current = { next, open, since: same ? was.since : Date.now() };
+      return;
+    }
+    const timer = setTimeout(() => look({}), left);
+    return () => clearTimeout(timer);
+  });
+  return left > 0 ? was.next : next;
+}
+
+/** What starts a live row's sweep again: new words, never a count going up; none while it's still. */
+const sweepOf = (meta: GroupMeta | "thinking" | null) => (meta && meta !== "thinking" && meta.live ? (meta.counts ? meta.verb : `${meta.verb} ${meta.what ?? ""}`) : undefined);
 
 /** Markdown's marks dropped; an underscore inside a word (`tool_sleep`) is the word's own. */
 export const unmarked = (text: string) => text.replace(/[*`#>]+|(?<!\w)_+|_+(?!\w)/g, "");

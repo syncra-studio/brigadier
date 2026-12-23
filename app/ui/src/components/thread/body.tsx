@@ -33,7 +33,7 @@ import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED, toolFix } f
 import { ToolFixLine } from "../../session/tool-fix";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
 import { SIMULATOR_WORDS } from "../../../../shared/device";
-import { userMessageText } from "../../../../shared/thread-rows";
+import { useGroupRow, userMessageText } from "../../../../shared/thread-rows";
 
 function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under }: { older?: boolean; under?: boolean; id: string; cid: string | undefined; text: string; copy: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
@@ -61,42 +61,40 @@ function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under 
 type StepLine = Pick<Extract<Line, { type: "item" }>, "id" | "item" | "turn" | "step">;
 
 /**
- * The group line for every run of steps: the thread's, a worker's in its panel, a skill's [D697]. Once steps
- * finish, its summary line stays visible (and expandable) while the live step, thought, or working word draws
- * under it [D755, D762].
+ * The group line for every run of steps: the thread's, a worker's in its panel, a skill's [D697]. One row that
+ * changes in place: the running step while they go, what they did after [D755, D762].
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
-  const going = turn?.status === "running" && !turn.quiet;
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
-  const now = live?.kind === "reasoning" ? line && <LiveLine line={line} heading={live.heading} turn={turn?.id} /> : live ? <Body item={live} turn={turn} step={false} /> : item.run && going && line && <LiveLine line={line} turn={turn?.id} />;
-  const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
-  const summary = ended.length > 0 && (!now || ended.some((member) => member.kind !== "reasoning"));
-  if (!now && !summary) return null;
+  const meta = useGroupRow({ item, turn, live, members, open, line });
+  if (meta === "thinking") return <LiveLine line={line} heading={live?.kind === "reasoning" ? live.heading : undefined} turn={turn?.id} />;
+  if (!meta) return null;
+  // Opened, the running steps come last, whole: a skill's own steps, a command's output.
+  const shown = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
   return (
     <div className="flex min-w-0 flex-col">
-      {summary && <GroupRow item={item} members={ended} open={open} onToggle={onToggle} />}
+      <GroupRow item={item} meta={meta} open={open} onToggle={onToggle} />
       {/* Opened: all its steps 12 apart, under the words, on a guide line under the line's icon [D95, D762]. */}
-      {open && steps.length > 0 && (
+      {shown.length > 0 && (
         <div className={STEPS}>
           {/* Each step marked, for find to go to a match in it. */}
-          {steps.map((step) => (
+          {shown.map((step) => (
             <div key={step.id} data-step={step.id}>
               <Body item={step.item} turn={step.turn} step={step.step} />
             </div>
           ))}
         </div>
       )}
-      {now && (summary ? <div className="pt-3">{now}</div> : now)}
     </div>
   );
 }
 
 /** A skill's own steps under its row as one group, as the thread groups steps: "Ran 16 commands", its running step in its place [D227]. */
-function SkillSteps({ id, log, counts, turn }: { id: string; log: Item[]; counts: Group["steps"]; turn: Turn | undefined }) {
+function SkillSteps({ id, run, log, counts, turn }: { id: string; run: boolean; log: Item[]; counts: Group["steps"]; turn: Turn | undefined }) {
   const key = `${id}:steps`;
   const [open, setOpen] = useKept(key);
-  const group: Group = { id: key, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0] };
+  const group: Group = { id: key, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0], run };
   const ended = log.filter((step) => !running(step)).map((step) => ({ id: step.id, item: step, turn, step: true }));
   return <GroupLine item={group} turn={turn} open={open} steps={ended} live={log.findLast(running)} members={log} onToggle={() => setOpen(!open)} />;
 }
@@ -164,7 +162,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
           bare={step}
           server={item.server}
           approval={item.approval}
-          steps={item.log?.length ? <SkillSteps id={item.id} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
+          steps={item.log?.length ? <SkillSteps id={item.id} run={running(item)} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
           description={item.description}
         />
       );

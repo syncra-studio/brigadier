@@ -27,7 +27,7 @@ import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, Cursor, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
-import { Box, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
+import { Box, Glyph, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 import { workingWord } from "../../../../app/shared/session/turn";
 import { BrigadierMark } from "../../BrandMark";
 import { useStill } from "../../Loader";
@@ -252,9 +252,8 @@ function SaveAsNote({ text: words }: { text: string }) {
   );
 }
 
-/** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
-export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
-  const words = heading || workingWord(turn);
+/** Brigadier's colourful intro mark, animating in a step icon's box while the agent works [D187]. */
+export function WorkingMark() {
   const still = useStill();
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -271,11 +270,20 @@ export function ThinkingLine({ heading, turn }: { heading?: string | null; turn:
   }, [still, pulse]);
   const motion = still ? undefined : { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.08] }) }], opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }) };
   return (
-    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      {/* Brigadier's colourful intro mark animating while the agent works [D187]. */}
+    <Glyph>
       <Animated.View style={motion}>
         <BrigadierMark spinning={!still} spectrum width={15} height={15} />
       </Animated.View>
+    </Glyph>
+  );
+}
+
+/** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
+export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
+  const words = heading || workingWord(turn);
+  return (
+    <View accessibilityLiveRegion="polite" style={s.line}>
+      <WorkingMark />
       <Live key={words} style={{ flexShrink: 1 }}>{words}</Live>
     </View>
   );

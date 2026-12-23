@@ -297,8 +297,8 @@ export function LiveLine({ line, heading, turn }: { line: "thinking" | "starting
   return line && <ThinkingLine heading={heading} turn={turn} />;
 }
 
-/** Brigadier's 14px spinning spectrum mark on a tiny canvas (zero SVG DOM mutations or layout invalidations) [D187]. */
-function WorkingMark() {
+/** Brigadier's 14px spinning spectrum mark, in a step icon's 16, on a tiny canvas (zero SVG DOM mutations or layout invalidations) [D187]. */
+export function WorkingMark() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -382,17 +382,17 @@ function WorkingMark() {
       stop();
     };
   }, []);
-  return <canvas ref={ref} width={28} height={28} aria-hidden className="size-3.5 shrink-0 contain-strict" />;
+  return <canvas ref={ref} width={28} height={28} aria-hidden className="mx-px size-3.5 shrink-0 contain-strict" />;
 }
 
 /** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
 export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
   const words = heading || workingWord(turn);
   return (
-    <p data-slot="working" className="flex w-fit max-w-full items-center gap-1.5 text-sm leading-5.25">
+    <p data-slot="working" className="flex w-fit max-w-full items-center gap-2 text-sm leading-5.25">
       {/* Brigadier's colourful intro mark turning while the agent works [D187]. */}
       <WorkingMark />
-      <span key={words} className="truncate shimmer">{words}</span>
+      <span key={words} data-shimmer="" className="truncate shimmer">{words}</span>
     </p>
   );
 }
