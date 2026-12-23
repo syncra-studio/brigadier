@@ -133,8 +133,8 @@ function doing(item: Item, members: readonly Item[], slow: string | undefined): 
   return { verb, what, ...icon, live: shimmer };
 }
 
-/** A step whose input hasn't come yet: it has nothing to say. */
-const blank = (item: Item | undefined) => item !== undefined && running(item) && (item.kind === "tool" ? !item.input && !item.server : item.kind === "fileChange" && !item.changes.some((change) => change.path));
+/** A step whose input hasn't come yet: it has nothing to say. A skill or other tool says its name. */
+const blank = (item: Item) => running(item) && (item.kind === "tool" ? !item.input && !item.server && item.step !== "skill" && (item.step ?? "other") !== "other" : item.kind === "fileChange" && !item.changes.some((change) => change.path));
 
 type GroupState = { item: Group; turn: Turn | undefined; live?: Item; members: readonly Item[]; open: boolean; line: ReturnType<typeof liveLine> };
 
