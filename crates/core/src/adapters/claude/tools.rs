@@ -419,13 +419,14 @@ pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event>
                 _ => answer,
             }
         }
-        // The CLI's note that the agent's `cd` was undone, which it also ends `stderr` with: not output.
+        // The CLI's own words are no output: that a command printed nothing, or its `cd` was undone (`stderr` ends so too).
         None => {
             let out = text(&b["content"]);
             let (head, last) = out.rsplit_once('\n').unwrap_or(("", &out));
             let noted = s(result, &["stderr"]).trim_end().ends_with(last);
             match noted && last.starts_with("Shell cwd was reset to ") {
                 true => head.into(),
+                false if out == "(Bash completed with no output)" => String::new(),
                 false => out,
             }
         }

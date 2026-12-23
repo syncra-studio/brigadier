@@ -27,8 +27,12 @@ pub(super) fn next(
             true => "It returned no output.".into(),
             false => format!("Read its output with `brigadier read {id}#{at}` if needed."),
         };
+        let ran = match p.ran.is_empty() {
+            true => String::new(),
+            false => format!(", `{}`,", super::text::head(&p.ran, 200)),
+        };
         return format!(
-            "Your last {} call finished before the limit. Do not repeat it. {output} Continue with the next step.",
+            "Your last {} call{ran} finished before the limit. Do not repeat it. {output} Nothing after it ran. Continue with the next step.",
             tool.who
         );
     }

@@ -64,6 +64,8 @@ struct Past {
     asked: std::collections::HashMap<String, String>,
     /// Each tool entry's outcome and `tool_done` ref by its index in `entries`.
     outcomes: std::collections::HashMap<usize, (&'static str, String)>,
+    /// The command of the newest step, whose entry may name only the file it changed.
+    ran: String,
 }
 
 /// `tails`: a step's output also shows its end, not only its size and reference [D485].
@@ -250,6 +252,7 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         }));
         if let Some(id) = id.filter(|_| item["kind"] == "tool" && p.entries.len() > before) {
             steps.insert(id.to_string(), before);
+            p.ran = item["command"].as_str().unwrap_or("").into();
         }
     })?;
     (p.summary.iter_mut()).for_each(|s| s.2 = p.starts.len() - s.2);
