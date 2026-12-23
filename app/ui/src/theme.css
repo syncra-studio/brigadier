@@ -1946,6 +1946,18 @@
         (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold) +
         var(--side-panel-room, 0px) * (1 - var(--sidebar-fold))
     );
+    /* The row's window drag, let go over the settings panel's header: drag regions ignore stacking and the last one wins,
+       so the header's buttons can't take theirs back themselves. */
+    &::before {
+      --room: calc(var(--side-panel-room, 0px) * (1 - var(--sidebar-fold)));
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: calc(var(--tabs-start) - var(--room));
+      width: var(--room);
+      pointer-events: none;
+      -webkit-app-region: no-drag;
+    }
   }
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
