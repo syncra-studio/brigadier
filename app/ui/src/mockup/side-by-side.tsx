@@ -193,7 +193,7 @@ const Empty = ({ board, frame }: { board: Board; frame: BoardFrame }) => (
 /** The app as built from a design, beside it: live at its own address, its picture till that's up. */
 function Built({ session, board, frame, design, offline }: { session: string; board: Board; frame: BoardFrame; design: BoardDesign; offline: boolean }) {
   const [loaded, setLoaded] = useState("");
-  const live = !offline && frame.state !== "drawing" && /^https?:/i.test(frame.url);
+  const live = !offline && frame.state === "ready" && /^https?:/i.test(frame.url);
   const shot = frame.shot;
   const failed = frame.state === "failed";
   return (

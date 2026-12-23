@@ -4831,6 +4831,9 @@
 .design-place {
   width: calc(attr(data-width px) * var(--zoom));
 }
+.design-side .design-box {
+  width: 100%;
+}
 .design-side .design-page {
   width: calc(100% / var(--zoom));
   height: calc(100% / var(--zoom));
