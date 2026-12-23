@@ -18,7 +18,6 @@ import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
 import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
-import { pathsSeen, subscribePaths } from "../../../shared/markdown";
 
 /**
  * Where the session comes from: null while it loads. After find went to an island far up (`after` set), `newer` asks
@@ -125,8 +124,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     lastDated.current = { items: now, dated };
     return dated;
   }, [items]);
-  const found = useSyncExternalStore(subscribePaths, () => pathsSeen<{ path: string; at: string }>(id));
-  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null, found) : []), [lines, items, turns, work, open, after, found]);
+  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null) : []), [lines, items, turns, work, open, after]);
   const last = turnList?.at(-1);
   const running = (last?.status === "running" || Boolean(last?.held)) && !last?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;

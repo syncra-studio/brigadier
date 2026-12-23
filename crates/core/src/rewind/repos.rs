@@ -28,12 +28,6 @@ pub(super) fn stores(spec: &Spec) -> impl Iterator<Item = Store> {
     (folder::claims(&spec.dir).into_iter()).filter_map(|(_, rec)| Store::claim(&rec))
 }
 
-/// Every claimed repo's store, with the session as one working in its copy.
-pub(super) fn copies(spec: &Spec) -> impl Iterator<Item = (Store, Spec)> {
-    (folder::claims(&spec.dir).into_iter())
-        .filter_map(|(_, rec)| Some((Store::claim(&rec)?, in_copy(spec, &rec)?)))
-}
-
 /// A claim made during the open turn: the new copy is taken as that turn's start, so a rewind past
 /// the claim puts the repo back as it was claimed. The turn, if one is open.
 pub fn claimed(spec: &Spec, rec: &Path) -> Option<String> {
@@ -42,13 +36,7 @@ pub fn claimed(spec: &Spec, rec: &Path) -> Option<String> {
     if let Some(store) = Store::claim(rec)
         && let Ok(before) = store.capture()
     {
-        let _ = store.save(
-            &turn,
-            &Record {
-                before,
-                ..Record::default()
-            },
-        );
+        let _ = store.save(&turn, &Record { before, end: None });
     }
     Some(turn)
 }

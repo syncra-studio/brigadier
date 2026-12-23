@@ -21,15 +21,12 @@ pub fn switched(spec: &Spec, f: &Fold, cid: &str) {
     if !f.turn.is_none() {
         return;
     }
-    for store in super::edges(spec) {
+    for store in Store::of(spec)
+        .into_iter()
+        .chain(super::repos::stores(spec))
+    {
         if let Ok(before) = store.capture() {
-            let _ = store.save(
-                cid,
-                &Record {
-                    before,
-                    ..Record::default()
-                },
-            );
+            let _ = store.save(cid, &Record { before, end: None });
         }
     }
 }

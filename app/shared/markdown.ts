@@ -402,7 +402,6 @@ export const codeWord = (text: string) => text.trim();
 const CODE = /(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)/g;
 // A bare file name WORD can't read whole: `my photo.png`, `语言.png`, `a(b).png`.
 const NAMED = /\.[A-Za-z\d]{1,8}$/;
-const asksCode = (code: string) => code.includes("/") || NAMED.test(code);
 
 /**
  * What a whole answer asks Rust's `paths` about: its path-like words, links' targets (any but a `#part`: `[Read](README)`)
@@ -412,34 +411,27 @@ const asksCode = (code: string) => code.includes("/") || NAMED.test(code);
  * that go unasked.
  */
 export function refPaths(text: string): string[] {
-  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[2]!)).filter(asksCode);
+  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[2]!)).filter((code) => code.includes("/") || NAMED.test(code));
   const words = [...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish);
   const targets = linkTargets(text).map((target) => target.replace(LINE, "")).filter((target) => !target.startsWith("#"));
   return [...new Set([...targets, ...words])].slice(0, 200);
 }
 
-/**
- * What a reply's text links or shows as it is drawn: `refPaths`' words less those that draw as no link, in a fence, in
- * part of an inline code, a link's own label or an html tag; `shown`, its pictures' targets among them.
- */
-export function linkedPaths(text: string): { paths: string[]; shown: string[] } {
+/** The targets of the pictures a reply's text shows as it is drawn: none in a fence, an inline code or an html tag. */
+export function shownPictures(text: string): string[] {
   const codeAt = fenceWalk();
-  const codes: string[] = [];
   const prose = tidy(text)
     .split("\n")
     .map((line) => (codeAt(line) === null ? line : ""))
     .join("\n")
     .replace(/\[[^\]\n]*\](?=[(\[])/g, "[]")
-    .replace(CODE, (_, _ticks, code: string) => (codes.push(codeWord(code)), "` `"))
+    .replace(CODE, "` `")
     .replace(/<[a-z][\w-]*\s[^>\n]*=[^>\n]*>/gi, "");
-  const shown = prose.split("![](").slice(1).flatMap((rest) => linkTargets(`[](${rest}`).slice(0, 1));
-  const asked = codes.filter(asksCode).map((code) => code.replace(LINE, "")).filter(pathish);
-  return { paths: [...new Set([...refPaths(prose), ...asked])], shown };
+  return prose.split("![](").slice(1).flatMap((rest) => linkTargets(`[](${rest}`).slice(0, 1));
 }
 
 // What Rust's `paths` last found of each session's words, while the app runs: an answer drawn again (its session opened
-// again, its row back in view) has its links at once, never its plain words first, till the new reply comes. A word it
-// asked and didn't find is null, so one still unanswered is told apart.
+// again, its row back in view) has its links at once, never its plain words first, till the new reply comes.
 const EMPTY_PATHS: Record<string, unknown> = Object.freeze({});
 const seenPaths = new Map<string, Record<string, unknown>>();
 const pathListeners = new Set<() => void>();
@@ -447,15 +439,20 @@ export const subscribePaths = (listener: () => void) => {
   pathListeners.add(listener);
   return () => void pathListeners.delete(listener);
 };
-export const pathsSeen = <Hit>(owner: string | undefined): Record<string, Hit | null> => ((owner && seenPaths.get(owner)) || EMPTY_PATHS) as Record<string, Hit | null>;
+export const pathsSeen = <Hit>(owner: string | undefined): Record<string, Hit> => ((owner && seenPaths.get(owner)) || EMPTY_PATHS) as Record<string, Hit>;
 export function sawPaths(owner: string, paths: readonly string[], found: Record<string, unknown>) {
   const prev = seenPaths.get(owner);
   const seen = { ...prev };
   let changed = !prev;
   for (const path of paths) {
-    const next = Object.hasOwn(found, path) ? found[path] : null;
-    if (!changed && JSON.stringify(seen[path]) !== JSON.stringify(next)) changed = true;
-    seen[path] = next;
+    if (Object.hasOwn(found, path)) {
+      const next = found[path];
+      if (!changed && JSON.stringify(seen[path]) !== JSON.stringify(next)) changed = true;
+      seen[path] = next;
+    } else if (Object.hasOwn(seen, path)) {
+      changed = true;
+      delete seen[path];
+    }
   }
   if (!changed) return;
   seenPaths.set(owner, seen);

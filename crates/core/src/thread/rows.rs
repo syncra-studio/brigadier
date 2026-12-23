@@ -39,15 +39,7 @@ impl Thread {
     }
 
     pub(super) fn content(&mut self, item: &Value, kind: &str, ts: u64) {
-        let early = [
-            "hold",
-            "mockup",
-            "board",
-            "left",
-            "account",
-            "unsummarized",
-            "made",
-        ]; // Before any turn [D2028, C38].
+        let early = ["hold", "mockup", "board", "left", "account", "unsummarized"]; // Before any turn [D2028, C38].
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }

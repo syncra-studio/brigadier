@@ -155,7 +155,7 @@ pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<Stri
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
             let dir = core::session_dir(&data, &id);
-            let Ok(fence) = core::worktrees::lock(&dir) else {
+            let Ok(_fence) = core::worktrees::lock(&dir) else {
                 return;
             };
             if let (Ok(spec), Ok(f), false) = (
@@ -165,14 +165,6 @@ pub fn ends(data: &Path, rows: &BTreeMap<String, Value>, seen: &mut HashMap<Stri
             ) {
                 core::rewind::ends(&spec, &f.fold);
                 core::rewind::records::tidy(&spec);
-                drop(fence);
-                let live = |s: &Spec, f: &fold::Fold| {
-                    fold::live(f, owner::state(&data, &s.id), &s.dir, &procs::all())
-                };
-                core::rewind::made(&data, &spec, &f.fold, &live, &|note| {
-                    let sent = owner::call(&data, &id, json!({"op": "note", "data": note}));
-                    sent.is_ok_and(|reply| reply["ok"] == true)
-                });
             }
         });
     }

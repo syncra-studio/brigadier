@@ -1,8 +1,7 @@
 // Which rows the list draws, from the session and what the user has opened: drawing only, no thread rules.
 // Rust sends groups and work folds ready-made; this hides what a closed one covers and places the work header.
 import { baseName } from "./files";
-import { linkedPaths } from "./markdown";
-import { type Found, unlinked } from "./refs";
+import { shownPictures } from "./markdown";
 import { liveLine } from "./session/turn";
 import type { Item, Session, Setup, Turn, Work, WorkFold } from "./thread";
 import { foldKind } from "./words";
@@ -18,8 +17,6 @@ export type Line =
   | { type: "setup"; id: string; gap: Gap; setup: NonNullable<Session["setup"]> }
   /** A finished answer's actions, after the turn's rows. */
   | { type: "marks"; id: string; gap: Gap; item: Extract<Item, { kind: "message" }>; turn: Turn | undefined }
-  /** The files its turn made that aren't code, over its pictures and its reply; `item`, a row of that turn. */
-  | { type: "files"; id: string; gap: Gap; item: Item; turn: Turn; made: NonNullable<Turn["made"]> }
   /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first. */
   | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
   /**
@@ -72,8 +69,8 @@ const worked = (items: readonly Item[], at: number, turnId: string, kept: readon
   return false;
 };
 
-/** A drawn row's number in the session: a header's is its first folded row's; a turn's files and pictures, out of their place, have none. */
-export const numberOf = (line: Line): number | undefined => (line.type === "work" ? line.fold?.folded[0] : "item" in line && line.type !== "files" && !("pictures" in line) ? line.item.n : undefined);
+/** A drawn row's number in the session: a header's is its first folded row's; a turn's pictures, out of their place, have none. */
+export const numberOf = (line: Line): number | undefined => (line.type === "work" ? line.fold?.folded[0] : "item" in line && !("pictures" in line) ? line.item.n : undefined);
 
 const within = (n: number | undefined, [first, last]: [number, number]) => n !== undefined && n >= first && n <= last;
 
@@ -84,7 +81,7 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   if (!tail) return false;
   if (tail.type === "setup") return tail.setup.state === "running";
   if (tail.type === "work") return tail.open === false && tail.turn.id === last?.id;
-  if (tail.type === "marks" || tail.type === "files") return false;
+  if (tail.type === "marks") return false;
   if (tail.type === "group") return Boolean(tail.live || (tail.item.run && tail.turn?.status === "running" && !tail.turn.quiet));
   const { item } = tail;
   if (item.kind === "childAgent") return (tail.batch ?? [item]).some(running);
@@ -120,21 +117,18 @@ function latestTurn(items: readonly Item[], turns: ReadonlyMap<string, Turn>): s
   return undefined;
 }
 
-const NONE_FOUND: Found = {};
-
 /**
  * A function giving the lines to draw. `open` holds the ids of opened groups and work headers; everything else
  * stays closed. It walks again only from the turn where the items first differ from last time, so a streaming
  * update costs the last turn plus one pass of reference checks; a change to turns, work or `open` walks it all.
  * `hasNewer`: an island far up, whose newest turn isn't the thread's, so nothing opens as the latest.
- * `found`: what the session's words name (`pathsSeen`), so a file its reply links gets no box; a change to it walks it all.
  */
 export function lineMaker() {
-  let last: (Walk & { turns: ReadonlyMap<string, Turn>; work: ReadonlyMap<string, Work>; open: ReadonlySet<string>; found: Found; latest: string | undefined }) | null = null;
-  return (items: readonly Item[], turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, hasNewer = false, found: Found = NONE_FOUND): Line[] => {
+  let last: (Walk & { turns: ReadonlyMap<string, Turn>; work: ReadonlyMap<string, Work>; open: ReadonlySet<string>; latest: string | undefined }) | null = null;
+  return (items: readonly Item[], turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, hasNewer = false): Line[] => {
     const latest = hasNewer ? undefined : latestTurn(items, turns);
     let from = 0;
-    if (last && last.open === open && last.found === found) {
+    if (last && last.open === open) {
       const was = last;
       const sameMaps = was.turns === turns && was.work === work;
       const shared = Math.min(items.length, was.items.length);
@@ -169,8 +163,8 @@ export function lineMaker() {
       for (let at = kept; at < out.length; at++) if (seen.get(out[at]!.id) === at) seen.delete(out[at]!.id);
       walk = { items, out: out.slice(0, kept), starts: starts.slice(0, from), counts: counts.slice(0, from), seen };
     }
-    lines(walk, from > 0 ? last!.starts[from]! : 0, turns, work, open, latest, hasNewer, found);
-    last = { ...walk, turns, work, open, found, latest };
+    lines(walk, from > 0 ? last!.starts[from]! : 0, turns, work, open, latest, hasNewer);
+    last = { ...walk, turns, work, open, latest };
     return walk.out;
   };
 }
@@ -184,7 +178,7 @@ function oneFold(turn: Turn, work: Work): WorkFold {
   return { id: workKey(turn.id), kind, ms: work.ms, waitedMs: turn.waitedMs, folded: work.folded, kept: work.kept, denied: turn.denied ?? work.denied, openWhenLatest: kind === "stopped" || kind === "failed" };
 }
 
-function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, latest: string | undefined, hasNewer: boolean, found: Found): void {
+function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, latest: string | undefined, hasNewer: boolean): void {
   let fold: Fold | null = null;
   let group: { span: [number, number]; line: GroupLine } | null = null;
   let before: Item | undefined;
@@ -197,9 +191,8 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
   let next = 0;
   let headed = false;
   let input = -1;
-  // What the turn made, right above its reply: its files, then its pictures in one row, wherever they were made [f5].
+  // The turn's pictures, in one row right above its reply, wherever they were made [f5].
   let pictures: Picture[] = [];
-  let placed = false;
   let gathered = false;
   const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
   const end = () => {
@@ -235,15 +228,12 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     }
     return text;
   };
-  const together = (item: Item | undefined) => {
-    const made = placed || !turn?.made || isLive(turn) ? undefined : unlinked(turn.made, reply(), found);
-    placed = true;
-    if (turn && made && item && !turn.quiet) push({ type: "files", id: `${turn.id}:files`, gap: gap(item, false), item, turn, made });
+  const together = () => {
     // Made after the reply, they come under it.
     if (!pictures.length || gathered) return;
     gathered = true;
     // One the reply shows itself is drawn there alone. shortcut: known by its file's name, which the CLI makes up; a copy saved under another name still shows twice.
-    const shown = new Set(linkedPaths(reply()).shown.map(baseName));
+    const shown = new Set(shownPictures(reply()).map(baseName));
     pictures = pictures.filter((picture) => !(picture.progress === "done" && picture.name && shown.has(picture.name)));
     if (!pictures.length) return;
     push({ type: "item", id: `${pictures[0]!.turnId}:pictures`, gap: gap(pictures[0]!, false), item: pictures[0]!, turn, step: false, pictures, over: out.at(-1) });
@@ -267,7 +257,7 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
   // a turn stopped or failed before any output, or with actions turned down and no fold, still says so under its input.
   const finish = () => {
     const done = turn && !isLive(turn) ? work.get(turn.id) : undefined;
-    together(before);
+    together();
     if (turn && done) while (next < folds.length) place(turn, done, folds[next++]!);
     else if (turn && isLive(turn) && !turn.quiet && turn.workStart != null && !headed && !seen.has(workKey(turn.id))) header(turn, workKey(turn.id), undefined, {});
     else if (turn && !isLive(turn) && !headed && input >= 0 && out.length === input && (turn.status !== "done" || turn.denied)) header(turn, workKey(turn.id), undefined, {});
@@ -291,7 +281,6 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       headed = false;
       input = -1;
       pictures = [];
-      placed = false;
       gathered = false;
       woke = opens(item) ? null : item.turnId;
     } else if (opens(item)) end();
@@ -380,7 +369,7 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       marks = { type: "marks", id: `${item.id}:marks`, gap: "step", item, turn };
     }
     // Over the reply, still being written too.
-    if (item.kind === "message" && item.role === "assistant" && (item.final || (live && at === items.length - 1))) together(item);
+    if (item.kind === "message" && item.role === "assistant" && (item.final || (live && at === items.length - 1))) together();
     // The CLI's subagents started one after another are one row [D103].
     const last = out.at(-1);
     if (item.kind === "childAgent" && last?.type === "item" && last.item.kind === "childAgent" && last.item.turnId === item.turnId) {

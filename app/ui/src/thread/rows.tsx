@@ -12,7 +12,6 @@ import { ForkAction, ForkedLine } from "../session/fork";
 import { FailedNotice, GoOn, PluginSignIn } from "../session/notices";
 import { SetupRow } from "../components/thread/setup";
 import { DrawBoundary } from "../components/thread/error-state";
-import { Files } from "../components/thread/files";
 import { Pictures } from "../components/thread/pictures";
 import { PeerRow } from "../peers/live";
 import { OvernightRow } from "../sessions/overnight-row";
@@ -47,8 +46,6 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <AnswerMarks text={props.item.text} time={props.item.sentAt} fork={fork} older={props.older} />
       ) : props.type === "work" ? (
         <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} open={props.open} onToggle={props.onToggle} />
-      ) : props.type === "files" ? (
-        <Files {...props.made} />
       ) : props.type === "group" ? (
         <GroupLine {...props} />
       ) : props.item.kind === "switch" ? (

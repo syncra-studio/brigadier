@@ -7,7 +7,6 @@ import { space } from "../theme";
 import type { Gap, Line } from "../../../app/shared/lines";
 import { Body } from "./rows/body";
 import { DrawingRow } from "./rows/drawing";
-import { Files } from "./rows/files";
 import { AnswerMarks } from "./rows/message";
 import { ErrorState, s } from "./rows/parts";
 import { SetupRow } from "./rows/setup";
@@ -33,8 +32,6 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
           <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} />
         ) : line.type === "work" ? (
           <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} open={line.open} onToggle={onToggle} />
-        ) : line.type === "files" ? (
-          <Files keep={line.id} {...line.made} />
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />
         ) : line.item.kind === "drawing" ? (

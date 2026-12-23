@@ -6,7 +6,6 @@
 mod active;
 mod edits;
 pub mod fork;
-mod made;
 pub(crate) mod modes;
 mod names;
 mod night;
@@ -23,7 +22,6 @@ use crate::{Call, CallIn, Spec, as_run, session, session_dir, worktrees, write_a
 pub use active::{Active, read_active};
 use brigadier_frames::log::now_ms;
 pub use fork::{end_of, now_of, write_into, write_shot};
-pub use made::made;
 pub use night::{night_ends, night_starts};
 use plan::plan_for;
 pub use plan::{Merged, preview};
@@ -84,13 +82,6 @@ fn refused(error: &str, message: impl Into<String>) -> Value {
     json!({"ok": false, "error": error, "message": message.into()})
 }
 
-/// The stores a turn's two edges are kept in.
-fn edges(spec: &Spec) -> impl Iterator<Item = Store> {
-    (Store::of(spec).into_iter())
-        .chain(Store::scratch(spec))
-        .chain(repos::stores(spec))
-}
-
 /// Takes the folder as a new turn starts, once the last one's end is settled. Called only where
 /// no turn is open; a snapshot that fails leaves that turn keep-only and the message still goes.
 pub fn before(spec: &Spec, f: &Fold, cid: &str) {
@@ -98,18 +89,12 @@ pub fn before(spec: &Spec, f: &Fold, cid: &str) {
         return;
     }
     let at = now_ms();
-    for store in edges(spec) {
+    for store in Store::of(spec).into_iter().chain(repos::stores(spec)) {
         let end = store.ended(f, at);
         if store.load(cid).is_none()
             && let Ok(before) = end.map_or_else(|| store.capture(), Ok)
         {
-            let _ = store.save(
-                cid,
-                &Record {
-                    before,
-                    ..Record::default()
-                },
-            );
+            let _ = store.save(cid, &Record { before, end: None });
         }
     }
 }
@@ -117,7 +102,7 @@ pub fn before(spec: &Spec, f: &Fold, cid: &str) {
 /// Takes the folder as the last turn ended, each store judged from when this pass began.
 pub fn ends(spec: &Spec, f: &Fold) {
     let at = now_ms();
-    for store in edges(spec) {
+    for store in Store::of(spec).into_iter().chain(repos::stores(spec)) {
         store.ended(f, at);
     }
 }
