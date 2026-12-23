@@ -46,7 +46,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
   const online = Boolean(daemon);
   const { list, checking, error: checkError } = useAgents();
   const accounts = useAccounts();
-  const setup = useAgentSetup(list, online);
+  const setup = useAgentSetup(list, daemon);
   const { failed, act } = useFailed();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);

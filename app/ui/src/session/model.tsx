@@ -13,7 +13,7 @@ import { ModelPill } from "../components/composer/model-pill";
 import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { SwitchDivider } from "../components/thread/cards";
 import { ChangeLine } from "../components/thread/line";
-import { threadSource } from "../daemon";
+import { threadSource, useOnline } from "../daemon";
 import { useStart } from "../home/start";
 import { errorText, run } from "../onboarding/api";
 import { readRouting } from "../settings/routing";
@@ -140,6 +140,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const [error, setError] = useState<string | null>(null);
   const [setUp, setSetUp] = useState<string | null>(null);
   const asked = useRef(0);
+  const daemon = useOnline();
 
   const load = () => {
     const mine = ++asked.current;
@@ -160,7 +161,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     // Home opens this view before Rust has made the session and its worktree: until then the last list names its model.
     if (!offline && !starting) load();
     return () => { asked.current++; };
-  }, [scope, offline, starting]);
+  }, [scope, offline, daemon, starting]);
   // An agent or its models changed in Settings: listed again at once.
   useEffect(() => {
     if (offline || starting) return;

@@ -3,7 +3,7 @@
 use super::{Fold, Owner};
 use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -41,13 +41,15 @@ pub struct Live {
     pub now: u64,
 }
 
-/// Every recorded group that still has a live member, checked by start time. A set of live group
-/// ids first, so a session with thousands of spawns costs a lookup per group.
+/// Every recorded group that still has a live member, checked by start time. Uses the pass-scoped
+/// process-group index inside `procs::scope()` so each session does a lookup per group.
 pub fn live_groups<'a>(fold: &'a Fold, all: &[procs::Proc]) -> Vec<&'a (i32, u64, String)> {
-    let pgids: BTreeSet<i32> = all.iter().map(|p| p.pgid).collect();
+    if fold.groups.is_empty() {
+        return vec![];
+    }
     fold.groups
         .iter()
-        .filter(|&&(g, s, _)| pgids.contains(&g) && !procs::group(all, g, s).is_empty())
+        .filter(|&&(g, s, _)| procs::has_pgid(all, g) && !procs::group(all, g, s).is_empty())
         .collect()
 }
 
@@ -156,6 +158,9 @@ fn left_running(
     mine: &[procs::Proc],
     dir: &Path,
 ) -> Vec<Job> {
+    if mine.is_empty() {
+        return vec![];
+    }
     #[cfg(windows)]
     let all = &with_leaders(dir, all);
     // The same stand-in parents, so `kept`'s walk from one of `mine` takes them too.
@@ -167,6 +172,8 @@ fn left_running(
                 .unwrap_or(p)
         })
         .collect::<Vec<_>>();
+    let by_pid: HashMap<i32, &procs::Proc> = all.iter().map(|p| (p.pid, p)).collect();
+    let mine_pids: HashSet<i32> = mine.iter().map(|p| p.pid).collect();
     let below: BTreeSet<i32> = (child.map(|c| procs::descendants(all, c)))
         .into_iter()
         .flatten()
@@ -175,7 +182,7 @@ fn left_running(
     let adapter = (fold.child.as_ref()).and_then(|c| crate::adapters::get(&c.backend));
     let helpers = adapter.map_or(&[][..], |a| a.helpers());
     let own = |p: &procs::Proc| {
-        let argv = procs::args(p.pid).map(|a| a.0).unwrap_or_default();
+        let argv = procs::argv(p.pid).unwrap_or_default();
         let name = argv.first().map(|a| procs::program_name(a));
         name.is_some_and(|n| helpers.contains(&n)) || adapter.is_some_and(|a| a.owns(&argv))
     };
@@ -185,13 +192,13 @@ fn left_running(
     let backend = fold.child.as_ref().map_or("", |c| c.backend.as_str());
     let lines = std::cell::OnceCell::new();
     // An MCP server whose CLI is gone, launchd's or the system's since a rebirth, is still one.
-    let orphan = |p: &procs::Proc| !mine.iter().any(|q| q.pid == p.ppid);
+    let orphan = |p: &procs::Proc| !mine_pids.contains(&p.ppid);
     let started = |p: &procs::Proc| {
         own(p)
             || ((cli.contains(&p.ppid) || orphan(p))
                 && (procs::stdio(p.pid).is_some() || !procs::STDIO_KNOWN)
                 && {
-                    let argv = procs::args(p.pid).map(|a| a.0).unwrap_or_default();
+                    let argv = procs::argv(p.pid).unwrap_or_default();
                     let lines = lines.get_or_init(|| mcp_lines(dir, fold, backend));
                     lines.iter().any(|l: &Vec<String>| runs(&argv, l))
                 })
@@ -210,8 +217,8 @@ fn left_running(
                     || !procs::STDIO_KNOWN
                     || (pipes.is_some() && procs::stdio(at.pid) == pipes);
             }
-            match all.iter().find(|q| q.pid == at.ppid) {
-                Some(q) if !cli.contains(&q.pid) => at = *q,
+            match by_pid.get(&at.ppid) {
+                Some(&q) if !cli.contains(&q.pid) => at = *q,
                 _ => return false,
             }
         }
@@ -310,7 +317,7 @@ fn left_running(
 /// gone, as a test copy's is with the build it ran from.
 pub fn brigadier(pid: i32) -> Option<&'static str> {
     let exe = (procs::exe(pid).filter(|e| e.exists()))
-        .or_else(|| procs::args(pid)?.0.first().map(Into::into))?;
+        .or_else(|| procs::argv(pid)?.first().map(Into::into))?;
     let name = exe.file_stem().and_then(|n| n.to_str());
     ["brigadierd", "brigadier-host"]
         .into_iter()
@@ -336,7 +343,7 @@ fn with_leaders(dir: &Path, all: &[procs::Proc]) -> Vec<procs::Proc> {
 /// A job's command: a shell's own child when it has one, else the shell's script.
 fn label(all: &[procs::Proc], mut pid: i32) -> String {
     loop {
-        let argv = procs::args(pid).map(|a| a.0).unwrap_or_default();
+        let argv = procs::argv(pid).unwrap_or_default();
         let name = |a: &String| procs::program_name(a).trim_start_matches('-').to_string();
         let shell = argv
             .first()
@@ -391,6 +398,7 @@ pub fn end(tree: &[(i32, u64)], grace: Duration) {
 
 /// `dir`: the session's own folder.
 pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live {
+    let _scope = procs::scope();
     let child = fold
         .child
         .as_ref()
@@ -402,9 +410,9 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
             .filter(|p| !p.stopped && !console(p))
             .count()
     });
-    let members: usize = live_groups(fold, all)
-        .iter()
-        .map(|&&(g, s, _)| {
+    let members: usize = (fold.groups.iter())
+        .filter(|&&(g, _, _)| procs::has_pgid(all, g))
+        .map(|&(g, s, _)| {
             procs::group(all, g, s)
                 .iter()
                 .filter(|p| !console(p))

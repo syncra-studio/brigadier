@@ -32,9 +32,7 @@ pub fn info(pid: i32) -> Option<Proc> {
     })
 }
 
-/// A process's arguments and the environment it was started with, from the kernel. Only the
-/// same user's processes answer.
-pub fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
+fn procargs2(pid: i32) -> Option<(usize, Vec<u8>)> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let null = std::ptr::null_mut();
@@ -46,11 +44,34 @@ pub fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
     if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, at, &mut size, null, 0) } != 0 {
         return None;
     }
+    buf.truncate(size);
     let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?) as usize;
+    Some((argc, buf))
+}
+
+/// A process's arguments from the kernel, without decoding its environment.
+pub(super) fn argv(pid: i32) -> Option<Vec<String>> {
+    let (argc, buf) = procargs2(pid)?;
+    let mut words = buf[4..].split(|b| *b == 0);
+    words.next()?;
+    Some(
+        words
+            .skip_while(|w| w.is_empty())
+            .take(argc)
+            .filter(|w| !w.is_empty())
+            .map(|w| String::from_utf8_lossy(w).into_owned())
+            .collect(),
+    )
+}
+
+/// A process's arguments and the environment it was started with, from the kernel. Only the
+/// same user's processes answer.
+pub(super) fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
+    let (argc, buf) = procargs2(pid)?;
     // The program's path and its padding, then argv, then the environment, each NUL-ended. A
     // process that retitled itself (npm) zeroed its args: those are empty words, never the
     // environment's first.
-    let mut words = buf[4..size].split(|b| *b == 0);
+    let mut words = buf[4..].split(|b| *b == 0);
     words.next()?;
     let mut words = words
         .skip_while(|w| w.is_empty())
@@ -84,7 +105,7 @@ pub(super) fn short(pid: i32) -> Option<(i32, Vec<u8>)> {
 }
 
 /// The file a process runs.
-pub fn exe(pid: i32) -> Option<std::path::PathBuf> {
+pub(super) fn exe(pid: i32) -> Option<std::path::PathBuf> {
     let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
     buf.truncate(usize::try_from(n).ok().filter(|n| *n > 0)?);
@@ -145,7 +166,7 @@ pub fn listening(pid: i32) -> BTreeSet<u16> {
 /// The pipe or socket ends a process has as its stdin and stdout, by the kernel's own ids: the same
 /// in another one it passed them on to. Node's children get socket pairs. None when either is
 /// neither.
-pub fn stdio(pid: i32) -> Option<[u64; 2]> {
+pub(super) fn stdio(pid: i32) -> Option<[u64; 2]> {
     // `struct pipe_fdinfo` and `struct socket_fdinfo`, which libc has no type for: each one's
     // flavor and size; both have the end's id, `pipe_handle` or `soi_so`, at the same place, as
     // u64s (`sys/proc_info.h`).

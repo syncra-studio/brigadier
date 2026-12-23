@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use std::io;
 use std::path::Path;
 
-use super::{LOCK, walled};
+use super::{LOCK, read_file, throwaway, walled, write_file};
 
 const SERVICE: &str = "Brigadier";
 /// errSecItemNotFound.
@@ -23,25 +23,26 @@ fn fail(what: &str) -> impl Fn(security_framework::base::Error) -> io::Error {
     }
 }
 
-/// The login keychain; a hidden instance's throwaway file instead, never on the default data folder
-/// [D416].
+/// The login keychain, never for an instance on a data folder of its own [D416].
 fn keychain() -> io::Result<SecKeychain> {
     if walled() {
         return Err(io::Error::other(
             "Brigadier's Keychain item: this instance has its own data folder (BRIGADIER_DATA) and no BRIGADIER_KEYCHAIN, so it doesn't use your login keychain.",
         ));
     }
-    match std::env::var_os("BRIGADIER_DATA").and(std::env::var_os("BRIGADIER_KEYCHAIN")) {
-        Some(file) => SecKeychain::open(file),
-        None => SecKeychain::default(),
-    }
-    .map_err(fail("open"))
+    SecKeychain::default().map_err(fail("open"))
 }
 
 /// The whole payload; empty when there is no item, or none can be read here.
 pub fn read(data: &Path) -> io::Result<Map<String, Value>> {
     if walled() {
         return Ok(Map::new());
+    }
+    if let Some(file) = throwaway() {
+        return match read_file(&file)? {
+            Some(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            None => Ok(Map::new()),
+        };
     }
     match keychain()?.find_generic_password(SERVICE, &data.display().to_string()) {
         Ok((bytes, _)) => serde_json::from_slice(&bytes)
@@ -61,6 +62,10 @@ pub fn update(data: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> io::
     after.retain(|_, v| v.as_object().is_some_and(|o| !o.is_empty()));
     if after == before {
         return Ok(());
+    }
+    if let Some(file) = throwaway() {
+        let bytes = (!after.is_empty()).then(|| serde_json::to_vec(&after));
+        return write_file(&file, bytes.transpose()?.as_deref());
     }
     let (chain, account) = (keychain()?, data.display().to_string());
     let found = chain.find_generic_password(SERVICE, &account).map(|f| f.1);

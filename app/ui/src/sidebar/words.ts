@@ -51,3 +51,28 @@ export function useStatusWords(row: SessionRow): string | null {
   }, [ahead]);
   return statusWords(row);
 }
+
+function sameVal(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameVal(v, b[i]));
+  const ak = Object.keys(a as Record<string, unknown>);
+  if (ak.length !== Object.keys(b as Record<string, unknown>).length) return false;
+  return ak.every((k) => Object.hasOwn(b, k) && sameVal((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** Whether two session rows draw the same in the sidebar and tab bar (ignoring stream-tick fields). */
+export function sameSidebarRow(a: SessionRow, b: SessionRow): boolean {
+  if (a === b) return true;
+  const lhs = a as Record<string, unknown>;
+  const rhs = b as Record<string, unknown>;
+  let seen = 0;
+  for (const key of Object.keys(lhs)) {
+    if (key === "updated" || key === "items") continue;
+    if (!Object.hasOwn(rhs, key) || !sameVal(lhs[key], rhs[key])) return false;
+    seen++;
+  }
+  let other = 0;
+  for (const key of Object.keys(rhs)) if (key !== "updated" && key !== "items") other++;
+  return seen === other;
+}

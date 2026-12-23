@@ -151,28 +151,32 @@ pub(crate) fn publish(
     }
     s.n += delta as u64;
     s.ready = true;
-    let mut update = json!({"n": s.n, "rows": rows, "gone": gone, "projects": projects,
-        "projects_gone": projects_gone, "lid": s.lid, "indexing": s.indexing, "usage": s.usage,
-        "routing": s.routing, "pulls": s.pulls});
-    // Each whole when it changed (spaces.ts).
-    if spaces_moved {
-        update["spaces"] = json!(saved.spaces);
-    }
-    if inbox_moved {
-        update["inbox"] = saved.inbox_sent();
-    }
-    if folders_moved {
-        update["folders"] = json!(saved.folders);
-    }
-    if pulls_moved {
-        update["pull_prefs"] = json!(saved.pull_prefs);
-    }
+    let update = delta.then(|| {
+        let mut update = json!({"n": s.n, "rows": rows, "gone": gone, "projects": projects,
+            "projects_gone": projects_gone, "lid": s.lid, "indexing": s.indexing, "usage": s.usage,
+            "routing": s.routing, "pulls": s.pulls});
+        // Each whole when it changed (spaces.ts).
+        if spaces_moved {
+            update["spaces"] = json!(saved.spaces);
+        }
+        if inbox_moved {
+            update["inbox"] = saved.inbox_sent();
+        }
+        if folders_moved {
+            update["folders"] = json!(saved.folders);
+        }
+        if pulls_moved {
+            update["pull_prefs"] = json!(saved.pull_prefs);
+        }
+        if picks_moved {
+            update["picks"] = json!(picks);
+        }
+        update.to_string()
+    });
     if picks_moved {
-        update["picks"] = json!(picks);
         s.picks = picks;
     }
     s.spaces = saved;
-    let update = update.to_string();
     let mut subs = std::mem::take(&mut s.subs);
     subs.retain(|_, sub| match sub.waiting.take() {
         Some(re) if s.indexing && !sub.partial => {
@@ -180,7 +184,9 @@ pub(crate) fn publish(
             true
         }
         Some(re) => sub.out.send(snapshot(&re, &s)).is_ok(),
-        None => !delta || sub.out.send(update.clone()).is_ok(),
+        None => update
+            .as_ref()
+            .is_none_or(|msg| sub.out.send(msg.clone()).is_ok()),
     });
     s.subs = subs;
     // Release `state.lock()` before running git/filesystem lookups in `git::turned` and `prs::turned`.
