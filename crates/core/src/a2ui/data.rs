@@ -2,8 +2,16 @@
 
 use super::compile::{catalog_id, err, parse_obj, surface_id};
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
+
+/// The fields of `from` a widget takes as they are.
+fn picked(from: &Value, keys: &[&str]) -> Map<String, Value> {
+    keys.iter()
+        .filter(|key| !from[**key].is_null())
+        .map(|key| (key.to_string(), from[*key].clone()))
+        .collect()
+}
 
 /// Compile `brigadier a2ui table <JSON>` into a canonical A2UI v1.0 `createSurface`.
 pub fn table(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
@@ -12,7 +20,10 @@ pub fn table(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
     let raw_rows = spec["rows"]
         .as_array()
         .ok_or_else(|| err("`table` needs a \"rows\" array."))?;
-    let all_sortable = spec["sortable"] == Value::Bool(true);
+    // Every column sorts unless the spec names which.
+    let all_sortable = spec["sortable"]
+        .as_bool()
+        .unwrap_or(spec["sortable"].is_null());
     let sortable_set: HashSet<String> = spec["sortable"]
         .as_array()
         .into_iter()
@@ -22,6 +33,7 @@ pub fn table(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
         .collect();
 
     let mut columns: Vec<(String, String, bool)> = Vec::new();
+    let mut looks = HashMap::new();
     if let Some(cols) = spec["columns"].as_array() {
         for (i, col) in cols.iter().enumerate() {
             match col {
@@ -42,10 +54,10 @@ pub fn table(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
                         .and_then(Value::as_str)
                         .filter(|s| !s.is_empty())
                         .unwrap_or(label);
-                    let sort = all_sortable
-                        || obj.get("sortable") == Some(&Value::Bool(true))
-                        || sortable_set.contains(key)
-                        || sortable_set.contains(label);
+                    let sort = obj.get("sortable").and_then(Value::as_bool).unwrap_or(
+                        all_sortable || sortable_set.contains(key) || sortable_set.contains(label),
+                    );
+                    looks.insert(key.to_string(), picked(col, &["width", "wide"]));
                     columns.push((key.into(), label.into(), sort));
                 }
                 _ => return Err(err(format!("Column #{i} must be a string or object."))),
@@ -88,9 +100,15 @@ pub fn table(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
 
     let col_json: Vec<Value> = columns
         .iter()
-        .map(|(k, l, s)| json!({"key": k, "label": l, "sortable": s}))
+        .map(|(k, l, s)| {
+            let mut col = looks.remove(k).unwrap_or_default();
+            col.insert("key".into(), k.clone().into());
+            col.insert("label".into(), l.clone().into());
+            col.insert("sortable".into(), (*s).into());
+            Value::Object(col)
+        })
         .collect();
-    let searchable = spec["searchable"].as_bool().unwrap_or(rows.len() >= 5);
+    let searchable = spec["searchable"].as_bool().unwrap_or(rows.len() >= 8);
     let title = spec["title"].as_str().unwrap_or("");
     let description = spec["description"].as_str().unwrap_or("");
 
@@ -103,6 +121,17 @@ pub fn table(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
     });
     if !title.is_empty() {
         table_node["title"] = title.into();
+    }
+    for (key, value) in picked(&spec, &["subtitle", "label", "expected"]) {
+        table_node[key] = value;
+    }
+    // Sorted by a column's key or its label, as `sortable` names them.
+    let sort = &spec["sort"];
+    if let Some(by) = sort.as_str().or_else(|| sort["key"].as_str())
+        && let Some((key, _, _)) = columns.iter().find(|(k, l, _)| k == by || l == by)
+    {
+        let direction = sort["direction"].as_str().unwrap_or("ascending");
+        table_node["sort"] = json!({"key": key, "direction": direction});
     }
     let components = if description.is_empty() {
         vec![table_node]
@@ -154,7 +183,6 @@ pub fn chart(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
         }
     };
     let title = spec["title"].as_str().unwrap_or("");
-    let subtitle = spec["subtitle"].as_str().unwrap_or("");
     let stats = spec["stats"].as_array().filter(|a| !a.is_empty());
 
     let chart_id = if stats.is_some() { "chart" } else { "root" };
@@ -176,12 +204,11 @@ pub fn chart(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
         }
         chart_node.insert("values".into(), Value::Array(values.clone()));
     } else {
-        if !title.is_empty() {
-            chart_node.insert("title".into(), title.into());
+        // Over its figures, the card says what both are.
+        if stats.is_none() {
+            chart_node.extend(picked(&spec, &["title", "subtitle"]));
         }
-        if !subtitle.is_empty() {
-            chart_node.insert("subtitle".into(), subtitle.into());
-        }
+        chart_node.extend(picked(&spec, &["unit"]));
         let mut points = Vec::new();
         if let Some(data) = spec["data"].as_array() {
             for pt in data {
@@ -192,6 +219,9 @@ pub fn chart(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
                         let mut p = json!({"x": x, "y": y});
                         if let Some(s) = obj.get("series").and_then(Value::as_str) {
                             p["series"] = s.into();
+                        }
+                        if obj.get("highlight") == Some(&Value::Bool(true)) {
+                            p["highlight"] = true.into();
                         }
                         points.push(p);
                     }
@@ -232,16 +262,17 @@ pub fn chart(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
                 "label": st["label"].as_str().unwrap_or(""),
                 "value": st["value"]
             });
-            if let Some(delta) = st["delta"].as_str() {
-                node["delta"] = delta.into();
+            for (key, value) in picked(st, &["delta", "trend", "tone"]) {
+                node[key] = value;
             }
             stat_ids.push(Value::String(sid_i));
             components.push(node);
         }
-        components.insert(
-            0,
-            json!({"id": "root", "component": "Column", "children": ["stats", "chart"]}),
-        );
+        let mut root = json!({"id": "root", "component": "Card", "children": ["stats", "chart"]});
+        for (key, value) in picked(&spec, &["title", "subtitle"]) {
+            root[key] = value;
+        }
+        components.insert(0, root);
         components.insert(
             1,
             json!({"id": "stats", "component": "Grid", "children": stat_ids}),
