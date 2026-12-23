@@ -26,7 +26,7 @@ import { useThreadSession } from "./session-context";
 import { ViewImage } from "./view-image";
 
 /** A `paths` hit as the phone gets it: no Mac path but an outside one's, which only power (e) lets it see (D81). */
-type Hit = { path: string; at?: string; folder: boolean; image: boolean; outside?: boolean; opens?: boolean };
+export type Hit = { path: string; at?: string; folder: boolean; image: boolean; outside?: boolean; opens?: boolean };
 type RefScopeValue = {
   owner: string | undefined;
   found: Record<string, Hit>;
@@ -38,6 +38,19 @@ type RefScopeValue = {
 const RefScope = createContext<RefScopeValue | null>(null);
 /** The phone's `paths` asks, one at a time: the Mac answers a device's second while one runs with `busy`. */
 let asking: Promise<unknown> = Promise.resolve();
+/** Asked again a second on while `busy`: a lookup from before a reconnect still holds this phone's turn. None once not `live`. */
+export function askPaths(owner: string, paths: readonly string[], live: () => boolean) {
+  const next = asking.then(async () => {
+    while (live()) {
+      const reply = await ask({ op: "paths", owner, paths });
+      if (reply.error !== "busy") return reply;
+      await new Promise((wake) => setTimeout(wake, 1000));
+    }
+    return null;
+  });
+  asking = next.catch(() => {});
+  return next;
+}
 
 const askedFor = new Map<string, Set<string>>();
 /** Finished `done` lookups already refreshed once per session+path so scrolling/reopening never spams `paths` RPCs. */
@@ -83,17 +96,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
       for (const path of paths) asked.add(path);
       // A sample screen's canned answer, else the Mac's.
       const sample = canned.reply?.(["paths", who]);
-      // Asked again a second on while `busy`: a lookup from before a reconnect still holds this phone's turn.
-      const mac = async () => {
-        while (liveRef.current) {
-          const reply = await ask({ op: "paths", owner: who, paths });
-          if (reply.error !== "busy") return reply;
-          await new Promise((wake) => setTimeout(wake, 1000));
-        }
-        return null;
-      };
-      const next = sample ? Promise.resolve(sample) : asking.then(mac);
-      if (!sample) asking = next.catch(() => {});
+      const next = sample ? Promise.resolve(sample) : askPaths(who, paths, () => liveRef.current);
       void next.then((reply) => {
         if (!reply?.ok) {
           for (const path of paths) asked.delete(path);
