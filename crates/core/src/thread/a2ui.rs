@@ -280,6 +280,20 @@ impl Thread {
         self.changed_items.insert(at);
     }
 
+    /// Takes back each answer the status fold says its agent never confirmed: refused, its agent
+    /// gone before it read it, or a Recover that couldn't tell. One sent again inside another input
+    /// (`as`) stays.
+    pub(super) fn a2ui_refused(&mut self) {
+        let refused = |cid: &&String| {
+            (self.fold.replies.get(*cid))
+                .is_some_and(|r| !r["error"].is_null() && !r["as"].is_string())
+        };
+        let gone: Vec<_> = self.claims.keys().filter(refused).cloned().collect();
+        for cid in gone {
+            self.a2ui_withdraw(&cid);
+        }
+    }
+
     fn a2ui_update(&mut self, at: usize, messages: &[Value]) {
         let Some(saved) = self.items[at]["messages"].as_array_mut() else {
             return;

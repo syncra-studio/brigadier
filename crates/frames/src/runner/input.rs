@@ -41,10 +41,15 @@ impl Runner {
         let data = json!({"cid": cid, "origin": origin, "text": req["text"], "backend": req["backend"], "retry_of": req["retry_of"], "switch": req["switch"], "parts": req["parts"],
                           "setup": req["setup"], "steer": req["steer"], "delivery": req["delivery"], "control": req["control"], "ack": req["ack"], "review": req["review"], "starts_child": req["op"] == "spawn", "direct": req["direct"], "renewing": req["renewing"], "took": req["took"]});
         // A control message (an answer, a steer, a stop) was judged on the log at `if_len`: it is
-        // claimed only if nothing reached the log since, in the same lock as its intent [D159].
+        // claimed only if nothing reached the log since, in the same lock as its intent [D159]. A
+        // steer goes in while its agent writes, so the agent's own output since doesn't count.
         let appended = {
             let mut log = self.log.lock().unwrap();
-            if req["if_len"].as_u64().is_some_and(|len| len != log.len) {
+            let moved = |len| match req["steer"] == true {
+                true => log.acted > len,
+                false => log.len != len,
+            };
+            if req["if_len"].as_u64().is_some_and(moved) {
                 return Some(fail("changed"));
             }
             log.append(log::INTENT, data.to_string().as_bytes(), true)
