@@ -56,6 +56,7 @@ export function UserBubble({
   dated = false,
   older = true,
   under = false,
+  steer = false,
   files,
   owner,
   parts,
@@ -87,6 +88,8 @@ export function UserBubble({
   older?: boolean;
   /** Another message right under it: its actions show beside it, taking no row, so the two stack [D193]. */
   under?: boolean;
+  /** Sent into a running turn: its actions take no row either, so the space over and under it is the same. */
+  steer?: boolean;
   /** Its files, above the bubble. */
   files?: ReactNode;
   /** The session (or Home's draft) its files are kept in. */
@@ -140,7 +143,7 @@ export function UserBubble({
   const collapsed = clipped && !more;
   const side = stacked ? "items-start" : "items-end";
   // Beside it only where there's room: the stacked layout's bubble takes the full column.
-  const beside = under && !stacked;
+  const beside = (under || steer) && !stacked;
   return (
     <div className={cx("group/user flex flex-col gap-y-1", side)}>
       {dated && time !== undefined && <TimeSeparator at={time} />}
@@ -193,11 +196,11 @@ export function UserBubble({
         )}
         {/* Hover-only, its space kept so nothing shifts; a failed or unconfirmed message's stay in view. 26 squares 2 apart,
             4 under the bubble and 4 over the next row's gap, so the next row sits 46 under it [D84]; with a message right
-            under it, beside the bubble, so that one sits 12 under it [D193, D194]. */}
+            under it, beside the bubble, so that one sits 12 under it [D193, D194]; a steer's beside it too, or in its gap. */}
         <div
           className={cx(
             "flex items-center gap-0.5 text-muted-foreground",
-            beside ? "absolute end-full bottom-0 me-1 whitespace-nowrap" : "mb-1",
+            beside ? "absolute end-full bottom-0 me-1 whitespace-nowrap" : steer && !under ? "absolute start-0 top-full" : "mb-1",
             older && !failed && !unconfirmed && "opacity-0 transition-opacity group-focus-within/user:opacity-100 group-hover/user:opacity-100",
           )}
         >

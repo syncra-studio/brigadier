@@ -156,12 +156,11 @@ impl Thread {
                     }
                     return;
                 }
-                let at = self.items.len();
                 let mut row = json!({"kind": "team", "word": "started", "workers": ids});
                 if let Some(id) = item["id"].as_str() {
                     row["names"] = json!({id: item["title"]});
                 }
-                self.team_row(row, ts);
+                let at = self.team_row(row, ts);
                 if let Some(id) = item["id"].as_str() {
                     self.runs.insert(id.into(), at);
                 }

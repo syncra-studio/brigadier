@@ -31,32 +31,44 @@ export function slid(scroller: Element) {
   return clip && rows ? rows.getBoundingClientRect().top - clip.getBoundingClientRect().top : 0;
 }
 
-/** A fold removes rows above the last reply at the same time as it adds the answer below.
- * Ease from the last visible row that survived, not from the list's change in height. */
-export function foldSlide() {
+/** Rows go and come above and under those that stay: ease from the last visible row that survived, not from the
+ * list's change in height, so rows folded above others that stand still never move them. */
+export function survivors() {
   const seen = new Map<string, number>();
-  return (el: HTMLElement | null, running: boolean) => {
-    if (!el || reduced()) return seen.clear();
-    if (!running && !seen.size) return;
-    const rows = el.firstElementChild?.firstElementChild;
-    if (!rows) return;
-    const top = el.getBoundingClientRect().top + (running ? slid(el) : 0);
+  /** Keeps where the rows stand; gives how far the last one still here moved since. */
+  const see = (el: HTMLElement | null) => {
+    const was = new Map(seen);
+    seen.clear();
+    const rows = el?.firstElementChild?.firstElementChild;
+    if (!el || !rows || reduced()) return 0;
     let by = 0;
-    if (running) seen.clear();
+    // Where a slide under way ends, so rows measured again before the paint count only what moved since.
+    const top = el.getBoundingClientRect().top + slid(el);
     for (const node of rows.querySelectorAll<HTMLElement>("[data-item]")) {
       const id = node.dataset.item!;
       const box = node.getBoundingClientRect();
       const y = box.top - top;
-      if (running) {
-        if (y < el.clientHeight && y + box.height > 0) seen.set(id, y);
-      } else if (seen.has(id)) by = seen.get(id)! - y;
+      if (was.has(id)) by = was.get(id)! - y;
+      if (y < el.clientHeight && y + box.height > 0) seen.set(id, y);
     }
-    if (!running) {
-      // The footer and then Virtua's corrected heights can resize twice before one paint.
-      requestAnimationFrame(() => seen.clear());
-      slide(rows, by, el.clientHeight);
-    }
+    return by;
   };
+  /** From where they last stood; nothing while that isn't known. */
+  const move = (el: HTMLElement | null, slides = true) => {
+    if (!el || !seen.size) return;
+    const by = see(el);
+    if (slides) slide(el.firstElementChild?.firstElementChild, by, el.clientHeight);
+  };
+  const forget = () => seen.clear();
+  /** Virtua measured the rows: seen while the turn runs, then eased once as it ends; `el` null while not at the end. */
+  const measured = (el: HTMLElement | null, running: boolean) => {
+    if (!el) return forget();
+    if (running) return void see(el);
+    move(el);
+    // Virtua's corrected heights come after the next frame's callbacks, still before its paint.
+    requestAnimationFrame(() => requestAnimationFrame(forget));
+  };
+  return { measured, move, forget };
 }
 
 /** The rows of these ids in `scroller`'s view fade in. */

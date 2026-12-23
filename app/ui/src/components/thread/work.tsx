@@ -2,7 +2,7 @@ import { useThreadId } from "../../daemon";
 import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
-import { type Group, shutKey, workKey } from "../../thread/lines";
+import { type Group, workKey } from "../../thread/lines";
 import { workHeaderWords } from "../../../../shared/words";
 import { type GroupMeta, thoughtTitle } from "../../../../shared/thread-rows";
 import { useSecond } from "../../thread/words";
@@ -22,7 +22,7 @@ const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabul
  * waits on, a count per kind: "· 2 workers · 1 subagent running", "· 1 worker paused" [D67, D550, D553], and
  * "· waiting for you" while it waits on the user's answer, a worker's or subagent's too [D551]; held 30 minutes with no
  * word from any of them, "· no activity for 30 min" [D552]. Then "Worked for 3m 4s ›" (with "· waited for 1m 2s" when
- * it waited), which opens and shuts the turn's folded work; while it runs, a click shuts its work away till it ends [D93].
+ * it waited), which opens and shuts the turn's folded work, as it runs too [D93].
  */
 export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
@@ -43,7 +43,7 @@ export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { tu
     <button
       type="button"
       aria-expanded={open}
-      onClick={() => onToggle(toggleKey ?? (live ? shutKey(turn.id) : (fold?.id ?? workKey(turn.id))))}
+      onClick={() => onToggle(toggleKey ?? fold?.id ?? workKey(turn.id))}
       className={cx(RULE, "group cursor-pointer gap-1 rounded-control text-start focus-visible:focus-ring")}
     >
       <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground")}>{label}</span>

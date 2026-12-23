@@ -99,13 +99,14 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
     const words = (each.op[0] === "send" ? each.op[2] : undefined) ?? plainText(each.draft.parts);
     const parts = flagOf(each.op, "--parts");
     const chips = chipsOf(parts ? (JSON.parse(parts) as Draft).parts : each.draft.parts);
+    const steer = last?.status === "running" && !each.stuck && !each.offline;
     // Match UserBubble's gap and Copy row height so the real row takes its place without shifting.
-    const padTop = !dated && (index > 0 || afterUser) ? space(3) : space(8);
+    const padTop = !dated && (index > 0 || afterUser) ? space(3) : steer ? space(6) : space(8);
     const actions = each.stuck || each.offline ? <OnItsWay id={id} entry={each} /> : <CopyButton text={words} copied="Message copied" size="xs" tint={color.mutedForeground} />;
     return (
       <View key={each.cid} style={{ paddingTop: padTop }}>
         {dated && <Text style={[s.row, s.label, { textAlign: "center", paddingBottom: space(3) }]}>{datedWords(each.at!)}</Text>}
-        <Bubble keep={each.cid} text={chips?.markdown ?? words} chips={chips?.list} time={each.at} actions={actions} />
+        <Bubble keep={each.cid} text={chips?.markdown ?? words} chips={chips?.list} time={each.at} actions={actions} under={steer} />
       </View>
     );
   });

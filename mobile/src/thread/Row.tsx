@@ -13,7 +13,7 @@ import { SetupRow } from "./rows/setup";
 import { GroupLine } from "./rows/body";
 import { WorkHeader } from "./rows/work";
 
-// The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message.
+// The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message, 24 over and under a steer.
 const GAPS: Record<Gap, number> = { first: space(8), input: space(8), steer: space(6), turn: space(3), part: space(3), step: space(1), stack: space(3) };
 
 /** A row a turn just added fades in as the rows above slide up (Thread.tsx) [D130]. */
