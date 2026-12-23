@@ -36,7 +36,7 @@ export function pickState(open: () => { subscribe: (listener: () => void) => () 
 }
 
 /** A pick's own row in the thread, still waiting: the next pick's takes its place. */
-const waiting = (item: Item) => (item.kind === "line" && item.reason === "model" && item.live === true) || (item.kind === "switch" && item.state === "next");
+const waiting = (item: Item) => !item.hidden && ((item.kind === "line" && item.reason === "model" && item.live === true) || (item.kind === "switch" && item.state === "next"));
 
 /** Session `id`'s pick as the row Rust will draw for it, while `session` is its open thread without that row, or one it replaces, yet. */
 export function pickRow(line: PickLine | undefined, id: string, session: Session | null | undefined): Item | null {

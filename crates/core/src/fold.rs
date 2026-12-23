@@ -416,7 +416,7 @@ impl Fold {
             }
             // The level the agent says it runs at is the one recorded, never the one asked [D175].
             "level" => self.took("level", &item["level"]),
-            "model" => self.took("real", &item["id"]),
+            "model" => self.runs_on(&item["id"]),
             "answer" => {
                 if let Some(t) = self.turn.as_mut() {
                     t.question = None;

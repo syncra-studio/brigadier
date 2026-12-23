@@ -34,6 +34,14 @@ impl Fold {
         }
     }
 
+    /// The model its requests run on now, as its agent named it: the next window read is its own.
+    pub(super) fn runs_on(&mut self, id: &Value) {
+        self.took("real", id);
+        if let Some(c) = self.context.as_mut().filter(|c| c["moved"] == true) {
+            c["moved"] = Value::Null;
+        }
+    }
+
     /// What the child runs with now, confirmed between turns, or that it isn't known.
     pub(super) fn retuned(&mut self, item: &Value) {
         self.gave(&item["setup"], false);
@@ -46,10 +54,10 @@ impl Fold {
             .filter(|g| !starts && g["model"] == setup["model"])
             .map(|g| g["real"].clone())
             .filter(|r| !r.is_null());
-        // The step that runs may still report the model's window from before the change.
+        // The window read is the old model's, and the step that runs may still report it.
         let moved = !starts && (self.given.as_ref()).is_some_and(|g| g["model"] != setup["model"]);
         if let Some(c) = (self.context.as_mut()).filter(|_| moved && self.turn.is_some()) {
-            c["moved"] = true.into();
+            (c["moved"], c["window"], c["of"]) = (true.into(), Value::Null, Value::Null);
         }
         self.given = Some(setup.clone());
         real.inspect(|r| self.took("real", r));

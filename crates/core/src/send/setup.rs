@@ -209,9 +209,10 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     let mut now = g.clone();
     hand(&mut now, level, text(g, "model"), text(g, "effort"))?;
     let leveled = now["level"] != g["level"];
-    // A summary's or a compaction's requests stay on the model they began on: a pick waits.
+    // A summary's or a compaction's requests stay on the model they began on: a pick waits. One of
+    // another agent or login replaced any this agent never took.
     let summing = (f.turn.as_ref()).is_some_and(|t| matches!(&*t.origin, "summary" | "compact"));
-    if run.model.is_none() || summing || crate::rebirth::compacting(f) {
+    if run.model.is_none() || f.picked.is_some() || summing || crate::rebirth::compacting(f) {
         return Ok(());
     }
     let level = text(&now, "level");
