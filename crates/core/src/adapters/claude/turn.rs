@@ -260,11 +260,16 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
         ("system", "commands_changed") => commands::commands(&v).into_iter().collect(),
         // A background subagent still listed with work of its own [D67].
         ("system", "background_tasks_changed") => vec![awaiting(&v)],
-        // A Bash command run in the background or a Monitor watch, by its description [D187].
-        ("system", "task_started") if v["is_backgrounded"] == true => vec![Event::Background(
-            s(&v, &["task_id"]).into(),
-            s(&v, &["description"]).into(),
-        )],
+        // A Bash command run in the background or a Monitor watch, by its description [D187]. A
+        // background subagent has its own row.
+        ("system", "task_started")
+            if v["is_backgrounded"] == true && v["task_type"] != "local_agent" =>
+        {
+            vec![Event::Background(
+                s(&v, &["task_id"]).into(),
+                s(&v, &["description"]).into(),
+            )]
+        }
         ("system", "task_started") if v["task_type"] == "local_bash" => {
             vec![Event::Foreground(s(&v, &["task_id"]).into())]
         }
