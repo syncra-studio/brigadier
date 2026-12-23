@@ -140,9 +140,13 @@ export function useFolders(folders: string[]): Record<string, FolderCheck> {
     if (!online) return;
     let live = true;
     // One unread says nothing of its folder.
-    for (const folder of folders) daemonSource.check(folder).then((check) => live && setChecks((now) => ({ ...now, [folder]: check })), () => {});
+    const look = () => folders.forEach((folder) => daemonSource.check(folder).then((check) => live && setChecks((now) => ({ ...now, [folder]: check })), () => {}));
+    look();
+    // One put back in Finder is found as the window comes back.
+    addEventListener("focus", look);
     return () => {
       live = false;
+      removeEventListener("focus", look);
     };
   }, [online, folders.join("\n")]);
   return checks;
