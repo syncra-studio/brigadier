@@ -12,13 +12,14 @@ import { deletedNotes, notesPageOf } from "../notes/route";
 import { store } from "../onboarding/api";
 import { visit } from "../palette/visits";
 import { showProject } from "../projects/store";
-import { scheduledPageOf } from "../scheduled/route";
+import { scheduleDraft, scheduledPageOf, type SchedulePlace, schedulePlace } from "../scheduled/route";
 import { newId } from "../session/store";
 import { settingsPage } from "../settings/pages";
 import { capsView, setCapsView, sheet, type Show, useCapsView } from "../settings/plugins-nav";
 import { closeSettings, dialog, openSettingsRoute } from "../settings/shell";
 import type { SessionRow } from "../sidebar/words";
 import { isPrUrl } from "../../../shared/prs";
+import { trailBlocked } from "./close-sheets";
 import { CHAT, closeTab, HOME, isSame, openFile, openTab, readTabsOf, replaceTab, selectTab, setTabProfile, setTabScope, setTabUrl, type Tab, tabAnywhere, type TabKind, userOpened, useTabs } from "./tab-store";
 
 /*
@@ -42,6 +43,8 @@ type Place = {
   kind?: TabKind;
   target?: string;
   web?: Web;
+  /** What Scheduled has open; only a run opened or left is a step of its own. */
+  schedule?: SchedulePlace;
   peek?: { from: Peek; url: string };
   settings?: string;
   caps?: { detail: string | null; show: Show; browse: boolean };
@@ -54,9 +57,10 @@ const SHOWN: readonly (TabKind | undefined)[] = ["new", "browser", "file", "note
 const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null }) : "");
 const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : null);
 const shows = ({ kind, target }: Place) => (SHOWN.includes(kind) ? `${kind} ${target ?? ""}` : "");
+const runOf = ({ schedule }: Place) => (schedule?.run === undefined ? "" : `${schedule.item} ${schedule.run}`);
 const over = ({ peek, settings, caps }: Place) => JSON.stringify([peek?.from.at, settings, caps]);
 // A tab not known yet is the same as any: the place is the page until its tabs are read.
-const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && over(a) === over(b) && a.peek?.url === b.peek?.url && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && shows(a) === shows(b)));
+const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && runOf(a) === runOf(b) && over(a) === over(b) && a.peek?.url === b.peek?.url && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && shows(a) === shows(b)));
 /** The browser page a place shows, by its tab's id or Peek's. */
 const pageOf = (place: Place): string | undefined => place.peek?.from.id ?? (place.kind === "browser" ? place.tab : undefined);
 const urlOf = (place: Place) => place.peek?.url ?? place.target;
@@ -108,6 +112,7 @@ function placeNow(): { place: Place; pending: boolean } {
     place.tab = tabs.active;
     const tab = tabs.tabs.find((each) => each.id === tabs.active);
     if (tab) place.kind = tab.kind;
+    if (tab?.kind === "scheduled") place.schedule = schedulePlace.get();
     if (tab && SHOWN.includes(tab.kind)) place.target = tab.kind === "browser" ? addressOf(tab.id, tab.target) : tab.target;
   }
   if (dialog.get().open) place.settings = dialog.get().route;
@@ -209,10 +214,9 @@ function keyOf(place: Place): string | null {
   const owner = ownerOf(place);
   if (owner === null || tab === undefined) return null;
   if (kind === "notes") return "page:notes";
-  if (kind === "scheduled") return "page:scheduled";
+  if (kind === "scheduled") return place.schedule?.turn === "item" && place.schedule.item && place.schedule.item !== scheduleDraft.get().id ? `schedule:${place.schedule.item}` : "page:scheduled";
   // By itself, not its tab, so one closed since is still listed; a note once its project is read.
-  const target = kind === "note" || kind === "schedule" ? readTabsOf(owner)?.tabs.find((each) => each.id === tab)?.target : undefined;
-  if (kind === "schedule" && target) return `schedule:${target}`;
+  const target = kind === "note" ? readTabsOf(owner)?.tabs.find((each) => each.id === tab)?.target : undefined;
   if (kind === "note" && target) return noteProject(target) === undefined ? null : `note:${noteProject(target)}:${target}`;
   if (kind && kind !== "new") return `tab:${owner}:${tab}`;
   return hash === "" ? place.project ? `project:${place.project}` : null : `session:${owner}`;
@@ -224,6 +228,7 @@ export const keyNow = (): string | null => keyOf(placeNow().place);
 export function useTrail(hash: string, rows: SessionRow[] | undefined): void {
   latest = { hash, rows };
   useHomeDraft();
+  schedulePlace.use();
   useTabs(hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : hash === "" ? HOME : "");
   useDaemonProjects();
   peek.use();
@@ -298,13 +303,6 @@ function nextOf(side: Side, wanted = (_place: Place) => true): number | null {
 export function canStep(delta: Side): boolean {
   const front = frontPage();
   return (front !== undefined && pageCan(front, delta)) || nextOf(delta) !== null;
-}
-
-const LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)';
-/** Whether something open now keeps Back and Forward from stepping: any dialog or menu but the trail's own, and those under Peek. */
-export function trailBlocked(): boolean {
-  const own = dialog.get().open || sheet.get().open ? "[data-sheet]" : "[data-page]";
-  return document.querySelector(`:is(${LAYERS}):not(${own}, [data-closed], #brigadier-peek, #brigadier-peek *, [data-under-peek] *)`) !== null;
 }
 
 /** One step Back (-1) or Forward (1) along the trail, for every button, key and swipe that takes one; false when it can't. */
@@ -387,6 +385,7 @@ function showTab(owner: string, id: string, place: Place, from: Place, forward: 
   else if (readTabsOf(owner)!.active !== id) selectTab(owner, id);
   const tab = readTabsOf(owner)!.tabs.find((each) => each.id === id);
   if (!tab || !fits(tab, place, [])) return place;
+  if (place.kind === "scheduled" && place.schedule) schedulePlace.set(place.schedule);
   if (place.kind === "new" && tab.kind === "browser") toNewTab(owner, tab);
   else if (place.kind === "browser" && place.target) {
     if (tab.kind === "new") replaceTab(owner, id, "browser", place.target);

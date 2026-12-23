@@ -139,7 +139,7 @@ function PinTile({
     icon = project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Chat className="text-group-blue" />;
   } else if (pin.kind === "tab") {
     fullLabel = pin.label;
-    icon = tabIcon(pin.tabKind, pin.label);
+    icon = tabIcon(pin.tabKind === "schedule" ? "scheduled" : pin.tabKind, pin.label);
   } else if (pin.kind === "folder") {
     const folder = folders.find((each) => each.id === pin.folder);
     fullLabel = folder?.name || pin.label;
@@ -248,6 +248,8 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
     else if (pin.kind === "web") openLink(pin.url, { swap: swapped(event), among: [pin.url], inApp: true });
     else if (pin.kind === "note") openNote({ project: pin.project, note: pin.note });
     else if (pin.kind === "session") (selectTab(pin.session, CHAT), (window.location.hash = `#thread/${encodeURIComponent(pin.session)}`));
+    // Pinned while a schedule was a tab of its own.
+    else if (pin.kind === "tab" && pin.tabKind === "schedule") openScheduled(pin.target);
     else if (pin.kind === "tab") {
       if (pin.owner) window.location.hash = `#thread/${encodeURIComponent(pin.owner)}`;
       else (newSession(pin.project || null), pin.project && showProject(pin.project, false));
@@ -296,7 +298,7 @@ export function Pins({ active, rows, row }: { active: string | null; rows: Sessi
   } else if (activeNote) {
     const label = activeNoteTitle || UNTITLED_NOTE;
     offers.push(offerOf({ kind: "note", project: activeNote.project, note: activeNote.note, label, ...(activeNoteEmoji ? { emoji: activeNoteEmoji } : {}) }, label));
-  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note" && frontTab.kind !== "notes" && frontTab.kind !== "scheduled" && !(frontTab.kind === "schedule" && !frontTab.target)) {
+  } else if (frontTab && frontTab.kind !== "new" && frontTab.kind !== "browser" && frontTab.kind !== "note" && frontTab.kind !== "notes" && frontTab.kind !== "scheduled") {
     const label = tabName(frontTab);
     offers.push(offerOf({ kind: "tab", owner, project: active ? "" : homeProject, tab: frontTab.id, tabKind: frontTab.kind, ...(frontTab.target === undefined ? {} : { target: frontTab.target }), label }, label));
   }

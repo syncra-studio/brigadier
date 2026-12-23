@@ -95,16 +95,10 @@ export type HomeProps = {
   onSend: (text: string, parts?: string) => void;
   /** Changed to put the cursor back in the field (⌘N on Home). */
   focus?: number;
-  /** A draft of its own in a form (New schedule): the composer alone, no Send; the form's button calls this. */
-  submit?: { current: (() => void) | null };
-  /** That form's composer whole, with its Send and the line under it. */
-  full?: boolean;
-  /** The rest of that form, under the composer: it draws where the runs work, the model and the level as rows of its own. */
-  below?: (draft: FormDraft) => ReactNode;
 };
 
-/** What a form's rows pick from: the draft, the model it would start on, and `asked`, up when a notice asks for another agent. */
-export type FormDraft = HomeProps & { pickerModel: ModelChoice | null; modelDisabled: boolean; asked: number };
+/** What a schedule's page picks from: the draft, the model and level it would start on, and its start's arguments, null while it can't. */
+export type FormDraft = HomeProps & { pickerModel: ModelChoice | null; modelDisabled: boolean; levelNow?: string; args: (text: string) => string[] | null };
 
 /**
  * Home: a new session's draft [D161]. The old app's hero ("What should we build in {project}?", the name a
@@ -174,9 +168,8 @@ export function HomeView(props: HomeProps) {
     if (waits) return void showToast(waits);
     setRefused(null);
     // Emptied as it goes: the commander's bar stays up a moment, and its tiles leaving would save its words back.
-    props.onSend(plainText(parts).trim(), payload(parts, tiles)), props.submit || (field.current?.set([]), setEmpty(true)), files.sent();
+    props.onSend(plainText(parts).trim(), payload(parts, tiles)), field.current?.set([]), setEmpty(true), files.sent();
   };
-  useEffect(() => void (props.submit && (props.submit.current = () => send(field.current?.parts() ?? []))));
   // In the bar, a frame on: the dialog puts focus back on itself as the search field leaves.
   useEffect(() => void (bar ? requestAnimationFrame(() => field.current?.focus()) : field.current?.focus()), [props.focus]);
   // The bar's composer types into the draft Home may show behind it: Home takes it as the bar closes, as setting a field focuses it.
@@ -215,7 +208,7 @@ export function HomeView(props: HomeProps) {
   // Hidden, not absent, while the projects load: it holds its place and never reads "Choose project" by mistake.
   const where = (
     <div className={projects ? "flex min-w-0" : "invisible flex min-w-0"}>
-      <WherePicker place={bar ? "bar" : props.full ? "schedule" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
+      <WherePicker place={bar ? "bar" : "home"} projects={projects ?? []} value={project} onProject={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} workIn={props.workIn} onWorkIn={props.onWorkIn} repo={props.repo} base={props.base} worktree={props.worktree} onBase={props.onBase} onWorktree={props.onWorktree} carry={props.carry} onCarry={props.onCarry} />
     </div>
   );
   // Home's and the bar's: one slim field, the moon in it, where and how under it.
@@ -304,7 +297,7 @@ export function HomeView(props: HomeProps) {
       tiles={files.tilesRow}
       plus={extras.plus}
       status={<>{bar && <span className="flex items-center gap-3 pe-2">{bar.end}</span>}{night}{night && <PillDivider />}</>}
-      line={(!props.submit || props.full) && (
+      line={(
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5">
           {where}
           {level}
@@ -312,8 +305,8 @@ export function HomeView(props: HomeProps) {
           {modelPill}
         </div>
       )}
-      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={(!props.submit || props.full) && sendOff === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
-      send={(!props.submit || props.full) && <SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={sendOff} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
+      voice={<VoiceInput empty={empty && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={sendOff === undefined ? () => send(field.current?.parts() ?? []) : undefined} />}
+      send={<SendButton empty={empty && files.tileIds.length === 0} running={false} canStop={false} blocked={sendOff} onSend={() => send(field.current?.parts() ?? [])} onStop={() => {}} />}
     >
       <ComposerField
         ref={field}
@@ -337,14 +330,6 @@ export function HomeView(props: HomeProps) {
     </SharedComposer>
   );
   if (bar) return composer;
-  if (props.below)
-    return (
-      <>
-        {/* Its column's gutters taken back, so it lines up with the rows below. */}
-        <div className="home-composer -mx-6.5 -mb-3">{composer}</div>
-        {props.below({ ...props, pickerModel, modelDisabled, asked: chooseAsked })}
-      </>
-    );
   return (
     <div className="scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* The hero, its mark beside one line, the composer under it as the page's one glass bar, together in the page's upper part: a share of the page above them, never of the room they leave, so the composer only grows down. */}

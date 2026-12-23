@@ -6,8 +6,6 @@ export const SCHEDULE_WORDS = {
   title: "Scheduled",
   new: "New schedule",
   edit: "Edit schedule",
-  none: "Nothing scheduled",
-  noneLine: "Give an agent a prompt and a time. Pick one to start from, or write your own.",
   schedules: "Schedules",
   search: "Search",
   noMatch: "No matches",
@@ -17,41 +15,24 @@ export const SCHEDULE_WORDS = {
   more: "More",
   editItem: "Edit",
   delete: "Delete",
-  deleteTitle: "Delete this schedule?",
-  /** After the schedule's name, in quotes. */
-  deleted: "stops running. The chats it started stay.",
   runs: "Runs",
   noRuns: "No runs yet",
   chatGone: "Its chat was deleted",
-  foot: (platform?: string) =>
-    `Runs while Brigadier is open${platform === "linux" ? "" : ` or in ${platform === "win32" ? "the notification area" : "the menu bar"}`}. A run missed while the computer slept runs once when it wakes.`,
   name: "Name",
-  named: "From the prompt",
   often: "How often",
   time: "Time",
   date: "Date",
   minute: "Minute",
   days: "Days",
-  repeat: "Repeat",
-  every: "Every",
   hoursApart: (hours: number) => `${hours} hours`,
   day: "Day",
   limit: "Time limit",
   noLimit: "No limit",
   limitLine: "A run still working then is stopped.",
   limitOf: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${minutes / 60} h`),
-  /** The decide switch's words, round its minutes. */
-  decideBefore: "If I don't answer in",
-  decideAfter: "minutes, decide yourself",
-  decideLine: "A run that asks you something goes on by itself, so nothing hangs while you're away.",
-  /** The run chat's bar, and a schedule's page. */
-  firstRun: (soon: string) => `Runs ${soon}`,
   pause: "Pause",
   resume: "Resume",
   stop: "Stop",
-  archived: "Archived schedule",
-  gone: "This schedule was deleted.",
-  advanced: "Advanced",
   project: "Project",
   noProject: "No project",
   worksIn: "Works in",
@@ -60,8 +41,10 @@ export const SCHEDULE_WORDS = {
   noCheckoutTip: "An empty folder each run, with no copy of the project.",
   noCheckoutSame: "An empty folder its chat keeps, with no copy of the project.",
   eachRun: "Each run",
-  newChat: "New chat",
-  sameChat: "Same chat",
+  cleared: "Files a run leaves are cleared once its work is merged or saved.",
+  noAnswer: "If I don't answer",
+  newChat: "A new chat each time",
+  sameChat: "One chat that goes on",
   permissions: "Permissions",
   /** The form's line on Ask. */
   asks: "On Ask, a run stops at its first edit or command and waits for you.",
@@ -73,23 +56,9 @@ export const SCHEDULE_WORDS = {
   setupLine: "Setting up a schedule. This chat stays in Scheduled until you save it.",
   setupWorking: "Working",
   notSaved: "Not saved yet",
-  continue: "Continue",
   open: "Open Scheduled",
-  save: "Save",
   view: "View",
-  /** New schedule's tab, over its composer. */
-  what: "Schedule a recurring task",
-  whatLine: "Say what an agent should do and when. It runs on its own to fetch updates, send reminders or flag what you missed.",
   alwaysCopy: "A schedule works in a new copy each run.",
-  /** A schedule in short, on its card and its page. */
-  settings: "Settings",
-  away: "If I'm away",
-  awayOf: (minutes: number) => (minutes ? `Decides itself after ${minutes} min` : "Waits for me"),
-  overnight: "Overnight",
-  /** The prompt is needed before the schedule can be made. */
-  prompt: "Write what each run should do first.",
-  /** Rust refuses a start that carries files: said as soon as one is added, before Save. */
-  files: "A scheduled chat can't carry attached files. Remove them to save it.",
   failed: (error: string) => `Couldn't change the schedule: ${error}`,
   loadFailed: "Couldn't load the schedules.",
   pickMinute: "Pick a minute from 0 to 59.",
@@ -99,17 +68,6 @@ export const SCHEDULE_WORDS = {
   dismiss: "Dismiss",
   offline: "Reconnecting…",
 };
-
-/** How often: `label` side by side in the composer's popover, `repeat` in the form's menu. */
-export const OFTEN: { value: When["kind"]; label: string; repeat: string }[] = [
-  { value: "once", label: "Once", repeat: "Once" },
-  { value: "hourly", label: "Hourly", repeat: "Every hour" },
-  { value: "every", label: "Every N h", repeat: "Every few hours" },
-  { value: "daily", label: "Daily", repeat: "Every day" },
-  { value: "weekdays", label: "Weekdays", repeat: "Weekdays" },
-  { value: "weekly", label: "Weekly", repeat: "Every week" },
-  { value: "monthly", label: "Monthly", repeat: "Every month" },
-];
 
 /** How many hours apart an `every` runs, from midnight. */
 export const EVERY_HOURS = [2, 3, 4, 6, 8, 12];
@@ -121,10 +79,10 @@ export const dayOfMonth = (day: number) => `${day}${[11, 12, 13].includes(day % 
 export const DAYS = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, letter: "SMTWTFS"[day]!, name: ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][day]! }));
 
 /** Six to start from, while there are none: each opens New schedule with its prompt. */
-export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string }[] = [
-  { name: "Morning summary", line: "Every morning, what changed since yesterday", prompt: "Sum up what changed on the main branch since yesterday, in a few lines." },
-  { name: "Triage issues", line: "On weekdays, label new issues", prompt: "Look at the issues opened since the last run. Label each one, link duplicates, and list anything urgent at the top." },
-  { name: "Update dependencies", line: "Every Monday, open a pull request", prompt: "Update the dependencies, run the build, and open a pull request if it passes." },
+export const SCHEDULE_STARTERS: { name: string; line: string; prompt: string; when?: When }[] = [
+  { name: "Morning summary", line: "Every morning, what changed since yesterday", prompt: "Sum up what changed on the main branch since yesterday, in a few lines.", when: { kind: "daily", time: "08:30" } },
+  { name: "Triage issues", line: "On weekdays, label new issues", prompt: "Look at the issues opened since the last run. Label each one, link duplicates, and list anything urgent at the top.", when: { kind: "weekdays", time: "09:00" } },
+  { name: "Update dependencies", line: "Every Monday, open a pull request", prompt: "Update the dependencies, run the build, and open a pull request if it passes.", when: { kind: "weekly", days: [1], time: "09:00" } },
   { name: "Post to social", line: "Every day, publish what's ready", prompt: "Look at the social posts that are ready and due today. Publish each one, then list what went out, with links." },
   { name: "Weekly report", line: "Every Friday, what shipped and what's stuck", prompt: "Write a short report of this week: what shipped, what's still in progress, and what's stuck and why." },
   { name: "Watch a page", line: "Every hour, tell me when it changes", prompt: "Read this page: \nCompare it with the last run and tell me what changed. If nothing did, say so in one line." },
@@ -169,14 +127,6 @@ export function runTime(at: number, now = Date.now()): string {
   const date = new Date(at);
   const day = diff === 0 ? "Today" : diff === -1 ? "Yesterday" : diff > -7 && diff < 0 ? date.toLocaleDateString(undefined, { weekday: "short" }) : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
   return `${day} ${clock(date)}`;
-}
-
-/** How soon, short, for the list: "in 40 min", "in 3 h", "in 2 d". */
-export function soonWords(at: number, now = Date.now()): string {
-  const minutes = Math.max(1, Math.round((at - now) / 60_000));
-  if (minutes < 60) return `in ${minutes} min`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `in ${hours} h` : `in ${Math.round(hours / 24)} d`;
 }
 
 /** "Weekdays at 09:00", "Mondays and Fridays at 08:00", "Every hour at :15", "Once, tomorrow at 09:00". */
@@ -228,15 +178,6 @@ export function firstRun(when: When, now = Date.now()): number | null {
   return null;
 }
 
-/** The read-back under the When controls: "Weekdays at 09:00. First run tomorrow at 09:00." */
-export function readBack(when: When, ran = false, now = Date.now()): string {
-  const first = firstRun(when, now);
-  return first === null ? (when.kind === "weekly" && !when.days.length ? "Pick a day or more." : "Pick a time that's still to come.") : `${whenWords(when, now)}. ${ran ? "Next" : "First"} run ${atWords(first, now)}.`;
-}
-
-/** Whether a run actually ran (not skipped/missed, and not the setup chat adopted when saved). */
-export const didRun = (run: ScheduleRun) => run.ran !== undefined && !(!run.turn && run.how === "done" && Boolean(run.session));
-
 /** A run that started no chat, or started late, in plain words. */
 export function runWords(run: ScheduleRun): string | null {
   const late = run.ran ? clock(new Date(run.ran)) : null;
@@ -254,12 +195,4 @@ export const endWords = (how: string) => ({ stopped: "Stopped", limit: "Stopped 
 export function flagValue(args: string[], flag: string): string | undefined {
   const at = args.indexOf(flag);
   return at < 0 ? undefined : args[at + 1];
-}
-
-/** Where its runs work: "Brigadier, a new copy of main", "Brigadier, no checkout", "no project". */
-export function placeWords(start: string[], project: { name: string; kind?: string } | undefined): string {
-  if (!project) return start.includes("--project") ? "its project was removed" : "no project";
-  if (project.kind === "folder") return project.name;
-  const base = flagValue(start, "--base");
-  return `${project.name}, ${start.includes("--scratch") ? "no checkout" : base ? `a new copy of ${base}` : "a new copy"}`;
 }

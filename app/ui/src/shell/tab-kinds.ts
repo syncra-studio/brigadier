@@ -26,12 +26,11 @@ export const TAB_KINDS = {
   // One Agents tab for both: `workers` on a worker or none, `subagents` on a CLI's own subagent [D80].
   workers: { name: TAB_NAMES.workers, icon: TeamGlyph },
   subagents: { name: TAB_NAMES.subagents, icon: TeamGlyph },
-  schedule: { name: TAB_NAMES.schedule, icon: Clock },
   scheduled: { name: TAB_NAMES.scheduled ?? "Scheduled", icon: Clock },
 } satisfies Record<string, { name: string; icon: ComponentType<{ className?: string }> }>;
 export type TabKind = keyof typeof TAB_KINDS;
 /**
- * `target`: a file tab's path, the worker or subagent the Agents tab shows (none: the one it picks) [D80], an attachment's `<id>/<name>` [D2104], a note's id [D244], a schedule's id (none: a new one), a browser tab's page, a mockups tab's feature id (none: the front feature). A file tab also has the line last asked for, and whether it's
+ * `target`: a file tab's path, the worker or subagent the Agents tab shows (none: the one it picks) [D80], an attachment's `<id>/<name>` [D2104], a note's id [D244], a browser tab's page, a mockups tab's feature id (none: the front feature). A file tab also has the line last asked for, and whether it's
  * the preview the next file takes; a browser tab its profile, none for the default one.
  */
 export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean };

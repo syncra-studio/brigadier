@@ -36,11 +36,11 @@ export type Schedule = {
   limit?: number;
   /** Minutes a run waits on a question before Rust answers that nobody is there and it decides itself; none waits for the user. */
   decide?: number;
-  /** Newest first, the last 50. */
+  /** Newest first: the newest 10 finished, and older ones that wait, work, hold unmerged work or have your words. */
   runs: ScheduleRun[];
   /** Out of the sidebar and never run, `on` kept for when it's back; `on` and `unarchive` bring it back. */
   archived?: boolean;
 };
 
-/** `run ["schedule", …]` answers this after `list`, `add <json>`, `edit <id> <json>`, `on <id>`, `off <id>`, `archive <id>`, `unarchive <id>`, `run <id>` and `delete <id>`. The JSON's `limit` and `decide` take 0 for none. */
+/** `run ["schedule", …]` answers this after `list`, `add <json> [--after <id>]`, `edit <id> <json>`, `on <id>`, `off <id>`, `archive <id>`, `unarchive <id>`, `run <id>` and `delete <id> [--chats [--unmerged <chat>]…]`. The JSON's `limit` and `decide` take 0 for none. */
 export type Schedules = { schedules: Schedule[]; rev: number };

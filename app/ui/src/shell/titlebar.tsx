@@ -12,7 +12,8 @@ import { isOpen, panel, stepBack } from "../settings-panel/store";
 import { keysOf, matches } from "../shortcuts";
 import { draftSpace } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
-import { canStep, stepHistory, trailBlocked, useTrail } from "./history";
+import { trailBlocked } from "./close-sheets";
+import { canStep, stepHistory, useTrail } from "./history";
 
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;

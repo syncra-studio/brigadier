@@ -299,6 +299,16 @@ pub(crate) fn drop_note(data: &Path, note: &str) -> io::Result<()> {
     )
 }
 
+/// Whether a session or one of its tabs is pinned; pins that can't be read say yes.
+pub(crate) fn has_session(data: &Path, session: &str) -> bool {
+    read(data).map_or(true, |loaded| {
+        (loaded.saved.pins.iter()).any(|each| match each {
+            Pin::Session { session: id, .. } | Pin::Tab { owner: id, .. } => id == session,
+            _ => false,
+        })
+    })
+}
+
 /// A deleted session's pins go with it: its own and its tabs'.
 pub(crate) fn drop_session(data: &Path, session: &str) -> io::Result<()> {
     drop_matching(
