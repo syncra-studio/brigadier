@@ -162,7 +162,11 @@ impl<'a> Widget<'a> {
         let text = match self.value(property) {
             Value::String(text) => plain(text),
             Value::Bool(on) => if *on { "Yes" } else { "No" }.into(),
-            Value::Number(n) => plain(&n.to_string()),
+            // 2.0 reads as 2, as it did.
+            Value::Number(n) => plain(&match n.as_f64().filter(|_| n.is_f64()) {
+                Some(n) => n.to_string(),
+                None => n.to_string(),
+            }),
             _ => return None,
         };
         (!text.is_empty()).then_some(text)
@@ -398,6 +402,8 @@ fn plain(text: &str) -> String {
         true => Some(text.len() - number.len()),
         false => text.starts_with(['-', '+', '=']).then_some(0),
     };
+    let digit = |at: &usize| text[at + 1..].starts_with(|c: char| c.is_ascii_digit());
+    let opens = opens.filter(|at| !digit(at));
     let mut out = String::new();
     for (at, c) in text.char_indices() {
         if Some(at) == opens || "\\`*_[]<>|~#$&".contains(c) {
