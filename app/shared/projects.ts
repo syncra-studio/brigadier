@@ -1,5 +1,5 @@
 import { type Agent, accountChoices, INHERIT_ACCOUNT, type SwitchAgent } from "./accounts";
-// A project's settings, the words both apps say of them: the desktop's (projects/settings.tsx) and the phone's
+// A project's settings, the words both apps say of them: the desktop's (settings-panel/project.tsx) and the phone's
 // (mobile/src/settings/Projects.tsx) [D103].
 import type { Project } from "./rows";
 

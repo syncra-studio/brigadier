@@ -17,7 +17,7 @@ import { Copy, FolderOpen, Pencil, Pin, Settings, Spinner, Unpin } from "../icon
 import { Clock } from "../icons/source";
 import { ExternalLink } from "../icons/review";
 import { openInNewWindow } from "../windows/windows";
-import { openProject } from "../projects/store";
+import { openProject } from "../settings-panel/store";
 import { ArchiveMenuItem } from "../sessions/archive";
 import { DeleteMenuItem } from "../sessions/archived";
 import { ask, useFolderChat } from "../daemon";

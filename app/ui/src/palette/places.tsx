@@ -10,11 +10,10 @@ import { Clock, Folder, FolderOpen, Globe, Mcp, PullRequestOpen, StickyNote, Too
 import { useNotes } from "../notes/nav";
 import { openNote } from "../notes/route";
 import { useAgents } from "../onboarding/api";
-import { GROUPS } from "../projects/settings";
 import type { Project } from "../projects/projects";
-import { openProject } from "../projects/store";
 import { openScheduled } from "../scheduled/route";
 import { useScheduled } from "../scheduled/store";
+import { openProject, openSpace } from "../settings-panel/store";
 import { SETTINGS_PAGES } from "../settings/pages";
 import { PLUGINS_ROWS, useExtensionNames } from "../settings/plugins";
 import { modStyle, openExtensions, setCapsView } from "../settings/plugins-nav";
@@ -50,6 +49,16 @@ export function showSidebar(): void {
 export const openChat = (id: string) => void (window.location.hash = `#thread/${encodeURIComponent(id)}`);
 export const openHome = (project: string | null) => (closeSheets(), newSession(project));
 const badge = (project: Project) => <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />;
+
+/** A project's settings found by their own name: each one's field in its panel, its name and more words for it. */
+const PROJECT_SETTINGS = [
+  ["prefix", "Branch prefix", "git"],
+  ["setup", "Setup script", "install worktree"],
+  ["model", "Model", "default agent new chats"],
+  ["github", "GitHub account", ""],
+  ["secrets", "Secret files", "env worktree"],
+  ["trust", "Trust this folder", "permission"],
+] as const;
 
 /** Every place, the pages first; `front` is the project in front, `pulls` the pull requests visited. Mounted only while the palette is open, as it reads the notes and extensions. */
 export function usePlaces(rows: SessionRow[], projects: Project[], front: Project | undefined, pulls: string[]): Place[] {
@@ -108,18 +117,14 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
     ...[...(spaces.all ? [spaces.all] : []), ...spaces.list]
       .filter((each) => each.id !== here)
       .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: <SpaceMark space={each} />, place: "Space", run: () => goSpace(each.id) })),
-    // The project in front first, as its General is listed with nothing typed.
+    ...[...(spaces.all ? [spaces.all] : []), ...spaces.list].map((each) => ({ id: `space-settings:${each.id}`, title: `${each.name} settings`, also: "space theme icon view projects", icon: <SpaceMark space={each} />, place: "Space", typed: true, run: () => openSpace(each.id) })),
+    // The project in front first, as its settings are listed with nothing typed.
     ...projects
       .toSorted((a, b) => Number(b === front) - Number(a === front))
-      .flatMap((project) => GROUPS.map(({ id, label, line, icon, tone }) => ({
-        id: `project:${project.id}:${id}`,
-        title: id === "project" ? "Project settings" : `Project settings › ${label}`,
-        also: `${project.name} ${line}`,
-        icon: id === "project" ? badge(project) : <NavBadge icon={icon} tone={tone} />,
-        place: project.name,
-        typed: project !== front || id !== "project",
-        run: () => openProject(project.id, id),
-      }))),
+      .flatMap((project) => [
+        { id: `project:${project.id}`, title: `${project.name} settings`, also: "project settings space folder remove", icon: badge(project), place: "Project", typed: project !== front, run: () => openProject(project.id) },
+        ...PROJECT_SETTINGS.map(([field, title, also]) => ({ id: `project:${project.id}:${field}`, title, also: `project settings ${also}`, icon: badge(project), place: project.name, typed: true, run: () => openProject(project.id, field) })),
+      ]),
     ...SETTINGS_PAGES.map(({ id, label, formerly, icon, tone }) => ({
       id: `settings:${id}`,
       title: id === "general" ? "Settings" : label,

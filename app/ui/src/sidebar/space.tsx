@@ -21,6 +21,7 @@ import { SpacesIcon } from "../icons/sidebar";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { pinProject } from "../projects/projects";
+import { closePanel, openSpace } from "../settings-panel/store";
 import { keysOf } from "../shortcuts";
 import { pin } from "./actions";
 import { pinFolder } from "./folders";
@@ -29,7 +30,7 @@ import { ProjectBadge } from "./row";
 import type { Pinned } from "./slide";
 import { SpaceMark } from "./space-mark";
 import { SpaceContextMenu, SpaceMenuItems } from "./space-menu";
-import { addAllSpaces, draftSpace, editedSpace, orderSpaces, useSpaces } from "./spaces";
+import { addAllSpaces, draftSpace, orderSpaces, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 import type { Project } from "../projects/projects";
 import type { SessionRow } from "./words";
@@ -128,7 +129,7 @@ export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace
                 type="button"
                 aria-expanded={settings}
                 aria-label={`${nameOf(current)} settings`}
-                onClick={() => editedSpace.set(settings ? null : look)}
+                onClick={() => (settings ? closePanel() : openSpace(look.id))}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-foreground focus-visible:focus-ring"
               />
             }
@@ -136,7 +137,7 @@ export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace
             {name}
           </TooltipTrigger>
           <TooltipContent side="bottom" align="start">
-            {settings ? "Back to chats" : "Space settings"}
+            Space settings
           </TooltipContent>
         </Tooltip>
       )}

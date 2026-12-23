@@ -183,7 +183,7 @@ export function BranchPicker(props: BranchChoice) {
     >
       <PopoverTrigger
         render={
-          <SelectTrigger label={local ? "Branch" : existing ? "Worktree" : "Base branch"} icon={existing ? <Folder className={FIELD_ICON} /> : <Branch className={FIELD_ICON} />} className={cx("flex-1", repo.loading && "invisible")}>
+          <SelectTrigger label={local ? "Branch" : existing ? "Worktree" : "Base branch"} icon={existing ? <Folder className={FIELD_ICON} /> : <Branch className={FIELD_ICON} />} className={cx("max-w-44", repo.loading && "invisible")}>
             {branchLabel(props)}
           </SelectTrigger>
         }

@@ -1933,11 +1933,124 @@
   & > .titlebar-clear {
     --tabs-start: calc(
       max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
-        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
+        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold) +
+        var(--side-panel-room, 0px) * (1 - var(--sidebar-fold))
     );
   }
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
+  }
+}
+/* Space and project settings (settings-panel/), a card between the sidebar and the chat's: its room opens as the
+   sidebar's does. With the sidebar hidden it's under the titlebar's buttons. */
+[data-slot="sidebar-wrapper"]:has(> .side-panel[data-open]) {
+  --side-panel-room: calc(21.5rem + var(--spacing) * 2.5);
+}
+.side-panel {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  width: 0;
+  margin-block: calc(var(--spacing) * 2.5);
+  transition:
+    width var(--duration-fold) var(--ease-sidebar),
+    margin var(--duration-fold) var(--ease-sidebar);
+  &[data-open] {
+    width: var(--side-panel-room);
+  }
+  & > aside {
+    width: 21.5rem;
+    height: 100%;
+    opacity: 0;
+    translate: calc(var(--spacing) * -6) 0;
+    border-radius: var(--radius-content-card);
+    background: var(--color-fill);
+    transition:
+      opacity var(--duration-fold) var(--ease-sidebar),
+      translate var(--duration-fold) var(--ease-sidebar);
+  }
+  &[data-open] > aside {
+    opacity: 1;
+    translate: 0 0;
+    @starting-style {
+      opacity: 0;
+      translate: calc(var(--spacing) * -6) 0;
+    }
+  }
+  [data-state="collapsed"] > & {
+    margin-top: var(--spacing-tab-bar);
+    &[data-open] {
+      width: 21.5rem;
+      margin-inline-start: calc(var(--spacing) * 2.5);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    & > aside {
+      transition: none;
+    }
+  }
+}
+/* No room for three columns: it lies over the chat's start. */
+@media (width < 70rem) {
+  [data-slot="sidebar-wrapper"][data-state="expanded"]:has(> .side-panel) {
+    --side-panel-room: 0px;
+    & > .side-panel {
+      margin-top: var(--spacing-tab-bar);
+      & > aside {
+        background: var(--color-material);
+        backdrop-filter: blur(var(--blur-material)) saturate(165%);
+        box-shadow: var(--shadow-overlay);
+      }
+    }
+  }
+}
+@media (width < 50rem) {
+  [data-slot="sidebar-wrapper"][data-state="collapsed"]:has(> .side-panel) {
+    --side-panel-room: 0px;
+    & > .side-panel {
+      &[data-open] {
+        width: 0;
+      }
+      & > aside {
+        background: var(--color-material);
+        backdrop-filter: blur(var(--blur-material)) saturate(165%);
+        box-shadow: var(--shadow-overlay);
+      }
+    }
+  }
+}
+.panel-page {
+  animation: panel-in 200ms var(--ease-sidebar);
+  &[data-from="back"] {
+    animation-name: panel-back;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: calc(var(--spacing) * 4) 0;
+  }
+}
+@keyframes panel-back {
+  from {
+    opacity: 0;
+    translate: calc(var(--spacing) * -4) 0;
+  }
+}
+/* A setting asked for by name (⌘K) says which it is. */
+.found {
+  animation: found 1.2s ease-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes found {
+  from {
+    background: var(--color-fill-active);
   }
 }
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
@@ -2474,7 +2587,7 @@
   /* Clears the 22px floating pills (20px above the foot) with a 4px cushion. */
   --foot-float: 1.5rem;
 }
-.sidebar-column :is([data-space-list], [data-space-page]) {
+.sidebar-column [data-space-list] {
   --foot-room: calc(var(--spacing) * 13.5 + var(--foot-float) * 1.25);
   padding-bottom: var(--foot-room);
 }
@@ -2691,7 +2804,7 @@
     var(--right-panel-width, var(--spacing-sidebar)),
     max(
       var(--spacing-sidebar-min),
-      min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-to))
+      min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-to) - var(--side-panel-room, 0px))
     )
   );
 }

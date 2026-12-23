@@ -58,6 +58,12 @@ export function seeActive(space: string, seen: Spaces, all: readonly Shown[] | u
 /** The window's space as the shell last drew it, All spaces too. */
 export const shownSpace = (): string => now?.space ?? activeSpace();
 
+/** The space a project is in, as the shell last drew it. */
+export function spaceOf(project: string): string | undefined {
+  const own = now?.all?.find((each) => each.id === project);
+  return own && now!.seen.ofProject(own);
+}
+
 /** The space new things go in, one of the user's own: the window's, the last one on All spaces; never none. */
 export const activeSpace = (): string => (now ? (now.space === ALL_SPACES ? lastOf(now.seen) : now.space) : (spaceToAdd() ?? view.spaces?.[0]?.id ?? "main"));
 

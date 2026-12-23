@@ -21,22 +21,20 @@ import { RenameDialog } from "./menu";
 import { useLanding } from "./landing";
 import { pinOut } from "./pin-drag";
 import { Pins, usePins } from "./pins";
-import { ProjectAsk } from "./project-row";
 import { SessionRowItem } from "./row";
 import { lay, Slide } from "./slide";
 import { finished, type Space, TopPill } from "./space";
 import { spaceGround, SpaceMark } from "./space-mark";
 import { DeleteSpaceAsk, RemoveAllSpacesAsk } from "./space-menu";
-import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
+import { draftPicks, draftSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
 import { glideSoon, press, SPRINGS } from "./motion";
 import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
+import { panel } from "../settings-panel/store";
 import { useWarmProjects } from "../projects/adding";
 import { allSlide, nextProjectTint, spaceSlides } from "../../../shared/sidebar";
 import { ALL_SPACES } from "../../../shared/spaces";
-import { CreateSpace } from "./create-space";
-import { SpacePage } from "./space-page";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
@@ -130,7 +128,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const seen = useSpaces();
   const draft = draftSpace.use();
-  const edited = editedSpace.use();
+  const settings = panel.use().views.length > 0 && !draft;
   const more = expanded.use();
   // All spaces while it's on, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
   // A schedule's run is the Scheduled page's, unless pinned or put in a folder; the phone, with no such page, lists it.
@@ -144,8 +142,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     return seen.all ? [allSlide(seen.all, own, listed, seen.within), ...each] : each;
   }, [shown, projects, leaving, seen, draft, pins]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
-  const creating = draft !== null && space === draft.id;
-  const editing = edited !== null && space === edited.id;
   const current = slides[spaceAt]!;
   // What a pull past All spaces' edge goes to: the first space from it, else it.
   const beyond = (space === ALL_SPACES ? slides[1] : slides[0])?.space;
@@ -160,10 +156,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     }
     was.current = space;
   }, [space, draft]);
-  // Space settings left for another space change nothing.
-  useEffect(() => {
-    if (edited && !editing) editedSpace.set(null);
-  }, [edited, editing]);
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
   // A favorite live folder lives in the grid alone, leaving its space list, like a favorite chat.
@@ -208,8 +200,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   useLanding(space, viewport, track);
   const pickSpace = useCallback(
     (id: string) => {
-      // The one showing picked again: its list, from its settings.
-      editedSpace.set(null);
       if (id === current.id) cancelSwipe(spaceAt);
       else onSpace(id);
     },
@@ -369,47 +359,38 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
       {/* The sessions and a page's nav share the one panel and crossfade: its column, width and edge stay [D225]. */}
       <div className="grid min-h-0 flex-1 grid-rows-1">
         <div ref={column} inert={Boolean(nav)} className={cx("sidebar-column col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5 transition-opacity duration-200", Boolean(nav) && "opacity-0")}>
-          {/* New space's Create page over the column the space lives in, or Space settings under the space's name; its list kept under either for the swipe. */}
-          <div className="grid min-h-0 flex-1 grid-rows-1">
-            <div inert={creating} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", creating && "undrawn")}>
-              <TopPill spaces={slides} current={current} active={active} settings={editing} onSpace={pickSpace} onNewSpace={makeSpace} />
-              <div className="grid min-h-0 flex-1 grid-rows-1">
-                <div inert={editing} className={cx("col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col gap-2.5", editing && "undrawn")}>
-                  <Pins active={active} rows={shown} row={row} />
-                  <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
-                    {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
-                    <div className="sidebar-slides flex min-w-0 flex-1">
-                      <div ref={track} className="flex h-full w-full will-change-transform">
-                        {slides.map((each, index) => (
-                          <Slide
-                            key={each.id}
-                            each={each}
-                            laid={laid[index]!}
-                            here={index === spaceAt}
-                            slides={slides}
-                            active={active}
-                            loading={shown === undefined}
-                            row={row}
-                            zone={zone}
-                            onNewSpace={makeSpace}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <div ref={edge} aria-hidden className="sidebar-new-edge" />
-                    <div ref={band} aria-hidden className="sidebar-new-band">
-                      <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
-                        <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
-                        <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
-                      </svg>
-                      {beyond && <span className="sidebar-new-mark"><SpaceMark space={beyond} size="size-3.5" /></span>}
-                    </div>
-                  </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
+            <TopPill spaces={slides} current={current} active={active} settings={settings} onSpace={pickSpace} onNewSpace={makeSpace} />
+            <Pins active={active} rows={shown} row={row} />
+            <div ref={viewport} className="relative -mx-4 flex min-h-0 flex-1 overflow-x-clip" {...pinOut}>
+              {/* Faded at its sides, so a slide's words going by fade out rather than stop mid-word. */}
+              <div className="sidebar-slides flex min-w-0 flex-1">
+                <div ref={track} className="flex h-full w-full will-change-transform">
+                  {slides.map((each, index) => (
+                    <Slide
+                      key={each.id}
+                      each={each}
+                      laid={laid[index]!}
+                      here={index === spaceAt}
+                      slides={slides}
+                      active={active}
+                      loading={shown === undefined}
+                      row={row}
+                      zone={zone}
+                      onNewSpace={makeSpace}
+                    />
+                  ))}
                 </div>
-                {editing && <SpacePage key={edited.id} space={current.space!} projects={current.projects ?? []} rows={current.rows} />}
+              </div>
+              <div ref={edge} aria-hidden className="sidebar-new-edge" />
+              <div ref={band} aria-hidden className="sidebar-new-band">
+                <svg viewBox="0 0 28 28" fill="none" className="sidebar-new-svg">
+                  <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
+                  <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
+                </svg>
+                {beyond && <span className="sidebar-new-mark"><SpaceMark space={beyond} size="size-3.5" /></span>}
               </div>
             </div>
-            {creating && <CreateSpace key={draft.id} draft={draft} projects={projects} seen={seen} />}
           </div>
           <SidebarBottom
             spaces={slides}
@@ -448,7 +429,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
       />
       <RemoveAllSpacesAsk />
       <LivePullsEditor />
-      <ProjectAsk />
       <RenameDialog row={renaming} onClose={() => setRenaming(null)} onRename={(title, branch) => renaming && rename(renaming, title, branch)} />
     </SidebarPanel>
   );
