@@ -42,10 +42,19 @@ fn ends_in(path: &Path, all: &[&str]) -> bool {
 /// A file to show: not code, and in no hidden folder, where tools keep their own.
 fn shows(path: &str) -> bool {
     let at = Path::new(path);
-    (ends_in(at, &PICTURES) || ends_in(at, &FILES)) && !path.split('/').any(|p| p.starts_with('.'))
+    (ends_in(at, &PICTURES) || ends_in(at, &FILES)) && !hidden(path)
+}
+
+fn hidden(path: &str) -> bool {
+    path.split('/').any(|p| p.starts_with('.'))
 }
 
 impl Store {
+    /// A file to show here: plain text too in a chat's own folder, where it's no project's config.
+    fn offers(&self, path: &str) -> bool {
+        shows(path) || self.lists && ends_in(Path::new(path), &["txt"]) && !hidden(path)
+    }
+
     /// The files to show in a folder with no git, past what tools install and repositories in it.
     pub(super) fn listing(&self) -> Shot {
         let (at, mut out) = (Some(now_ms()), BTreeMap::new());
@@ -63,7 +72,7 @@ impl Store {
                     }
                 } else if m.is_file()
                     && let Some(rel) = path.strip_prefix(self.cwd()).ok().and_then(Path::to_str)
-                    && shows(&rel.replace('\\', "/"))
+                    && self.offers(&rel.replace('\\', "/"))
                 {
                     out.insert(rel.replace('\\', "/"), crate::os::stamp(&m));
                 }
@@ -91,7 +100,8 @@ impl Store {
     fn new_files(&self, before: &Shot, end: &Shot) -> io::Result<BTreeSet<String>> {
         // Those too big for the tree, or all of a listing.
         let big: Vec<&str> = (end.out.iter())
-            .filter(|(p, stamp)| shows(p) && !before.out.contains_key(*p) && !stamp.is_empty())
+            .filter(|(p, _)| self.offers(p) && !before.out.contains_key(*p))
+            .filter(|(_, stamp)| !stamp.is_empty())
             .filter(|(_, stamp)| !before.out.values().any(|old| old == *stamp))
             .map(|(p, _)| p.as_str())
             .collect();
