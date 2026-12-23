@@ -64,7 +64,7 @@ const offer = (uri: string) => {
 export type Picture = { owner?: string | null; attachment: string; mime?: string; rev?: string; sentRaster?: boolean; label: string };
 
 /** Loads a picture from the disk cache or Mac, tracking loading/failed states and supporting tap-to-retry. */
-function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: Picture) {
+export function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: Picture) {
   const open = useThreadSession().id || undefined;
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const from = owner ?? open;

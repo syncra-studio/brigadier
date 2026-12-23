@@ -7,6 +7,7 @@ import { space } from "../theme";
 import type { Gap, Line } from "../../../app/shared/lines";
 import { A2uiRow } from "./rows/a2ui";
 import { Body } from "./rows/body";
+import { DrawingRow } from "./rows/drawing";
 import { Files } from "./rows/files";
 import { AnswerMarks } from "./rows/message";
 import { ErrorState, s } from "./rows/parts";
@@ -41,6 +42,8 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
           <GroupLine {...line} onToggle={onToggle} />
         ) : line.item.kind === "a2ui" ? (
           <A2uiRow item={line.item} session={session} mac={mac} />
+        ) : line.item.kind === "drawing" ? (
+          <DrawingRow item={line.item} session={session} mac={mac} />
         ) : (
           <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} pictures={line.pictures} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
         )}
