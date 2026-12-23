@@ -162,7 +162,7 @@ export function Project({ id }: { id: string }) {
   };
 
   const activeProfile = profiles.list.some((p) => p.id === project.browser_profile) ? project.browser_profile! : "";
-  const followedProfile = project.follows?.browser?.space ? project.follows.browser.value : profiles.defaultId;
+  const followedProfile = project.follows?.browser?.value ?? profiles.defaultId;
   const profileChoices = [
     { value: "", label: `${profiles.list.find((p) => p.id === followedProfile)?.name ?? ""} · ${followWords(project.follows?.browser)}` },
     ...profiles.list.map((p) => ({ value: p.id, label: p.name })),

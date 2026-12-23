@@ -77,11 +77,12 @@ pub fn named(data: &Path, id: &str, at: &str) -> io::Result<Pr> {
             project.and_then(|p| crate::projects::get(data, &p).ok())
         }
     };
-    let account = project.and_then(|p| account(data, &p, &dir, at));
+    let account = project.as_ref().and_then(|p| account(data, p, &dir, at));
     Ok(Pr {
         id: id.into(),
         dir,
         account,
+        project: project.map(|p| p.id),
         ..page
     })
 }

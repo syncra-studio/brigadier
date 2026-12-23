@@ -176,7 +176,7 @@ export function useSessionProfile(session: string): string {
   return (home ? null : known(places.sessions[session])) ?? known(shown?.session === session ? shown.id : undefined) ?? defaultOf().id;
 }
 
-/** The profile tab `id`'s page opens on, from now on its own, and its session's if it had none; Home keeps none of its own. */
+/** The profile tab `id`'s page opens on, from now on its own. Its session's stays unpicked, so its next tab follows the project's or space's then. */
 export async function pinTab(owner: string, id: string, { url, space = owner === HOME ? spaceToAdd() : null, project }: Omit<PageSpot, "tab"> = {}): Promise<string> {
   await loadProfiles();
   const tab = tabsOf(owner).tabs.find((each) => each.id === id);
@@ -186,7 +186,6 @@ export async function pinTab(owner: string, id: string, { url, space = owner ===
   // A page that isn't a tab's own, as a mockup's frame, keeps no profile of its own.
   if (!tab) return profile;
   setTabProfile(owner, id, profile);
-  if (owner !== HOME && !places.sessions[owner]) void pickSession(owner, profile);
   return profile;
 }
 
@@ -270,9 +269,9 @@ export function moveProfile(id: string, to: number): void {
   }, ["move", id, String(at)]);
 }
 
-/** The sessions on `id`: those that opened a page on it or picked it, and still exist. */
+/** The sessions on `id`: those that picked it or have a tab open on it, and still exist. */
 export const sessionsOn = (id: string, picks: Record<string, string>, sessions: ReadonlySet<string>): number =>
-  Object.entries(picks).filter(([session, profile]) => profile === id && sessions.has(session)).length;
+  new Set([...Object.keys(picks).filter((session) => picks[session] === id), ...browserTabsOn(id).map(({ owner }) => owner)].filter((session) => sessions.has(session))).size;
 
 /** The browser tabs on `id`, or on any profile. */
 const browserTabsOn = (id: string | undefined) => allTabs().filter(({ tab }) => tab.kind === "browser" && (id === undefined || tab.profile === id));

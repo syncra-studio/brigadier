@@ -136,9 +136,6 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             p.include = include;
         }
         if let Some(account) = new.github_account {
-            if account.is_none() {
-                p.github_found = None;
-            }
             p.github_account = account;
         }
         if let Some(default) = new.default_agent {

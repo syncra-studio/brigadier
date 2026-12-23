@@ -2,7 +2,7 @@
 //! space's, else the default. Read where they're used, never copied, so a project follows its space.
 
 use super::{Project, locked, saved_records, write};
-use crate::host::{accounts::known, is_for};
+use crate::host::{accounts::known, is_for, login_for_host};
 use crate::spaces::{self, Saved, Space};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -136,10 +136,18 @@ pub fn split(data: &Path) -> io::Result<()> {
             !profiles.live(id) || *id == profiles.default || Some(id.as_str()) == of_space
         });
         let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
-        match space.and_then(|s| s.github_account.as_deref()) {
-            Some(login) => drop(p.github_account.take_if(|own| same(own, login))),
+        let facts = known(data, p);
+        let server = facts["of"][0].as_str().and_then(|key| key.split_once('/'));
+        let host = server.map_or("", |(host, _)| host);
+        // One picker saves `github:<host>:<login>`, the other the login alone.
+        let login = |pick: &str| {
+            let login = login_for_host(pick, "github", host).unwrap_or(pick);
+            login.to_ascii_lowercase()
+        };
+        let of_space = space.and_then(|s| s.github_account.as_deref());
+        match of_space.filter(|pick| is_for(&facts, pick)) {
+            Some(pick) => drop((p.github_account).take_if(|own| login(own) == login(pick))),
             None => {
-                let facts = known(data, p);
                 // As the look for it picks: the first that can see it, none unsure before it.
                 let first = (facts["logins"].as_array().into_iter().flatten())
                     .find(|l| l["sees"] != false)
