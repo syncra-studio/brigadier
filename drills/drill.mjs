@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity, longhaul, state, a2ui, device, devicesgo, quitall, l2, switchpick
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity, longhaul, state, draw, device, devicesgo, quitall, l2, switchpick
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -21,6 +21,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import zlib from 'node:zlib'
 import { isolate } from './home.mjs'
 import { drop, made, make } from './made.mjs'
 
@@ -3136,165 +3137,113 @@ const asksShown = async (id) => ((await daemonCall({ op: 'peek', session: id }, 
 const asksMark = async (id) => (await daemonCall({ op: 'subscribe' }, 3000))?.rows?.find((row) => row.id === id)?.mark
 const WAITS = "Waiting for the user's yes: Run this script on example.test?"
 
-// A user submits one widget's fields, including after new widgets have been disabled.
-async function a2uiDrill() {
-  freshData('a2ui')
-  startDaemon()
-  const report = {}
+// A user answers what an agent drew: once each, from the queue too, and with drawings off for a while. And a chat from
+// before drawings, its widgets now read as text.
+async function drawDrill() {
+  freshData('draw')
+  const r = {}, id = 'drawn', old = 'old'
   const run = (...args) => daemonCall({ op: 'run', args }, 10000)
-  const peek = (session) => daemonCall({ op: 'peek', session }, 5000)
-  const rows = async (session) => (await peek(session))?.session?.items ?? []
-  const id = 'widget-chat'
-  const version = '1.0'
-  const surfaceId = 'rollout'
-  const catalogId = 'https://brigadier.sh/a2ui/catalogs/basic/v1'
-  const showRaw = async (raw) => {
-    const reply = await asksAgent(id, ['a2ui', 'show', raw])
-    try { return JSON.parse(reply.out) } catch { return { error: reply.out } }
-  }
-  const show = (messages) => showRaw(JSON.stringify(messages))
-  const creation = (id, dataModel) => ({ version, createSurface: { surfaceId: id, catalogId, dataModel } })
-  const update = (path, value) => ({ version, updateDataModel: { surfaceId, path, value } })
-  const children = ['answer', 'day', 'submit']
-  const submit = { id: 'submit', component: 'Button', label: 'Submit', disabled: { '@path': '/disabled' },
-    onClick: { event: { name: 'submit', context: { answer: { '@path': '/answer' }, day: { '@path': '/day' } } } } }
+  const rows = async () => (await daemonCall({ op: 'peek', session: id }, 5000))?.session?.items ?? []
+  const drawing = async (d) => (await rows()).find((row) => row.drawing === d)
+  const agent = async (...args) => (await asksAgent(id, args)).out
+  const answer = (d, cid, value) => run('draw', 'answer', id, d, JSON.stringify([{ name: 'day', label: 'Day', value }]), '--cid', cid)
+  const answered = (reply) => reply?.ok === false && (reply.message ?? reply.error) === 'This was already answered.'
+  // The pretend agent quotes only a message's last line, so what reached it is read from its own record.
+  const heard = (id, words) => fs.readdirSync(`${DATA}/sessions/${id}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${id}/fake/${f}`, 'utf8')).join('\n').split(words).length - 1
+  const queued = (id, items) => fs.writeFileSync(`${DATA}/sessions/${id}/queue.json`, JSON.stringify({ paused: true, items: items.map(([cid, parts, words]) => ({ id: cid, text: 'Send', at: now(), parts: { ...parts, parts: [words], attachmentIds: [] } })) }))
   try {
-    await daemonList(10000)
-    report.default_on = (await run('settings'))?.a2ui === true
-    await asksSession(id, 'widget tool_sleep:7')
-    const created = await show([creation(surfaceId, { children, options: [{ label: 'Wednesday', value: 'wed' }] }),
-    { version, updateComponents: { surfaceId, components: [
-      { id: 'root', component: 'Column', children: { '@path': '/children' } },
-      { id: 'answer', component: 'TextField', label: 'Answer', value: { '@path': '/answer' } },
-      { id: 'day', component: 'Select', label: 'Day', value: { '@path': '/day' }, options: { '@path': '/options' } },
-      submit,
-    ] } }])
-    const original = (await rows(id)).find((row) => row.kind === 'a2ui')
-    report.streamed = created.ok === true && original?.surfaceId === surfaceId
-      && (await peek(id)).session.turns.some((turn) => turn.id === original.turnId && turn.status === 'running')
-
-    const reviewId = 'reviewed-widget'
-    const reviewModel = { hold: true, settings: { name: 'Avery', plan: 'sample', rate: 42.0 }, amount: 42.0 }
-    const reviewButton = (id, context) => ({ id, component: 'Button', label: id, onClick: { event: { name: id, context } } })
-    const reviewMessages = [creation(reviewId, reviewModel), { version, updateComponents: {
-      surfaceId: reviewId, components: [
-        { id: 'root', component: 'Column', children: ['hold', 'name', 'switch', 'parent', 'number'] },
-        { id: 'hold', component: 'CheckBox', label: 'Hold', value: { '@path': '/hold' } },
-        { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/settings/name' } },
-        { ...reviewButton('switch', { hold: { '@path': '/hold' } }), disabled: { '@path': '/hold' } },
-        reviewButton('parent', { settings: { '@path': '/settings' } }),
-        reviewButton('number', { amount: { '@path': '/amount' }, literal: { values: [42.0] } }),
-      ],
-    } }]
-    // The agent's JSON can use decimal spelling that JavaScript removes when sending it back.
-    const decimal = JSON.stringify(reviewMessages).replace('"amount":42', '"amount":42.0')
-      .replace('"rate":42', '"rate":42.0').replace('[42]', '[42.0]')
-    report.review_widget = (await showRaw(decimal)).ok === true
-    const formId = 'schedule-form'
-    const form = await show({ version, createSurface: { ...creation(formId).createSurface,
-      dataModel: { title: '', duration: 30 }, components: [
-        { id: 'root', component: 'Form', children: ['title', 'duration'], required: { title: 'Enter a title.' },
-          onSubmit: { event: { name: 'schedule', context: { title: { '@path': '/title' }, duration: { '@path': '/duration' } } } } },
-        { id: 'title', component: 'TextField', label: 'Title', value: { '@path': '/title' } },
-        { id: 'duration', component: 'Slider', label: 'Duration', value: { '@path': '/duration' }, min: 15, max: 60, step: 15 },
-      ] } })
-    report.form_created = form.ok === true
-    report.streamed = created.ok === true && original?.surfaceId === surfaceId
-      && (await peek(id)).session.turns.some((turn) => turn.id === original.turnId && turn.status === 'running')
-
-    report.off = (await run('settings', 'a2ui', 'false'))?.a2ui === false
-    report.new_blocked = (await show(creation('blocked'))).error?.includes('A2UI is off') === true
-    report.updated_while_off = (await show(update('/status', 'ready'))).ok === true
-    report.malformed_refused = (await show({ version, updateComponents: { surfaceId, components: [
-      { id: 'root', component: 'Script' },
-    ] } })).error?.includes('Invalid A2UI') === true
-    await asksIdle(id)
-
-    const submitted = { version, action: { surfaceId, sourceComponentId: 'submit', name: 'submit',
-      timestamp: new Date().toISOString(), context: { answer: 'Wednesday', day: 'wed' } } }
-    const action = (event, op) => run('a2ui', 'action', id, surfaceId, JSON.stringify(event), '--cid', op)
-    report.foreign_surface_refused = (await action({ ...submitted, action: {
-      ...submitted.action, surfaceId: 'another-surface',
-    } }, 'foreign'))?.ok === false
-    report.extra_context_refused = (await action({ ...submitted, action: {
-      ...submitted.action, context: { answer: 'Wednesday', privateDraft: 'unfinished' },
-    } }, 'extra'))?.ok === false
-    const withContext = context => ({ ...submitted, action: { ...submitted.action, context } })
-    report.null_text_refused = (await action(withContext({ answer: null, day: 'wed' }), 'null-text'))?.ok === false
-    report.invalid_choice_refused = (await action(withContext({ answer: 'Wednesday', day: 'fri' }), 'wrong-day'))?.ok === false
-    // The pretend agent quotes only a message's last line, so what reached it is read from its own record.
-    const heard = () => fs.readdirSync(`${DATA}/sessions/${id}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${id}/fake/${f}`, 'utf8')).join('\n')
-    const sent = await action(submitted, 'a2ui-submit')
-    const replay = await action(submitted, 'a2ui-submit')
-    await asksIdle(id)
-    const history = (await rows(id))
-    const updated = history.find((row) => row.kind === 'a2ui')
-    report.submitted_once = sent?.ok === true && replay?.dup === true
-      && history.filter((row) => row.role === 'user' && row.cid === 'a2ui-submit').length === 1
-      && heard().split('"answer":"Wednesday"').length === 2
-    report.restored = updated?.id === original?.id
-      && updated?.messages.some((message) => message.updateDataModel?.path === '/answer'
-        && message.updateDataModel.value === 'Wednesday')
-      && history.some((row) => row.role === 'assistant' && row.text?.includes('ok widget'))
-
-    // A fresh thread fold must recover the same row and submitted field from the session log.
-    const folded = cli(['thread', id]).out.items?.find((row) => row.kind === 'a2ui')
-    report.replayed = JSON.stringify(folded) === JSON.stringify(updated)
-    const reviewSend = (name, context, cid) => run('a2ui', 'action', id, reviewId, JSON.stringify({
-      version, action: { surfaceId: reviewId, sourceComponentId: name, name, timestamp: new Date().toISOString(), context },
-    }), '--cid', cid)
-    report.review_disabled_refused = (await reviewSend('switch', { hold: true }, 'hold-stays'))?.ok === false
-    report.review_bound_disabled = (await reviewSend('switch', { hold: false }, 'hold-cleared'))?.ok === true
-    await asksIdle(id)
-    report.review_parent_tamper_refused = (await reviewSend('parent', { settings: { name: 'Kai', plan: 'changed', rate: 42 } }, 'changed-plan'))?.ok === false
-    report.review_parent_type_refused = (await reviewSend('parent', { settings: { name: 7, plan: 'sample', rate: 42 } }, 'invalid-name'))?.ok === false
-    report.review_parent = (await reviewSend('parent', { settings: { name: 'Kai', plan: 'sample', rate: 42 } }, 'changed-name'))?.ok === true
-    await asksIdle(id)
-    report.review_numbers = (await reviewSend('number', { amount: 42, literal: { values: [42] } }, 'numbers-match'))?.ok === true
-    await asksIdle(id)
-    const reviewed = (await rows(id)).find(row => row.surfaceId === reviewId)
-    report.review_only_changed_fields = reviewed.messages.some(message => message.updateDataModel?.path === '/settings/name' && message.updateDataModel.value === 'Kai')
-      && !reviewed.messages.some(message => ['/settings', '/settings/plan', '/amount'].includes(message.updateDataModel?.path))
-    const submitForm = (title, cid) => run('a2ui', 'action', id, formId, JSON.stringify({
-      version, action: { surfaceId: formId, sourceComponentId: 'root', name: 'schedule',
-        timestamp: new Date().toISOString(), context: { title, duration: 45 } },
-    }), '--cid', cid)
-    const blank = await submitForm('  ', 'form-blank')
-    report.form_required = blank?.ok === false
-      && (blank.message ?? blank.error)?.includes('Fill in the required fields')
-    const valid = await submitForm('Coastal workshop', 'form-valid')
-    await asksIdle(id)
-    const formHistory = await rows(id)
-    report.form_submitted = valid?.ok === true
-      && !formHistory.some((row) => row.cid === 'form-blank')
-      && formHistory.some((row) => row.surfaceId === formId && row.messages.some((message) =>
-        message.updateDataModel?.path === '/duration' && message.updateDataModel.value === 45))
-    report.reenabled = (await run('settings', 'a2ui', 'true'))?.a2ui === true
-    cli(['send', id, 'next widget tool_sleep:4'])
-    await waitFor(() => BUSY.has(status([id])[id]?.state), 10000)
-    report.new_allowed = (await show(creation('next-widget'))).ok === true
-    report.queued = (await action(submitted, 'a2ui-stale'))?.result === 'queued'
-      && (await action(submitted, 'a2ui-stale-steer'))?.result === 'queued'
-    const queued = (await daemonCall({ op: 'subscribe' }))?.rows?.find(row => row.id === id)?.queue?.items
-    report.queued_parts = Array.isArray(queued?.find(item => item.id === 'a2ui-stale')?.parts?.attachmentIds)
-    report.unreachable_refused = (await show(update('/children', ['answer', 'day']))).ok === true
-      && (await action(submitted, 'unreachable-submit'))?.ok === false
-    report.disabled_refused = (await show([update('/children', children), update('/disabled', true)])).ok === true
-      && (await action(submitted, 'disabled-submit'))?.ok === false
-    report.deleted = (await show({ version, deleteSurface: { surfaceId } })).ok === true
-    const steered = await run('queue', id, 'steer', 'a2ui-stale-steer')
-    report.stale_steer_refused = steered?.ok === false && steered?.message === 'This widget is unavailable.'
-    const dispatched = () => asksItems(id).some((item) => item.kind === 'input' && item.cid?.startsWith('a2ui-stale'))
-    let stale
-    for (const deadline = now() + 10000; now() < deadline; await sleep(100)) {
-      const sessions = (await daemonCall({ op: 'subscribe' }))?.rows
-      const queue = sessions?.find((row) => row.id === id)?.queue?.items
-      stale = queue?.find((item) => item.id === 'a2ui-stale')
-      if (stale?.error || dispatched()) break
+    // The old chat's log: its widgets' notes go in its first turn, and its second message was an answer.
+    startFake(old)
+    for (const text of ['hello', 'Save']) {
+      cli(['send', old, text])
+      await waitFor(() => asksItems(old).filter((i) => i.kind === 'turn_end').length > (text === 'Save'), 10000)
     }
-    report.stale_refused = stale?.error === 'This widget is unavailable.' && !dispatched()
-    const pass = Object.values(report).every(Boolean)
-    log({ summary: 'a2ui', pass, ...report })
+    cli(['stop', old])
+    const version = '1.0'
+    const pressed = (surfaceId, context) => ({ a2ui: { version, action: { surfaceId, sourceComponentId: 'root', name: 'save', context } } })
+    const made = (surfaceId, components, fallback) => ({ messages: [{ version, createSurface: { surfaceId, components, dataModel: { city: '' } } }], fallback })
+    const notes = [made('trip', [
+      { id: 'root', component: 'Form', label: 'Trip', children: ['city'], onSubmit: { event: { name: 'save', context: { city: { '@path': '/city' } } } } },
+      { id: 'city', component: 'TextField', label: 'City', value: { '@path': '/city' } }]),
+    made('open', [{ id: 'root', component: 'Button', label: 'Go on', onClick: { event: { name: 'go', context: {} } } }]),
+    made('gone', [{ id: 'root', component: 'Text', text: 'Gone' }]),
+    { messages: [{ version, deleteSurface: { surfaceId: 'gone' } }] },
+    made('bad', 7, 'Costs *so far*')]
+    const path = `${DATA}/sessions/${old}/log`
+    const was = fs.readFileSync(path), frames = []
+    const put = (from, kind, raw) => {
+      const data = Buffer.from(raw), head = Buffer.alloc(21)
+      was.copy(head, 0, from, from + 17)
+      head.writeUInt32LE(data.length, 4)
+      head[16] = kind
+      head.writeUInt32LE(zlib.crc32(data, zlib.crc32(head.subarray(4, 17))), 17)
+      frames.push(head, data)
+    }
+    let turn
+    for (let at = 0, end; at < was.length; at = end) {
+      end = at + 21 + was.readUInt32LE(at + 4)
+      const kind = was[at + 16], data = was.subarray(at + 21, end)
+      if (kind === 10) {
+        const intent = JSON.parse(data)
+        turn ??= intent.cid
+        put(at, kind, JSON.stringify(intent.cid === turn ? intent : { ...intent, parts: { ...pressed('trip', { city: 'Rome | *Milan*' }), parts: ['Pressed: Save'], attachmentIds: [] } }))
+      } else for (const line of kind === 1 ? String(data).match(/.+\n?/g) : [data]) {
+        put(at, kind, line)
+        if (String(line).startsWith('{"t":"turn"')) for (const note of notes.splice(0)) put(at, 15, JSON.stringify({ event: 'a2ui', turn, ...note }))
+      }
+    }
+    fs.writeFileSync(path, Buffer.concat(frames))
+    for (const kept of ['thread', 'state']) fs.rmSync(`${DATA}/sessions/${old}/${kept}`, { recursive: true, force: true })
+    const shown = cli(['thread', old]).out.items.filter((row) => row.kind === 'a2ui' && !row.hidden)
+    r.old_rows = shown.every((row) => Object.keys(row).sort().join() === 'id,kind,n,text,turnId')
+      && JSON.stringify(shown.map((row) => row.text)) === JSON.stringify(['**Trip**\n\n- City: Rome \\| \\*Milan\\*\n\nAnswered: City Rome \\| \\*Milan\\*', 'A widget was here.', 'Costs \\*so far\\*'])
+    queued(old, [['old', pressed('open', {}), 'The user pressed Go on.']])
+
+    startDaemon()
+    await daemonList(10000)
+    r.old_waits_on_no_one = await asksMark(old) !== 'needs'
+    await run('queue', old, 'resume')
+    r.old_queued_sent = (await waitFor(() => heard(old, 'The user pressed Go on.') === 1, 10000)).ok
+
+    await asksSession(id, 'draw tool_sleep:5')
+    for (const d of ['d1', 'd2', 'd3']) {
+      await agent('draw', 'start', `Plan ${d}`, '--ask', 'Send')
+      fs.writeFileSync(`${DATA}/sessions/${id}/drawings/${d}/page.html`, '<input name="day">')
+      await agent('draw', 'show', d, '--text', 'Which day')
+    }
+    const first = await drawing('d1')
+    r.streamed = first?.rev === 1 && first.text === 'Which day' && BUSY.has(status([id])[id].state)
+    await run('settings', 'a2ui', 'false')
+    r.off = (await Promise.all([agent('draw', 'start', 'No'), agent('a2ui', 'show', '[]')])).every((out) => out.startsWith('Drawings are off in Settings'))
+    await run('settings', 'a2ui', 'true')
+    r.old_command = (await agent('a2ui', 'show', '[]')).includes('`brigadier draw help`')
+    await asksIdle(id)
+    for (const t = now(); now() - t < 5000 && !(r.waits = await asksMark(id) === 'needs');) await sleep(100)
+
+    r.unknown_refused = (await answer('d9', 'nowhere', 'Friday'))?.ok === false
+    r.answered = (await answer('d1', 'one', 'Wednesday'))?.ok === true
+    r.replayed = (await answer('d1', 'one', 'Wednesday'))?.dup === true
+    await asksIdle(id)
+    r.second_refused = answered(await answer('d1', 'two', 'Friday'))
+    const kept = await drawing('d1')
+    r.on_its_row = kept.id === first.id && kept.answer?.delivered === true && kept.answer.values[0].value === 'Wednesday'
+    r.heard_once = heard(id, '"value":"Wednesday"') === 1
+
+    // Waiting in the queue it is the one answer, and one there for a drawing already answered never goes.
+    const waits = (d) => ({ drawing: { id: d, values: [{ name: 'day', label: 'Day', value: 'Monday' }] } })
+    queued(id, [['held', waits('d3'), 'Day: Monday'], ['stale', waits('d1'), 'Too late']])
+    r.queued_once = answered(await answer('d3', 'late', 'Friday')) && (await answer('d3', 'held', 'Monday'))?.dup === true
+    await run('queue', id, 'resume')
+    const left = () => JSON.parse(fs.readFileSync(`${DATA}/sessions/${id}/queue.json`, 'utf8')).items
+    r.stale_refused = (await waitFor(() => left()[0]?.id === 'stale' && left()[0].error === 'This was already answered.', 10000)).ok
+    r.queued_sent = heard(id, 'Day: Monday') === 1 && heard(id, 'Too late') === 0 && (await drawing('d3')).answer?.cid === 'held'
+
+    await run('draw', 'skip', id, 'd2', '--cid', 'skip')
+    r.skipped = (await drawing('d2')).answer?.kind === 'skipped'
+    // A fresh fold of the log gives the same rows.
+    r.folded = JSON.stringify(cli(['thread', id]).out.items.filter((row) => row.kind === 'drawing')) === JSON.stringify((await rows()).filter((row) => row.kind === 'drawing'))
+    const pass = Object.values(r).every(Boolean)
+    log({ summary: 'draw', pass, ...r })
     if (!pass) process.exitCode = 1
   } finally {
     stopAll()
@@ -6112,6 +6061,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), longhaul: () => longhaul(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)).catch((e) => { cleanup(); log({ drill: 'state', arm: process.argv[3], seed: +(process.argv[4] ?? 1), backend: process.argv[5] ?? 'fake', result: 'failed', error: e.message }); process.exitCode = 1 }), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity <arm> [seed] [backend], longhaul <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2, switchpick')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, skeleton: skeletonDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, draw: drawDrill, continuity: () => continuity(...process.argv.slice(3)), longhaul: () => longhaul(...process.argv.slice(3)), state: () => stateDrill(...process.argv.slice(3)).catch((e) => { cleanup(); log({ drill: 'state', arm: process.argv[3], seed: +(process.argv[4] ?? 1), backend: process.argv[5] ?? 'fake', result: 'failed', error: e.message }); process.exitCode = 1 }), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, skeleton, standing, handoff, summary, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, continuity <arm> [seed] [backend], longhaul <arm> [seed] [backend], draw, device, devicesgo, quitall, l2, switchpick')
 await run()

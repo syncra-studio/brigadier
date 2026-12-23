@@ -455,6 +455,8 @@ export const IMAGE_WORDS = {
   failed: "Couldn't create the image.",
   limit: "Couldn't create the image: its usage limit was reached.",
   missing: "The image isn't available.",
+  /** What Try again sends the agent. */
+  again: (prompt?: string | null) => (prompt ? `Try creating this image again: ${prompt}` : "Try creating the image again."),
 };
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil; whether a project is one of its spaces (never "pin": pins are the tiles and pinned sessions). */
 export const SIDEBAR_WORDS = { untitled: "New chat", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", needsYou: "Needs you", working: "Working", noChats: "No chats", noChatsYet: "No chats yet", attention: "A chat needs your attention", inSidebar: "In the sidebar", notInSidebar: "Everything else, newest first", addToSidebar: "Add to sidebar", removeFromSidebar: "Remove from sidebar" } as const;
@@ -492,6 +494,5 @@ export const NO_TURN_WORDS = {
 /** What the Review tab says of a scope with nothing in it, and of one file's diff. */
 export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "Binary file not shown", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
 export const couldntReadDiff = (error: string) => `Couldn't read this diff: ${error}`;
-export const A2UI_WORDS = { waiting: "Waiting for the interactive reply…", reconnect: "Reconnect to use this widget.", required: "Fill in the required fields before submitting.",
-  unavailableImage: (description?: string) => ["Image unavailable", description].filter(Boolean).join(" · ") };
-export const TABLE_WORDS = { search: "Search table", empty: "No matching rows" };
+/** A row from a computer yet to update, which sends no words for it. */
+export const OLD_WIDGET = "An old widget was here.";

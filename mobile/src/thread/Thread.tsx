@@ -25,7 +25,8 @@ import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
-import { cameUnder, type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
+import { cameUnder } from "../../../app/shared/arrivals";
+import { type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows } from "./Find";
 import { useSeen } from "./seen";
 import { SessionOfThread } from "./session-context";
@@ -426,7 +427,7 @@ function useFindGoTo(id: string, lines: Line[], hidden: number, reach: (at: numb
 }
 
 const holds = (line: Line, item: string) =>
-  line.type === "group" ? line.item.id === item || line.members.some((each) => each.id === item) : line.type === "item" ? line.item.id === item || Boolean(line.batch?.some((each) => each.id === item)) : false;
+  line.type === "group" ? line.item.id === item || line.members.some((each) => each.id === item) : line.type === "item" ? line.item.id === item || Boolean((line.batch ?? line.pictures)?.some((each) => each.id === item)) : false;
 
 /** Composer heights for the first frame, before the composer lays out. */
 const pads = new Map<string, number>();

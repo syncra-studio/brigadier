@@ -86,7 +86,7 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
             && row["picked"].is_null()
             && !q.paused
             && !q.stopping
-            && !q.ready("queue").is_empty()
+            && !q.ready().is_empty()
             && let Some(going) = enter(&HANDING, id.clone())
         {
             // One hand-over at a time each, so its inbox takes them in the strip's order.
@@ -125,7 +125,11 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
             // A compaction under way: it goes in after its boundary [D31].
             || row["compacting"] == true
             // A queued command (/compact) waits while an outliving card still waits on the user.
-            || first.is_some_and(|(_, i)| i.command.is_some()) && row["mark"] == "needs"
+            // One that only waits on a drawing's answer holds nothing: the fold says which.
+            || first.is_some_and(|(_, i)| i.command.is_some())
+                && row["mark"] == "needs"
+                && core::fold(&core::session_dir(data, id), true)
+                    .is_ok_and(|f| fold::open_card(&f.fold))
         {
             continue;
         }

@@ -20,6 +20,7 @@ import { ApprovalRow, CompactionDivider, NoticeRow, QuestionRow, UnknownRow } fr
 import { FileChangeRow } from "./file-change";
 import { HandoffRow } from "./handoff";
 import { ArrowRotateCw, Plug, ShieldExclamation } from "../../icons";
+import { AppApproval, WorkRun } from "./live-card";
 import { ChangeLine, InlineStatus, ThreadLine } from "./line";
 import { AssistantMessage, LiveLine, ThinkingLine, UserBubble } from "./message";
 import { useRowState } from "../../daemon";
@@ -30,9 +31,10 @@ import { TeamRow } from "../../workers/live";
 import { SubagentRow } from "../../workers/subagents";
 import { ToolRow } from "./tool";
 import { GroupRow, ThoughtRow } from "./work";
-import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
+import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, OLD_WIDGET, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
 import { ToolFixLine } from "../../session/tool-fix";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
+import { partSteps, stepTitle, using } from "../../../../shared/live-work";
 import { SIMULATOR_WORDS } from "../../../../shared/device";
 import { useGroupRow, userMessageText } from "../../../../shared/thread-rows";
 
@@ -48,7 +50,7 @@ function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under,
   );
   // A message asking to repair a PR says so over it, "PR fix" [D171].
   const fix = draft?.parts.some((part) => typeof part !== "string" && part.kind === "paste" && PR_FIX.test(part.preview ?? "")) && <span className="w-fit text-sm text-muted-foreground">PR fix</span>;
-  const bubble = <UserBubble keep={id} text={text} copy={copy} time={time} dated={dated} older={older} under={under} steer={steer} rewind={cid ? offer : undefined} files={fix ? <>{sent}{fix}</> : sent} owner={session} parts={draft?.parts} action={draft?.a2ui} />;
+  const bubble = <UserBubble keep={id} text={text} copy={copy} time={time} dated={dated} older={older} under={under} steer={steer} rewind={cid ? offer : undefined} files={fix ? <>{sent}{fix}</> : sent} owner={session} parts={draft?.parts} />;
   // Reaching the message asks Rust ahead, so its rewind dialog opens whole [D480]. No box of its own.
   return cid && offer ? (
     <div className="contents" onPointerEnter={offer.look} onFocus={offer.look}>
@@ -66,6 +68,22 @@ type StepLine = Pick<Extract<Line, { type: "item" }>, "id" | "item" | "turn" | "
  * changes in place: the running step while they go, what they did after [D755, D762].
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
+  const going = turn?.status === "running" && !turn.quiet;
+  // Steps in the browser, an app or a simulator are a card of their own, the plain ones beside them a group as ever.
+  const parts = partSteps(members);
+  if (!parts) return <PlainLine item={item} turn={turn} open={open} steps={steps} live={live} members={members} onToggle={onToggle} />;
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {parts.map(({ surface, steps: own }, at) => {
+        const goes = Boolean(item.run && going && at === parts.length - 1);
+        if (!surface) return <PlainLine key="plain" item={{ ...item, run: goes }} turn={turn} open={open} steps={steps.filter((step) => own.includes(step.item))} live={live && own.includes(live) ? live : undefined} members={own} onToggle={onToggle} />;
+        return <WorkRun key={surface} surface={surface} steps={own} turn={turn} going={goes} opened={parts.length === 1 ? { open, onToggle: () => onToggle(item.id) } : undefined} draw={(step) => <Body item={step} turn={turn} step />} />;
+      })}
+    </div>
+  );
+}
+
+function PlainLine({ item, turn, open, steps, live, members, onToggle }: Parameters<typeof GroupLine>[0]) {
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
   const meta = useGroupRow({ item, turn, live, members, open, line });
@@ -103,8 +121,6 @@ function SkillSteps({ id, run, log, counts, turn }: { id: string; run: boolean; 
 function Said({ backend }: { backend: string | undefined }) {
   return <h2 className="sr-only">{useAgentLabel(backend)} said:</h2>;
 }
-
-
 
 /**
  * One item's row, by its kind. `step` marks one of an opened group's steps, a command saying its line alone [D95].
@@ -144,10 +160,23 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
         </AssistantMessage>
         </>
       );
+    case "a2ui": {
+      if (!item.text) return <p className="text-sm text-muted-foreground">{OLD_WIDGET}</p>;
+      const shaped = tidy(item.text);
+      return (
+        <AssistantMessage text={shaped} final={false}>
+          <AnswerRefs text={shaped} done>
+            <Markdown text={shaped} keep={item.id} />
+          </AnswerRefs>
+        </AssistantMessage>
+      );
+    }
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
       return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;
     case "tool": {
+      const use = using(item);
+      if (use && !step) return <WorkRun surface={use.surface} steps={[item]} turn={turn} going={false} draw={(each) => <Body item={each} turn={turn} step />} />;
       const command = item.command ?? item.input;
       const fix = item.progress === "running" ? null : toolFix(command, item.output);
       const row = (
@@ -165,6 +194,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
           approval={item.approval}
           steps={item.log?.length ? <SkillSteps id={item.id} run={running(item)} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
           description={item.description}
+          title={use ? stepTitle(item, item.progress === "running") : undefined}
         />
       );
       return fix ? (
@@ -185,6 +215,9 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
         </div>
       );
     case "approval": {
+      const waiting = turn?.status === "running" || turn?.held === true || (item.request.outlives === true && item.decision === null);
+      // An app the agent asks the user for is a card, and turned down a row in its look; allowed, its work says the rest.
+      if (item.request.action === "computer" && item.to !== "parent" && !item.by && (item.decision === "denied" || (item.decision === null && waiting))) return <AppApproval keep={item.id} request={item.request} denied={item.decision === "denied"} />;
       const shown = describe(item.request);
       return (
         <ApprovalRow
@@ -194,7 +227,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
           body={shown.body}
           decision={item.decision}
           action={item.request.action}
-          waiting={turn?.status === "running" || turn?.held === true || (item.request.outlives === true && item.decision === null)}
+          waiting={waiting}
           subject={approvalSubject(item.request)}
           toParent={item.to === "parent" || item.by === "relayed"}
           byReview={item.by === "review"}

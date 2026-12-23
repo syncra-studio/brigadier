@@ -5,21 +5,21 @@ import { Text, View } from "react-native";
 import { liveLine, STILL_STARTING } from "../../../../app/shared/session/turn";
 import { lists } from "../../mac/mac";
 import type { Item, Turn } from "../../../../app/shared/thread";
-import { type Group, running, type StepLine } from "../../../../app/shared/lines";
+import { type Group, type Picture, running, type StepLine } from "../../../../app/shared/lines";
 import { useGroupRow, handoffStatusWords } from "../../../../app/shared/thread-rows";
 import { DialogButton } from "../../Button";
 import { Swap } from "../../lists/motion";
 import { sheet } from "../../sheets/open";
 import { StateDot } from "../../StateDot";
-import { color } from "../../theme";
+import { color, space } from "../../theme";
 import { useThreadSession } from "../session-context";
 import { ApprovalRow, QuestionRow } from "./asks";
 import { BoardLineRow, BoardRow } from "./board";
 import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble, WorkingMark } from "./message";
-import { ForkedLine, ImageRow, OvernightRow, PeerRow, StartedLine } from "./moments";
+import { ForkedLine, OvernightRow, PeerRow, Pictures, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
-import { toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
+import { OLD_WIDGET, toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
 import { Globe, Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
 import { Box, Capped, Line, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
 import { SubagentRow, TeamRow } from "./team";
@@ -29,7 +29,7 @@ import { ShellRow, ToolFixLine, ToolRow } from "./tool";
  * One item's row. `step` marks one of an opened group's steps, a command saying its line alone [D95]; `actions`
  * false keeps a final answer's marks off it, for the marks line under it to draw.
  */
-export function Body({ item, turn, step, actions = true, batch, results, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: Extract<Item, { kind: "team" }>[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
+export function Body({ item, turn, step, actions = true, batch, results, pictures, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: Extract<Item, { kind: "team" }>[]; pictures?: Picture[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
   switch (item.kind) {
     case "group":
       return null;
@@ -37,6 +37,8 @@ export function Body({ item, turn, step, actions = true, batch, results, under }
       if (item.origin === "peer" && item.from) return <PeerBubble from={item.from} text={item.text} at={item.sentAt ?? 0} />;
       if (item.role === "user") return <UserBubble item={item} under={under || item.steer} />;
       return <AssistantMessage item={item} final={actions && item.final === true} />;
+    case "a2ui":
+      return item.text ? <AssistantMessage item={{ id: item.id, turnId: item.turnId, text: item.text }} final={false} /> : <Text style={s.row}>{OLD_WIDGET}</Text>;
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
       return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;
@@ -78,7 +80,7 @@ export function Body({ item, turn, step, actions = true, batch, results, under }
     case "forked":
       return <ForkedLine item={item} />;
     case "image":
-      return <ImageRow item={item} />;
+      return <Pictures pictures={pictures ?? [item]} />;
     case "browser_handoff":
       return <HandoffRow item={item} />;
     default:

@@ -207,7 +207,7 @@ export function FileViewer({
           )}
           {formatted && (
             <div data-selectable className="min-h-0 flex-1 overflow-y-auto">
-              <div className="mx-auto w-full max-w-reading px-6 py-6 text-chat text-chat-foreground">
+              <div className="mx-auto w-full max-w-reading px-6 py-6 text-chat text-foreground">
                 <FileLinks value={links}>
                   <Markdown text={file!.text} keep={`file:${path}`} />
                 </FileLinks>

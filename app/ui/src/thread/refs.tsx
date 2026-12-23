@@ -174,7 +174,7 @@ export function FileRef({ word, open, ...hover }: { word: ReactNode; open: () =>
         hover.onClick?.(event);
         open();
       }}
-      className="inline cursor-pointer rounded-xs text-chat-link focus-visible:focus-ring"
+      className="inline cursor-pointer rounded-xs text-link hover:text-link-hover focus-visible:focus-ring"
     >
       <File className="me-0.5 inline-block size-icon-sm align-icon" />
       {word}

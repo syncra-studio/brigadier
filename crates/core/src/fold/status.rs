@@ -177,6 +177,12 @@ pub fn mark(
         // An approval card its ended turn left up still needs the user between turns and mid-turn;
         // one its parent answers doesn't.
         "idle" | "idle_jobs" if fold.left_to_user() => Some("needs"),
+        // So does an unanswered drawing, once no turn runs.
+        "idle" | "idle_jobs" | "stopped"
+            if fold.turn.is_none() && fold.open_drawing() && !super::quit(fold, state) =>
+        {
+            Some("needs")
+        }
         // A start past its clock still has its agent alive: calm, never amber [D148].
         "logged" | "starting" | "no_turn_started" | "working" | "silent" | "retrying"
         | "checking" | "asking" | "reconnecting" => Some(if fold.left_to_user() {

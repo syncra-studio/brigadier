@@ -463,10 +463,16 @@ pub fn temps(dir: &Path) -> Vec<String> {
     all.iter().map(|p| p.display().to_string()).collect()
 }
 
-/// The folders a session may write in beyond its own: its throwaway ones, and the folder a
-/// no-project worker's edits go to, its family's first session's (`writes`, proposed, C70).
+/// The folders a session may write in beyond its own: its throwaway ones, its drawings', and the
+/// folder a no-project worker's edits go to, its family's first session's (`writes`, proposed, C70).
 pub fn writable(spec: &crate::Spec) -> Vec<String> {
     let mut all = temps(&spec.dir);
+    // Agents hear nothing of drawings while they're off, their folder included.
+    if crate::answer::enabled(&crate::data_of(spec)) {
+        let drawings = crate::draw::dir(&spec.dir);
+        let _ = fs::create_dir_all(&drawings);
+        all.push(drawings.display().to_string());
+    }
     all.extend(spec.opts.get("writes").cloned());
     all
 }

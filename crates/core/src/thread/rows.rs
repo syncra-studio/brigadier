@@ -85,7 +85,7 @@ impl Thread {
             o.joins = None;
         }
         match kind {
-            "note" if super::a2ui::noted(item) => self.a2ui_note(item),
+            "note" if super::claims::noted(item) => self.answer_note(item),
             "text" | "text_delta" => self.said(item, kind, ts),
             "unanswered" => self.open.iter_mut().for_each(|o| {
                 o.answer = o.answer.filter(|_| o.quiet);
@@ -244,8 +244,10 @@ impl Thread {
             "browser_handoff" | "browser_handoff_done" => self.handoff(item),
             "delivered" if !self.acking.contains(&str_of("cid")) => self.delivered(&str_of("cid")),
             // An input the agent acks is applied by its reply, not by being written [D222].
-            "reply" if self.acking.remove(&str_of("id")) && item["error"].is_null() => {
-                self.delivered(&str_of("id"))
+            "reply" if self.acking.remove(&str_of("id")) => {
+                if item["error"].is_null() {
+                    self.delivered(&str_of("id"));
+                }
             }
             "answer" => {
                 if let Some(&at) = self.keys.get(&key(str_of("id"))) {
@@ -480,16 +482,5 @@ impl Thread {
             json!({"kind": "forked", "source": forked["source"], "where": forked["where"],
             "summary": forked["summary"], "leftOut": forked["leftOut"]}),
         );
-    }
-
-    /// The messages a rewind can go back to, when they changed [D384].
-    pub(super) fn send_points(&mut self, out: &mut Value) -> bool {
-        let points = self.fold.points();
-        let changed = points != self.points;
-        if changed {
-            out["rewind"] = points.clone().into();
-            self.points = points;
-        }
-        changed
     }
 }

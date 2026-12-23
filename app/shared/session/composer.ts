@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { dropSent } from "../a2ui/use-surface";
 import type { Draft } from "../draft";
+import { dropAnswer } from "../draw-answer";
 import type { Overnight } from "../rows";
 import { store } from "../store";
 import type { ModelRow } from "./model";
@@ -176,19 +176,19 @@ export const switchAsk = (name: string, fork = false, connections?: Connections 
 
 /** A message on its way that failed: `maybe`, a host was asked, so it may have gone. */
 export const failedWords = (maybe: boolean, why: string) => `${maybe ? "May have been sent" : "Not sent"} · ${why}`;
-/** A queued message Rust couldn't send; one to a worker can go to the session instead; a widget's response can only be deleted. */
-export const stuckWords = (error: string, toWorker: boolean, widget = false) =>
-  `Not sent: ${error.replace(/\.+$/, "")}. ${widget ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the chat instead." : "Edit or delete it to go on."}`;
+/** A queued message Rust couldn't send; one to a worker can go to the session instead; a drawing's answer can only be deleted. */
+export const stuckWords = (error: string, toWorker: boolean, answer = false) =>
+  `Not sent: ${error.replace(/\.+$/, "")}. ${answer ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the chat instead." : "Edit or delete it to go on."}`;
 
-/** The queued row Rust couldn't send; a widget's response refused drops the edits it sent. */
+/** The queued row Rust couldn't send; a drawing whose answer was refused is open again. */
 export function useStuck<Q extends { id: string; error?: string }>(items: readonly Q[] | undefined) {
   const stuck = items?.find((each) => each.error);
-  useEffect(() => void (stuck && dropSent(stuck.id)), [stuck?.id]);
+  useEffect(() => void (stuck && dropAnswer(stuck.id)), [stuck?.id]);
   return stuck;
 }
 
-/** Delete's reply: a widget's response taken out of the queue drops the edits it sent. */
-export const forgetQueued = (qid: string) => (reply: Record<string, unknown>) => void (reply.ok && !reply.gone && dropSent(qid));
+/** Delete's reply: a drawing whose answer was taken out of the queue is open again. */
+export const forgetQueued = (qid: string) => (reply: Record<string, unknown>) => void (reply.ok && !reply.gone && dropAnswer(qid));
 
 /** Send while the queue is paused. */
 export const pausedWords = (count: number) => ({

@@ -9,8 +9,8 @@ const MAX_FILES = 250;
 const inflight = new Map<string, Promise<string | null>>();
 const resolved = new Map<string, string>();
 
-const keyOf = (owner: string, attachment: string, rev = "", sentRaster = false) =>
-  `${macNow()}\n${owner}\n${attachment}\n${rev}\n${sentRaster}`;
+const keyOf = (owner: string, attachment: string, rev = "") =>
+  `${macNow()}\n${owner}\n${attachment}\n${rev}`;
 
 function hashKey(key: string): string {
   // FNV-1a 64-bit split into two 32-bit hex halves for collision-free flat filenames.
@@ -58,57 +58,47 @@ function diskFile(key: string, mime: string): File {
 }
 
 /** Synchronously checks the memory and disk cache for a ready `file://` URI so cached images paint on frame 1 with zero spinner flash. */
-export function peekImageUri(owner: string, attachment: string, mime = "image/png", rev = "", sentRaster = false): string | null {
-  const key = keyOf(owner, attachment, rev, sentRaster);
+export function peekImageUri(owner: string, attachment: string, mime = "image/png", rev = ""): string | null {
+  const key = keyOf(owner, attachment, rev);
   const hit = resolved.get(key);
   if (hit) return hit;
-  if (!sentRaster) {
-    try {
-      const f = diskFile(key, mime);
-      if (f.exists && (f.size ?? 0) > 0) {
-        resolved.set(key, f.uri);
-        return f.uri;
-      }
-    } catch {}
-  }
+  try {
+    const f = diskFile(key, mime);
+    if (f.exists && (f.size ?? 0) > 0) {
+      resolved.set(key, f.uri);
+      return f.uri;
+    }
+  } catch {}
   return null;
 }
 
 /** Fetches and caches an image on disk, returning a native `file://` URI (or null on failure). */
-export function imageUri(owner: string, attachment: string, mime = "image/png", rev = "", sentRaster = false): Promise<string | null> {
-  const key = keyOf(owner, attachment, rev, sentRaster);
+export function imageUri(owner: string, attachment: string, mime = "image/png", rev = ""): Promise<string | null> {
+  const key = keyOf(owner, attachment, rev);
   const hit = resolved.get(key);
   if (hit) return Promise.resolve(hit);
   const going = inflight.get(key);
   if (going) return going;
 
   // Check disk cache synchronously before hitting the network.
-  if (!sentRaster) {
-    try {
-      const f = diskFile(key, mime);
-      if (f.exists && (f.size ?? 0) > 0) {
-        resolved.set(key, f.uri);
-        return Promise.resolve(f.uri);
-      }
-    } catch {}
-  }
+  try {
+    const f = diskFile(key, mime);
+    if (f.exists && (f.size ?? 0) > 0) {
+      resolved.set(key, f.uri);
+      return Promise.resolve(f.uri);
+    }
+  } catch {}
 
   const task = (async (): Promise<string | null> => {
     const pieces: Uint8Array[] = [];
     let offset = 0;
-    let mediaType = mime;
     for (;;) {
-      const reply = await ask({ op: "attachment", owner, attachment, offset, ...(sentRaster ? { sentRaster } : {}) });
+      const reply = await ask({ op: "attachment", owner, attachment, offset });
       if (reply.error === "busy") {
         await new Promise((wake) => setTimeout(wake, 1500));
         continue;
       }
       if (!reply.ok) return null;
-      if (sentRaster && offset === 0) {
-        const ext = /\.(png|jpe?g|gif|webp)$/i.exec(reply.name)?.[1]?.toLowerCase();
-        if (!ext) return null;
-        mediaType = `image/${ext === "jpg" ? "jpeg" : ext}`;
-      }
       const piece = fromBase64(reply.data);
       pieces.push(piece);
       offset += piece.length;
@@ -121,7 +111,7 @@ export function imageUri(owner: string, attachment: string, mime = "image/png", 
       at += piece.length;
     }
     ensureDir();
-    const out = diskFile(key, mediaType);
+    const out = diskFile(key, mime);
     out.create({ overwrite: true });
     await out.write(all);
     resolved.set(key, out.uri);
@@ -138,8 +128,8 @@ export function imageUri(owner: string, attachment: string, mime = "image/png", 
 }
 
 /** Evicts an image from memory and disk so the next read fetches fresh bytes. */
-export function forgetImage(owner: string, attachment: string, rev = "", sentRaster = false) {
-  const key = keyOf(owner, attachment, rev, sentRaster);
+export function forgetImage(owner: string, attachment: string, rev = "") {
+  const key = keyOf(owner, attachment, rev);
   const uri = resolved.get(key);
   resolved.delete(key);
   inflight.delete(key);

@@ -1,5 +1,6 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
+import type { Drawing } from "./draw";
 import type { Board } from "./mockup";
 import type { Connections } from "./words";
 
@@ -231,8 +232,9 @@ export type Item = Base &
      * worker's (`from`) shows in its parent's thread too [D289].
      */
     | { kind: "image"; progress: Progress; attachment?: string | null; name?: string | null; prompt?: string | null; error?: string | null; from?: string | null }
-    /** The Rust-owned snapshot of an interactive reply, replaced in place by its stable row id. */
-    | { kind: "a2ui"; surfaceId: string; messages: unknown[]; fallback?: string }
+    /** An old widget, as its words; none from a computer yet to update. */
+    | { kind: "a2ui"; text?: string }
+    | Drawing
     | { kind: "notice"; level: "info" | "warning" | "error"; text: string }
     /** A notice Rust sends as structure, its words written here: `untrusted`, trust taken back holds this turn to Ask [D166]. */
     | { kind: "notice"; reason: "untrusted" }

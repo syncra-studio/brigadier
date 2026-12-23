@@ -1,6 +1,6 @@
 import { Slider as BaseSlider } from "@base-ui/react/slider";
 import { cx } from "./cx";
-import { sliderText, type SliderRange } from "../../../shared/a2ui/slider";
+import { sliderText, type SliderRange } from "../../../shared/slider";
 
 /** `onCommit`: the value where a drag or a key press settles. `wave`: drawn as a squiggle with a tall thumb, as Arc's. */
 export function Slider({ label, unit, range, disabled, wave, onChange, onCommit }: {

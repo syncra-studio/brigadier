@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { markSentDrawn } from "../../../shared/lines";
+import { markSentDrawn } from "../../../shared/arrivals";
 import { sends, sendState } from "../../../shared/session/sent";
 import { type Draft, plainText } from "../components/composer/draft";
 import { showToast } from "../components/toast";

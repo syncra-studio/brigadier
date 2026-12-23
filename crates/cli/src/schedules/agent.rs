@@ -9,7 +9,14 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-pub(crate) const HELP: &str = include_str!("help.txt");
+/// How the user confirms a new one: on a drawing, or in words while those are off.
+pub(crate) fn help(data: &Path) -> String {
+    let confirm = match core::answer::enabled(data) {
+        true => include_str!("confirm-card.txt"),
+        false => include_str!("confirm-plain.txt"),
+    };
+    include_str!("help.txt").replace("{confirm}", confirm)
+}
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS: [&str; 12] = [
@@ -18,7 +25,7 @@ const MONTHS: [&str; 12] = [
 
 pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     if args.iter().any(|a| a == "--help") {
-        return json!({"ok": true, "text": HELP});
+        return json!({"ok": true, "text": help(data)});
     }
     let words: Vec<&String> = args[1..].iter().filter(|a| *a != "--json").collect();
     let verb = words.first().map_or("list", |v| v.as_str());

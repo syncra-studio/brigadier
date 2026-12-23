@@ -24,6 +24,9 @@ impl Thread {
         if let Some(o) = &mut self.open {
             o.silent = outcome == "done" && t.silent();
         }
+        if let Some(cid) = t.cid.as_ref().filter(|_| t.delivered.is_none()) {
+            self.withdraw_answer(cid); // it never ran
+        }
         self.summary_ended(t);
     }
 
@@ -463,10 +466,11 @@ impl Thread {
         // with words its handoff row already shows: no bubble.
         if let Some(rest) = t.origin.strip_prefix("result:") {
             self.result_row(rest, &t.id, ts, t.ts);
+        } else if crate::answer::is(&t.parts) {
+            self.cids.insert(t.id.clone()); // it shows on its row alone
         } else if t.cid.is_some() && !carried && !t.quiet && t.parts["handoff"] != true {
             let origin = if t.origin == "user" { "user" } else { "system" };
-            let peer = t.origin.strip_prefix("peer:");
-            let mut row = match peer {
+            let mut row = match t.origin.strip_prefix("peer:") {
                 Some(from) => Self::peer_item(from, &t.text, t.ts, &t.id.clone().into()),
                 None => {
                     json!({"kind": "message", "role": "user", "text": t.text, "streaming": false,

@@ -90,7 +90,7 @@ const KEYS: [(&str, &[&str]); 38] = [
     // bubbles on both sides, or stacked in one column, the user's still in bubbles [D914, D915].
     ("thread_width", &["centered", "full"]),
     ("message_layout", &["bubbles", "stacked"]),
-    (core::a2ui::KEY, SWITCH),
+    (core::answer::SETTING, SWITCH),
     // The sidebar shows a Pull requests folder by itself while chats there have open ones.
     ("live_pr_folders", SWITCH),
     // Keeping awake holds with the lid closed too, off until turned on [D333].

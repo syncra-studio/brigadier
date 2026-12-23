@@ -10,13 +10,13 @@ import { Button } from "../components/button";
 import { STEPS } from "../components/thread/activity-row";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Body } from "../components/thread/body";
-import { ImageRow } from "../components/thread/image";
+import { Pictures } from "../components/thread/pictures";
 import { SetupRow } from "../components/thread/setup";
 import type { Item, Setup, Turn, Work } from "../thread/item";
 import { type Line, lineMaker } from "../thread/lines";
 import { Markdown } from "../thread/markdown";
 import { AnswerRefs } from "../thread/refs";
-import { A2uiRow } from "../thread/a2ui";
+import { DrawingRow } from "../thread/drawing";
 import { GroupLine } from "../components/thread/body";
 import { LiveLine } from "../components/thread/message";
 import { px } from "../components/resize-handle";
@@ -199,9 +199,9 @@ function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }
       </div>
     );
   }
-  if (item.kind === "image") return <ImageRow item={item} />;
-  // Its widgets act as the worker's own: live.tsx gives its thread the worker's session.
-  if (item.kind === "a2ui") return <A2uiRow item={item} />;
+  if (line.pictures) return <Pictures pictures={line.pictures} />;
+  // Its drawings act as the worker's own: live.tsx gives its thread the worker's session.
+  if (item.kind === "drawing") return <DrawingRow item={item} />;
   return <Body item={item} turn={line.turn} step={false} />;
 }
 
@@ -212,8 +212,8 @@ type Shown = Extract<Line, { type: "item" | "group" }>;
  * step or its own Thinking line), a running or waiting step, thinking, or a reply as it streams, does.
  */
 function thinking(rows: readonly Shown[]): boolean {
-  // A reply not yet begun draws nothing: the row above it says what it does.
-  const last = rows.findLast((line) => !(line.type === "item" && line.item.kind === "message" && line.item.streaming && !line.item.text.trim()));
+  // A reply not yet begun draws nothing: the row above it says what it does; and its pictures come under its latest step.
+  const last = rows.findLast((line) => !(line.type === "item" && (line.pictures || line.item.kind === "message" && line.item.streaming && !line.item.text.trim())));
   if (last?.type === "group") return !last.item.run;
   const item = last?.item;
   if ((item?.kind === "tool" || item?.kind === "fileChange" || item?.kind === "childAgent") && (item.progress === "running" || item.progress === "pending")) return false;

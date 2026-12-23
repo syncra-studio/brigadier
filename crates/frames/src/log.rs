@@ -126,6 +126,8 @@ pub struct Writer {
     file: File,
     magic: [u8; 4],
     pub len: u64,
+    /// Where its last frame that isn't a child's output ends.
+    pub acted: u64,
     pub frames: u64,
 }
 
@@ -177,6 +179,7 @@ impl Writer {
             file,
             magic: magic.unwrap_or(MAGIC),
             len: pos,
+            acted: pos,
             frames,
         })
     }
@@ -205,6 +208,9 @@ impl Writer {
             return Err(error);
         }
         self.len += buf.len() as u64;
+        if !matches!(kind, OUT | ERR | PTY) {
+            self.acted = self.len;
+        }
         self.frames += 1;
         Ok(self.frames - 1)
     }

@@ -13,12 +13,12 @@ import { ForkAction, ForkedLine } from "../session/fork";
 import { FailedNotice, GoOn, PluginSignIn } from "../session/notices";
 import { SetupRow } from "../components/thread/setup";
 import { DrawBoundary } from "../components/thread/error-state";
-import { ImageRow } from "../components/thread/image";
+import { Pictures } from "../components/thread/pictures";
 import { PeerRow } from "../peers/live";
 import { OvernightRow } from "../sessions/overnight-row";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
-import { A2uiRow } from "./a2ui";
+import { DrawingRow } from "./drawing";
 import { type Gap, isLive, type Line } from "./lines";
 import "./markdown.css";
 
@@ -69,10 +69,10 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <SideLine item={props.item} />
       ) : props.item.kind === "forked" ? (
         <ForkedLine item={props.item} />
-      ) : props.item.kind === "image" ? (
-        <ImageRow item={props.item} />
-      ) : props.item.kind === "a2ui" ? (
-        <A2uiRow item={props.item} />
+      ) : props.pictures ? (
+        <Pictures pictures={props.pictures} retry />
+      ) : props.item.kind === "drawing" ? (
+        <DrawingRow item={props.item} />
       ) : props.item.kind === "notice" && "why" in props.item ? (
         <FailedNotice item={props.item} turn={props.turn} />
       ) : (

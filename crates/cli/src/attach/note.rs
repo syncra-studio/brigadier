@@ -112,7 +112,7 @@ pub(crate) fn text_of(
 }
 
 /// Resolves `-` (stdin), piped stdin, or `--file <path>` for `brigadier notes add` in the caller's
-/// shell before sending to the daemon, matching `a2ui::resolve_input`.
+/// shell before sending to the daemon.
 pub(crate) fn resolve_input(mut args: Vec<String>) -> Vec<String> {
     use std::io::IsTerminal;
     if args.get(1).map(String::as_str) != Some("add") || args.iter().any(|a| a == "--help") {

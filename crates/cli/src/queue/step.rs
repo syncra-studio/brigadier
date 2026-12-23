@@ -30,7 +30,7 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     ) else {
         return Ok(());
     };
-    if read(dir)?.ready(priority).is_empty() {
+    if read(dir)?.ready().is_empty() {
         return Ok(());
     }
     let spec = core::load(data, id)?;
@@ -42,7 +42,7 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     // kept on disk before it's sent: an Edit or Delete after this is refused.
     let lock = hold(dir)?.0;
     let rows: Vec<Item> = locked(dir, |q| {
-        Ok((q.ready(priority).into_iter())
+        Ok((q.ready().into_iter())
             .map(|at| {
                 q.items[at].handed = Some(now);
                 q.items[at].clone()
@@ -58,6 +58,12 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     for (at, item) in rows.iter().enumerate() {
         let cid = item.cid();
         let (text, parts) = (&item.text, &item.parts);
+        // An answer to a drawing never waits in an inbox for the turn's end: the agent reads it at its
+        // next step, checked against it as it goes.
+        let priority = match core::answer::is(parts) {
+            true => "next",
+            false => priority,
+        };
         let on = locked(dir, |q| {
             let reply = match core::message::take(data, dir, parts, None) {
                 Ok(_) => {
@@ -74,7 +80,7 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
                         i.inbox |= priority == "queue";
                     }
                 }
-                Ok(r) if r["error"] == "widget_action" => {
+                Ok(r) if r["error"] == "answer_refused" => {
                     if let Some(i) = q.items.iter_mut().find(|i| i.id == item.id) {
                         i.handed = None;
                         i.error = r["message"].as_str().map(String::from);
@@ -107,19 +113,14 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
 }
 
 impl Queue {
-    /// The places of the rows that may be handed over now with `priority` (`hand`). A `/` command
-    /// waits for the turn's end [D60].
-    pub(super) fn ready(&self, priority: &str) -> Vec<usize> {
-        // A `!` command, running or waiting, holds what's after it, as does a `/` command. So does
-        // a widget action for an agent's own inbox, which would take it in unchecked: it goes once
-        // the turn ends, checked against the widget then.
+    /// The places of the rows that may be handed over now (`hand`). A `/` command waits for the
+    /// turn's end [D60].
+    pub(super) fn ready(&self) -> Vec<usize> {
+        // A `!` command, running or waiting, holds what's after it, as does a `/` command.
         if self.paused || self.stopping || !self.running.is_empty() {
             return vec![];
         }
-        let widget = |i: &Item| priority == "queue" && i.parts["a2ui"].is_object();
-        let holds = |i: &Item| {
-            i.shell.is_some() || i.command.is_some() || i.text.starts_with('/') || widget(i)
-        };
+        let holds = |i: &Item| i.shell.is_some() || i.command.is_some() || i.text.starts_with('/');
         let waits = |i: &Item| i.own() && i.error.is_none() && i.handed.is_none();
         (self.items.iter().enumerate())
             .take_while(|(_, i)| !holds(i))

@@ -423,8 +423,7 @@ impl Fold {
                     .flatten(),
                 edited: turn.edited.clone(),
             };
-            let ends = self.ends.entry(turn.report().into()).or_default();
-            ends.push(end);
+            self.ends.entry(turn.report().into()).or_default().push(end);
             self.close_agents(&turn, outcome, &reason);
             self.runs.agent.extend(turn.edited.iter().cloned());
             self.bound(&turn);
@@ -444,6 +443,7 @@ impl Fold {
                        // The log's proof by command id that no child read it: no `spawned` record, and its spawn failed or its owner died [D300].
                        "never_ran": turn.delivered.is_none() && turn.spawning && turn.orphaned}),
             );
+            self.drawing_unheard(&turn);
             self.closed_now.push(turn);
             if !matches!(outcome, "limited" | "sign_in" | "unresumable") {
                 self.promote();
