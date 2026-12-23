@@ -16,7 +16,7 @@ import { applySide, dropSide, followSide, sideReply } from "./thread/side";
 export { sideSource } from "./thread/side";
 
 export type { Project, Row } from "../../shared/rows";
-export { connected, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowsOf, useRowState, useSessionRows, useSteadyRow, view } from "./daemon-hooks";
+export { connected, onPulls, usePicks, useDaemon, useDaemonProjects, useDaemonSpaces, useDaemonStatus, useDaemonUsage, useFolderChat, useHasRows, useIndexing, useOnline, useProjectLogo, useRow, useRows, useRowsOf, useRowState, useSessionRows, useSteadyRow, view } from "./daemon-hooks";
 
 let port: MessagePort | undefined;
 const wire = client((frame) => port?.postMessage(frame), onFrame);

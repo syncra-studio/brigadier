@@ -28,6 +28,8 @@ export type View = {
   /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */
   usage?: number;
   routing?: number;
+  /** When a search kept for the pull requests folders last changed: they read theirs again. */
+  pulls?: number;
   /** Each new chat's model and effort, the last picked, Rust's: by project id, "" for chats in none. */
   picks?: ModelPicks;
 } & /** The user's spaces and folders, whole whenever one changed; undefined from a daemon without them. */ Partial<SpacesHeld>;
@@ -131,6 +133,9 @@ const familyRows = (root: string): Row[] => {
 };
 /** The key of a listener to every field. */
 const ANY = "*";
+
+/** Calls `listener` as the pull requests folders' kept searches change; once shown again, while the window is hidden. */
+export const onPulls = (listener: Listener): (() => void) => fields.on("pulls", listener);
 
 /** Puts `next` in the view: a field with the value it had tells nobody, and with none changed the view stays the same. */
 export function set(next: Partial<View>): void {
@@ -255,6 +260,7 @@ export function putList(frame: Record<string, any>, first: boolean): void {
     lid: frame.lid,
     usage: frame.usage,
     routing: frame.routing,
+    pulls: frame.pulls,
     ...(frame.picks && { picks: reuse(view.picks, (rustPicks = frame.picks)) }),
     ...((frame.spaces || frame.inbox || frame.folders || frame.pull_prefs) && applySpacesFrame(frame, { spaces: view.spaces ?? [], inbox: view.inbox, folders: view.folders ?? [], pullPrefs: view.pullPrefs })),
   });

@@ -3,21 +3,28 @@
 //! `pr/search.json` in the session's folder so the tab paints it at once [D207].
 
 mod coord;
+mod folders;
+
+pub use folders::{search_cheap, search_waits};
 
 use super::query::merge;
 use super::sources::{ResolvedSource, resolve_search};
 use super::view::read_kept;
-use super::{Gh, Kind, Pr, Repo, accounts, err, gh, graphql};
+use super::{Gh, Kind, Pr, Repo, err, gh, graphql};
+use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The page size [D609].
 const PAGE: u32 = 30;
 /// Proposed: the last reads of this many queries are kept, enough for the Pull Requests inbox's
 /// views (three queries each, per state, account and project) to paint again after a relaunch [D262].
 const KEPT: usize = 60;
+
+static PULLS: AtomicU64 = AtomicU64::new(0);
 
 /// A row's fields [D613].
 const ROW: &str = "number url title state isDraft mergeable mergeStateStatus reviewDecision mergedAt openThreads: reviewThreads(first: 50) { nodes { isResolved isOutdated } } headRefName headRefOid baseRefName createdAt updatedAt additions deletions author { login avatarUrl } commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }";
@@ -42,43 +49,25 @@ pub fn kept_search(dir: &Path, query: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// When a search kept for the Pull Requests page and the live folders last came to say something else,
+/// in this process: readers read theirs again.
+pub fn pulls_stamp() -> u64 {
+    PULLS.load(Ordering::Relaxed)
+}
+
+fn pulls_moved() {
+    let next = |was: u64| Some(now_ms().max(was + 1));
+    let _ = PULLS.try_update(Ordering::Relaxed, Ordering::Relaxed, next);
+}
+
+/// Moves with each PR write, whichever process made it.
+pub fn pulls_written(data: &Path) -> u64 {
+    coord::current_write_seq(data)
+}
+
 /// Records a completed PR mutation so later searches don't coalesce onto pre-write reads.
 pub(super) fn note_write(data: &Path) {
     coord::note_write(data);
-}
-
-/// Apply background limits only to sources this folder would read.
-pub fn search_waits(
-    query: &str,
-    account: Option<&str>,
-    limited: &std::collections::HashSet<String>,
-) -> bool {
-    use super::query::{RepoFilter, parse, repo_filters_for_host};
-    let repos = parse(query).repos;
-    let needs = |host: &str| repo_filters_for_host(&repos, host) != RepoFilter::NoneMatch;
-    if limited.iter().any(|host| needs(host)) {
-        return true;
-    }
-    let host = super::github::HOST;
-    if !needs(host) {
-        return false;
-    }
-    let selected = match account {
-        Some(raw) => match super::sources::github_login_for(raw, host) {
-            Some(login) => Some(login),
-            None => return false,
-        },
-        None => None,
-    };
-    let home = Repo {
-        kind: Kind::GitHub,
-        host: host.into(),
-        path: String::new(),
-    };
-    accounts::logins(&accounts::GH, host)
-        .iter()
-        .filter(|login| selected.is_none_or(|pick| pick.eq_ignore_ascii_case(login)))
-        .any(|login| super::cache::waits(&home, Some(login)))
 }
 
 impl Pr {
@@ -86,19 +75,8 @@ impl Pr {
     /// changed first unless it sorts, all in one read [D207]; each kept, with why when the read
     /// failed. With `after` (one query's last `next`), the next page joins the rows kept [D613].
     pub fn search(&self, queries: &[&str], after: Option<&str>) -> io::Result<Vec<Value>> {
-        // The Code Review page's: no repository, every row named whole [D159].
-        let page = Repo {
-            kind: Kind::GitHub,
-            host: String::new(),
-            path: String::new(),
-        };
         if self.id == super::REVIEW {
-            let target = coord::Target {
-                review: true,
-                home: &page,
-                scope: &[],
-            };
-            return coord::run(self, &target, queries, after, |batch, only| {
+            return self.search_page(queries, after, |batch, only| {
                 self.search_accounts(batch, after, only)
             });
         }
@@ -119,6 +97,25 @@ impl Pr {
         coord::run(self, &target, queries, after, |batch, _| {
             self.search_hosts(repo, batch, after)
         })
+    }
+
+    /// The Code Review page's: no repository, every row named whole [D159].
+    fn search_page(
+        &self,
+        queries: &[&str],
+        after: Option<&str>,
+        fetch: impl Fn(&[&str], &mut String) -> Result<(Value, Option<String>), String> + Sync,
+    ) -> io::Result<Vec<Value>> {
+        let target = coord::Target {
+            review: true,
+            home: &Repo {
+                kind: Kind::GitHub,
+                host: String::new(),
+                path: String::new(),
+            },
+            scope: &[],
+        };
+        coord::run(self, &target, queries, after, fetch)
     }
 
     /// Single-server search, dispatched by host kind [D631, D792, D1030].
