@@ -395,7 +395,9 @@ pub(crate) fn finishing(data: &Path, wid: &str, l: &Link, f: &Fold) -> bool {
         !path_of(data, &l.parent, wid, t).exists()
             || !unsaid(data, l, wid, f, t, false, false).is_empty()
     };
-    super::writing(wid)
+    // Written and on its link, what's left of the writing is notes: it has ended.
+    let on_link = l.last["at"].as_u64().is_some_and(|at| at >= f.finished);
+    super::writing(wid) && !on_link
         || (reported(l, f).iter()).any(|t| f.cids.contains_key(t) && !limited(t) && unwritten(t))
 }
 

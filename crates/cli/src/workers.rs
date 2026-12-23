@@ -447,6 +447,7 @@ pub(crate) fn outcomes(data: &Path, wid: &str) -> Vec<Value> {
 /// `looked`: the sessions whose rows the index worked out now, all of them in its full passes.
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<String>) {
     family::resume(data, looked);
+    let mut unmerged = Vec::new();
     for (id, row) in rows.iter().filter(|(id, _)| looked.contains(*id)) {
         for r in records(data, id).iter().filter(|r| r.state == "starting") {
             make::begin(data, id, &r.wid);
@@ -462,9 +463,8 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
                 crate::sessions::freed::pass(data, id, row);
             }
         }
-        // Its merge queue first: a worker it asks to rebase keeps its build output (`asks::pass`).
         if row["worker"]["kind"] == "doneNotMerged" && shown {
-            row::merged(data, id);
+            unmerged.push(id.clone());
         }
         asks::pass(data, id, row);
         crate::relay::mockup::lines(data, id, row);
@@ -480,5 +480,6 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>, looked: &BTreeSet<Strin
             crate::routing::due(data, id);
         }
     }
+    row::merged(data, unmerged);
     deliver(data, rows);
 }
