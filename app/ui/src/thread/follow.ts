@@ -372,8 +372,8 @@ export class Follow {
       intent.at = performance.now();
       this.restore = null;
       if (now > before && el.scrollTop <= OLDER) this.hooks.older();
-      this.stick = now <= AT_END;
       this.byUser(now, before);
+      this.stick = now <= AT_END && (this.mode !== "watch" || this.space.get() === 0);
       if (now <= AT_END && intent.way === "toward") this.intent = null;
     }
     if ((!intent || this.intent) && now < before) this.snap();
