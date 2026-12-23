@@ -480,8 +480,8 @@ export class Follow {
     this.space.set(Math.max(0, Math.min(this.space.get() - grown, this.reserve - content)));
     this.clearIfFits();
     if (Number(spacer.getAttribute("height")) !== this.space.get()) spacer.setAttribute("height", String(this.space.get()));
-    // Only a send's space holds the view as rows shrink (else Virtua's anchor does); scrolled up or let go, never followed.
-    if (grown < 0 && !this.intent && this.reserve > 0 && el.scrollTop < this.top) el.scrollTop = this.top;
+    // Only a send's space holds the view as rows shrink (else Virtua's anchor does), but never against a scroll under way.
+    if (grown < 0 && !this.scrolling() && this.reserve > 0 && el.scrollTop < this.top) el.scrollTop = this.top;
     if (this.peeking && grown < 0 && this.distance() - this.space.get() <= AT_END) [this.peeking, this.mode] = [false, "watch"];
     if (this.mode === "follow") {
       if (this.stick && !this.leaving() && this.distance() > (this.snapping() ? 1 : 0)) this.toEnd(slides);
