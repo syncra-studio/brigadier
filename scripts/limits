@@ -88,9 +88,10 @@ worker=$(($(size "$S"/commits.txt "$S"/worker.txt "$S"/a2ui.txt) + $(tr -d '\n' 
 # +32 B for the lead's interactive-widget line: A2UI (owner, 8 Dec).
 # +75 B for the lead's parallel worker fan-out note (owner, 20 Dec).
 # +192 B for when the lead replies on a turn the user didn't start (owner, 21 Dec).
-for budget in "base $base 2929" "worker $worker 2227" \
-  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 3036" \
-  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 3172" "OpenCode $base 2929"; do
+# +300 B for how the lead lays out a reply: headings, bold, check lists, source links (owner, 23 Dec).
+for budget in "base $base 3229" "worker $worker 2227" \
+  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 3336" \
+  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 3472" "OpenCode $base 3229"; do
   set -- $budget
   [ "$2" -gt "$3" ] && fail "the standing text for $1 is $2 bytes, the limit is $3: shorten what you add; never another rule, ask the owner"
   # A folder chat's adds its repos rule, up to 300 B more; its map isn't counted [D494, D544].
