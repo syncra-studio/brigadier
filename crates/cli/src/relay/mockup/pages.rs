@@ -79,19 +79,11 @@ fn named<'a>(b: &'a Board, name: &str) -> Option<&'a Frame> {
 }
 
 /// Whether a design came back untouched: its picture is the one the set has, and no comment asked for more.
-fn same(dir: &Path, b: &Board, d: &Drawn) -> bool {
+pub(super) fn same(dir: &Path, b: &Board, d: &Drawn) -> bool {
     named(b, &d.name).is_some_and(|f| {
         !(b.pins.iter()).any(|p| p.frame == f.id && p.state != "done")
             && super::talk::shot(dir, f).is_some_and(|p| fs::read(p).is_ok_and(|png| png == d.png))
     })
-}
-
-/// Which designs differ from what set `b` shows by their names.
-pub(super) fn changed(dir: &Path, b: &Board, designs: &[Drawn]) -> Vec<bool> {
-    let same: Vec<bool> = designs.iter().map(|d| same(dir, b, d)).collect();
-    // All alike: the change is in how they behave, and which one it's in can't be told.
-    let hidden = same.iter().all(|s| *s);
-    same.into_iter().map(|s| hidden || !s).collect()
 }
 
 /// `show <folder | file.html>`: the pages' designs join their set by name, and the set as it is now
@@ -120,14 +112,16 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
         |b| b.id == id,
         |b| {
             let (version, mut said) = (b.version + 1, Vec::new());
+            // All of them alike: the change is in how those drawn again behave.
+            let hidden = good
+                .iter()
+                .flat_map(|c| &c.designs)
+                .all(|d| same(&dir, b, d));
             for c in &good {
                 // A page the set shows already has nothing new in it.
                 let shown = (b.frames.iter()).any(|f| drafts::page(&f.url) == c.url);
-                let differ: Vec<bool> = match shown {
-                    true => c.designs.iter().map(|d| !same(&dir, b, d)).collect(),
-                    false => changed(&dir, b, &c.designs),
-                };
-                for (d, differs) in c.designs.iter().zip(differ) {
+                for d in &c.designs {
+                    let differs = !same(&dir, b, d) || (hidden && !shown);
                     let old = named(b, &d.name).map(|f| f.id.clone());
                     said.push(match &old {
                         Some(_) if !differs => format!("{} (looks the same)", d.name),

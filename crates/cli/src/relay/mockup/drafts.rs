@@ -2,7 +2,7 @@
 //! tries there before the set is shown, and what its worker does now.
 
 use super::checks::{Checked, address};
-use super::pages::changed;
+use super::pages::same;
 use brigadier_core::board::{self, Board, Frame, Stage};
 use brigadier_core::{self as core, fold::Fold};
 use brigadier_frames::log::now_ms;
@@ -131,10 +131,9 @@ pub(super) fn file(dir: &Path, url: &str) -> Option<PathBuf> {
 pub(super) fn add(dir: &Path, owner: &str, b: &mut Board, c: &Checked) -> Result<(), String> {
     // A page the set shows already is no draft, as `show` has it.
     let shown = b.frames.iter().any(|f| page(&f.url) == c.url);
-    let differ = match shown {
-        true => vec![false; c.designs.len()],
-        false => changed(dir, b, &c.designs),
-    };
+    let differ: Vec<bool> = (c.designs.iter())
+        .map(|d| !shown && !same(dir, b, d))
+        .collect();
     let wide = b.wide();
     for (i, (d, differs)) in c.designs.iter().zip(differ).enumerate() {
         let s = b.stage.as_mut().ok_or("It isn't being drawn.")?;
