@@ -19,7 +19,7 @@ pub fn night_starts(data: &Path, spec: &Spec, since: u64) {
     };
     for store in Store::of(spec).into_iter().chain(repos::stores(spec)) {
         if let Ok(before) = store.capture() {
-            let _ = store.save_night(since, &Record { before, end: None });
+            let _ = store.save_night(since, &Record { before, ..Record::default() });
         }
     }
 }

@@ -73,6 +73,9 @@ impl Shot {
 pub struct Record {
     pub before: Shot,
     pub end: Option<Shot>,
+    /// The files it made are in the thread already (`made`).
+    #[serde(default)]
+    pub made: bool,
 }
 
 pub struct Store {

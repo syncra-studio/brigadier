@@ -6,6 +6,7 @@
 mod active;
 mod edits;
 pub mod fork;
+mod made;
 pub(crate) mod modes;
 mod names;
 mod night;
@@ -22,6 +23,7 @@ use crate::{Call, CallIn, Spec, as_run, session, session_dir, worktrees, write_a
 pub use active::{Active, read_active};
 use brigadier_frames::log::now_ms;
 pub use fork::{end_of, now_of, write_into, write_shot};
+pub use made::made;
 pub use night::{night_ends, night_starts};
 use plan::plan_for;
 pub use plan::{Merged, preview};
@@ -94,7 +96,7 @@ pub fn before(spec: &Spec, f: &Fold, cid: &str) {
         if store.load(cid).is_none()
             && let Ok(before) = end.map_or_else(|| store.capture(), Ok)
         {
-            let _ = store.save(cid, &Record { before, end: None });
+            let _ = store.save(cid, &Record { before, ..Record::default() });
         }
     }
 }
