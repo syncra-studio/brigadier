@@ -96,7 +96,10 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
 /// Copies sharing a Codex home need separate rules as well as separate links. Keep the
 /// allowed executable under the user's home even when a temporary data folder disappears.
 fn name(data: &Path) -> String {
-    if data == crate::default_data_dir() {
+    // Preview launch uses a short link, while deletion uses the resolved folder.
+    let data = brigadier_frames::canonical(data).unwrap_or_else(|_| data.to_owned());
+    let default = crate::default_data_dir();
+    if data == brigadier_frames::canonical(&default).unwrap_or(default) {
         "brigadier".into()
     } else {
         format!(
