@@ -82,7 +82,7 @@ pub(super) fn start(
         },
     );
     if let Err(e) = added {
-        super::stop::stop(data, owner, &[wid.to_string()], Vec::new());
+        super::stop::stop(data, owner, &[wid.to_string()]);
         return Err(e);
     }
     Ok(wid.to_string())
@@ -94,20 +94,6 @@ pub(super) fn halt(f: &mut Frame) -> bool {
     let state = if f.good { "ready" } else { "stopped" };
     (f.state, f.step) = (state.into(), None);
     f.good
-}
-
-/// A direction drawn again from its brief by a new designer, its last one gone, its page's server
-/// up.
-pub(super) fn retry(data: &Path, owner: &str, b: &Board, frame: &str) {
-    // Still on its starter: the page server didn't start, so it starts again.
-    if b.frame(frame)
-        .is_some_and(|f| f.url.starts_with("mockup://"))
-    {
-        super::live::open(data, owner, &[frame.to_string()]);
-    }
-    if let Err(e) = start(data, owner, b, frame, None) {
-        unstarted(data, owner, frame, &e);
-    }
 }
 
 /// Direction `frame`'s designer is gone: a new one starts on its page with `change`, off the
@@ -126,30 +112,6 @@ pub(super) fn again(data: &Path, owner: &str, frame: &str, change: &str) {
             unstarted(&data, &owner, &frame, &e);
         }
     });
-}
-
-/// A designer the board couldn't reach with `change`: it leaves its frame, and a new one starts
-/// there with it. A builder's frame shows its build failed, its work kept, with Continue.
-pub(super) fn unheard(data: &Path, owner: &str, wid: &str, change: &str) {
-    let dir = core::session_dir(data, owner);
-    let gone = board::update_on(
-        &dir,
-        |b| b.agent(wid).is_some(),
-        |b| {
-            let a = (b.agent_mut(wid))
-                .filter(|a| a.state != "waiting")
-                .ok_or("")?;
-            (a.state, a.line) = ("failed".into(), "Couldn't be reached".into());
-            let (frame, designs) = (a.frame.clone(), a.role == "designer");
-            if !designs && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing") {
-                (f.state, f.step) = ("failed".into(), None);
-            }
-            Ok(designs.then_some(frame))
-        },
-    );
-    if let Ok((_, Some(frame))) = gone {
-        again(data, owner, &frame, change);
-    }
 }
 
 /// A frame whose designer didn't start says why; one no longer drawing or already owned stays so.
@@ -209,7 +171,7 @@ pub(super) fn unserved(data: &Path, owner: &str, e: &str) {
         Ok((stopped, notices))
     });
     if let Ok((_, (live, notices))) = stopped {
-        super::stop::stop(data, owner, &live, Vec::new());
+        super::stop::stop(data, owner, &live);
         for (title, fid, name) in notices {
             super::notify_failed(data, owner, &title, &fid, &name, at, &why);
         }
@@ -362,12 +324,12 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             if role == "builder"
                 && let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing")
             {
-                let state = if how == "stopped" {
-                    "stopped"
-                } else {
-                    "failed"
+                let (state, why) = match how {
+                    "stopped" => ("stopped", None),
+                    "finished" => ("failed", Some("It ended before the build was done")),
+                    _ => ("failed", last.and_then(|l| l.trim().lines().next())),
                 };
-                (f.state, f.step) = (state.into(), None);
+                (f.state, f.step) = (state.into(), why.map(String::from));
             }
             super::designed(b);
             Ok((back, note))

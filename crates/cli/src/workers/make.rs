@@ -69,8 +69,6 @@ pub(crate) fn ours(
         .and_then(|r| r.mark["effort"].as_str().map(String::from));
     let picked = |k: &str| match k {
         routing::REVIEW_EFFORT => sized.clone(),
-        // A mockup's builder is a plain start: only its brief tells it's the board's.
-        "board" if crate::relay::mockup::builds(brief) => Some("builder".into()),
         k => retry.as_ref().map_or_else(|| flags(k), |r| r.flag(k)),
     };
     if brief.trim().is_empty() {

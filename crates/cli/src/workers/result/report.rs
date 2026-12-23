@@ -111,7 +111,7 @@ pub(in crate::workers) fn write_as(
     of: Of,
 ) -> io::Result<()> {
     let _writing = super::Writing::enter(wid);
-    let (board, direct) = (l.asked["board"].is_string(), of.direct);
+    let (board, direct) = (l.asked["board"] == "designer", of.direct);
     let dir = core::session_dir(data, wid);
     let spec = core::load(data, wid).ok();
     let cwd = spec.as_ref().map_or(String::new(), |s| s.cwd.clone());
@@ -433,7 +433,7 @@ pub(in crate::workers) fn write_as(
         }
         write_json(&path, &res)?;
     }
-    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
+    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref().or(error));
     open(data, &l.parent);
     let link_path = dir.join("worker.json");
     if dir.exists()

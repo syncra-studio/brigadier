@@ -1,98 +1,51 @@
 //! Ending a board's agents, by the board's own Stop or one's End: the board shows it at once, then
 //! their turns end.
 
-use brigadier_core::board::{self, Board};
+use brigadier_core::board::{self, Agent, Board};
 use brigadier_core::{self as core};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-/// Ends the turns at work, nothing else: pages, their servers and idle agents stay. A page whole
-/// before goes back to that, ready; one mid-draw keeps what it drew, with Continue. Adds the agents
-/// stopped and the pages to put back. `only`: that one agent.
-pub(super) fn mark(
-    b: &mut Board,
-    only: Option<&str>,
-    stopped: &mut Vec<String>,
-    back: &mut Vec<String>,
-) {
+/// Ends the turns at work, nothing else: pages, their servers and idle agents stay. A design whole
+/// before stays ready; one never whole keeps what it drew. Adds the agents stopped. `only`: that one
+/// agent.
+pub(super) fn mark(b: &mut Board, only: Option<&str>, stopped: &mut Vec<String>) {
     let (live, at): (Vec<String>, Vec<String>) = (b.agents.iter())
-        .filter(|a| matches!(a.state.as_str(), "working" | "waiting"))
+        .filter(|a| at_work(a))
         .filter(|a| only.is_none_or(|w| w == a.id))
         .map(|a| (a.id.clone(), a.frame.clone()))
         .unzip();
-    let its = |frame: &String| only.is_none() || at.contains(frame);
-    for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
-        (a.state, a.line) = ("stopped".into(), "Stopped".into());
-    }
-    // A whole page its designer was changing, for a comment, goes back to that too.
-    let editing: Vec<String> = (b.agents.iter())
-        .filter(|a| a.role == "designer" && live.contains(&a.id))
-        .map(|a| a.frame.clone())
-        .collect();
-    for f in b.frames.iter_mut().filter(|f| its(&f.id)) {
-        if f.state != "drawing" {
-            if f.kind == "direction" && f.good && editing.contains(&f.id) {
-                back.push(f.id.clone());
-            }
-        } else if f.kind == "built" {
-            (f.state, f.step) = ("stopped".into(), None);
-        } else if super::designers::halt(f) {
-            back.push(f.id.clone());
-        }
-    }
-    // Unclaimed pending frames from `ideas` (never started) leave cleanly on a feature stop.
-    if only.is_none() {
-        let unclaimed: Vec<String> = (b.frames.iter())
-            .filter(|f| {
-                f.kind == "direction"
-                    && f.state == "stopped"
-                    && f.url.is_empty()
-                    && !b.agents.iter().any(|a| a.frame == f.id)
-            })
-            .map(|f| f.id.clone())
-            .collect();
-        for id in &unclaimed {
-            b.remove_frame(id);
-        }
-    }
-    super::designed(b);
-    stopped.extend(live);
+    halted(b, live, |f| only.is_none() || at.contains(f), stopped);
 }
 
-/// Stops only `frame`'s live agents on `b`, putting its page back if it was whole before, or
-/// removing it if it was an unclaimed pending frame from `ideas`.
-pub(super) fn mark_frame(
-    b: &mut Board,
-    frame: &str,
-    stopped: &mut Vec<String>,
-    back: &mut Vec<String>,
-) {
+/// Stops only `frame`'s live agents on `b`.
+pub(super) fn mark_frame(b: &mut Board, frame: &str, stopped: &mut Vec<String>) {
     let live: Vec<String> = (b.agents.iter())
-        .filter(|a| a.frame == frame && matches!(a.state.as_str(), "working" | "waiting"))
+        .filter(|a| a.frame == frame && at_work(a))
         .map(|a| a.id.clone())
         .collect();
+    halted(b, live, |f| f == frame, stopped);
+}
+
+fn at_work(a: &Agent) -> bool {
+    matches!(a.state.as_str(), "working" | "waiting")
+}
+
+/// Agents `live` and the frames `its` holds for, stopped on the board.
+fn halted(
+    b: &mut Board,
+    live: Vec<String>,
+    its: impl Fn(&String) -> bool,
+    stopped: &mut Vec<String>,
+) {
     for a in b.agents.iter_mut().filter(|a| live.contains(&a.id)) {
         (a.state, a.line) = ("stopped".into(), "Stopped".into());
     }
-    let unclaimed = b.frame(frame).is_some_and(|f| {
-        f.kind == "direction"
-            && f.state == "drawing"
-            && f.url.is_empty()
-            && !b.agents.iter().any(|a| a.frame == frame)
-    });
-    if unclaimed {
-        b.remove_frame(frame);
-    } else if let Some(f) = b.frame_mut(frame) {
-        if f.state != "drawing" {
-            if f.kind == "direction" && f.good && !live.is_empty() {
-                back.push(f.id.clone());
-            }
-        } else if f.kind == "built" {
-            (f.state, f.step) = ("stopped".into(), None);
-        } else if super::designers::halt(f) {
-            back.push(f.id.clone());
-        }
+    for f in (b.frames.iter_mut()).filter(|f| f.state == "drawing" && its(&f.id)) {
+        let whole = f.kind == "direction" && f.good;
+        (f.state, f.step) = (if whole { "ready" } else { "stopped" }.into(), None);
     }
     super::designed(b);
     stopped.extend(live);
@@ -110,15 +63,14 @@ pub(super) fn stopping(wid: &str) -> bool {
         .contains(wid)
 }
 
-/// The user's Stop of the board's agents, as the Agents tab's; once their turns have ended, the
-/// pages in `back` put back as they were when last whole.
-pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>) {
+/// The user's Stop of the board's agents, as the Agents tab's.
+pub(super) fn stop(data: &Path, session: &str, ids: &[String]) {
     // The lead itself, when it built, is no worker of its own.
     let ids: Vec<String> = (ids.iter())
         .filter(|w| !w.is_empty() && *w != session)
         .cloned()
         .collect();
-    if ids.is_empty() && back.is_empty() {
+    if ids.is_empty() {
         return;
     }
     STOPPING
@@ -127,28 +79,29 @@ pub(super) fn stop(data: &Path, session: &str, ids: &[String], back: Vec<String>
         .extend(ids.iter().cloned());
     let (data, session) = (data.to_path_buf(), session.to_string());
     std::thread::spawn(move || {
-        let args: Vec<String> = ["workers".into(), session.clone(), "stop".into()]
-            .into_iter()
-            .chain(ids.iter().cloned())
-            .collect();
-        if !ids.is_empty()
-            && let Err(e) = crate::workers::run(&data, &args)
-        {
+        if let Err(e) = workers_stop(&data, &session, &ids) {
             eprintln!("brigadierd: board stop: {e}");
         }
-        stopped(&data, &session, &ids, &back);
+        stopped(&data, &ids);
     });
 }
 
-/// Agents `ids`' turns have ended: their ends told, and the pages in `back` put back.
-fn stopped(data: &Path, session: &str, ids: &[String], back: &[String]) {
+fn workers_stop(data: &Path, session: &str, ids: &[String]) -> std::io::Result<()> {
+    let args: Vec<String> = ["workers".into(), session.into(), "stop".into()]
+        .into_iter()
+        .chain(ids.iter().cloned())
+        .collect();
+    crate::workers::run(data, &args).map(|_| ())
+}
+
+/// Agents `ids`' turns have ended: their ends told.
+fn stopped(data: &Path, ids: &[String]) {
     for w in ids {
         let _ = crate::workers::write_ended(data, w, false);
         while crate::workers::result_writing(w) {
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
-    super::kept::put_back(data, session, back);
     STOPPING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -156,41 +109,144 @@ fn stopped(data: &Path, session: &str, ids: &[String], back: &[String]) {
 }
 
 /// Worker `wid`'s own End (`halt`), from its row or its lead: where it's at work on its lead's
-/// board, that shows it as the board's Stop of it alone would. A builder ended before it joined
-/// stops the Built frame waiting for it.
+/// board, that shows it as the board's Stop of it alone would.
 pub(crate) fn ending<T>(data: &Path, lead: &str, wid: &str, halt: impl FnOnce() -> T) -> T {
     let dir = core::session_dir(data, lead);
-    let brief = crate::workers::link(data, wid).map_or(String::new(), |l| l.brief);
-    let on = |b: &Board| b.agent(wid).is_some() || super::awaits(b, &brief).is_some();
+    let on = |b: &Board| b.agent(wid).is_some();
     if stopping(wid) || !board::read(&dir).is_some_and(|b| b.all().any(on)) {
         return halt();
     }
     let marked = board::update_on(&dir, on, |b| {
-        let (mut live, mut back) = (Vec::new(), Vec::new());
-        if b.agent(wid).is_none()
-            && let Some(f) = super::awaits(b, &brief).and_then(|f| b.frame_mut(&f))
-        {
-            (f.state, f.step) = ("stopped".into(), None);
-            return Ok(back);
-        }
-        mark(b, Some(wid), &mut live, &mut back);
-        (!live.is_empty()).then_some(back).ok_or_else(String::new)
+        let mut live = Vec::new();
+        mark(b, Some(wid), &mut live);
+        (!live.is_empty()).then_some(()).ok_or_else(String::new)
     });
-    let Ok((_, back)) = marked else {
+    if marked.is_err() {
         return halt();
-    };
+    }
     let ids = [wid.to_string()];
     STOPPING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .extend(ids.iter().cloned());
     let halted = halt();
-    stopped(data, lead, &ids, &back);
+    stopped(data, &ids);
     halted
 }
 
+/// Ends builders `ids` and drops their work, waiting until it's done. Err, their work kept: one
+/// already merged, or didn't stop.
+pub(super) fn undo(data: &Path, session: &str, ids: &[String]) -> Result<(), String> {
+    // One whose worker was deleted has nothing left to stop.
+    let ids: Vec<String> = (ids.iter())
+        .filter(|w| crate::workers::record(data, session, w).is_some())
+        .cloned()
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let merged = |then: &str| match ids.iter().any(|w| already_merged(data, w)) {
+        true => Err(format!("This build already merged, so {then}.")),
+        false => Ok(()),
+    };
+    merged("stopping it won't undo those changes")?;
+    let kept = |e: String| format!("The builder didn't stop, so its work was kept: {e}");
+    workers_stop(data, session, &ids).map_err(|e| kept(e.to_string()))?;
+    for w in &ids {
+        let _ = crate::workers::write_ended(data, w, false);
+        let until = Instant::now() + Duration::from_secs(5);
+        while crate::workers::result_writing(w) {
+            if Instant::now() >= until {
+                return Err(kept("it's still finishing. Try again in a moment.".into()));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    merged("its changes weren't undone")?;
+    ids.iter().for_each(|w| drop_unmerged(data, w));
+    Ok(())
+}
+
+/// Stops building `frame` (the picked design or its Built frame): ends its builder, drops its
+/// unmerged work, clears the pick and removes the Built frame, so the board is as before Build.
+/// Refuses without undoing if the builder already merged or didn't stop.
+pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<(), String> {
+    let dir = core::session_dir(data, session);
+    let b = board::read_on(&dir, |b| b.has(frame)).ok_or(super::cmd::NONE)?;
+    let built = b.frames.iter().rev().find(|f| f.kind == "built");
+    let built = (built.filter(|f| f.id == frame || b.picked.as_deref() == Some(frame)))
+        .ok_or("That frame isn't being built.")?
+        .id
+        .clone();
+    let builders = |b: &Board| -> Vec<String> {
+        (b.agents.iter())
+            .filter(|a| a.frame == built && a.id != session)
+            .map(|a| a.id.clone())
+            .collect()
+    };
+    let known = builders(&b);
+    undo(data, session, &known)?;
+    let (_, late) = board::update_on(
+        &dir,
+        |b| b.has(&built),
+        |b| {
+            // Another build was picked while this one's builder stopped: that one goes on.
+            if !b.has(&built) {
+                return Ok(vec![]);
+            }
+            let late = builders(b).into_iter().filter(|w| !known.contains(w));
+            let late = late.collect::<Vec<_>>();
+            b.remove_frame(&built);
+            (b.picked, b.phase) = (None, "designing".into());
+            super::designed(b);
+            Ok(late)
+        },
+    )?;
+    // One that joined meanwhile.
+    if let Err(e) = undo(data, session, &late) {
+        eprintln!("brigadierd: board build stop: {e}");
+    }
+    Ok(())
+}
+
+/// Whether builder worker `wid` already merged commits into its base branch.
+fn already_merged(data: &Path, wid: &str) -> bool {
+    let dir = core::session_dir(data, wid);
+    if crate::workers::link(data, wid).is_some_and(|l| l.last["merged"] == true) {
+        return true;
+    }
+    if crate::workers::read_json::<serde_json::Value>(&dir.join("merge.json"))
+        .is_some_and(|m| m["state"] == "merged")
+    {
+        return true;
+    }
+    let merged_rec = |rec: &Path| {
+        let Some(lands) = core::worktrees::lands(rec).ok().flatten() else {
+            return false;
+        };
+        let Some(branch) = lands.branch.as_deref() else {
+            return false;
+        };
+        let ahead = crate::workers::git(
+            &lands.repo.to_string_lossy(),
+            &[
+                "rev-list",
+                "--count",
+                &format!("{}..{branch}", lands.base_commit),
+            ],
+        )
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+        ahead > 0 && core::worktrees::merged(rec).unwrap_or(false)
+    };
+    merged_rec(&dir)
+        || core::folder::claims(&dir)
+            .iter()
+            .any(|(_, r)| merged_rec(r))
+}
+
 /// Drops a stopped builder's unmerged worktree, branch and claimed repo copies.
-pub(super) fn drop_unmerged(data: &Path, wid: &str) {
+fn drop_unmerged(data: &Path, wid: &str) {
     let wdir = core::session_dir(data, wid);
     crate::preview::release_held(&wdir);
     let _ = std::fs::remove_file(wdir.join("merge.json"));

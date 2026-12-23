@@ -64,10 +64,9 @@ pub(super) fn reviewers(
     (others, next, own)
 }
 
-/// Which of the board's agents worker `l` is; only its brief tells a builder.
+/// Which of the board's agents worker `l` is.
 pub(super) fn board_of(l: &workers::Link) -> Option<String> {
-    let asked = l.asked["board"].as_str().map(String::from);
-    asked.or_else(|| crate::relay::mockup::builds(&l.brief).then(|| "builder".into()))
+    l.asked["board"].as_str().map(String::from)
 }
 
 /// The board's agents come last to their chat's own model, which runs there already.

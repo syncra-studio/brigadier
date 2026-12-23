@@ -122,13 +122,9 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     // A renewal after a turn's end carries no task on: the ended turn's answer stays the report.
     let worker = workers::link(data, id).filter(|_| summary.is_none() && why != "renew");
     // By the turn each report reads now, past a reconnect or switch that carried it on.
-    let on = |l: &workers::Link| workers::reported(l, &f);
-    if let Some(mut l) = worker.filter(|l| on(l).iter().any(|r| r == turn)) {
-        let now = on(&l);
-        l.report = (l.report.iter().zip(&now))
-            .filter(|(_, n)| *n != turn)
-            .map(|(r, _)| r.clone())
-            .collect();
+    if let Some(mut l) = worker
+        && workers::hands_on(&mut l, &f, turn)
+    {
         l.report.push(cid.clone());
         workers::write_json(&spec.dir.join("worker.json"), &l)?;
     }

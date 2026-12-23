@@ -28,7 +28,7 @@ pub use busy::{busy, owes};
 pub(crate) use family::git;
 pub use family::{below_ids, delete, outside, tree};
 pub(crate) use make::{begin, ours};
-pub(crate) use result::reported;
+pub(crate) use result::{board_unsent, board_word, hands_on};
 pub use result::{
     carry_cut, cut_short, deliver, handing, take, take_ask, told_take, went_with, will_deliver,
     with_next,

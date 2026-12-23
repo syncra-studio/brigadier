@@ -1,7 +1,7 @@
 //! `brigadier mockup …` as the agents run it: the lead's tell and stop, the designers' section,
 //! page, look, done and resolve.
 
-use super::{files, gate, kept, lead, live, setup};
+use super::{build, files, gate, kept, lead, live, plain, setup};
 use crate::agent::refuse;
 use crate::workers;
 use brigadier_core::board::{self, Board};
@@ -107,7 +107,10 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         "add" if me == owner => lead::add(data, &owner, rest, a.words.get(2).copied(), &a),
         "round" if me == owner => lead::round(data, &owner, rest, &a),
         "drop" if me == owner => lead::drop_frames(data, &owner, &a.words[1..], &a),
-        "build" if me == owner => super::build::chosen(data, &owner, rest),
+        "build" if me == owner => match rest {
+            Some(design) => build::start(data, &owner, design, build::By::Chat),
+            None => Err("Name the design: `brigadier mockup build <its frame or name>`.".into()),
+        },
         "start" | "stop" | "tell" | "add" | "round" | "drop" | "build" => {
             Err("Only the chat the board is on runs it.".into())
         }
@@ -115,8 +118,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             Ok(spec) => return setup::run(&spec.dir, Path::new(&spec.cwd), a.value("--dir")),
             Err(_) => Err("Could not load your session.".into()),
         },
-        "building" => super::build::building(data, &owner, me, rest),
-        "built" => super::build::built(data, &owner, me, rest),
+        "building" | "built" => build::shown(data, &owner, me, rest, verb == "built"),
         "plan" => plan(data, &dir, me, &a.words[1..]),
         "section" => section(data, &owner, me, rest),
         "page" => page(data, &owner, me, rest),
@@ -296,7 +298,7 @@ fn look(data: &Path, dir: &Path, me: &str, what: Option<&str>) -> Result<String,
     let (url, mobile, name) = match &fid {
         Some(id) => {
             // Its server, let go with a built board, back for the look.
-            let _ = live::wake(data, &b.session, id, false);
+            let _ = plain::wake(data, &b.session, id, false);
             live::sync(dir, &b.session, id);
             let b = my_board(dir, me)?;
             let f = b.find_frame(id).ok_or("That frame is gone.")?;
@@ -339,7 +341,7 @@ fn finish(data: &Path, owner: &str, me: &str) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let b = my_board(&dir, me)?;
     let (_, frame) = mine(&b, me)?;
-    let _ = live::wake(data, owner, &frame, false);
+    let _ = plain::wake(data, owner, &frame, false);
     live::sync(&dir, owner, &frame);
     let b = my_board(&dir, me)?;
     let f = b.frame(&frame).ok_or("Your frame is gone.")?;

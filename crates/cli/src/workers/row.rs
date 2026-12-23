@@ -85,15 +85,11 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         .unwrap_or_default();
     let live = (dir.parent().and_then(Path::parent))
         .and_then(|data| super::review::live_line(data, &l.review));
-    // On hand and on its lead's Mockups board, the builder too, which starts as any worker and joins
-    // it a little later.
+    // On hand and on its lead's Mockups board.
     let boarded = matches!(kind, "working" | "needsYou" | "limit" | "paused")
         && (dir.parent().and_then(Path::parent))
             .and_then(|data| core::board::read(&core::session_dir(data, &l.parent)))
-            .is_some_and(|b| {
-                let waits = |b| crate::relay::mockup::awaits(b, &l.brief).is_some();
-                b.having(wid).is_some() || b.all().any(waits)
-            });
+            .is_some_and(|b| b.having(wid).is_some());
     // As the receipt draws it: "GPT-6.1-Sol · High" [D3018].
     let shown = ran["name"].as_str().or(ran["model"].as_str());
     let effort = ran["effort"].as_str().map(crate::routing::level);

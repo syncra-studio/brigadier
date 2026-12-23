@@ -1,16 +1,17 @@
 //! What the board says to its agents, and how: the user's words steered into the turn that runs, as
 //! the user's own message to that worker, off the caller's thread.
 
-use brigadier_core::board::{self, Board, Frame, Pin};
+use crate::workers;
+use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// How a designer ends every change.
 const CHECKED: &str = "Then run `brigadier mockup done` to check and save it.";
 
 /// Whether an agent can still hear: working, between turns or held at its limit.
-fn live(state: &str) -> bool {
+pub(super) fn live(state: &str) -> bool {
     matches!(state, "working" | "idle" | "waiting")
 }
 
@@ -165,34 +166,15 @@ pub(super) fn go_on(role: &str, state: &str) -> String {
             "Your page is as you left it: finish drawing it, then run `brigadier mockup done`."
         }
         _ => {
-            "Finish the build from where it stopped, as your brief says, then `brigadier mockup built <its address>`."
+            "Bring the real screen in line with the design, as your brief says, then `brigadier mockup built <its local address or picture file>`."
         }
     };
     let why = match state {
+        "ready" => "The design changed since you built it",
         "failed" => "Your turn ended before the build was done",
         _ => "The user stopped you",
     };
     format!("{why}, and now the user asks you to go on. {what}")
-}
-
-pub(super) fn comment(pin: &Pin) -> String {
-    let on = pin.el.as_ref().map_or(String::new(), |e| {
-        format!(" on {} `{}`", e.name, e.selector)
-    });
-    format!(
-        "The user pinned comment {} on your frame {} at {},{}{on}: {}\nChange your page for it, then `brigadier mockup resolve {} \"<what you changed>\"`. {CHECKED}",
-        pin.n,
-        pin.frame,
-        pin.x.round(),
-        pin.y.round(),
-        pin.text,
-        pin.n
-    )
-}
-
-pub(super) fn retry() -> String {
-    "The user asked for your page again from the start. Redraw it, then run `brigadier mockup done`."
-        .into()
 }
 
 /// Steers `words` into each of `to`, as the user's own message: into the turn that runs, else a turn.
@@ -200,8 +182,8 @@ pub(super) fn steer(data: &Path, to: &[String], words: &str) {
     steer_as(data, None, to, words, None);
 }
 
-/// The same, each under its own id of the message `cid` it came from. A designer on `owner`'s
-/// board that can't be reached is replaced by a new one with `words`, never left silent.
+/// The same, each under its own id of the message `cid` it came from. One on `owner`'s board that
+/// can't be reached has failed there, and what it was drawing or building with it.
 pub(super) fn steer_as(
     data: &Path,
     owner: Option<&str>,
@@ -214,8 +196,21 @@ pub(super) fn steer_as(
         let owner = owner.map(String::from);
         let cid = cid.map(|c| under(c, &wid));
         std::thread::spawn(move || {
+            let builds = workers::link(&data, &wid).is_some_and(|l| l.asked["board"] == "builder");
+            let word = match builds.then(|| workers::board_word(&data, &wid)).transpose() {
+                Ok(word) => word,
+                Err(e) => {
+                    eprintln!("brigadierd: board message to {wid}: {e}");
+                    return owner.iter().for_each(|o| unheard(&data, o, &wid));
+                }
+            };
             let mut args: Vec<String> = ["send", &wid, &words, "--steer"].map(String::from).into();
-            args.extend(cid.into_iter().flat_map(|c| ["--cid".into(), c]));
+            args.extend(
+                word.clone()
+                    .or(cid)
+                    .into_iter()
+                    .flat_map(|c| ["--cid".into(), c]),
+            );
             // Taken, or in its log or queue: it hears it. Else it was refused or never got in.
             let heard = |v: Value| {
                 let r = v["result"].as_str();
@@ -226,19 +221,48 @@ pub(super) fn steer_as(
             let sent = crate::send::message(&data, &args, false);
             if let Err(e) = sent.map_err(|e| e.to_string()).and_then(heard) {
                 eprintln!("brigadierd: board message to {wid}: {e}");
-                if let Some(owner) = owner {
-                    super::designers::unheard(&data, &owner, &wid, &words);
+                if let Some(Err(e)) = word.map(|w| workers::board_unsent(&data, &wid, &w)) {
+                    eprintln!("brigadierd: board message to {wid}: {e}");
                 }
-            } else if let Some(owner) = owner {
-                // Its page's server, let go with a built board, back up: the user sees the change.
-                let on = |b: &Board| b.agent(&wid).is_some();
-                let b = board::read_on(&core::session_dir(&data, &owner), on);
-                if let Some(a) = b.as_ref().and_then(|b| b.agent(&wid)) {
-                    let _ = super::live::wake(&data, &owner, &a.frame, false);
+                if let Some(owner) = owner {
+                    unheard(&data, &owner, &wid);
                 }
             }
         });
     }
+}
+
+/// Agent `wid` couldn't be reached.
+fn unheard(data: &Path, owner: &str, wid: &str) {
+    let failed = board::update_on(
+        &core::session_dir(data, owner),
+        |b| b.agent(wid).is_some(),
+        |b| {
+            let a = (b.agent_mut(wid))
+                .filter(|a| a.state != "waiting")
+                .ok_or("")?;
+            (a.state, a.line) = ("failed".into(), "Couldn't be reached".into());
+            let frame = a.frame.clone();
+            if let Some(f) = b.frame_mut(&frame).filter(|f| f.state == "drawing") {
+                (f.state, f.step) = (
+                    "failed".into(),
+                    Some("Its agent couldn't be reached".into()),
+                );
+            }
+            super::designed(b);
+            Ok(())
+        },
+    );
+    if let Err(e) = failed.map_err(|e| e.to_string()) {
+        eprintln!("brigadierd: board agent {wid} in {owner}: {e}");
+    }
+}
+
+/// The picture the board has of frame `f`: its file.
+pub(super) fn shot(dir: &Path, f: &Frame) -> Option<PathBuf> {
+    let att = f.shot.as_deref()?.split('?').next()?.rsplit('/').next()?;
+    let name = format!("{}.png", att.strip_prefix("board-")?);
+    Some(dir.join("attachments").join(att).join(name)).filter(|p| p.is_file())
 }
 
 /// What a designer started again on a drawn page reads after its brief: the change its last one
@@ -254,7 +278,7 @@ fn under(cid: &str, wid: &str) -> String {
     format!("{cid}-{wid}")
 }
 
-/// The owner's message to its own session, as if typed: the board's Build or More ideas.
+/// The owner's message to its own session, as if typed: a comment on the board.
 /// The thread shows only `said`, the user's click in a line; the lead reads `brief` after it.
 pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
     let parts = json!({"parts": [said], "attachmentIds": [], "brief": brief}).to_string();
@@ -263,35 +287,6 @@ pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
         let args = ["send", &session, &said, "--parts", &parts].map(String::from);
         if let Err(e) = crate::send::message(&data, &args, false) {
             eprintln!("brigadierd: board message to {session}: {e}");
-        }
-    });
-}
-
-/// A `Build` click's message to the lead under `cid`, so `Stop building` (or a switch) can take
-/// back that exact untouched waiting row — including if it stopped while this send was in flight.
-pub(super) fn lead_build(data: &Path, session: &str, said: &str, brief: &str, cid: &str) {
-    let parts = json!({"parts": [said], "attachmentIds": [], "brief": brief}).to_string();
-    let (data, session, said, cid) = (
-        data.to_path_buf(),
-        session.to_string(),
-        said.to_string(),
-        cid.to_string(),
-    );
-    std::thread::spawn(move || {
-        let active = |d: &Path, s: &str, c: &str| {
-            board::read(&core::session_dir(d, s))
-                .is_some_and(|b| b.all().any(|b| b.build_cid.as_deref() == Some(c)))
-        };
-        if !active(&data, &session, &cid) {
-            return;
-        }
-        let args = ["send", &session, &said, "--cid", &cid, "--parts", &parts].map(String::from);
-        match crate::send::message(&data, &args, false) {
-            Ok(v) if v["result"] == "queued" && !active(&data, &session, &cid) => {
-                super::build::unqueue(&data, &session, &cid);
-            }
-            Ok(_) => {}
-            Err(e) => eprintln!("brigadierd: board message to {session}: {e}"),
         }
     });
 }
