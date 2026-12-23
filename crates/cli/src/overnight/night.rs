@@ -309,7 +309,8 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
             return Ok(0);
         }
     }
-    if queue::takes(dir, None) {
+    // At a limit nothing queued goes by itself: the night goes on first.
+    if f.limit.is_none() && queue::takes(dir, None) {
         return Ok(1_000);
     }
     if team_works(data, id, team) {
@@ -440,10 +441,11 @@ fn carry_on(data: &Path, id: &str, f: &Fold, turn: &str, fails: bool, cut: bool)
     let plain = cut && text.is_empty(); // A hand-off says where it was.
     // A fix cut before it started may never have reached its agent: its list goes again.
     text += &words(&o, fix || cut, plain);
-    let takes = || queue::takes(&dir, None);
+    let takes = || f.limit.is_none() && queue::takes(&dir, None);
     if !f.cids.contains_key(&cid) && !queue::own(data, id, turn, &cid, &text, true, &takes)? {
         return Ok(());
     }
+    queue::late(data, id);
     let ran = matches!(last["outcome"].as_str(), Some("done" | "stopped"));
     change(&dir, |o| {
         // Closed while the message was on its way, it counts for nothing.

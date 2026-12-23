@@ -62,14 +62,20 @@ pub(super) fn mark(
     if until <= now && at.is_some() {
         return Ok(v);
     }
-    // Another model's mark that still holds stays beside this one's.
+    // Another model's mark that still holds stays beside this one's, and every model's as it is.
     let before = v["limited"][&key].as_u64().filter(|&u| u > now);
     let mut till = until;
-    if let (Some(u), None, Some(mine)) = (before, at, only.as_mut()) {
-        till = till.max(u);
+    if let (Some(u), Some(mine)) = (before, only.as_mut()) {
         match v["limited_models"][&key].as_array() {
-            Some(l) => mine.extend(l.iter().filter_map(Value::as_str).map(String::from)),
-            None => only = None,
+            Some(l) => {
+                let other = l.iter().filter_map(Value::as_str).map(String::from);
+                let other: Vec<_> = other.filter(|m| !mine.contains(m)).collect();
+                if !other.is_empty() {
+                    till = till.max(u);
+                    mine.extend(other);
+                }
+            }
+            None => (only, till) = (None, u),
         }
     }
     v["limited"][&key] = till.into();

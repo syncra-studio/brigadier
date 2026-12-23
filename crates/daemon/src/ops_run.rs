@@ -145,8 +145,9 @@ pub(super) fn execute(
             brigadier::computer::test(data, args, &rows)
                 .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
         }
-        // Its limit about to move it on: the message waits in the queue for that [D51].
-        Some("send")
+        // Its limit about to move it on: the message waits in the queue for that [D51], as does
+        // the answer to a question the limit left up.
+        Some("send" | "answer")
             if {
                 let row = (args.get(1)).and_then(|id| lock(state).rows.get(id).cloned());
                 row.is_some_and(|r| super::switch::due(data, &r))

@@ -41,13 +41,15 @@ fn once(request: &str, asked: &Value) -> String {
 
 /// The answers (`raw` as the card sent them) to a question a limit left up, as the user's own
 /// message with each question they answer: into the turn that runs, else as the next one, behind
-/// the carry-on at a reset. Its card closes once that's taken. None for any other request.
+/// what carries the chat on. Its card closes once that's taken. None for any other request.
+/// `behind`: the daemon's switch of its limit is due, and goes first.
 pub(super) fn late(
     data: &Path,
     id: &str,
     request: &str,
     raw: &[Value],
     given: &Answers,
+    behind: bool,
 ) -> io::Result<Option<Value>> {
     let spec = core::load(data, id)?;
     let f = core::fold(&spec.dir, true)?.fold;
@@ -93,10 +95,12 @@ pub(super) fn late(
         };
         // Its limit still holds: behind what carries it on, which `queue::late` then gives it to.
         let worker = crate::workers::link(data, id).is_some();
-        let waits = f.limit.is_some()
-            && (worker
-                || crate::accounts::reset::row(&spec, &f, false)
-                    .is_some_and(|r| r["cid"].is_string()));
+        let waits = behind
+            || f.limit.is_some()
+                && (worker
+                    || core::overnight::load(&spec.dir).night()
+                    || crate::accounts::reset::row(&spec, &f, false)
+                        .is_some_and(|r| r["cid"].is_string() || r["held"] == "unknown"));
         let mut reply = go(match (f.turn.is_some(), waits) {
             (true, _) => Some("--steer"),
             (false, true) => Some("--behind"),
