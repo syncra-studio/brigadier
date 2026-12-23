@@ -40,7 +40,6 @@ mod touched;
 mod view;
 mod write;
 mod yaml;
-use accounts::no_gh;
 pub use actions::{kept_run, kept_runs};
 pub use avatars::keep_github_logins;
 pub use bitbucket_auth::{
@@ -54,6 +53,7 @@ pub use chip::{chip, moved_on, opened};
 pub use create::Create;
 use gh_api::graphql;
 use github::hosted;
+pub(crate) use github::is_for;
 pub use github::{clone_github, github_repos, noreply, project_repos, scopes};
 pub use prs::kept;
 pub(crate) use repo::Kind;

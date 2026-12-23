@@ -40,8 +40,8 @@ pub struct Space {
     /// How far its colour is mixed into black, 0 to 100; None: 0, as bright as the presets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<u8>,
-    /// The GitHub account and browser profile a project takes as it comes in (`space put`); its
-    /// loose chats' tabs open in the profile too.
+    /// The GitHub account and browser profile of its projects with no pick of their own
+    /// (projects/picks.rs); its loose chats' tabs open in the profile too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github_account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

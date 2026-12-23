@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 pub mod icon;
 pub mod logo;
 mod paths;
+mod picks;
 mod settings;
 pub use paths::{check, plain, root, root_checked};
 use paths::{checked, repo, taken};
-use settings::default_profile;
-pub use settings::{Change, found_account, set, to_default_profile};
+pub use picks::{From, Profiles, account, browser_profile, drop_profile, follows, split};
+pub use settings::{Change, found_account, set};
 
 /// Proposed: a name is at most this many characters.
 const NAME_CHARS: usize = 80;
@@ -48,9 +49,11 @@ pub struct Project {
     pub removing: bool,
     /// Prefix for new session branches; absent uses brigadier/ [D1214].
     pub branch_prefix: Option<String>,
-    /// The GitHub login its PRs and sessions use, the first found that can see it, else the user's
-    /// pick; None: not found yet [D631].
+    /// The GitHub account the user picked for its PRs and sessions; None: it follows its space's,
+    /// else `github_found` (`picks::account`).
     pub github_account: Option<String>,
+    /// The first login found that can see it, by itself; None: not found yet [D631].
+    pub github_found: Option<String>,
     /// The provider a new chat here opens on, and its login ("" the computer's); None: the last used.
     pub default_agent: Option<String>,
     pub default_account: Option<String>,
@@ -61,8 +64,8 @@ pub struct Project {
     /// `work_in_worktree`, the one last picked); None: a new worktree.
     pub work_in: Option<String>,
     pub work_in_worktree: Option<String>,
-    /// The browser profile its sessions' tabs open on, the default one when it was added; None, or
-    /// one that's gone: the default one now [D769].
+    /// The browser profile the user picked for its sessions' tabs; None, or one that's gone: it
+    /// follows its space's, else the default one (`picks::browser_profile`) [D769].
     pub browser_profile: Option<String>,
     /// "folder": a folder of repositories, added as is [D494]; empty: one repository.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -160,22 +163,6 @@ fn saved_records(path: &Path) -> io::Result<Value> {
     }
 }
 
-/// Change just the selected field, with the caller holding `projects.lock`.
-fn save_picks(data: &Path, ids: &[&str], field: &str, to: &str) -> io::Result<()> {
-    let path = data.join("projects.json");
-    let mut records = saved_records(&path)?;
-    let Some(projects) = records["projects"].as_array_mut() else {
-        return err("Missing project records".into());
-    };
-    for project in projects
-        .iter_mut()
-        .filter(|p| p["id"].as_str().is_some_and(|id| ids.contains(&id)))
-    {
-        project[field] = to.into();
-    }
-    write_atomic(&path, &serde_json::to_vec_pretty(&records)?)
-}
-
 /// Changes the records under `projects.lock`, so the CLI and the daemon never lose each other's
 /// writes, and writes them; returns the list and what `f` gave.
 pub fn change<T>(
@@ -268,7 +255,6 @@ pub fn add(data: &Path, path: &str, id: Option<&str>, name: Option<&str>) -> io:
         let folder = folder.display().to_string();
         list.push(Project {
             kind,
-            browser_profile: default_profile(data),
             ..record(id, &folder, name.as_deref(), added)
         });
         Ok(list.last().unwrap().clone())

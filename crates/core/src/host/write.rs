@@ -100,7 +100,7 @@ pub fn actions_for(data: &Path, id: &str, target: &str) -> io::Result<Pr> {
 }
 
 fn account(data: &Path, p: &Project, dir: &Path, at: &str) -> Option<String> {
-    p.github_account.as_ref()?;
+    crate::projects::account(data, p).ok()??;
     let repo = super::repo(&format!("https://{at}"))?;
     let same = |r: &Repo| r.host == repo.host && r.path.eq_ignore_ascii_case(&repo.path);
     let homes: Vec<Repo> = match p.kind == crate::folder::KIND {

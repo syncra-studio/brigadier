@@ -47,7 +47,7 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
             })
             .transpose()?,
         include,
-        // Empty: the first account that can see it, found again [D631].
+        // Empty: no pick, so its space's, else the first account that can see it [D631].
         github_account: flag(args, "--github-account")
             .map(|v| Some(v.to_string()).filter(|v| !v.is_empty())),
         default_agent,
@@ -60,7 +60,7 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
             Some((place, path)) => (place.to_string(), Some(path.to_string())),
             None => (v.to_string(), None),
         }),
-        // Empty: the default one, saved [D769].
+        // Empty: no pick, so its space's, else the default one [D769].
         browser_profile: browser.map(|id| Some(id.to_string()).filter(|id| !id.is_empty())),
         pinned: None,
         out_of_sidebar: None,

@@ -98,25 +98,6 @@ fn icon(data: &Path, id: &str) -> io::Result<Value> {
     ))
 }
 
-/// A project coming into `space` takes its GitHub account and browser profile, those it has; a
-/// profile gone since stays the project's own.
-fn take_picks(data: &Path, space: &str, project: &str) {
-    let Some(s) = spaces::read(data)
-        .ok()
-        .and_then(|s| s.spaces.into_iter().find(|x| x.id == space))
-    else {
-        return;
-    };
-    let held =
-        (s.browser_profile.as_deref()).and_then(|id| crate::browser::hold_profile(data, id).ok());
-    let change = projects::Change {
-        github_account: s.github_account.map(Some),
-        browser_profile: held.as_ref().and(s.browser_profile).map(Some),
-        ..Default::default()
-    };
-    let _ = projects::set(data, project, change);
-}
-
 /// Folders gone, deleted or with their project, take their favorites' pins.
 pub(crate) fn drop_gone_folders(data: &Path) -> io::Result<()> {
     let folders = spaces::read(data)?.folders;
@@ -152,11 +133,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 })
             });
             tidy_image(data, &id, saved.is_ok(), None, copied);
-            let saved = saved?;
-            for p in moving {
-                take_picks(data, &id, p);
-            }
-            saved
+            saved?
         }
         // All spaces' look too, by its id, and whether it's off: removed from the sidebar.
         ("space", "edit") => {
@@ -283,7 +260,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 "chat" => {}
                 _ => return err(USAGE),
             }
-            let saved = spaces::change(data, |s| {
+            spaces::change(data, |s| {
                 if !s.has(space) {
                     return err(format!("no space {space}"));
                 }
@@ -292,11 +269,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     _ => s.chats.insert(id.into(), space.into()),
                 };
                 Ok(())
-            })?;
-            if kind == "project" {
-                take_picks(data, space, id);
-            }
-            saved
+            })?
         }
         ("space", "fold") => {
             let id = arg(args, 2)?;

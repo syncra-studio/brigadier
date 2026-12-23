@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { baseName } from "../../../app/shared/files";
-import { AUTOMATIC_AGENT, githubWords, PROJECT_ICONS, PROJECT_WORDS, savedWorkIn, WORK_IN_WORDS, workInPick, type WorkIn } from "../../../app/shared/projects";
+import { AUTOMATIC_AGENT, followWords, githubWords, loginOf, PROJECT_ICONS, PROJECT_WORDS, savedWorkIn, WORK_IN_WORDS, workInPick, type WorkIn } from "../../../app/shared/projects";
 import { INHERIT_ACCOUNT } from "../../../app/shared/accounts";
 import { hueOf } from "../../../app/shared/rows";
 import { asGroups, fitEffort, type ModelGroup } from "../../../app/shared/session/model";
@@ -91,7 +91,8 @@ export function Project({ id }: { id: string }) {
     if (next && next !== project.name) set("name", W.name.label, "--name", next);
   };
   const github = project.github;
-  const account = project.github_account ?? "";
+  const account = loginOf(github, project.github_account ?? "");
+  const followed = loginOf(github, project.follows?.github?.value ?? "");
   const { sees, line } = githubWords(github ?? null, false);
   const logins = github?.logins ?? [];
   const icon = project.icon ?? "";
@@ -160,7 +161,13 @@ export function Project({ id }: { id: string }) {
     ask("work_in", change(`${project.name}: ${W.workIn.label}`, WORK_IN_WORDS[next], ["projects", "set", id, "--work-in", picked.arg]), () => showProject(pk, id, picked.change));
   };
 
-  const activeProfile = profiles.list.some((p) => p.id === project.browser_profile) ? project.browser_profile! : profiles.defaultId;
+  const activeProfile = profiles.list.some((p) => p.id === project.browser_profile) ? project.browser_profile! : "";
+  const followedProfile = project.follows?.browser?.space ? project.follows.browser.value : profiles.defaultId;
+  const profileChoices = [
+    { value: "", label: `${profiles.list.find((p) => p.id === followedProfile)?.name ?? ""} · ${followWords(project.follows?.browser)}` },
+    ...profiles.list.map((p) => ({ value: p.id, label: p.name })),
+  ];
+  const followedAccount = followed ? `${followed} · ${followWords(project.follows?.github)}` : "None found";
   return (
     <Page title={project.name}>
       <Section aside="What the sidebar calls it, and its icon there.">
@@ -194,7 +201,7 @@ export function Project({ id }: { id: string }) {
         ) : null}
         {profiles.list.length > 0 ? (
           <Row label={W.browserProfile.label} line={W.browserProfile.line} error={failed.browser_profile}>
-            <Choice label={W.browserProfile.label} value={activeProfile} options={profiles.list.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profiles.list.find((p) => p.id === v)?.name ?? v)} />
+            <Choice label={W.browserProfile.label} value={activeProfile} options={profileChoices} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profileChoices.find((p) => p.value === v)?.label ?? v)} />
           </Row>
         ) : null}
         <TextSetting label={W.branchPrefix.label} line={W.branchPrefix.line} placeholder={W.branchPrefix.none} value={project.branch_prefix ?? ""} error={failed.branch_prefix} onSave={(v) => set("branch_prefix", W.branchPrefix.label, "--branch-prefix", v.trim(), v.trim() || W.branchPrefix.none)} />
@@ -203,8 +210,8 @@ export function Project({ id }: { id: string }) {
             <Choice
               label={W.github.label}
               value={account}
-              options={[...(account && !logins.some((each) => each.login === account) ? [{ value: account, label: account, hint: "Not signed in to gh" }] : []), ...logins.map((each) => ({ value: each.login, label: each.login, hint: sees(each.sees) }))]}
-              onChange={(login) => set("github_account", W.github.label, "--github-account", login)}
+              options={[{ value: "", label: followedAccount }, ...(account && !logins.some((each) => each.login === account) ? [{ value: account, label: account, hint: "Not signed in to gh" }] : []), ...logins.map((each) => ({ value: each.login, label: each.login, hint: sees(each.sees) }))]}
+              onChange={(login) => set("github_account", W.github.label, "--github-account", login, login || followedAccount)}
             />
           </Row>
         ) : null}
