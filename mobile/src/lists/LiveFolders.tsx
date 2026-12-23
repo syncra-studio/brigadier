@@ -1,8 +1,9 @@
 // The sessions list's live folders, as the desktop's (app/ui/src/sidebar/live-pulls.tsx): each computer's reads of their
 // pull requests, and the rows they're drawn with. A schedule's runs need no read: they're chats the list has.
-import { memo, useEffect, useMemo, useReducer } from "react";
+import { memo, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { AppState, Linking, Pressable, Text, View } from "react-native";
-import { byUrgency, dismissArgs, inTrouble, LOOK_MS, type LivePull, livePulls, PULL_FILTERS, PULL_PREFS, pullBadge, pullReads, pullsQuery, type PullTone, staleWords } from "../../../app/shared/live-folders";
+import { byUrgency, dismissArgs, inTrouble, LOOK_MS, type LivePull, livePulls, mergePullUnits, parsePullRead, PULL_FILTERS, PULL_PREFS, pullBadge, pullReadKey, pullReads, pullsQuery, type PullTone, staleWords } from "../../../app/shared/live-folders";
+import { pickedScope, pullChats, pullRepos, type RepoScope } from "../../../app/shared/live-pulls";
 import type { Live, PullFolderPrefs } from "../../../app/shared/spaces";
 import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
 import { store } from "../../../app/shared/store";
@@ -12,7 +13,7 @@ import { Spin } from "../compose/motion";
 import { forMac } from "../compose/state";
 import { haptic } from "../haptics";
 import { focus } from "../link";
-import type { Listed, ListedFolder, ListedProject, ListedSpace } from "../mac/mac";
+import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace } from "../mac/mac";
 import { goPrChat, openPr } from "../prs/open";
 import { color, colorOf, space as sp } from "../theme";
 import type { Choice } from "./actions";
@@ -29,8 +30,9 @@ export type LiveReads = { pulls: (at: PullsAt[]) => PullsRead; auto: (at: PullsA
 const ALL = "all";
 const readers = new Map<string, ReturnType<typeof pullReads>>();
 const readerOf = (mac: string) => readers.get(mac) ?? readers.set(mac, pullReads(forMac(mac).run)).get(mac)!;
-/** Each computer's repositories by project, and whether its folders show by themselves (its own setting). */
-const about = store<Record<string, { repos: Map<string, string[]>; auto: boolean }>>({});
+/** Each computer's repositories by project and accounts signed in, and whether its folders show by themselves (its own setting). */
+type About = { projects: RepoScope[]; accounts: string[]; auto: boolean };
+const about = store<Record<string, About>>({});
 const asked = new Map<string, { ids: string; at: number }>();
 /** The folders changed this run: one that shows by itself stays while it's empty, so its filter can be put back. */
 const touched = store<ReadonlySet<string>>(new Set());
@@ -44,9 +46,15 @@ async function learn(mac: string, ids: string) {
   const [scopes, settings] = await Promise.all([run(["host", "@", "scopes"]), run(["settings"])]);
   if (!settings.ok) return void asked.delete(mac);
   // With no repositories read, the folder has its chats' pull requests alone.
-  const repos = scopes.ok ? new Map((scopes.projects as { id: string; repos: string[] }[]).map((each) => [each.id, each.repos])) : (about.get()[mac]?.repos ?? new Map<string, string[]>());
-  about.set({ ...about.get(), [mac]: { repos, auto: Boolean(settings.live_pr_folders) } });
+  const { projects, accounts } = (scopes.ok ? scopes : (about.get()[mac] ?? { projects: [], accounts: [] })) as About;
+  about.set({ ...about.get(), [mac]: { projects, accounts, auto: Boolean(settings.live_pr_folders) } });
 }
+
+/** When each of a search's rows was read, so a chat's newer read of one wins. */
+const rowAtOf = (mac: string, spec: string) => {
+  const { units, rowAts } = readerOf(mac), { queries, account } = parsePullRead(spec);
+  return mergePullUnits(spec, queries.map((query) => pullReadKey(query, account)), units, rowAts).rowAt;
+};
 
 type Lists = {
   /** Connected computers. */
@@ -77,13 +85,12 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
   const { reads, queryOf } = useMemo(() => {
     const prefsOf = (at: PullsAt) => pullPrefs[at.mac]?.[at.id] ?? PULL_PREFS;
     const inside = (at: PullsAt, key: string) => at.space === null || key === `${at.mac}:${at.space}`;
-    const queryOf = (at: PullsAt) => {
-      const repos = about.get()[at.mac]?.repos;
-      return repos ? pullsQuery(prefsOf(at), projects.filter((each) => each.mac === at.mac && inside(at, spaceKeyOfProject(each))).flatMap((each) => repos.get(each.id) ?? [])) : null;
-    };
+    const places = new Map(projects.map((each) => [`${each.mac}:${each.id}`, spaceKeyOfProject(each)]));
+    const reposOf = (at: PullsAt) => pullRepos(prefsOf(at), about.get()[at.mac]?.projects ?? [], (id) => inside(at, places.get(`${at.mac}:${id}`) ?? ""));
+    const queryOf = (at: PullsAt) => (about.get()[at.mac] ? pullsQuery(prefsOf(at), reposOf(at), prefsOf(at).project === "all") : null);
     const projectOf = (mac: string, ref: string) => {
       const path = `/${ref.split("#")[0]!.toLowerCase()}`;
-      return [...(about.get()[mac]?.repos ?? [])].find(([, repos]) => repos.some((repo) => path.endsWith(`/${repo.toLowerCase()}`)))?.[0];
+      return about.get()[mac]?.projects.find(({ repos }) => repos.some((repo) => path.endsWith(`/${repo.toLowerCase()}`)))?.id;
     };
     const reads: LiveReads = {
       pulls(ats) {
@@ -93,14 +100,15 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
         for (const at of ats) {
           const query = queryOf(at);
           const found = query ? readerOf(at.mac).all.get()[query] : undefined;
-          const chats = rows.filter((row) => row.mac === at.mac && row.prs?.prs.length && !row.archived && !row.worker && inside(at, spaceKeyOfRow(row)));
-          for (const pull of livePulls(chats, found?.prs ?? [], prefsOf(at))) {
+          const prefs = prefsOf(at), its = about.get()[at.mac];
+          const chats = pullChats(rows.filter((row) => row.mac === at.mac), prefs, pickedScope(prefs, its?.projects), (row) => inside(at, spaceKeyOfRow(row)));
+          for (const pull of livePulls(chats, found?.prs ?? [], prefs, { rowAt: query ? rowAtOf(at.mac, query) : undefined, mine: { logins: its?.accounts ?? [], repos: reposOf(at) } })) {
             const key = pull.ref.toLowerCase();
             // One on two computers is shown once, from the first with a chat of it.
             if (!by.has(key) || (pull.session && !by.get(key)!.session)) by.set(key, { ...pull, at, project: projectOf(at.mac, pull.ref), chat: pull.session ? chats.find((row) => row.id === pull.session) : undefined });
           }
           stale ??= staleWords(found?.authIssue, found?.error);
-          read &&= Boolean(about.get()[at.mac] && (!query || found));
+          read &&= Boolean(its && (!query || found));
         }
         return { pulls: [...by.values()].sort(byUrgency), stale, read };
       },
@@ -113,14 +121,17 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
   const auto = slideSpace?.hidden_live?.includes("pulls") ? [] : reads.auto(autoAt(slideSpace, [...macs]));
   const showing = [...auto, ...kept].filter((at) => macs.has(at.mac));
   const looks = JSON.stringify(showing.flatMap((at) => ((query) => (query ? [[at.mac, query]] : []))(queryOf(at))));
+  const stamp = useSyncExternalStore(computers.subscribe, () => [...macs].map((mac) => computers.get()[mac]?.pulls ?? 0).join());
+  const stamped = useRef(stamp);
   useEffect(() => {
     if (!front) return;
-    const look = () => AppState.currentState === "active" && (JSON.parse(looks) as [string, string][]).forEach(([mac, query]) => readerOf(mac).look(query));
-    look();
-    const timer = setInterval(look, LOOK_MS);
-    const active = AppState.addEventListener("change", look);
+    const look = (now = false) => AppState.currentState === "active" && (JSON.parse(looks) as [string, string][]).forEach(([mac, query]) => readerOf(mac).look(query, null, now));
+    look(stamped.current !== stamp);
+    stamped.current = stamp;
+    const timer = setInterval(() => look(), LOOK_MS);
+    const active = AppState.addEventListener("change", () => look());
     return () => (clearInterval(timer), active.remove());
-  }, [front, looks]);
+  }, [front, looks, stamp]);
   return reads;
 }
 
@@ -152,7 +163,7 @@ const TONES: Record<PullTone, string> = { bad: color.destructive!, warn: color.w
 
 /** A pull request: its state, title, and what's most urgent about it; a tap opens it, held, what can be done. */
 export const PullRow = memo(function PullRow({ pull, indent, live }: { pull: ListedPull; indent: number; live: boolean }) {
-  const look = PR_LOOK[pull.draft ? "draft" : "open"];
+  const look = PR_LOOK[pull.state === "open" && pull.draft ? "draft" : pull.state];
   const badge = pullBadge(pull);
   const { at: { mac }, chat } = pull;
   const menu: Choice[] = [

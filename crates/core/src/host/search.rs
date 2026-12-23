@@ -8,16 +8,20 @@ use super::query::merge;
 use super::sources::{ResolvedSource, resolve_search};
 use super::view::read_kept;
 use super::{Gh, Kind, Pr, Repo, accounts, err, gh, graphql};
+use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The page size [D609].
 const PAGE: u32 = 30;
 /// Proposed: the last reads of this many queries are kept, enough for the Pull Requests inbox's
 /// views (three queries each, per state, account and project) to paint again after a relaunch [D262].
 const KEPT: usize = 60;
+
+static PULLS: AtomicU64 = AtomicU64::new(0);
 
 /// A row's fields [D613].
 const ROW: &str = "number url title state isDraft mergeable mergeStateStatus reviewDecision mergedAt openThreads: reviewThreads(first: 50) { nodes { isResolved isOutdated } } headRefName headRefOid baseRefName createdAt updatedAt additions deletions author { login avatarUrl } commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }";
@@ -40,6 +44,35 @@ pub fn kept_search(dir: &Path, query: &str) -> Value {
         .find(|q| q["query"] == query)
         .cloned()
         .unwrap_or(Value::Null)
+}
+
+/// When a search kept for the Pull Requests page and the live folders last came to say something else,
+/// in this process: readers read theirs again.
+pub fn pulls_stamp() -> u64 {
+    PULLS.load(Ordering::Relaxed)
+}
+
+fn pulls_moved() {
+    let next = |was: u64| Some(now_ms().max(was + 1));
+    let _ = PULLS.try_update(Ordering::Relaxed, Ordering::Relaxed, next);
+}
+
+/// Moves with each PR write, whichever process made it.
+pub fn pulls_written(data: &Path) -> u64 {
+    coord::current_write_seq(data)
+}
+
+/// Whether `query` costs each host it reads about one request, so it can be asked often; the others
+/// are searched a repository at a time.
+pub fn search_cheap(data: &Path, query: &str, account: Option<&str>) -> bool {
+    use super::query::{RepoFilter, parse, repo_filters_for_host};
+    let repos = parse(query).repos;
+    let picked = account.and_then(|raw| raw.rsplit(':').next());
+    !super::sources::list(data).iter().any(|src| {
+        !matches!(src.kind, super::sources::SourceKind::GitHub { .. })
+            && picked.is_none_or(|login| src.login.eq_ignore_ascii_case(login))
+            && repo_filters_for_host(&repos, &src.host) != RepoFilter::NoneMatch
+    })
 }
 
 /// Records a completed PR mutation so later searches don't coalesce onto pre-write reads.

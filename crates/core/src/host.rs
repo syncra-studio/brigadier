@@ -59,7 +59,7 @@ pub use prs::kept;
 pub(crate) use repo::Kind;
 pub use repo::{Repo, pr_ref, project_of, repo};
 use repo::{hosted_slug, slug, split_pr_url};
-pub use search::{kept_key, kept_search, search_waits};
+pub use search::{kept_key, kept_search, pulls_stamp, pulls_written, search_cheap, search_waits};
 pub use sources::{account_for_host, is_valid_github_account, login_for_host};
 use std::collections::BTreeMap;
 use std::io;

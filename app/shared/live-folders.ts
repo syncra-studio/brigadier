@@ -150,7 +150,7 @@ export function mergePullUnits(cacheKey: string, unitKeys: string[], units: Read
   return { found, loaded, allOk, hasMore, rowAt };
 }
 
-type UnitMeta = { kept?: boolean; live?: boolean; more?: string; pendingAgain?: boolean; lookedAt?: number; tried?: number; landed?: number; fresh?: number };
+type UnitMeta = { kept?: boolean; /** Kept again since that read began. */ keptAgain?: boolean; live?: boolean; more?: string; pendingAgain?: boolean; lookedAt?: number; tried?: number; landed?: number; fresh?: number };
 
 /** One computer's folder searches, keyed per individual `(query, account)` unit so overlapping multi-state folders share reads and `--after` pagination. */
 export function pullReads(run: Runner) {
@@ -196,6 +196,7 @@ export function pullReads(run: Runner) {
     const now = Date.now();
     const batch = [...new Set(queries)].flatMap((query) => {
       const u = pullReadKey(query, acct), m = of(u);
+      if (m.kept && !coalesce) m.keptAgain = true;
       if (m.kept || m.live || m.more || m.pendingAgain || (coalesce && now - (m.lookedAt ?? 0) < KEPT_COALESCE_MS)) return [];
       return ((m.kept = true), [{ query, u }]);
     });
@@ -203,7 +204,8 @@ export function pullReads(run: Runner) {
     const reqSeq = ++seq;
     void run(["host", "@", "search", ...batch.map((e) => e.query), ...(acct ? ["--as", acct] : []), "--kept"]).then((reply) => {
       const changed: string[] = [], stale: string[] = [];
-      batch.forEach(({ u }) => (of(u).kept = false));
+      const again = batch.filter(({ u }) => of(u).keptAgain);
+      batch.forEach(({ u }) => Object.assign(of(u), { kept: false, keptAgain: false }));
       if (closed(reply)) return;
       const list = reply.ok ? (reply.found as (PullsFound | null)[]) : null, doneAt = Date.now();
       batch.forEach(({ query, u }, i) => {
@@ -225,6 +227,7 @@ export function pullReads(run: Runner) {
       });
       emit(changed);
       for (const q of stale) readLive(q, acct, false);
+      readKept(again.map((e) => e.query), acct);
     });
   };
   const track = (spec: string, account?: string | null) => {
@@ -263,7 +266,8 @@ export function pullReads(run: Runner) {
   return {
     all, units: units as ReadonlyMap<string, PullsFound>, rowAts: unitRowAt as ReadonlyMap<string, Readonly<Record<string, number>>>,
     isLoadingMore: (u: string) => Boolean(meta.get(u)?.more), more, onUnits,
-    look: (spec: string, account?: string | null) => { const p = track(spec, account); if (p.queries.length) readKept(p.queries, p.account, true); },
+    /** `now`: a kept read changed, so one just looked at is looked at again. */
+    look: (spec: string, account?: string | null, now = false) => { const p = track(spec, account); if (p.queries.length) readKept(p.queries, p.account, !now); },
     lookBatch: (queries: string[], account: string | null) => { if (queries.length) readKept(queries, account, false); },
     again: (spec: string, account?: string | null) => { const p = track(spec, account); for (const q of p.queries) readLive(q, p.account, true); },
   };
@@ -418,7 +422,19 @@ export const dismissArgs = (pull: LivePull): string[] => [
 
 /** Fresh PR detail read from hover/page (`sawPr`), applied to matching rows in live folders when newer. */
 export type SeenPull = { row: PrRow; at: number; sha?: string; failed: number; failedCheckItems?: { name: string; url?: string | null }[]; asked?: boolean };
-export type LivePullExtra = { rowAt?: Readonly<Record<string, number>>; seen?: ReadonlyMap<string, SeenPull> };
+/** `mine`: the accounts signed in, as Rust's `host @ scopes` names them, and the repositories the folder searches. */
+export type LivePullExtra = { rowAt?: Readonly<Record<string, number>>; seen?: ReadonlyMap<string, SeenPull>; mine?: { logins: readonly string[]; repos: readonly string[] } };
+
+/** Whether the folder's search is sure to list a chat's pull request, as its account's own: it shows before the host's index has it. */
+function isOwn(pull: LivePull, prefs: PullFolderPrefs, mine: LivePullExtra["mine"]): boolean {
+  if (!mine || !pull.author || prefs.query?.trim() || prefs.filter === "review" || (mine.repos.length && !inPullRepos(pull.ref, mine.repos))) return false;
+  const author = pull.author.toLowerCase(), host = normPullRef(pull.ref, pull.url).split("/")[0];
+  // `login`, or `forge:host:login` where two hosts share one.
+  return (prefs.account?.trim() ? [prefs.account.trim()] : mine.logins).some((each) => {
+    const parts = each.toLowerCase().split(":");
+    return parts.at(-1) === author && (parts.length < 3 || parts.slice(1, -1).join(":") === host);
+  });
+}
 
 /** A folder's pull requests: its search's rows enriched with chats and fresh hover reads (unscoped folders only), less dismissed, most urgent first. */
 export function livePulls(chats: Pick<Row, "id" | "prs">[], found: PrRow[], prefs: PullFolderPrefs, extra?: LivePullExtra): LivePull[] {
@@ -430,15 +446,18 @@ export function livePulls(chats: Pick<Row, "id" | "prs">[], found: PrRow[], pref
     const was = by.get(key);
     if (was) {
       const wasAt = readAt.get(key) ?? 0, take = newerRead(was, pull, wasAt, at);
-      by.set(key, take ? over(was, pull) : over(pull, was));
+      by.set(key, { ...(take ? over(was, pull) : over(pull, was)), session: was.session ?? pull.session });
       readAt.set(key, take ? at : wasAt);
     } else if (addIfNew) (by.set(key, pull), readAt.set(key, at));
   };
   for (const pr of found) { const p = ofSearch(pr, prefs.filter === "review"); const k = normPullRef(p.ref, p.url); put(k, p, extra?.rowAt?.[k] ?? 0, true); }
+  for (const row of chats)
+    for (const p of (row.prs?.prs ?? []).flatMap((pr) => ofChat(pr, row.id))) {
+      const own = isOwn(p, prefs, extra?.mine);
+      // One account's folder takes no other account's.
+      if (own || !accountScoped) put(normPullRef(p.ref, p.url), p, row.prs?.okAt ?? 0, own || !narrowed);
+    }
   if (!accountScoped) {
-    for (const row of chats)
-      for (const pr of row.prs?.prs ?? [])
-        for (const p of ofChat(pr, row.id)) put(normPullRef(p.ref, p.url), p, row.prs?.okAt ?? 0, !narrowed);
     for (const [key, pull] of by) {
       const hit = extra?.seen?.get(key);
       if (!hit || hit.at <= Math.max(readAt.get(key) ?? 0, pull.updatedAtMs ?? 0)) continue;

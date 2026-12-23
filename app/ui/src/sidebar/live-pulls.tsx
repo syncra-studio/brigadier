@@ -24,6 +24,7 @@ import { pinPlace } from "./pin-store";
 import { stepIn } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
 import { inPullRepos, inTrouble, livePulls, type LivePull, normPullRef, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
+import { pickedScope, pullChats, pullRepos } from "../../../shared/live-pulls";
 import { pastedRef } from "../../../shared/prs";
 import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
 
@@ -49,34 +50,16 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
   const prefs = pullPrefs[id] ?? PULL_PREFS;
   const scopes = useLiveScopes(on);
   const inside = useMemo(() => new Set(projects?.filter((each) => ofProject(each) === space).map((each) => each.id)), [projects, ofProject, space]);
-  const pickedProject = prefs.project && prefs.project !== "all" ? scopes?.projects.find((each) => each.id === prefs.project) : undefined;
+  const pickedProject = pickedScope(prefs, scopes?.projects);
   const scoped = !pickedProject || pickedProject.repos.length > 0;
-  const repos = useMemo(() => {
-    if (!scopes) return [];
-    if (prefs.project === "all") return prefs.filter !== "all" || Boolean(prefs.query?.trim()) ? [] : scopes.projects.flatMap((each) => each.repos);
-    if (pickedProject) return pickedProject.repos;
-    return scopes.projects.filter((each) => inside.has(each.id)).flatMap((each) => each.repos);
-  }, [scopes, prefs.project, prefs.filter, prefs.query, pickedProject, inside]);
+  const repos = useMemo(() => (scopes ? pullRepos(prefs, scopes.projects, (id) => inside.has(id)) : []), [scopes, prefs, inside]);
   const query = on && scopes && scoped ? pullsQuery(prefs, repos, prefs.project === "all") : null;
   const search = useLiveSearch(query, here);
   const accountScoped = Boolean(prefs.account?.trim());
   const chats = useMemo(() => {
-    // Explicitly account-filtered folders rely on their own `--as` search rows so other-account chats never leak in.
-    if (!on || accountScoped) return [];
-    return (rows ?? []).flatMap((row) => {
-      if (!row.prs?.prs.length || row.archived || row.worker) return [];
-      if (pickedProject) {
-        const prs = row.prs.prs.filter((pr) => {
-          const ref = pr.url && pastedRef(pr.url);
-          return Boolean(ref && inPullRepos(ref, pickedProject.repos));
-        });
-        return prs.length ? [{ ...row, prs: { ...row.prs, prs } }] : [];
-      }
-      if (prefs.project && prefs.project !== "all" && !scopes) return [];
-      if (prefs.project !== "all" && ofRow(row) !== space) return [];
-      return [row];
-    });
-  }, [on, accountScoped, rows, pickedProject, prefs.project, scopes, ofRow, space]);
+    if (!on || (prefs.project && prefs.project !== "all" && !scopes)) return [];
+    return pullChats(rows ?? [], prefs, pickedProject, (row) => ofRow(row) === space);
+  }, [on, rows, prefs, pickedProject, scopes, ofRow, space]);
   const candidateRefs = useMemo(() => {
     if (!on || accountScoped) return [];
     const refs = new Set<string>();
@@ -90,8 +73,8 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
   }, [on, accountScoped, search.found?.prs, chats]);
   const seen = useSeenPrs(candidateRefs, on && !accountScoped);
   const pulls = useMemo(
-    () => livePulls(chats, search.found?.prs ?? [], prefs, { rowAt: search.rowAt, seen }),
-    [chats, search.found?.prs, prefs, search.rowAt, seen],
+    () => livePulls(chats, search.found?.prs ?? [], prefs, { rowAt: search.rowAt, seen, mine: { logins: scopes?.accounts ?? [], repos } }),
+    [chats, search.found?.prs, prefs, search.rowAt, seen, scopes, repos],
   );
   const stale = staleWords(search.found?.authIssue, search.found?.error);
   const read = Boolean(scopes && (!query || search.loaded));

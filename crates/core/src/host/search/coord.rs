@@ -91,7 +91,7 @@ fn read_write_seq_file(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-fn current_write_seq(data: &Path) -> u64 {
+pub(super) fn current_write_seq(data: &Path) -> u64 {
     let dir = write_seq_dir(data);
     let file_seq = read_write_seq_file(&dir);
     let mut map = WRITE_SEQS.lock().unwrap_or_else(|e| e.into_inner());
@@ -292,7 +292,7 @@ fn fetch_and_commit(
         .ok();
     let all = read_kept(search_path.clone());
     let was = cached_entry(&all, &kept);
-    let (entry, persist) = merge_query(&kept, was, &read, &ctx);
+    let (entry, persist) = merge_query(&kept, was.clone(), &read, &ctx);
     if persist {
         let older = (all["queries"].as_array().into_iter().flatten())
             .filter(|q| q["query"].as_str() != Some(kept.as_str()))
@@ -302,6 +302,10 @@ fn fetch_and_commit(
             .take(KEPT)
             .collect();
         keep(&search_path, &json!({"queries": kept_all}));
+        let moved = |old: Value| ["prs", "error", "next"].iter().any(|k| old[k] != entry[k]);
+        if pr.id == super::super::REVIEW && was.is_none_or(moved) {
+            super::pulls_moved();
+        }
     }
     Ok(entry)
 }
