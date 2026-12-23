@@ -249,7 +249,9 @@ pub(super) fn covered(data: &Path, p: &Project) -> Covered {
     let all: Vec<(Checkout, Repo)> = (all.into_iter())
         .filter_map(|(c, r)| Some((c, r?)))
         .collect();
-    let here = server(all.iter().map(|(_, r)| r), p.github_account.as_deref());
+    let pick = crate::projects::account(data, p).ok().flatten();
+    let pick = pick.as_ref().map(|(login, _)| login.as_str());
+    let here = server(all.iter().map(|(_, r)| r), pick);
     let (mut repos, elsewhere): (Vec<_>, Vec<_>) =
         (all.into_iter()).partition(|(_, r)| here.as_ref() == Some(&r.host));
     let key = here.as_deref().map(accounts::token_key);
@@ -265,22 +267,47 @@ pub(super) fn covered(data: &Path, p: &Project) -> Covered {
     }
 }
 
-/// Project `id`'s picked GitHub account for reading `repo` [D631]; none for non-GitHub
+/// Project `id`'s effective GitHub account (`projects::account`) for reading `repo` [D631]; none for non-GitHub
 /// repositories or another server than the one a folder's is for.
 pub(super) fn picked(data: &Path, id: &str, repo: Option<&Repo>) -> Option<String> {
     let repo = repo.filter(|r| r.kind == Kind::GitHub)?;
     let p = crate::projects::get(data, id).ok()?;
-    let raw = p.github_account.as_deref()?;
-    let login = super::sources::github_login_for(raw, &repo.host)?;
+    let (raw, _) = crate::projects::account(data, &p).ok()??;
+    let login = super::sources::github_login_for(&raw, &repo.host)?;
     let elsewhere = p.kind == crate::folder::KIND && {
         let all = homes(data, &p);
-        server(all.iter().map(|(_, r)| r), Some(raw))
+        server(all.iter().map(|(_, r)| r), Some(&raw))
             .is_none_or(|host| !host.eq_ignore_ascii_case(&repo.host))
     };
     (!elsewhere).then(|| login.to_string())
 }
 
+/// Whether a space's `pick` is for the project with these last facts (`accounts::known`): one for
+/// another server than its only one isn't. Not read yet, or on several servers: it is.
+pub(crate) fn is_for(facts: &Value, pick: &str) -> bool {
+    let first = facts["of"][0].as_str().and_then(|key| key.split_once('/'));
+    let Some((host, _)) = first.filter(|_| facts["host"].is_null()) else {
+        return true;
+    };
+    let mut logins = facts["logins"].as_array().into_iter().flatten();
+    super::sources::github_pick_host(pick).is_some_and(|h| h.eq_ignore_ascii_case(host))
+        || logins.any(|l| (l["login"].as_str()).is_some_and(|l| l.eq_ignore_ascii_case(pick)))
+}
+
 impl super::Pr {
+    /// Why `gh(repo, pick)` gave none: a picked account is named, with where it was picked.
+    pub(super) fn no_gh(&self, repo: &Repo, pick: Option<&str>) -> String {
+        match pick.and_then(|raw| super::sources::github_login_for(raw, &repo.host)) {
+            Some(login) if repo.kind == Kind::GitHub && find_cli("gh").is_some() => {
+                let project = (self.project.as_deref())
+                    .and_then(|id| crate::projects::get(&self.data, id).ok());
+                let from = project.and_then(|p| crate::projects::account(&self.data, &p).ok()?);
+                accounts::signed_out(login, &repo.host, from.map(|(_, from)| from))
+            }
+            _ => super::NO_GH.into(),
+        }
+    }
+
     /// The GitHub account `repo` is read as: the picked one is for its project's own GitHub server alone.
     pub(super) fn pick(&self, repo: &Repo) -> Option<&str> {
         if repo.kind != Kind::GitHub {

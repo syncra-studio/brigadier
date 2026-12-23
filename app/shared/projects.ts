@@ -1,7 +1,7 @@
 import { type Agent, accountChoices, INHERIT_ACCOUNT, type SwitchAgent } from "./accounts";
 // A project's settings, the words both apps say of them: the desktop's (settings-panel/project.tsx) and the phone's
 // (mobile/src/settings/Projects.tsx) [D103].
-import type { Project } from "./rows";
+import type { Followed, Project } from "./rows";
 
 export const PROJECT_WORDS = {
   name: { label: "Name", line: "What the sidebar calls it" },
@@ -21,6 +21,17 @@ export const PROJECT_WORDS = {
   },
   remove: { label: "Remove project", line: (folder: boolean) => `Takes it and its chats out of Brigadier; the folder${folder ? " and its repositories stay" : " stays"}, with branches that hold unmerged work asked about first` },
 } as const;
+
+/** Beside a picker's first option, what the project gets with no pick of its own: where that comes from. */
+export const followWords = (followed: Followed | undefined) => (followed?.space ? "From space" : "Default");
+
+/** A picked account as `github`'s logins name it: a pick made for a server (`github:<host>:<login>`) is that server's login. */
+export function loginOf(github: Project["github"], pick: string): string {
+  const [, server, name] = /^github:(.+):([^:]+)$/.exec(pick) ?? [];
+  const host = github?.host ?? github?.of?.[0]?.split("/")[0];
+  const login = (server && server.toLowerCase() === host?.toLowerCase() ? name! : pick).toLowerCase();
+  return github?.logins.find((each) => each.login.toLowerCase() === login)?.login ?? pick;
+}
 
 /** What a project's GitHub account is for, and whether a login can see it: as Rust last read its repositories. */
 export function githubWords(github: Project["github"], checking: boolean) {

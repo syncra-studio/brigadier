@@ -234,8 +234,8 @@ fn main() -> io::Result<()> {
     // Terminals nothing holds any more, from a cleanup cut short [repo D35].
     let _ = brigadier::run(&data, &["terminal".into(), "sweep".into()]);
     let _ = brigadier::run(&data, &["shell".into(), "settle".into()]);
-    // Each project keeps its own browser profile and GitHub account: one with none gets them [D631, D769].
-    if let Err(e) = projects::to_default_profile(&data, None) {
+    // Once: the picks an older build copied into each project go, so it follows its space.
+    if let Err(e) = projects::split(&data) {
         eprintln!("brigadierd: projects: {e}");
     }
     accounts::read_ahead(data.clone());

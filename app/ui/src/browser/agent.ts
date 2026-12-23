@@ -106,7 +106,7 @@ function closeAskedTab(owner: string, tab: string, keep: boolean): Result {
 
 type Moved = "switched" | "deleted";
 const profileWords = (reason: Moved) =>
-  `profile_changed: ${reason === "switched" ? "the user switched this tab to another profile" : "this tab's profile was deleted, so it moved to the user's default profile"}. Your refs are void and what it's signed in to may differ. Nothing was done: read it again before going on, and don't assume you are still the same user on the site.`;
+  `profile_changed: ${reason === "switched" ? "the user switched this tab to another profile" : "this tab's profile was deleted, so it moved to another profile"}. Your refs are void and what it's signed in to may differ. Nothing was done: read it again before going on, and don't assume you are still the same user on the site.`;
 
 /** The calls under way on a tab, each with its agent, cancelled when its profile changes. */
 const underWay = new Map<string, Map<(result: Result) => void, string>>();

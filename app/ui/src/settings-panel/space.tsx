@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useState, use } from "react";
 
-import { useDefaultProfile, useProfiles } from "../browser/profiles";
+import { useProfiles } from "../browser/profiles";
 import { Button } from "../components/button";
 import { CheckboxMark } from "../components/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
@@ -24,14 +24,15 @@ import { SpaceMark, spaceTint } from "../sidebar/space-mark";
 import { deleting } from "../sidebar/space-menu";
 import { createSpace, draftPicks, draftSpace, putProject, removingAll, saveSpace, useSpaces } from "../sidebar/spaces";
 import { useTileDrag } from "../sidebar/tile-drag";
+import { loginOf } from "../../../shared/projects";
 import { ALL_SPACES, type Space } from "../../../shared/spaces";
 import { plural } from "../../../shared/words";
 import { CARD, Failed, LINE, loginOn, Login, NameField, PRESS, Profile, Row, Title, useFolders, useSave } from "./parts";
 import { attempt, openProject, openSpace, stepBack } from "./store";
 
 /*
- * A space's page of the settings panel: its icon and name, its theme and view, its projects, and what a project gets
- * as it joins; All spaces has the spaces it shows instead. New space is the same page before the space is made.
+ * A space's page of the settings panel: its icon and name, its theme and view, its projects, and what its projects
+ * use; All spaces has the spaces it shows instead. New space is the same page before the space is made.
  */
 
 type Change = (part: Partial<Space>, field: string) => void;
@@ -84,18 +85,17 @@ const ViewCard = ({ space, onChange }: { space: Space; onChange: Change }) => (
   </div>
 );
 
-/** The GitHub account and browser profile a project takes as it comes in, each with more than one to pick from. */
-function Joins({ space, projects, onChange }: { space: Space; projects: Project[]; onChange: Change }) {
+/** The GitHub account and browser profile the space's projects use where they have no pick of their own, each with more than one to pick from. */
+function Accounts({ space, projects, onChange }: { space: Space; projects: Project[]; onChange: Change }) {
   const scopes = useScopes();
   const signedIn = scopes?.githubAccounts ?? (scopes?.accounts ?? []).filter((each) => !each.includes(":") || each.startsWith("github:"));
   const profiles = useProfiles().filter((each) => !each.deleting);
-  const fallback = useDefaultProfile().id;
   const account = space.github_account ?? "";
   const profile = space.browser_profile ?? "";
   // A pick signed out of since stays shown, so it can be seen and changed.
   const accounts = [...new Set([...signedIn, ...(account ? [account] : [])])];
   if (accounts.length < 2 && !account && profiles.length < 2 && !profile) return null;
-  const own = { value: "", label: "Keep its own" };
+  const own = { value: "", label: "Default" };
   const others = (apart: Project[], change: (project: Project) => void) =>
     apart.length > 0 && (
       <p className="-mt-1 flex items-center gap-2 px-3 pb-2.5 text-xs text-faint-foreground">
@@ -105,20 +105,19 @@ function Joins({ space, projects, onChange }: { space: Space; projects: Project[
         </Button>
       </p>
     );
-  const loginOf = (each: Project) => loginOn(each.github_account ?? "", each.github?.host ?? undefined).toLowerCase();
-  const profileOf = (each: Project) => (profiles.some((one) => one.id === each.browser_profile) ? each.browser_profile! : fallback);
-  const elsewhere = account ? projects.filter((each) => each.github_account && loginOf(each) !== loginOn(account, each.github?.host ?? undefined).toLowerCase()) : [];
-  const apart = profiles.some((each) => each.id === profile) ? projects.filter((each) => profileOf(each) !== profile) : [];
+  // Those with a pick of their own in place of this space's; one on another server never follows its account.
+  const elsewhere = projects.filter(({ github, github_account: own, follows }) => account && own && follows?.github?.space && loginOf(github, own) !== loginOf(github, follows.github.value));
+  const apart = projects.filter(({ browser_profile: own, follows }) => profile && follows?.browser?.space && own !== follows.browser.value && profiles.some((each) => each.id === own));
   return (
     <section>
-      <Title>When a project joins, it gets</Title>
+      <Title>Its projects use</Title>
       <div className={CARD}>
         {(accounts.length > 1 || account) && (
           <div>
             <Row label="GitHub account" field="github">
               <Select label="GitHub account" value={account} className="max-w-44" options={[own, ...accounts.map((login) => ({ value: login, label: <Login login={loginOn(login)} /> }))]} onChange={(login) => onChange({ github_account: login || null }, "github")} />
             </Row>
-            {others(elsewhere, (each) => void attempt(each.id, each.name, "github", () => setProject(each, { github_account: account }, ["--github-account", account])))}
+            {others(elsewhere, (each) => void attempt(each.id, each.name, "github", () => setProject(each, { github_account: null }, ["--github-account", ""])))}
           </div>
         )}
         {(profiles.length > 1 || profile) && (
@@ -132,7 +131,7 @@ function Joins({ space, projects, onChange }: { space: Space; projects: Project[
                 onChange={(id) => onChange({ browser_profile: id || null }, "browser")}
               />
             </Row>
-            {others(apart, (each) => void attempt(each.id, each.name, "browser", () => setProject(each, { browser_profile: profile }, ["--browser-profile", profile])))}
+            {others(apart, (each) => void attempt(each.id, each.name, "browser", () => setProject(each, { browser_profile: null }, ["--browser-profile", ""])))}
           </div>
         )}
       </div>
@@ -278,7 +277,7 @@ export function SpacePage({ space }: { space: Space }) {
               <AddProject space={space} />
             </div>
           </section>
-          <Joins space={space} projects={mine} onChange={change} />
+          <Accounts space={space} projects={mine} onChange={change} />
         </>
       )}
       <div className="flex items-center gap-2 pt-1">
@@ -337,7 +336,7 @@ export function NewSpace({ draft }: { draft: Space }) {
           </div>
         </section>
       )}
-      <Joins space={draft} projects={[]} onChange={change} />
+      <Accounts space={draft} projects={[]} onChange={change} />
       <div className="flex gap-2 pt-1 *:flex-1">
         <Button variant="outline" onClick={stepBack}>
           Cancel

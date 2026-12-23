@@ -67,7 +67,7 @@ impl Pr {
         let read = match repo.kind {
             Kind::GitHub => match gh(repo, self.account.as_deref()) {
                 Some(gh) => self.read_inner(&gh, found.clone(), false),
-                None => Err(super::no_gh(repo, self.account.as_deref())),
+                None => Err(self.no_gh(repo, self.account.as_deref())),
             },
             _ => self.read_for(repo, found.clone()),
         };
@@ -81,7 +81,7 @@ impl Pr {
         match repo.kind {
             Kind::GitHub => match gh(repo, self.account.as_deref()) {
                 Some(gh) => self.read_inner(&gh, found, false),
-                None => Err(super::no_gh(repo, self.account.as_deref())),
+                None => Err(self.no_gh(repo, self.account.as_deref())),
             },
             Kind::GitLab => super::gitlab::read_branch_and_touched(self, repo, found),
             Kind::Bitbucket => super::bitbucket::read_branch_and_touched(self, repo, found),
@@ -367,7 +367,7 @@ impl Pr {
         let read = match repo.kind {
             Kind::GitHub => match gh(repo, self.account.as_deref()) {
                 Some(gh) => self.read_inner(&gh, self.touched(), true),
-                None => Err(super::no_gh(repo, self.account.as_deref())),
+                None => Err(self.no_gh(repo, self.account.as_deref())),
             },
             _ => self.read_for(repo, self.touched()),
         };

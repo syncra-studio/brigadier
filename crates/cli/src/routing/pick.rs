@@ -159,7 +159,7 @@ pub(crate) fn resolve(
         job.as_ref()
     };
     // A score refresh may change the defaults between attempts. Explicit edits still win.
-    let automatic = review.is_none() && source.is_some_and(|j| jobs::held::acts_auto(&t, j));
+    let automatic = review.is_none() && source.is_some_and(|j| j["mode"] == "auto");
     let order: Option<Vec<Value>> = flags("job-order")
         .filter(|_| automatic)
         .and_then(|s| serde_json::from_str(&s).ok());

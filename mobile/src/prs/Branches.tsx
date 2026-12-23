@@ -15,7 +15,7 @@ import { DialogButton } from "../Button";
 import { ErrorLine } from "../thread/rows/parts";
 import { Action, Field } from "./parts";
 
-export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: () => void; onCompare: (url: string) => void }) {
+export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: () => void; onCompare: () => void }) {
   const { run } = forMac();
   const [open, setOpen] = useState(false);
   const [truth, setTruth] = useState<Truth | null>(null);
@@ -69,15 +69,6 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
     read();
     onChanged();
   };
-  const compare = async () => {
-    const gen = genRef.current;
-    setBusy(true);
-    const r = await run(["host", id, "compare", "", truth?.branch ?? ""]);
-    if (genRef.current !== gen) return;
-    setBusy(false);
-    if (!r.ok) setError(failure(r));
-    else onCompare(r.url);
-  };
   const worktree = checkout === "worktree";
   const off = busy || working || !truth || truth.missing || checkout !== "folder";
   return <View style={{ gap: 12 }}>
@@ -99,7 +90,7 @@ export function Branches({ id, onChanged, onCompare }: { id: string; onChanged: 
         <Select label="Create from" value={from} options={[{ value: "", label: "Current branch" }, ...[...new Set((branches ?? []).map((b) => b.name))].map((name) => ({ value: name, label: name }))]} onChange={setFrom} disabled={off} />
         <Action title="Create branch" disabled={off || !name.trim()} onPress={() => void move("create", name.trim(), ...(from ? ["--from", from] : []))} />
       </> : null}
-      <Action title="Compare with base" disabled={busy || !truth?.branch} onPress={() => void compare()} />
+      <Action title="Compare with base" disabled={busy || !truth?.branch} onPress={onCompare} />
       <Action title="Refresh branches" disabled={busy} onPress={read} />
     </> : null}
     <ErrorLine error={error} xs />

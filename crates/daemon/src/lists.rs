@@ -27,6 +27,8 @@ pub(crate) fn publish(
         s.spaces.clone()
     });
     let (mut projects, mut projects_gone) = (vec![], vec![]);
+    // One that can't be read: Settings shows no profile to follow till it can.
+    let profiles = projects::Profiles::read(data).ok();
     match projects::list(data) {
         Ok(list) => {
             // `place`: its spot in projects.json, the order dragged, so a move is a change to send.
@@ -34,6 +36,7 @@ pub(crate) fn publish(
                 let mut shown = json!(p);
                 shown["place"] = json!(place);
                 shown["github"] = accounts::known(data, &p);
+                shown["follows"] = projects::follows(data, &p, &saved, profiles.as_ref());
                 // Its folder's icon, looked for off this pass and sent by the one after [D505].
                 shown["logo"] = projects::logo::known(&p);
                 saved.mark_project(&mut shown);
@@ -43,11 +46,11 @@ pub(crate) fn publish(
             // One just added, by the app or a CLI, or whose account was cleared, finds its account [D631].
             for p in list
                 .values()
-                .filter(|p| s.ready && p["github_account"].is_null())
+                .filter(|p| s.ready && p["github_found"].is_null())
             {
                 let old = s.projects.get(p["id"].as_str().unwrap_or(""));
-                if old.is_none_or(|o| o["folder"] != p["folder"] || !o["github_account"].is_null())
-                {
+                let keys = ["folder", "github_account", "github_found"];
+                if old.is_none_or(|o| keys.iter().any(|key| o[key] != p[key])) {
                     accounts::find_behind(data, p["id"].as_str().unwrap_or(""));
                 }
             }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { CODE_ID, type Entry, IMAGES_ID, isSystemJob, type Job, MAX_JOBS, type News as NewsOf, ROUTING_ROWS, type Routing, routingArgs } from "../../../shared/routing";
+import { type Entry, IMAGES_ID, isSystemJob, type Job, MAX_JOBS, type News as NewsOf, ROUTING_ROWS, type Routing, routingArgs } from "../../../shared/routing";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import type { ModelGroup } from "../components/composer/model-picker";
@@ -14,12 +14,10 @@ import { Plus, Shuffle } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { asGroups } from "../session/model";
 import { SettingsPage, SettingsSection } from "./parts";
-import { Choice } from "./routing-choice";
 import { JobDialog, type Words } from "./routing-job";
 import { Orders } from "./routing-jobs";
 import { News } from "./routing-news";
-import { keyOf, nameOf, type Row, rowsOf } from "./routing-now";
-import { Picture } from "./routing-picture";
+import { keyOf, nameOf, rowsOf } from "./routing-now";
 import { Rules } from "./routing-rules";
 import { openSettingsRoute } from "./shell";
 
@@ -140,7 +138,7 @@ function useRouting() {
   return { value, shown: ahead ?? value, saving: ahead !== null, groups, error, online, change };
 }
 
-/** Settings › Routing: who picks the models, what each job uses now or the user's orders, and the rules. */
+/** Settings › Routing: each job's models in order, Brigadier's pick or the user's own, and the rules. */
 export function RoutingSettings() {
   const { value, shown, saving, groups, error, online, change } = useRouting();
   const ready = value && shown && groups;
@@ -170,20 +168,14 @@ export function RoutingSettings() {
 
 function Loading() {
   return (
-    <>
-      <div className="grid grid-cols-2 gap-2.5">
-        <Skeleton className="h-22 rounded-settings" />
-        <Skeleton className="h-22 rounded-settings" />
-      </div>
-      <div className="flex flex-col gap-3">
-        {[0, 1, 2, 3].map((n) => (
-          <div key={n} className="flex items-center justify-between gap-10">
-            <Skeleton className="h-4 w-38" />
-            <Skeleton className="h-13 w-38 rounded-settings" />
-          </div>
+    <div className="flex gap-6">
+      <div className="flex w-66 shrink-0 flex-col gap-0.5">
+        {[0, 1, 2, 3, 4, 5].map((n) => (
+          <Skeleton key={n} className="h-9 rounded-row" />
         ))}
       </div>
-    </>
+      <Skeleton className="h-75 flex-1 rounded-settings" />
+    </div>
   );
 }
 
@@ -203,17 +195,10 @@ function RoutingPage({ table, settled, groups, change }: { table: Routing; settl
     setWriting(true);
   };
 
-  const brigadier = table.picks === "brigadier";
   const rows = rowsOf(table, settled, groups);
-  const coder = rows.find((row) => row.job.id === CODE_ID)?.shown.now ?? null;
   // Rust counts every job but Images.
   const full = table.jobs.filter((job) => job.id !== IMAGES_ID).length >= MAX_JOBS;
   const review = (on: boolean) => void change(() => ({ review: on }), { said: on ? "Review is on" : "Review is off" });
-  /** From the picture to a job's order; the pressed job left the page, so the focus goes on to it there. */
-  const openJob = (id: string) => {
-    setOpen(id);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-slot=settings-page] [data-job="${CSS.escape(id)}"]`)?.focus());
-  };
 
   const finish = async (typed?: Words) => {
     setWriting(false);
@@ -230,24 +215,13 @@ function RoutingPage({ table, settled, groups, change }: { table: Routing; settl
 
   return (
     <>
-      <Choice
-        value={table.picks}
-        onChange={(picks) => {
-          if (picks === "me") {
-            setOpen(open ?? table.jobs[0]?.id ?? null);
-            return void change(() => ({ picks }));
-          }
-          const own = table.jobs.some((job) => job.mode === "yours");
-          void change(({ jobs }) => ({ picks, jobs: jobs.map((job) => (job.mode === "yours" ? { ...job, entries: [] } : job)) }), { said: own ? "Brigadier picks for every job. Your orders are kept." : undefined });
-        }}
-      />
       <News
         rows={rows}
         table={table}
         groups={groups}
         does={{
           back: ({ job }, from) =>
-            void change(({ jobs, news }) => ({ news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, entries: first(from, each.entries), kept: true } : each)) }), {
+            void change(({ jobs, news }) => ({ news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, entries: first(from, each.entries) } : each)) }), {
               said: `${job.name} is back on ${nameOf(groups, from)}`,
               news: { job: job.id, answer: "back" },
             }),
@@ -261,7 +235,7 @@ function RoutingPage({ table, settled, groups, change }: { table: Routing; settl
         }}
       />
       <SettingsSection
-        title={brigadier ? "Who does what now" : "Jobs"}
+        title="Jobs"
         setting={ROUTING_ROWS.jobs.label}
         actions={
           <Button variant="soft" size="sm" data-slot="new-job" disabled={full} onClick={() => write(null)}>
@@ -270,48 +244,23 @@ function RoutingPage({ table, settled, groups, change }: { table: Routing; settl
           </Button>
         }
       >
-        {brigadier ? (
-          <Picture
-            rows={rows}
-            groups={groups}
-            coder={coder}
-            does={{
-              review,
-              words: write,
-              own: (job) => {
-                void change(() => ({ picks: "me" }));
-                openJob(job.id);
-              },
-              // Only this job becomes the user's; an order kept from before stays aside.
-              pick: ({ job, shown }: Row, entry) => {
-                const own = first(entry, shown.entries);
-                void change(
-                  ({ jobs, news }) => ({ picks: "me", news: without(news, job.id), jobs: jobs.map((each) => (each.id === job.id ? { ...each, own, mode: "yours" } : { ...each, mode: "auto" })) }),
-                  { said: `${job.name} starts with ${nameOf(groups, entry)}. Brigadier still picks the rest.` },
-                );
-                openJob(job.id);
-              },
-            }}
-          />
-        ) : (
-          <Orders
-            rows={rows}
-            groups={groups}
-            rules={table.rules}
-            open={open}
-            onOpen={setOpen}
-            does={{
-              review,
-              words: write,
-              entries: ({ job, shown }, own) => void edit(job, { own, mode: "yours" }, shown.yours ? `${job.name} changed` : `${job.name} is your order now`),
-              mode: (job, mode) => void edit(job, mode === "auto" ? AUTO : { mode }, mode === "auto" ? `Brigadier picks for ${job.name}` : `${job.name} is back to your order`),
-            }}
-          />
-        )}
+        <Orders
+          rows={rows}
+          groups={groups}
+          rules={table.rules}
+          open={open}
+          onOpen={setOpen}
+          does={{
+            review,
+            words: write,
+            entries: ({ job, shown }, own) => void edit(job, { own, mode: "yours" }, shown.yours ? `${job.name} changed` : `${job.name} is your order now`),
+            mode: (job, mode) => void edit(job, mode === "auto" ? AUTO : { mode }, mode === "auto" ? `Brigadier picks for ${job.name}` : `${job.name} is back to your order`),
+          }}
+        />
       </SettingsSection>
-      {brigadier && (
+      {table.jobs.some((job) => job.mode === "auto") && (
         <p className="text-xs text-pretty text-quiet-foreground">
-          Picks follow public benchmarks matched to each job, skipping much costlier models without a clear lead. When another model is clearly ahead, its jobs switch and you're told here. Work already running keeps its model.
+          Brigadier's picks follow public benchmarks matched to each job. When another model is clearly ahead, its jobs switch and you're told here. Work already running keeps its model.
         </p>
       )}
       <Rules rules={table.rules} groups={groups} onSave={(rules) => change(() => ({ rules }), { said: rules.length > table.rules.length ? "Rule added" : "Rule removed" })} />

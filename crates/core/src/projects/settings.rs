@@ -1,11 +1,8 @@
 //! A project's settings [D171]: what `set` changes, checked in full before any is saved.
 
-use super::{
-    Project, change, clean, err, find, icon, list, locked, repo, save_picks, sessions, taken,
-};
-use serde_json::Value;
+use super::{Project, change, clean, err, find, icon, locked, repo, sessions, taken, write};
+use std::io;
 use std::path::Path;
-use std::{fs, io};
 
 /// Proposed: a day.
 const MAX_MINUTES: u64 = 24 * 60;
@@ -23,7 +20,7 @@ pub struct Change {
     /// 1 to `MAX_MINUTES`.
     pub setup_minutes: Option<u64>,
     pub include: Option<Vec<String>>,
-    /// `Some(None)`: found again.
+    /// `Some(None)`: no pick, it follows its space's, else the one found again.
     pub github_account: Option<Option<String>>,
     /// Some(None) clears the project's default.
     pub default_agent: Option<Option<(String, Option<String>)>>,
@@ -31,7 +28,7 @@ pub struct Change {
     pub default_model: Option<Option<(String, Option<String>)>>,
     /// "worktree", "local" or "existing", the last always with its worktree; None keeps it.
     pub work_in: Option<(String, Option<String>)>,
-    /// `Some(None)`: the default one.
+    /// `Some(None)`: no pick, it follows its space's, else the default one.
     pub browser_profile: Option<Option<String>>,
     pub pinned: Option<Option<u64>>,
     pub out_of_sidebar: Option<bool>,
@@ -111,7 +108,7 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             }
             p.folder = folder.display().to_string();
             p.kind = crate::folder::kind(&folder);
-            p.github_account = None;
+            (p.github_account, p.github_found) = (None, None);
             p.default_agent = None;
             p.default_account = None;
             (p.default_model, p.default_effort) = (None, None);
@@ -164,7 +161,7 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             }
         }
         if let Some(profile) = new.browser_profile {
-            p.browser_profile = profile.or_else(|| default_profile(data));
+            p.browser_profile = profile;
         }
         if let Some(pinned) = new.pinned {
             p.pinned = pinned;
@@ -202,46 +199,15 @@ fn path(p: &str) -> io::Result<String> {
     Ok(p.into())
 }
 
-/// The browser's default profile, from the registry the CLI keeps; None when it can't be read.
-pub(super) fn default_profile(data: &Path) -> Option<String> {
-    match fs::read(data.join("browser/browser-profiles.json")) {
-        Ok(bytes) => {
-            let places: Value = serde_json::from_slice(&bytes).ok()?;
-            places["defaultId"].as_str().map(String::from)
-        }
-        Err(e) => (e.kind() == io::ErrorKind::NotFound).then(|| "default".into()),
-    }
-}
-
-/// Saves the browser's default profile in each project on `from`: none of its own yet (None), or
-/// one being deleted.
-pub fn to_default_profile(data: &Path, from: Option<&str>) -> io::Result<()> {
-    let on = |p: &Project| p.browser_profile.as_deref() == from;
-    if !list(data)?.iter().any(on) {
-        return Ok(());
-    }
-    let (_lock, list) = locked(data)?;
-    let ids: Vec<&str> = list
-        .iter()
-        .filter(|p| on(p))
-        .map(|p| p.id.as_str())
-        .collect();
-    if !ids.is_empty()
-        && let Some(to) = default_profile(data)
-    {
-        save_picks(data, &ids, "browser_profile", &to)?;
-    }
-    Ok(())
-}
-
-/// Saves the account found for project `id`, unless one was picked or its folder moved meanwhile.
-pub fn found_account(data: &Path, id: &str, folder: &str, login: &str) -> io::Result<()> {
-    let (_lock, list) = locked(data)?;
-    if list
-        .iter()
-        .any(|p| p.id == id && p.folder == folder && p.github_account.is_none() && !p.removing)
-    {
-        save_picks(data, &[id], "github_account", login)?;
+/// Saves the account found by itself for `was`, unless its folder or the one found changed since.
+pub fn found_account(data: &Path, was: &Project, login: &str) -> io::Result<()> {
+    let (_lock, mut list) = locked(data)?;
+    let same = |p: &Project| {
+        p.id == was.id && p.folder == was.folder && p.github_found == was.github_found
+    };
+    if let Some(p) = list.iter_mut().find(|p| same(p) && !p.removing) {
+        p.github_found = Some(login.into());
+        write(data, &list)?;
     }
     Ok(())
 }

@@ -353,20 +353,13 @@ type Agent = Extract<Item, { kind: "childAgent" }>;
 export const subagentItems = (items: readonly Item[] | undefined, live = false): Agent[] =>
   (items ?? []).filter((item): item is Agent => item.kind === "childAgent" && !item.hidden && (!live || item.progress === "pending" || item.progress === "running"));
 
-/** A row's CLI watches as jobs with no process of their own. */
-export const watchesOf = (row: Pick<Row, "watches"> | undefined): Job[] =>
+/** A row's CLI watches as jobs with no process of their own: no pid, so no Stop. */
+const watchesOf = (row: Pick<Row, "watches"> | undefined): Job[] =>
   (row?.watches ?? []).map(({ started, ...watch }) => ({ ...watch, ...(started === null ? {} : { started }), pid: 0, start_us: 0, ports: [], apps: [] }));
 
-/** A session's live background: its own commands and watches, then those of its workers on hand, theirs too. */
-export function liveBackground<R extends Pick<Row, "id" | "background" | "watches"> & { worker?: WorkerRow | null }>(rows: readonly R[], id: string) {
-  const jobs = (row: R | undefined) => [...(row?.background ?? []).filter(isActiveBackground), ...watchesOf(row)];
-  return [
-    ...jobs(rows.find((row) => row.id === id)).map((job) => ({ ...job, session: id, owner: null })),
-    ...familyOf(rows, id)
-      .filter((row) => onHand(row.worker))
-      .flatMap((row) => jobs(row).map((job) => ({ ...job, session: row.id, owner: row }))),
-  ];
-}
+/** A session's live background: its own commands and watches; a worker's are in the worker's own chat only. */
+export const liveBackground = (row: Pick<Row, "id" | "background" | "watches"> | undefined) =>
+  row ? [...(row.background ?? []).filter(isActiveBackground), ...watchesOf(row)].map((job) => ({ ...job, session: row.id, owner: null })) : [];
 
 /**
  * A worker's thread as its view draws it: its brief, the first message it was sent, shown on its own; the rest

@@ -28,9 +28,9 @@ import { useSettings } from "../settings/api";
 import { SpaceMark } from "../sidebar/space-mark";
 import { moveProject, useSpaces } from "../sidebar/spaces";
 import { fileManager } from "../../../shared/files";
-import { githubWords, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
+import { followWords, githubWords, loginOf, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { plural } from "../../../shared/words";
-import { BLOCK, CARD, Failed, LINE, Login, loginOn, NameField, PRESS, Profile, Row, Title, useFolders, useSave, useTyped } from "./parts";
+import { BLOCK, CARD, Failed, LINE, Login, NameField, PRESS, Profile, Row, Title, useFolders, useSave, useTyped } from "./parts";
 import { movedTo, panel } from "./store";
 
 /*
@@ -80,31 +80,26 @@ function GitHubRow({ project, save }: Part) {
       live = false;
     };
   }, [project.id, project.folder, online]);
-  const { list, ofProject } = useSpaces();
-  const space = list.find((each) => each.id === ofProject(project));
   const { github } = project;
-  const account = project.github_account ?? "";
-  if (!(github?.github ?? Boolean(account))) return null;
+  const selected = loginOf(github, project.github_account ?? "");
+  const theirs = project.follows?.github;
+  const followed = loginOf(github, theirs?.value ?? "");
+  if (!(github?.github ?? Boolean(selected))) return null;
   const logins = github?.logins ?? [];
-  const host = github?.host ?? github?.of?.[0]?.split("/")[0];
-  const known = (kept: string) => {
-    const login = loginOn(kept, host);
-    return logins.find((each) => each.login.toLowerCase() === login.toLowerCase())?.login ?? login;
-  };
-  const selected = known(account);
-  const theirs = space?.github_account ? known(space.github_account) : "";
   const { sees, line } = githubWords(github, checking);
-  const pick = (login: string) => save("github", { github_account: login }, ["--github-account", login]);
+  const pick = (login: string) => save("github", { github_account: login || null }, ["--github-account", login]);
   return (
-    <Row label={PROJECT_WORDS.github.label} title={line} field="github" note={Boolean(theirs) && theirs === selected && `Same as ${space!.name}`} reset={Boolean(theirs) && theirs !== selected && `Use ${space!.name}'s: @${theirs}`} onReset={() => pick(theirs)}>
+    <Row label={PROJECT_WORDS.github.label} title={line} field="github" note={!selected && Boolean(followed) && followWords(theirs)} reset={Boolean(selected && followed) && `${followWords(theirs)}: @${followed}`} onReset={() => pick("")}>
       <Select
         label={PROJECT_WORDS.github.label}
         value={selected}
-        disabled={!selected && logins.length === 0}
+        disabled={!selected && !followed && logins.length === 0}
         className="max-w-40"
         placeholder={checking && logins.some((each) => each.sees === null) ? "Checking…" : "Choose an account"}
         onChange={pick}
         options={[
+          // With none found and none picked, the pill asks for one.
+          ...(followed || selected ? [{ value: "", label: followed ? <Login login={followed} /> : "None found", hint: [followed && followWords(theirs), sees(logins.find((each) => each.login === followed)?.sees ?? null)].filter(Boolean).join(" · ") || undefined }] : []),
           ...logins.map(({ login, sees: can }) => ({ value: login, label: <Login login={login} />, hint: sees(can) })),
           // A pick gh has since signed out of stays shown, so it can be seen and changed.
           ...(selected && !logins.some((each) => each.login === selected) ? [{ value: selected, label: <Login login={selected} />, hint: github ? "Not signed in to gh" : undefined }] : []),
@@ -117,17 +112,22 @@ function GitHubRow({ project, save }: Part) {
 /** The profile its chats' tabs open on; with one alone there's nothing to pick. */
 function BrowserRow({ project, save }: Part) {
   const profiles = useProfiles().filter((each) => !each.deleting);
-  const fallback = useDefaultProfile().id;
-  const { list, ofProject } = useSpaces();
-  const space = list.find((each) => each.id === ofProject(project));
+  const fallback = useDefaultProfile();
   if (profiles.length < 2) return null;
-  // One that's gone is the default, as Rust resolves it [D769].
-  const value = profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : fallback;
-  const theirs = profiles.find((each) => each.id === space?.browser_profile);
-  const pick = (id: string) => save("browser", { browser_profile: id }, ["--browser-profile", id]);
+  const theirs = project.follows?.browser;
+  const followed = profiles.find((each) => theirs?.space && each.id === theirs.value) ?? fallback;
+  // One that's gone is no pick, as Rust resolves it [D769].
+  const value = profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : "";
+  const pick = (id: string) => save("browser", { browser_profile: id || null }, ["--browser-profile", id]);
   return (
-    <Row label={PROJECT_WORDS.browserProfile.label} title={PROJECT_WORDS.browserProfile.line} field="browser" note={theirs?.id === value && `Same as ${space!.name}`} reset={theirs && theirs.id !== value && `Use ${space!.name}'s: ${theirs.name}`} onReset={() => theirs && pick(theirs.id)}>
-      <Select label={PROJECT_WORDS.browserProfile.label} value={value} className="max-w-40" onChange={pick} options={profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))} />
+    <Row label={PROJECT_WORDS.browserProfile.label} title={PROJECT_WORDS.browserProfile.line} field="browser" note={!value && followWords(theirs)} reset={Boolean(value) && `${followWords(theirs)}: ${followed.name}`} onReset={() => pick("")}>
+      <Select
+        label={PROJECT_WORDS.browserProfile.label}
+        value={value}
+        className="max-w-40"
+        onChange={pick}
+        options={[{ value: "", label: <Profile {...followed} />, hint: followWords(theirs) }, ...profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))]}
+      />
     </Row>
   );
 }
@@ -302,7 +302,6 @@ export function ProjectPage({ project }: { project: Project }) {
                 ),
                 shown: each.name,
               }))}
-              // Picking the one it's in would give it that space's account and profile again.
               onChange={(to) => to !== home && (movedTo(to), send("space", () => moveProject(project.id, to)))}
             />
           </Row>

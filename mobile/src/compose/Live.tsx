@@ -26,7 +26,7 @@ type Job = ReturnType<typeof liveBackground>[number];
 /** One thing at work in the strip: a worker or review, a running subagent, a background command or watch. */
 export type Live = { kind: "worker"; worker: Worker } | { kind: "subagent"; agent: Agent } | { kind: "background"; job: Job };
 
-/** Session `id`'s live work, as the desktop's strip: its workers and reviews on hand, its running subagents, its and their background jobs; none, no strip. */
+/** Session `id`'s live work, as the desktop's strip: its workers and reviews on hand, its running subagents, its own background jobs; none, no strip. */
 export function useLiveWork(id: string): Live[] {
   const workers = useWorkers(id);
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
@@ -38,7 +38,7 @@ export function useLiveWork(id: string): Live[] {
     () => [
       ...workers.filter(onHand).map((worker) => ({ kind: "worker" as const, worker })),
       ...subagentItems(items, true).map((agent) => ({ kind: "subagent" as const, agent })),
-      ...liveBackground(rows, id).map((job) => ({ kind: "background" as const, job })),
+      ...liveBackground(rows.find((row) => row.id === id)).map((job) => ({ kind: "background" as const, job })),
     ],
     [workers, items, rows, id],
   );

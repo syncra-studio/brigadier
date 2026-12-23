@@ -137,7 +137,7 @@ impl Pr {
             _ => return err("Pull requests aren't supported on this host."),
         }
         let pick = self.account.as_deref();
-        let gh = gh(repo, pick).ok_or_else(|| io::Error::other(super::no_gh(repo, pick)))?;
+        let gh = gh(repo, pick).ok_or_else(|| io::Error::other(self.no_gh(repo, pick)))?;
         let at = format!("{}/{}", repo.host, repo.path);
         let mut command = gh.command();
         command.args(["pr", "create", "-R", &at, "--head", head]);
