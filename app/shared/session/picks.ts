@@ -38,9 +38,15 @@ export function pickState(open: () => { subscribe: (listener: () => void) => () 
 /** A pick's own row in the thread, still waiting: the next pick's takes its place. */
 const waiting = (item: Item) => !item.hidden && ((item.kind === "line" && item.reason === "model" && item.live === true) || (item.kind === "switch" && item.state === "next"));
 
+/** The last switch taken back: Rust alone knows whether anything ran since, and hides both when nothing did. */
+const takenBack = (line: PickLine, items: readonly Item[]) => {
+  const last = items.findLast((item) => !item.hidden && item.kind === "line" && item.reason === "model");
+  return !line.agent && last?.kind === "line" && last.reason === "model" && last.from === line.to;
+};
+
 /** Session `id`'s pick as the row Rust will draw for it, while `session` is its open thread without that row, or one it replaces, yet. */
 export function pickRow(line: PickLine | undefined, id: string, session: Session | null | undefined): Item | null {
-  if (!line || session?.id !== id || session.items.some((item) => waiting(item) || ("op" in item && item.op === line.op))) return null;
+  if (!line || session?.id !== id || session.items.some((item) => waiting(item) || ("op" in item && item.op === line.op)) || takenBack(line, session.items)) return null;
   const base = { id: line.op, turnId: "" };
   if (line.agent) return { ...base, kind: "switch", state: "next", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "", agent: line.agent, toBackend: line.backend, effort: line.effort };
   return { ...base, kind: "line", reason: "model", why: "changed", from: line.from, to: line.to, live: true };
