@@ -29,14 +29,14 @@ export const Room = () => (
 );
 
 /** Whether something of the app is open over the page (the picture viewer, ⌘K). */
-const covered = () => document.querySelector("[data-base-ui-portal] :is([role=dialog], [role=alertdialog])") !== null;
+const cover = () => document.querySelector<HTMLElement>("[data-base-ui-portal] :is([role=dialog], [role=alertdialog])");
 
 /** `large`, but for while something else is open: that would lie under the large view, which is over all the page. */
 function useOver(large: boolean): boolean {
   const [under, setUnder] = useState(false);
   useEffect(() => {
     if (!large) return;
-    const look = () => setUnder(covered());
+    const look = () => setUnder(cover() !== null);
     const watch = new MutationObserver(look);
     watch.observe(document.body, { childList: true });
     return () => {
@@ -157,6 +157,9 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
     ref.current?.focus();
     return () => {
       dialog.close();
+      // What opened over it could not take the focus while this was up.
+      const on = cover();
+      if (on && !on.contains(document.activeElement)) (on.querySelector("input") ?? on).focus();
       setLargeHeight(undefined);
     };
   }, [over, ref]);

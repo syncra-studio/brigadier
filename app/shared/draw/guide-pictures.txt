@@ -13,8 +13,10 @@ First look at the pictures: how many, what shape, what the user wants from them.
   with the small ones under it as tabs, or two side by side.
 - Tell a story or show one place: one large, the rest small beside it, in a grid of your own (grid-row: span 2).
 - Choose: a form (--ask; brigadier draw help forms), with class="full". Each picture, its radio and its words are one part: a
-  press on the control or the words chooses, a press on the picture opens it. Big enough to tell them apart: side by side,
-  or in a data-snap="1.4" row. Say in a word or two how each differs, and name the one you would take.
+  press on the control or the words chooses, a press on the picture opens it. All in the same box, whatever their shapes
+  (one aspect-ratio, object-fit: contain, a var(--color-fill) ground), so none wins by its size and the words line up. Two
+  side by side; more in one data-snap="2.2" row, or "1.4" when small things decide, so the form stays short and none is left
+  alone on a line. Say in a word or two how each differs, and name the one you would take.
 
 Look
 - Screenshots and art whole: object-fit: contain, or their own shape. Photos may be cropped to one shape: aspect-ratio: 4 / 3
