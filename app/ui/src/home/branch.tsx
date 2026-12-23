@@ -20,7 +20,7 @@ export type RepoState = { info?: RepoInfo; error?: string; loading: boolean; ref
 /** Each project's last read, so Home shows its branch at once while it's read again. */
 const known = new Map<string, RepoInfo>();
 
-export function useRepo(project: string | undefined, on: boolean): RepoState {
+export function useRepo(project: string | undefined, on: unknown): RepoState {
   const [got, setGot] = useState<{ project: string; info?: RepoInfo; error?: string } | null>(null);
   const [asked, setAsked] = useState(0);
   useEffect(() => {

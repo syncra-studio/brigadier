@@ -79,7 +79,7 @@ function useRouting() {
   // On opening and reconnecting; then on usage ticks, remote/CLI routing edits, or Providers agent/model toggles.
   useEffect(() => {
     if (online) refresh();
-  }, [online, usage, routing]);
+  }, [daemon, usage, routing]);
   useEffect(() => {
     if (!online) return;
     const onStorage = (event: StorageEvent) => {

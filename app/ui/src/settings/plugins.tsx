@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { useDaemon } from "../daemon";
+import { useOnline } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
 import { Plus } from "../icons";
 import { dropExtensionPin } from "../sidebar/pin-store";
@@ -350,7 +350,7 @@ const sendMods = (...args: string[]) =>
 
 /** Every extension, server and skill by name, for ⌘K: as last read, and read again as it opens. */
 export function useExtensionNames(): { mods: ModItem[]; items: Item[] } {
-  const online = Boolean(useDaemon().daemon);
+  const online = useOnline();
   const [, reread] = useState(0);
   useEffect(() => {
     if (!online) return;
@@ -365,7 +365,7 @@ export function useExtensionNames(): { mods: ModItem[]; items: Item[] } {
 
 /** What Extensions' page reads and does, for its sheet. */
 export function usePlugins() {
-  const online = Boolean(useDaemon().daemon);
+  const online = useOnline();
   const agents = useAgents().list;
   const [value, setValue] = useState<Plugins | null>(last);
   const [mods, setMods] = useState<ModsPageData | null>(lastMods);

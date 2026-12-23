@@ -61,7 +61,7 @@ export function useArchived() {
     return () => {
       live = false;
     };
-  }, [online, filter, changed, attempt]);
+  }, [daemon, filter, changed, attempt]);
 
   // A delete under way hides its row, as the sidebar does.
   const split = useArchiveSplit(rows);

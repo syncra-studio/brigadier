@@ -4,7 +4,7 @@ import { listNames } from "../../../shared/accounts";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { Input } from "../components/input";
-import { useDaemon } from "../daemon";
+import { useOnline } from "../daemon";
 import { ArrowUpRight, Check, Plus, Spinner, Warning } from "../icons";
 import { BrandMark } from "../settings/plugins-marks";
 import { DeviceCode, type Run, runFailure } from "./agents";
@@ -243,7 +243,7 @@ const GIT_LINE = "Push changes and open pull or merge requests on GitHub, GitLab
  * Skip for now goes on without.
  */
 export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue: () => void }) {
-  const online = Boolean(useDaemon().daemon);
+  const online = useOnline();
   const [forges, setForges] = useState<Forge[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
@@ -312,7 +312,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
               <ForgeCard
                 key={forge.name}
                 forge={forge}
-                online={online}
+                online={Boolean(online)}
                 starting={starting === forge.name}
                 signingOut={signingOut?.startsWith(`${forge.name}:`) ? signingOut.slice(forge.name.length + 1) : null}
                 failed={failed[forge.name]}

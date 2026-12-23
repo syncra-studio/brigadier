@@ -23,7 +23,8 @@ export function branchOps(target: Target, branch: string, moved?: () => void): B
  */
 export function useSource(owner: string): { data: SourceData; ops: SourceOps } {
   const git = useGit();
-  const offline = !useOnline();
+  const daemon = useOnline();
+  const offline = !daemon;
   const row = useRow(owner === HOME ? undefined : owner);
   const op = useBranchOp(git.target);
   // The new name shows until the watch reads it.
@@ -32,7 +33,7 @@ export function useSource(owner: string): { data: SourceData; ops: SourceOps } {
   const folder = git.source?.checkout === "folder";
   useEffect(() => {
     if (git.target && folder && !offline) readBranches(git.target, () => {}, true);
-  }, [git.target, folder, offline]);
+  }, [git.target, folder, daemon]);
   useEffect(() => {
     if (git.target && op.naming && op.naming === branch) named(git.target);
   }, [git.target, op.naming, branch]);

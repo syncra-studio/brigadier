@@ -1,8 +1,7 @@
 // A second thread followed beside the open one (`side`): a note's chat or a worker, its replies streaming in while the
 // session's thread stays the open one. The one asked for last is followed; the others show their kept rows.
 import { applyThreadFrame, mergePage } from "../../../shared/thread";
-import { ask, keep, left, send } from "../daemon";
-import { view } from "../daemon-hooks";
+import { ask, isLinked, keep, left, send } from "../daemon";
 import type { Session } from "./item";
 import type { Source } from "./thread";
 
@@ -34,7 +33,7 @@ export const sideNow = (): string | undefined => side;
 export function followSide(): void {
   sideN = undefined;
   if (sideError) setSide(sideSession);
-  if (!view.daemon) return;
+  if (!isLinked()) return;
   sideRe = side ? send({ op: "thread", session: side, side: true }) : 0;
   if (!side) send({ op: "thread_unwatch", side: true });
 }

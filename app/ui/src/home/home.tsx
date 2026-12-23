@@ -86,7 +86,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const asked = useRef(0);
   const id = project?.id;
   // A folder of repos has no placement: each chat works in its own folder and claims copies there [D494].
-  const read = useRepo(id, Boolean(daemon));
+  const read = useRepo(id, daemon);
   // A schedule's runs start from the repository's default branch, not the one checked out as it's made.
   const repo = mine && read.info?.default ? { ...read, info: { ...read.info, current: read.info.default } } : read;
   // The project's saved place, Existing worktree's gone from it once read: New worktree.
