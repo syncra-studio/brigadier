@@ -100,6 +100,7 @@ pub(super) fn rest(
     ], &query)});
     if q.is_empty() {
         // The user's latest picks after the first few active workers; a command's is the `/` list's to draw.
+        let busy = active.clone().filter(|r| r["part"] != "Paused");
         let known = |pick: &String| {
             let (kind, id) = pick.split_once(':').unwrap_or(("", pick));
             let is = |r: &&Value| r["id"] == id;
@@ -107,15 +108,14 @@ pub(super) fn rest(
                 "chat" => chats.iter().find(is).cloned(),
                 "note" => notes.iter().find(is).map(note),
                 "tab" => tabs.iter().find(is).cloned(),
-                "worker" => active.clone().find(is).cloned(),
+                "worker" => busy.clone().find(is).cloned(),
                 _ => Some(json!({"id": pick, "type": "command"})),
             }
         };
         let picks = crate::commands::picks(data);
-        let busy = active.clone().filter(|r| r["part"] != "Paused");
         let likely: Vec<Value> = (busy.clone().take(LIKELY_WORKERS).cloned())
             .chain(picks.iter().filter_map(known))
-            .chain(busy.skip(LIKELY_WORKERS).cloned())
+            .chain(busy.clone().skip(LIKELY_WORKERS).cloned())
             .collect();
         reply["likely"] = likely.into();
     }

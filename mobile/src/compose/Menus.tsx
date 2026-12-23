@@ -244,7 +244,8 @@ function oldAnswer(query: string, groups: MentionGroup[], paths: boolean): Menti
     query,
     groups: OLD_SECTIONS.filter(([type]) => (type === "file" || type === "folder") === paths).map(([type, title]) => {
       const items = all.filter((item) => item.type === type);
-      return { id: type, title, items, total: items.length, of: items.length };
+      // It sends only what matches: how many there are is known with nothing typed.
+      return { id: type, title, items, total: items.length, of: query ? null : items.length };
     }),
   };
 }

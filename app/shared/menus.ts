@@ -28,8 +28,8 @@ export type Mention = {
 /** A part of the `@` list as the + menu and the phone ask for it: its heading, rows and a grey note under them. PROPOSED. */
 export type MentionGroup = { title: string | null; items: Mention[]; note?: string };
 
-/** A section of Rust's parted `mention` reply: its best rows, how many match (`total`) and how many it holds (`of`). */
-export type MentionSection = { id: string; title: string; items: Mention[]; total: number; of: number };
+/** A section of Rust's parted `mention` reply: its best rows, how many match (`total`) and how many it holds (`of`; null, not known). */
+export type MentionSection = { id: string; title: string; items: Mention[]; total: number; of: number | null };
 /** Rust's reply to `mention` with `part`; `likely`, with nothing typed: rows, and commands by their id alone. */
 export type MentionAnswer = { query: string; groups: MentionSection[]; likely?: (Mention | { id: string; type: "command" })[] };
 
@@ -69,7 +69,7 @@ export function uniqueById<T extends { id: string }>(list: readonly T[]): T[] {
   return list.filter((each) => !seen.has(each.id) && !!seen.add(each.id));
 }
 
-/** Commands matching `query`, as `commandMatches` lists them, each with its `rank`: -1 a name typed whole, 0 a name's start, 1 inside it, 1.5 another name's start, 2 letters only in order. */
+/** Commands matching `query`, as `commandMatches` lists them, each with its `rank`: -1 a name typed whole, -0.5 a plugin's by its own name alone, 0 a name's start, 1 inside it, 1.5 another name's start, 2 letters only in order. */
 function rankedCommands<T extends Ranked>(all: readonly T[], query: string): { command: T; rank: number }[] {
   const commands = uniqueById(all);
   const order = { command: 0, tool: 1, skill: 2, mcp: 3, prompt: 4 };
@@ -92,7 +92,8 @@ function rankedCommands<T extends Ranked>(all: readonly T[], query: string): { c
   // Letters only in order are no match while a name holds the query as typed, as in the `@` menu. A name typed whole always is.
   const worst = Math.max(1, Math.min(2, ...ranked.map((each) => each.rank)));
   return ranked
-    .map((each) => (exact(each.command) ? { ...each, rank: -1 } : each))
+    // `/browser` is Brigadier's before a plugin's `/plugin:browser`, as when a space ends it.
+    .map((each) => (exact(each.command) ? { ...each, rank: [each.command.label, ...(each.command.aliases ?? [])].map(bare).includes(want) ? -1 : -0.5 } : each))
     .filter((each) => each.rank <= worst)
     .sort((a, b) => first(a.command) - first(b.command) || group(a.command).localeCompare(group(b.command)) || a.rank - b.rank || Number(!a.command.library) - Number(!b.command.library));
 }
@@ -159,8 +160,8 @@ export function mentionView<C extends Ranked>(rest: MentionAnswer, files: Mentio
   let sections = [...ahead!, ...own, ...after!, ...paths];
   // Each of the sources left out its own loose matches; here, those of one while another holds the words as typed.
   const holds = sections.some((section) => section.found.some(({ rank }) => rank < 2));
-  // While the files are still coming they may hold them, so loose ones wait.
-  if (query && (!files || holds)) sections = sections.map((section) => (section.found.some(({ rank }) => rank < 2) ? section : { ...section, found: [], total: 0 }));
+  // While the files are still coming they may hold them, so loose ones wait; never those of the section stepped into.
+  if (query && (!files || holds)) sections = sections.map((section) => (section.id === at || section.found.some(({ rank }) => rank < 2) ? section : { ...section, found: [], total: 0 }));
   const likely = (rest.likely ?? []).flatMap((pick) => {
     if (pick.type !== "command") return mentionRow<C>(pick);
     const command = commands?.find((each) => each.id === pick.id && !each.from && ["skill", "mcp", "tool"].includes(each.kind));

@@ -271,7 +271,7 @@ export function StepMenu({ char, commands, mentions }: { char: "/" | "@"; comman
     const row = selected.current === null ? undefined : options[selected.current]?.row;
     const inside = !!drawn?.view.section;
     const act = () => {
-      if (key === "out") return inside ? (back(), true) : !query;
+      if (key === "out") return inside && (back(), true);
       if (key === "erase") return inside && !query && (back(), true);
       // Nothing of a view left behind; with nothing drawn but a note, Enter is the field's.
       if (!ready || asked.current !== query) return key === "pick" && !(waits && options.length === 0);
