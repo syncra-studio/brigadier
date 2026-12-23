@@ -201,7 +201,7 @@ export function glide(list: HTMLElement, id: string) {
   const grows = [...folding.values()].map((each) => ({ grow: each.moves[0], at: each.moves[0].currentTime }));
   for (const { grow } of grows) grow.currentTime = Number(grow.effect!.getComputedTiming().endTime) - 0.01;
   const moves: [HTMLElement, Keyframe[]][] = [];
-  // Each row, and each folder's and group's own row.
+  // Each row, each folder's and group's own row, and each part's header.
   for (const row of list.querySelectorAll<HTMLElement>("[data-row-id], [data-flip]")) {
     const key = row.dataset.rowId ?? row.dataset.flip!;
     const inside = [...folding].find(([box]) => box.contains(row));
@@ -209,11 +209,12 @@ export function glide(list: HTMLElement, id: string) {
     const top = inside?.[1].to === "shut" ? topOf(inside[0]) + 1 : topOf(row);
     tops.set(key, top);
     const auto = key.startsWith("auto:");
-    if (auto || key.startsWith("f:")) {
+    const part = key.startsWith("s:");
+    if (auto || part || key.startsWith("f:")) {
       const li = row.closest("li");
       const el = auto ? row.closest("section")! : li?.hasAttribute("data-live") ? li : row;
       heads.set(key, { el, at: el.getBoundingClientRect(), scroll: list.scrollTop, box: el.parentElement!.closest("[data-drawer]") });
-      if (was && (auto ? row.hasAttribute("data-new") : !known.has(key))) made.push(row);
+      if (was && !part && (auto ? row.hasAttribute("data-new") : !known.has(key))) made.push(row);
       row.removeAttribute("data-new");
       known.add(key);
     }
@@ -234,16 +235,15 @@ export function glide(list: HTMLElement, id: string) {
   const hidden = list.closest("[inert]") !== null;
   const gone = was && !hidden ? [...seen!.heads].filter(([key, { box }]) => !tops.has(key) && (!box || (box.isConnected && !box.hasAttribute("data-shut")))) : [];
   if (made.length || gone.length) motion = gap();
-  // One that shows by itself goes as it came, backwards: its name first, then its gap.
-  let delay = 0;
+  // One that shows by itself goes as it came, backwards: its name first, then it fades, a header left empty with it, as its gap closes.
+  const leaves = gone.some(([key]) => key.startsWith("auto:"));
+  const wipe = sweep();
+  const delay = leaves ? wipe.duration * 0.6 : 0;
   for (const [key, { el, at, scroll }] of gone) {
     const where = new DOMRect(at.x, at.y + scroll - list.scrollTop, at.width, at.height);
     if (where.bottom <= view.top || where.top >= view.bottom) continue;
-    const auto = key.startsWith("auto:");
-    const over = float(el, where, auto ? [{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }], auto ? sweep() : motion);
-    if (!auto || !over) continue;
-    sparkle(over, true);
-    delay = sweep().duration - motion.duration;
+    const over = float(el, where, leaves ? [{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }], leaves ? { ...wipe, easing: "linear" } : motion);
+    if (over && key.startsWith("auto:")) sparkle(over, true);
   }
   for (const [row, frames] of moves) row.animate(frames, { ...motion, delay, fill: "backwards" });
   if (!hidden) for (const row of made) sparkle(row);

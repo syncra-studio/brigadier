@@ -221,7 +221,7 @@ export function useFold(key: string): [boolean, () => void] {
 export function SectionHead({ label, open, count, tall = false, end, menu, onFold }: { label: string; open: boolean; count?: number; tall?: boolean; end?: ReactNode; menu?: ReactNode; onFold: () => void }) {
   return (
     <ContextMenu disabled={!menu}>
-      <ContextMenuTrigger render={<div className={cx("group/row flex shrink-0 items-end", tall ? "h-8.5" : "h-7")} />}>
+      <ContextMenuTrigger render={<div data-flip={`s:${label}`} className={cx("group/row flex shrink-0 items-end", tall ? "h-8.5" : "h-7")} />}>
         <div className="relative flex h-5.5 flex-1 items-center">
           <button type="button" aria-expanded={open} onClick={onFold} className="flex h-full cursor-pointer items-center gap-1 rounded-row px-2 text-xs font-medium text-faint-foreground focus-visible:focus-ring">
             {label}
@@ -256,6 +256,6 @@ export function UnpinAll({ pinned }: { pinned: Pinned[] }) {
 }
 
 /** A section's name (fn0j4): Needs you, Working. */
-export function SectionLabel({ children }: { children: ReactNode }) {
-  return <p className="px-2.5 pt-1.5 pb-0.5 text-2xs font-semibold tracking-wide text-faint-foreground uppercase">{children}</p>;
+export function SectionLabel({ children }: { children: string }) {
+  return <p data-flip={`s:${children}`} className="px-2.5 pt-1.5 pb-0.5 text-2xs font-semibold tracking-wide text-faint-foreground uppercase">{children}</p>;
 }
