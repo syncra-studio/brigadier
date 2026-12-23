@@ -2,7 +2,7 @@
 import { useContext, useEffect, useState } from "react";
 
 import { featureId, PAST_CARD, statusWords, tabWords, titled } from "../../../shared/board";
-import { boardStatus, type Board } from "../../../shared/mockup";
+import { boardStatus } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
@@ -12,7 +12,7 @@ import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { seeBoard } from "./acts";
 import { useBoardOf, useFeaturesOf } from "./board";
-import { BoardCard } from "./card";
+import { DesignCard, Stage } from "./card";
 
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
 export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
@@ -73,35 +73,26 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
   );
 }
 
-/** Whether several areas sit together in the same turn, so each shows its area heading above its pictures. */
-function isMultiArea(board: Board, all: Board[]): boolean {
-  if (all.length < 2) return false;
-  const id = featureId(board);
-  return all.some((other) => {
-    if (featureId(other) === id) return false;
-    if (board.n !== undefined && other.n !== undefined) return Math.abs(board.n - other.n) <= 3;
-    return Math.abs(board.startedAt - other.startedAt) < 120_000;
-  });
-}
-
-/** A feature's card in its thread, by the session the thread is; none once that feature's board is gone. */
+/** A feature's designs in its thread, by the session the thread is; none once that feature's board is gone. */
 export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const thread = useContext(SessionOfThread);
   const session = thread?.id ?? "";
   const fid = item.feature ?? 0;
   const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
-  const multiArea = useFeaturesOf(session, (all) => {
-    const found = all.find((each) => featureId(each) === fid);
-    return found ? isMultiArea(found, all) : false;
-  });
+  if (item.card === "stage") {
+    const worker = board?.agents.find((agent) => agent.id === item.worker);
+    return item.over ? null : <Stage screen={item.screen} held={worker?.state === "waiting" ? worker.line : undefined} />;
+  }
   if (!board) return null;
-  // Changed again further down: its card is there now, and this says where it was.
-  if (item.card === "past")
-    return (
-      <button className="flex min-w-0 cursor-pointer items-center gap-2 rounded-control text-start text-sm text-muted-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => openBoard(session, fid)}>
-        <Grid className="size-icon-sm shrink-0" />
-        <span className="truncate">{titled(board, PAST_CARD)}</span>
-      </button>
-    );
-  return <BoardCard session={session} board={board} multiArea={multiArea} offline={thread?.offline} onOpen={(feature) => openBoard(session, feature)} />;
+  if (item.card === "set") {
+    if (!item.designs.length) return null;
+    return <DesignCard row={item.id} session={session} board={board} version={item.version} title={item.title} screen={item.screen} designs={item.designs} offline={thread?.offline} onSide={() => openBoard(session, fid)} />;
+  }
+  // From before design cards: its board is in its tab, and this says where.
+  return (
+    <button className="flex min-w-0 cursor-pointer items-center gap-2 rounded-control text-start text-sm text-muted-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => openBoard(session, fid)}>
+      <Grid className="size-icon-sm shrink-0" />
+      <span className="truncate">{item.card === "past" ? titled(board, PAST_CARD) : titled(board, statusWords(boardStatus(board)))}</span>
+    </button>
+  );
 }

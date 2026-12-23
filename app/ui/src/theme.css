@@ -5153,90 +5153,63 @@
     --inv: 1;
   }
 }
-/* The thread's Mockups card ("Pictures first", mockup/card.tsx): fixed picture heights and responsive
-   container grids so pictures load and states change without shifting the chat. */
-.board-card {
-  container-type: inline-size;
-  width: 100%;
+/* A set of designs in the thread (mockup/card.tsx). A desktop set's row grows past the reading column where the pane
+   has room, beside the pinned card's room as the column is. */
+.design-column {
+  margin-inline: auto;
+  box-sizing: content-box;
+  max-width: min(64rem, 100% - var(--summary-room) * 2 - var(--spacing) * 8);
+  padding-inline: calc(var(--spacing) * 4);
+  translate: calc(var(--summary-room) * -1) 0;
 }
-.board-card-pic-3 {
-  height: calc(var(--spacing) * 37);
+.design-dots {
+  background-image: radial-gradient(circle, var(--color-marker) 0.75px, transparent 1.25px);
+  background-position: center;
+  background-size: 14px 14px;
+  mask-image:
+    linear-gradient(to right, transparent, black 18%, black 82%, transparent),
+    linear-gradient(to bottom, transparent, black 14%, black 80%, transparent);
+  mask-composite: intersect;
 }
-.board-card-pic-2 {
-  height: calc(var(--spacing) * 44);
+/* A design's own box: as wide as it's drawn for, or all there is; as tall as its page says, or as its picture till then. */
+.design-box {
+  width: min(100%, attr(data-width px, 100%));
+  height: attr(data-height px, auto);
+  aspect-ratio: attr(data-ratio type(<number>), auto);
 }
-.board-card-pic-1 {
-  height: calc(var(--spacing) * 74);
-}
-.board-card-pic-1-compact {
-  height: calc(var(--spacing) * 58);
-}
-.board-card-pic {
-  transition: border-color 150ms, transform 150ms;
-}
-.board-card-side-pic {
-  transition: opacity 150ms, border-color 150ms;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .board-card-pic:not(:disabled):active {
-    transform: scale(0.99);
+/* Every design of a set in one place, as tall as the tallest: the next fades in over the last, which goes once covered. */
+.design-stack {
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  & > * {
+    grid-area: 1 / 1;
+    opacity: 0;
+    transition: opacity 0s 180ms;
+  }
+  & > [data-shown] {
+    z-index: 1;
+    opacity: 1;
+    transition: opacity 180ms ease-out;
   }
 }
-.board-card-grid-3,
-.board-card-grid-2 {
-  display: flex;
-  gap: calc(var(--spacing) * 2.5);
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  padding-bottom: var(--spacing);
+/* A comment on a design, at its part of the way across and down: its tip is the spot. */
+.design-pin {
+  left: calc(attr(data-x type(<number>), 0) * 100%);
+  top: calc(attr(data-y type(<number>), 0) * 100%);
 }
-.board-card-tile-3,
-.board-card-tile-2 {
-  width: calc(var(--spacing) * 62);
-  flex-shrink: 0;
-  scroll-snap-align: start;
-}
-@container (min-width: 580px) {
-  .board-card-grid-3 {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    row-gap: calc(var(--spacing) * 4);
-    overflow: visible;
-    padding-bottom: 0;
-  }
-  .board-card-tile-3 {
-    width: auto;
-    flex-shrink: 1;
+/* What opens beside a comment, never past the design's foot; under it, inside the design, where the pane has no room. */
+.design-beside {
+  left: calc(attr(data-x type(<number>), 0) * 100% + 32px);
+  top: clamp(8px, attr(data-y type(<number>), 0) * 100% - 30px, 100% - 60px);
+  &[data-inside] {
+    left: clamp(0px, attr(data-x type(<number>), 0) * 100% - 128px, 100% - 256px);
+    top: min(attr(data-y type(<number>), 0) * 100% + 8px, 100% - 52px);
   }
 }
-@container (min-width: 460px) {
-  .board-card-grid-2 {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    overflow: visible;
-    padding-bottom: 0;
-  }
-  .board-card-tile-2 {
-    width: auto;
-    flex-shrink: 1;
-  }
-}
-.board-card-build-side {
-  display: none;
-  flex-shrink: 0;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 2);
-}
-.board-card-build-side-2 {
-  width: calc(var(--spacing) * 36);
-}
-.board-card-build-side-1 {
-  width: calc(var(--spacing) * 44);
-}
-@container (min-width: 440px) {
-  .board-card-build-side {
-    display: flex;
-  }
+/* The page's own scheme: the app's dark one would put a white sheet behind a page with none. */
+.design-page {
+  color-scheme: light;
 }
 
 /* Small motion */

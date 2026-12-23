@@ -1,8 +1,8 @@
 import type { ViewerImage } from "./image-viewer";
 import { showToast } from "./toast";
 
-/** Copies an image as PNG, as the viewer's Copy. */
-export async function copyImage(url: string): Promise<void> {
+/** Copies an image as PNG, as the viewer's Copy; whether it did. */
+export async function copyImage(url: string): Promise<boolean> {
   try {
     // Start the clipboard write during the user gesture; the PNG may finish later.
     const png = (async () => {
@@ -18,8 +18,10 @@ export async function copyImage(url: string): Promise<void> {
       return await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG conversion failed"))), "image/png"));
     })();
     await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    return true;
   } catch {
     showToast("Could not copy image", { tone: "error" });
+    return false;
   }
 }
 

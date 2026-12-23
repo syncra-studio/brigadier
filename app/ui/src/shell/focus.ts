@@ -56,7 +56,7 @@ function snapshot(owner: string): Record<string, unknown> {
   // The device the user sees: the panel's in front, else one in a corner or its own window.
   const device = (panel.open && panel.device && views.active) || views.pips[0]?.device || views.windows[0]?.device;
   const review = tab?.kind === "review" ? shown('[data-slot="review-tab"]') : undefined;
-  const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? mockupFocus(owner, tab.target) : undefined;
+  const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? mockupFocus(owner, tab.target) : tab ? undefined : cardFocus();
   return {
     screen: settingsOpen() ? "settings" : "session",
     space: activeSpace(),
@@ -70,6 +70,18 @@ function snapshot(owner: string): Record<string, unknown> {
     ...(device && { device }),
     panel: { open: panel.open, card: panel.open ? (panel.device ? "device" : panel.files ? "files" : undefined) : undefined },
   };
+}
+
+/** The design in the chat the user sees most of. */
+function cardFocus() {
+  const seen = (el: Element) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    return (el as HTMLElement).offsetParent ? Math.min(bottom, innerHeight) - Math.max(top, 0) : 0;
+  };
+  const [card] = [...document.querySelectorAll('[data-slot="design-card"]')].filter((el) => seen(el) > 0).sort((a, b) => seen(b) - seen(a));
+  if (!(card instanceof HTMLElement)) return undefined;
+  const { feature, title = "", frame = "", name = "" } = card.dataset;
+  return { feature: Number(feature), title, frame, name };
 }
 
 function mockupFocus(owner: string, target?: string) {
