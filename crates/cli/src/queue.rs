@@ -33,7 +33,7 @@ pub use cut::{goes_on, off as cut_off, recover};
 pub use drain::{drain, takes, will_go};
 pub(crate) use peer::own;
 pub use peer::{UNSURE, add_peer, pending, waits_for};
-use push::{gone, passing};
+use push::{gone, passing, went};
 pub use step::{later, settle, step};
 pub use stop::{started, stop, stopping};
 pub use to::held as give_held;
@@ -171,10 +171,26 @@ pub(crate) fn first(dir: &Path) -> Option<String> {
 
 fn read(dir: &Path) -> io::Result<Queue> {
     match fs::read(dir.join("queue.json")) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(bytes) => {
+            let mut q: Queue = serde_json::from_slice(&bytes)?;
+            // An answer to an old chat's widget goes as a plain message, by the words it carries.
+            let parts = q.items.iter_mut().map(|i| &mut i.parts);
+            let parts = parts.chain(q.editing.iter_mut().map(|e| &mut e.parts));
+            (parts.filter_map(Value::as_object_mut)).for_each(|p| drop(p.remove("a2ui")));
+            Ok(q)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Queue::default()),
         Err(e) => Err(e),
     }
+}
+
+/// The queued answer to the drawing `target`, by its command id, that may still go.
+pub(crate) fn answering(dir: &Path, target: &str) -> io::Result<Option<String>> {
+    let items = read(dir)?.items.into_iter();
+    let mut answers = items.filter(|i| {
+        i.error.is_none() && core::answer::target(&i.parts).is_some_and(|t| t == target)
+    });
+    Ok(answers.next().map(|i| i.id))
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -448,15 +464,6 @@ fn go_on(q: &mut Queue) {
 pub(crate) fn waiting(dir: &Path) -> Vec<Value> {
     let items = read(dir).map(|q| q.items).unwrap_or_default();
     items.into_iter().map(|i| i.parts).collect()
-}
-
-/// Whether a message reached the log under `cid`: delivered, logged though not proven delivered
-/// (never sent again by itself), written to an agent whose reply is still to come, or found there.
-fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
-    matches!(
-        reply["result"].as_str(),
-        Some("delivered" | "logged" | "sent")
-    ) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
 }
 
 #[cfg(test)]

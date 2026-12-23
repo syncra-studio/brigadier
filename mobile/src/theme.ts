@@ -30,6 +30,8 @@ export const duration = strict("duration", values.duration);
 export const syntax = values.syntax;
 /** A diagram's colours by pele's variable (`--pele-bg`), from the desktop's thread/code.css `.diagram` [D53]. */
 export const diagram = values.diagram;
+/** What a drawing's page is made with (thread/drawing-page.tsx). */
+export const draw = values.draw;
 
 /** A colour by its desktop name, as a class or a CSS variable writes it: "muted-foreground" is color.mutedForeground. */
 export const colorOf = (name: string) => color[name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())];

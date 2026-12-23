@@ -383,7 +383,8 @@ function ShownImage({
   const zoomed = natural ? { "data-width": natural.width * current, "data-height": natural.height * current } : {};
   return (
     <>
-      <div className="absolute top-3 right-3 z-10 flex gap-2">
+      {/* Under the window's own buttons, which Windows and Linux draw over the page. */}
+      <div className="absolute top-3 right-3 z-10 flex gap-2 win:top-14">
         <button type="button" aria-label="Download image" title="Download image" className={roundButton} onClick={() => void downloadImage(image)}>
           <Download className="size-icon-md" />
         </button>

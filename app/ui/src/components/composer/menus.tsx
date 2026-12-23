@@ -1,8 +1,4 @@
-import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import { LexicalTypeaheadMenuPlugin, MenuOption, type MenuRenderFn, type MenuTextMatch } from "@lexical/react/LexicalTypeaheadMenuPlugin";
-import { COMMAND_PRIORITY_HIGH } from "lexical";
-import { type ComponentProps, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from "react";
 
 import { Plus } from "../../icons";
 import { openExtensions } from "../../settings/plugins-nav";
@@ -10,19 +6,18 @@ import { cx } from "../cx";
 import { itemClasses, MenuRow } from "../menu";
 import { spacingPx } from "../tooltip";
 import { CommandKindIcon, MentionKindIcon } from "./kind-icons";
-import { $putWithSpace, ChipNode } from "./chip";
 import { ToolIcon } from "./tools";
-import { commandHeading, matchedRuns, MENU_NOTES } from "../../../../shared/session/composer";
-import { commandMatches, type CommandKind, fuzzyMatch, type Mention, type MentionGroup } from "../../../../shared/menus";
+import { matchedRuns } from "../../../../shared/session/composer";
+import { type CommandKind, fuzzyMatch, type Mention, type MentionAnswer } from "../../../../shared/menus";
 export { fuzzyMatch };
 export type { Mention };
 
 /**
- * What the `@` menu shows: Rust's latest reply, echoing the query it answers, asked for as the query changes
- * (`onQuery(null)`: the menu closed). A reply to an older query is dropped; the last current one stays.
+ * What the `@` menu shows: Rust's latest replies, echoing the query they answer, asked for as the query changes
+ * (`onQuery(null)`: the menu closed). A reply to an older query is dropped. `files` comes on its own: null, still listing.
  */
 export type Mentions = {
-  results: { query: string; groups: MentionGroup[] } | null;
+  results: { rest: MentionAnswer; files: MentionAnswer | null } | null;
   onQuery: (query: string | null) => void;
   /** A "Message directly" row was picked: the next message goes to that worker. */
   onDirect?: (worker: string) => void;
@@ -32,6 +27,11 @@ export type Mentions = {
 export type SlashCommand = {
   id: string;
   label: string;
+  /** Its name on its row when it isn't its label's: a plugin's own (`/figma-use`), a server's ("Google Drive"). */
+  title?: string;
+  name?: string;
+  /** The plugin it's from, at its row's end. */
+  plugin?: string;
   description?: string;
   /** Listed under its kind's heading: Commands, Tools, Skills, MCP servers (the library's), MCP prompts (a server's, as the agent lists them). A tool is Brigadier's own (./tools.tsx). */
   kind: CommandKind;
@@ -53,8 +53,11 @@ export type SlashCommand = {
   instant: boolean;
 };
 
-/** `commands` null: not listed yet (the menu says it's loading, never "No commands"). `onMenu`: a menu of them opened. */
-export type Commands = { commands: SlashCommand[] | null; onRun: (command: SlashCommand) => void; onMenu: () => void };
+/**
+ * `commands` null: not listed yet (the menu says it's loading, never "No commands"). `onMenu`: a menu of them opened.
+ * `picks`: the user's latest in the `/` and `@` menus, newest first; `onPicked` keeps one more.
+ */
+export type Commands = { commands: SlashCommand[] | null; onRun: (command: SlashCommand) => void; onMenu: () => void; picks: readonly string[]; onPicked: (pick: string) => void };
 
 /** A row's name in white, the letters the query matched in bold (`hit`: their class, a model chip's also bright). */
 export function MatchedText({ text, query, hit: hitClass = "font-semibold" }: { text: string; query: string; hit?: string }) {
@@ -65,29 +68,6 @@ export function MatchedText({ text, query, hit: hitClass = "font-semibold" }: { 
       {each.text}
     </span>
   ));
-}
-
-/**
- * `@` or `/` opens its menu where a word starts (at a line's start or after a space), never inside a word (a
- * path like `src/a`, an address); a space closes it.
- */
-const wordTrigger =
-  (char: string) =>
-  (text: string): MenuTextMatch | null => {
-    const word = /\S*$/u.exec(text)?.[0] ?? "";
-    if (!word.startsWith(char)) return null;
-    return { leadOffset: text.length - word.length, matchingString: word.slice(char.length), replaceableString: word };
-  };
-const AT = wordTrigger("@");
-const SLASH = wordTrigger("/");
-
-class Row<T> extends MenuOption {
-  constructor(
-    readonly value: T,
-    key: string,
-  ) {
-    super(key);
-  }
 }
 
 /** The room around the card: the box that would cut a menu off (the page's panel), else the window. */
@@ -144,63 +124,30 @@ function usePlace(host: HTMLElement) {
 /**
  * The three composer menus' panel (`@`, `/` and +): the app's glass, as wide as the card and 4px from it, above it or
  * below as `usePlace` says (over the rail, hidden meanwhile); its rows scroll past 10.5, `top` (+'s filter) and
- * `footer` (Browse and add) stay put. Headings and notes are `MenuHeading` and `MenuNote`.
+ * `footer` (Browse and add) stay put. `steps`: `@`'s and `/`'s, taller, `top` and `footer` edge to edge. Headings and notes are `MenuHeading` and `MenuNote`.
  */
-export function ComposerMenu({ column, children, top, footer, list }: { column: HTMLElement; children: ReactNode; top?: ReactNode; footer?: ReactNode; list?: ComponentProps<"div"> }) {
+export function ComposerMenu({ column, children, top, footer, list, steps }: { column: HTMLElement; steps?: boolean; children: ReactNode; top?: ReactNode; footer?: ReactNode; list?: ComponentProps<"div"> }) {
   const place = usePlace(column);
   return (
     <div
       data-slot="composer-menu"
       data-side="top"
+      data-steps={steps || undefined}
       {...place}
       // A press anywhere but its filter keeps the keyboard where it is (the field, or the filter).
       onMouseDown={(event) => event.target instanceof HTMLInputElement || event.preventDefault()}
       // Unlabelled inside Lexical's anchor, which is the listbox the field's aria-controls names.
       // Measured before it's first painted, so it's never hidden: the + menu's filter takes the keyboard as it mounts.
-      className="absolute z-popup composer-menu-at flex cursor-default flex-col overflow-hidden rounded-menu p-1 text-foreground glass outline-none"
+      className={cx("absolute z-popup composer-menu-at flex cursor-default flex-col overflow-hidden rounded-menu text-foreground glass outline-none", !steps && "p-1")}
     >
       {top}
-      <div data-slot="composer-menu-list" {...list} className="flex min-h-0 flex-col overflow-y-auto">
+      <div data-slot="composer-menu-list" {...list} className={cx("flex min-h-0 flex-col overflow-y-auto", steps && "max-h-96 scroll-py-1 p-1")}>
         {children}
       </div>
       {footer}
     </div>
   );
 }
-
-/** Waiting longer than a moment: a reply that comes within it shows with nothing drawn before it, as the file viewer's [D1310, D2109]. */
-function useSlow(waiting: boolean): boolean {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    setSlow(false);
-    if (!waiting) return;
-    const timer = setTimeout(() => setSlow(true), 150);
-    return () => clearTimeout(timer);
-  }, [waiting]);
-  return slow;
-}
-
-/**
- * The column around the composer card the field is in, once it's in the page: Lexical's menu anchor goes there, beside
- * the card, not in it: a card of glass would keep its menu's glass from blurring what's behind.
- */
-function useColumn(): HTMLElement | null {
-  const [editor] = useLexicalComposerContext();
-  const [column, setColumn] = useState<HTMLElement | null>(null);
-  useEffect(() => editor.registerRootListener((root) => setColumn(root?.closest("[data-slot=composer-card]")?.closest<HTMLElement>("[data-slot=composer]") ?? null)), [editor]);
-  // Lexical mounts its menu's empty role=listbox at once and adds it back on open: left in, it reads as an open menu to everything that yields to one (Esc Esc, a card's keys).
-  useLayoutEffect(() => column?.querySelectorAll(":scope > [role=listbox]:empty").forEach((anchor) => anchor.remove()), [column]);
-  return column;
-}
-
-/**
- * The panel, in Lexical's anchor (the listbox its `#typeahead-menu` scroll helper and aria-controls expect). The
- * anchor is `display: contents` in the card's column, so the panel sits by the card, not at the caret Lexical places it.
- */
-function Panel({ anchor, column, footer, children }: { anchor: RefObject<HTMLElement | null>; column: HTMLElement; footer?: ReactNode; children: ReactNode }) {
-  return anchor.current ? createPortal(<ComposerMenu column={column} footer={footer}>{children}</ComposerMenu>, anchor.current) : null;
-}
-const ANCHOR = "contents!";
 
 // The rows' size, 8px above a heading and 4px under it, 4px above the list's first [D332].
 export const MenuHeading = ({ children }: { children: ReactNode }) => <p className="px-2 pt-2 pb-1 text-label text-muted-foreground list-top:pt-1">{children}</p>;
@@ -260,16 +207,6 @@ export function BrowseFooter({ children }: { children: ReactNode }) {
     </div>
   );
 }
-/** Browse and add where the keys can't reach it (the `/` menu with nothing matching): the pointer's alone. */
-function BrowseOption() {
-  const [over, setOver] = useState(false);
-  return (
-    <ComposerMenuOption selected={over} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onClick={browse}>
-      {BROWSE}
-    </ComposerMenuOption>
-  );
-}
-
 /** Where the pointer last moved over a menu row. */
 const pointer = { x: -1, y: -1 };
 /** A move, as the old app's rows, and a real one: a list scrolled by the arrows under a still pointer keeps the
@@ -278,186 +215,4 @@ export function moved(event: { clientX: number; clientY: number }): boolean {
   if (event.clientX === pointer.x && event.clientY === pointer.y) return false;
   Object.assign(pointer, { x: event.clientX, y: event.clientY });
   return true;
-}
-
-/** One option row: highlighted by the keys or the pointer, picked by a click without the field losing focus. */
-function OptionRow<T>({
-  option,
-  index,
-  props,
-  disabled,
-  children,
-}: {
-  option: Row<T>;
-  index: number;
-  props: Parameters<MenuRenderFn<Row<T>>>[1];
-  disabled?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <ComposerMenuOption
-      ref={(element) => option.setRefElement(element)}
-      // The id Lexical's aria-activedescendant names.
-      id={`typeahead-item-${index}`}
-      selected={props.selectedIndex === index}
-      disabled={disabled}
-      onMouseMove={(event) => moved(event) && props.selectedIndex !== index && props.setHighlightedIndex(index)}
-      onClick={() => props.selectOptionAndCleanUp(option)}
-    >
-      {children}
-    </ComposerMenuOption>
-  );
-}
-
-/** The `@` menu: Rust's groups for the query, each row an icon, the matched name, a grey detail; picked, a chip. */
-export function MentionPlugin({ results, onQuery, onDirect }: Mentions) {
-  const [query, setQuery] = useState("");
-  // The last reply to the query as typed: one to an older query never shows.
-  const kept = useRef<MentionGroup[]>([]);
-  const answered = results?.query === query;
-  if (answered) kept.current = results.groups;
-  const groups = kept.current;
-  const options = useMemo(() => groups.flatMap((group) => group.items.map((item) => new Row(item, `${item.type}:${item.id}`))), [groups]);
-  const empty = options.length === 0 && !groups.some((group) => group.note);
-  const [open, setOpen] = useState(false);
-  const slow = useSlow(open && empty && !answered);
-  const column = useColumn();
-  if (!column) return null;
-  return (
-    <LexicalTypeaheadMenuPlugin<Row<Mention>>
-      parent={column}
-      anchorClassName={ANCHOR}
-      triggerFn={AT}
-      commandPriority={COMMAND_PRIORITY_HIGH}
-      options={options}
-      onQueryChange={(next) => {
-        setQuery(next ?? "");
-        onQuery(next);
-      }}
-      onOpen={() => setOpen(true)}
-      onClose={() => {
-        kept.current = [];
-        setOpen(false);
-        onQuery(null);
-      }}
-      onSelectOption={(option, replacing, close) => {
-        const { id, type, label } = option.value;
-        // Message directly leaves no mention in the text: only the To: chip.
-        if (type === "direct") {
-          replacing?.remove();
-          onDirect?.(id);
-        } else $putWithSpace(new ChipNode({ kind: "mention", id, type, label }), replacing);
-        close();
-      }}
-      menuRenderFn={(anchor, props) => {
-        let at = 0;
-        if (empty && !answered && !slow) return null;
-        return (
-          <Panel anchor={anchor} column={column}>
-            {groups.map((group, index) => {
-              if (group.items.length === 0 && !group.note) return null;
-              return (
-                <div key={group.title ?? `results-${index}`} className="contents">
-                  {group.title && <MenuHeading>{group.title}</MenuHeading>}
-                  {group.items.map((item) => {
-                    const row = at++;
-                    const option = props.options[row]!;
-                    return (
-                      <OptionRow key={option.key} option={option} index={row} props={props}>
-                        <MentionRow item={item} query={query} />
-                      </OptionRow>
-                    );
-                  })}
-                  {group.note && <MenuNote>{group.note}</MenuNote>}
-                </div>
-              );
-            })}
-            {/* Until the first reply to the query comes, the last rows stay; with none yet, it's searching. */}
-            {empty && <MenuNote>{answered ? MENU_NOTES.noResults : MENU_NOTES.searching}</MenuNote>}
-          </Panel>
-        );
-      }}
-    />
-  );
-}
-
-/**
- * The `/` menu: the agent's commands under their group headings, filtered as typed. One not `instant` goes in as its
- * own chip (a tool's, not a skill's of its name) for the `/` and its query; any other runs (`onRun`), leaving no trace.
- */
-export function SlashPlugin({ commands, onRun, onMenu }: Commands) {
-  const [query, setQuery] = useState("");
-  // Browse and add is the last option while any command matches; with none, Enter stays the field's.
-  const options = useMemo(() => {
-    const found = commandMatches(commands ?? [], query).map((command) => new Row<SlashCommand | null>(command, command.id));
-    return found.length > 0 ? [...found, new Row<SlashCommand | null>(null, "browse")] : found;
-  }, [commands, query]);
-  const [open, setOpen] = useState(false);
-  const slow = useSlow(open && commands === null);
-  const column = useColumn();
-  if (!column) return null;
-  return (
-    <LexicalTypeaheadMenuPlugin<Row<SlashCommand | null>>
-      parent={column}
-      anchorClassName={ANCHOR}
-      triggerFn={SLASH}
-      commandPriority={COMMAND_PRIORITY_HIGH}
-      options={options}
-      onQueryChange={(next) => setQuery(next ?? "")}
-      onOpen={() => {
-        setOpen(true);
-        onMenu();
-      }}
-      onClose={() => setOpen(false)}
-      onSelectOption={(option, replacing, close) => {
-        const command = option.value;
-        if (command?.disabled) return;
-        if (command && !command.instant) $putWithSpace(new ChipNode({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label }), replacing);
-        else {
-          replacing?.remove();
-          // After the pick's update, so the command sees the text without its `/`.
-          queueMicrotask(() => (command ? onRun(command) : browse()));
-        }
-        close();
-      }}
-      menuRenderFn={(anchor, props) => {
-        if (commands === null && !slow) return null;
-        const last = props.options.at(-1);
-        const browsing = last?.value === null ? last : null;
-        const rows = browsing ? props.options.slice(0, -1) : props.options;
-        return (
-          <Panel
-            anchor={anchor}
-            column={column}
-            footer={
-              <BrowseFooter>
-                {browsing ? (
-                  <OptionRow option={browsing} index={rows.length} props={props}>
-                    {BROWSE}
-                  </OptionRow>
-                ) : (
-                  <BrowseOption />
-                )}
-              </BrowseFooter>
-            }
-          >
-            {rows.map((option, index) => {
-              const command = option.value!;
-              const group = commandHeading(command);
-              const previous = index > 0 ? commandHeading(rows[index - 1]!.value!) : null;
-              return (
-                <div key={option.key} className="contents">
-                  {group && group !== previous && <MenuHeading>{group}</MenuHeading>}
-                  <OptionRow option={option} index={index} props={props} disabled={command.disabled}>
-                    <CommandRow command={command} query={query} />
-                  </OptionRow>
-                </div>
-              );
-            })}
-            {rows.length === 0 && <MenuNote>{commands ? MENU_NOTES.noCommands : MENU_NOTES.loading}</MenuNote>}
-          </Panel>
-        );
-      }}
-    />
-  );
 }

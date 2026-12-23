@@ -20,8 +20,8 @@ import {
   MentionRow,
   moved,
 } from "./menus";
-import { COMPOSER_WORDS, KIND_HEADINGS, MENU_NOTES } from "../../../../shared/session/composer";
-import { commandMatches, fuzzyMatch, type Mention } from "../../../../shared/menus";
+import { COMPOSER_WORDS, MENU_NOTES } from "../../../../shared/session/composer";
+import { commandMatches, fuzzyMatch, KIND_HEADINGS, type Mention } from "../../../../shared/menus";
 
 /** The + menu's filter's words. */
 const PLUS_SEARCH = "Search files, tools, skills and chats";

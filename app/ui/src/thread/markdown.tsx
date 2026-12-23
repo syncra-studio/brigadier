@@ -6,12 +6,15 @@ import { marked, type TokensList } from "marked";
 
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceMeta, fenceOf, nestUnderItems, type Node, openFence, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../shared/markdown";
 import { SessionOfThread } from "../accounts/limit";
+import { cx } from "../components/cx";
 import { drawable, ImageWords, InLink, ReplyImage, ReplyVideo, Streaming } from "../components/thread/image";
-import { Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
+import { Check, Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
 import { CodeBlock } from "./code";
 import { Diagram } from "./diagram";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./reply-cards";
 import { linkPath, pathOf } from "../../../shared/markdown";
+import { ReplyPictures } from "../components/thread/pictures";
+import { picturesMeet, pictureRows, rowPictures } from "../../../shared/picture-rows";
 import { RefWord } from "./refs";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import { pastedRef } from "../pull-requests/route";
@@ -31,7 +34,8 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
   const text = useMemo(() => nestUnderItems(written), [written]);
   const chunks = useChunks(text);
   const tokens = useTokens(text);
-  const tail = streaming ? tokens.findLastIndex((token) => token.type !== "space") : -1;
+  const blocks = useMemo(() => pictureBlocks(tokens), [tokens]);
+  const tail = streaming ? (blocks.findLast((token) => token.type !== "space")?.n ?? -1) : -1;
   let start = 0;
   // A block alone can't see link definitions in the others (nested ones too), so a block gets the ones it names,
   // and a definition still streaming redraws only the blocks that use it.
@@ -59,7 +63,8 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
   return (
     <Streaming value={streaming ?? within}>
       <div ref={box} className="markdown">
-        {tokens.map((token, n) => {
+        {blocks.map((token) => {
+          const { n } = token;
           const from = start;
           start += token.raw.length;
           if (token.type === "space" || token.type === "def") return null;
@@ -79,11 +84,24 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
           // A fence still being written is left as it is: closing marks inside it would show as its text.
           const open = n === tail && openFence(token.raw);
           const raw = n === tail && !open ? settle(token.raw) : token.raw;
-          return <Block key={n} text={token.type === "code" ? token.raw : withDefinitions(raw, definitions)} keep={`${keep}:${n}`} chip={chip} open={open} chunks={mine} />;
+          return <Block key={n} text={token.type === "code" ? token.raw : withDefinitions(raw, definitions)} keep={`${keep}:${n}`} chip={chip} open={open} tail={n === tail} chunks={mine} />;
         })}
       </div>
     </Streaming>
   );
+}
+
+/** The text's blocks, each at its first token's place, paragraphs whose pictures follow each other as one, so they draw in one row. */
+function pictureBlocks(tokens: TokensList): { n: number; type: string; raw: string }[] {
+  const out: { n: number; type: string; raw: string }[] = [];
+  tokens.forEach(({ type, raw }, n) => {
+    const space = out.at(-1)?.type === "space" ? out.at(-1)! : undefined;
+    const before = out.at(space ? -2 : -1);
+    if (type !== "paragraph" || before?.type !== "paragraph" || !picturesMeet(before.raw, raw)) return void out.push({ n, type, raw });
+    if (space) out.pop();
+    before.raw += (space?.raw ?? "") + raw;
+  });
+  return out;
 }
 
 /** Keeps finished blocks; a partial block opener can still join the preceding block. */
@@ -147,7 +165,7 @@ export const FileLinks = createContext<{ open: (href: string) => void; image: (s
 /** A link or image with no scheme, not `//host` nor `#section`: a path, relative to the file (or its root, from `/`). */
 const RELATIVE = /^(?![a-z][a-z\d+.-]*:|\/\/|#)./i;
 
-export function Anchor({ href, chip, ...link }: { href?: string; chip?: (n: number) => ReactNode; children?: ReactNode; className?: string }) {
+function Anchor({ href, chip, ...link }: { href?: string; chip?: (n: number) => ReactNode; children?: ReactNode }) {
   const files = useContext(FileLinks);
   if (chip && href?.startsWith("chip:")) return chip(Number(href.slice(5)));
   if (href?.startsWith("#") && href.length > 1)
@@ -204,6 +222,12 @@ function Img({ src, keep, ...image }: { src?: string; alt?: string; title?: stri
   if (reply && VIDEO_FILE.test(pathOf(src))) return <ReplyVideo key={src} src={src} alt={image.alt} owner={owner} keep={keep} />;
   if (reply) return <ReplyImage key={src} src={src} owner={owner} keep={keep} {...image} />;
   return <ImageWords src={src} alt={image.alt} onOpen={local && files ? () => files.open(local) : undefined} />;
+}
+
+/** A reply's pictures that follow each other, as a turn's own are drawn. */
+function PictureRow({ row, keep }: { row: Node | undefined; keep: string }) {
+  const owner = useContext(SessionOfThread)?.id;
+  return owner && <ReplyPictures pictures={rowPictures(row)} owner={owner} keep={keep} />;
 }
 
 // A `file:` address is kept for an image and for a link, which draws as the file's ref (Anchor), never as a place to go.
@@ -271,7 +295,11 @@ function Fade({ at, children }: { at: number; children: ReactNode }) {
   );
 }
 
-const Block = memo(function Block({ text, keep, chip, open, chunks }: { text: string; keep: string; chip?: (n: number) => ReactNode; open: boolean; chunks: Chunk[] }) {
+const Block = memo(function Block({ text, keep, chip, open, tail, chunks }: { text: string; keep: string; chip?: (n: number) => ReactNode; open: boolean; /** The text's end, still being written. */ tail: boolean; chunks: Chunk[] }) {
+  // A file's own pictures, and those outside a session, stay where they are written.
+  const files = useContext(FileLinks);
+  const owner = useContext(SessionOfThread)?.id;
+  const rows = !files && owner ? [callouts, pictureRows(tail)] : [callouts];
   // Where a fence still being written ends: stored in a ref so `components` keeps stable function identities while streaming.
   const endRef = useRef(-1);
   endRef.current = open ? text.replace(/[\s>]+$/, "").length : -1;
@@ -279,7 +307,7 @@ const Block = memo(function Block({ text, keep, chip, open, chunks }: { text: st
   return (
     <ReactMarkdown
       remarkPlugins={plugins}
-      rehypePlugins={chunks.length ? [callouts, [fadeChunks, chunks]] : [callouts]}
+      rehypePlugins={chunks.length ? [...rows, [fadeChunks, chunks]] : rows}
       components={components}
       urlTransform={chip ? keepChips : imageFiles}
     >
@@ -291,6 +319,15 @@ const Block = memo(function Block({ text, keep, chip, open, chunks }: { text: st
 /** An inline code as its ref; inside a link it's the link's words, whose click is the link's alone. */
 function CodeRef({ word, plain }: { word: string; plain: ReactNode }) {
   return useContext(InLink) ? plain : <RefWord word={word} plain={plain} />;
+}
+
+/** A check list item's box, only to read: quiet, with a white tick once done. */
+function TaskBox({ checked }: { checked?: boolean }) {
+  return (
+    <span role="img" aria-label={checked ? "Done" : "Not done"} className="absolute start-0 top-0 flex h-lh items-center">
+      <span className={cx("flex size-icon-md items-center justify-center rounded-checkbox border border-input text-chat-foreground", checked && "bg-fill-hover")}>{checked && <Check className="size-icon-xs" />}</span>
+    </span>
+  );
 }
 
 /**
@@ -309,7 +346,11 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
       <Anchor chip={chip} {...link} />
     </InLink>
   ),
+  // GFM's only input is a check list item's box.
+  input: ({ checked }) => <TaskBox checked={checked} />,
   img: ({ node: _, src, alt, title }) => <Img src={src as string | undefined} alt={alt} title={title} keep={keep} />,
+  // Only a row of pictures (pictureRows).
+  figure: ({ node }) => <PictureRow row={node as Node | undefined} keep={keep} />,
   // Its words from the tree, as a chunk still fading splits them.
   code: ({ node, children, ...rest }) => <CodeRef word={codeWord(textOf(node as Node | undefined))} plain={<code {...rest}>{children}</code>} />,
   ...(chip && {

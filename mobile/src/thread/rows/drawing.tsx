@@ -1,0 +1,177 @@
+// A drawing in the chat, as the desktop's thread/drawing.tsx: being drawn, on the page under its title, as a form in
+// its box, or the record of its answer.
+import { File } from "expo-file-system";
+import { type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { DRAW_WORDS as D, drawAnswerArgs, drawFailedArgs, type Drawing, drawSkipArgs, type DrawValue, type FromPage } from "../../../../app/shared/draw";
+import { useAnswering } from "../../../../app/shared/draw-answer";
+import { sends } from "../../../../app/shared/session/sent";
+import { liveLine } from "../../../../app/shared/session/turn";
+import type { Item } from "../../../../app/shared/thread";
+import type { DrawingHandle } from "../../../modules/drawing";
+import { DialogButton } from "../../Button";
+import { forMac, newId } from "../../compose/state";
+import { Card } from "../../kit";
+import { macNow } from "../../link";
+import { lists } from "../../mac/mac";
+import { refusal } from "../../powers/powers";
+import { settings } from "../../settings/state";
+import { color, container, fontWeight, space, text } from "../../theme";
+import { DrawingPage, heightOf, tell } from "../drawing-page";
+import { usePicture } from "../Image";
+import { useThreadSession } from "../session-context";
+import { AnsweredCard } from "./drawing-answer";
+import { ErrorLine, Live, s } from "./parts";
+
+const LOST = "Your answer may not have reached your computer";
+
+/** Sends an answer and gives back what went wrong; none while this thread isn't live. */
+function useAnswerRun(session?: string, mac?: string) {
+  const open = useThreadSession();
+  // Live only in its own loaded thread.
+  const live = open.id === session && open.session !== null;
+  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready && lists.get().mac === mac);
+  if (!mac || !ready || !live) return undefined;
+  return async (args: string[]) => {
+    if (macNow() !== mac) return D.couldntSend;
+    const reply = await forMac(mac).run(args).catch(() => null);
+    return reply?.ok ? null : !reply || reply.error === "closed" ? LOST : refusal(reply);
+  };
+}
+
+/** Revisions the user asked for again, till a new one takes their place. */
+const asked = new Set<string>();
+
+function Failed({ item, session, mac, able }: { item: Drawing; session?: string; mac?: string; able: boolean }) {
+  const revision = JSON.stringify([mac, session, item.drawing, item.rev]);
+  const [again, setAgain] = useState(() => asked.has(revision));
+  const { uncertain, sends: sending, run } = forMac(mac);
+  const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(session ?? ""));
+  const state = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === session)?.state);
+  if (again && (sends(going).some((each) => each.stuck === undefined) || liveLine(state) !== null)) return <Live>{D.drawing(item.title, true)}</Live>;
+  const redraw = () => {
+    asked.add(revision);
+    setAgain(true);
+    void sending.sendMessage(run, session!, D.again(item.title));
+  };
+  return (
+    <View accessibilityLiveRegion="polite" style={d.failed}>
+      <Text style={s.row}>{D.failed}</Text>
+      {able && <DialogButton title={D.retry} variant="link-blue" size="inline" onPress={redraw} />}
+    </View>
+  );
+}
+
+type Shown = Omit<Parameters<typeof DrawingPage>[0], "fragment">;
+
+/** The page once its HTML is here, from the disk or the computer; till then as high as it was. */
+function Fetched({ session, item, ...page }: Shown & { session: string; item: Drawing }) {
+  const { uri, failed, retry } = usePicture({ owner: session, attachment: `drawings/${item.drawing}/${item.rev}`, mime: "text/html", label: item.title });
+  const fragment = useMemo(() => {
+    try {
+      return uri && new File(uri).textSync();
+    } catch {
+      return null;
+    }
+  }, [uri]);
+  if (fragment) return <DrawingPage fragment={fragment} {...page} />;
+  if (!failed && !uri) return <View accessibilityLabel={item.title} style={[d.loading, { height: heightOf(page.revision) }]}><ActivityIndicator size="small" color={color.mutedForeground} /></View>;
+  return (
+    <View style={d.failed}>
+      <Text style={s.row}>Couldn’t load</Text>
+      <DialogButton title={D.retry} variant="link-blue" size="inline" onPress={retry} />
+    </View>
+  );
+}
+
+export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind: "drawing" }>; session?: string; mac?: string }) {
+  const off = useSyncExternalStore(settings.subscribe, () => settings.get()?.a2ui) === false;
+  const run = useAnswerRun(session, mac);
+  const { drawing, rev, title, ask } = item;
+  // Where it can be answered from: not a fork's copy, nor with no connection.
+  const able = run && !item.inherited ? session : undefined;
+  const key = JSON.stringify([mac, session, drawing]);
+  const { answer, send, retry, edit } = useAnswering({ draftKey: key, answer: item.answer, run: able ? run : undefined });
+  const [broken, setBroken] = useState(0);
+  const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
+  const [missing, setMissing] = useState(false);
+  const page = useRef<DrawingHandle>(null);
+
+  if (answer) {
+    const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || D.blank }));
+    return <AnsweredCard title={title} rows={rows} answer={answer} onRetry={retry} onEdit={edit} />;
+  }
+  if (item.failed || (rev > 0 && broken === rev)) return off && rev === 0 ? null : <Failed item={item} session={session} mac={mac} able={able !== undefined} />;
+  // Turned off while one was being drawn: nothing new shows.
+  if (rev === 0 || !session) return off ? null : <Live>{D.drawing(title, false)}</Live>;
+
+  const fail = (error: string) => {
+    setBroken(rev);
+    if (able) void run!(drawFailedArgs(able, drawing, rev, error));
+  };
+  const onSaid = (said: FromPage) => {
+    if (said.type === "error") fail(said.message);
+    else if (said.type === "values") {
+      setFilled({ rev, values: said.values, valid: said.valid });
+      if (said.valid) setMissing(false);
+    } else if (said.type === "ask" && able) {
+      // Only a real press gets this far: ios/DrawingView.swift.
+      const { sends: sending, run: runner } = forMac(mac);
+      void sending.sendMessage(runner, able, said.text);
+    }
+  };
+  const shown = <Fetched key={rev} ref={page} session={session} item={item} revision={JSON.stringify([key, rev])} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />;
+  if (!ask) {
+    return (
+      <View style={d.reply}>
+        <Text accessibilityRole="header" style={d.title}>{title}</Text>
+        {shown}
+      </View>
+    );
+  }
+
+  const now = filled?.rev === rev ? filled : undefined;
+  const submit = () => {
+    if (!able || !now) return;
+    if (!now.valid) {
+      setMissing(true);
+      return tell(page.current, { type: "check" });
+    }
+    const id = newId();
+    send?.({ id, kind: "answered", values: now.values, args: drawAnswerArgs(able, drawing, now.values, id) });
+  };
+  const skip = () => {
+    const id = newId();
+    if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
+  };
+  let foot: ReactNode = null;
+  if (able) {
+    foot = (
+      <View style={d.foot}>
+        <DialogButton title={ask} disabled={!now} onPress={submit} />
+        <DialogButton title={D.skip} variant="ghost" onPress={skip} />
+      </View>
+    );
+  } else if (!item.inherited) foot = <Text style={s.small}>{D.reconnect}</Text>;
+  return (
+    <Card style={{ width: "100%", maxWidth: container.cardNarrow }}>
+      <View style={d.box}>
+        <Text accessibilityRole="header" style={d.boxTitle}>{title}</Text>
+        {shown}
+        <ErrorLine error={missing ? D.required : null} />
+        {foot}
+      </View>
+    </Card>
+  );
+}
+
+const d = StyleSheet.create({
+  reply: { paddingVertical: space(1.5), gap: space(4) },
+  // As a reply's own third heading (Markdown.tsx).
+  title: { fontSize: 17 * 1.125, lineHeight: 17 * 1.125 * 1.5556, fontWeight: fontWeight.semibold, color: color.chatForeground },
+  boxTitle: { ...text.base, fontWeight: fontWeight.medium, color: color.foreground },
+  failed: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(2) },
+  loading: { alignItems: "center", justifyContent: "center" },
+  box: { padding: space(4), gap: space(3) },
+  foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1) },
+});

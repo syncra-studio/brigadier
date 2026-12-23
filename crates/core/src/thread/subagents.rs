@@ -8,11 +8,30 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 impl Thread {
+    /// The subagent row a request at row `at` is for, or asked inside.
+    pub(super) fn agent_of(&self, at: usize) -> Option<usize> {
+        let row = &self.items[at];
+        let r = &row["request"];
+        let id = r["parent"].as_str().or(r["tool"].as_str())?;
+        let turn = row["turnId"].as_str().unwrap_or("");
+        // Or one of its own steps asks (Claude names the step, not the subagent).
+        let step = |c: usize| format!("{}:{id}", self.items[c]["id"].as_str().unwrap_or(""));
+        let in_log = |c: &usize| {
+            (self.items[*c]["log"].as_array().into_iter().flatten())
+                .any(|s| s["id"] == step(*c).as_str())
+        };
+        (self
+            .row_of(turn, id)
+            .or_else(|| self.children.values().copied().find(in_log)))
+        .filter(|&a| self.items[a]["kind"] == "childAgent")
+    }
+
     /// A turn's end: its work folds now, or, with no reply yet while in-process CLI subagents it
     /// started run on, it stays one open block. After a reply it folds at once. Independent
     /// background workers live in their own sessions, so the lead's block settles cleanly; a
     /// subagent still running stays shown, out of the fold.
     pub(super) fn end_work(&mut self, mut o: Open, status: &str, ts: u64) {
+        self.undrawn();
         if status != "done" && !o.cut() {
             self.end_turn_children(&o.id, o.at, status, ts);
         }
@@ -282,7 +301,7 @@ fn passes(row: &Value) -> bool {
     row["hidden"] == true
         || matches!(
             row["kind"].as_str(),
-            Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui")
+            Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui" | "drawing")
         )
         || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
 }

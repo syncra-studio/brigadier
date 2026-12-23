@@ -2,7 +2,8 @@
 //! commands as it last listed them. Kept per agent and project, so Home's draft and a session the
 //! agent hasn't started in yet show it without starting a CLI [D2009, D2022]; never listed, its fixed ones
 //! [D2098]. `commands <id> reveal <name>`
-//! shows a listed one's file in Finder.
+//! shows a listed one's file in Finder; `commands <id> picked <pick>` keeps a pick of the composer's `/` or `@`
+//! menu, which the menus' likely picks come from.
 
 use super::{HOME_DRAFT, arg, flag};
 use brigadier_core::message::kept;
@@ -14,6 +15,9 @@ use std::path::{Path, PathBuf};
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let owner = arg(args, 1)?;
+    if args.get(2).map(String::as_str) == Some("picked") {
+        return keep_pick(data, arg(args, 3)?);
+    }
     let (mut picked, mut login_picked) = (false, false);
     let (backend, project, listed, run, keep) = if owner == HOME_DRAFT {
         let backend = flag(args, "--backend").unwrap_or_default().to_string();
@@ -176,7 +180,33 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             false => Err(io::Error::other(format!("Couldn't reveal {path}"))),
         };
     }
-    Ok(json!({"ok": true, "commands": commands}))
+    Ok(json!({"ok": true, "commands": commands, "picks": picks(data)}))
+}
+
+/// The most picks kept.
+const PICKS: usize = 50;
+const MENU_PICKS: &str = "menu-picks.json";
+
+/// The user's latest picks in the composer's `/` and `@` menus, newest first: a command by its id
+/// (`skill:triage`), a mention as `<type>:<id>`.
+pub(crate) fn picks(data: &Path) -> Vec<String> {
+    (fs::read(data.join(MENU_PICKS)).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Keeps `pick` as the newest; a file or folder is never a likely pick, so none is kept.
+// shortcut: two picks at the same moment may keep only one; lock it if a pick ever matters more than as a hint.
+fn keep_pick(data: &Path, pick: &str) -> io::Result<Value> {
+    let path = pick.starts_with("file:") || pick.starts_with("folder:");
+    if !path && pick.len() <= 300 {
+        let mut kept = picks(data);
+        kept.retain(|each| each != pick);
+        kept.insert(0, pick.into());
+        kept.truncate(PICKS);
+        core::write_atomic(&data.join(MENU_PICKS), &serde_json::to_vec(&kept)?)?;
+    }
+    Ok(json!({"ok": true}))
 }
 
 /// Brigadier's own controls in every chat, with Claude's aliases for them: the CLI's rows of these

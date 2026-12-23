@@ -40,7 +40,7 @@ const KEYS: [&str; 27] = [
     "vault_auto_submit",
     "vault_allow_insecure",
     "live_pr_folders",
-    brigadier_core::a2ui::KEY,
+    brigadier_core::answer::SETTING,
 ];
 
 /// Whether the table's command is one of this file's.

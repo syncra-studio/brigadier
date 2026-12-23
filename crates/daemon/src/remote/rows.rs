@@ -140,6 +140,28 @@ pub(super) fn row(
     match a(0)? {
         // Start in a project, or a chat of its own (start.rs).
         "start" => super::start::start(cx, args, need, slot)?,
+        // The user's answer to a drawing, or their skip; or its page's own failure on this phone.
+        "draw"
+            if matches!(
+                (a(1)?, n),
+                ("answer", 5 | 7) | ("skip", 4 | 6) | ("failed", 6)
+            ) =>
+        {
+            cx.visible(a(2)?)?;
+            let failed = a(1)? == "failed";
+            if a(1)? == "answer" {
+                brigadier_core::draw::values(a(4)?).map_err(|_| REFUSED)?;
+            }
+            if failed {
+                a(4)?.parse::<u64>().map_err(|_| REFUSED)?;
+            } else if n > 5 {
+                (a(n - 2)? == "--cid").then_some(()).ok_or(REFUSED)?;
+                plain(a(n - 1)?)?;
+            }
+            (brigadier_core::draw::is_id(a(3)?))
+                .then_some(())
+                .ok_or(REFUSED)?;
+        }
         "recover" if n == 2 => {
             cx.visible(a(1)?)?;
             *need = fresh::signed(args);

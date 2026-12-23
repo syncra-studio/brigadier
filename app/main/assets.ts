@@ -28,21 +28,6 @@ export async function attachmentFile(dataDir: string, pathname: string): Promise
   return null;
 }
 
-/** A generated widget may display only a raster file already sent in its session. */
-export async function sentRaster(dataDir: string, pathname: string): Promise<string | null> {
-  const [, kind, owner = "", id = "", extra] = pathname.split("/");
-  if (kind !== "a2ui-image" || extra !== undefined || !PLAIN.test(owner) || !PLAIN.test(id)) return null;
-  try {
-    const folder = path.join(await realpath(dataDir), "sessions", owner, "attachments", id);
-    const [entry] = await readdir(folder, { withFileTypes: true });
-    if (!entry?.isFile() || !/\.(png|jpe?g|gif|webp)$/i.test(entry.name)) return null;
-    const file = path.join(folder, entry.name);
-    return (await realpath(file)) === file ? file : null;
-  } catch {
-    return null;
-  }
-}
-
 const MAX_NOTE_IMAGE_FOLDERS = 500;
 const noteImageFolders = new Map<string, string>();
 function cacheNoteImageFolder(note: string, folder: string): void {

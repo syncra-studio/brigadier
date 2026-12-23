@@ -145,3 +145,12 @@ pub(super) fn steer(
         thread::sleep(Duration::from_secs(1));
     }
 }
+
+/// Whether a message reached the log under `cid`: delivered, logged though not proven delivered
+/// (never sent again by itself), written to an agent whose reply is still to come, or found there.
+pub(super) fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
+    matches!(
+        reply["result"].as_str(),
+        Some("delivered" | "logged" | "sent")
+    ) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
+}

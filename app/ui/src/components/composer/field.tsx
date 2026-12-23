@@ -28,7 +28,8 @@ import { asShell, asWords, bare, isShell } from "../../../../shared/shell";
 import { registerArrowKeys } from "./arrow-keys";
 import { ITEM, MarkdownKeys, UrlNode } from "./markdown-keys";
 import { OVERLAYS } from "./decision-parts";
-import { type Commands, MentionPlugin, type Mentions, SlashPlugin } from "./menus";
+import type { Commands, Mentions } from "./menus";
+import { StepMenu } from "./step-menu";
 import { COMPOSER_WORDS } from "../../../../shared/session/composer";
 
 type Parts = Draft["parts"];
@@ -275,8 +276,8 @@ export function ComposerField({
       <HistoryPlugin />
       {size === "line" ? <OneLine /> : !bang && <MarkdownKeys />}
       <Keys {...props} size={size} onChange={onChange} mode={mode} setMode={setMode} />
-      {mentions && !bang && <MentionPlugin {...mentions} />}
-      {commands && !bang && <SlashPlugin {...commands} />}
+      {mentions && !bang && <StepMenu char="@" mentions={mentions} commands={commands} />}
+      {commands && !bang && <StepMenu char="/" commands={commands} />}
       {commands && !bang && <CommandChips commands={commands.commands} />}
     </LexicalComposer>
     </ChipContext>

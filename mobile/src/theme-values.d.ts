@@ -24,5 +24,7 @@ declare const theme: {
   syntax: Record<string, { color?: string; backgroundColor?: string }>;
   /** A diagram's colour by pele's variable (`--pele-bg`), its token lowered (thread/code.css `.diagram`). */
   diagram: Record<string, string>;
+  /** What a drawing's page is made with: its look, the kit's script, and the text sizes by variable (`--text-sm`), in rem. */
+  draw: { css: string; js: string; text: Record<string, string> };
 };
 export default theme;

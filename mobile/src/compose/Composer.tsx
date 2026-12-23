@@ -289,7 +289,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && setError(String(reply.error ?? `Couldn't run ${command.label}`)));
   };
   /** A `/` or + pick: /overnight turns it on or off, an instant command runs, any other goes in the text as its chip. */
-  const pickCommand = (command: Command, put: (chip: Named) => void) => {
+  const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
     if (command.id === OVERNIGHT.id) {
       replace("");
       return night.ask(night.now ? "off" : "on");
@@ -358,7 +358,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
         resuming={resuming || stopping || !connected}
         {...pushes(row, running, canSteer, commands)}
         canEdit={empty}
-        error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.a2ui !== undefined) : null) ?? (items.length > 0 ? error : null)}
+        error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.drawing !== undefined) : null) ?? (items.length > 0 ? error : null)}
         onResume={worker ? undefined : resume}
         onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => setPowerError(reply.ok ? null : refusal(reply)) })}
         onSteer={(qid) => (tap(), steerQueued(qid))}
@@ -440,11 +440,11 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
         {voice.notice}
         {toLost.map((lost) => <LostTo key={lost.cid} lost={lost} editable={empty} onEdit={toEdit} onAgain={toAgain} onDiscard={toDiscard} />)}
         {!cards && menu?.kind === "/" ? (
-          <Commands listed={listed} extra={extra} query={menu.query} onPick={(command) => pickCommand(command, (chip) => replace(`${chip.label} `, chip))} />
+          <Commands key={menu.from} id={id} listed={listed} extra={extra} query={menu.query} onPick={pickCommand} onErase={() => (replace(menu.kind), setMenu({ ...menu, query: "" }))} />
         ) : !cards && menu?.kind === "@" ? (
           <Mentions
-            id={id}
-            query={menu.query}
+            key={menu.from} id={id} listed={listed}
+            query={menu.query} onCommand={pickCommand} onErase={() => (replace(menu.kind), setMenu({ ...menu, query: "" }))}
             onPick={(item) => replace(`${item.label} `, { kind: "mention", id: item.id, type: item.type as Extract<Named, { kind: "mention" }>["type"], label: item.label })}
             onDirect={(target) => {
               // Message directly leaves no mention in the text: only the To: chip.

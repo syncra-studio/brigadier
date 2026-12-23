@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Reserved names an external mod or verb cannot claim.
-const RESERVED: [&str; 20] = [
+const RESERVED: [&str; 21] = [
     "mods",
     "mockups",
     "plugins",
@@ -30,6 +30,7 @@ const RESERVED: [&str; 20] = [
     "preview",
     "check",
     "a2ui",
+    "draw",
     "tabs",
     "attach",
     "note",

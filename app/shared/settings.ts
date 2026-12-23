@@ -43,7 +43,7 @@ export type Settings = {
   /** The thread's column centred or the pane's full width, and its messages in bubbles or stacked [D914, D915]. */
   thread_width: "centered" | "full";
   message_layout: "bubbles" | "stacked";
-  /** Whether the agent can add interactive widgets to the thread. */
+  /** Whether agents can draw forms, charts and small tools in the thread. */
   a2ui: boolean;
   /** The sidebar shows a Pull requests folder by itself while chats there have open ones; on unless turned off. */
   live_pr_folders: boolean;
@@ -78,7 +78,7 @@ export type GitStyle = "repository" | "conventional" | "custom";
 /** General's rows both apps show (the old app's words). */
 export const GENERAL_WORDS = {
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
-  a2ui: { label: "Interactive replies (A2UI)", description: "Let agents add interactive forms, charts, and other widgets to new replies. Existing widgets stay usable.", section: "Thread" },
+  a2ui: { label: "Interactive replies", description: "Let agents draw forms, charts and small tools in their replies. Ones already in a chat stay usable.", section: "Thread" },
   livePrFolders: { label: "Pull request folders", description: "Show a live Pull requests folder in each space for open pull requests from your chats and repositories", section: "Sidebar" },
   notifyFinished: { label: "Notify when a chat finishes", description: "A notification when a chat is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },

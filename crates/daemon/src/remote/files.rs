@@ -2,12 +2,14 @@
 //! pieces (remote design §4.4; msgs/w40-outline.md §R2 1) [beat-competitors D51]. Served: a
 //! visible session's sent `attachments/` and `viewed/` copies, and this device's own unsent files
 //! (`drafts/<device>-attachments/` in the session, or in the data folder for its Home drafts,
-//! `owner: "@home"`), the images of a visible session's project's notes, and its mockup designs' pages
-//! (`board/pages/<n>.html`). Never the Mac's own drafts, and never through a link.
+//! `owner: "@home"`), the images of a visible session's project's notes, its mockup designs' pages
+//! (`board/pages/<n>.html`), and its drawings as shown (`attachment: "drawings/<id>/<rev>"`). Never
+//! the Mac's own drafts, and never through a link.
 
 use super::allow::{Ctx, REFUSED, plain};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use brigadier_core::draw;
 use brigadier_core::message::{is_image, notes};
 use serde_json::{Value, json};
 use std::fs::{self, File};
@@ -57,6 +59,11 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
         }
         _ => return json!({"ok": false, "error": REFUSED}),
     };
+    // A drawing's page, the copy kept of one revision.
+    let drawing = (id.strip_prefix("drawings/").and_then(|d| d.split_once('/')))
+        .filter(|(d, _)| !sent_raster && !owner.starts_with('@') && draw::is_id(d))
+        .and_then(|(d, rev)| Some((d, rev.parse().ok()?)))
+        .map(|(d, rev)| draw::revision(&data.join("sessions").join(owner), d, rev));
     // A note's image, `<note>.images/<name>` as its Markdown names it: the session's project's own.
     let found = match id.split_once(".images/") {
         Some((note, name)) if !sent_raster && plain(note).is_ok() && notes::plain_name(name) => {
@@ -69,6 +76,7 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
                 .filter(|p| unlinked(&data, p))
         }
         Some(_) => None,
+        None if drawing.is_some() => drawing.filter(|p| unlinked(&data, p)),
         None => (folders.iter())
             .filter_map(|f| brigadier_core::message::file_in(f, id))
             .find(|p| (!sent_raster || is_image(p)) && unlinked(&data, p)),

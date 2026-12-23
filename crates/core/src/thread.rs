@@ -14,7 +14,9 @@ mod answers;
 mod asks;
 mod board;
 mod changes;
+mod claims;
 mod drafts;
+mod draw;
 mod find;
 mod groups;
 mod live;
@@ -125,8 +127,7 @@ pub struct Thread {
     /// (a wake, a rebirth's carry-on) rather than being another's words in it (a steer).
     #[serde(default)]
     pub starts: Vec<(String, String, usize, bool)>,
-    /// (turn, tool or question id) → its row's index.
-    #[serde(with = "pairs")]
+    #[serde(with = "pairs")] // (turn, tool or question id) → its row's index
     keys: HashMap<(String, String), usize>,
     /// A step's row index → its group row's index.
     member: HashMap<usize, usize>,
@@ -156,8 +157,7 @@ pub struct Thread {
     results: Vec<(Option<String>, usize, Value)>,
     /// Workers waiting on the user, at Ask: the block waits while any does [D551].
     asking: HashSet<String>,
-    /// What old rows the fold looks up, kept so it never reads old history back [D503]: message
-    /// rows' `cid`s, rows by a custom id, and each turn's first row.
+    /// Old rows the fold looks up without reading history back [D503]: messages' `cid`s, custom ids, turns' first rows.
     cids: HashSet<String>,
     named: HashMap<String, usize>,
     first_rows: HashMap<String, usize>,
@@ -193,7 +193,9 @@ pub struct Thread {
     pending_changed: bool,
     /// A plan sent back, its card kept while its agent revises; its next plan takes its row [D401].
     revising: Option<usize>,
-    /// Answers logged, not yet delivered: command id → (row, the answer), a widget's action too.
+    /// Old widgets as logged, by their row's index (`a2ui`).
+    old: HashMap<usize, a2ui::Old>,
+    /// Answers logged, not yet delivered: command id → (row, the answer).
     claims: HashMap<String, (usize, Value)>,
     /// The level the last input set up, to tell when trust taken back holds the next to Ask.
     level: Option<Value>,
@@ -211,7 +213,6 @@ pub struct Thread {
     /// The reply row still being written, by index, until its whole text comes [D147].
     streaming: Option<usize>,
     /// The thought still being written, by index, until its whole text comes [D6].
-    #[serde(default)]
     thinking: Option<usize>,
     #[serde(default)]
     steps: changes::Steps,
@@ -236,7 +237,7 @@ impl Thread {
         let answering = kind == "input"
             && !item["control"].is_object()
             && item["steer"] != true
-            && item["parts"]["a2ui"].is_null()
+            && !crate::answer::is(&item["parts"])
             && (self.fold.turn.as_ref()).is_some_and(|t| t.question.is_some() && !t.held);
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
@@ -245,6 +246,7 @@ impl Thread {
         // Streamed text never changes a turn's shape, so it never projects it again.
         self.dirty_proj |= !matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
         self.fold.push(item);
+        self.answers_refused();
         if kind == "note" && item["event"] == "rewound" {
             self.settle_held(true); // no block is held past a rewind
         }
@@ -271,7 +273,7 @@ impl Thread {
         } else if kind == "input" && item["control"].is_object() {
             self.control(item, ts);
         } else if kind == "input" {
-            self.a2ui_submission(item);
+            self.submission(item);
             // A steer adds a bubble to the running turn, without ending it or creating a queued turn [D171].
             let cid = item["cid"].as_str();
             let joined = (self.fold.turn.as_ref())
@@ -491,10 +493,5 @@ impl Thread {
             || quiet
                 && (self.fold.turn.as_ref())
                     .is_some_and(|t| t.joined.iter().any(|c| self.fold.acking.contains_key(c)))
-    }
-
-    /// Only unfinished script or CLI startup needs the host's live state.
-    pub fn setup_running(&self, setup: &Value) -> bool {
-        self.startup.running(setup)
     }
 }

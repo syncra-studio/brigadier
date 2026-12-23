@@ -130,19 +130,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("query", &text)?;
             &["before", "after", "n", "limit", "query"]
         }
-        // The `@` menu: chats, workers, tabs, notes, plugins, and the checkout's files and folders
-        // as git lists them; any other path is taken out of the reply (`bridge`).
-        "mention" => {
-            copy("q", &text)?;
-            // Home's draft's project, as `commands @home --project` takes it; a session's is its own.
-            if let Some(p) = req.get("project") {
-                (req["owner"] == "@home").then_some(()).ok_or(REFUSED)?;
-                cx.project(p.as_str().ok_or(REFUSED)?)?;
-                out.insert("project".into(), p.clone());
-            }
-            out.insert("phone".into(), true.into());
-            &["q", "owner", "project"]
-        }
+        "mention" => super::lookup::mention(cx, req, &mut out)?,
         "paths" => super::lookup::paths(cx, req, &mut out)?,
         // The sidebar's search over message text, read only: what its hits name, the phone lists.
         "search" => {
@@ -246,13 +234,6 @@ fn run(
         "title" if n == 2 => words(a(1)?)?,
         "reconnect" if n == 3 && a(2)? == "--now" => drop(cx.visible(a(1)?)?),
         "rebirth" if n == 3 && a(2)? == "--go-on" => drop(cx.visible(a(1)?)?),
-        "a2ui" if a(1)? == "action" && (n == 5 || n == 7 && a(5)? == "--cid") => {
-            cx.visible(a(2)?)?;
-            brigadier_core::a2ui::action(a(3)?, a(4)?).map_err(|_| REFUSED)?;
-            if n == 7 {
-                plain(a(6)?)?;
-            }
-        }
         "send" => {
             let id = a(1)?;
             cx.visible(id)?;
@@ -410,6 +391,13 @@ fn run(
             f.get("--effort").map(plain).transpose()?;
         }
         "commands" => match a(1)? {
+            // A pick of its `/` or `@` menu, for the likely picks: only an id, never a path.
+            id if n == 4 && a(2)? == "picked" => {
+                if id != "@home" {
+                    cx.visible(id)?;
+                }
+                words(a(3)?)?;
+            }
             "@home" => {
                 let f = Flags::parse(rest(2), &[("--backend", true), ("--project", true)])?;
                 plain(f.get("--backend").ok_or(REFUSED)?)?;
@@ -470,7 +458,7 @@ fn run(
         // Update [D6]: the user's tap, as on the desktop's card; a session's own checkout only.
         "source" if n == 3 && a(2)? == "update" => drop(cx.visible(a(1)?)?),
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
-        | "archive" | "rename" | "delete" | "chips" | "note" | "recover" => {
+        | "draw" | "archive" | "rename" | "delete" | "chips" | "note" | "recover" => {
             super::rows::row(cx, &mut args, need, &mut slot)?
         }
         "jobs" => {

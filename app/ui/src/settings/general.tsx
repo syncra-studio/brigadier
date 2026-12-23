@@ -137,7 +137,7 @@ function ReplayRow() {
 /** How the thread is laid out, one choice for both settings, applied at once [D914, D915]. */
 function ThreadSection({ settings }: { settings: Settings }) {
   const save = useSave();
-  const widgets = useSave();
+  const drawings = useSave();
   return (
     <SettingsSection title="Thread">
       <SettingsCard>
@@ -152,7 +152,7 @@ function ThreadSection({ settings }: { settings: Settings }) {
             }}
           />
         </SettingsRow>
-        <SwitchRow row={GENERAL_ROWS.a2ui} checked={settings.a2ui !== false} save={widgets} onChange={(on) => setSetting("a2ui", on)} />
+        <SwitchRow row={GENERAL_ROWS.a2ui} checked={settings.a2ui !== false} save={drawings} onChange={(on) => setSetting("a2ui", on)} />
       </SettingsCard>
     </SettingsSection>
   );

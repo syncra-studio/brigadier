@@ -1,1 +1,0 @@
-Widgets: a reply comparing 5+ items, numbers to chart, options to pick from or fields to fill goes in a widget, not a markdown table or list: `brigadier a2ui table|chart|form` (help first). Never for short answers, prose or diffs.

@@ -186,24 +186,6 @@ impl Thread {
         }
     }
 
-    /// The subagent row a request at row `at` is for, or asked inside.
-    fn agent_of(&self, at: usize) -> Option<usize> {
-        let row = &self.items[at];
-        let r = &row["request"];
-        let id = r["parent"].as_str().or(r["tool"].as_str())?;
-        let turn = row["turnId"].as_str().unwrap_or("");
-        // Or one of its own steps asks (Claude names the step, not the subagent).
-        let step = |c: usize| format!("{}:{id}", self.items[c]["id"].as_str().unwrap_or(""));
-        let in_log = |c: &usize| {
-            (self.items[*c]["log"].as_array().into_iter().flatten())
-                .any(|s| s["id"] == step(*c).as_str())
-        };
-        (self
-            .row_of(turn, id)
-            .or_else(|| self.children.values().copied().find(in_log)))
-        .filter(|&a| self.items[a]["kind"] == "childAgent")
-    }
-
     pub(super) fn unwait_row(&mut self, at: usize) {
         if let Some(id) = self.items[at]["request"]["id"].as_str().map(String::from) {
             self.unwait(&id);
@@ -242,8 +224,8 @@ impl Thread {
         let Some((at, c)) = self.claims.remove(cid) else {
             return;
         };
-        if self.items[at]["kind"] == "a2ui" {
-            return self.a2ui_delivered(&c);
+        if self.answerable(at) {
+            return self.answer_delivered(at);
         }
         let row = &mut self.items[at];
         if row["kind"] == "approval" {

@@ -77,12 +77,12 @@ pub(super) fn floor(q: &Queue) -> usize {
         .map_or(0, |n| n + 1)
 }
 
-/// Rejects editing rows that belong to peers, queued commands, widgets, or non-inbox handed items.
+/// Rejects editing rows that belong to peers, queued commands, answers, or non-inbox handed items.
 pub(super) fn editable(q: &Queue, qid: &str) -> io::Result<()> {
     let blocked = q.items.iter().find(|i| i.id == qid).is_some_and(|i| {
         i.origin.is_some()
             || i.command.is_some()
-            || !i.parts["a2ui"].is_null()
+            || core::answer::is(&i.parts)
             || (i.handed.is_some() && !i.inbox)
     });
     match blocked {

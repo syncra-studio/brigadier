@@ -1,11 +1,11 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { dropSent } from "../a2ui/use-surface";
 import type { Draft } from "../draft";
+import { dropAnswer } from "../draw-answer";
 import type { Overnight } from "../rows";
 import { store } from "../store";
 import type { ModelRow } from "./model";
 import { type Connections, gainsLoses } from "../words";
-import { commandGroup, fuzzyMatch } from "../menus";
+import { fuzzyMatch } from "../menus";
 
 // The composer's words, and the small formatting that picks them, for both apps [D58, D103]; each app draws them.
 
@@ -48,12 +48,8 @@ export const TOOL_LINES: [id: string, line: string][] = [
 ];
 export const WINDOWS_COMPUTER_TOOL_LINE = "Use the apps on this computer";
 
-/** The `/` menu's headings by kind, and what the menus say while empty. */
-export const KIND_HEADINGS = { command: "Commands", tool: "Tools", skill: "Skills", mcp: "MCP servers", prompt: "MCP prompts" } as const;
+/** What the menus say while empty. */
 export const MENU_NOTES = { searching: "Searching…", noResults: "No results", loading: "Loading…", noCommands: "No commands" } as const;
-
-/** A `/` row's heading: its kind's, or another agent's that runs there [D54]. */
-export const commandHeading = (command: { kind: keyof typeof KIND_HEADINGS; library?: boolean; from?: string }) => (command.from ? `From ${command.from} · runs there` : KIND_HEADINGS[commandGroup(command)]);
 
 /** The /new and /overnight commands' words; /new is also typed /clear [D54]. */
 export const NEW_SESSION_WORDS = { label: "/new", description: "Send the message as a new chat, and stay here", aliases: ["clear", "reset"] };
@@ -180,19 +176,19 @@ export const switchAsk = (name: string, fork = false, connections?: Connections 
 
 /** A message on its way that failed: `maybe`, a host was asked, so it may have gone. */
 export const failedWords = (maybe: boolean, why: string) => `${maybe ? "May have been sent" : "Not sent"} · ${why}`;
-/** A queued message Rust couldn't send; one to a worker can go to the session instead; a widget's response can only be deleted. */
-export const stuckWords = (error: string, toWorker: boolean, widget = false) =>
-  `Not sent: ${error.replace(/\.+$/, "")}. ${widget ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the chat instead." : "Edit or delete it to go on."}`;
+/** A queued message Rust couldn't send; one to a worker can go to the session instead; a drawing's answer can only be deleted. */
+export const stuckWords = (error: string, toWorker: boolean, answer = false) =>
+  `Not sent: ${error.replace(/\.+$/, "")}. ${answer ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the chat instead." : "Edit or delete it to go on."}`;
 
-/** The queued row Rust couldn't send; a widget's response refused drops the edits it sent. */
+/** The queued row Rust couldn't send; a drawing whose answer was refused is open again. */
 export function useStuck<Q extends { id: string; error?: string }>(items: readonly Q[] | undefined) {
   const stuck = items?.find((each) => each.error);
-  useEffect(() => void (stuck && dropSent(stuck.id)), [stuck?.id]);
+  useEffect(() => void (stuck && dropAnswer(stuck.id)), [stuck?.id]);
   return stuck;
 }
 
-/** Delete's reply: a widget's response taken out of the queue drops the edits it sent. */
-export const forgetQueued = (qid: string) => (reply: Record<string, unknown>) => void (reply.ok && !reply.gone && dropSent(qid));
+/** Delete's reply: a drawing whose answer was taken out of the queue is open again. */
+export const forgetQueued = (qid: string) => (reply: Record<string, unknown>) => void (reply.ok && !reply.gone && dropAnswer(qid));
 
 /** Send while the queue is paused. */
 export const pausedWords = (count: number) => ({

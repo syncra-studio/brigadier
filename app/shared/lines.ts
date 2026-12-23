@@ -1,10 +1,13 @@
 // Which rows the list draws, from the session and what the user has opened: drawing only, no thread rules.
 // Rust sends groups and work folds ready-made; this hides what a closed one covers and places the work header.
+import { baseName } from "./files";
+import { shownPictures } from "./markdown";
 import { liveLine } from "./session/turn";
 import type { Item, Session, Setup, Turn, Work, WorkFold } from "./thread";
 import { foldKind } from "./words";
 
 export type Group = Extract<Item, { kind: "group" }>;
+export type Picture = Extract<Item, { kind: "image" }>;
 
 /** Space above a row: the first row, the user's message, a steer into a running turn, a new turn, a new part of a turn,
  * the next step of an opened group, the user's message right under another (one stack, as in the CLI) [D189, D193]. */
@@ -15,7 +18,7 @@ export type Line =
   /** A finished answer's actions, after the turn's rows. */
   | { type: "marks"; id: string; gap: Gap; item: Extract<Item, { kind: "message" }>; turn: Turn | undefined }
   /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first. */
-  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
+  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
   /**
    * A group row. `steps`: what it shows opened, in one capped box; `live`: its running step or thinking, drawn under its line;
    * `members`: every step it holds, which its words say [D755].
@@ -66,8 +69,8 @@ const worked = (items: readonly Item[], at: number, turnId: string, kept: readon
   return false;
 };
 
-/** A drawn row's number in the session: a header's is its first folded row's. */
-export const numberOf = (line: Line): number | undefined => (line.type === "work" ? line.fold?.folded[0] : "item" in line ? line.item.n : undefined);
+/** A drawn row's number in the session: a header's is its first folded row's; a turn's pictures, out of their place, have none. */
+export const numberOf = (line: Line): number | undefined => (line.type === "work" ? line.fold?.folded[0] : "item" in line && !("pictures" in line) ? line.item.n : undefined);
 
 const within = (n: number | undefined, [first, last]: [number, number]) => n !== undefined && n >= first && n <= last;
 
@@ -82,12 +85,14 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   if (tail.type === "group") return Boolean(tail.live || (tail.item.run && tail.turn?.status === "running" && !tail.turn.quiet));
   const { item } = tail;
   if (item.kind === "childAgent") return (tail.batch ?? [item]).some(running);
+  if (tail.pictures) return tail.pictures.some(running) || tailLive(tail.over, last, reconnectTurn);
   if (running(item)) return true;
   if (item.kind === "reasoning") return item.streaming;
   if (item.kind === "approval") return item.decision === null;
   if (item.kind === "question") return item.answer === null && !item.withdrawn;
   if (item.kind === "switch") return item.state === "switching";
   if (item.kind === "peer") return item.state === "sending" || (item.wait && item.state === "sent" && !item.waited);
+  if (item.kind === "drawing") return item.rev === 0 && !item.failed;
   if (item.kind === "browser_handoff") return item.status === "waiting";
   if (item.kind === "notice" && "reason" in item && item.reason === "failed") return !item.resumed && reconnectTurn === item.turnId;
   return false;
@@ -186,6 +191,9 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
   let next = 0;
   let headed = false;
   let input = -1;
+  // The turn's pictures, in one row right above its reply, wherever they were made [f5].
+  let pictures: Picture[] = [];
+  let gathered = false;
   const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
   const end = () => {
     const last = out.at(-1);
@@ -211,6 +219,25 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     if (was !== undefined && was !== item.turnId) return "turn";
     return step ? "step" : "part";
   };
+  // The turn's reply, still being written too.
+  const reply = () => {
+    let text = "";
+    for (let at = starts.at(-1) ?? 0; items[at] && items[at]!.turnId === turn?.id; at++) {
+      const item = items[at]!;
+      if (!item.hidden && item.kind === "message" && item.role === "assistant" && (item.final || (isLive(turn) && at === items.length - 1))) text += `${item.text}\n\n`;
+    }
+    return text;
+  };
+  const together = () => {
+    // Made after the reply, they come under it.
+    if (!pictures.length || gathered) return;
+    gathered = true;
+    // One the reply shows itself is drawn there alone. shortcut: known by its file's name, which the CLI makes up; a copy saved under another name still shows twice.
+    const shown = new Set(shownPictures(reply()).map(baseName));
+    pictures = pictures.filter((picture) => !(picture.progress === "done" && picture.name && shown.has(picture.name)));
+    if (!pictures.length) return;
+    push({ type: "item", id: `${pictures[0]!.turnId}:pictures`, gap: gap(pictures[0]!, false), item: pictures[0]!, turn, step: false, pictures, over: out.at(-1) });
+  };
   const header = (turn: Turn, id: string, at: Item | undefined, rest: Partial<Extract<Line, { type: "work" }>>) => {
     const line: Line = { type: "work", id: seen.has(id) ? `${id}:${at?.id ?? out.length}` : id, gap: gap(null, false), turn, work: undefined, open: null, ...rest };
     push(line);
@@ -230,6 +257,7 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
   // a turn stopped or failed before any output, or with actions turned down and no fold, still says so under its input.
   const finish = () => {
     const done = turn && !isLive(turn) ? work.get(turn.id) : undefined;
+    together();
     if (turn && done) while (next < folds.length) place(turn, done, folds[next++]!);
     else if (turn && isLive(turn) && !turn.quiet && turn.workStart != null && !headed && !seen.has(workKey(turn.id))) header(turn, workKey(turn.id), undefined, {});
     else if (turn && !isLive(turn) && !headed && input >= 0 && out.length === input && (turn.status !== "done" || turn.denied)) header(turn, workKey(turn.id), undefined, {});
@@ -252,6 +280,8 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       next = 0;
       headed = false;
       input = -1;
+      pictures = [];
+      gathered = false;
       woke = opens(item) ? null : item.turnId;
     } else if (opens(item)) end();
     // With no opening message drawn (a Resume's), the header goes over its first row even when that's a steer, so the steer sits in the block [D189].
@@ -308,6 +338,10 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       continue;
     }
     group = null;
+    if (item.kind === "image") {
+      pictures.push(item);
+      continue;
+    }
     if (item.kind === "reasoning" && !thoughts) continue;
     if (item.kind === "group") {
       // Every run of steps between the agent's words, one step or many, is one group line, the same live,
@@ -334,6 +368,8 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     if (item.kind === "message" && item.role === "assistant" && item.final) {
       marks = { type: "marks", id: `${item.id}:marks`, gap: "step", item, turn };
     }
+    // Over the reply, still being written too.
+    if (item.kind === "message" && item.role === "assistant" && (item.final || (live && at === items.length - 1))) together();
     // The CLI's subagents started one after another are one row [D103].
     const last = out.at(-1);
     if (item.kind === "childAgent" && last?.type === "item" && last.item.kind === "childAgent" && last.item.turnId === item.turnId) {

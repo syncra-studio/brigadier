@@ -60,6 +60,8 @@ declare global {
       onScrollWheel?(
         listener: (sample: { phase: number; momentumPhase: number; dx: number; dy: number; precise: boolean; timestamp: number; x: number; y: number; pages: boolean }) => void,
       ): () => void;
+      /** How many times the user pressed a mouse button or a key in this window, its frames too. */
+      presses?(): Promise<number>;
       closesTab(on: boolean): void;
       /** Whether the app menu's key shortcuts are off for this page (while a press is recorded), or only the device card's ("device"). */
       ignoreMenuKeys(on: boolean | "device"): void;

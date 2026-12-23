@@ -1,0 +1,205 @@
+DRAWING IN THE CHAT
+
+You write a small piece of HTML and it appears in your reply. Plain HTML already gets the app's look.
+
+1. WHEN TO DRAW
+
+Draw when seeing or trying it beats reading it:
+- a chart, a timeline, a diagram, how something works
+- a small tool with numbers to change, such as a calculator
+- a comparison worth sorting, or a form: several answers, or one from a few choices
+
+Don't draw a short answer, prose, a list or a small plain table: write it in the reply. One open question: just ask it.
+Never draw for decoration. One drawing answers one question: leave out the rest.
+
+2. THREE STEPS
+
+1) Start:   brigadier draw start "Loan calculator"
+   A form:  brigadier draw start "Book a room" --ask "Book it"
+   It prints an id, such as d1, and the file to write. With --ask, the app puts a button with those words, and Skip,
+   under your page. The answers come as the user's message.
+2) Write your HTML to that file.
+3) Show:    brigadier draw show d1 --text "Monthly cost of a car loan, 489 for 25,000 over 5 years"
+   --text says in one or two sentences what it shows, for places that can't draw. If show names a problem, or to change
+   the drawing later, edit the same file and show again. An answered form can't change.
+
+3. RULES
+
+- Write a fragment only: no html, head or body tag. Your own <style> and <script> are fine. At most 256 KB.
+- Write real HTML, not text with \n or \" in it.
+- No network: no remote script, style, font or picture, no links, no fetch. A picture must be a data: address in the
+  file. Draw with SVG or HTML, not canvas.
+- Colours only by the classes below or the theme's variables, never your own (#fff, red, rgb), so dark and light both
+  work. Set no font and no page background. Add no shadow or gradient.
+- The app shows the title: don't write it in the page. In the reply, repeat neither the title nor the drawing.
+- No Send, Submit or Skip button: the app has them.
+- It must fit any width from 320 to 736 px, nothing cut off: no fixed width above 280 px. The page grows as tall as it
+  needs: no vh, no position: fixed, no box that scrolls up and down.
+- Every control has a <label>, every button words or an aria-label, every SVG role="img" and an aria-label.
+- All of it works by keyboard: real <button> and <input>, no clickable div. Nothing important shows only on hover.
+- The kit stops CSS motion for people who want less of it. A script that moves things must check
+  matchMedia("(prefers-reduced-motion: reduce)").matches and jump to the end.
+- Never name a script's variable top, location, document or window: the script won't run.
+- Start with real numbers in it, never an empty page. Short plain words. No emoji, no box around everything.
+
+4. WHAT THE KIT GIVES YOU
+
+Parts one after another get even room between them. In your own div, class="stack" does the same.
+
+Words
+  h2 h3 p ul ol b code hr   as usual; most need no heading
+  small, .note              small grey words
+  .muted .good .bad         grey, green, red words
+  .num                      digits of one width, for numbers that change
+
+Layout
+  .row      side by side, wraps when narrow; .end pushes a part in it to the right
+  .columns  two halves, one above the other when narrow
+  .grid     small cards, as many side by side as fit
+  .box      a quiet box around a part
+  .scroll   around a big table, to scroll it sideways
+  .wide     hidden when narrow
+
+Buttons
+  <button>Add</button>       <button class="quiet">Back</button>
+  aria-pressed="true" marks the chosen one of several
+
+Fields
+  <label>Notes<textarea name="notes"></textarea></label>    words above
+  <label class="field"><span>Name <small>As on the card</small></span><input name="name"></label>    words left
+  <label><input type="checkbox" name="rules">I agree</label>    a tick
+  <label class="field"><span>Breakfast</span><input type="checkbox" role="switch" name="breakfast"></label>   a switch
+  <label class="slider"><span>Amount</span><input type="range" name="amount" min="1" max="9"><output></output></label>
+  <select> and every input type work, but not file or password. Put the <output> after the input: the kit writes the
+  number there. Other words (25,000 or 5 years) you write yourself, also after your script moves the slider.
+
+One of several
+  Two to four short words, side by side:
+    <fieldset class="field"><legend>Beds</legend><div class="segmented">
+      <label><input type="radio" name="beds" value="double" checked>Double</label>
+      <label><input type="radio" name="beds" value="twin">Twin</label>
+    </div></fieldset>
+  Choices with a line about each:
+    <label class="choice"><input type="radio" name="when" value="today"><span><b>Today</b><small>Live by six.</small></span></label>
+  Plain ones: written as a tick, with type="radio".
+  Each group sits in a <fieldset>, the question its <legend>. To choose several: type="checkbox", one name;
+  required on the first asks for at least one.
+  In a tool: buttons with aria-pressed, as class="choice" or in a .segmented.
+
+Figures
+  <div class="stat">Interest <b>4,349</b></div>    class="stat big" for the number that matters most
+  <progress value="3" max="10" aria-label="Done"></progress>
+
+Tables
+  Plain <table> with <thead>, <tbody> and <th scope="row"> for each row's name. Numbers: class="num" on th and td.
+  Three columns fit at 320 px: give the other th and td class="wide". To sort, put a <button> in each th and add this
+  script. The kit draws the arrow.
+  const table = document.querySelector("table"), body = table.tBodies[0];
+  table.tHead.onclick = ({ target }) => {
+    if (!target.closest("button")) return;
+    const th = target.closest("th"), way = th.ariaSort === "ascending" ? -1 : 1;
+    const words = (row) => row.cells[th.cellIndex].textContent, number = (row) => words(row).replace(/[^\d.-]/g, "");
+    const order = (a, b) => th.matches(".num") ? number(a) - number(b) : words(a).localeCompare(words(b));
+    body.append(...[...body.rows].sort((a, b) => way * order(a, b)));
+    table.querySelector("[aria-sort]")?.removeAttribute("aria-sort");
+    th.setAttribute("aria-sort", way > 0 ? "ascending" : "descending");
+  };
+
+Steps
+  <ol class="flow"><li><b>Browser</b><small>Asks for the page</small></li> …</ol>
+    two to four boxes joined by arrows; downwards when narrow
+  <ol class="steps"> with the same li: a list down the page, a dot for each, for five or more
+  aria-current="step" marks where you are.
+
+Charts
+  Colours: 1 blue, 2 grey, 3 pink, 4 orange, "rest" a quiet grey. Colour the point, all else "rest"; for series take 1, 2, 3, 4.
+  .fill-1 to .fill-4, .fill-rest   SVG shapes; .line-1 and so on, SVG lines; .bg-1 and so on, HTML parts such as bars
+  .rule  a dotted grid line   .link  a line that joins two things
+  SVG <text> is small and grey; class="strong" for a name, class="on-color" for words on blue
+  <ul class="legend"><li><i class="bg-1"></i>Site <b>910</b></li></ul>    for two series or more
+  Bars, each a line of HTML:
+    <div class="row"><span style="width: 5em">Paris</span><div style="flex: 1"><i class="bg-1" style="width: 64%"></i></div><b class="num">310</b></div>
+  Timelines: a div for each lane with position: relative and a height. Its parts are <button class="bg-1 on-color"> with
+  position: absolute, left and width in %. Where a name doesn't fit, put a number and padding: 0, and show the name under
+  the chart on a press.
+  Lines and maps: SVG. Read the real width and draw again when it changes, as in 7. A viewBox shrinks the words too: only
+  for a round drawing, with width: 100% and a max-width.
+
+Theme variables, for your own CSS
+  --color-chat-foreground words, --color-muted-foreground grey words, --color-background the page, --color-fill a quiet
+  surface, --color-divider lines, --color-toggle-on blue, --color-success green, --color-destructive red
+
+5. TALKING TO THE CHAT
+
+In a form, each control with a name is sent as its label and the words the user sees: the choice, the slider's output,
+Yes or No for a tick. You do nothing for it.
+- Only what the user can see is sent. Put hidden on a question that doesn't apply, and it is neither asked nor sent.
+  Keep the whole form on one page: no steps.
+- The kit checks required, min, max, pattern and type="email" and writes what is missing under the field. Say
+  "(optional)" in the label of what may be left out. Fill in good guesses.
+- Never ask for a password, a key or a card number.
+
+  brigadier.value(name, label, value)  adds a result no control holds, such as a total, to the answer
+  brigadier.ask("Why is this slow?")   sends a question to the chat as the user's; only when they press a button that
+  says so ("Ask about this step")
+  brigadier.save(state)                keeps small JSON for when the user comes back
+  brigadier.saved                      what was kept, or null; read it as your script starts
+Controls with a name or an id are kept without save. They are put back after your script has run, and their input event
+comes again: draw on that event.
+
+6. A SHORT FORM TO COPY
+
+brigadier draw start "Book a table" --ask "Book it"
+
+<form>
+  <label class="field"><span>Day</span><input type="date" name="day" required></label>
+  <label class="field"><span>People</span><input type="number" name="people" min="1" max="12" value="2" required></label>
+  <fieldset>
+    <legend>Where would you like to sit?</legend>
+    <label class="choice"><input type="radio" name="seat" value="in" required><span><b>Inside</b><small>Quiet, by the fire.</small></span></label>
+    <label class="choice"><input type="radio" name="seat" value="out"><span><b>Outside</b><small>Under cover, dogs welcome.</small></span></label>
+  </fieldset>
+  <label>Anything we should know? (optional)<textarea name="note" rows="2"></textarea></label>
+</form>
+
+7. A CHART TO COPY
+
+brigadier draw start "Visitors this week"
+
+<ul class="legend" id="legend"></ul>
+<svg id="chart" height="200" tabindex="0" role="img" aria-label="Visitors a day. The site rose from 420 to 910, the app from 310 to 540."></svg>
+<script>
+  const labels = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  const series = [
+    { name: "Site", values: [420, 510, 480, 720, 910] },
+    { name: "App", values: [310, 330, 420, 410, 540] },
+  ];
+  const ticks = [0, 250, 500, 750, 1000];
+  const svg = document.getElementById("chart"), last = labels.length - 1;
+  const height = 200, left = 40, right = 12, above = 8, below = 28;
+  let at = last;
+  function draw() {
+    const width = svg.parentElement.clientWidth;
+    const x = (i) => left + (i / last) * (width - left - right);
+    const y = (value) => height - below - (value / ticks.at(-1)) * (height - above - below);
+    svg.setAttribute("width", width);
+    svg.innerHTML =
+      ticks.map((t) => `<line class="rule" x1="${left}" x2="${width - right}" y1="${y(t)}" y2="${y(t)}"/><text x="${left - 8}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join("") +
+      labels.map((label, i) => `<text x="${x(i)}" y="${height - 6}" text-anchor="middle">${label}</text>`).join("") +
+      series.map(({ values }, n) => `<polyline class="line-${n + 1}" points="${values.map((v, i) => `${x(i)},${y(v)}`).join(" ")}"/><circle class="fill-${n + 1}" cx="${x(at)}" cy="${y(values[at])}" r="5"/>`).join("");
+    document.getElementById("legend").innerHTML = `<li>${labels[at]}</li>` +
+      series.map(({ name, values }, n) => `<li><i class="bg-${n + 1}"></i>${name} <b>${values[at]}</b></li>`).join("");
+  }
+  const show = (i) => { at = Math.max(0, Math.min(last, i)); draw(); };
+  svg.onpointerdown = svg.onpointermove = ({ offsetX }) => show(Math.round(((offsetX - left) / (svg.clientWidth - left - right)) * last));
+  svg.onkeydown = ({ key }) => { if (key === "ArrowLeft") show(at - 1); if (key === "ArrowRight") show(at + 1); };
+  new ResizeObserver(draw).observe(svg.parentElement);
+</script>
+
+8. BEFORE YOU SHOW IT
+
+- Does it answer the question at first sight, before anyone presses anything?
+- Is it a fragment, with no network and no colour of your own? Does it fit 320 px?
+- Are the numbers right? Work one out by hand. Does each example fit the min and max of its slider?
+- Has every control a label, and does it all work by keyboard?
+- No title, no Send button, and nothing in the reply that the drawing already says?

@@ -62,6 +62,7 @@ export function words(item: Item): string {
   if (out !== undefined) return out;
   const fields =
     item.kind === "message" ? [item.role === "assistant" ? unmarked(item.text) : item.text]
+    : item.kind === "a2ui" ? [unmarked(item.text ?? "")]
     : item.kind === "notice" ? ["text" in item ? item.text : ""]
     : item.kind === "reasoning" ? [item.heading, item.text]
     : item.kind === "tool" ? [item.name, (item.step ?? "other") === "other" ? "" : item.input] // another tool's row shows only its name

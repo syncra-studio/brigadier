@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { BlockList } from "node:net";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -289,25 +290,48 @@ const ASSETS: Record<string, string> = {
   otf: "font/otf",
 };
 
+const HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+  "Content-Security-Policy":
+    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms",
+};
+
+const HTML = "text/html; charset=utf-8";
+// What the page's own scroller takes, as `inner` in the thread has it, stays the page's.
+const WHEEL = '<script>addEventListener("wheel", (e) => e.defaultPrevented || e.ctrlKey || e.shiftKey || (e.deltaY < 0 && e.composedPath().some((n) => n.scrollTop > 0)) || parent.postMessage({ brigadier: 1, type: "wheel", x: e.deltaX, y: e.deltaY }, "*"), { passive: true })</script>';
+const DRAWING_HEAD = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script>' + WHEEL + "</head><body>";
+
 /**
  * Serves a page of designs at `mockup://<session>/p<n>/page` from `sessions/<session>/board/pages/<n>.html`, and an older
  * board frame's own page at `mockup://<session>/<frame>/page` from `board/<frame>/page.html`, with the files beside it at
- * `mockup://<session>/<frame>/<name>`: each sandboxed, with the helper before anything of its own.
+ * `mockup://<session>/<frame>/<name>`: each sandboxed, with the helper before anything of its own. A drawing's page is at
+ * `mockup://<session>/<drawing>/<revision>`, with no network: the kit and the theme's tokens, then the fragment kept at
+ * `sessions/<session>/drawings/<drawing>/<revision>.html`.
  */
-export function serveMockupPages(dataDir: string): void {
+export function serveMockupPages(dataDir: string, uiDist: string, theme: string): void {
+  const tokens = `:root {\n  color-scheme: ${/^:root \{\s*color-scheme: (\w+);/m.exec(theme)![1]};${/^@theme static \{([\s\S]*?)^\}/m.exec(theme)![1]}}`;
+  const drawn = async (session: string, drawing: string, name: string): Promise<Response> => {
+    if (name === "theme.css") return new Response(tokens, { headers: { ...HEADERS, "Content-Type": ASSETS.css! } });
+    const kit = name === "kit.css" || name === "kit.js";
+    if (!kit && !/^[1-9]\d{0,8}$/.test(name)) return new Response(null, { status: 404 });
+    const file = kit ? path.join(uiDist, "draw", name) : path.join(dataDir, "sessions", session, "drawings", drawing, `${name}.html`);
+    const text = await readFile(file, "utf8").catch(() => null);
+    if (text === null) return new Response(null, { status: 404 });
+    return new Response(kit ? text : `${DRAWING_HEAD}${text}</body></html>`, { headers: { ...HEADERS, "Content-Type": kit ? ASSETS[name.slice(4)]! : HTML } });
+  };
   const handler = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const [, frame = "", name = "", ...rest] = url.pathname.split("/");
+    if (rest.length > 0 || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host)) return new Response(null, { status: 404 });
+    if (/^d\d{1,9}$/.test(frame)) return drawn(url.host, frame, name);
     const page = name === "page";
-    const type = page ? "text/html; charset=utf-8" : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
-    if (rest.length > 0 || !type || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) || !(page ? /^[fp]\d{1,9}$/ : /^f\d{1,9}$/).test(frame)) {
-      return new Response(null, { status: 404 });
-    }
+    const type = page ? HTML : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
+    if (!type || !(page ? /^[fp]\d{1,9}$/ : /^f\d{1,9}$/).test(frame)) return new Response(null, { status: 404 });
     const file = path.join(dataDir, "sessions", url.host, "board", ...(frame.startsWith("p") ? ["pages", `${frame.slice(1)}.html`] : [frame, page ? "page.html" : name]));
     const fetched = await net.fetch(pathToFileURL(file).toString()).catch(() => null);
     if (!fetched?.ok) return new Response(null, { status: 404 });
-    const headers = new Headers({ "Content-Type": type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
-    headers.set("Content-Security-Policy", `${DESIGN_CSP}; sandbox allow-scripts allow-forms`);
+    const headers = { ...HEADERS, "Content-Type": type, "Content-Security-Policy": `${DESIGN_CSP}; sandbox allow-scripts allow-forms` };
     return new Response(page ? withHelper(await fetched.text(), PIN) : fetched.body, { status: 200, headers });
   };
   protocol.handle("mockup", handler);
@@ -320,7 +344,8 @@ const presses = new WeakMap<Electron.WebContents, number>();
 /** Guards sandboxed `mockup:` iframes and local preview iframes hosted inside the app page: each stays on its own origin. */
 export function guardMockupFrames(contents: Electron.WebContents): void {
   contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
-  // The user's presses, in its frames too: a page can forge a link's message, not the press before it.
+  // The user's presses, in its frames too: a page can forge a link's message, not the press before it, and a drawing sends
+  // one message for each (thread/drawing-frame.tsx).
   const pressed = () => void presses.set(contents, (presses.get(contents) ?? 0) + 1);
   contents.on("before-mouse-event", (_event, mouse) => mouse.type === "mouseDown" && pressed());
   contents.on("before-input-event", (_event, input) => input.type === "keyDown" && !input.isAutoRepeat && pressed());
@@ -330,6 +355,8 @@ export function guardMockupFrames(contents: Electron.WebContents): void {
     if (details.isMainFrame) return;
     const { frame, initiator, url } = details;
     const own = frame?.url ?? "";
+    // A drawing may load itself again: it keeps what was filled in.
+    if (own === url && /^mockup:\/\/[^/]+\/d\d/.test(own)) return;
     if (fromDesign(frame) || fromDesign(initiator)) return details.preventDefault();
     if (url.startsWith("mockup:")) {
       if (initiator !== contents.mainFrame) details.preventDefault();

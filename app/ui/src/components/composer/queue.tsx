@@ -65,7 +65,7 @@ export function QueueCard({
 }) {
   const { shown, move } = useHeldOrder(items, onMove);
   if (items.length === 0) return null;
-  const movable = (each: QueuedMessage) => !each.fixed && !each.widget && !["local", "uncertain", "unadded", "delivered"].includes(each.state);
+  const movable = (each: QueuedMessage) => !each.fixed && !each.answer && !["local", "uncertain", "unadded", "delivered"].includes(each.state);
   const movableCount = shown.filter(movable).length;
   return (
     <RailItem label={QUEUE_WORDS.label}>
@@ -252,8 +252,8 @@ function QueueRow({
       <TooltipIconButton tooltip={item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage} side="top" className="text-muted-foreground" disabled={local || (item.state === "delivered" && !item.refused)} onClick={() => onRemove(item.id)}>
         <Trash />
       </TooltipIconButton>
-      {/* A widget's response is only deleted: its choices change in its widget. */}
-      {!item.widget && (
+      {/* A drawing's answer is only deleted: it changes on its drawing. */}
+      {!item.answer && (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={QUEUE_WORDS.actions} className="text-muted-foreground aria-expanded:bg-fill" />}>
             <DotsHorizontal />

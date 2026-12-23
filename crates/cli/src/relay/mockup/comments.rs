@@ -66,7 +66,13 @@ pub(super) fn marked(dir: &Path, b: &Board, only: Option<&str>) -> String {
                 (None, _) => ":".into(),
             };
             for p in pins {
-                out += &format!("\n- {}, at {},{}: {}", p.n, p.x.round(), p.y.round(), p.text);
+                out += &format!(
+                    "\n- {}, at {},{}: {}",
+                    p.n,
+                    p.x.round(),
+                    p.y.round(),
+                    p.text
+                );
             }
         }
     }

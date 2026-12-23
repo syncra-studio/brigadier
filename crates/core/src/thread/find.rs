@@ -104,7 +104,7 @@ fn unmarked(text: &str) -> String {
 fn words(item: &Value) -> Vec<std::borrow::Cow<'_, str>> {
     let text = |key: &str| item[key].as_str();
     let fields: Vec<Option<&str>> = match item["kind"].as_str() {
-        Some("message") if item["role"] == "assistant" => {
+        Some(kind) if kind == "a2ui" || (kind == "message" && item["role"] == "assistant") => {
             return text("text")
                 .map(|t| vec![unmarked(t).into()])
                 .unwrap_or_default();

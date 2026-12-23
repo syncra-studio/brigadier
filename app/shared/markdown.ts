@@ -7,7 +7,7 @@ export type Node = {
   type: string;
   tagName?: string;
   value?: string;
-  properties?: { className?: unknown; dataAt?: number; dataRef?: string; dataCallout?: string };
+  properties?: { className?: unknown; dataAt?: number; dataRef?: string; dataCallout?: string; checked?: boolean };
   data?: { meta?: string };
   position?: { start: { offset?: number }; end: { offset?: number } };
   children?: Node[];
@@ -118,9 +118,9 @@ export function fenceWalk(): (line: string) => string | null {
 
 /**
  * A reply's shape, repaired where agents slip, so the prompt needn't spell it out [D525, D529, D530]: a shell
- * block's `$ ` prompts go, only the first warning stays a callout, a `#` or `##` heading reads as `###`, and a
- * line that starts in bold reads plain. A link to a file whose path has a space, left bare, isn't one to Markdown
- * and showed as written: its path goes in `<>`, one still streaming too.
+ * block's `$ ` prompts go, only the first warning stays a callout, and a `#` heading reads as a section's `##`.
+ * A link to a file whose path has a space, left bare, isn't one to Markdown and showed as written: its path goes
+ * in `<>`, one still streaming too.
  */
 export function tidy(text: string): string {
   const codeAt = fenceWalk();
@@ -136,8 +136,7 @@ export function tidy(text: string): string {
         return line;
       }
       return line
-        .replace(/^#{1,2} /, "### ")
-        .replace(/^\*\*([^*\n]+)\*\*/, "$1")
+        .replace(/^# /, "## ")
         .replace(/\]\(((?:file:\/\/)?\/[^()<>"]* [^()<>"]*)(?:\)|$)/g, "](<$1>)");
     })
     .join("\n");
@@ -416,6 +415,19 @@ export function refPaths(text: string): string[] {
   const words = [...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish);
   const targets = linkTargets(text).map((target) => target.replace(LINE, "")).filter((target) => !target.startsWith("#"));
   return [...new Set([...targets, ...words])].slice(0, 200);
+}
+
+/** The targets of the pictures a reply's text shows as it is drawn: none in a fence, an inline code or an html tag. */
+export function shownPictures(text: string): string[] {
+  const codeAt = fenceWalk();
+  const prose = tidy(text)
+    .split("\n")
+    .map((line) => (codeAt(line) === null ? line : ""))
+    .join("\n")
+    .replace(/\[[^\]\n]*\](?=[(\[])/g, "[]")
+    .replace(CODE, "` `")
+    .replace(/<[a-z][\w-]*\s[^>\n]*=[^>\n]*>/gi, "");
+  return prose.split("![](").slice(1).flatMap((rest) => linkTargets(`[](${rest}`).slice(0, 1));
 }
 
 // What Rust's `paths` last found of each session's words, while the app runs: an answer drawn again (its session opened
