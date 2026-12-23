@@ -116,9 +116,9 @@ function Pins({ pins, next, size, page, commenting, onUnder, onAdd, onRemove }: 
   );
 }
 
-type DrawnProps = { board: Board; design: BoardDesign; size: { width: number; height: number }; rounded: boolean; live: boolean; commenting: boolean; page: RefObject<Page | null> };
+type DrawnProps = { board: Board; design: BoardDesign; size: { width: number; height: number }; rounded: boolean; live: boolean; shown: boolean; commenting: boolean; page: RefObject<Page | null> };
 /** One design in its place, with its comments: those waiting over the message field, and those sent and still to be dealt with (once one is, its design is drawn again). */
-function Drawn({ board, design, size, rounded, live, commenting, page }: DrawnProps) {
+function Drawn({ board, design, size, rounded, live, shown, commenting, page }: DrawnProps) {
   const { id, mac } = useThreadSession();
   const { chips } = forMac(mac);
   const waiting = useSyncExternalStore(chips.chips.subscribe, () => chips.of(id));
@@ -132,7 +132,7 @@ function Drawn({ board, design, size, rounded, live, commenting, page }: DrawnPr
   };
   return (
     <View style={[s.design, size, rounded && s.rounded]}>
-      {live ? <LiveDesign id={designKey(mac, id, board.id ?? 0, design.name)} design={design} page={page} onSide={setSide} /> : null}
+      {live ? <LiveDesign id={designKey(mac, id, board.id ?? 0, design.name)} design={design} shown={shown} page={page} onSide={setSide} /> : null}
       <Pins pins={pins.filter((pin) => pin.state !== "done")} next={next} size={size} page={wide} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
     </View>
   );
@@ -224,7 +224,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
     const shown = index === at;
     const away = (index - at + count) % count;
     // The ones a step away are ready before they're asked for.
-    const live = <Drawn board={board} design={each} size={{ width, height: heightOf(each) }} rounded={screen === "desktop"} live={away <= 1 || away === count - 1} commenting={commenting && shown && !off} page={shown ? page : other} />;
+    const live = <Drawn board={board} design={each} size={{ width, height: heightOf(each) }} rounded={screen === "desktop"} live={away <= 1 || away === count - 1} shown={shown} commenting={commenting && shown && !off} page={shown ? page : other} />;
     if (swipe) return <View key={each.name} style={{ width: room, alignItems: "center" }}>{live}</View>;
     return (
       <Animated.View key={each.name} pointerEvents={shown ? "auto" : "none"} accessibilityElementsHidden={!shown} style={[s.layer, { opacity: shown ? 1 : 0, zIndex: shown ? 1 : 0 }, !still && FADE]}>

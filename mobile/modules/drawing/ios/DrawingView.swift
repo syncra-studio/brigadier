@@ -26,7 +26,8 @@ enum Pages {
             return
         }
         guard UIApplication.shared.applicationState != .background else { return }
-        let near = shown.map { (view: $0, away: $0.away) }.filter { $0.away.gap <= ($0.view.alive ? 1.5 : 1) }.sorted { $0.away.middle < $1.away.middle }
+        // Those to be seen come before the ones waiting beside them, and a sheet's before what it covers.
+        let near = shown.map { (view: $0, away: $0.away, rank: ($0.shown ? 0 : 1, -$0.sheets, $0.away.middle)) }.filter { $0.away.gap <= ($0.view.alive ? 1.5 : 1) }.sorted { $0.rank < $1.rank }
         let keep = near.enumerated().filter { $0.offset < few || ($0.offset < most && $0.element.away.gap == 0) }.map(\.element.view)
         // The far ones go first, so no more than these are ever alive.
         for view in shown where !keep.contains(view) { view.drop() }
@@ -46,6 +47,8 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     var kept = ""
     /// A mockup design's address after its `#` (app/shared/design.ts): empty for a drawing.
     var design = ""
+    /// Not one that only waits, out of sight, beside the one shown.
+    var shown = true
 
     private var web: WKWebView?
     private var wide: NSKeyValueObservation?
@@ -88,6 +91,18 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         let at = convert(bounds, to: window)
         let high = window.bounds.height
         return (max(0, -at.maxY, at.minY - high) / high, abs(at.midY - high / 2) / high)
+    }
+
+    /// How many sheets up it is: 0 in the thread.
+    var sheets: Int {
+        var (depth, found) = (0, 0)
+        var up = window?.rootViewController?.presentedViewController
+        while let sheet = up {
+            depth += 1
+            if isDescendant(of: sheet.view) { found = depth }
+            up = sheet.presentedViewController
+        }
+        return found
     }
 
     override func didMoveToWindow() {

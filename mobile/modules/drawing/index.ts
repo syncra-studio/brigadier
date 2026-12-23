@@ -14,6 +14,8 @@ export const DrawingView = requireNativeViewManager("Drawing") as ComponentType<
     kept: string;
     /** A mockup design's address after its `#`: it may then load over https, but from nothing on this phone or its network. */
     design?: string;
+    /** False for one that waits out of sight beside the one shown: those shown stay alive first. */
+    shown?: boolean;
     /** What the page said, as JSON, not checked. */
     onSaid: (event: { nativeEvent: { said: string } }) => void;
     /** The user is in a field `top` down the page. */

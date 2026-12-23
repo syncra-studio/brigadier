@@ -37,7 +37,7 @@ function useHtml(url: string): string | null {
   return html;
 }
 
-type Props = { design: BoardDesign; id: string; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void };
+type Props = { design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void };
 
 /** A design, live in the box it's given. `id`: `designKey`. `page` gets it, for `under`. */
 export function LiveDesign(props: Props) {
@@ -45,7 +45,7 @@ export function LiveDesign(props: Props) {
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ design, id, page, onSide, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ design, id, shown, page, onSide, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
   const html = useHtml(url);
@@ -92,6 +92,7 @@ function DesignPage({ design, id, page, onSide, onAgain }: Props & { onAgain: ()
           page={html}
           kept={kept}
           design={url.split("#")[1] ?? ""}
+          shown={shown}
           accessibilityLabel={name}
           pointerEvents={ready ? "auto" : "none"}
           style={[s.page, broken && s.hidden]}
