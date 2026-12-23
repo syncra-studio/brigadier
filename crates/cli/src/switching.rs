@@ -276,7 +276,11 @@ fn attempt(
                 json!({"ok": false, "error": "bad_account", "message": "Pick another account of this agent."}),
             );
         }
-        target = Some((a, pick.to_string(), None, None));
+        // A model waiting for the next turn goes with them, unless it was picked on another login.
+        let model = (f.picked.as_ref())
+            .filter(|p| p.goes(b, pick, Some(&p.model)))
+            .map(|p| p.model.clone());
+        target = Some((a, pick.to_string(), model, None));
         // A worker's receipt and outcome name the account the user moved it to [D3018].
         if let Some(l) = link.as_ref().filter(|l| l.ran.is_object()) {
             ran = l.ran.clone();

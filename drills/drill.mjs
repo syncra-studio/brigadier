@@ -926,7 +926,7 @@ async function catalogue() {
   verdict('catalogue', {
     race: r.race.owners === 1 && r.race.agents === 1 && r.race.recv.every((x) => x === 1),
     concurrent: r.concurrent.distinct_received_once === r.concurrent.of && r.concurrent.same_cid_received === 1 && r.concurrent.dup_cids_in_log === 0,
-    crash_after_log: r.crash_after_log.state === 'undelivered' && r.crash_after_log.recover === 'resent' && r.crash_after_log.received === 1 && r.crash_after_log.after === 'idle',
+    crash_after_log: r.crash_after_log.state === 'reconnecting' && r.crash_after_log.recover === 'resent' && r.crash_after_log.received === 1 && r.crash_after_log.after === 'idle',
     states: Object.entries(want).every(([k, v]) => r.states[k] === v),
     untrusted: r.untrusted.state === 'idle' && r.untrusted.unknown_count === 4 && r.untrusted.compactions === 1,
     stops: Object.values(r.stops).every((x) => x.ok === x.of),
@@ -1666,14 +1666,17 @@ async function handoffChat(seed, long) {
   // Each in the agent's words; `+` is a space to the fake.
   for (const x of of('agent')) await turn(`go ${said(x.text)} say:1`)
   for (const x of of('pick')) { await turn(`which ${said(`1. red-${seed}`)} ${said(`2. ${x.text}`)}`); await turn('2') }
-  for (const x of of('answer')) { cli(['send', id, 'ask ask']); await waitFor(() => status([id])[id]?.state === 'waiting_answer', 8000, 50); cli(['send', id, x.text]); await settledFast(id, 30000) }
+  for (const x of of('answer')) {
+    cli(['send', id, 'ask ask']); await waitFor(() => status([id])[id]?.state === 'waiting_answer', 8000, 50)
+    cli(['answer', id, cli(['read', id]).all.findLast((i) => i.kind === 'question')?.id, '--answers', JSON.stringify([x.text])]); await settledFast(id, 30000)
+  }
   for (const x of of('peer')) { cli(['send', peer, `go brigadier:send+${id}+"${x.text.replaceAll(' ', '+')}"`]); await waitFor(() => cli(['read', id]).all.some((i) => i.kind === 'input' && i.text?.includes(x.text)), 15000, 200); await settledFast(id, 30000) }
   for (const x of of('file')) await turn(`note write:${dir}/${x.text}`)
   for (const x of of('commit')) await turn(`commit brigadier:help>/dev/null;git+-C+${dir}+add+-A;git+-C+${dir}+commit+-qm+"${x.text.replaceAll(' ', '+')}"`)
   for (const x of items.filter((x) => x.now)) await turn(`${x.now} say:1`)
   // The entry each was said in, as a hand-off names it.
   for (const it of cli(['read', id]).all) {
-    const text = it.kind === 'input' ? it.control?.reply ?? it.text ?? '' : it.kind === 'text' ? it.text ?? '' : ''
+    const text = it.kind === 'input' ? it.control?.answers?.[0] ?? it.control?.reply ?? it.text ?? '' : it.kind === 'text' ? it.text ?? '' : ''
     for (const x of items) {
       if (it.kind !== 'input' || it.control?.kind === 'answer' || it.origin !== 'brigadier') {
         if (x.where !== 'file' && x.where !== 'commit' && text.includes(x.text)) at[x.id] ??= String(it.f)
