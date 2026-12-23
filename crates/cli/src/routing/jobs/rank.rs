@@ -54,7 +54,7 @@ fn best_access_tier(
 }
 
 /// Whether `e` belongs to the best available plan access tier for `job_id` (static-seeded agents
-/// and empty catalogs pass).
+/// and empty catalogs pass), and for `quick` is one it compares.
 pub(super) fn in_best_tier(rules: &[Value], groups: &[Value], job_id: &str, e: &Value) -> bool {
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
     let draw = job_id == IMAGES_ID;
@@ -66,7 +66,9 @@ pub(super) fn in_best_tier(rules: &[Value], groups: &[Value], job_id: &str, e: &
     let Some(tier) = best_access_tier(rules, groups, (!draw).then_some(job_id), draw) else {
         return true;
     };
+    let same = |x: &Value| x["agent"] == e["agent"] && x["model"] == e["model"];
     model_of(groups, agent, id).is_some_and(|m| access_tier(m) == tier)
+        && (job_id != QUICK_ID || rank_job(rules, groups, job_id).iter().any(same))
 }
 
 fn allowed_models<'a>(rules: &[Value], agent: &str, ms: &'a [Value]) -> Vec<&'a Value> {
@@ -156,7 +158,7 @@ fn cmp_opt_score(a: (Option<f64>, bool, usize), b: (Option<f64>, bool, usize)) -
 /// Ranks default job entries from cached benchmark scores matched to each enabled agent's live
 /// catalog, skipping barred models. Static adapter seeds (the test agent) keep their explicit
 /// order; real agents without a comparable score fall back to their allowed CLI default. `quick`
-/// compares only each agent's small fast model.
+/// compares only each agent's small fast model, and the defaults only where no agent has one.
 pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<Value> {
     let board = load(&active_dir());
     let mut static_entries: Vec<(u8, usize, Value)> = Vec::new();
@@ -170,6 +172,7 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
         by_maker: Vec<(&'static str, String, f64, bool)>,
     }
     let mut dynamic: Vec<Candidate> = Vec::new();
+    let mut fast: BTreeSet<usize> = BTreeSet::new();
 
     let best_tier = best_access_tier(rules, groups, Some(job_id), false);
 
@@ -210,11 +213,12 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
         let mut def = (live.iter().chain(&allowed).copied())
             .find(|m| m["default"] == true)
             .or_else(|| live.first().copied());
-        if job_id == "quick" {
+        if job_id == QUICK_ID {
             // Only the agent's small fast model, as its adapter names it.
             let small = a.cheap(def.map(|m| str_of(m, "id")), &to_infos(&allowed));
             def = small
                 .and_then(|id| allowed.iter().copied().find(|m| str_of(m, "id") == id))
+                .inspect(|_| _ = fast.insert(ai))
                 .or(def);
             live = def.into_iter().collect();
         }
@@ -264,6 +268,9 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
         }
     }
 
+    if !fast.is_empty() {
+        dynamic.retain(|c| fast.contains(&c.ai));
+    }
     dynamic.sort_by(|a, b| {
         cmp_opt_score((a.score, a.is_default, a.ai), (b.score, b.is_default, b.ai))
     });

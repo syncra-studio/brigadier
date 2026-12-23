@@ -111,7 +111,7 @@ function JobSpot({ row, groups, roomy, coder, does, onHot }: { row: Row; groups:
         : !scored
           ? "No benchmark scores for these yet."
           : isQuick
-            ? "Compares each agent's fast model by its computer use score."
+            ? "Compares each agent's fast model by computer use."
             : job.on
               ? `Ranked on benchmarks for ${job.on}.`
               : "Ranked on overall benchmarks.";
@@ -192,11 +192,11 @@ function JobSpot({ row, groups, roomy, coder, does, onHot }: { row: Row; groups:
                 {isQuick && scored && (
                   <>
                     {" "}
-                    Scores from{" "}
+                    Scores come from{" "}
                     <a href="https://llm-stats.com" target="_blank" rel="noreferrer" className="text-link hover:underline">
                       LLM Stats
                     </a>
-                    .
+                    , or are estimated from general benchmarks where it has none.
                   </>
                 )}
                 {entries.length > 1 && " Press another model to use it instead."}

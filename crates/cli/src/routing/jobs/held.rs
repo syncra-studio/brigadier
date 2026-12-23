@@ -228,10 +228,11 @@ fn pick(
     rec: &mut Value,
     ready: bool,
 ) -> Vec<Value> {
-    // One held since before the job's own benchmark chose is chosen afresh, once, unless the user
-    // switched back to it.
+    // One held since before the job's own benchmark chose is chosen afresh, once, unless it's the one
+    // the user switched back to.
     if ready && rec["scored"] != true && rank::scored_on_main(id) {
-        if let Some(o) = rec.as_object_mut().filter(|o| !o.contains_key("back")) {
+        let theirs = same(&rec["undo"]["held"]["from"], &rec["first"]);
+        if let Some(o) = rec.as_object_mut().filter(|_| !theirs) {
             for k in ["first", "from", "undo"] {
                 o.remove(k);
             }
