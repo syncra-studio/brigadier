@@ -4847,8 +4847,9 @@
 /* Every design of a set in one place, as tall as the tallest: the next fades in over the last, which goes once covered. */
 .design-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  align-items: start;
+  align-items: center;
   & > * {
     grid-area: 1 / 1;
     opacity: 0;

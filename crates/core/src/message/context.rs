@@ -148,8 +148,13 @@ pub fn lines(f: &Value) -> Vec<String> {
                     n.map(|n| format!(" \"{}\"", said(&n.into()))),
                 );
                 l += &format!(
-                    " · design {f}{} on screen: \"this\" and \"it\" mean this one, so \"build this\" is `brigadier mockup build {f}`; never ask which",
-                    n.unwrap_or_default()
+                    " · design {f}{} {}: \"this\" and \"it\" mean this one, so \"build this\" is `brigadier mockup build {f}`; never ask which",
+                    n.unwrap_or_default(),
+                    if m["away"] == true {
+                        "last on screen"
+                    } else {
+                        "on screen"
+                    }
                 )
             }
             (None, Some(n)) => l += &format!(" · design \"{}\"", said(&n.into())),

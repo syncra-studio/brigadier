@@ -55,7 +55,7 @@ function snapshot(owner: string): Record<string, unknown> {
   // The device the user sees: the panel's in front, else one in a corner or its own window.
   const device = (panel.open && panel.device && views.active) || views.pips[0]?.device || views.windows[0]?.device;
   const review = tab?.kind === "review" ? shown('[data-slot="review-tab"]') : undefined;
-  const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? sideFocus() : tab ? undefined : cardFocus();
+  const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? sideFocus() : tab ? undefined : cardFocus(owner);
   return {
     screen: settingsOpen() ? "settings" : "session",
     space: activeSpace(),
@@ -71,14 +71,19 @@ function snapshot(owner: string): Record<string, unknown> {
   };
 }
 
-/** The design in the chat the user sees most of. */
-function cardFocus() {
+/** By session, the design its chat showed last: sending "build this" scrolls the card away. */
+const lastSeen = new Map<string, ReturnType<typeof designOf>>();
+
+/** The design in the chat the user sees most of, else the one they saw last. */
+function cardFocus(owner: string) {
   const seen = (el: Element) => {
     const { top, bottom } = el.getBoundingClientRect();
     return (el as HTMLElement).offsetParent ? Math.min(bottom, innerHeight) - Math.max(top, 0) : 0;
   };
   const [card] = [...document.querySelectorAll('[data-slot="design-card"]')].filter((el) => seen(el) > 0).sort((a, b) => seen(b) - seen(a));
-  return designOf(card);
+  if (card) lastSeen.set(owner, designOf(card));
+  const last = lastSeen.get(owner);
+  return card || !last ? last : { ...last, away: true };
 }
 
 /** The design selected in the Mockups tab in front. */

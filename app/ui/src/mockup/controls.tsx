@@ -106,7 +106,7 @@ export function ControlRow({ session, board, designs, at, onAt, commenting, onCo
   const step = (by: number) => onAt((at + by + designs.length) % designs.length);
   const arrow = "h-full! w-9! rounded-none! text-muted-foreground hover:text-foreground";
   return (
-    <div className="relative z-10 flex h-8.5 items-center justify-between gap-2 animate-fade-in">
+    <div className="relative z-10 flex h-8.5 items-center justify-between gap-2">
       <div className="flex w-19 min-w-8.5"><Round tooltip={side.tooltip} onClick={side.onClick}>{side.icon}</Round></div>
       <div className={cx(QUIET, "flex h-8.5 min-w-0 items-center rounded-capsule")}>
         <TooltipIconButton tooltip="Previous" shortcut="←" side="top" disabled={designs.length < 2} onClick={() => step(-1)} className={cx(arrow, "rounded-s-capsule!")}><ChevronLeft /></TooltipIconButton>
