@@ -438,29 +438,60 @@ fn stamp(path: &Path, index: &str) -> String {
 
 /// Proposed: the viewer reads this much of a file, as the old app did.
 const FILE_MAX: u64 = 1024 * 1024;
+/// A table is read whole up to this much, so its last rows are there too; a reply holds 64 MB at most.
+const TABLE_MAX: u64 = 16 * 1024 * 1024;
 
-/// A checkout file as the viewer shows it [D1002]: `{size, text, truncated}`, text null for a
-/// binary file; `{gone: true}` once it's not there.
-pub fn read_file(checkout: &Checkout, rel: &str) -> io::Result<Value> {
-    read_shown(&inside(checkout, rel)?, rel)
+/// A checkout file as the viewer shows it [D1002], as [`read_shown`] gives it. `whole` reads a table past the usual
+/// cut (never for the phone); `known`, the `stamp` of the read the viewer has, gives `{same: true}` while it's that one.
+pub fn read_file(
+    checkout: &Checkout,
+    rel: &str,
+    whole: bool,
+    known: Option<&str>,
+) -> io::Result<Value> {
+    shown(&inside(checkout, rel)?, rel, whole, known)
 }
 
 /// Any file as the viewer shows it, `rel` its name in errors: a sent attachment too [D2104].
 pub fn read_shown(path: &Path, rel: &str) -> io::Result<Value> {
+    shown(path, rel, true, None)
+}
+
+/// `{size, text, truncated, at, stamp}`: text null for a binary file, `at` its place on this computer, `stamp` new once
+/// it's written again; `{gone: true}` once it's not there.
+fn shown(path: &Path, rel: &str, whole: bool, known: Option<&str>) -> io::Result<Value> {
     use std::io::Read;
-    let file = match File::open(path) {
-        Ok(file) => file,
+    let meta = match fs::metadata(path) {
+        Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(json!({"gone": true})),
         Err(e) => return Err(e),
     };
-    let meta = file.metadata()?;
+    let stamp = crate::os::stamp(&meta);
+    if known == Some(&stamp) {
+        return Ok(json!({"same": true}));
+    }
+    let ext = (path.extension().and_then(|e| e.to_str())).map(str::to_ascii_lowercase);
+    let ext = ext.as_deref();
+    // A Mac document can be a folder that Finder shows as one file.
+    if meta.is_dir() && matches!(ext, Some("pages" | "key" | "numbers" | "rtfd")) {
+        return Ok(
+            json!({"size": null, "text": null, "truncated": false, "at": path, "stamp": stamp}),
+        );
+    }
     if !meta.is_file() {
         return err(format!("{rel} is not a file"));
     }
+    let max = if whole && matches!(ext, Some("csv" | "tsv")) {
+        TABLE_MAX
+    } else {
+        FILE_MAX
+    };
     let mut bytes = vec![];
-    file.take(FILE_MAX).read_to_end(&mut bytes)?;
+    File::open(path)?.take(max).read_to_end(&mut bytes)?;
     let binary = bytes[..bytes.len().min(8000)].contains(&0);
     // A cut can split a character, and a file may not be UTF-8 at all.
     let text = (!binary).then(|| String::from_utf8_lossy(&bytes).into_owned());
-    Ok(json!({"size": meta.len(), "text": text, "truncated": meta.len() > FILE_MAX}))
+    Ok(
+        json!({"size": meta.len(), "text": text, "truncated": meta.len() > max, "at": path, "stamp": stamp}),
+    )
 }

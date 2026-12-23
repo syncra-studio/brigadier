@@ -244,7 +244,8 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
             done
         }
         "file" => {
-            let mut file = git::read_file(&checkout, word(1)?)?;
+            let known = flag(args, "--known");
+            let mut file = git::read_file(&checkout, word(1)?, has(args, "--whole"), known)?;
             file["ignored"] = files::ignored(&checkout, word(1)?).into();
             json!({"ok": true, "file": file})
         }

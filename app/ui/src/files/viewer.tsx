@@ -1,69 +1,32 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
+import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
-import { ErrorLine } from "../components/error-line";
+import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { Segmented } from "../components/segmented";
 import { Skeleton } from "../components/skeleton";
-import { FolderOpen } from "../icons";
+import { showToast } from "../components/toast";
+import { ChatCompose, FolderOpen, Globe } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { matches as isShortcut } from "../shortcuts";
 import { ask } from "../daemon";
 import { readFrom, sourceArgs, type Target, useGit } from "../panel/git";
-import { openFile } from "../shell/tab-store";
+import { askAbout } from "../session/files";
+import { CHAT, openFile, openTab, selectTab } from "../shell/tab-store";
 import { FileLinks, Markdown } from "../thread/markdown";
 import "../thread/markdown.css";
 import { CodeLines } from "./code-lines";
+import { openIn, OpenWith } from "./open-with";
+import { system } from "./system";
+import { FileCard, isMedia, Media } from "./system-view";
+import { TableView } from "./table";
 import { baseName, dirName } from "./tree";
 import type { FileRead } from "./types";
-import { fileManager, PICTURE } from "../../../shared/files";
+import { FILE_WORDS, fileManager, formatBytes, PAGE_FILE, TABLE_FILE } from "../../../shared/files";
 
-/** A PDF in Chromium's own viewer [D146]: by `url` (an attachment's), or a checkout's read as its images are, again on each read. */
-function PdfFrame({ url, target, path, file }: { url?: string; target: Target | null; path: string; file: unknown }) {
-  const [src, setSrc] = useState(url);
-  const [error, setError] = useState<string | null>(null);
-  const from = target && JSON.stringify(target);
-  useEffect(() => {
-    if (url || !target) return;
-    let live = true;
-    let made: string | undefined;
-    ask({ op: "run", args: sourceArgs(target, "image", path) }, (reply) => {
-      if (!live) return;
-      if (!reply.ok) return setError(String(reply.error ?? "Couldn't show this PDF."));
-      // As a blob: the page's own, so the frame needs no `data:` and its address stays short.
-      const bytes = Uint8Array.from(atob(String(reply.url).slice(String(reply.url).indexOf(",") + 1)), (c) => c.charCodeAt(0));
-      setError(null);
-      setSrc((made = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }))));
-    });
-    return () => {
-      live = false;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [url, from, path, file]);
-  if (error) return <ErrorLine size="sm" error={error} className="p-4" />;
-  return src ? <iframe src={src} title={baseName(path)} className="min-h-0 w-full flex-1 border-0" /> : <div aria-busy className="flex-1" />;
-}
-
-/** A picture centred in the tab: by `url` (an attachment's), or a checkout's read as a `data:` URL, again on each read. */
-function Picture({ url, target, path, file }: { url?: string; target: Target | null; path: string; file: unknown }) {
-  const [src, setSrc] = useState<string | null | undefined>(url);
-  const from = target && JSON.stringify(target);
-  useEffect(() => {
-    if (url) return setSrc(url);
-    let live = true;
-    void imageUrl(target, path).then((made) => live && setSrc(made));
-    return () => {
-      live = false;
-    };
-  }, [url, from, path, file]);
-  if (src === null) return <ErrorLine size="sm" error="Couldn't show this image." className="p-4" />;
-  return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-      {src ? <img src={src} alt={baseName(path)} className="max-h-full max-w-full object-contain" /> : <div aria-busy className="flex-1" />}
-    </div>
-  );
-}
+export { formatBytes };
 
 /**
  * A file tab, ported from the old FileTabView [D48, D1002]: one of the checkout's files, read only, with its line
@@ -71,20 +34,18 @@ function Picture({ url, target, path, file }: { url?: string; target: Target | n
  * file (step 2.17), so this view only shows `read`.
  */
 
-const MB = 1024 * 1024;
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
+/** Text only by its bytes: a document the system draws. */
+const RICH = /\.rtf$/i;
 type View = "formatted" | "source";
 const VIEWS = [
   { value: "formatted", label: "Formatted" },
   { value: "source", label: "Source" },
 ] as const;
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < MB) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * MB) return `${(bytes / MB).toFixed(1)} MB`;
-  return `${(bytes / (1024 * MB)).toFixed(1)} GB`;
-}
+const TABLE_VIEWS = [
+  { value: "formatted", label: "Table" },
+  { value: "source", label: "Text" },
+] as const;
 
 /** `href` from the file at `path`, as a checkout path: from its folder, or the root for `/…`; never above the root. */
 function within(path: string, href: string): string {
@@ -104,34 +65,31 @@ const imageUrl = (target: Target | null, path: string) =>
 
 export function FileViewer({
   owner,
+  chat,
+  mention,
   path,
   read,
+  again,
   line = null,
   reveal = 0,
   active,
-  onReveal,
-  pdf,
-  video,
-  image,
 }: {
   /** Whose checkout the file is in, so its relative links and images are its; left out for a file that isn't a checkout's. */
   owner?: string;
+  /** Whose tabs it's among: a page opens beside it, and a question about it goes in this chat's message. */
+  chat: string;
+  /** The path the agent knows it by, to ask about it; left out for one that's still in the message. */
+  mention?: string;
   /** The file's path in the checkout. */
   path: string;
   read: FileRead;
+  /** Reads it once more. */
+  again: () => void;
   /** A line to mark and bring into view, asked again with a new `reveal`. */
   line?: number | null;
   reveal?: number;
   /** The tab is in front: ⌘F and ⌃G are its. */
   active: boolean;
-  /** Shows the file in Finder; left out where there's nothing to show. */
-  onReveal?: () => void;
-  /** A PDF's own address (an attachment's); a checkout's PDF is read to show. */
-  pdf?: string;
-  /** A video attachment's own address, played inline instead of "Binary file not shown". */
-  video?: string;
-  /** A picture attachment's own address; a checkout's picture is read to show. */
-  image?: string;
 }) {
   const file = read.state === "read" ? read.file : null;
   // A read that answers within a moment shows with no skeleton before it, as VS Code's does [D1310].
@@ -143,8 +101,8 @@ export function FileViewer({
     const timer = setTimeout(() => setSlow(true), 150);
     return () => clearTimeout(timer);
   }, [loading, path]);
-  // A markdown file opens drawn, as the thread draws it; a line asked for, ⌘F or ⌃G shows its source, where they work.
-  const markdown = MARKDOWN.test(path);
+  // A markdown file opens drawn, as the thread draws it, and a CSV as a table; a line asked for, ⌘F or ⌃G shows the text, where they work.
+  const views = MARKDOWN.test(path) ? VIEWS : TABLE_FILE.test(path) ? TABLE_VIEWS : null;
   const [view, setView] = useState<View>(line === null ? "formatted" : "source");
   const asked = `${path}:${line}:${reveal}`;
   const [seen, setSeen] = useState(asked);
@@ -152,7 +110,7 @@ export function FileViewer({
     setSeen(asked);
     if (line !== null || !seen.startsWith(`${path}:`)) setView(line === null ? "formatted" : "source");
   }
-  const formatted = markdown && view === "formatted";
+  const formatted = views !== null && view === "formatted";
   const { target: watched, version } = useGit();
   const target = readFrom(watched, owner);
   const from = target && JSON.stringify(target);
@@ -168,59 +126,126 @@ export function FileViewer({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active, formatted]);
+  const updated = useUpdated(path, file?.stamp);
+  const askAboutIt = () => {
+    if (!askAbout(chat, { kind: "mention", type: "file", id: mention!, label: mention! })) return void showToast("This chat has no message box to ask in.");
+    selectTab(chat, CHAT);
+  };
+  const showPage = async () => {
+    const url = await system.page(file!.at);
+    if (url) openTab(chat, "browser", url);
+    else showToast("Couldn't show this file as a page.", { tone: "error", report: false });
+  };
+  // By its name, as a PDF needn't hold a NUL for the binary test.
+  const media = isMedia(path);
+  const text = media || RICH.test(path) ? null : (file?.text ?? null);
   return (
     <div data-slot="file-tab" className="flex min-h-0 flex-1 flex-col">
-      <CodeFileHeader path={path} gone={read.state === "gone"} onReveal={onReveal}>
-        {markdown && file?.text != null && <Segmented label="View" value={view} options={VIEWS} onChange={setView} />}
-        {file && <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(file.size)}</span>}
+      <CodeFileHeader
+        path={path}
+        gone={read.state === "gone"}
+        actions={
+          <>
+            {file && <OpenWith at={file.at} />}
+            {mention !== undefined && (
+              <TooltipIconButton tooltip={FILE_WORDS.ask} size="icon-sm" onClick={askAboutIt}>
+                <ChatCompose />
+              </TooltipIconButton>
+            )}
+          </>
+        }
+      >
+        {updated && (
+          <span role="status" className="shrink-0 text-xs text-muted-foreground">
+            Updated
+          </span>
+        )}
+        {views && text !== null && <Segmented label="View" value={view} options={views} onChange={setView} />}
+        {PAGE_FILE.test(path) && file && (
+          <Button variant="soft" size="xs" onClick={() => void showPage()}>
+            <Globe />
+            Show page
+          </Button>
+        )}
+        {file && file.size !== null && <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(file.size)}</span>}
       </CodeFileHeader>
       {loading && !slow ? (
         <div aria-busy className="flex-1" />
       ) : loading ? (
         <div aria-busy className="flex flex-col gap-2 px-4 py-3">
+          <p role="status" className="text-xs text-muted-foreground">
+            {FILE_WORDS.opening}
+          </p>
           {["w-1/3", "w-1/2", "w-2/5", "w-3/5", "w-1/4", "w-1/2"].map((width, index) => (
             // The same widths repeat; their order never changes.
             <Skeleton key={index} className={`h-3 ${width}`} />
           ))}
         </div>
       ) : read.state === "gone" ? (
-        <p className="m-auto p-4 text-sm text-muted-foreground">{read.carried ? "This file isn't in this chat's copy" : "This file was deleted or moved"}</p>
+        <Stopped title={read.carried ? "This file isn't in this chat's copy" : FILE_WORDS.gone} detail={read.carried ? undefined : FILE_WORDS.goneDetail} again={again} />
       ) : read.state === "failed" ? (
-        <ErrorLine size="sm" error={read.error} className="p-4" />
-      ) : /\.pdf$/i.test(path) && (pdf || target) ? (
-        // By its name, as a PDF needn't hold a NUL for the binary test.
-        <PdfFrame url={pdf} target={target} path={path} file={file} />
-      ) : PICTURE.test(path) && (image || target) ? (
-        <Picture url={image} target={target} path={path} file={file} />
-      ) : video ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-          <video src={video} controls playsInline className="max-h-full max-w-full rounded-control" />
-        </div>
-      ) : file!.text === null ? (
-        <p className="p-4 text-sm text-muted-foreground">Binary file not shown</p>
+        <Stopped title={FILE_WORDS.failed} detail={read.error} again={again} />
+      ) : media ? (
+        <Media key={file!.at} file={file!} path={path} />
+      ) : text === null ? (
+        <FileCard file={file!} path={path} />
+      ) : text === "" ? (
+        <EmptyState variant="centered" as="div" title={FILE_WORDS.empty} className="m-auto" />
       ) : (
         <>
           {file!.truncated && (
             <p className="shrink-0 border-b border-border px-4 py-1.5 text-xs text-muted-foreground">
-              Showing the first {formatBytes(file!.text.length)} of {formatBytes(file!.size)}
+              This file is too large to show whole: here is the first {formatBytes(text.length)} of {formatBytes(file!.size ?? 0)}.{" "}
+              <Button variant="link-blue" size="inline" onClick={() => void openIn(file!.at)}>
+                Open the whole file
+              </Button>
             </p>
           )}
-          {formatted && (
+          {formatted && views === TABLE_VIEWS && <TableView key={path} text={text} path={path} truncated={file!.truncated} />}
+          {formatted && views === VIEWS && (
             <div data-selectable className="min-h-0 flex-1 overflow-y-auto">
               <div className="mx-auto w-full max-w-reading px-6 py-6 text-chat text-foreground">
                 <FileLinks value={links}>
-                  <Markdown text={file!.text} keep={`file:${path}`} />
+                  <Markdown text={text} keep={`file:${path}`} />
                 </FileLinks>
               </div>
             </div>
           )}
           <div className={cx("flex min-h-0 flex-1 flex-col", formatted && "hidden")}>
-            <CodeLines text={file!.text} path={path} line={line} reveal={reveal} active={active} />
+            <CodeLines text={text} path={path} line={line} reveal={reveal} active={active} />
           </div>
         </>
       )}
     </div>
   );
+}
+
+/** Why there's no file to show, and a way to look again. */
+function Stopped({ title, detail, again }: { title: string; detail?: string; again: () => void }) {
+  return (
+    <div className="m-auto flex max-w-reading flex-col items-center gap-2 p-4">
+      <EmptyState variant="centered" as="div" title={title} detail={detail} />
+      <Button variant="soft" size="sm" onClick={again}>
+        {FILE_WORDS.again}
+      </Button>
+    </div>
+  );
+}
+
+/** True for a few seconds after the file at `path` is written again while it's open. */
+function useUpdated(path: string, stamp: string | undefined): boolean {
+  const last = useRef({ path, stamp });
+  const [updated, setUpdated] = useState(false);
+  useEffect(() => {
+    const before = last.current;
+    last.current = { path, stamp };
+    setUpdated(false);
+    if (before.path !== path || !before.stamp || !stamp || before.stamp === stamp) return;
+    setUpdated(true);
+    const timer = setTimeout(() => setUpdated(false), 4000);
+    return () => clearTimeout(timer);
+  }, [path, stamp]);
+  return updated;
 }
 
 /** A file's header: its icon, its name bold and its folder grey, then `children`, Copy path, Reveal in Finder and `actions`. */
