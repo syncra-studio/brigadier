@@ -1,12 +1,13 @@
 // The board outside its tab: the tab's working mark, and its card in the thread.
 import { useContext, useEffect, useState } from "react";
 
-import { featureId, statusWords } from "../../../shared/board";
+import { featureId, PAST_CARD, statusWords, tabWords, titled } from "../../../shared/board";
 import { boardStatus, type Board } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
 import { SidebarClock } from "../icons";
+import { Grid } from "../icons/tab";
 import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { setView, useBoardOf, useFeaturesOf, useViewOf } from "./board";
@@ -15,7 +16,7 @@ import { BoardCard } from "./card";
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
 export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
 
-/** On a Mockups tab, the session tabs' own marks for that app area: a spinner while it draws or builds,
+/** On a Mockups tab, in short words what that app area is doing, then the session tabs' own marks for it: a spinner while it draws or builds,
  *  a usage limit's grey clock while it waits on one, the blue dot once it waits on the user and the tab hasn't been looked at since, else nothing. */
 export function BoardTabMark({ session, feature, selected }: { session: string; feature?: number; selected: boolean }) {
   const fid = useBoardOf(session, (board) => (board ? featureId(board) : (feature ?? 0)), feature);
@@ -23,17 +24,30 @@ export function BoardTabMark({ session, feature, selected }: { session: string; 
   const unread = unseen && !selected;
   const phase = useBoardOf(session, (board) => (board ? boardStatus(board).phase : undefined), feature);
   const words = useBoardOf(session, (board) => (board ? statusWords(boardStatus(board)) : ""), feature);
+  const short = useBoardOf(session, (board) => (board ? tabWords(boardStatus(board), unread) : ""), feature);
   useEffect(() => {
     if (selected && unseen) setView(session, (view) => ({ unseen: { ...view.unseen, [fid]: false } }));
   }, [selected, unseen, session, fid]);
-  if (phase === "drawing" || phase === "building") return <SidebarMark mark="working" label={words} />;
-  if (phase === "waiting")
-    return (
+  const mark =
+    phase === "drawing" || phase === "building" ? (
+      <SidebarMark mark="working" label={words} />
+    ) : phase === "waiting" ? (
       <span role="img" aria-label={words} className={ROW_SLOT}>
         <SidebarClock className="size-icon-md text-muted-foreground" />
       </span>
+    ) : (
+      unread && <SidebarMark mark="unread" label={words} />
     );
-  return unread ? <SidebarMark mark="unread" label={words} /> : null;
+  return (
+    <>
+      {short && (
+        <span data-slot="mockup-doing" data-long={short.length > 8 || undefined} className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+          {short}
+        </span>
+      )}
+      {mark}
+    </>
+  );
 }
 
 /** What one of the board's agents said as it finished: a quiet line, one row until it's opened. */
@@ -72,5 +86,13 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     return found ? isMultiArea(found, all) : false;
   });
   if (!board) return null;
+  // Changed again further down: its card is there now, and this says where it was.
+  if (item.card === "past")
+    return (
+      <button className="flex min-w-0 cursor-pointer items-center gap-2 rounded-control text-start text-sm text-muted-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => openBoard(session, fid)}>
+        <Grid className="size-icon-sm shrink-0" />
+        <span className="truncate">{titled(board, PAST_CARD)}</span>
+      </button>
+    );
   return <BoardCard session={session} board={board} multiArea={multiArea} offline={thread?.offline} onOpen={(feature) => openBoard(session, feature)} />;
 }

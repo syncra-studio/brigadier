@@ -3120,6 +3120,17 @@
     }
   }
 }
+/* Room for its name alone: what a Mockups tab is doing stays in its spinner and its hover title. */
+@container session-tab (width < 250px) {
+  .session-tab > [role="tab"] > [data-slot="mockup-doing"][data-long] {
+    display: none;
+  }
+}
+@container session-tab (width < 180px) {
+  .session-tab > [role="tab"] > [data-slot="mockup-doing"] {
+    display: none;
+  }
+}
 /* Too narrow for its title: its icon alone, centred, and no ×, so a click there only ever picks the tab. The front
    one stays wide and keeps its ×. */
 @container session-tab (width < 100px) {
@@ -3128,7 +3139,7 @@
     &::after {
       min-width: 0;
     }
-    & > :is(.tab-title, [data-slot="browser-your-turn"]) {
+    & > :is(.tab-title, [data-slot="browser-your-turn"], [data-slot="mockup-doing"]) {
       display: none;
     }
   }
@@ -4640,6 +4651,10 @@
 .frame-starting > .frame-page {
   opacity: 0.35;
 }
+/* A whole drawing being changed: its last picture quieter, the making look over it. */
+.frame-changing > .frame-page {
+  opacity: 0.45;
+}
 .frame-slide {
   animation: frame-slide 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -4666,6 +4681,7 @@
 .frame-making {
   position: absolute;
   inset: 0;
+  background-image: radial-gradient(circle, var(--color-foreground) calc(1px * var(--inv)), transparent calc(1.5px * var(--inv)));
   background-size: calc(12px * var(--inv)) calc(12px * var(--inv));
 }
 .frame-live {
@@ -4729,8 +4745,8 @@
   & > * {
     flex-shrink: 0;
   }
-  /* The name gives way first, down to its smallest, then alone on the narrowest row. */
-  & > .frame-name {
+  /* The name gives way first, down to its smallest, then alone on the narrowest row; what is being drawn with it. */
+  & > :is(.frame-name, .frame-status) {
     flex-shrink: 1;
   }
 }
@@ -4751,7 +4767,7 @@
   }
 }
 @container (width < 360px) {
-  .frame-row > .frame-status,
+  .frame-row:has(.frame-continue, .frame-reload) > .frame-status,
   .frame-row:has(.frame-continue, .frame-reload, .frame-build-group) > .frame-ideas {
     display: none;
   }
@@ -4767,6 +4783,7 @@
   }
 }
 @container (width < 275px) {
+  .frame-row > .frame-status,
   .frame-row > .frame-ideas,
   .frame-row > .frame-continue,
   .frame-row > .frame-reload {
@@ -5023,6 +5040,10 @@
     pointer-events: auto;
     /* A picture whole, at any width. */
     object-fit: contain;
+  }
+  /* Its box is at screen size already. */
+  & .frame-making {
+    --inv: 1;
   }
 }
 /* The thread's Mockups card ("Pictures first", mockup/card.tsx): fixed picture heights and responsive

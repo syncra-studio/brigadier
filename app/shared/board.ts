@@ -1,6 +1,6 @@
 // The Mockups board's view rules and words, for both apps: its card's frames, its frames' tags and
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
-import { boardStatus, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
+import { boardStatus, nextVersion, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
 /** Every feature of a session's pushed board, in the order they were started. */
 export const features = (board: Board | null | undefined): Board[] => (board ? [board, ...(board.more ?? [])].sort((a, b) => featureId(a) - featureId(b)) : []);
@@ -12,8 +12,24 @@ export const titled = (board: Board, words: string) => [board.title, words].filt
 export function boardTabTitle(board: Board | null | undefined, unread = false): string {
   if (!board) return "";
   const status = boardStatus(board);
-  const active = status.phase === "drawing" || status.phase === "building" || status.phase === "waiting" || unread;
-  return active ? titled(board, statusWords(status)) : board.title;
+  return tabWords(status, unread) ? titled(board, statusWords(status)) : board.title;
+}
+/** The short words beside a Mockups tab's name: while at work, held or unseen, as its mark; else none. */
+export function tabWords(status: BoardStatus, unread: boolean): string {
+  switch (status.phase) {
+    case "drawing":
+      return drawingWords(status, " ");
+    case "building":
+      return "Building";
+    case "waiting":
+      return "Waiting";
+    case "ready":
+      return unread ? "Ready for you" : "";
+    case "stopped":
+      return unread ? (status.failed ? "Failed" : "Stopped") : "";
+    case "built":
+      return "";
+  }
 }
 /** Once a direction is picked, the feature's others are drawn dimmed. A board from before features may hold several in one,
  *  so there only the picked one's own round is. */
@@ -36,11 +52,16 @@ export const boardBuilt = (board: Board) => board.phase === "built";
 export const cardFrames = (board: Board) =>
   board.picked ? board.frames.filter((f) => f.kind === "built" || (f.id === board.picked && !boardBuilt(board))) : board.frames;
 
+/** What is being drawn: the coming version, or how many of the first ones are ready. */
+function drawingWords({ next, ready, of }: Extract<BoardStatus, { phase: "drawing" }>, gap: string): string {
+  if (next.every((n) => n !== null)) return next.length === 1 ? `Drawing version ${next[0]}` : `Drawing ${next.length} new versions`;
+  return of === 1 ? "Drawing" : `Drawing${gap}${ready} of ${of} ready`;
+}
 /** The board's status in words: its minichat and the phone say the same. */
 export function statusWords(status: BoardStatus): string {
   switch (status.phase) {
     case "drawing":
-      return `Drawing · ${status.ready} of ${status.of} ready`;
+      return drawingWords(status, " · ");
     case "building":
       return `Building ${status.name}`;
     case "waiting":
@@ -54,10 +75,37 @@ export function statusWords(status: BoardStatus): string {
   }
 }
 
+/** Where a feature's card was before a change brought it further down its thread. */
+export const PAST_CARD = "changed again below";
+
 const TAGS = ["Your components", "Your components + new pieces", "New look"] as const;
 /** A frame's tag: how far it strays from the project's design. */
 export const frameTag = (f: BoardFrame) => (f.kind === "built" ? "Built from your components" : TAGS[f.level]);
 export const FRAME_STATE: Record<BoardFrame["state"], string> = { drawing: "Drawing", ready: "Ready", failed: "Failed", stopped: "Stopped" };
+/** An idea asked for that no designer has taken up yet. */
+export const notStarted = (board: Board | null, f: BoardFrame) => f.kind === "direction" && f.state === "drawing" && !f.good && !f.url && !f.shot && !f.step && !!board && !agentOf(board, f.id);
+/** Whether a frame is being drawn or built now, or waits for it at a usage limit: a built one goes on being built for a change. */
+export function frameWork(board: Board | null, f: BoardFrame): "working" | "waiting" | null {
+  const agent = board ? agentOf(board, f.id) : undefined;
+  if (notStarted(board, f)) return null;
+  if (f.state !== "drawing" && !(f.kind === "built" && f.state === "ready" && (agent?.state === "working" || agent?.state === "waiting"))) return null;
+  return agent?.state === "waiting" ? "waiting" : "working";
+}
+/** What a frame's being made into or how that ended, in words; none once it's ready. */
+export function frameWords(board: Board | null, f: BoardFrame): string {
+  const agent = board ? agentOf(board, f.id) : undefined;
+  const next = nextVersion(f);
+  const work = frameWork(board, f);
+  if (work === "waiting") return agent!.line;
+  if (work) {
+    return [f.kind === "built" ? "Building" : next ? `Drawing version ${next}` : "Drawing", f.step].filter(Boolean).join(" · ");
+  }
+  if (notStarted(board, f)) return "Not started";
+  if (f.state === "failed" && next) return `Version ${next} failed · version ${f.version ?? 1} kept`;
+  // Stopped mid-change, Rust puts its last whole page back.
+  if (f.state === "ready") return f.good && f.kind === "direction" && !board?.picked && agent?.state === "stopped" ? `Kept version ${f.version ?? 1}` : "";
+  return FRAME_STATE[f.state];
+}
 
 /** An agent's state once it isn't working (null while it is). */
 export function agentState(agent: BoardAgent): string | null {

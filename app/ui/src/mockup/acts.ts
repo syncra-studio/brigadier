@@ -37,18 +37,21 @@ export function act(session: string, ask: BoardAsk, now?: (board: Board) => Boar
   });
 }
 
-/** Starts building a direction: shows "Building" + "Stop building" at once, settled by Rust. */
+/** Starts building a direction: shows it picked and the card building at once, settled by Rust. */
 export function buildFrame(session: string, frame: string): Promise<boolean> {
   return act(session, { verb: "build", frame }, (root) =>
     mapFeatures(root, (each) => (each.frames.some((f) => f.id === frame) ? { ...each, phase: "building", picked: frame, frames: each.frames.filter((f) => f.kind !== "built") } : each)),
   );
 }
 
-/** Stops a building frame: puts all back and clears the pick at once, leaving nothing marked. */
+/** Stops a build: puts all back and clears the pick at once, leaving nothing marked. A change after it was built stops
+ *  alone: the build stays. */
 export function stopBuilding(session: string, frame: string): Promise<boolean> {
   return act(session, { verb: "stop", frame }, (root) =>
     mapFeatures(root, (each) => {
-      if (!each.frames.some((f) => f.id === frame) && each.picked !== frame) return each;
+      const its = each.frames.find((f) => f.id === frame);
+      if (!its) return each;
+      if (its.kind === "built" && its.state === "ready") return { ...each, agents: each.agents.map((a) => (a.frame === frame && a.state === "working" ? { ...a, state: "stopped" } : a)) };
       return {
         ...each,
         phase: "designed",
