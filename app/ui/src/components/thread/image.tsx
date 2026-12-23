@@ -166,19 +166,30 @@ export function ReplyVideo({ src, alt, owner, keep }: { src: string; alt?: strin
   );
 }
 
+/** A reply's pictures by their paths, each once it's read: undefined until then. */
+export function useReplyPictures(owner: string, keep: string, srcs: readonly string[]): (Picture | undefined)[] {
+  const streaming = useContext(Streaming);
+  const keys = srcs.map((src) => `${owner}\n${keep}\n${src}`);
+  const [read, setRead] = useState<Readonly<Record<string, Picture | undefined>>>(() => Object.fromEntries(keys.map((key) => [key, pictures.get(key)?.picture])));
+  const got = keys.map((key) => read[key]);
+  useEffect(() => {
+    let live = true;
+    keys.forEach((key, at) => {
+      const picture = got[at];
+      if (picture && !again(picture, streaming)) return;
+      void pictureOf(key, owner, srcs[at]!, streaming).read.then((picture) => live && setRead((was) => ({ ...was, [key]: picture })));
+    });
+    return () => void (live = false);
+    // `got` changes only as `read` does.
+  }, [keys.join("\n"), streaming, read]);
+  return got;
+}
+
 /** A thread's image by a path on disk or in its checkout, from the session's own copy, drawn as one the agent makes; nothing until it can be. */
 export function ReplyImage({ src, alt, title, owner, keep }: { src: string; alt?: string; title?: string; owner: string; keep: string }) {
   const inLink = useContext(InLink);
-  const key = `${owner}\n${keep}\n${src}`;
-  const streaming = useContext(Streaming);
-  const [picture, setPicture] = useState(() => pictures.get(key)?.picture);
+  const [picture] = useReplyPictures(owner, keep, [src]);
   const [broken, setBroken] = useState(false);
-  useEffect(() => {
-    if (picture && !again(picture, streaming)) return;
-    let live = true;
-    void pictureOf(key, owner, src, streaming).read.then((read) => live && setPicture(read));
-    return () => void (live = false);
-  }, [key, streaming, picture]);
   if (!picture) return null;
   const { name, url, size, at } = picture;
   const reveal = at ? () => revealIn(owner, at) : undefined;

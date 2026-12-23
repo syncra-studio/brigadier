@@ -11,11 +11,13 @@ import { macNow } from "../link";
 import { thread } from "../mac/mac";
 import { forgetImage, ThreadImage, Viewer } from "../thread/Image";
 import { AttachmentSheet } from "../thread/Attachment";
+import { PictureGrid } from "../thread/PictureGrid";
 import { ViewImage } from "../thread/view-image";
 import { color, radius } from "../theme";
 import { refusal } from "./powers";
 import { absolute, IMAGE_FILE } from "../../../app/shared/files";
 import { pathOf } from "../../../app/shared/markdown";
+import type { Named } from "../../../app/shared/picture-rows";
 import { store } from "../../../app/shared/store";
 
 // Every ask's number, unique in the app.
@@ -30,7 +32,7 @@ const NONE: readonly Viewed[] = [];
 const viewed = store<ReadonlyMap<string, readonly Viewed[]>>(new Map());
 
 /** The reply's own images: where its Markdown draws them, and whether it is still being written. */
-const Inline = createContext<{ at: string; streaming: boolean; show: (path: string) => void } | null>(null);
+export const Inline = createContext<{ at: string; streaming: boolean; show: (path: string) => void } | null>(null);
 
 /** The reply's text with its images drawn and paths to tap, a tap's wait or refusal under it; `keep`, the reply's id. */
 export function ReplyImages({ keep, streaming = false, children }: { keep: string; streaming?: boolean; children: ReactNode }) {
@@ -123,6 +125,32 @@ export function InlineImage({ src, alt, fallback }: { src: string; alt: string; 
       {each?.error ? <Text style={st.error}>{each.error}</Text> : <ActivityIndicator color={color.mutedForeground} style={{ alignSelf: "flex-start" }} />}
       <Text style={st.name} numberOfLines={1}>{alt || path.split("/").pop()}</Text>
     </View>
+  );
+}
+
+/** A reply's own images that follow each other, as the grid: each its square from the start, one that can't be read its name and the Mac's words in it. */
+export function InlineImages({ pictures }: { pictures: readonly Named[] }) {
+  const inline = useContext(Inline);
+  const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
+  const seen = useSyncExternalStore(viewed.subscribe, () => (inline && viewed.get().get(inline.at)) || NONE);
+  const each = pictures.map(({ src }) => seen.find((one) => one.inline && one.path === pathOf(src)));
+  // Again when a read fails, as InlineImage's.
+  useEffect(() => pictures.forEach(({ src }) => inline?.show(pathOf(src))), [inline?.at, inline?.streaming, pictures.map(({ src }) => src).join("\n"), each.map((one) => one?.failed).join()]);
+  const nameOf = (at: number) => pictures[at]!.alt || pathOf(pictures[at]!.src).split("/").pop()!;
+  return (
+    <PictureGrid
+      pictures={each.map((one, at) => (one?.id ? { owner, attachment: one.id, label: nameOf(at) } : null))}
+      other={(at) =>
+        each[at]?.error ? (
+          <>
+            <Text style={st.name} numberOfLines={2}>{nameOf(at)}</Text>
+            <Text style={[st.name, { color: color.destructive }]} numberOfLines={3}>{each[at]!.error}</Text>
+          </>
+        ) : (
+          <ActivityIndicator accessibilityLabel={nameOf(at)} color={color.mutedForeground} />
+        )
+      }
+    />
   );
 }
 

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row as ListRow } from "../../../app/shared/rows";
+import { pathsSeen, subscribePaths } from "../../../app/shared/markdown";
 import type { Item, Session } from "../../../app/shared/thread";
 import { failure } from "../../../app/shared/session/run";
 import { duration, hhmm } from "../../../app/shared/words";
@@ -212,7 +213,7 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
   const reviewers = useReviewers(worker.id);
   const review = reviewers.find(onHand);
   const items = useMemo(() => (session ? workerThread(session.items, new Set(reviewers.map((each) => each.id))).rest : []), [session?.items, reviewers]);
-  const { lines, toggle } = useLines(items, session);
+  const { lines, toggle } = useLines(worker.id, items, session);
   // Its rows are the worker's own: what they do goes to it, not the lead.
   const ctx = useMemo(() => ({ id: worker.id, mac: macNow(), session }), [worker.id, session]);
   // shortcut: the sheet is a ScrollView, so only the newest rows are drawn, a page more per tap; a list that recycles them would need its own sheet.
@@ -257,12 +258,13 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
 }
 
 /** A thread's rows as the sheet draws them, each group opening on its own. shortcut: the rows the phone holds (the newest page). */
-function useLines(items: readonly Item[], session: Pick<Session, "turns" | "work"> | null) {
+function useLines(id: string, items: readonly Item[], session: Pick<Session, "turns" | "work"> | null) {
   const make = useMemo(lineMaker, []);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const turns = useMemo(() => new Map((session?.turns ?? []).map((turn) => [turn.id, turn])), [session?.turns]);
   const work = useMemo(() => new Map((session?.work ?? []).map((each) => [each.turnId, each])), [session?.work]);
-  const lines: RowLine[] = make(items as Item[], turns, work, opened);
+  const found = useSyncExternalStore(subscribePaths, () => pathsSeen<{ path: string; at?: string }>(id));
+  const lines: RowLine[] = make(items as Item[], turns, work, opened, false, found);
   const toggle = useCallback((id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id))), []);
   return { lines, toggle };
 }
@@ -310,7 +312,7 @@ function ReviewBlock({ reviewer, busy, onEnd }: { reviewer: Worker; busy: boolea
     };
   }, [reviewer.id, onHand(reviewer) ? Math.floor((reviewer.heardAt ?? 0) / PEEK_MS) : reviewer.kind]);
   const work = useMemo(() => reviewWork(session?.items ?? []), [session?.items]);
-  const { lines, toggle } = useLines(work, session);
+  const { lines, toggle } = useLines(reviewer.id, work, session);
   const ctx = useMemo(() => ({ id: reviewer.id, mac: macNow(), session }), [reviewer.id, session]);
   const live = onHand(reviewer);
   const now = useSecond(live);
