@@ -168,17 +168,23 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
         bar.current?.querySelector("button")?.focus();
       } else if (!inside && !event.metaKey && !event.ctrlKey && !event.shiftKey && !["Meta", "Control", "Alt"].includes(event.key)) hide();
     };
-    // The thread following its end moves it along; the user's own scroll hides it.
-    const moved = () => place.current();
+    // The thread following its end moves it along, and slides there with no event to tell it; the user's own scroll hides it.
+    let [last, frame] = ["", 0];
+    const follow = () => {
+      const selection = getSelection();
+      const words = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+      const now = [words?.top, words?.left, words?.right, words?.bottom, innerWidth, innerHeight].join();
+      if (now !== last) place.current();
+      last = now;
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
     window.addEventListener("keydown", key, true);
     window.addEventListener("wheel", hide, { capture: true, passive: true });
-    window.addEventListener("scroll", moved, true);
-    window.addEventListener("resize", moved);
     return () => {
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("wheel", hide, true);
-      window.removeEventListener("scroll", moved, true);
-      window.removeEventListener("resize", moved);
+      cancelAnimationFrame(frame);
     };
   }, [open]);
   if (!shown) return null;
