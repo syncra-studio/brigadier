@@ -180,14 +180,29 @@ type Head = { el: HTMLElement; at: DOMRect; scroll: number; box: Element | null 
 /** The list showing, where each of its rows was, folds done, and its folders' rows. */
 let seen: { id: string; list: HTMLElement; busy: boolean; tops: Map<string, number>; heads: Map<string, Head> } | null = null;
 let due = false;
+let glideFrame = 0;
 /** Every folder ever drawn here: only one never seen before is new, not one a space change or a filter shows again; a folder that shows by itself is new when it says so (`data-new`). */
 const known = new Set<string>();
 
 /** Rows of space `id`'s `list` moving to their place or coming in, less what a fold moves; not as the space changes. */
 export function glide(list: HTMLElement, id: string) {
   due = false;
+  if (glideFrame) {
+    cancelAnimationFrame(glideFrame);
+    glideFrame = 0;
+  }
+  // Switching spaces plays no row-move animation; capture the baseline after paint so the switch skips forced layout.
+  if (seen?.id !== id) {
+    shifts.clear();
+    seen = { id, list, busy: true, tops: new Map(), heads: new Map() };
+    glideFrame = requestAnimationFrame(() => {
+      glideFrame = 0;
+      if (list.isConnected && seen?.id === id && seen.list === list) glide(list, id);
+    });
+    return;
+  }
   // Not as it loads: a list empty once loaded is a list.
-  const was = seen?.id === id && !seen.busy ? seen.tops : null;
+  const was = !seen.busy ? seen.tops : null;
   const tops = new Map<string, number>();
   const heads = new Map<string, Head>();
   const made: HTMLElement[] = [];

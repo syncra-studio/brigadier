@@ -209,7 +209,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
     plain.current = null;
     if (!widths || !settled || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     parts.forEach((part, at) => part?.animate({ flexGrow: [0, at ? 100 : 1], flexBasis: [`${widths[at]}px`, "0px"], minWidth: ["0px", "0px"] }, SLIDE));
-  });
+  }, [bare, settled, owner, row?.title]);
   const order = tabOrder(now);
   // Safari's and Chrome's: a tab closed with the pointer leaves each other tab its width until the pointer leaves the
   // row, so the next tab's × comes under it, even where closing the front puts its opener in front elsewhere [D848 D3113]:
