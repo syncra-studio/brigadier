@@ -7,6 +7,7 @@ mod cycle;
 mod draw;
 mod input;
 mod live;
+mod offer;
 pub mod plan;
 mod rewind;
 pub mod runs;
@@ -266,6 +267,9 @@ pub struct Fold {
     pub cost_last: f64,
     /// The newest drawing that asks, and the message that answered it, if any (`fold/draw`).
     pub drawing: Option<(String, String)>,
+    /// Its setup and suggestion cards' newest notes, by id (`fold/offer`).
+    #[serde(default)]
+    pub offers: BTreeMap<String, Value>,
 }
 
 impl Fold {
@@ -357,14 +361,7 @@ impl Fold {
             "turn_start" => self.turn_started(ts),
             "turn_end" => self.turn_ended(item, ts),
             "mark" => self.mark(item),
-            "image" => {
-                let image = json!({"id": item["id"], "progress": item["progress"], "attachment": item["attachment"],
-                    "name": item["name"], "prompt": item["prompt"], "error": item["error"]});
-                match self.images.iter_mut().find(|i| i["id"] == item["id"]) {
-                    Some(was) => *was = image,
-                    None => self.images.push(image),
-                }
-            }
+            "image" => self.imaged(item),
             "pending" => self.pending.listed(item, self.turn.as_ref(), ts),
             // A command or watch sent to the background, by what the agent said it does [D187].
             "background" => {
@@ -492,6 +489,7 @@ impl Fold {
                 Some("worker") => self.worker(item),
                 Some("outcome") => self.outcomes.push(item.clone()),
                 Some("draw") => self.drew(item),
+                Some("offer") => self.offered(item),
                 _ => {}
             },
             _ => {}

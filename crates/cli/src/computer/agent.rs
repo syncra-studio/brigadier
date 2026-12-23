@@ -27,7 +27,7 @@ pub fn agent(
         Ok(kept) => verbs::web::asked_back(args, kept), // the user named another browser
         Err(no) => return no,
     };
-    crate::offer::used(data, me, args, verbs::agent(data, me, args, rows, here))
+    verbs::agent(data, me, args, rows, here)
 }
 
 /// Apple's Simulator or Device Hub, or the emulator's window, is `brigadier sim`'s, unless the

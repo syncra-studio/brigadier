@@ -81,11 +81,9 @@ pub(crate) fn pick(data: &Path, cwd: &str, server: &Value) -> Result<Way, String
     }
     let label = crate::plugins::label(server);
     Err(match unknown.is_empty() {
-        true => format!(
-            "{label} isn't signed in on any of your agents. Open Settings › Plugins › {label} to sign in."
-        ),
+        true => format!("{label} isn't signed in on any of your agents."),
         false => format!(
-            "{label}'s sign-in couldn't be checked in time ({}), and no other agent of yours is signed in to it. Try again, or open Settings › Plugins › {label}.",
+            "{label}'s sign-in couldn't be checked in time ({}), and no other agent of yours is signed in to it. Try again.",
             unknown.join("; ")
         ),
     })
@@ -95,8 +93,14 @@ pub(crate) fn pick(data: &Path, cwd: &str, server: &Value) -> Result<Way, String
 pub(crate) fn state(data: &Path, cwd: &str, server: &Value) -> String {
     match pick(data, cwd, server) {
         Ok(w) => format!("ready through {}", through(&w)),
-        Err(line) => line,
+        Err(line) => format!("{line} {}", asks(server)),
     }
+}
+
+/// How an agent gets it signed in.
+pub(super) fn asks(server: &Value) -> String {
+    let label = crate::plugins::label(server);
+    format!("`brigadier offer mcp \"{label}\" --why \"…\"` asks the user to sign in.")
 }
 
 /// "‹agent› (Work)", or "‹agent› (this computer's login)".

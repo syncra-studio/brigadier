@@ -240,7 +240,7 @@ fn join(head: &str, body: &str) -> String {
     }
 }
 
-fn revision(text: &str) -> String {
+pub(crate) fn revision(text: &str) -> String {
     let d = Sha256::digest(text.as_bytes());
     let n = u64::from_be_bytes(d[..8].try_into().unwrap());
     format!("{n:016x}")

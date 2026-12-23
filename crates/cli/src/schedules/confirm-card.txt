@@ -1,6 +1,0 @@
-A run spends the user's plan unattended, so first show a small form titled with the task's name:
-  brigadier draw start "Morning check-in" --ask "Schedule"
-Its page only shows When ("Weekdays at 09:00") and Task ("Summarize today's inbox"). Only after the
-answer comes back as sent, never on a skip, call `add` as one plain command (never write a script or
-file for it; escape ' in single-quoted JSON as \u0027 or '\''):
-  brigadier schedule add '{"name":"Morning check-in","when":{"kind":"weekdays","time":"09:00"}}'

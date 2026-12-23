@@ -2,9 +2,19 @@
 //! their answer to it is taken.
 
 use crate::draw;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 impl super::Fold {
+    /// An image its agent makes, as its last item says.
+    pub(super) fn imaged(&mut self, item: &Value) {
+        let image = json!({"id": item["id"], "progress": item["progress"], "attachment": item["attachment"],
+            "name": item["name"], "prompt": item["prompt"], "error": item["error"]});
+        match self.images.iter_mut().find(|i| i["id"] == item["id"]) {
+            Some(was) => *was = image,
+            None => self.images.push(image),
+        }
+    }
+
     pub(super) fn drew(&mut self, item: &Value) {
         let Some(id) = item["id"].as_str() else {
             return;

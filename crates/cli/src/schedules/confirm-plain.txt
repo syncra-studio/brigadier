@@ -1,4 +1,0 @@
-A run spends the user's plan unattended, so first say its name, when it runs and what it
-does, and get the user's yes with your question tool or in plain words. Then call `add` as one plain
-command (never write a script or file; escape ' in single-quoted JSON as \u0027 or '\''):
-  brigadier schedule add '{"name":"Morning check-in","when":{"kind":"weekdays","time":"09:00"}}'

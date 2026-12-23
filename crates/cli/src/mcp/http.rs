@@ -182,7 +182,9 @@ pub(super) fn send(
     let (h, title) = reach(data, key, used.as_deref())?;
     renew(headers, used, &h)?;
     post(url, headers.as_deref(), session, msg, wait, stateless).map_err(|e| match e == REFUSED {
-        true => format!("{title} needs sign-in in Brigadier (Settings › Plugins)."),
+        true => format!(
+            "{title} needs sign-in: `brigadier offer mcp \"{title}\" --why \"…\"` asks the user."
+        ),
         false => e,
     })
 }

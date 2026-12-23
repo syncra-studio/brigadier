@@ -22,6 +22,7 @@ mod gateway;
 mod link;
 mod lookup;
 mod notes;
+mod offer;
 mod pair;
 mod panel;
 mod paths;

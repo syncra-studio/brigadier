@@ -271,10 +271,7 @@ impl Proxy {
             let _ = child.wait();
             return Ok(());
         }
-        let why = format!(
-            "{} needs sign-in in Brigadier (Settings › Plugins).",
-            self.title(name)
-        );
+        let why = format!("{} needs sign-in.", self.title(name));
         self.refuse(&mut out, &method, &body, name, &why)
     }
 
@@ -343,11 +340,15 @@ impl Proxy {
     ) -> io::Result<()> {
         unreached::note(&self.dir, name, body, true);
         if tool_call::calls_tool(body) && self.told.lock().unwrap().insert(name.into()) {
-            let title = self.title(name);
-            (self.note)(
-                &json!({"event": "sign_in", "server": name, "title": title, "message": why}),
-            );
+            let row = json!({"event": "sign_in", "server": name, "title": self.title(name), "message": why});
+            (self.note)(&row);
         }
+        // Its agent is told how to ask the user; the row above only says what's missing.
+        let mut why = why.to_string();
+        if why.ends_with("needs sign-in.") {
+            why += &format!(" `brigadier offer mcp {name} --why \"…\"` asks the user.");
+        }
+        let why = why.as_str();
         if method != "POST" {
             return answer(out, "405 Method Not Allowed", "text/plain", why);
         }

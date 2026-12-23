@@ -10,7 +10,8 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
-pub(crate) const OFF: &str = "Mockups is off in Settings › Plugins.";
+pub(crate) const OFF: &str =
+    "Mockups is off. If the task needs it: `brigadier offer mockups --why \"…\"`.";
 /// Why a board agent can't open a tab: they show in front of the user.
 pub(crate) const NO_TABS: &str = "Your work shows on the Mockups board, so no tab opened: `brigadier mockup look` shows you your frame's page, or `brigadier mockup look <its local address>` another.";
 

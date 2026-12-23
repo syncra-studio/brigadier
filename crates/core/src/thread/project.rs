@@ -50,7 +50,7 @@ pub(super) fn always_kept(r: &Value) -> bool {
         "approval" => asks_user(r),
         "childAgent" => matches!(r["progress"].as_str(), Some("running" | "pending")),
         "board" | "board_line" | "a2ui" | "drawing" | "image" | "live" | "browser_handoff"
-        | "shell" | "overnight" | "started" | "forked" | "peer" | "team_still" | "line"
+        | "shell" | "offer" | "overnight" | "started" | "forked" | "peer" | "team_still" | "line"
         | "notice" | "switch" => true,
         _ => false,
     }
