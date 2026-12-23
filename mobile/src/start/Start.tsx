@@ -336,7 +336,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const { listed: commands, chats } = useCommands(HOME_DRAFT, project ?? folder, opened, { backend: groups ? (choice?.provider ?? null) : undefined, project });
   const extra = [OVERNIGHT];
   /** A `/` or + pick: /overnight turns the page's on or off; an instant one needs a chat, as the desktop's; any other goes in as its chip. */
-  const pickCommand = (command: Command, put: (chip: Named) => void) => {
+  const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
     if (command.id === OVERNIGHT.id) return (replace(""), setOvernight(!overnight));
     if (command.instant) return (replace(""), setError("Send a message before compacting."));
     put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
@@ -399,9 +399,9 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
         {/* The project strip on the card's top edge, as the desktop's rail and the session's [D104 D157]; the branch pill held unseen in its place until the first read. */}
         {/* The `/` and `@` lists in the rail's place, as the session composer's. */}
         {menu?.kind === "/" ? (
-          <Commands listed={commands} extra={extra} query={menu.query} onPick={(command) => pickCommand(command, (chip) => replace(`${chip.label} `, chip))} />
+          <Commands key={menu.from} id={HOME_DRAFT} listed={commands} extra={extra} query={menu.query} onPick={pickCommand} onErase={() => (replace(menu.kind), setMenu({ ...menu, query: "" }))} />
         ) : menu?.kind === "@" ? (
-          <Mentions id={HOME_DRAFT} project={project} query={menu.query} onPick={(item) => replace(`${item.label} `, { kind: "mention", id: item.id, type: item.type as Extract<Named, { kind: "mention" }>["type"], label: item.label })} />
+          <Mentions key={menu.from} id={HOME_DRAFT} project={project} listed={commands} query={menu.query} onCommand={pickCommand} onErase={() => (replace(menu.kind), setMenu({ ...menu, query: "" }))} onPick={(item) => replace(`${item.label} `, { kind: "mention", id: item.id, type: item.type as Extract<Named, { kind: "mention" }>["type"], label: item.label })} />
         ) : (showProjectPicker || notices.length > 0) && <Glass style={cs.rail}>
           {notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />)}
           {showProjectPicker && <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={notices.length > 0 && cs.ruled} contentContainerStyle={st.bar}>

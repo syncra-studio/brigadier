@@ -5,6 +5,7 @@ import type { Chip, Draft } from "../components/composer/draft";
 import { pathInstead } from "../components/composer/clipboard";
 import type { ComposerFieldHandle } from "../components/composer/field";
 import type { Mentions } from "../components/composer/menus";
+import type { MentionAnswer } from "../../../shared/menus";
 import { viewImage } from "../components/image-viewer";
 import { ask } from "../daemon";
 import { Paperclip } from "../icons";
@@ -133,7 +134,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
     if (was.draft === draft && was.tiles !== files.tiles) onTiles?.(files.tiles);
   }, [draft, files.tiles]);
   const [results, setResults] = useState<Mentions["results"]>(null);
-  const asked = useRef<string | null>(null);
+  const asked = useRef(0);
   // After a restart, the draft's files come back from Rust's folder, by their ids.
   const load = () =>
     void run(["attach", owner, "list"]).then((reply) => {
@@ -225,12 +226,18 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   const mentions: Mentions = {
     results,
     onQuery: (query) => {
-      asked.current = query;
+      // An older query's answer drops: only the one asked last shows [D127].
+      const at = ++asked.current;
       if (query === null) return setResults(null);
-      ask({ op: "mention", owner, tabs: draft, q: query, ...(project ? { project } : {}) }, (reply) => {
-        // An older query's answer drops: only the one asked last shows [D127].
-        if (reply.ok && reply.query === asked.current) setResults({ query: reply.query, groups: reply.groups });
-      });
+      // Files on their own: a big checkout's listing never holds back the rest.
+      const found: { rest?: MentionAnswer; paths?: MentionAnswer } = {};
+      for (const part of ["rest", "paths"] as const) {
+        ask({ op: "mention", owner, tabs: draft, q: query, part, ...(project ? { project } : {}) }, (reply) => {
+          if (at !== asked.current) return;
+          found[part] = reply.ok ? { query, groups: reply.groups, likely: reply.likely } : { query, groups: [] };
+          if (found.rest) setResults({ rest: found.rest, files: found.paths ?? null });
+        });
+      }
     },
   };
 

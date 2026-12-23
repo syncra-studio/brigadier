@@ -35,6 +35,7 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
   // Kept with what it was asked for: another agent's or project's list reads as loading, never as this one's [D178].
   const [kept, setKept] = useState<{ key: string; list: SlashCommand[] } | null>(null);
   const [chats, setChats] = useState<Mention[]>([]);
+  const [picks, setPicks] = useState<string[]>([]);
   const [opened, setOpened] = useState(0);
   const home = owner === HOME_DRAFT;
   const key = `${owner} ${backend} ${project}`;
@@ -46,6 +47,7 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
     void run(["commands", owner, ...(home ? ["--backend", backend!, ...(project ? ["--project", project] : [])] : [])]).then((reply) => {
       if (!live) return;
       const list: Listed[] = reply.ok ? (reply.commands ?? []) : [];
+      if (reply.ok) setPicks(reply.picks ?? []);
       const next = { key, list: list.map((each) => ({ ...listedCommand(each), source: each.path ?? undefined })) };
       // The same list stays the same array: the open menu keeps its place.
       setKept((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
@@ -70,6 +72,11 @@ export function useComposerCommands({ owner, run, field, backend, project, extra
   const commands: Commands = {
     commands: all,
     onMenu: () => setOpened((times) => times + 1),
+    picks,
+    onPicked: (pick) => {
+      setPicks((now) => [pick, ...now.filter((each) => each !== pick)]);
+      void run(["commands", owner, "picked", pick]);
+    },
     onRun: (command) => {
       const own = extra.find((each) => each.id === command.id)?.run;
       if (own) return own();

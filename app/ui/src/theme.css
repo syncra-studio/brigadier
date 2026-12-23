@@ -1385,6 +1385,10 @@
   left: attr(data-left px, 0px);
   width: attr(data-width px, auto);
   max-height: min(var(--spacing-command-list), attr(data-room px, var(--spacing-command-list)));
+  /* `@` and `/`: their list caps itself, between their header and footer. */
+  &[data-steps] {
+    max-height: attr(data-room px, none);
+  }
 }
 /* Send feedback's screenshot being marked up (feedback/markup.tsx). It's of this window, so at most 62vw wide is
    at most 62vh tall: the field and Send stay in view under it. */

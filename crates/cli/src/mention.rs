@@ -1,7 +1,8 @@
 //! The `@` menu's search, as the old app's: with nothing typed, its sections (Workers, Notes, Message
 //! directly, Files, the top folders, the newest chats, the session's browser tabs); typed, the same sections in the same
 //! order, each its best matches. Rust searches; the UI only marks the matched letters. Each reply echoes its
-//! query, so an older one drops [D71, D127, D2010, D2021].
+//! query, so an older one drops [D71, D127, D2010, D2021]. The composer that steps into a section asks for it in
+//! two parts, so a slow listing of files never holds back the rest.
 
 use brigadier_core::git::{self, Checkout, Target, files};
 use brigadier_core::message::is_image;
@@ -11,60 +12,52 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
+mod parts;
+
 /// Each section's rows, as the old app's.
 const SECTION_ROWS: usize = 5;
+/// A section's matches as (rank, tie, row), best first: `files::rank`'s, a path's own from 3 up.
+type Found = Vec<(u8, usize, Value)>;
 
 /// `{owner: "@home" | id, tabs?, project?, q}`, `tabs` the Home draft whose tabs these are → `{ok, query, groups}`.
+/// With `part`, "paths" (files and folders) or "rest", each group says its `id`, how many rows match (`total`)
+/// and how many it holds (`of`), each row its `rank`; "rest" with nothing typed also says what is `likely`.
 pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
     let (owner, q) = (
         req["owner"].as_str().unwrap_or(""),
         req["q"].as_str().unwrap_or(""),
     );
+    let part = req["part"].as_str();
     let target = match req["project"].as_str() {
         Some(p) => Target::Project(p),
         None => Target::Session(owner),
     };
     // A chat with no project has no checkout: its files are none, its chats still there.
-    let found = git::checkout(data, &target)
-        .and_then(|c| files::mention(&c, q, &AtomicBool::new(false)))
+    let listed = (part != Some("rest"))
+        .then(|| cached_entries(&git::checkout(data, &target).ok()?))
+        .flatten()
         .unwrap_or_default();
+    let query = q.to_lowercase();
+    let found = files::matching(&listed, &query);
+    if part == Some("paths") {
+        return parts::paths(q, &listed, &found);
+    }
     let mut chats: Vec<&Value> = (rows.values())
         .filter(|r| r["id"] != owner && matches!(r["archived"], Value::Null | Value::Bool(false)))
         // No worker is a chat: its own are under Workers, others' none, as the old app's workers weren't conversations.
         .filter(|r| r["worker"].is_null())
         .collect();
     chats.sort_by_key(|r| std::cmp::Reverse(r["touched"].as_u64().unwrap_or(0)));
-    let chat = |r: &Value| {
-        let title = r["title"]
-            .as_str()
-            .filter(|t| !t.is_empty())
-            .unwrap_or("New chat");
-        json!({"id": r["id"], "type": "chat", "label": title})
-    };
-    // The owner's own workers, oldest first; the ones still on hand can take a message directly.
+    // The owner's own workers, oldest first, a reviewer under the one it reviews; the ones still on hand can take a message directly.
     let mut workers: Vec<&Value> = (rows.values())
-        .filter(|r| r["worker"]["parent"] == owner)
+        .filter(|r| r["worker"]["parent"] == owner && r["worker"]["reviews"].is_null())
         .collect();
     workers.sort_by_key(|r| r["worker"]["started"].as_u64().unwrap_or(0));
-    let ended = |r: &Value| {
-        let kind = r["worker"]["kind"].as_str().unwrap_or("");
-        matches!(
-            kind,
-            "failed" | "stopped" | "merged" | "doneNotMerged" | "done"
-        )
-    };
-    let title = |r: &Value| r["title"].as_str().unwrap_or("a worker").to_string();
     let worker = |r: &Value| {
         let word = r["worker"]["word"].as_str().unwrap_or("").to_lowercase();
         json!({"id": r["id"], "type": "worker", "label": title(r), "hint": word})
     };
     let direct = |r: &Value| json!({"id": r["id"], "type": "direct", "label": title(r)});
-    let path = |(_, p, folder): &(u8, String, bool)| {
-        let (detail, name) = p
-            .rsplit_once('/')
-            .map_or((None, p.as_str()), |(d, n)| (Some(d), n));
-        json!({"id": p, "type": if *folder { "folder" } else { "file" }, "label": p, "name": name, "detail": detail})
-    };
     // The session's browser tabs, which a message can hand to its agent [D775]: by address, as Rust knows them.
     let bare = |t: &&str| brigadier_core::check_id(t.strip_prefix("@home:").unwrap_or(t)).is_ok();
     let shown = (req["tabs"].as_str().filter(bare)).unwrap_or(owner);
@@ -87,25 +80,27 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
         .then(|| crate::attach::note::listed(data, owner, req["project"].as_str()).ok())
         .flatten()
         .unwrap_or_default();
-    let note = |n: &Value| json!({"id": n["id"], "type": "note", "name": n["title"], "label": crate::attach::note::shown_name(n)});
+    // Only live workers while nothing is typed; a finished one is found by its name.
+    let live: Vec<&Value> = (workers.iter().copied()).filter(|r| !ended(r)).collect();
+    if part.is_some() {
+        return parts::rest(data, q, &workers, &chats, &notes, &tabs);
+    }
     let groups = if q.is_empty() {
         let top = found
             .iter()
             .filter(|f| f.2 && !f.1.contains('/'))
             .take(SECTION_ROWS);
         json!([
-            {"title": "Workers", "items": workers.iter().map(|r| worker(r)).collect::<Vec<_>>()},
+            {"title": "Workers", "items": live.iter().map(|r| worker(r)).collect::<Vec<_>>()},
             {"title": "Notes", "items": notes.iter().take(SECTION_ROWS).map(note).collect::<Vec<_>>()},
-            {"title": "Message directly", "items": workers.iter().filter(|r| !ended(r)).map(|r| direct(r)).collect::<Vec<_>>()},
+            {"title": "Message directly", "items": live.iter().map(|r| direct(r)).collect::<Vec<_>>()},
             {"title": "Files", "items": [], "note": "Type to search for files"},
             {"title": "Folders", "items": top.map(path).collect::<Vec<_>>()},
             {"title": "Chats", "items": chats.iter().take(SECTION_ROWS).map(|r| chat(r)).collect::<Vec<_>>()},
             {"title": "Tabs", "items": tabs.iter().take(SECTION_ROWS).collect::<Vec<_>>()},
         ])
     } else {
-        let query = q.to_lowercase();
-        // Each section's matches as (rank, tie, row): workers by the shortest name, chats the newest first.
-        type Found = Vec<(u8, usize, Value)>;
+        // Workers by the shortest name, chats the newest first.
         let named = |r: &&&Value| Some((files::rank(&title(r), &query)?, title(r).len()));
         let by_name = |row: &dyn Fn(&Value) -> Value, all: bool| -> Found {
             (workers.iter().filter(|r| all || !ended(r)))
@@ -121,18 +116,7 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
             let rank = files::rank(row["label"].as_str().unwrap_or(""), &query)?;
             Some((rank, 0, row))
         };
-        let noted = |n: &Value| {
-            let row = note(n);
-            let of = |v: &Value| files::rank(v.as_str().unwrap_or(""), &query);
-            // Past what the row shows, a long name is found too: a given one as any name, a paragraph
-            // by its words only, as nearly any letters are in one in order.
-            let ranks = [
-                of(&row["label"]),
-                of(&n["name"]),
-                of(&n["whole"]).filter(|r| *r < 2),
-            ];
-            Some((ranks.into_iter().flatten().min()?, 0, row))
-        };
+        let noted = |n: &Value| Some((note_rank(n, &query)?, 0, note(n)));
         let mut sections: Vec<(&str, Found)> = vec![
             ("Workers", by_name(&worker, true)),
             ("Notes", notes.iter().filter_map(noted).collect()),
@@ -167,6 +151,51 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
             .collect()
     };
     json!({"ok": true, "query": q, "groups": groups})
+}
+
+fn chat(r: &Value) -> Value {
+    let title = r["title"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .unwrap_or("New chat");
+    json!({"id": r["id"], "type": "chat", "label": title, "at": r["touched"]})
+}
+
+/// A worker's name.
+fn title(r: &Value) -> String {
+    r["title"].as_str().unwrap_or("a worker").to_string()
+}
+
+fn ended(r: &Value) -> bool {
+    let kind = r["worker"]["kind"].as_str().unwrap_or("");
+    matches!(
+        kind,
+        "failed" | "stopped" | "merged" | "doneNotMerged" | "done"
+    )
+}
+
+fn note(n: &Value) -> Value {
+    json!({"id": n["id"], "type": "note", "name": n["title"], "label": crate::attach::note::shown_name(n), "at": n["at"]})
+}
+
+/// A checkout path's row: its name, its folder in grey after it.
+fn path((_, p, folder): &(u8, String, bool)) -> Value {
+    let (detail, name) = p
+        .rsplit_once('/')
+        .map_or((None, p.as_str()), |(d, n)| (Some(d), n));
+    json!({"id": p, "type": if *folder { "folder" } else { "file" }, "label": p, "name": name, "detail": detail})
+}
+
+/// How a note holds `query`. Past what its row shows, a long name is found too: a given one as any
+/// name, a paragraph by its words only, as nearly any letters are in one in order.
+fn note_rank(n: &Value, query: &str) -> Option<u8> {
+    let of = |v: &str| files::rank(v, query);
+    let ranks = [
+        of(&crate::attach::note::shown_name(n)),
+        n["name"].as_str().and_then(of),
+        (n["whole"].as_str().and_then(of)).filter(|r| *r < 2),
+    ];
+    ranks.into_iter().flatten().min()
 }
 
 const LIST_TTL: Duration = Duration::from_secs(2);
