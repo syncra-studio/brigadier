@@ -91,7 +91,7 @@ into the folder since this chat started is on the map from its next start.",
             &[],
             &[],
         ),
-        "mockup" => (mockup::HELP, &["--title", "--direction", "--level", "--feature", "--el", "--dir"], &[]),
+        "mockup" => (mockup::HELP, mockup::VALUES, &[]),
         "instructions" => (
             "brigadier instructions [--json]\n\nThe user's global rule files (Claude Code's CLAUDE.md, Codex's AGENTS.md, and OpenCode's for an OpenCode agent) and this project's CLAUDE.md and AGENTS.md from its repo root down to your folder, each whole with the files it names by @path. Run it before your first step on a task and follow them as if written in your instructions.",
             &[],
@@ -131,7 +131,7 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
     reply
 }
 
-/// The caller's side, before the daemon: a page's file or `--dir` found in the caller's folder
+/// The caller's side, before the daemon: a page's file or folder, or `--dir`, found in the caller's folder
 /// goes as its full path; one not there stays as typed, for the session's folder. Also resolves
 /// `notes add` stdin or `--file <path>` in the caller's shell.
 pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
@@ -144,11 +144,11 @@ pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
     let Ok(here) = std::env::current_dir() else {
         return args;
     };
-    let page = (args.get(1)).is_some_and(|a| matches!(a.as_str(), "page" | "building" | "built"));
+    let page =
+        (args.get(1)).is_some_and(|a| matches!(a.as_str(), "look" | "show" | "building" | "built"));
     for i in 2..args.len() {
         let found = here.join(&args[i]);
-        let ours =
-            (page && i == 2 && found.is_file()) || (args[i - 1] == "--dir" && found.is_dir());
+        let ours = (page && i == 2 && found.exists()) || (args[i - 1] == "--dir" && found.is_dir());
         if ours && !args[i].contains("://") {
             args[i] = found.to_string_lossy().into_owned();
         }

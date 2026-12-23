@@ -1,93 +1,97 @@
-//! What an agent reads about `brigadier mockup`: its help, and the designer's brief.
+//! What an agent reads about `brigadier mockup`: the chat's few lines, and the whole guide in the
+//! brief of the worker that draws.
 
-/// Agent help text for `brigadier help mockup`.
-pub const HELP: &str = "brigadier mockup start \"<brief>\" --title \"<area>\" [--direction \"<name>|<why>\"]… [--level 0|1|2] [--replace [--feature \"<title>\"]]
-brigadier mockup [list]
-brigadier mockup tell <frame|drawing|latest|all> \"<words>\" [--feature \"<title>\"]
-brigadier mockup add \"<name>|<why>\" [\"<brief>\"] [--level 0|1|2] [--feature \"<title>\"]
-brigadier mockup round [\"<brief>\"] --direction \"<name>|<why>\"… [--level 0|1|2] [--feature \"<title>\"]
-brigadier mockup look <frame>
-brigadier mockup drop <frame…|stopped> [--feature \"<title>\"]
-brigadier mockup stop [--feature \"<title>\"]
-brigadier mockup build <frame>
-Designers: brigadier mockup done | page <url|.html> | setup | resolve <n> \"<what>\"
-Builders: brigadier mockup building <address or PNG file> | built <address or PNG file>
+/// `brigadier help mockup`: all the chat's own agent has to know.
+pub const HELP: &str = "MOCKUPS: a set of designs, live in a card in the chat, that the user tries, compares, comments on and has built.
 
-<frame> is a frame id (f1, f2…) or name.
+brigadier mockup draw \"<set>\" --level 0|1|2 \"<the user's words, whole>\"   start a new set
+brigadier mockup draw \"<set or design>\" \"<the user's words, whole>\"        change one, add to it, or mix
+brigadier mockup drop <design>…                                          take designs out
+brigadier mockup build <design>                                          build it
+brigadier mockup list                                                    every set, its designs and comments
 
-How Mockups works:
-- Start at once — no upfront question card. When the user asks for a look or a big UI change, run `start` with ONE drawing in the app's own style (`--level 0`, default). Pass multiple `--direction` flags only when the user asks for options or multiple directions.
-- One tab per app area: each distinct screen or area is its own `start` with a short `--title` (its tab's name). If the user asks for several areas at once, run `start` once per area; the first opens in front and the rest open behind.
-- More ideas: draw more directions only when asked (`add` for one, `round` for a new set; when the user clicks More ideas, two pending frames wait for two `add` calls).
-- Every user message comes to you, including ones pointing at elements `[name `selector` in frame]`. For a change, pass it on with `brigadier mockup tell <frame> \"<concrete fix>\"` (keeping any named elements). For a question, answer it yourself (using `list` or `look`) without calling `tell` — a question changes no drawing.
-- Notifications: you get a one-line notice when each drawing is ready or fails. End your turn without waiting or polling.
-- Build: when the user says to build one, run `brigadier mockup build <frame>`. It starts the builder; start none and never build it yourself. A click on Build already did it.
-- Inspect with `brigadier mockup look <frame>`; never open mockup pages with `brigadier browser` or `brigadier show`.
-- Name the screen's key files and theme CSS in your brief so the designer matches the app's style fast. `--level`: 0 app's style (default), 1 app's style plus new pieces, 2 new look. `--replace` discards one feature and starts over only when asked.";
+One worker draws a set and makes each later change to it. You never draw, and never open its files, pictures or pages.
 
-/// The ladder of levels, as a designer reads it.
+1) Before a new set, ask on one question card only what the user hasn't said:
+   - How many directions? One, Three, Five.
+   - How should they look? My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2).
+   Never ask before changing a set that is there.
+2) draw, with the user's words as they wrote them, then what they mean by them: the screen, its files, how many
+   directions. Also: --screen phone for a phone app, --design \"<name>|<angle>\" for each direction the user
+   described, --dir <folder> when the project has several apps. Then end your turn: you hear when the designs are
+   in the chat. Don't wait, and don't describe them.
+3) What the user says about a design:
+   - A change, a comment, another idea: pass it on with draw, word for word, with the path of any picture they gave.
+   - A question: answer it, and change nothing.
+   - \"Build this\": run build. It starts the builder; never build it yourself.
+
+A design keeps its name through changes. Older cards stay as they were.
+The worker's own: `brigadier mockup look <folder | file.html>` checks its page, `show` puts it in the chat.
+";
+
+/// How a page is written, checked and shown: in the drawing worker's brief alone.
+const GUIDE: &str = include_str!("guide.txt");
+
+/// Before a new set, unless the user said.
+pub(super) const ASK: &str = "This would be a new set. Ask the user first, on one question card, what they haven't said yet: how many directions (One, Three, Five), and how they should look: My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2). Then run this again with --level.";
+
+/// How far from the app's own look a set goes.
 fn level(level: u8) -> &'static str {
     match level {
         0 => {
-            "Level 0 (app's style): match the project's theme CSS, tokens, typography, and layout. Reuse simple presentational components when easy, or write clean self-contained markup using the same theme classes/tokens — don't pull in heavy app containers, stores, or backend wiring."
+            "My app's own components: import the project's real components, icons and theme, and lay them out as the app does. Where it has no web ones, plain HTML in its colors, fonts and spacing."
         }
         1 => {
-            "Level 1 (app's style + new pieces): keep the project's theme CSS and tokens, and add fresh components in the same visual language."
+            "A mix of mine and new pieces: the project's theme and components, with new ones in the same visual language."
         }
         _ => {
-            "Level 2 (new look): invent a fresh, cohesive visual language. Keep what the screen does and says, not its old styling."
+            "Surprise me: a fresh, cohesive visual language. Keep what the screen does and says, not its old styling."
         }
     }
 }
 
-/// A designer's brief: one direction on the board.
+/// The brief of the worker that draws a set: `there`, its designs already in the chat and where
+/// each was drawn, with the `change` the user wants now.
 pub(super) fn designer(
-    board: &str,
-    brief: &str,
-    (name, why): (&str, Option<&str>),
-    lvl: u8,
-    frame: &str,
-    folder: Option<&str>,
-    (w, h): (f64, f64),
+    b: &brigadier_core::board::Board,
+    folder: &str,
+    app: &str,
+    there: &str,
+    change: Option<&str>,
 ) -> String {
-    let why = why.map_or(String::new(), |w| format!(" ({w})"));
-    let page = match folder {
-        Some(f) => format!(
-            "Edit only in {f}/ (its index.html is already served live on the board; start no server of your own)."
+    let screen = match b.screen.as_str() {
+        "phone" => "a phone, 393 px wide or less",
+        _ => "a desktop",
+    };
+    let now = match change {
+        Some(change) => format!(
+            "\n\nThese designs of it are in the chat already:{there}\n\nThe user now wants this, and nothing else changed:\n{change}"
         ),
-        None => "Run `brigadier mockup setup`, start the dev server with `brigadier preview web -- '<cmd on $PORT>'`, then run `brigadier mockup page <localhost url>` (or show a standalone .html file if there is no web app).".into(),
-    };
-    let theme = match lvl {
-        0 | 1 => {
-            " Keep the theme stylesheet linked in index.html (or import the project's theme CSS)."
-        }
-        _ => "",
+        None => String::new(),
     };
     format!(
-        "Draw \"{name}\"{why} for the Mockups board \"{board}\" in frame {frame} ({w}×{h}).
+        "Draw the set of designs \"{}\" for {screen}. The user asked for it in another chat, where your designs show.
 
-Brief:
-{brief}
+What they asked for:
+{}{now}
 
-{level}
+How it should look: {}
 
-Page: {page}{theme} Never commit.
+Write in {folder}, and nowhere else. {app}
+Commit nothing and start no server.
 
-Steps:
-1. Briefly check the screen's existing copy/layout and theme CSS so your drawing fits the product.
-2. Build the whole screen cleanly in your folder: fill {w}×{h} edge to edge, use real copy (no filler), and make interactive controls work (tabs, menus, inputs, modals). When designing a modal, dialog, menu, popover or sheet, open it on every load regardless of URL query parameters and include a control on the page to reopen it.
-3. Run `brigadier mockup done` when finished — it verifies your page is neither broken nor blank and saves the version. Fix any error it reports and run `done` again. (`brigadier mockup look` is optional if you want to inspect a screenshot.)
+1) Read the screen's own code, its copy and its theme first, briefly.
+2) Write index.html there with every design in it, and what it needs beside it.
+3) `brigadier mockup look \"{folder}\"` checks it and gives you each design's picture. Read them and fix what is wrong. The user sees nothing yet.
+4) `brigadier mockup show \"{folder}\"` puts the set in the chat as a new card.
 
-Never use `brigadier browser` or `brigadier show`. Leave any dev server running.
-When a change or comment arrives, update your page (resolving any comment pin with `brigadier mockup resolve <n> \"<what changed>\"`) and run `brigadier mockup done` again.
-End your turn with one short plain sentence on what you drew or changed.",
-        level = level(lvl)
-    )
-}
+A design is known by its name. Show it again under that name and it is replaced; a new name joins the set; one you leave out of the page stays as it is.
+Later messages bring the user's changes and comments: change only what they ask, look, and show again. For a question, answer and change nothing.
+End with one short plain sentence on what you drew.
 
-/// What a designer of a later round reads after its brief.
-pub(super) fn round(n: u32) -> String {
-    format!(
-        "\n\nThis is round {n}: draw a fresh direction in your own frame without touching earlier frames."
+{GUIDE}",
+        b.title,
+        b.brief,
+        level(b.level)
     )
 }

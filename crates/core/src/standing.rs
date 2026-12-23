@@ -31,7 +31,7 @@ pub struct Told {
     /// Computer use and Simulators on.
     pub computer: bool,
     pub simulators: bool,
-    /// Mockups on (Settings › Plugins): only then does a lead hear of the board.
+    /// Mockups on (Settings › Plugins): only then does a lead hear of them.
     pub mockups: bool,
     /// For a lead, the job that drives apps, devices and the browser, by the user's jobs.
     pub drive: Option<String>,

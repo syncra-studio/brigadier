@@ -10,8 +10,7 @@ pub(super) const HELP: &str = "brigadier show [<file>[:<line>] | <url> | review[
 
 Shows the user a file of your checkout in the file viewer, at its line, or a web page (http or https,
 such as your dev server's) in a browser tab of your session, one already on that page reused.
-A page on your Mockups board brings up the board instead; --keep shows it in a page of its own. A
-file:// or other address isn't shown: to show an .html file rendered, serve it and show its address.
+A file:// or other address isn't shown: to show an .html file rendered, serve it and show its address.
 `review` opens the Review diff, at a scope (last-turn, uncommitted, unstaged, staged, branch) and a
 file if given (`review:staged:src/a.rs`); `terminal` brings up a terminal tab, the newest or <id>;
 `tab:<id>` a tab already open (a file named review or terminal: give it as ./review). A picture
@@ -68,23 +67,7 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
     let picture =
         || (brigadier_core::message::is_image(file) || crate::attach::svg(file)) && ours();
     let tab = format!("t-{}", crate::control::new_cid());
-    // The board's own page: its lead's tab is the board, anyone else's none.
-    let board = web
-        .then(|| super::mockup::board_page(data, me, what))
-        .flatten();
-    let board = board.filter(|&no| no == super::mockup::NO_TABS || !keep);
-    if let Some(no) = board.filter(|&no| worker.is_some() || no == super::mockup::NO_TABS) {
-        return refuse(no.into());
-    }
-    let mut args: Vec<String> = if board.is_some() {
-        let mut a: Vec<String> = ["tabs", me, "open", &tab, "mockups"]
-            .map(String::from)
-            .into();
-        if let Some(fid) = super::mockup::board_feature(data, me, what) {
-            a.push(fid.to_string());
-        }
-        a
-    } else if web {
+    let mut args: Vec<String> = if web {
         ["tabs", me, "open", &tab, "browser", what]
             .map(String::from)
             .into()
@@ -126,7 +109,6 @@ pub fn show(data: &Path, me: &str, what: &str, behind: bool, keep: bool) -> Valu
         _ => Ok(state),
     };
     match run(data, &args).and_then(|state| if web { kept(state) } else { Ok(state) }) {
-        Ok(_) if board.is_some() => shown(me, "Mockups", behind),
         Ok(_) => shown(me, what, behind),
         Err(e) => refuse(e.to_string()),
     }

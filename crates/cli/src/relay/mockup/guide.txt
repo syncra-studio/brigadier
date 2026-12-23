@@ -1,0 +1,52 @@
+THE PAGE
+
+One index.html holds the whole set, each design under its own short name. Only the one being looked at is on screen.
+
+A) Plain HTML. It works everywhere: any language, any project, none at all. No build, no server.
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width">
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui }
+  .plans { display: grid; gap: 16px; padding: 24px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) }
+</style>
+</head>
+<body>
+<section data-design="Calm"><div class="plans">…</div></section>
+<section data-design="Dense"><div class="plans">…</div></section>
+<script>/* what its tabs, menus and fields do */</script>
+</body>
+</html>
+
+B) The project's real parts, React Native ones too: import them as the app does, from this folder. The project's own
+aliases, theme and icons work. show packs it all into one file, whatever the project is built with.
+
+index.html:  <!doctype html><html><body><script type="module" src="./main.tsx"></script></body></html>
+main.tsx:
+  import { createRoot } from "react-dom/client";
+  import "../../src/the-app's-own.css";
+  import { Button } from "../../src/components/button";
+  const Calm = () => <main>…<Button>Save</Button></main>;
+  mockup.design("Calm", (el) => createRoot(el).render(<Calm />));
+  mockup.design("Dense", (el) => createRoot(el).render(<Dense />));
+
+Any framework: mockup.design(name, mount) gives mount an empty element to draw in. Use leaf parts with made-up data; give
+one that needs a router or a store a made-up one. Never import the app's shell, its containers or its server calls.
+- Next: import "@/app/layout" for its fonts and global styles.
+- Astro: el.innerHTML = await (await experimental_AstroContainer.create()).renderToString(Card, { props, slots }), from
+  "astro/container".
+- What the page loads later is packed only when its import() is in this folder; look names what it goes without.
+If it can't be packed, look says why: fix that, or draw the same designs as plain HTML in the project's colors and fonts.
+
+WHAT MAKES IT GOOD
+
+- The whole screen, with real copy and believable data, never filler. Tabs, menus, fields and dialogs work.
+- Show a dialog, menu or sheet open from the start, with a way to open it again.
+- Responsive at any width from 320 px up: it is never scaled down. A phone set is 393 px wide or less, a desktop one up to
+  1,024 px in the chat and wider side by side. Nothing is cut off; it is as tall as it needs, so size nothing by the
+  window's height.
+- Directions differ in idea and layout, not only in color.
+- Anything over https loads: fonts, pictures, styles, scripts, data. This computer's own servers don't.
+- It fits light and dark where the app has both, works by keyboard, and has enough contrast.

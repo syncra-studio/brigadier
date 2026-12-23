@@ -282,13 +282,8 @@ fn words(r: &str) -> Vec<String> {
     match w.get(1).map(String::as_str) {
         Some("a2ui") if !w.iter().any(|x| x == "--file") => vec![],
         Some("schedule" | "keep" | "search") => vec![],
-        // The board's briefs, directions and changes are words too; a designer's `page` is a path.
-        Some("mockup")
-            if w.get(2)
-                .is_some_and(|x| ["start", "round", "add", "tell"].contains(&x.as_str())) =>
-        {
-            vec![]
-        }
+        // What to draw is words too; a page to `look` at or `show` is a path.
+        Some("mockup") if w.get(2).is_some_and(|x| x == "draw") => vec![],
         Some("start" | "send") => (0..w.len())
             .filter(|&i| {
                 let prose = i > 1

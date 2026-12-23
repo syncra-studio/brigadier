@@ -4,7 +4,7 @@
 //! answer is a page's server up.
 
 use super::build::{self, By};
-use super::{gate, plain, stop, talk};
+use super::{gate, old, pages, plain, stop, talk};
 use brigadier_core::board::{self, Board, El, Frame, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -60,7 +60,15 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let dir = core::session_dir(data, session);
     let done = match verb {
         // In every phase: a finished board's pages play too.
-        "wake" => frame_of(v).and_then(|f| plain::wake(data, session, &f, true)),
+        // A design from before packed pages gets one first; it needs no server then.
+        "wake" => frame_of(v).and_then(|f| match old::renew(data, session, &f) {
+            Ok(true) => Ok(()),
+            _ => plain::wake(data, session, &f, true),
+        }),
+        "failed" => frame_of(v).and_then(|f| {
+            let of = |k: &str| v[k].as_str().unwrap_or("");
+            pages::failed(data, session, &f, of("url"), of("error"))
+        }),
         "build" => frame_of(v)
             .and_then(|f| build::start(data, session, &f, By::Click))
             .map(drop),
@@ -220,18 +228,4 @@ fn halt(data: &Path, session: &str, dir: &Path, v: &Value) -> Result<(), String>
     }
     stop::stop(data, session, &live);
     Ok(())
-}
-
-/// The empty feature a lead's start writes, before any agent is up.
-pub(super) fn new_board(session: &str, title: &str, brief: &str, level: u8, at: u64) -> Board {
-    Board {
-        id: 1,
-        session: session.into(),
-        title: title.into(),
-        phase: "designing".into(),
-        level,
-        started_at: at,
-        brief: brief.into(),
-        ..Board::default()
-    }
 }

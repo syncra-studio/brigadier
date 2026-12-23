@@ -22,6 +22,8 @@ impl Thread {
             self.add(json!({"kind": "notice", "reason": "failed", "why": "start-failed", "cause": null, "text": self.startup.failed()}));
         }
         self.summary_ended(t);
+        // This chat's own agent was to draw it.
+        self.stage_over(|r| r["worker"].is_null());
     }
 
     pub(super) fn interrupted_line(&mut self) {

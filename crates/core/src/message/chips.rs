@@ -16,7 +16,7 @@ pub(super) fn tool(id: &str) -> &'static str {
             "Use Brigadier's browser (`brigadier browser`) for this, and have your workers use it too."
         }
         "mockup" => {
-            "Before building, sketch a mockup on the Mockups board (`brigadier help mockup`)."
+            "Before building, draw mockups of this to choose from (`brigadier help mockup`)."
         }
         "image" => "Make or edit the images this needs with your image tool.",
         "research" => "Research this on the web, and give me your sources.",
@@ -25,18 +25,18 @@ pub(super) fn tool(id: &str) -> &'static str {
     }
 }
 
-/// An element of a Mockups board's frame, as an agent reads it.
+/// An element of a mockup's design, as an agent reads it.
 pub fn element(part: &Value) -> String {
     let of = |k: &str| part[k].as_str().unwrap_or("");
     format!("[{} `{}` in {}]", of("label"), of("selector"), of("frame"))
 }
 
-/// A message from the Mockups board: when it points at elements, tell the lead how to pass a
+/// A message from the mockups: when it points at elements, tell the lead how to pass a
 /// change on without redrawing for a question; plus a click's `brief`, hidden from the thread.
 pub(super) fn board(parts: &Value) -> Vec<String> {
     let has_el = (parts["parts"].as_array().into_iter().flatten()).any(|p| p["kind"] == "element");
     let note = has_el.then(|| {
-        "[The user pointed at elements on the Mockups board, shown as [name `selector` in frame]. For a change, pass it on with `brigadier mockup tell <frame> \"<words>\"` naming those elements. For a question, answer it yourself without changing any drawing.]".into()
+        "[The user pointed at elements of a mockup, shown as [name `selector` in design]. For a change, pass it on with `brigadier mockup draw <design> \"<words>\"` naming those elements. For a question, answer it yourself without changing any design.]".into()
     });
     let brief = parts["brief"].as_str().map(String::from);
     note.into_iter().chain(brief).collect()
