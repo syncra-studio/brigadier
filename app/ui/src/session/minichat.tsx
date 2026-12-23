@@ -155,13 +155,13 @@ export function MiniChat({
         </div>
       )}
       {!attached && foot}
-      {shown && <Ball ref={ball} session={session} since={folded} onPointerDown={dragBall} onClick={() => dragged.current || unfold()} />}
+      {shown && <Ball ref={ball} session={session} since={folded} onPointerDown={dragBall} onClick={(event) => (event.detail > 0 && dragged.current) || unfold()} />}
     </div>
   );
 }
 
 /** The chat folded: its icon, or the working mark, and a dot once a reply came in `since` or something waits for the user. */
-function Ball({ ref, session, since, onPointerDown, onClick }: { ref: Ref<HTMLButtonElement>; session: string | undefined; since: number | null; onPointerDown: (event: PointerEvent<HTMLElement>) => void; onClick: () => void }) {
+function Ball({ ref, session, since, onPointerDown, onClick }: { ref: Ref<HTMLButtonElement>; session: string | undefined; since: number | null; onPointerDown: (event: PointerEvent<HTMLElement>) => void; onClick: (event: MouseEvent) => void }) {
   const row = useRow(session);
   const waits = row?.mark === "needs" || row?.mark === "amber";
   const news = waits || (since !== null && (row?.finished ?? 0) > since);
