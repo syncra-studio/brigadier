@@ -265,8 +265,10 @@ pub(super) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
         return Err(io::Error::other(a2ui::ANSWERED));
     }
     let label = thread.a2ui_answer(surface, &submitted, None)?;
-    let user_message = submitted["action"]
-        .as_object_mut()
+    // `get_mut`, not an index: indexing a skip would add an empty action, and it would read as answered.
+    let user_message = submitted
+        .get_mut("action")
+        .and_then(Value::as_object_mut)
         .and_then(|event| event.remove("userMessage"))
         .and_then(|v| {
             v.as_str()
