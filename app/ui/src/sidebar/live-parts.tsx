@@ -101,7 +101,8 @@ export function LiveIcon({ live }: { live: Pick<Live, "kind"> }) {
 /** A quiet line among a folder's rows, a step in as they are: a run that started no chat, none waiting, load more, or a read that failed (`onClick`: try again). */
 export function QuietLine({ id, depth, title, onClick, children }: { id: string; depth: number; title?: string; onClick?: () => void; children: string }) {
   return (
-    <li data-flip={`q:${id}`} data-keep-peek={onClick ? "" : undefined} title={title}>
+    // It has no menu, and a right-click on it isn't on the space behind it.
+    <li data-flip={`q:${id}`} data-keep-peek={onClick ? "" : undefined} title={title} onContextMenu={(event) => (event.preventDefault(), event.stopPropagation())}>
       {onClick ? (
         <NavRow {...stepIn(depth)} onClick={onClick}>
           <span className="truncate text-xs text-faint-foreground">{children}</span>

@@ -1,13 +1,15 @@
-import { type DragEvent, type ReactNode, use, useEffect, useMemo } from "react";
+import { type DragEvent, type ReactNode, use, useEffect, useMemo, useState } from "react";
 
 import { Button } from "../components/button";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
+import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
-import { DropdownMenuItem } from "../components/menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { openLink, swapped } from "../browser/links";
 import { peek, type PeekPlace } from "../browser/peek";
 import { useDaemonProjects, useRow, useRows } from "../daemon";
-import { Branch, Chat, Check, Comment, Eye, EyeOff, Filter, Reload, SidebarSpinner, Warning, XCircleFilled } from "../icons";
+import { Branch, Chat, ChatCompose, Check, Comment, Copy, Eye, EyeOff, Filter, Globe, PullRequestOpen, Reload, SidebarSpinner, Warning, X, XCircleFilled } from "../icons";
 import { Star } from "../icons/composer";
 import { StateIcon } from "../landing/pr-parts";
 import type { PullRequest } from "../landing/pull-requests";
@@ -138,43 +140,100 @@ export function pullRows(id: string, depth: number, { pulls, space, projectOf, p
   return rows;
 }
 
-/** One: its state mark, title and what's most urgent about it, in its folder's card a mark for failing or approved; a click opens its page in Peek, which steps through the folder's (`urls`) and lights the row it's on; resting on it, its card. */
+/** One: its state mark, title and what's most urgent about it, in its folder's card a mark for failing or approved; a click opens its page in Peek, which steps through the folder's (`urls`) and lights the row it's on; resting on it, its card, and a right-click, its menu. */
 function PullRow({ id, pull, urls, place, again, onPicked }: { id: string; pull: LivePull; urls: string[]; place: PeekPlace; again: () => void; onPicked?: () => void }) {
   const badge = pullBadge(pull);
+  const [menu, setMenu] = useState(false);
   const card = use(InCard);
   const shown = peek.use();
   const on = card && shown?.url === pull.url && !shown.closing;
   const says = card && (badge.label === "Failing" ? "Checks failed" : badge.label === "Approved" ? "Approved" : null);
   return (
-    <li data-flip={`p:${id}:${pull.ref}`}>
-      <PrHoverCard refName={pull.ref} row={pull} account={place.account} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} place={place} again={again} close={close} onPicked={onPicked} />}>
-        <NavRow
-          aria-current={on ? "page" : undefined}
-          onClick={(event) => {
-            onPicked?.();
-            if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
-            else openPrInPeek(pull.url, urls, place);
-          }}
-        >
-          <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} className={cx(card && "svg:size-icon-md!", card && (on ? "svg:text-foreground" : "svg:text-muted-foreground"))} />
-          <span className={cx("min-w-0 flex-1 truncate", card && !on && badge.tone !== "bad" && "text-muted-foreground")}>{pull.title}</span>
-          {says ? (
-            <span role="img" aria-label={says} title={says} className={cx(ROW_SLOT, "svg:size-icon-sm", TONES[badge.tone])}>
-              {badge.tone === "bad" ? <XCircleFilled /> : <Check />}
-            </span>
-          ) : (
-            <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
-              {pull.running && badge.label === "Running" && (
-                <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
-                  <SidebarSpinner className="size-icon-sm" />
-                </span>
-              )}
-              {badge.label}
-            </span>
-          )}
-        </NavRow>
-      </PrHoverCard>
-    </li>
+    <ContextMenu onOpenChange={setMenu}>
+      <ContextMenuTrigger render={<li data-flip={`p:${id}:${pull.ref}`} />}>
+        <PrHoverCard off={menu} refName={pull.ref} row={pull} account={place.account} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} place={place} again={again} close={close} onPicked={onPicked} />}>
+          <NavRow
+            aria-current={on ? "page" : undefined}
+            onClick={(event) => {
+              onPicked?.();
+              if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
+              else openPrInPeek(pull.url, urls, place);
+            }}
+          >
+            <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} className={cx(card && "svg:size-icon-md!", card && (on ? "svg:text-foreground" : "svg:text-muted-foreground"))} />
+            <span className={cx("min-w-0 flex-1 truncate", card && !on && badge.tone !== "bad" && "text-muted-foreground")}>{pull.title}</span>
+            {says ? (
+              <span role="img" aria-label={says} title={says} className={cx(ROW_SLOT, "svg:size-icon-sm", TONES[badge.tone])}>
+                {badge.tone === "bad" ? <XCircleFilled /> : <Check />}
+              </span>
+            ) : (
+              <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
+                {pull.running && badge.label === "Running" && (
+                  <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
+                    <SidebarSpinner className="size-icon-sm" />
+                  </span>
+                )}
+                {badge.label}
+              </span>
+            )}
+          </NavRow>
+        </PrHoverCard>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <PullMenuItems id={id} pull={pull} urls={urls} place={place} again={again} onPicked={onPicked} />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** One's right-click menu: where it opens, then what its card can do. */
+function PullMenuItems({ id, pull, urls, place, again, onPicked }: { id: string; pull: LivePull; urls: string[]; place: PeekPlace; again: () => void; onPicked?: () => void }) {
+  const chat = useRow(pull.session);
+  const { update } = useUpdateBranch(pull.session, pull.ref, pull.sha, again);
+  const { on: watching, toggle } = useWatch(pull.session, pull.ref);
+  return (
+    <>
+      <DropdownMenuItem onClick={() => (onPicked?.(), openPrInPeek(pull.url, urls, place))}>
+        <PullRequestOpen />
+        Open
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => openLink(pull.url, { swap: true, among: urls, inApp: true })}>
+        <Globe />
+        Open in default browser
+      </DropdownMenuItem>
+      {chat && (
+        <DropdownMenuItem onClick={() => openChat(chat.id)}>
+          <Chat />
+          Go to its chat
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => openReview(pull)}>
+        <ChatCompose />
+        Ask in chat
+      </DropdownMenuItem>
+      {pull.behind && (
+        <DropdownMenuItem onClick={update}>
+          <Branch />
+          Update branch
+        </DropdownMenuItem>
+      )}
+      {chat && (
+        <DropdownMenuItem onClick={toggle}>
+          {watching ? <EyeOff /> : <Eye />}
+          {watching ? "Stop watching" : "Watch"}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onClick={() => copyWithToast(pull.url, "link")}>
+        <Copy />
+        Copy link
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => (touch(id), void dismissPull(id, pull))}>
+        <X />
+        Dismiss
+      </DropdownMenuItem>
+    </>
   );
 }
 
