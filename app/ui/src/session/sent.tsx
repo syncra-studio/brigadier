@@ -7,7 +7,7 @@ import { showToast } from "../components/toast";
 import { SentAttachments } from "../components/composer/attachments";
 import { LiveLine, UserBubble, datedAfter } from "../components/thread/message";
 import { PendingHeader } from "../components/thread/work";
-import { threadSource, useRow, view } from "../daemon";
+import { connection, threadSource, useRow } from "../daemon";
 import { liveLine } from "../../../shared/session/turn";
 import { openAttachment } from "../shell/tab-store";
 import { sendDropped } from "../sidebar/actions";
@@ -22,7 +22,7 @@ import { flagOf, forget, type Going, uncertain, useGoingOf } from "./uncertain";
 export { addArgs, draftArgs, sendOp } from "../../../shared/session/sent";
 
 /** This Mac's sends (app/shared/session/sent.ts), each on the connection it went on. */
-const sending = sendState(uncertain, drafts, { connection: () => view.daemon, sendFailed: (cid, queued) => (sendFailed(cid), queued || sendDropped(cid)), told: (why) => showToast(why, { tone: "error" }) });
+const sending = sendState(uncertain, drafts, { connection, sendFailed: (cid, queued) => (sendFailed(cid), queued || sendDropped(cid)), told: (why) => showToast(why, { tone: "error" }) });
 export const { keep, go, answered, adopt, again, discard, sendMessage } = sending;
 
 /** Session `id`'s messages Rust may not hold, handed to it on each new connection (app/shared/session/sent.ts). */

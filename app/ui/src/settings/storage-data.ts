@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { showToast } from "../components/toast";
-import { useDaemon } from "../daemon";
+import { useOnline } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
 import { type Chat, type Group, type Holder, type Kind, type Own, type Whole, PER_CHAT, gb } from "../../../shared/storage";
 
@@ -151,7 +151,7 @@ async function free(groups: readonly Group[]): Promise<void> {
 
 /** Counted as the page first shows, and again on Refresh. */
 export function useStorage(): Storage {
-  const online = Boolean(useDaemon().daemon);
+  const online = useOnline();
   useEffect(() => {
     if (online && !asked) recount();
   }, [online]);

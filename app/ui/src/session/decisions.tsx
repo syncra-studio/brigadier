@@ -141,12 +141,15 @@ function useWorkerAsks(owner: string): Asked {
   // Each worker's row as last asked: an unchanged one isn't asked again; a failed peek, or a reconnect, asks again.
   const asked = useRef(new Map<string, number>());
   const online = useOnline();
+  const last = useRef(online);
   // A failed peek tries again shortly: a waiting worker's row doesn't change to ask it again.
   const [retry, setRetry] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    if (!online) return void asked.current.clear();
+    if (last.current !== online) asked.current.clear();
+    last.current = online;
+    if (!online) return;
     const now = new Set(asking.map((row) => row.id));
     for (const id of asked.current.keys()) if (!now.has(id)) asked.current.delete(id);
     setFound((was) => ([...was.keys()].every((id) => now.has(id)) ? was : new Map([...was].filter(([id]) => now.has(id)))));

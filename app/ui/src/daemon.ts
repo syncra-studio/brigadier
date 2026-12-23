@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 
-import { client } from "../../shared/client";
+import { client, QUIET_MS } from "../../shared/client";
 import { putList, rows, set, showPick, view } from "./daemon-hooks";
 import { type ModelPick, pickArgs } from "../../shared/session/model";
+import type { Daemon } from "../../shared/rows";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setBoard } from "./mockup/board";
@@ -81,6 +82,38 @@ export function releaseRuns(id: string, gone = false): void {
   for (const { request, onReply } of waiting?.held ?? []) gone ? onReply?.({ ok: false, error: "disconnected" }) : ask(request, onReply);
 }
 
+/*
+ * A dropped link is most often a restart or an update, back within a second. For QUIET_MS the window stays as it was
+ * (`view.daemon` keeps the last one), and what's asked meanwhile waits here to go on the next link, once and in order.
+ * What went on the lost link is never sent again: its caller is told the answer was lost when the wait ends.
+ */
+/** Asks about something of the lost link's own, a stream or its input: never sent on the next one, where each is opened again. */
+const LINK_OPS = new Set(["git", "sim_input", "sim_watch", "term_ack", "terminal"]);
+const DISCONNECTED = { ok: false, error: "disconnected" };
+// `var`: read by handlers other modules set while this one is still loading.
+var linked = false;
+let gap: ReturnType<typeof setTimeout> | undefined;
+let unsent: Held[] = [];
+let lost: ((frame: Record<string, any>) => void)[] = [];
+/** The next connection, before it's there: what a message held in the gap goes on. */
+let next = {} as Daemon;
+/** Whether frames can go now, as opposed to `view.daemon`, what the window shows. */
+export const isLinked = () => linked;
+/** The connection a message asked now goes on (session/sent.tsx). */
+export const connection = () => (gap ? next : view.daemon);
+
+/** The wait is over: `now` shows, what was held goes if linked, else is told, as is what the lost link took. */
+function endGap(now: Parameters<typeof set>[0]): void {
+  clearTimeout(gap);
+  gap = undefined;
+  next = {} as Daemon;
+  set(now);
+  const [held, went] = [unsent, lost];
+  [unsent, lost] = [[], []];
+  for (const { request, onReply } of held) ask(request, onReply);
+  for (const reply of went) reply(DISCONNECTED);
+}
+
 /** How long a request may go unanswered before its caller is told, so a lost answer never leaves one waiting. */
 const TIMEOUT_MS = 60_000;
 /**
@@ -115,8 +148,10 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
     waiting.held.push({ request, onReply });
     return 0;
   }
-  if (!view.daemon) {
-    onReply?.({ ok: false, error: "disconnected" });
+  if (!linked) {
+    if (!gap) onReply?.(DISCONNECTED);
+    else if (!LINK_OPS.has(String(op))) unsent.push({ request, onReply });
+    else if (onReply) lost.push(onReply);
     return 0;
   }
   const untimed = op === "run" ? UNTIMED_RUNS.has(String(args?.[0])) : UNTIMED_OPS.has(String(op));
@@ -131,10 +166,10 @@ export function setGitHandler(handler: typeof onGit): void {
 /** Where agents' browser calls go: this window runs them once the daemon is told so, on each connect [D516]. */
 export function setBrowserHandler(handler: typeof onBrowser): void {
   onBrowser = handler;
-  if (view.daemon) send({ op: "browser", chat: browserChat });
+  if (linked) send({ op: "browser", chat: browserChat });
 }
 /** The chat this window shows: its agent's browser calls come here first, once this window runs them. */
-export const setBrowserChat = (chat: string) => void ((browserChat = chat), onBrowser && view.daemon && send({ op: "browser", chat }));
+export const setBrowserChat = (chat: string) => void ((browserChat = chat), onBrowser && linked && send({ op: "browser", chat }));
 
 let threadFrame = 0;
 let threadPending = false;
@@ -218,7 +253,7 @@ function keepReach(id: string, reach: { from?: number; to?: number }): void {
 function watch(reach: { from?: number; to?: number } = {}): void {
   threadN = undefined;
   if (olderRe) paging({ ok: false, error: "stale" });
-  if (thread && view.daemon) threadRe = send({ op: "thread", session: thread.id, ...reach });
+  if (thread && linked) threadRe = send({ op: "thread", session: thread.id, ...reach });
 }
 
 export function keep(id: string, kept: Session): void {
@@ -291,14 +326,17 @@ function onFrame(frame: Record<string, any>): void {
   if (frame.status === "running" && frame.re === undefined) {
     clearTimeout(lasting);
     lasting = undefined;
-    set({ daemon: { pid: frame.pid, version: frame.version, build: frame.build }, refused: undefined, stuck: undefined });
+    linked = true;
+    const daemon = Object.assign(next, { pid: frame.pid, version: frame.version, build: frame.build });
     subscribe();
     if (onBrowser) send({ op: "browser", chat: browserChat });
     // The open thread's snapshot reaches the rows it still shows, so a place far up stays put [D537].
     watch(reachOf(session));
     followSide();
+    endGap({ daemon, refused: undefined, stuck: undefined });
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
-    set({ daemon: null, refused: frame.error }); // an app a session's agent opened: told by the list's answer, with no rows then
+    linked = false;
+    endGap({ daemon: null, refused: frame.error }); // an app a session's agent opened: told by the list's answer, with no rows then
   } else if (frame.re === listId) {
     n = frame.n;
     listed(frame, true, true);
@@ -362,17 +400,19 @@ window.addEventListener("message", (event) => {
   port.onmessage = ({ data }: MessageEvent<Uint8Array | null>) => {
     if (data) return wire.receive(data);
     wire.reset();
+    linked = false;
     n = undefined;
     // The open thread keeps its rows while disconnected; reconnecting asks for a fresh snapshot.
     threadN = undefined;
     dropSide();
-    const waiting = wire.drop();
+    lost.push(...wire.drop());
     if (olderRe) paging({ ok: false, error: "disconnected" });
+    unanswered();
+    // It keeps its first drop's end, however many tries fail meanwhile.
+    if (view.daemon) return void (gap ??= setTimeout(endGap, QUIET_MS, { daemon: null }));
     // Before the first connection a failed try is the daemon main just launched still starting: connecting, not
     // disconnected. The socket tries every 250ms, so one that never comes up says so once this has passed [D476].
-    if (view.daemon !== undefined || performance.now() > STARTING_MS) set({ daemon: null });
-    unanswered();
-    for (const reply of waiting) reply({ ok: false, error: "disconnected" });
+    endGap(view.daemon !== undefined || performance.now() > STARTING_MS ? { daemon: null } : {});
   };
 });
 
@@ -408,7 +448,7 @@ export const threadSource: Omit<Source, "older"> & {
     // `before` is only this session's once its snapshot is in.
     if (!thread || !session || threadN === undefined) return Promise.resolve({ ok: false, error: "loading" });
     if (before === null) return Promise.resolve({ ok: true, before: null });
-    if (!olderRe && !view.daemon) return Promise.resolve({ ok: false, error: "disconnected" });
+    if (!olderRe && !linked) return Promise.resolve({ ok: false, error: "disconnected" });
     if (!olderRe) olderRe = send({ op: "thread_older", session: thread.id, before });
     return new Promise((done) => olderDone.push(done));
   },
