@@ -89,7 +89,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     // The same card as the set's to come, of the version it will be: what is open in it stays as that takes over.
     return (
       <DesignCard row={item.id} session={session} board={board} version={(board.version ?? 0) + 1} title={item.title} screen={item.screen} designs={drafts} offline={thread?.offline}>
-        <StageLine {...doing} className="mt-2" />
+        <StageLine {...doing} className="*:truncate" />
       </DesignCard>
     );
   }

@@ -8,14 +8,11 @@ import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
 import { copyImage } from "../components/image-save";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Check, ChevronLeft, ChevronRight, ChevronUp, Comment, Copy } from "../icons";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Comment, Copy } from "../icons";
 import { act, seeInApp, stopBuilding } from "./acts";
 
-/** The one surface every control in the row sits on. */
-const QUIET = "border border-border bg-card shadow-raised";
-
-const Round = (props: ComponentProps<typeof TooltipIconButton>) => (
-  <TooltipIconButton {...props} side="top" look="round" className={cx(QUIET, "size-8.5! shrink-0 rounded-capsule! text-muted-foreground! hover:text-foreground! aria-pressed:bg-foreground! aria-pressed:text-background! svg:size-icon-md")} />
+const Quiet = (props: ComponentProps<typeof TooltipIconButton>) => (
+  <TooltipIconButton {...props} side="top" size="icon-round" className="size-7! text-muted-foreground aria-pressed:bg-ring! aria-pressed:text-white! svg:size-icon-md!" />
 );
 
 /** Copies a design's whole picture, without its comments. */
@@ -28,7 +25,7 @@ export function CopyDesign({ shot }: { shot: string }) {
   }, [copied]);
   // Copied as it's clicked; one that failed says so itself.
   const copy = () => (setCopied(true), void copyImage(shot).then((done) => done || setCopied(false)));
-  return <Round tooltip={copied ? "Copied" : "Copy as image"} disabled={!shot} onClick={copy}>{copied ? <Check className="animate-copied-in motion-reduce:animate-none" /> : <Copy />}</Round>;
+  return <Quiet tooltip={copied ? "Copied" : "Copy as image"} disabled={!shot} onClick={copy}>{copied ? <Check className="animate-copied-in motion-reduce:animate-none" /> : <Copy />}</Quiet>;
 }
 
 /** Whether a card's design is still the newest of its frame: one drawn again since has its own card further down. */
@@ -68,7 +65,7 @@ export function BuildButton({ session, board, design, disabled }: { session: str
             onPointerLeave={() => setNear(false)}
             onFocus={() => setNear(true)}
             onBlur={() => setNear(false)}
-            className={cx("flex h-full w-19.5 shrink-0 items-center justify-center gap-1 rounded-e-capsule pe-1 text-label font-medium outline-none hover:bg-fill focus-visible:focus-ring disabled:opacity-disabled", works && !stops ? "cursor-default" : "cursor-pointer")}
+            className={cx("flex h-7 min-w-18 shrink-0 items-center justify-center gap-1 rounded-capsule px-3 text-sm font-medium outline-none focus-visible:focus-ring disabled:opacity-disabled", works || says === "Built" ? "bg-fill hover:bg-fill-hover" : "bg-foreground text-background hover:opacity-90", works && !stops ? "cursor-default" : "cursor-pointer")}
           />
         }
       >
@@ -79,8 +76,8 @@ export function BuildButton({ session, board, design, disabled }: { session: str
   );
 }
 
-/** The one row of controls under designs, in the chat and side by side: `side` goes to the other of the two. Drafts have none, and nothing to do but look through them. */
-export function ControlRow({ session, board, designs, at, onAt, commenting, onCommenting, offline = false, side }: {
+/** The foot of a set's card: which design is shown, and what to do with it. Drafts have no `side`: they can only be looked through, and `children` says what is still drawn. */
+export function ControlRow({ session, board, designs, at, onAt, commenting, onCommenting, offline = false, side, children }: {
   session: string;
   board: Board | null;
   designs: BoardDesign[];
@@ -90,32 +87,34 @@ export function ControlRow({ session, board, designs, at, onAt, commenting, onCo
   onCommenting: (on: boolean) => void;
   offline?: boolean;
   side?: { tooltip: string; icon: ReactNode; onClick: () => void };
+  children?: ReactNode;
 }) {
   const design = designs[at]!;
   // One drawn again since has its own card; one with nothing to see yet can't be judged.
   const off = offline || !isNewest(board, design) || !(design.url || design.shot);
   const step = (by: number) => onAt((at + by + designs.length) % designs.length);
-  const arrow = "h-full! w-9! rounded-none! text-muted-foreground hover:text-foreground";
+  const several = designs.length > 1;
+  const name = <span className="truncate font-medium">{design.name}</span>;
   return (
-    <div className="relative z-10 flex h-8.5 items-center justify-between gap-2">
-      <div className="flex w-19 min-w-8.5">{side && <Round tooltip={side.tooltip} onClick={side.onClick}>{side.icon}</Round>}</div>
-      <div className={cx(QUIET, "flex h-8.5 min-w-0 items-center rounded-capsule")}>
-        <TooltipIconButton tooltip="Previous" shortcut="←" side="top" disabled={designs.length < 2} onClick={() => step(-1)} className={cx(arrow, "rounded-s-capsule!")}><ChevronLeft /></TooltipIconButton>
+    <div className="flex h-11 items-center gap-1 border-t border-divider px-2">
+      {several && <Quiet tooltip="Previous" shortcut="←" onClick={() => step(-1)}><ChevronLeft /></Quiet>}
+      {several && <Quiet tooltip="Next" shortcut="→" onClick={() => step(1)}><ChevronRight /></Quiet>}
+      {several ? (
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger
               delay={0}
               render={
-                <DropdownMenuTrigger className="flex h-full w-43 min-w-0 cursor-pointer items-center justify-center gap-1.5 text-label outline-none hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring">
-                  <span className="shrink-0 text-muted-foreground tabular-nums">{at + 1} / {designs.length}</span>
-                  <span className="truncate font-medium">{design.name}</span>
-                  <ChevronUp className="size-icon-xs shrink-0 text-muted-foreground" />
+                <DropdownMenuTrigger className="flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2.5 text-sm outline-none hover:bg-fill aria-expanded:bg-fill focus-visible:focus-ring">
+                  {name}
+                  <span className="shrink-0 text-muted-foreground tabular-nums">{at + 1} of {designs.length}</span>
+                  <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
                 </DropdownMenuTrigger>
               }
             />
             <TooltipContent side="top">Choose a design</TooltipContent>
           </Tooltip>
-          <DropdownMenuContent side="top" align="center" sideOffset={8} className="w-56 bg-popover!">
+          <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-56 bg-popover!">
             <DropdownMenuRadioGroup value={design.name} onValueChange={(next) => onAt(designs.findIndex((each) => each.name === next))}>
               {designs.map((each, index) => {
                 const { says } = buildOf(board, each);
@@ -130,14 +129,20 @@ export function ControlRow({ session, board, designs, at, onAt, commenting, onCo
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <TooltipIconButton tooltip="Next" shortcut="→" side="top" disabled={designs.length < 2} onClick={() => step(1)} className={cx(arrow, !side && "rounded-e-capsule!")}><ChevronRight /></TooltipIconButton>
-        {side && <span aria-hidden className="h-4 w-px shrink-0 bg-border" />}
-        {side && <BuildButton key={design.name} session={session} board={board} design={design} disabled={off} />}
-      </div>
-      <div className="flex min-w-19 shrink-0 gap-2">
-        {side && <Round tooltip={commenting ? "Stop commenting" : "Comment"} pressed={commenting} disabled={off} onClick={() => onCommenting(!commenting)}><Comment /></Round>}
-        {side && <CopyDesign key={design.name} shot={design.shot} />}
-      </div>
+      ) : (
+        <span className="flex min-w-0 px-2 text-sm">{name}</span>
+      )}
+      <span className="flex-1" />
+      {children}
+      {side && (
+        <>
+          <Quiet tooltip={commenting ? "Stop commenting" : "Comment"} pressed={commenting} disabled={off} onClick={() => onCommenting(!commenting)}><Comment /></Quiet>
+          <CopyDesign key={`copy ${design.name}`} shot={design.shot} />
+          <Quiet tooltip={side.tooltip} onClick={side.onClick}>{side.icon}</Quiet>
+          <span className="w-1 shrink-0" />
+          <BuildButton key={design.name} session={session} board={board} design={design} disabled={off} />
+        </>
+      )}
     </div>
   );
 }
