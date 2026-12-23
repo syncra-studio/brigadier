@@ -3,7 +3,7 @@ import { type ReactNode, useContext, useMemo } from "react";
 import { Check, Mcp, Stop } from "../../icons";
 import type { Progress, StepKind } from "../../thread/item";
 import { useKept } from "../../thread/kept";
-import type { PendingApproval } from "../composer/approval";
+import { allowedBy, type PendingApproval } from "../../../../shared/cards";
 import { Button } from "../button";
 import { CopyButton } from "../copy-button";
 import { cx } from "../cx";
@@ -20,11 +20,11 @@ export { VERBS };
 /** A running step's words: "Reading blocks.ts", "Running pnpm build". */
 export const doingWords = (kind: StepKind, name: string, input: string) => `${VERBS[kind][0]} ${toolObject(kind, name, input)}`;
 
-/** Inside the step it allowed: "Allowed by you", and the agent's reason when it gave one [D173]. */
+/** Inside the step it allowed: "Allowed by you" or by Brigadier, and the agent's reason when it gave one [D173]. */
 export function Allowed({ approval }: { approval: PendingApproval }) {
   return (
     <p className="pt-1 text-sm whitespace-pre-wrap wrap-anywhere text-muted-foreground">
-      Allowed by you{approval.reason && <span className="text-row-foreground"> · {approval.reason}</span>}
+      {allowedBy(approval)}{approval.reason && <span className="text-row-foreground"> · {approval.reason}</span>}
     </p>
   );
 }

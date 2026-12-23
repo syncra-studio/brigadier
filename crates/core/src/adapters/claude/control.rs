@@ -321,9 +321,12 @@ fn approval(id: &str, r: &Value) -> Event {
     let content = (suggested.first()).map(|rule| s(rule, &["ruleContent"]).to_string());
     // The ask names its step, for the thread to find it: allowed, the step reads after its ask.
     let mut a = json!({"id": id, "action": "other", "reason": (!reason.is_empty()).then_some(reason), "tool": r["tool_use_id"]});
+    // Its own check asks each time, whatever is allowed: no yes covers the next one.
     let mut grant = |scope: &str, pattern: &str, rules: Vec<Value>| {
-        a["grant"] = json!({"scope": scope, "pattern": pattern});
-        a["cli"] = json!({"rules": rules});
+        if r["suppress_always_allow_rule"] != true {
+            a["grant"] = json!({"scope": scope, "pattern": pattern});
+            a["cli"] = json!({"rules": rules});
+        }
     };
     match tool {
         "Bash" => {
@@ -358,6 +361,7 @@ fn approval(id: &str, r: &Value) -> Event {
             a["action"] = "command".into();
             a["command"] = field("command").into();
             a["whole"] = a["command"].clone();
+            a["safety"] = (r["decision_reason_type"] == "safetyCheck").into();
             if let Some(p) = r["blocked_path"].as_str() {
                 a["paths"] = json!([p]);
             }
@@ -377,11 +381,8 @@ fn approval(id: &str, r: &Value) -> Event {
             let url = field("url");
             let host = content.as_deref().and_then(|c| c.strip_prefix("domain:"));
             if let Some(host) = host.or(Some(self::host(&url))).filter(|h| !h.is_empty()) {
-                grant(
-                    "network",
-                    host,
-                    vec![json!({"toolName": tool, "ruleContent": format!("domain:{host}")})],
-                );
+                let rule = json!({"toolName": tool, "ruleContent": format!("domain:{host}")});
+                grant("network", host, vec![rule]);
             }
             a["action"] = "network".into();
             a["host"] = self::host(&url).into();
@@ -394,11 +395,8 @@ fn approval(id: &str, r: &Value) -> Event {
         _ => {
             let pattern = content.as_deref().filter(|c| !c.is_empty());
             let pattern = pattern.map_or(tool.to_string(), |c| format!("{tool}({c})"));
-            grant(
-                "tool",
-                &pattern,
-                vec![(suggested.first().cloned()).unwrap_or(json!({"toolName": tool}))],
-            );
+            let rule = (suggested.first().cloned()).unwrap_or(json!({"toolName": tool}));
+            grant("tool", &pattern, vec![rule]);
             a["input"] = format!("{tool} {input}").into();
         }
     }

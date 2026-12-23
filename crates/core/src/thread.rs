@@ -23,6 +23,7 @@ mod pairs;
 mod peer;
 mod pick;
 mod project;
+mod removal;
 mod rows;
 mod saved;
 mod setup;

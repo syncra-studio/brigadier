@@ -190,10 +190,17 @@ impl Fold {
         let cwd = &r["cli"]["cwd"];
         // Or a plain `brigadier computer` call, which asks on its own card where it must [D31]; by
         // the line its CLI runs, as a card's may be cut to what matters of it.
-        if r["grant"]["scope"] == "command"
-            && ((self.grants.iter()).any(|g| crate::adapters::repeat(g, &r["command"], cwd))
-                || r["whole"].as_str().is_some_and(crate::agent::computer))
+        let command = r["grant"]["scope"] == "command";
+        if command && (self.grants.iter()).any(|g| crate::adapters::repeat(g, &r["command"], cwd))
+            || (command || r["safety"] == true)
+                && r["whole"].as_str().is_some_and(crate::agent::computer)
         {
+            return Some("brigadier");
+        }
+        // Or a command its CLI's own check asks about on Full access, till Brigadier has read
+        // whether it only deletes in the chat's own folders.
+        let full = (self.given.as_ref()).is_some_and(|g| g["level"] == "full");
+        if r["safety"] == true && full {
             return Some("brigadier");
         }
         if self.held_for_review(item) {
@@ -223,6 +230,16 @@ impl Fold {
             || [&g["level"], &g["lead"]]
                 .iter()
                 .any(|l| matches!(l.as_str(), Some("auto" | "full")))
+    }
+
+    /// A `removal` note: a delete not proven to stay in the chat's own folders goes to its answerer.
+    pub(super) fn removal(&mut self, item: &Value) {
+        let parent = self.for_parent(&json!({"kind": "approval"}));
+        let id = item["id"].as_str().unwrap_or("");
+        let asked = self.turn.as_mut().and_then(|t| t.asks.get_mut(id));
+        if let Some(r) = asked.filter(|r| r["to"] == "brigadier") {
+            r["to"] = parent.then_some("parent").into();
+        }
     }
 
     /// Whether a card its ended turn left up waits on the user, not on its parent agent.
@@ -283,7 +300,7 @@ impl Fold {
                         t.question = None;
                     }
                     self.plan_left(&request, &c["decision"], &c["by"]);
-                    if c["decision"] == "allowSession" {
+                    if c["decision"] == "allowSession" && request["grant"].is_object() {
                         self.granting.insert(cid.into(), request);
                     }
                     self.claims.insert(cid.into(), id.into());
