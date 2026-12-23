@@ -138,9 +138,9 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         Ok(_) if verb == "delete" => json!({"ok": true, "text": format!("Deleted {}.", words[1])}),
         Ok(r) => {
             let mut all = r["schedules"].as_array().into_iter().flatten();
-            // A new one is the list's last.
+            // A new one is the list's first.
             let s: Option<Schedule> = match verb {
-                "add" => all.last(),
+                "add" => all.next(),
                 _ => all.find(|s| s["id"] == words[1].as_str()),
             }
             .and_then(|s| serde_json::from_value(s.clone()).ok());

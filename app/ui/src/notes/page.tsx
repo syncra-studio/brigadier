@@ -1,113 +1,127 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { ConfirmDialog } from "../components/confirm-dialog";
+import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
+import { ListColumn, ListHead, ListRow, ToList, TwoUp, useGone } from "../components/two-up";
 import { useDaemonStatus } from "../daemon";
-import { StickyNote } from "../icons/tab";
+import { ArrowLeft } from "../icons";
 import { runNote } from "../note/run";
-import { copyNote, DeletedLine, downloadNote, NoteFileItems } from "../note/top-bar";
+import { useProjects } from "../projects/projects";
 import { failure } from "../session/composer";
-import { setNoteTitle } from "../shell/note-tab";
-import { allTabs, closeTab, HOME } from "../shell/tab-store";
-import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
-import { NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
-import { ago } from "../../../shared/rows";
-import { Group, LibraryPage, LibraryRow, NoMatch, useTick } from "./library";
-import { type NoteRow, useNotes, useNotesProjects } from "./nav";
-import { deletedNotes, newNote, openNote, showsNotes } from "./route";
+import { newId } from "../session/store";
+import { NoteTab } from "../shell/note-tab";
+import { HOME } from "../shell/tab-store";
+import { findNotePin, usePins } from "../sidebar/pins";
+import { headOf, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
+import { type NoteRow, removeNote, useNotes } from "./nav";
+import { newNoteProject, notesPlace, openNote, pickNote, setStartProject } from "./route";
 import { Starters } from "./starters";
 
-/** The full-page Notes tab: search, project filter, New note, and Pinned / Recents rows. */
-export function NotesPage({ active = true }: { active?: boolean }) {
-  const { project, setPicked, ids } = useNotesProjects();
+/** Notes: every project's on the left, the open one on the right with its own small chat. */
+export function NotesPage({ owner, active = true }: { owner: string; active?: boolean }) {
+  const projects = useProjects();
+  const ids = useMemo(() => (projects ? [...projects.filter((each) => !each.pending).map((each) => each.id), ""] : []), [projects]);
   const [query, setQuery] = useState("");
-  const { rows, error } = useNotes(ids, query, active);
+  const { rows, error } = useNotes(ids, "", active);
+  const found = useNotes(ids, query, active);
   const { daemon } = useDaemonStatus();
-  const now = useTick();
+  const { item, turn } = notesPlace.use();
   const pins = usePins();
-  // While it's in sight, a new note goes to the project it shows.
-  useEffect(() => (active ? showsNotes(project) : undefined), [project, active]);
-  const group = (title: string, list: NoteRow[]) => list.length > 0 && <Group title={title}>{list.map((each) => <NoteLine key={`${each.project}/${each.id}`} note={each} now={now} pins={pins} />)}</Group>;
+  const [gone, setGone] = useGone();
+  const note = rows?.find((each) => each.id === item);
+  const show = (row: NoteRow | undefined, turn: "list" | "item") => {
+    if (row) setStartProject(row.id, row.project);
+    notesPlace.set({ item: row?.id, turn });
+  };
+  // The first there is, picked once: the newest changes places as notes are written.
+  const first = item === undefined ? rows?.[0] : undefined;
+  useEffect(() => {
+    if (first) show(first, turn);
+  }, [first?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toList = () => notesPlace.set({ item, turn: "list" });
+  const fresh = () => (setQuery(""), pickNote(newNoteProject(), newId()));
+  const remove = () => {
+    if (!note) return show(rows?.[0], "list");
+    const at = rows!.indexOf(note);
+    const undo = removeNote(note, Boolean(findNotePin(pins, note.project, note.id)));
+    show(rows![at + 1] ?? rows![at - 1], "list");
+    setGone({ words: `${note.title || UNTITLED_NOTE} deleted.`, undo: () => (undo(), setGone(null), pickNote(note.project, note.id)) });
+  };
+  const pin = (row: NoteRow) => void runNote(HOME, row.project || null, ["pin", row.id, row.pinned ? "off" : "on"], NotesPage).then((reply) => reply.ok || showToast(failure(reply), { tone: "error" }));
+  const group = (head: string, list: NoteRow[] = []) =>
+    list.length > 0 && (
+      <>
+        <ListHead>{head}</ListHead>
+        {list.map((each) => (
+          <ListRow key={each.id} name={headOf({ emoji: splitHead(each.head).emoji, title: each.title || UNTITLED_NOTE })} line={each.preview} on={each.id === item} onOpen={() => pickNote(each.project, each.id)} />
+        ))}
+      </>
+    );
   return (
-    <LibraryPage
-      slot="notes-path"
-      title="Notes"
-      make={NOTE_WORDS.new}
-      onMake={newNote}
-      search={NOTE_WORDS.search}
-      query={query}
-      onQuery={setQuery}
-      project={project}
-      onProject={setPicked}
-      notice={
-        <>
-          {error && <ErrorLine className="px-6 pb-2" size="sm" wrap error={error} />}
-          {!daemon && <p className="px-6 pb-2 text-xs text-faint-foreground">Reconnecting…</p>}
-        </>
+    <TwoUp
+      turn={turn}
+      list={
+        <ListColumn
+          title="Notes"
+          news={NOTE_WORDS.new}
+          query={query}
+          gone={gone}
+          onQuery={setQuery}
+          onNew={fresh}
+          notice={
+            <>
+              {(found.error ?? error) && <ErrorLine className="px-4.5 pb-2" size="sm" wrap error={(found.error ?? error)!} />}
+              {!daemon && <p className="px-4.5 pb-2 text-xs text-faint-foreground">Reconnecting…</p>}
+            </>
+          }
+        >
+          {item && rows && !note && <ListRow name={NOTE_WORDS.new} line={NOTE_WORDS.asYouType} on onOpen={() => notesPlace.set({ item, turn: "item" })} />}
+          {group(NOTE_WORDS.pinned, found.rows?.filter((each) => each.pinned))}
+          {group(NOTE_WORDS.recent, found.rows?.filter((each) => !each.pinned))}
+          {!item && !error && rows?.length === 0 && <p className="px-4.5 py-2 text-sm text-faint-foreground">{NOTE_WORDS.none}</p>}
+          {query.trim() && !found.error && found.rows?.length === 0 && <p className="px-4.5 py-2 text-sm text-faint-foreground">{NOTE_WORDS.noMatch}</p>}
+          {rows === null && !error && (
+            <div aria-label={daemon ? "Loading notes" : "Reconnecting…"} className="flex flex-col gap-3 px-4.5 py-1">
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-3/4" />
+            </div>
+          )}
+        </ListColumn>
       }
     >
-      {rows === null ? (
-        <div aria-label={daemon ? "Loading notes" : "Reconnecting…"} className="flex flex-col gap-3 px-2 py-1">
-          <Skeleton className="h-9 w-full" />
-          <Skeleton className="h-9 w-full" />
-          <Skeleton className="h-9 w-3/4" />
-        </div>
-      ) : rows.length > 0 ? (
-        <>
-          {group(NOTE_WORDS.pinned, rows.filter((each) => each.pinned))}
-          {group(NOTE_WORDS.recents, rows.filter((each) => !each.pinned))}
-        </>
-      ) : error ? null : query ? (
-        <NoMatch words={NOTE_WORDS.noMatch} />
-      ) : (
-        <Starters project={project} />
-      )}
-    </LibraryPage>
-  );
-}
-
-function NoteLine({ note, now, pins }: { note: NoteRow; now: number; pins: ReturnType<typeof usePins> }) {
-  const [deleting, setDeleting] = useState(false);
-  const { emoji } = splitHead(note.head);
-  const title = note.title || UNTITLED_NOTE;
-  const run = (args: string[]) => runNote(HOME, note.project || null, args, NoteLine).then((reply) => (reply.ok || showToast(failure(reply), { tone: "error" }), reply));
-  const whole = (then: (content: { emoji: string | null; title: string; body: string }) => void) => void run(["read", note.id]).then((reply) => reply.ok && then({ ...splitHead(reply.head), body: reply.body }));
-  const remove = () =>
-    void run(["delete", note.id]).then((reply) => {
-      if (!reply.ok) return;
-      deletedNotes.add(note.id);
-      dropNotePin(note.id);
-      for (const { owner, tab } of allTabs()) if (tab.kind === "note" && tab.target === note.id) closeTab(owner, tab.id);
-    });
-  return (
-    <LibraryRow
-      mark={emoji ?? <StickyNote className="text-quiet-foreground" />}
-      name={title}
-      typed={note.name || title}
-      label="Note name"
-      line={note.preview}
-      project={note.project}
-      end={ago(note.at, now)}
-      onOpen={() => openNote({ project: note.project, note: note.id })}
-      onRename={(name) => void run(["rename", note.id, name]).then((reply) => reply.ok && setNoteTitle(note.id, reply.title))}
-      items={(rename) => (
-        <NoteFileItems
-          pinned={note.pinned}
-          sidebarPinned={Boolean(findNotePin(pins, note.project, note.id))}
-          onRename={rename}
-          onPin={() => void run(["pin", note.id, note.pinned ? "off" : "on"])}
-          onSidebarPin={() => toggleNotePin(note.project, note.id, title, emoji)}
-          project={note.project}
-          onMove={(to) => void run(["move", note.id, to])}
-          onCopy={() => whole((content) => void copyNote(content).then((said) => showToast(said)))}
-          onDownload={() => whole((content) => downloadNote(content, title))}
-          onDelete={() => setDeleting(true)}
+      {item ? (
+        <NoteTab
+          key={item}
+          owner={owner}
+          note={item}
+          active={active}
+          page={{
+            back: (
+              <span className="hidden @max-card-one-row/two-up:flex">
+                <TooltipIconButton tooltip="Notes" size="icon-md" onClick={toList}>
+                  <ArrowLeft />
+                </TooltipIconButton>
+              </span>
+            ),
+            pinned: Boolean(note?.pinned),
+            onPin: note && (() => pin(note)),
+            onBeside: note && (() => openNote({ project: note.project, note: note.id })),
+            onOpen: (id) => pickNote(note?.project ?? newNoteProject(), id),
+            onDelete: remove,
+          }}
         />
+      ) : (
+        rows?.length === 0 &&
+        !error && (
+          <>
+            <ToList name="Notes" onClick={toList} />
+            <Starters />
+          </>
+        )
       )}
-    >
-      <ConfirmDialog open={deleting} onOpenChange={setDeleting} title={NOTE_WORDS.deleteTitle} description={<DeletedLine name={title} />} confirm="Delete" destructive onConfirm={() => (setDeleting(false), remove())} />
-    </LibraryRow>
+    </TwoUp>
   );
 }

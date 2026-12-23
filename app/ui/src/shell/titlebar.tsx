@@ -10,7 +10,8 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch
 import { openSearch } from "../palette/palette";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { canStep, stepHistory, trailBlocked, useTrail } from "./history";
+import { trailBlocked } from "./close-sheets";
+import { canStep, stepHistory, useTrail } from "./history";
 
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;

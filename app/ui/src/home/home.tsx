@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
+import type { Draft } from "../components/composer/draft";
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { useAccounts } from "../accounts/api";
@@ -21,7 +22,6 @@ import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { activeSpace } from "../sidebar/active";
 import { daemonRun } from "../session/composer";
-import type { Draft } from "../components/composer/draft";
 import { draftOf, keepDraft, loadDraft } from "../session/draft";
 import { sentTiles } from "../session/files";
 import { SentAttachments } from "../components/composer/attachments";
@@ -34,7 +34,7 @@ import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
 import { useRepo } from "./branch";
-import { type HomeProps, HomeView } from "./view";
+import { type FormDraft, type HomeProps, HomeView } from "./view";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import { HOME_WORDS } from "../../../shared/words";
 import { dropWarm, warmFor } from "./warm";
@@ -42,22 +42,11 @@ import { dropWarm, warmFor } from "./warm";
 /** A `models --project` group: the agent's levels, the one a new session there starts on, and whether it's held. */
 type LevelGroup = ModelGroup & { levels: PermissionLevel[]; level: PermissionLevel | null; held: boolean };
 
-/** A draft of its own (New schedule's): its state and words kept by its form, its start handed back as arguments, nothing of Home's touched. */
+/** A draft of its own (a schedule's): its state kept by its page, which draws it, nothing of Home's touched. */
 export type OwnDraft = {
   draft: DraftState;
   set: (change: Partial<DraftState>) => void;
-  key: string;
-  words?: Draft;
-  onWords: (words: Draft) => void;
-  /** Its start's arguments; `chat` starts it as a real chat instead, with these `--opt`s (New schedule's). */
-  onStart: (args: string[], chat: (opts: string[]) => void) => void;
-  /** Why its send is held, as the composer holds Home's. */
-  held?: string;
-  /** The rest of the form, under its composer, with what the draft holds to pick from. */
-  below: NonNullable<HomeProps["below"]>;
-  submit?: { current: (() => void) | null };
-  /** The whole composer as on New chat, its Send, place, level and model too; else the form draws those as rows. */
-  full?: boolean;
+  draw: (form: FormDraft) => ReactNode;
 };
 
 /** What a row tells of the model its session last ran on (1q's fold). */
@@ -81,7 +70,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const allowAgentSwitch = switchAgents === true;
   const now = Date.now();
   const starting = useStarting();
-  const key = mine?.key ?? draftKey(draft);
+  const key = draftKey(draft);
   const ran: Ran[] = [
     ...((rows ?? []) as Ran[]),
     ...[...starting.values()]
@@ -265,71 +254,80 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const level = pick ?? agent?.level ?? undefined;
   const place = { workIn, base: base ?? repo.info?.current ?? null, worktree, carry: carryShown && carry, scratch };
 
+  const setUpDialog = (
+    <SetUpAgentDialog
+      name={setUp}
+      onClose={() => {
+        setSetUp(null);
+        load();
+      }}
+    />
+  );
+  const shown: HomeProps = {
+    projects,
+    project,
+    // What's in the other draft is Rust's to say.
+    onProject: (id) => (mine ? set({ project: id }) : daemon ? void pickHomeProject(id) : void showToast("Reconnecting…")),
+    onNoProject: () => (mine ? set({ project: null }) : daemon ? void pickHomeProject(null) : void showToast("Reconnecting…")),
+    // Added to the space showing, as the picker lists it.
+    onAddProject: (path) => openAddProject(path, activeSpace()),
+    workIn,
+    localHolder: workIn === "local" && id ? rows?.find((row) => row.project === id && row.local && !row.archived) : undefined,
+    onWorkIn: (next) => (mine ? next !== "worktree" && void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn(next)),
+    repo,
+    base,
+    onBase: (branch) => id && set({ spot: { project: id, base: branch }, once: undefined, scratch: undefined }),
+    scratch,
+    onScratch: mine && (() => set({ scratch: id })),
+    carry,
+    onCarry: carryShown ? setCarry : undefined,
+    worktree,
+    worktreeName: once?.name,
+    onWorktree: (path) => (mine ? void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn("existing", path)),
+    // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
+    groups: fresh || model ? pickerGroups : null,
+    model,
+    onModel: (choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), set({ pickedModel: choice }), keepsLocal || savePick(id ?? null, choice)),
+    usageFor,
+    pickerProvider: provider,
+    accountBlocked: accountBlocked,
+    sendHeld: lastSaid.current,
+    accountWarning: freshOf(provider) ? accountBlocked : undefined,
+    onSetUp: setSetUp,
+    level: agent && (!mine || levels.length > 0) && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} select={mine ? SCHEDULE_WORDS.permissions : undefined} />,
+    asks: level === "ask",
+    overnight: draft.overnight === true,
+    onOvernight: mine ? undefined : (overnight) => setHomeDraft({ overnight }),
+    modelError: listError,
+    offline: !daemon,
+    leaving: project?.leaving,
+    draft: key,
+    initial: draftOf(key),
+    onDraft: (text) => {
+      keepDraft(daemonRun, key, text);
+      // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
+      if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && project?.kind !== "folder", model ?? undefined, level, chosen);
+    },
+    loadDraft: () => loadDraft(daemonRun, key),
+    focus: draft.focus,
+    onSend: (text, parts) => {
+      if (model && !accountBlocked) start(id ?? null, place, model, text, level, parts, draft.overnight, chosen);
+    },
+  };
   return (
     <>
-      <HomeView
-        projects={projects}
-        project={project}
-        // What's in the other draft is Rust's to say.
-        onProject={(id) => (mine ? set({ project: id }) : daemon ? void pickHomeProject(id) : void showToast("Reconnecting…"))}
-        onNoProject={() => (mine ? set({ project: null }) : daemon ? void pickHomeProject(null) : void showToast("Reconnecting…"))}
-        // Added to the space showing, as the picker lists it.
-        onAddProject={(path) => openAddProject(path, activeSpace())}
-        workIn={workIn}
-        localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local && !row.archived) : undefined}
-        onWorkIn={(next) => (mine ? next !== "worktree" && void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn(next))}
-        repo={repo}
-        base={base}
-        onBase={(branch) => id && set({ spot: { project: id, base: branch }, once: undefined, scratch: undefined })}
-        scratch={scratch}
-        onScratch={mine && (() => set({ scratch: id }))}
-        carry={carry}
-        onCarry={carryShown ? setCarry : undefined}
-        worktree={worktree}
-        worktreeName={once?.name}
-        onWorktree={(path) => (mine ? void showToast(SCHEDULE_WORDS.alwaysCopy) : saveWorkIn("existing", path))}
-        // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
-        groups={fresh || model ? pickerGroups : null}
-        model={model}
-        onModel={(choice) => (mine || dropWarm(), pickedOn.set(choice, pickerGroups?.find((group) => group.provider === choice.provider)?.account), set({ pickedModel: choice }), keepsLocal || savePick(id ?? null, choice))}
-        usageFor={usageFor}
-        pickerProvider={provider}
-        accountBlocked={mine?.held ?? accountBlocked}
-        sendHeld={mine?.held ?? lastSaid.current}
-        accountWarning={freshOf(provider) ? accountBlocked : undefined}
-        onSetUp={setSetUp}
-        level={agent && (!mine || levels.length > 0) && <LevelPicker levels={levels} level={pick ?? agent.level} held={agent.held} onChange={(level) => set({ level })} select={mine && !mine.full ? SCHEDULE_WORDS.permissions : undefined} />}
-        asks={level === "ask"}
-        overnight={draft.overnight === true}
-        onOvernight={mine ? undefined : (overnight) => setHomeDraft({ overnight })}
-        modelError={listError}
-        offline={!daemon}
-        leaving={project?.leaving}
-        draft={key}
-        initial={mine ? mine.words : draftOf(key)}
-        onDraft={mine ? mine.onWords : (text) => {
-          keepDraft(daemonRun, key, text);
-          // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
-          if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, chosen);
-        }}
-        loadDraft={mine ? undefined : () => loadDraft(daemonRun, key)}
-        focus={draft.focus}
-        onSend={(text, parts) => {
-          if (!model || accountBlocked) return;
-          const go = (own?: string[]) => start(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen, own);
-          return mine ? mine.onStart(startArgs(id ?? null, place, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen), go) : go();
-        }}
-        submit={mine?.submit}
-        full={mine?.full}
-        below={mine?.below}
-      />
-      <SetUpAgentDialog
-        name={setUp}
-        onClose={() => {
-          setSetUp(null);
-          load();
-        }}
-      />
+      {mine ? (
+        mine.draw({
+          ...shown,
+          pickerModel: model ?? draft.pickedModel ?? (provider ? { provider, model: "", effort: null } : null),
+          modelDisabled: !daemon || !groups,
+          levelNow: level ?? draft.level,
+          args: (text) => (model && !accountBlocked ? startArgs(id ?? null, place, model, text, level, undefined, draft.overnight, chosen) : null),
+        })
+      ) : (
+        <HomeView {...shown} />
+      )}
+      {setUpDialog}
     </>
   );
 }
