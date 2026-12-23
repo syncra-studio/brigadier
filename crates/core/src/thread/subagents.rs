@@ -77,7 +77,7 @@ impl Thread {
 
     /// A fork's copy of its source's rows: the workers its source still waits on aren't the
     /// fork's, so no block of it is held for them.
-    pub(super) fn settled(items: &[Value]) -> Thread {
+    pub(crate) fn settled(items: &[Value]) -> Thread {
         let mut from = Thread::default();
         items.iter().for_each(|item| from.push(item));
         from.fold.workers.clear();

@@ -103,10 +103,14 @@ impl Thread {
         let moves = row["kind"] == "tool"
             && (row["uses"].is_null() && uses(row).is_some()
                 || row["input"] != "" && self.member.get(&at).is_some_and(apart));
+        let mut row = row.clone();
         if !moves {
+            if sees(&row) && row["picture"].is_null() {
+                self.look(&mut row);
+                self.items[at] = row;
+            }
             return at;
         }
-        let row = row.clone();
         self.items[at]["hidden"] = true.into();
         if let Some(g) = self.member.remove(&at) {
             self.recount(g);

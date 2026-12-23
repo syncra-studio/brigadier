@@ -440,8 +440,8 @@ fn build(
     let copied = copy_of(&src.dir, &order, ask.at)?;
     let lines: String = copied.iter().map(|item| format!("{item}\n")).collect();
     write_atomic(&new.dir.join(COPY), lines.as_bytes())?;
-    // The copied messages' files, the images made and the drawings are the fork's own, so they show and open
-    // after the source's delete [D289].
+    // The copied messages' files, the images made, the drawings and the pictures its rows show are the
+    // fork's own, so they show and open after the source's delete [D289].
     let ids =
         (copied.iter()).flat_map(|item| item["parts"]["files"].as_array().into_iter().flatten());
     let ids = (ids.filter_map(|file| file["id"].as_str()))
@@ -455,7 +455,10 @@ fn build(
         .filter(|item| item["event"] == "draw" && item["phase"] == "start")
         .filter_map(|item| item["id"].as_str().filter(|id| crate::draw::is_id(id)))
         .map(|id| [&src.dir, &new.dir].map(|d| crate::draw::dir(d).join(id)));
-    for [from, to] in sent.chain(drawn) {
+    let rows = crate::thread::Thread::settled(&copied).items;
+    let viewed = (rows.iter().filter_map(|row| row["picture"].as_str()))
+        .map(|id| [&src.dir, &new.dir].map(|d| d.join("viewed").join(id)));
+    for [from, to] in sent.chain(drawn).chain(viewed) {
         let Ok(found) = fs::read_dir(from) else {
             continue;
         };
