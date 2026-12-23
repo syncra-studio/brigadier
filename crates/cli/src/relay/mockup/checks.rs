@@ -7,6 +7,7 @@ use super::pack::{Packed, pack};
 use super::setup::FOLDER;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
+use serde_json::Value;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -34,6 +35,8 @@ pub(super) struct Drawn {
 /// A page that works, and its designs. `kept`: the set has it already, so it wasn't checked again.
 pub(super) struct Checked {
     pub n: u32,
+    /// Its file's name, without the extension.
+    pub file: String,
     pub url: String,
     pub designs: Vec<Drawn>,
     pub kept: bool,
@@ -191,9 +194,12 @@ fn ready(data: &Path, owner: &str, page: &Path, b: Option<&Board>) -> Result<Che
         format!("It couldn't be packed: {e}\nFix that and run this again. If it can't be fixed, draw the same design as one plain HTML file in the project's colors and fonts, its styles and scripts written in it: that needs no build and always shows.")
     })?;
     let dir = core::session_dir(data, owner);
+    let file = (page.file_stem().unwrap_or_default())
+        .to_string_lossy()
+        .into_owned();
     if let Some(had) = b.and_then(|b| kept(&dir, b, &made)) {
         let _ = fs::remove_file(&made.file);
-        return Ok(had);
+        return Ok(Checked { file, ..had });
     }
     let phone = b.is_some_and(|b| b.screen == "phone");
     let looked = check(&made.url, phone).and_then(|designs| {
@@ -208,6 +214,7 @@ fn ready(data: &Path, owner: &str, page: &Path, b: Option<&Board>) -> Result<Che
     match looked {
         Ok(designs) => Ok(Checked {
             n: made.n,
+            file,
             url: made.url,
             designs,
             kept: false,
@@ -218,6 +225,31 @@ fn ready(data: &Path, owner: &str, page: &Path, b: Option<&Board>) -> Result<Che
             Err(format!("{e}\nIt isn't shown. Fix it and run this again."))
         }
     }
+}
+
+/// Pictures of the designs of the page at `page`, taken as `how` says: nothing else of it is kept.
+pub(super) fn peeked(
+    data: &Path,
+    owner: &str,
+    page: &Path,
+    how: &Value,
+) -> Result<Vec<(String, PathBuf)>, String> {
+    let made = make(data, owner, page)?;
+    let to = looks(&core::session_dir(data, owner), made.n);
+    let done = gate::named(&made.url, false).and_then(|designs| {
+        names(designs.iter().map(|d| d.name.as_str()))?;
+        fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+        let one = |(i, d): (usize, Named)| {
+            let (png, _) = gate::capture_as(&address(&made.url, &d.name), how)
+                .map_err(|e| format!("{}: {e}", d.name))?;
+            let file = to.join(format!("{}.png", i + 1));
+            core::write_atomic(&file, &png).map_err(|e| e.to_string())?;
+            Ok((d.name, file))
+        };
+        designs.into_iter().enumerate().map(one).collect()
+    });
+    let _ = fs::remove_file(&made.file);
+    done
 }
 
 /// Where the pictures of page `n`'s designs are, for its agent.
@@ -249,6 +281,7 @@ fn kept(dir: &Path, b: &Board, made: &Page) -> Option<Checked> {
     let whole = fs::read_dir(looks(dir, n)).ok()?.count() == designs.len();
     whole.then(|| Checked {
         n,
+        file: String::new(),
         url: url.into(),
         designs,
         kept: true,

@@ -14,6 +14,9 @@ export const LIMITS = {
   perSecond: 240,
 } as const;
 
+/** A press of one of the canvas's own keys: the zooms, Hand and Comment. */
+export type CanvasKey = { key: string; code: string; cmd: boolean; shift: boolean };
+
 export type DesignPin = { n: number; x: number; y: number };
 
 /** What a page says, each `{ mockup: 1, … }`; points are CSS pixels from its top left. */
@@ -24,9 +27,11 @@ export type PageMessage =
   | { type: "at"; x: number; y: number; under: string }
   | { type: "wheel"; x: number; y: number; dx: number; dy: number; ctrl: boolean; meta: boolean }
   | { type: "focus" }
-  | { type: "fit" }
+  | ({ type: "press" } & CanvasKey)
+  /** Space, held to drag the canvas. */
   | { type: "hand"; down: boolean }
-  | { type: "pan"; dx: number; dy: number }
+  /** The middle button's drag, in screen pixels since the last one, and its end. */
+  | { type: "pan"; dx: number; dy: number; end: boolean }
   /** What the user filled in and what the page keeps for itself, as text of the helper's own: the app gives it back as the
    *  frame's `name`, so a design that scrolled away, or opens side by side, is as they left it. */
   | { type: "state"; state: string }
@@ -67,9 +72,9 @@ export function pageMessage(raw: unknown): PageMessage | null {
     case "hand":
       return typeof m.down === "boolean" ? { type: "hand", down: m.down } : null;
     case "pan":
-      return num(m.dx) && num(m.dy) ? { type: "pan", dx: m.dx, dy: m.dy } : null;
-    case "fit":
-      return { type: "fit" };
+      return num(m.dx) && num(m.dy) ? { type: "pan", dx: m.dx, dy: m.dy, end: m.end === true } : null;
+    case "press":
+      return text(m.key, 20) && text(m.code, 20) ? { type: "press", key: m.key, code: m.code, cmd: m.cmd === true, shift: m.shift === true } : null;
     case "focus":
       return { type: "focus" };
     case "state":

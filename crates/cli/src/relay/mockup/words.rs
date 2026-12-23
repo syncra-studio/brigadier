@@ -6,7 +6,7 @@ pub const HELP: &str = "MOCKUPS: a set of designs, live in a card in the chat, t
 
 brigadier mockup draw \"<set>\" --level 0|1|2 \"<the user's words, whole>\"   start a new set
 brigadier mockup draw \"<set or design>\" \"<the user's words, whole>\"        change one, add to it, or mix
-brigadier mockup drop <design>…                                          take designs out
+brigadier mockup drop <design>…                                          take designs out; their card stays, marked so
 brigadier mockup build <design>                                          build it
 brigadier mockup list                                                    every set, its designs and comments
 
@@ -16,13 +16,18 @@ One worker draws a set and makes each later change to it. You never draw, and ne
    - How many directions? One, Three, Five.
    - How should they look? My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2).
    Never ask before changing a set that is there.
-2) draw, with the user's words as they wrote them, then what they mean by them: the screen, its files, how many
-   directions. Always --design \"<name>|<angle>\" for each direction, in the user's words where they described it, else
-   a short name and an idea of your own: the user sees them drawn one by one, by these names. Also: --screen phone for
-   a phone app, --dir <folder> when the project has several apps. Then end your turn: you hear when the designs are in
-   the chat. Don't wait, and don't describe them.
+2) draw, with the user's words as they wrote them, then the facts: which screen, its files, what it has to do, what
+   must stay, the path of any picture they gave. Leave the layout to the worker, which sees the screen and you don't:
+   no invented rules, sizes, states or styles. Always --design \"<name>|<idea>\" for each direction, in the user's words
+   where they described it, else a short name and one idea in a few words, each a different answer to what the user is
+   after: they are drawn one by one, by these names. Also: --screen phone for a phone app, --dir <folder> when the
+   project has several apps. Then end your turn: you hear when the designs are in the chat. Don't wait, and don't
+   describe them.
 3) What the user says about a design:
    - A change, a comment, another idea: pass it on with draw, word for word, with the path of any picture they gave.
+   - They don't like the set: draw a new one at once, with all they said and the names of what they turned down, and
+     ideas that start somewhere else. Ask no card again. Stay with designs however often this happens: never change the
+     app's own code for it till the user picks one or says so.
    - A question: answer it, and change nothing.
    - \"Build this\": run build. It starts the builder; never build it yourself.
 
@@ -64,6 +69,7 @@ pub(super) fn designer(
         "phone" => "a phone",
         _ => "a desktop",
     };
+    let wide = b.wide();
     let now = match change {
         Some(change) => format!(
             "\n\nThese designs of it are in the chat already:{there}\n\nThe user now wants this, and nothing else changed:\n{change}"
@@ -81,15 +87,17 @@ How it should look: {}
 Write in {folder}, and nowhere else. {app}
 Commit nothing and start no server.
 
-The user is watching and wants the first design within two minutes. So:
+The user picks one of these or none, by how good it looks and how well it works. A quick, plain or awkward one is worth nothing to them. So:
 
-1) Read only what this screen needs: the part of its code that lays it out, its copy, its theme. Search, then read small parts, never a whole large file or folder. Start drawing as soon as you know what the screen says and how it looks.
-2) Draw one design at a time, the first one named above first, each in a page of its own, named as the design is: \"Waiting for you\" is waiting-for-you.html. Files already in that folder are this set's own: go on from them.
-3) `brigadier mockup look \"{folder}/<its file>.html\"` as soon as it's whole. Once it works the user can try it, so look before you start the next. Read its picture, and fix what is wrong. Take no picture of other states unless the design is about one.
-4) Go on till every design has passed. Then `brigadier mockup show \"{folder}\"` puts the whole set in the chat.
+1) See the screen as it is now before you draw: a picture the user gave or the project has, or its real parts laid out in {folder}/now.html and looked at. Know what it says, what it is for, and what stands around it. Read the code it is made of, not the whole project.
+2) Give each design one clear idea that answers what the user asked, and take it all the way. The names and ideas above are a start: where the screen shows you a better layout for one, draw that.
+3) Draw one at a time, the first one named above first, each in a page of its own, named as the design is: \"Waiting for you\" is waiting-for-you.html. Files already in that folder are this set's own: go on from them.
+4) Look at it by yourself: `brigadier mockup look \"{folder}/<its file>.html\" --width {wide}`. Any look with --width, --click, --type or --press is yours alone, so never write a page to try things on. Read the picture as a stranger who has to pay for it: what is dull, crowded, cut off, out of line, or not like the app? Redraw that, more than once if it needs it. Then use what the design is about, such as `--click \"Project\" --type \"web\"`, and look at a narrow width.
+5) When you would pick it yourself, look without those options: that puts it in front of the user. Then start the next.
+6) When every design is there, `brigadier mockup show \"{folder}\"` puts the whole set in the chat.
 
 A design is known by its name. Draw it again under that name and it is replaced; a new name joins the set; one with no page there stays as it is.
-Later messages bring the user's changes and comments: change only what they ask, in the page that design is in, look at that page, and show again. For a question, answer and change nothing.
+Later messages bring the user's changes and comments: change only what they ask, in the page that design is in, look at it by yourself till it is right, and show again. For a question, answer and change nothing.
 End with one short plain sentence on what you drew.
 
 {GUIDE}",

@@ -3,7 +3,7 @@
 import { type ComponentType, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { type BuildSays, buildOf, features } from "../../../app/shared/board";
+import { type BuildSays, buildOf, features, goneWords } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
 import { type Board, type BoardDesign, type BoardScreen, shownOf } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
@@ -218,6 +218,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const heightOf = (each: BoardDesign) => heights.get(`${width}:${each.url}`) ?? Math.round(width * (each.w && each.h ? each.h / each.w : screen === "phone" ? 852 / 393 : 0.625));
   // One drawn again since has its own card further down.
   const off = !connected || board.frames.find((f) => f.id === design.frame)?.url !== design.url;
+  const gone = draft ? undefined : goneWords(board, design);
   const count = designs.length;
 
   const go = (next: number) => {
@@ -232,7 +233,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
     const shown = index === at;
     const away = (index - at + count) % count;
     // The ones a step away are ready before they're asked for.
-    const live = <Drawn zoom={zoom} board={board} design={each} size={{ width, height: heightOf(each) }} rounded={screen === "desktop"} live={away <= 1 || away === count - 1} shown={shown} commenting={commenting && shown && !off} page={shown ? page : other} />;
+    const live = <Drawn zoom={zoom} board={board} design={each} size={{ width, height: swipe ? heightOf(each) : Math.max(heightOf(each), chat.height / zoom) }} rounded={screen === "desktop"} live={away <= 1 || away === count - 1} shown={shown} commenting={commenting && shown && !off} page={shown ? page : other} />;
     if (swipe) return <View key={each.name} style={{ width: room, alignItems: "center" }}>{live}</View>;
     return (
       <Animated.View key={each.name} pointerEvents={shown ? "auto" : "none"} accessibilityElementsHidden={!shown} style={[s.layer, { opacity: shown ? 1 : 0, zIndex: shown ? 1 : 0 }, !still && FADE]}>
@@ -248,7 +249,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const row = Math.min(room, s.row.maxWidth);
   const tight = row - (onSide ? 3 : 2) * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
   const tall = { height: Math.max(ROW, Math.ceil(20 * scale) + space(3)) };
-  const side = onSide ? <Round icon={Grid} label="Open side by side" onPress={onSide} /> : null;
+  const side = onSide && gone !== "Taken out" ? <Round icon={Grid} label="Open side by side" onPress={onSide} /> : null;
   // Over the designs in the sheet, where a tall one would leave it below the fold.
   const controls = (
     <View style={[s.row, tight && s.wrap]}>
@@ -267,18 +268,18 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Next design" disabled={count < 2} hitSlop={UPDOWN} onPress={() => (haptic.select(), go(at + 1))} style={({ pressed }) => [s.arrow, pressed && s.pressed, count < 2 && s.off]}><ChevronRight width={15} height={15} color={color.mutedForeground} /></Pressable>
         {draft ? null : <View style={s.line} />}
-        {draft ? null : <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />}
+        {draft ? null : gone ? <Text style={s.gone} maxFontSizeMultiplier={ROW_TEXT}>{gone}</Text> : <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />}
       </View>
       {tight ? side : null}
-      {draft ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />}
+      {draft || gone ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />}
       {draft ? null : <CopyDesign key={design.name} design={design} />}
     </View>
   );
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={s.card}>
       {swipe ? controls : null}
-      {/* As tall as the design shown. */}
-      <Animated.View style={[s.stack, { height: swipe ? heightOf(design) : Math.min(chat.height, heightOf(design) * zoom) }, !still && GROW]}>
+      {/* One screen in the chat, whatever the page's own height; in the sheet as tall as the design shown. */}
+      <Animated.View style={[s.stack, { height: swipe ? heightOf(design) : chat.height }, !still && GROW]}>
         {swipe ? (
           <ScrollView ref={scroll} horizontal pagingEnabled scrollEnabled={!commenting} keyboardShouldPersistTaps="handled" contentOffset={{ x: at * room, y: 0 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => go(Math.min(count - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.x / room))))}>
             {drawn}
@@ -334,6 +335,7 @@ const s = StyleSheet.create({
   strong: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },
   line: { width: 1, height: space(4), backgroundColor: color.border },
   build: { minWidth: 56, paddingHorizontal: space(2.5), height: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(1) },
+  gone: { ...text.label, color: color.mutedForeground, paddingHorizontal: space(3) },
   pin: { position: "absolute", width: PIN, height: PIN, alignItems: "center", justifyContent: "center", borderRadius: PIN / 2, borderBottomLeftRadius: 3, backgroundColor: color.mockupPin, boxShadow: shadow.mockupPin },
   // Not sent yet: its outline alone.
   waiting: { backgroundColor: color.popover, borderWidth: 2, borderColor: color.mockupPin },

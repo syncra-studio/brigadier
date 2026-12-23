@@ -272,8 +272,9 @@ fn begin(
     let brief = words::designer(&b, &folder, &app, &there, said);
     let flags = |k: &str| match k {
         "--title" => Some(b.title.clone()),
-        // A design needs a strong model: the Write code job.
+        // A design needs a strong model that thinks: the Write code job, at high.
         "--job" => Some("Write code".into()),
+        "--effort" => Some("high".into()),
         "board" => Some("designer".into()),
         // In the chat's own folder: it writes only what git ignores.
         "here" => Some("1".into()),

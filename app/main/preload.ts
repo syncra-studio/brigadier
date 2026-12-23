@@ -210,7 +210,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   onLocalCert: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-local-cert", (_event, details) => listener(details)),
   onBrowserDates: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-dates", (_event, details) => listener(details)),
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
-  checkMockup: (url: string, viewport?: "desktop" | "mobile" | number) => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
+  checkMockup: (url: string, viewport?: unknown) => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
   auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),
   captureRect: (rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }): Promise<string | null> =>
     ipcRenderer.invoke("brigadier:capture-rect", rect),

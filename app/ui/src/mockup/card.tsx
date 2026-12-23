@@ -114,6 +114,8 @@ export const AskLink = ({ session, link, onDone }: { session: string; link: stri
   />
 );
 
+/** The frame of the thread's own cards (thread/reply-cards.tsx). */
+const FRAME = "relative rounded-thread border border-code-card-edge bg-code-card";
 /** `words`: they fade out behind the words in the middle. */
 const Dots = ({ words }: { words?: boolean }) => <div aria-hidden data-words={words || undefined} className="design-dots pointer-events-none absolute inset-0" />;
 
@@ -165,20 +167,22 @@ export function DesignCard({ row, session, board, version, title, screen, design
       onPointerDownCapture={() => touch(row)}
       onPointerDown={(event) => (event.target as HTMLElement).closest("input, button") || card.current?.focus({ preventScroll: true })}
       onKeyDown={onKeyDown}
-      className="relative outline-none"
+      className={cx(FRAME, "outline-none focus-visible:focus-ring")}
     >
-      <Dots />
-      <div className="design-stack relative my-3.5">
-        {designs.map((each, index) => {
-          const shown = index === at;
-          return (
-            <div key={each.name} inert={!shown} data-shown={shown || undefined} className="flex w-full justify-center">
-              <LiveDesign ref={shown ? live : undefined} session={session} id={designKey(session, feature, each.name)} design={each} screen={screen} offline={offline} onMessage={shown ? hear : undefined}>
-                <Pins session={session} board={board} design={each} live={() => live.current} commenting={commenting && shown && newest} onDone={() => setCommenting(false)} />
-              </LiveDesign>
-            </div>
-          );
-        })}
+      <div className="relative p-3.5">
+        <Dots />
+        <div className="design-stack relative">
+          {designs.map((each, index) => {
+            const shown = index === at;
+            return (
+              <div key={each.name} inert={!shown} data-shown={shown || undefined} className="flex w-full justify-center">
+                <LiveDesign ref={shown ? live : undefined} session={session} id={designKey(session, feature, each.name)} design={each} screen={screen} offline={offline} onMessage={shown ? hear : undefined}>
+                  <Pins session={session} board={board} design={each} live={() => live.current} commenting={commenting && shown && newest} onDone={() => setCommenting(false)} />
+                </LiveDesign>
+              </div>
+            );
+          })}
+        </div>
       </div>
       <ControlRow
         session={session}
@@ -190,8 +194,9 @@ export function DesignCard({ row, session, board, version, title, screen, design
         onCommenting={setCommenting}
         offline={offline}
         side={onSide && { tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
-      />
-      {children}
+      >
+        {children}
+      </ControlRow>
       <AskLink session={session} link={link} onDone={() => setLink(null)} />
     </div>
   );
@@ -221,12 +226,14 @@ export function StageLine({ names, worker: id, board, held, className }: StagePr
 export function Stage({ screen, ...doing }: StageProps & { screen: BoardScreen }) {
   const phone = screen === "phone";
   return (
-    <div role="group" aria-label="Drawing designs" className="relative">
+    <div role="group" aria-label="Drawing designs" className={FRAME}>
       <Dots words />
-      <div className="design-box design-stage relative mx-auto my-3.5" data-width={phone ? 393 : undefined} data-ratio={phone ? 0.65 : 1.6}>
-        <StageLine {...doing} className="absolute inset-0" />
+      <div className="m-3.5">
+        <div className="design-box design-stage relative mx-auto" data-width={phone ? 393 : undefined} data-ratio={phone ? 0.65 : 1.6}>
+          <StageLine {...doing} className="absolute inset-0" />
+        </div>
       </div>
-      <div className="h-8.5" />
+      <div className="h-11" />
     </div>
   );
 }

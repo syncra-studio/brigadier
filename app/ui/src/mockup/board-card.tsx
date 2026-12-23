@@ -1,7 +1,7 @@
 // The board outside its tab: the tab's working mark, and its card in the thread.
 import { useContext, useEffect, useState } from "react";
 
-import { featureId, PAST_CARD, statusWords, STOPPED_STAGE, tabWords, titled } from "../../../shared/board";
+import { boardOrEmpty, featureId, PAST_CARD, statusWords, STOPPED_STAGE, tabWords, titled } from "../../../shared/board";
 import { boardStatus, draftsOf } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
@@ -11,7 +11,7 @@ import { Grid } from "../icons/tab";
 import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { seeBoard } from "./acts";
-import { useBoardOf, useFeaturesOf } from "./board";
+import { useBoardOf, useFeaturesOf, useWholeBoard } from "./board";
 import { setKey, show } from "./bridge";
 import { DesignCard, Stage, StageLine } from "./card";
 
@@ -80,6 +80,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const session = thread?.id ?? "";
   const fid = item.feature ?? 0;
   const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
+  const whole = useWholeBoard(session);
   if (item.card === "stage") {
     if (item.over) return item.stopped ? <p className="text-sm text-muted-foreground">{STOPPED_STAGE}</p> : null;
     const agent = board?.agents.find((each) => each.id === item.worker);
@@ -89,15 +90,16 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     // The same card as the set's to come, of the version it will be: what is open in it stays as that takes over.
     return (
       <DesignCard row={item.id} session={session} board={board} version={(board.version ?? 0) + 1} title={item.title} screen={item.screen} designs={drafts} offline={thread?.offline}>
-        <StageLine {...doing} className="mt-2" />
+        <StageLine {...doing} className="*:truncate" />
       </DesignCard>
     );
   }
-  if (!board) return null;
   if (item.card === "set") {
-    if (!item.designs.length) return null;
-    return <DesignCard row={item.id} session={session} board={board} version={item.version} title={item.title} screen={item.screen} designs={item.designs} offline={thread?.offline} onSide={(name) => (show(setKey(session, fid, board.version), name), openBoard(session, fid))} />;
+    const kept = boardOrEmpty(whole, fid);
+    if (!kept || !item.designs.length) return null;
+    return <DesignCard row={item.id} session={session} board={kept} version={item.version} title={item.title} screen={item.screen} designs={item.designs} offline={thread?.offline} onSide={(name) => (show(setKey(session, fid, kept.version), name), openBoard(session, fid))} />;
   }
+  if (!board) return null;
   // From before design cards: its board is in its tab, and this says where.
   return (
     <button className="flex min-w-0 cursor-pointer items-center gap-2 rounded-control text-start text-sm text-muted-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => openBoard(session, fid)}>

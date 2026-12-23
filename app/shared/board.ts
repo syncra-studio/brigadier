@@ -60,6 +60,14 @@ export function statusWords(status: BoardStatus): string {
 
 /** Where a feature's card was before a change brought it further down its thread. */
 export const PAST_CARD = "changed again below";
+/** What a card's design has come to since it was shown, in place of what can't be done with it any more. */
+export function goneWords(board: Board | null, design: BoardDesign): "Changed below" | "Taken out" | undefined {
+  const now = board?.frames.find((f) => f.id === design.frame);
+  return now?.url === design.url ? undefined : now?.name === design.name ? "Changed below" : "Taken out";
+}
+/** A set's board, or an empty one where every design of it was taken out: its card stays. */
+export const boardOrEmpty = (whole: Board | null | undefined, feature: number): Board | undefined =>
+  whole ? (features(whole).find((each) => featureId(each) === feature) ?? { ...whole, id: feature, frames: [], agents: [], pins: [], picked: null, stage: undefined, more: undefined }) : undefined;
 /** Where a set was being drawn when it was stopped, with nothing of it to show. */
 export const STOPPED_STAGE = "Drawing stopped";
 

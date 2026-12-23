@@ -23,6 +23,11 @@ pub(super) fn capture_at(url: &str, width: f64) -> Result<Vec<u8>, String> {
     Ok(again(url, &json!(width.round()))?.0)
 }
 
+/// The same, as `cmd`'s `tried` says: at a width, after clicks and keys.
+pub(super) fn capture_as(url: &str, how: &Value) -> Result<(Vec<u8>, Vec<String>), String> {
+    again(url, how)
+}
+
 fn size(mobile: bool) -> Value {
     json!(if mobile { "mobile" } else { "desktop" })
 }

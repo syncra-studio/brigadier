@@ -174,6 +174,25 @@ pub(super) fn add(dir: &Path, owner: &str, b: &mut Board, c: &Checked) -> Result
     Ok(())
 }
 
+/// Whether a page is the set's: it holds a design the set knows, and that design has no page of its
+/// own beside it. A new design joins by a page named as it is, unless a first drawing has its names.
+/// Any other is one its agent tries parts on, which the user never sees.
+pub(super) fn ours(b: &Board, c: &Checked) -> bool {
+    let plain = |s: &str| slug(s).replace('-', "");
+    let names = || b.stage.iter().flat_map(|s| &s.names);
+    let known =
+        |name: &str| all(b).any(|f| alike(&f.name, name)) || names().any(|n| alike(n, name));
+    let first = names().next().is_some() && !b.frames.iter().any(|f| f.kind == "direction");
+    alike(&c.file, "index")
+        || c.designs.iter().any(|d| {
+            let own = Path::new(&b.folder).join(format!("{}.html", slug(&d.name)));
+            match plain(&d.name) == plain(&c.file) {
+                true => known(&d.name) || !first,
+                false => known(&d.name) && !own.is_file(),
+            }
+        })
+}
+
 fn alike(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }

@@ -235,7 +235,7 @@ pub(crate) fn who(data: &Path, session: &str) -> String {
 }
 
 /// Offscreen thumbnail capture of an HTML mockup (`mockupCheck.ts`): `{ok, blank, errors, png}`.
-/// `viewport`: `desktop`, `mobile` or a width in CSS pixels.
+/// `viewport`: `desktop`, `mobile`, a width in CSS pixels, or an agent's `{width, steps}`.
 pub(crate) fn check(url: &str, viewport: Value) -> Value {
     let op = json!({"op": "check", "url": url, "viewport": viewport});
     call("", "", "mockup", &op, &|| true)

@@ -24,6 +24,8 @@ const LOAD_MS = 10_000;
 
 /** Or a width in CSS pixels: the one a comment was made at. */
 type Viewport = "desktop" | "mobile" | number;
+/** A step of an agent's own look (relay/mockup/cmd.rs `tried`): a click on words or a selector, text typed, a key pressed. */
+type Step = { do: "click" | "type" | "press"; with: string };
 type Heard = { fatal: string[]; errors: string[] };
 /** `h` is the asked design's full height; `designs` is what a page offers when its address names none, in its order. */
 type Checked = Heard & { ok: boolean; blank: boolean; png: string | null; h?: number; designs?: { name: string; h: number }[] };
@@ -130,6 +132,41 @@ const SETTLED = `new Promise((done) => {
   ${READY}.then(done);
 })`;
 
+// The middle of what a step names, scrolled into view: its words, label or placeholder whole, then the start of them, then
+// a selector; the innermost, on top first.
+const FOUND = (what: string) => `(() => {
+  const what = ${JSON.stringify(what)}, low = what.trim().toLowerCase();
+  const all = [...document.querySelectorAll("body *")].filter((e) => !/^(SCRIPT|STYLE)$/.test(e.tagName) && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 0).reverse();
+  const says = (e) => [e.innerText, e.getAttribute("aria-label"), e.getAttribute("placeholder"), e.getAttribute("title")].map((t) => (t ?? "").trim().replace(/\\s+/g, " ").toLowerCase());
+  const css = () => { try { return document.querySelector(what); } catch { return null; } };
+  const at = all.find((e) => says(e).includes(low)) ?? css() ?? all.find((e) => says(e).some((t) => t.startsWith(low)));
+  if (!at) return null;
+  at.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const box = at.getBoundingClientRect();
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+})()`;
+
+/** Runs an agent's steps with real input; what stopped it, or null. */
+async function run(contents: Electron.WebContents, steps: Step[]): Promise<string | null> {
+  for (const step of steps) {
+    if (step.do === "click") {
+      const at: { x: number; y: number } | null = await within(contents.executeJavaScript(FOUND(step.with)));
+      if (!at) return `Nothing on the page says or matches ${JSON.stringify(step.with)}.`;
+      contents.sendInputEvent({ type: "mouseMove", ...at });
+      contents.sendInputEvent({ type: "mouseDown", ...at, button: "left", clickCount: 1 });
+      contents.sendInputEvent({ type: "mouseUp", ...at, button: "left", clickCount: 1 });
+    } else if (step.do === "type") await contents.insertText(step.with);
+    else {
+      contents.sendInputEvent({ type: "keyDown", keyCode: step.with });
+      if (step.with === "Enter") contents.sendInputEvent({ type: "char", keyCode: "\r" });
+      contents.sendInputEvent({ type: "keyUp", keyCode: step.with });
+    }
+    // What it opens has moved into place.
+    await new Promise((done) => setTimeout(done, 400));
+  }
+  return null;
+}
+
 function checkSession() {
   const ses = session.fromPartition(PARTITION);
   ses.setPermissionRequestHandler((_page, _permission, answer) => answer(false));
@@ -177,7 +214,7 @@ async function check(url: string, viewport: Viewport): Promise<Checked> {
   return { ...checked, ok: checked.fatal.length === 0, designs: names.map((name) => ({ name, h: heights.get(name)! })) };
 }
 
-async function look(url: string, viewport: Viewport): Promise<{ checked: Checked; names?: string[] }> {
+async function look(url: string, viewport: Viewport, steps: Step[] = []): Promise<{ checked: Checked; names?: string[] }> {
   if (!/^mockup:/i.test(url) && !loopback(url)) return { checked: { ok: false, blank: true, fatal: [`unsupported mockup address: ${url}`], errors: [], png: null } };
   made ??= checkSession();
   const design = /^mockup:\/\/[^/]+\/p\d+\//i.test(url);
@@ -219,6 +256,12 @@ async function look(url: string, viewport: Viewport): Promise<{ checked: Checked
     await within(contents.executeJavaScript(design ? SETTLED : READY));
     const overlay: string | null = design ? null : await within(contents.executeJavaScript(OVERLAY));
     if (overlay) fatal.push(overlay);
+    if (steps.length) {
+      contents.focus();
+      const failed = await run(contents, steps);
+      if (failed) fatal.push(failed);
+      await within(contents.executeJavaScript("scrollTo(0, 0)"));
+    }
     let h: number | undefined;
     let names: string[] | undefined;
     let stuck = false;
@@ -251,9 +294,10 @@ async function look(url: string, viewport: Viewport): Promise<{ checked: Checked
 
 export function installMockupCheck(): void {
   handleFromApp("brigadier:presses", (event) => presses.get(event.sender) ?? 0);
-  handleFromApp("brigadier:mockup-check", (_event, url: string, viewport?: Viewport) =>
-    check(String(url), viewport === "mobile" || Number.isFinite(viewport) ? viewport! : "desktop"),
-  );
+  handleFromApp("brigadier:mockup-check", async (_event, url: string, viewport?: Viewport | { width: number; steps: Step[] }) => {
+    if (viewport && typeof viewport === "object") return (await look(String(url), viewport.width, viewport.steps)).checked;
+    return check(String(url), viewport === "mobile" || Number.isFinite(viewport) ? viewport! : "desktop");
+  });
   handleFromApp(
     "brigadier:capture-rect",
     async (event, rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }) => {

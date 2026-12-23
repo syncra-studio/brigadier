@@ -254,19 +254,20 @@ const helper = (pin: string) => String.raw`(() => {
     return false;
   };
   // Passive: a page that hangs must not hold the scroll of the chat under it, which the browser passes on itself.
+  // Heard first and told once the page has had it, so one that keeps it from the window still moves the canvas.
   addEventListener("wheel", (event) => {
     const unit = event.deltaMode === 1 ? 16 : 1, dx = event.deltaX * unit, dy = event.deltaY * unit;
     const zooms = event.ctrlKey || event.metaKey;
-    if (event.defaultPrevented) return;
-    if (zooms || !scrolls(elOf(event), dx, dy)) say({ type: "wheel", x: event.clientX, y: event.clientY, dx, dy, ctrl: event.ctrlKey, meta: event.metaKey });
-  }, { passive: true });
+    if (!zooms && scrolls(elOf(event), dx, dy)) return;
+    setTimeout(() => {
+      if (event.defaultPrevented && !(canvas && zooms)) return;
+      say({ type: "wheel", x: event.clientX, y: event.clientY, dx, dy, ctrl: event.ctrlKey, meta: event.metaKey });
+    });
+  }, { passive: true, capture: true });
   // A press in a frame never reaches the canvas outside it.
-  let drag, hand = false;
-  const release = () => {
-    if (hand) say({ type: "hand", down: (hand = false) });
-  };
-  addEventListener("keyup", (event) => event.code === "Space" && release());
-  addEventListener("blur", release);
+  let drag;
+  // Let go before the app has taken the keyboard, which it does as Space goes down.
+  addEventListener("keyup", (event) => canvas && event.code === "Space" && say({ type: "hand", down: false }), true);
   addEventListener("pointerdown", (event) => {
     if (!canvas || event.button !== 1) return say({ type: "focus" });
     event.preventDefault();
@@ -275,19 +276,26 @@ const helper = (pin: string) => String.raw`(() => {
   }, true);
   addEventListener("pointermove", (event) => {
     if (event.pointerId !== drag?.pointerId || !(event.buttons & 4)) return;
-    // Keep the point pressed under the pointer as the frame itself moves.
-    say({ type: "pan", dx: event.clientX - drag.clientX, dy: event.clientY - drag.clientY });
+    // The screen's pixels: the frame itself moves under the pointer.
+    say({ type: "pan", dx: event.screenX - drag.screenX, dy: event.screenY - drag.screenY });
+    drag = event;
   }, true);
-  addEventListener("lostpointercapture", () => { drag = null; }, true);
+  addEventListener("lostpointercapture", () => {
+    if (drag) say({ type: "pan", dx: 0, dy: 0, end: true });
+    drag = null;
+  }, true);
   addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.shiftKey) {
-      if (canvas && event.code === "Digit1" && !elOf(event)?.closest("input, textarea, select, [contenteditable]")) say({ type: "fit" });
-      return;
+    if (event.defaultPrevented || event.isComposing || event.altKey) return;
+    const cmd = event.ctrlKey || event.metaKey, shift = event.shiftKey;
+    const typed = elOf(event)?.closest("input, textarea, select, [contenteditable]");
+    if (canvas && (cmd ? event.code === "Digit0" || /^[-_=+]$/.test(event.key) : !typed && (shift ? event.code === "Digit1" : /^[hc]$/i.test(event.key)))) {
+      event.preventDefault();
+      say({ type: "press", key: event.key, code: event.code, cmd, shift });
     }
+    if (cmd || shift) return;
     if (canvas && event.code === "Space" && !elOf(event)?.closest("button, a, input, select, textarea, [contenteditable], [role=button]")) {
       event.preventDefault();
-      if (!hand) say({ type: "hand", down: (hand = true) });
+      if (!event.repeat) say({ type: "hand", down: true });
       return;
     }
     const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
