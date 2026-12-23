@@ -39,6 +39,12 @@ pub(super) fn pack(data: &Path, root: &Path, page: &Path, out: &Path) -> Result<
             ..Packed::default()
         });
     }
+    // Vite treats other extensions, even .HTML, as JavaScript entries.
+    if page.extension().is_none_or(|ext| ext != "html") {
+        return Err(
+            "Rename the page to use lowercase .html so its local files can be packed.".into(),
+        );
+    }
     // A new tree's packages are still being copied in.
     core::worktree_setup::copied(root, Duration::from_secs(120));
     let kit = data.join("mockup-kit");
@@ -78,14 +84,22 @@ fn needs_files(html: &str) -> bool {
     };
     let after =
         |mark: &str| (html.match_indices(mark)).any(|(i, _)| local(&html[i + mark.len()..]));
-    let link = html.match_indices("<link").any(|(i, _)| {
-        let tag = html[i..].split('>').next().unwrap_or("");
-        tag.find("href=").is_some_and(|h| local(&tag[h + 5..]))
-    });
+    let attr = |text: &str, name: &str| {
+        text.match_indices(name).any(|(i, _)| {
+            text[..i].ends_with(char::is_whitespace)
+                && text[i + name.len()..]
+                    .trim_start()
+                    .strip_prefix('=')
+                    .is_some_and(local)
+        })
+    };
+    let link = html
+        .split("<link")
+        .skip(1)
+        .any(|s| attr(s.split('>').next().unwrap_or(""), "href"));
     let imports = html.contains("type=\"module\"") || html.contains("type='module'");
-    link || [" src=", "url(", "@import \"", "@import '"]
-        .iter()
-        .any(|m| after(m))
+    link || ["src", "srcset", "poster"].iter().any(|k| attr(&html, k))
+        || ["url(", "@import \"", "@import '"].iter().any(|m| after(m))
         || imports
             && [" from \"", " from '", "import \"", "import '"]
                 .iter()
