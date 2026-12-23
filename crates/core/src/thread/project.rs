@@ -31,7 +31,7 @@ fn opening(r: &Value) -> bool {
 }
 
 /// A row a turn's work goes under. A worker's line never is: it is work, under the header.
-pub(super) fn above(r: &Value) -> bool {
+fn above(r: &Value) -> bool {
     r["hidden"] == true || opening(r)
 }
 
@@ -149,7 +149,7 @@ impl Thread {
         let body = &rows[start..];
         let row = |i: usize| &items[body[i]];
         let vis: Vec<bool> = (0..body.len()).map(|i| row(i)["hidden"] != true).collect();
-        let (mut first_cut, mut tail, mut wants_answer) = (None, 0, false);
+        let (mut tail, mut wants_answer) = (0, false);
         let mut answer = vec![false; body.len()];
         for i in 0..body.len() {
             if !vis[i] {
@@ -157,7 +157,6 @@ impl Thread {
             }
             let r = row(i);
             if steer(r) {
-                first_cut.get_or_insert(i);
                 tail = i + 1;
                 wants_answer = true;
             } else if wants_answer && kind(r) == "message" && r["role"] == "assistant" {
@@ -168,16 +167,11 @@ impl Thread {
         let last = (end.and(o.answer).map(|n| n as usize - 1))
             .and_then(|at| (tail..body.len()).find(|&i| body[i] == at && vis[i]));
         let pinned = o.kept_till(u64::MAX);
-        // Under the user's words taken mid-turn, a worker line is out of sight of its header:
-        // it folds with the rest; running subagents and "still running" stay shown.
-        let strays = |i: usize| {
-            first_cut.is_some_and(|c| i > c) && matches!(kind(row(i)), "team" | "team_step")
-        };
         let mut kept = vec![false; body.len()];
         let mut next = None;
         for i in (0..body.len()).rev().filter(|&i| vis[i]) {
             kept[i] = always_kept(row(i))
-                || (!strays(i) && pinned.binary_search(&(body[i] as u64 + 1)).is_ok())
+                || pinned.binary_search(&(body[i] as u64 + 1)).is_ok()
                 || Some(i) == last
                 || answer[i]
                 || retained(row(i), next.map(row));

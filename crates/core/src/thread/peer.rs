@@ -31,7 +31,7 @@ impl Thread {
             if phase == "sent" && item["worker"] == true {
                 let row = json!({"kind": "team_step", "type": "messaged", "byUser": false, "workers": [item["to"]], "text": item["text"]});
                 let ts = item["ts"].as_u64().unwrap_or(0);
-                self.team_row(row, false, ts);
+                self.team_row(row, ts);
                 // One that had ended takes it as its next turn: it works again, and this row says so
                 // alone. It never started anew, so no "started working" row [D115, D456].
                 if let Some(w) = item["to"].as_str() {

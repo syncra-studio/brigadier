@@ -33,6 +33,15 @@ export function useSecond(live: boolean): number {
   return useSyncExternalStore(live ? subscribe : still, read);
 }
 
+/** A command by what its agent said it does, after the kind's verb: "Read: the last lines", or "Read the last lines" when what it said opens with that verb. */
+export function saidStep(kind: StepKind, description: string): { verbs: [string, string, string]; said: string } {
+  const verbs = VERBS[kind] ?? VERBS.other;
+  const words = verbs.map((verb) => verb.split(" ", 1)[0]!) as [string, string, string];
+  const [first = "", ...rest] = description.split(" ");
+  const again = rest.length > 0 && words.some((word) => word.toLowerCase() === first.toLowerCase());
+  return again ? { verbs: words, said: rest.join(" ") } : { verbs: verbs.map((verb) => `${verb}:`) as [string, string, string], said: description };
+}
+
 /**
  * One tool call's words: "Ran pnpm test", "Reading blocks.ts", by its kind. A failed tool reads "— failed"; a stopped
  * one "Stopped …"; a queued one "Waiting to run …"; one of an opened group's commands its line alone [D95].
@@ -40,22 +49,19 @@ export function useSecond(live: boolean): number {
 export function toolRowWords({ kind = "other", name, input, progress, line, bare = false, server, description }: { kind?: StepKind; name: string; input: string; progress: Progress; line?: string | null; bare?: boolean; server?: string | null; description?: string }) {
   const command = kind === "run" || Boolean(line);
   const object = toolObject(kind, name, input, server);
-  const said = command && description ? description : null;
-  const shown = said ?? object;
-  const colon = said ? ":" : "";
   const live = progress === "running" || progress === "pending";
   // A newer Mac's kind reads as any other tool.
-  const [doing, done, waiting] = VERBS[kind] ?? VERBS.other;
+  const { verbs: [doing, done, waiting], said: shown } = command && description ? saidStep(kind, description) : { verbs: VERBS[kind] ?? VERBS.other, said: object };
   const [verb, what]: [string, string | null] =
     progress === "running" && server
       ? [`${object}:`, actionWords(name)]
       : progress === "pending"
-        ? [`Waiting to ${waiting}${colon}`, shown]
+        ? [`Waiting to ${waiting}`, shown]
         : progress === "cancelled"
-          ? [`Stopped${colon}`, command ? shown : `${doing.toLowerCase()} ${object}`]
+          ? [command && description ? "Stopped:" : "Stopped", command ? description || object : `${doing.toLowerCase()} ${object}`]
           : bare && command
             ? [line || object, null]
-            : [`${live ? doing : done}${colon}`, progress === "failed" && !command ? `${object} — failed` : shown];
+            : [live ? doing : done, progress === "failed" && !command ? `${object} — failed` : shown];
   return { command, skill: kind === "skill", object, live, verb, what, shimmer: progress === "running" };
 }
 

@@ -3,7 +3,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
-import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamNamed, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
+import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, resultIds, resultsNamed, resultWords, stillRunning, subagentOf, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { DialogButton } from "../../Button";
 import { lists } from "../../mac/mac";
@@ -43,9 +43,8 @@ const Glyphs = ({ workers }: { workers: readonly Worker[] }) => (
  * "… finished" once all are. Opened, a row each with how it went, each opening it as the desktop's tab does. One
  * worker is that one row, opening it.
  */
-function BatchRow({ keep, workers, endRows = false, onOpen }: { keep: string; workers: readonly Worker[]; endRows?: boolean; onOpen: (worker: Worker) => void }) {
+function BatchRow({ keep, workers, words = `${batchNames(workers)} ${batchWords(workers)}`, onOpen }: { keep: string; workers: readonly Worker[]; words?: string; onOpen: (worker: Worker) => void }) {
   const [open, setOpen] = useKept(keep);
-  const words = `${batchNames(workers)} ${batchWords(workers, endRows)}`;
   if (workers.length === 1)
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={words} accessibilityHint="Opens it" onPress={() => onOpen(workers[0]!)}>
@@ -147,10 +146,13 @@ const STEP_ICONS = { messaged: Chat, stopped: StopCircle, paused: PauseCircle, r
  * The parent's rows of its workers [D3009, D3010]: a batch's start, what the lead did to them, and those Stop left
  * running, with Stop them.
  */
-export function TeamRow({ item }: { item: Team }) {
-  const workers = useNamed(item.workers);
+export function TeamRow({ item, results = item.kind === "team" ? [item] : [] }: { item: Team; results?: Extract<Item, { kind: "team" }>[] }) {
+  const workers = useNamed(item.kind === "team" ? resultIds(results) : item.workers);
   const open = useOpenWorker();
-  if (item.kind === "team") return <BatchRow keep={item.id} workers={teamNamed(item, workers)} endRows={item.word === "started"} onOpen={open} />;
+  if (item.kind === "team") {
+    const named = resultsNamed(results, workers);
+    return <BatchRow keep={item.id} workers={named} words={item.word === "started" ? `${batchNames(named)} ${batchWords(named, true)}` : resultWords(named)} onOpen={open} />;
+  }
   if (item.kind === "team_still") {
     const live = workers.filter((worker) => !finished(worker));
     if (live.length === 0) return null;

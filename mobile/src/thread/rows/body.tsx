@@ -28,7 +28,7 @@ import { ShellRow, ToolFixLine, ToolRow } from "./tool";
  * One item's row. `step` marks one of an opened group's steps, a command saying its line alone [D95]; `actions`
  * false keeps a final answer's marks off it, for the marks line under it to draw.
  */
-export function Body({ item, turn, step, actions = true, batch, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
+export function Body({ item, turn, step, actions = true, batch, results, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: Extract<Item, { kind: "team" }>[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
   switch (item.kind) {
     case "group":
       return null;
@@ -61,7 +61,7 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
     case "team":
     case "team_step":
     case "team_still":
-      return <TeamRow item={item} />;
+      return <TeamRow item={item} results={results} />;
     case "board":
       return <BoardRow item={item} />;
     case "board_line":

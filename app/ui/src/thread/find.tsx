@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { Older, Paged } from "../daemon";
 import { matches } from "../shortcuts";
 import { FindBar } from "./find-bar";
-import { clippedBy, countOf, covered, findInThread, firstBelow, isRange, itemOf, keptAt, NOTHING, sameHit, unloadedAt, withOlder, type Away, type Found, type Row } from "./find-hits";
+import { clippedBy, countOf, findInThread, firstBelow, isRange, itemOf, keptAt, NOTHING, sameHit, unloadedAt, withOlder, type Away, type Found, type Row } from "./find-hits";
 import { findLabel, lower, MAX_RESULTS, paint, startSearching, unpaint } from "./find-text";
 import { setKept } from "./kept";
 import type { Item, Session } from "./item";
@@ -201,11 +201,13 @@ export function Find(props: FindProps) {
     const seq = ++reveals.current;
     const live = () => seq === reveals.current && root.isConnected;
     if (hit.folded && hit.item) {
-      const line = rowsNow().find((row) => row.id === hit.row);
-      const target = now.current.items.find((item) => item.id === hit.item);
-      const group = line && target ? covered(line, now.current.items).find((each) => each.kind === "group" && target.n !== undefined && target.n >= each.span[0] && target.n <= each.span[1]) : undefined;
-      now.current.onOpen(group ? [hit.row, group.id] : [hit.row]);
-      for (let frames = 0; frames < 60 && live() && holder(hit.item) < 0; frames++) await nextFrame();
+      now.current.onOpen([hit.row]);
+      for (let frames = 0; frames < 60 && live() && holder(hit.item) < 0; frames++) {
+        // The group line holding it, once its fold draws it.
+        const shut = rowsNow().find((row) => row.type === "group" && !row.open && row.members.some((step) => step.id === hit.item));
+        if (shut) now.current.onOpen([shut.id]);
+        await nextFrame();
+      }
       if (!live()) return;
     }
     const index = hit.item ? holder(hit.item) : rowsNow().findIndex((row) => row.id === hit.row);

@@ -3,6 +3,7 @@ import { maskEmails } from "./accounts";
 import type { Item, Progress } from "./thread";
 import { isActiveBackground, type Job, type Row, type WorkerRow, type WorkerStateKind } from "./rows";
 import { actionWords, duration, toolObject, VERBS } from "./words";
+import { saidStep } from "./thread-rows";
 
 /** A worker as a sentence names it: its name, and its state's kind and word ("Needs you"). */
 type Named = { name: string; kind: WorkerStateKind; word: string };
@@ -110,7 +111,7 @@ const RAN: Record<string, [WorkerStateKind, string]> = {
  * A team row's workers as it says them, never their later state: a start row's whose run is over keep their start, a
  * result row its own run's outcome [D328]. Others read as they are now.
  */
-export function teamNamed<W extends Named & { id: string }>(item: Extract<Item, { kind: "team" }>, workers: readonly W[]): W[] {
+function teamNamed<W extends Named & { id: string }>(item: Extract<Item, { kind: "team" }>, workers: readonly W[]): W[] {
   const [kind, word]: [WorkerStateKind, string] =
     item.word === "started"
       ? ["working", "Working"]
@@ -127,6 +128,26 @@ export function teamNamed<W extends Named & { id: string }>(item: Extract<Item, 
     const own = item.word !== "started" || item.done?.includes(worker.id) || (worker.name === UNKNOWN_WORKER && name !== UNKNOWN_WORKER);
     return own ? { ...worker, name, kind, word } : worker;
   });
+}
+
+type TeamItem = Extract<Item, { kind: "team" }>;
+/** The workers a line's team rows name, each once. */
+export const resultIds = (results: readonly TeamItem[]) => [...new Set(results.flatMap((item) => item.workers))];
+
+/** Those workers as the line says them: each once, by its last row. */
+export const resultsNamed = <W extends Named & { id: string }>(results: readonly TeamItem[], workers: readonly W[]): W[] => [
+  ...new Map(results.flatMap((item) => teamNamed(item, workers.filter((worker) => item.workers.includes(worker.id)))).map((worker) => [worker.id, worker])).values(),
+];
+
+/** "5 workers finished", "4 workers finished, Parser fix failed": one that finished alone, and each that didn't, by name. */
+export function resultWords(workers: readonly Named[]): string {
+  const good = workers.filter((worker) => FINISHED_KINDS.has(worker.kind));
+  const ended = new Map<string, string[]>();
+  for (const worker of workers) if (!good.includes(worker)) ended.set(outcomeWords(worker), [...(ended.get(outcomeWords(worker)) ?? []), worker.name]);
+  return [
+    ...(good.length > 1 ? [`${good.length} workers finished`] : good.map((worker) => `${worker.name} ${outcomeWords(worker)}`)),
+    ...[...ended].map(([word, names]) => `${names.map((name, at) => nameJoin(at, names.length) + name).join("")} ${word}`),
+  ].join(", ");
 }
 
 /** The lead's step on its team, before the names: the user's own End says so, as a rewind's cut does; ending reads "Ended" (D199, D3041, D384). */
@@ -158,13 +179,12 @@ function lastStep(log: readonly Item[] | undefined): string | undefined {
   const kind = step.step ?? "other";
   const object = toolObject(kind, step.name, step.input, step.server);
   const command = kind === "run" || Boolean(step.command);
-  const said = command && step.description ? step.description : null;
-  const colon = said ? ":" : "";
-  const [doing, done, waiting] = VERBS[kind];
+  const told = command && step.description ? saidStep(kind, step.description) : null;
+  const [doing, done, waiting] = told?.verbs ?? VERBS[kind];
   // Held for an approval, as the thread's row says it.
-  if (step.progress === "pending") return `Waiting to ${waiting}${colon} ${said ?? object}`;
+  if (step.progress === "pending") return `Waiting to ${waiting} ${told?.said ?? object}`;
   if (step.progress === "running" && step.server) return `${object}: ${actionWords(step.name)}`;
-  return `${step.progress === "running" ? doing : done}${colon} ${said ?? (step.progress === "failed" && !command ? `${object} — failed` : object)}`;
+  return `${step.progress === "running" ? doing : done} ${told?.said ?? (step.progress === "failed" && !command ? `${object} — failed` : object)}`;
 }
 
 /** A subagent's row as a worker: its row's id (its glyph never changes as its own id comes in), its task as its name [D78, D115]. */
@@ -231,8 +251,11 @@ type WorkerListRow = Pick<Row, "id" | "title" | "state" | "updated" | "backend">
  * The old strip's words for a call: a command reads by what the agent said it does, as its thread row [D214]; one
  * with no description and shell bits, "Running a command" (its D195).
  */
-export const nowWords = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>) =>
-  step === "run" && description ? `${VERBS.run[0]}: ${description}` : step === "run" && /[;&|<>`$(]/.test(input) ? "Running a command" : `${VERBS[step][0]} ${toolObject(step, name, input)}`;
+export function nowWords({ step, name, input, description }: NonNullable<WorkerRow["now"]>) {
+  const told = step === "run" && description ? saidStep(step, description) : null;
+  if (told) return `${told.verbs[0]} ${told.said}`;
+  return step === "run" && /[;&|<>`$(]/.test(input) ? "Running a command" : `${VERBS[step][0]} ${toolObject(step, name, input)}`;
+}
 
 /** A worker's list row as a worker; `nowOf`, its newest call in words. */
 export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({

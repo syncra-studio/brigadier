@@ -43,11 +43,12 @@ impl Thread {
         }
     }
 
+    /// The turn a new row is in: the open one, else the last, or the block that one joined.
     pub(super) fn turn_id(&self) -> Option<String> {
         self.open.as_ref().map(|o| o.id.clone()).or_else(|| {
             self.turns
                 .last()
-                .and_then(|t| t["id"].as_str())
+                .and_then(|t| t["into"].as_str().or(t["id"].as_str()))
                 .map(String::from)
         })
     }
@@ -160,7 +161,7 @@ impl Thread {
                 if let Some(id) = item["id"].as_str() {
                     row["names"] = json!({id: item["title"]});
                 }
-                self.team_row(row, false, ts);
+                self.team_row(row, ts);
                 if let Some(id) = item["id"].as_str() {
                     self.runs.insert(id.into(), at);
                 }
@@ -176,7 +177,7 @@ impl Thread {
                 self.settle_held(false);
                 let shown = self.shown_workers(&ids);
                 if !shown.is_empty() {
-                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "rewound": item["by"] == "rewind", "workers": shown}), false, ts);
+                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "rewound": item["by"] == "rewind", "workers": shown}), ts);
                 }
             }
             // The user's Stop ended the block: the workers that run on hold it no longer.
@@ -184,7 +185,7 @@ impl Thread {
                 self.settle_held(false);
                 let shown = self.shown_workers(&ids);
                 if !shown.is_empty() {
-                    self.team_row(json!({"kind": "team_still", "workers": shown}), false, ts);
+                    self.team_row(json!({"kind": "team_still", "workers": shown}), ts);
                 }
             }
             // A result its parent's own `wait` or next message took, never sent: its sentence all
@@ -245,7 +246,7 @@ impl Thread {
                     self.runs_again(w, ts);
                 }
                 if !shown.is_empty() {
-                    self.team_row(json!({"kind": "team_step", "type": "messaged", "byUser": true, "workers": shown, "text": item["text"]}), false, ts);
+                    self.team_row(json!({"kind": "team_step", "type": "messaged", "byUser": true, "workers": shown, "text": item["text"]}), ts);
                 }
             }
             // The user's Pause and Resume [D3041].
@@ -254,7 +255,6 @@ impl Thread {
                 if !shown.is_empty() {
                     self.team_row(
                         json!({"kind": "team_step", "type": p, "workers": shown}),
-                        false,
                         ts,
                     );
                 }
@@ -310,7 +310,10 @@ impl Thread {
         // The block's newest row on this worker says just that, nobody's message to it since: its
         // next task's end, or one end told by both a note and an input, is no second row.
         let turn = self.turn_id().unwrap_or_default();
-        let from = self.first_rows.get(&turn).copied();
+        // A wake's block is under the one its parent was told in while idle.
+        let above = (self.open.as_ref()).and(self.aside.as_ref());
+        let from = above.map_or(self.first_rows.get(&turn).copied(), |a| Some(a.from));
+        let above = above.map_or("", |a| a.id.as_str());
         let on = |r: &Value| {
             (r["workers"].as_array()).is_some_and(|all| all.iter().any(|each| each == wid))
         };
@@ -318,7 +321,8 @@ impl Thread {
             .rev()
             .find(|&at| {
                 let r = &self.items[at];
-                (r["turnId"] == turn.as_str() || r["turnId"] == "") && on(r)
+                let idle = r["turnId"] == above && r["after"] == true;
+                (idle || r["turnId"] == turn.as_str() || r["turnId"] == "") && on(r)
             });
         // One still waiting to land, when it came after that row.
         let waits = (self.results.iter().rev())
