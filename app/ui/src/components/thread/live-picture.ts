@@ -4,27 +4,38 @@ import { agentCapture } from "../../browser/hands";
 import { appIcon } from "../../browser/imports";
 import { isPaused } from "../../browser/pause";
 import { run } from "../../onboarding/api";
+import { daemonRun } from "../../session/composer";
+import { urlOf } from "../../session/files";
+import { drawable } from "./image";
 
 /*
  * The small pictures the live work card shows: the agent's page or its app's window, taken again and again while the
- * card is up, and the last one kept for the row it folds to.
+ * card is up. The last one is kept with the session, for the row the card folds to.
  */
 
-/** Twice the card's width, so it's sharp. */
-const WIDTH = 704;
+/** The most a kept one takes: 64 KB, as its base64 [images.rs]. */
+const MOST = (64 * 1024 * 4) / 3;
 const AGAIN_MS = 2000;
-// shortcut: kept till the app quits, some 50 KB each; drop the oldest once that matters.
+// shortcut: held till the app quits, some 50 KB each; drop the oldest once that matters.
 const last = new Map<string, string>();
 
-async function small(source: string): Promise<string> {
+/** What the card shows of it, its top at the card's shape, sharper first; null when none is small enough. */
+async function small(source: string): Promise<string | null> {
   const image = new Image();
   image.src = source;
   await image.decode();
   const canvas = document.createElement("canvas");
-  canvas.width = Math.min(WIDTH, image.naturalWidth);
-  canvas.height = Math.round((image.naturalHeight * canvas.width) / image.naturalWidth);
-  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.85);
+  for (const width of [640, 480, 320]) {
+    canvas.width = Math.min(width, image.naturalWidth);
+    const scale = canvas.width / image.naturalWidth;
+    canvas.height = Math.round(Math.min(image.naturalHeight * scale, canvas.width / 1.6));
+    canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, image.naturalHeight * scale);
+    for (const quality of [0.8, 0.6, 0.4]) {
+      const url = canvas.toDataURL("image/jpeg", quality);
+      if (url.length <= MOST) return url;
+    }
+  }
+  return null;
 }
 
 type Of = { tab: string } | { session: string };
@@ -34,10 +45,18 @@ async function take(of: Of): Promise<string | null> {
   return typeof picture === "string" ? `data:image/png;base64,${picture}` : null;
 }
 
-/** The last picture taken for card `keep`, taking a new one of `of` every two seconds; without it, none are taken. */
-export function usePicture(keep: string, of: Of | null): string | undefined {
+/** Card `id`'s last picture in session `owner`, taking a new one of `of` every two seconds; without it, none are taken. Null when it has none, undefined till that's known. */
+export function usePicture(owner: string, id: string, of: Of | null): string | null | undefined {
   const [, drawn] = useState(0);
+  const [kept, setKept] = useState<string | null>();
   const what = of && JSON.stringify(of);
+  useEffect(() => {
+    if (last.has(id)) return;
+    let on = true;
+    const url = urlOf(owner, id);
+    void drawable(url).then((size) => on && setKept(size && url));
+    return () => void (on = false);
+  }, [owner, id]);
   useEffect(() => {
     if (!what) return;
     let on = true;
@@ -45,9 +64,13 @@ export function usePicture(keep: string, of: Of | null): string | undefined {
     const next = async () => {
       // A page still loading, or a window that's gone, has none: the last one stays.
       const picture = document.visibilityState === "visible" ? await take(JSON.parse(what)).then((found) => found && small(found)).catch(() => null) : null;
-      if (picture) last.set(keep, picture);
+      const fresh = picture && picture !== last.get(id);
+      if (fresh) {
+        last.set(id, picture);
+        void daemonRun(["attach", owner, "live", id, picture.slice(picture.indexOf(",") + 1)]).catch(() => {});
+      }
       if (!on) return;
-      if (picture) drawn((n) => n + 1);
+      if (fresh) drawn((n) => n + 1);
       timer = setTimeout(next, AGAIN_MS);
     };
     void next();
@@ -55,8 +78,8 @@ export function usePicture(keep: string, of: Of | null): string | undefined {
       on = false;
       clearTimeout(timer);
     };
-  }, [keep, what]);
-  return last.get(keep);
+  }, [owner, id, what]);
+  return last.get(id) ?? kept;
 }
 
 // Each app's icon by its name, once its path was known: a finished step says the name alone.

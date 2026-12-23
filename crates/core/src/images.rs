@@ -36,6 +36,57 @@ pub fn keep(dir: &Path, id: &str, from: &Path) -> io::Result<String> {
     Ok(name.to_string_lossy().into())
 }
 
+/// The most bytes of a live card's picture: a small one, sent again as its page changes.
+const LIVE_BYTES: usize = 64 * 1024;
+
+/// Keeps a live card's last picture with its session, over the one before it.
+pub fn keep_live(dir: &Path, id: &str, base64: &str) -> io::Result<()> {
+    crate::check_id(id)?;
+    let bytes = decode(base64)
+        .filter(|b| b.len() <= LIVE_BYTES && b.starts_with(&[0xff, 0xd8, 0xff]))
+        .ok_or_else(|| io::Error::other("This isn't a live card's picture."))?;
+    into_viewed(dir, id, "live.jpg", |to| fs::write(to, &bytes))
+}
+
+/// Keeps a copy of a picture the agent looked at, often a temporary file soon gone. One already
+/// there stays as it is.
+pub fn keep_seen(dir: &Path, id: &str, from: &Path) -> io::Result<()> {
+    let name = from.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let fits = |m: fs::Metadata| m.is_file() && m.len() <= crate::message::MAX_BYTES;
+    let kept = dir.join("viewed").join(id).exists();
+    if kept || !from.is_absolute() || !fs::metadata(from).is_ok_and(fits) {
+        return Ok(());
+    }
+    into_viewed(dir, id, name, |to| fs::copy(from, to).map(|_| ()))
+}
+
+/// Puts a file under `id` in the pictures `dir` keeps to show, whole at once: its folder serves the
+/// first file it finds. Never makes the session's own folder: a deleted session stays deleted.
+fn into_viewed(
+    dir: &Path,
+    id: &str,
+    name: impl AsRef<Path>,
+    write: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let viewed = dir.join("viewed");
+    let made = |at: &Path| {
+        fs::create_dir(at).or_else(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => Ok(()),
+            _ => Err(e),
+        })
+    };
+    made(&viewed)?;
+    let tmp = viewed.join(format!(".{}.tmp", crate::adapters::uuid()));
+    let to = viewed.join(id);
+    let done = write(&tmp)
+        .and_then(|()| made(&to))
+        .and_then(|()| crate::os::trash::rename_with_retry(&tmp, &to.join(name)));
+    if done.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    done
+}
+
 /// Standard base64, as a CLI's image bytes come; None when it isn't.
 pub fn decode(text: &str) -> Option<Vec<u8>> {
     let value = |c: u8| match c {

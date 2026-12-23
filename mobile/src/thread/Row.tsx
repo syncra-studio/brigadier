@@ -37,7 +37,7 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         ) : line.item.kind === "drawing" ? (
           <DrawingRow item={line.item} session={session} mac={mac} />
         ) : (
-          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} results={line.results} pictures={line.pictures} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
+          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} results={line.results} pictures={line.pictures} used={line.used} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
         )}
       </DrawBoundary>
     </Reanimated.View>

@@ -279,12 +279,22 @@ impl Thread {
             item["id"].as_str().unwrap_or("")
         );
         let turn = row["turnId"].clone();
+        // A skill's steps are the agent's own; a subagent's go on its row alone.
+        let own = row["kind"] == "tool";
         let log = log(row);
         match log.iter_mut().find(|s| s["id"] == id.as_str()) {
             Some(s) => s["input"] = item["input"].clone(),
             None => log.push(json!({"id": id, "turnId": turn, "kind": "tool", "name": item["name"],
                 "input": item["input"], "output": "", "progress": "running", "exitCode": null,
                 "step": item["step"], "server": item["server"], "description": item["description"], "command": item["command"], "startedAt": item["at"].as_u64().unwrap_or(ts), "endedAt": null})),
+        }
+        let step = log.iter_mut().find(|s| s["id"] == id.as_str());
+        if let Some((step, used)) = step
+            .filter(|_| own)
+            .and_then(|s| super::uses::uses(s).map(|u| (s, u)))
+        {
+            step["uses"] = used;
+            self.live_card();
         }
         self.changed_items.insert(at);
         self.heard(at, ts);

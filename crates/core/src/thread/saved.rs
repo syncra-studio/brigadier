@@ -426,6 +426,9 @@ impl Saved {
                 self.thread.items.unload();
             }
         }
+        for (id, path) in std::mem::take(&mut self.thread.looks) {
+            let _ = crate::images::keep_seen(dir, &id, Path::new(&path));
+        }
         if save && self.saves() {
             self.save(dir)?;
         }

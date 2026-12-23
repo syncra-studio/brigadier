@@ -1,6 +1,7 @@
 // Which rows the list draws, from the session and what the user has opened: drawing only, no thread rules.
 // Rust sends groups and work folds ready-made; this hides what a closed one covers and places the work header.
 import { baseName } from "./files";
+import { type Used, usedBy } from "./live-work";
 import { shownPictures } from "./markdown";
 import { liveLine } from "./session/turn";
 import type { Item, Session, Setup, Turn, Work, WorkFold } from "./thread";
@@ -22,7 +23,7 @@ export type Line =
   | { type: "marks"; id: string; gap: Gap; item: Extract<Item, { kind: "message" }>; turn: Turn | undefined }
   /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first; `results`, how each of
    * several workers ended, one after another, its item first. */
-  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: TeamItem[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
+  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: TeamItem[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** What a turn's live card shows. */ used?: Used; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
   /**
    * A group row. `steps`: what it shows opened, in one capped box; `live`: its running step or thinking, drawn under its line;
    * `members`: every step it holds, which its words say [D755].
@@ -131,6 +132,7 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   if (!tail) return false;
   if (tail.type === "setup") return tail.setup.state === "running";
   if (tail.type === "work" || tail.type === "marks") return false;
+  if (tail.type === "group" && tail.item.seen) return Boolean(tail.live && running(tail.live));
   if (tail.type === "group") return Boolean(tail.live || (tail.item.run && tail.turn?.status === "running" && !tail.turn.quiet));
   const { item } = tail;
   if (item.kind === "childAgent") return (tail.batch ?? [item]).some(running);
@@ -424,7 +426,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       // A run that ended with one step is that step's own row: nothing to sum up [D762]. Thoughts and workers' lines
       // alone are each their own row, by their own words, never a bare "Thought" [D172]; so are workers' lines a live run starts with.
       const bare = !members.some(isStep);
-      if (live && item.run ? bare && members.length > 0 : bare || (members.length === 1 && !running(members[0]!) && !stays)) continue;
+      if (live && item.run ? bare && members.length > 0 : bare || (members.length === 1 && !item.seen && !running(members[0]!) && !stays)) continue;
       const line: GroupLine = { type: "group", id: item.id, gap: gap(item, false), item, turn, open: open.has(item.id), steps: [], members };
       push(line);
       group = { span: item.span, line };
@@ -450,10 +452,12 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       continue;
     }
     if (isResult(item)) results = resultsFrom(items, at);
+    const used = item.kind === "live" ? usedBy(items, starts.at(-1)!, at) : undefined;
+    if (used && !used.steps.length) continue;
     const space = gap(item, false);
     // A copy, not a change: an earlier walk's line may be kept as it was.
     if (space === "stack") out[out.length - 1] = { ...(out.at(-1) as StepLine), under: true };
-    push({ type: "item", id: item.id, gap: space, item, turn, step: false, ...(isResult(item) && results.length > 1 ? { results } : {}) });
+    push({ type: "item", id: item.id, gap: space, item, turn, step: false, used, ...(isResult(item) && results.length > 1 ? { results } : {}) });
     if (opens(item)) input = out.length;
   }
   finish();

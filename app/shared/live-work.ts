@@ -1,44 +1,27 @@
-// Steps that use the browser, an app or a simulator, which a card shows as they run and one row once they're done: which
-// steps those are, and their words. Drawing is each app's own.
+// Work in the browser, an app or a simulator, which a turn's one card shows (Rust says which steps those are): the steps
+// it shows and their words. Drawing is each app's own.
 import type { Item } from "./thread";
 
-export type Surface = "browser" | "computer" | "sim";
 export type ToolStep = Extract<Item, { kind: "tool" }>;
+export type Surface = NonNullable<ToolStep["uses"]>["surface"];
 
-// `brigadier browser|computer|sim <verb> …` where a command starts, never as another command's words (a grep for it).
-const CALL = /(?:^|[;&|(\n]|\s-l?c ['"])\s*(?:\S*\/)?brigadier\s+(browser|computer|sim)\s+([a-z][\w-]*)([^\n;&|]*)/;
-// Verbs that use nothing on screen: lists, help and settings.
-const ASIDE = /^(?:help|tabs|list|status|credentials|subprofile|apps|install|setup|licence|download)$/;
+/** What a turn's card shows: its steps on screen, in order, a skill's own too; `now`: the turn's newest step is one of them. */
+export type Used = { steps: ToolStep[]; now: boolean };
 
-const lineOf = (item: ToolStep) => item.command ?? item.input;
-
-/** What a step uses, with its verb and what follows it; null for any other step. */
-export function using(item: Item): { surface: Surface; verb: string; rest: string } | null {
-  if (item.kind !== "tool") return null;
-  const found = CALL.exec(lineOf(item));
-  if (!found || ASIDE.test(found[2]!) || /\s--help\b/.test(found[3]!)) return null;
-  return { surface: found[1] as Surface, verb: found[2]!, rest: found[3]!.trim() };
-}
-
-/** A run's steps parted by what they use, plain ones under null, the part that worked last at the end; null when none uses
- * anything. A thought goes with the step after it, or the last one. */
-export function partSteps(members: readonly Item[]): { surface: Surface | null; steps: Item[] }[] | null {
-  const parts = new Map<Surface | null, Item[]>();
-  let thoughts: Item[] = [];
-  for (const item of members) {
-    if (item.kind === "reasoning") {
-      thoughts.push(item);
-      continue;
-    }
-    const surface = using(item)?.surface ?? null;
-    const steps = [...(parts.get(surface) ?? []), ...thoughts, item];
-    thoughts = [];
-    parts.delete(surface);
-    parts.set(surface, steps);
+/** The card at `at`'s steps, in the turn starting at `from`: up to the next card, where a turn carried on has its own. */
+export function usedBy(items: readonly Item[], from: number, at: number): Used {
+  let steps: ToolStep[] = [];
+  let now = false;
+  for (let i = from; i < items.length && items[i]!.turnId === items[at]!.turnId; i++) {
+    const item = items[i]!;
+    if (item.kind === "live" && i > at) break;
+    if (item.kind === "live" && i < at) steps = [];
+    if (item.hidden || item.kind === "live" || item.kind === "group" || item.kind === "reasoning") continue;
+    const own = item.kind === "tool" ? [item, ...(item.log ?? [])].filter((step): step is ToolStep => step.kind === "tool" && Boolean(step.uses)) : [];
+    steps.push(...own);
+    now = own.length > 0;
   }
-  const out = [...parts].map(([surface, steps]) => ({ surface, steps }));
-  out.at(-1)?.steps.push(...thoughts);
-  return out.some((part) => part.surface) ? out : null;
+  return { steps, now };
 }
 
 // A verb's forms as [plain, -ing, -ed]. A doubled last letter is marked with +, an irregular past follows its slash.
@@ -79,8 +62,8 @@ const PLAIN: Record<string, string> = {
 const PLACE: Record<Surface, string> = { browser: "the page", computer: "the app", sim: "the app" };
 
 /** A step in the agent's own words, in the tense its state asks: "Checking the footer links", then "Checked the footer links". */
-export function stepTitle(item: ToolStep, live = false): string {
-  const use = using(item)!;
+export function stepTitle(item: Pick<ToolStep, "uses" | "description" | "progress">, live = false): string {
+  const use = item.uses!;
   const said = item.description?.trim().replace(/\.$/, "") || `${PLAIN[use.verb] ?? "use"} ${PLACE[use.surface]}`;
   if (live) return capital(inTense(said, "doing") ?? said);
   if (item.progress === "failed") return `Couldn't ${inTense(said, "plain") ?? `finish: ${said}`}`;
@@ -91,7 +74,7 @@ export function stepTitle(item: ToolStep, live = false): string {
 /** The site a browser step opened last. */
 export function siteOf(steps: readonly ToolStep[]): string | null {
   for (const step of steps.toReversed()) {
-    const found = /(?:https?:\/\/|^\s*(?:open|navigate)\s+["']?)((?:[\w-]+\.)+[a-z]{2,}(?::\d+)?|localhost(?::\d+)?|\d+(?:\.\d+){3}(?::\d+)?)/i.exec(`${using(step)?.verb} ${using(step)?.rest}`);
+    const found = /(?:https?:\/\/|^\s*(?:open|navigate)\s+["']?)((?:[\w-]+\.)+[a-z]{2,}(?::\d+)?|localhost(?::\d+)?|\d+(?:\.\d+){3}(?::\d+)?)/i.exec(`${step.uses?.verb} ${step.uses?.rest}`);
     if (found) return found[1]!.replace(/^www\./, "");
   }
   return null;
@@ -100,7 +83,7 @@ export function siteOf(steps: readonly ToolStep[]): string | null {
 /** The app a computer step opened or read last, as the agent named it. */
 export function appOf(steps: readonly ToolStep[]): string | null {
   for (const step of steps.toReversed()) {
-    const use = using(step);
+    const use = step.uses;
     const found = use && /^(?:open|read)$/.test(use.verb) && /^(?:"([^"]+)"|'([^']+)'|([A-Z][\w.-]*))/.exec(use.rest);
     if (found) return appName(found[1] ?? found[2] ?? found[3]!);
   }
@@ -113,10 +96,17 @@ export const appName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop
 /** The device a step named last, by its name or id. */
 export function deviceOf(steps: readonly ToolStep[]): string | null {
   for (const step of steps.toReversed()) {
-    const found = /--device[= ]+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(using(step)?.rest ?? "");
+    const found = /--device[= ]+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(step.uses?.rest ?? "");
     if (found) return found[1] ?? found[2] ?? found[3]!;
   }
   return null;
+}
+
+/** What a turn's work on screen used, each once: "Browser · Calculator". `device`: the simulator's name, where it's known. */
+export function usedNames(steps: readonly ToolStep[], device?: string | null): string {
+  const on = (surface: Surface) => steps.filter((step) => step.uses!.surface === surface);
+  const names = steps.map(({ uses }) => (uses!.surface === "browser" ? LIVE_WORDS.browser : uses!.surface === "computer" ? (appOf(on("computer")) ?? LIVE_WORDS.computer) : (device ?? deviceOf(on("sim")) ?? LIVE_WORDS.sim)));
+  return [...new Set(names)].join(" · ");
 }
 
 export const LIVE_WORDS = {

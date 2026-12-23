@@ -177,7 +177,9 @@ export type Item = Base &
      */
     /** `server`: an MCP server's calls, counted apart [D176]. */
     /** `run`: the running turn's latest run, nothing after it yet; shows its live line alongside any ended steps. */
-    | { kind: "group"; steps: { kind: StepKind; n: number; server?: string | null }[]; span: [number, number]; run?: boolean }
+    | { kind: "group"; steps: { kind: StepKind; n: number; server?: string | null }[]; span: [number, number]; run?: boolean; /** Its steps are pictures the agent looked at, and nothing else. */ seen?: boolean }
+    /** A turn's one card for its work in the browser, an app or a simulator, where the first such step came; `picture`: its last one, kept with the session. */
+    | { kind: "live"; picture: string }
     | {
         kind: "reasoning";
         text: string;
@@ -210,6 +212,10 @@ export type Item = Base &
         description?: string;
         /** A shell command's line, whatever its step says it does [D116]. */
         command?: string | null;
+        /** What on screen it uses (`brigadier browser|computer|sim <verb> …`), its verb and what follows it. */
+        uses?: { surface: "browser" | "computer" | "sim"; verb: string; rest: string };
+        /** The copy kept of the picture it looked at, there when the file was. */
+        picture?: string;
       }
     | { kind: "fileChange"; changes: FileChange[]; progress: Progress; approval?: PendingApproval }
     | { kind: "approval"; request: PendingApproval; decision: "approved" | "denied" | "withdrawn" | null; to?: "parent" | "brigadier" | "review"; by?: "parent" | "review" | "relayed"; /** Withdrawn because its agent stopped. */ cut?: true }
