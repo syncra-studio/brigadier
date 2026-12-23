@@ -54,6 +54,9 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   const el = useRef<HTMLIFrameElement>(null);
   useImperativeHandle(ref, () => el.current!, [offline]);
   const phone = screen === "phone";
+  // A frame opened in a hidden pane can report zero, clamped to one by pageMessage.
+  const measured = height && height > 1 ? height : undefined;
+  const viewport = phone ? 852 : 640;
 
   const fail = useEffectEvent((error: string) => {
     if (broken || ready) return;
@@ -95,11 +98,11 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   }, [id, address, offline]);
 
   return (
-    <div className="design-box relative" data-width={phone ? 393 : 1024} data-height={height ?? (h || (phone ? 852 : 640))}>
+    <div className="design-box relative" data-width={phone ? 393 : 1024} data-height={measured ?? (h || viewport)}>
       {(!ready || offline) && shot && <img src={shot} alt={name} className={cx("absolute inset-0 size-full object-cover object-top", !phone && "rounded-panel")} />}
       {!offline && (
         <div className="absolute inset-0 overflow-clip">
-          <iframe ref={el} data-start={ready ? undefined : phone ? 852 : 640} name={state} src={address} title={name} sandbox="allow-scripts allow-forms" className={cx("design-page relative block size-full", !phone && "rounded-panel", !ready && "opacity-0")} />
+          <iframe ref={el} data-start={ready && measured ? undefined : viewport} name={state} src={address} title={name} sandbox="allow-scripts allow-forms" className={cx("design-page relative block size-full", !phone && "rounded-panel", !ready && "opacity-0")} />
         </div>
       )}
       {children}

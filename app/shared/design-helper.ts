@@ -179,11 +179,11 @@ const helper = (pin: string) => String.raw`(() => {
     }
     if (body.childNodes.length > body.children.length && flows.length === body.children.length) low = Math.max(low, range.getBoundingClientRect().bottom);
     // A page can give the body itself a screen height with just one short line inside.
-    const bottom = body.getBoundingClientRect().bottom + scrollY;
-    if (low + scrollY < 1 && !body.offsetHeight) return innerHeight;
+    const bodyHeight = body.getBoundingClientRect().height;
+    if (low + scrollY < 1 && !bodyHeight) return innerHeight;
     const style = getComputedStyle(body);
     const around = (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.marginBottom) || 0);
-    return Math.ceil(Math.max(low + scrollY + around, bottom));
+    return Math.ceil(Math.max(low + scrollY + around, bodyHeight));
   };
 
   let ready = false, told = 0;
@@ -195,7 +195,7 @@ const helper = (pin: string) => String.raw`(() => {
     if (Math.abs(h - told) >= 1) say({ type: "size", h: (told = h) });
   };
   const resized = () => {
-    if (!ready) return;
+    if (!ready || !innerWidth || !innerHeight) return;
     const h = height(), more = innerHeight - tall, own = innerWidth === wide && more > 0 && h - was >= more - 1;
     if (innerWidth !== wide || !more) owed = true;
     [wide, tall, was] = [innerWidth, innerHeight, h];
@@ -274,13 +274,17 @@ const helper = (pin: string) => String.raw`(() => {
     drag = event;
   }, true);
   addEventListener("pointermove", (event) => {
-    if (event.pointerId !== drag?.pointerId) return;
-    say({ type: "pan", dx: event.screenX - drag.screenX, dy: event.screenY - drag.screenY });
-    drag = event;
+    if (event.pointerId !== drag?.pointerId || !(event.buttons & 4)) return;
+    // Keep the point pressed under the pointer as the frame itself moves.
+    say({ type: "pan", dx: event.clientX - drag.clientX, dy: event.clientY - drag.clientY });
   }, true);
   addEventListener("lostpointercapture", () => { drag = null; }, true);
   addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.shiftKey) {
+      if (canvas && event.code === "Digit1" && !elOf(event)?.closest("input, textarea, select, [contenteditable]")) say({ type: "fit" });
+      return;
+    }
     if (canvas && event.code === "Space" && !elOf(event)?.closest("button, a, input, select, textarea, [contenteditable], [role=button]")) {
       event.preventDefault();
       if (!hand) say({ type: "hand", down: (hand = true) });

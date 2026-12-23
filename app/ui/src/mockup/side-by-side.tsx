@@ -59,7 +59,7 @@ function SideBySide({ session, feature, active }: Props) {
   // Nothing to see yet: the place they come to, as in the chat.
   const stage = !!drawer && !designs.some((each) => each.url || each.shot);
   const some = !!design && !stage;
-  const { stage: scroller, row, zoom, touched, hand, setHand, pan } = useZoom(active && some, `${set}:${drawn.length}:${built?.id}`);
+  const { stage: scroller, row, zoom, touched, hand, setHand, pan, all } = useZoom(active && some, `${set}:${drawn.length}:${built?.id}`);
 
   // Each old design gets its page as its set is opened, one at a time; its picture shows till then, and if it can't have one.
   const renew = useEffectEvent(async (over: () => boolean) => {
@@ -85,7 +85,7 @@ function SideBySide({ session, feature, active }: Props) {
     go(next);
   };
   useEffect(() => {
-    if (active && !pointed.current) row.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    if (active && !pointed.current) row.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
     pointed.current = false;
   }, [at, active, row]);
 
@@ -107,7 +107,8 @@ function SideBySide({ session, feature, active }: Props) {
 
   const hear = (index: number, message: PageMessage) => {
     if (message.type === "hand") setHand(message.down);
-    if (message.type === "pan") pan(message.dx, message.dy);
+    if (message.type === "fit") all();
+    if (message.type === "pan") pan(message.dx * zoom, message.dy * zoom);
     if (message.type === "focus") {
       touched();
       point(index);
@@ -275,7 +276,7 @@ function useZoom(active: boolean, what: string) {
     if (!active || document.hidden || !el?.clientWidth || !el.clientHeight || !line || (!reset && (own !== null || used.current === size()))) return;
     const boxes = [...line.querySelectorAll(".design-box")].map((box) => box.getBoundingClientRect());
     const wide = boxes.reduce((sum, box) => sum + box.width, 0), tall = Math.max(...boxes.map((box) => box.height));
-    if (!wide || !(tall > 0)) return;
+    if (!wide || tall <= 0) return;
     const { width, height } = line.getBoundingClientRect();
     const next = Math.min(1, ((el.clientWidth - width + wide) * zoom) / wide, ((el.clientHeight - height + tall) * zoom) / tall);
     setFit((was) => Math.abs(next - was) < 0.0001 ? was : Math.max(LEAST, next));
@@ -306,7 +307,7 @@ function useZoom(active: boolean, what: string) {
   const key = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || stage.current?.closest("[inert]")) return;
     const cmd = event.metaKey || event.ctrlKey;
-    if (!cmd && event.code === "Space" && !inField(event.target as Element) && !(event.target as Element).closest("button")) setHand(true);
+    if (!cmd && event.code === "Space" && !inField(event.target) && !(event.target instanceof Element && event.target.closest("button"))) setHand(true);
     else if (cmd && event.code === "Digit0") to(1);
     else if (cmd && (event.key === "=" || event.key === "+")) to(now.current * 1.25);
     else if (cmd && event.key === "-") to(now.current / 1.25);
@@ -380,5 +381,5 @@ function useZoom(active: boolean, what: string) {
       removeEventListener("keydown", press);
     };
   }, [active]);
-  return { stage, row, zoom, touched, hand, setHand, pan };
+  return { stage, row, zoom, touched, hand, setHand, pan, all };
 }

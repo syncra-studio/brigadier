@@ -24,6 +24,7 @@ export type PageMessage =
   | { type: "at"; x: number; y: number; under: string }
   | { type: "wheel"; x: number; y: number; dx: number; dy: number; ctrl: boolean; meta: boolean }
   | { type: "focus" }
+  | { type: "fit" }
   | { type: "hand"; down: boolean }
   | { type: "pan"; dx: number; dy: number }
   /** What the user filled in and what the page keeps for itself, as text of the helper's own: the app gives it back as the
@@ -67,6 +68,8 @@ export function pageMessage(raw: unknown): PageMessage | null {
       return typeof m.down === "boolean" ? { type: "hand", down: m.down } : null;
     case "pan":
       return num(m.dx) && num(m.dy) ? { type: "pan", dx: m.dx, dy: m.dy } : null;
+    case "fit":
+      return { type: "fit" };
     case "focus":
       return { type: "focus" };
     case "state":
