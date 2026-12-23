@@ -2,8 +2,8 @@ brigadier: your tools for your own session and workers, the other sessions in Br
 
   brigadier sessions  yours and your workers first, with where each stands, then the other sessions
   brigadier read <id>[#n]  a session's last messages, or around one reference; --user for only the user's own words
-  brigadier send <id> "…"  message another session; questions for your user or lead go by your question tool; --wait: the answer comes as a message; --reply <id> answers one
-  brigadier wait [<id>]  says if a session or worker stopped, or tells you once it does
+  brigadier send <id> "…"  message another session; --wait for its answer; a question for your user or lead: your question tool
+  brigadier wait [<id>]  wait until a session, else one of your workers, stops working, up to a timeout, then by message
   brigadier start --title "<name>" "<task>" [--brief "…"]  start a worker in its own worktree; --brief once, for all
   brigadier start --reviewing <id>|session "<brief>"  a review by another agent, only when the user asks for one
   brigadier stop <id>  stop a worker you started
