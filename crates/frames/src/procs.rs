@@ -2,14 +2,20 @@
 //! pid is never mistaken for our child. Start times are microseconds since 1970 on macOS and
 //! Windows, and since boot on Linux; `age_us` and `wall_us` read them as time on each [D193].
 
-use std::path::Path;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
+use mac as os;
+#[cfg(target_os = "macos")]
 pub use mac::*;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 #[cfg(unix)]
@@ -19,7 +25,147 @@ pub use unix::*;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+use windows as os;
+#[cfg(windows)]
 pub use windows::*;
+
+#[derive(Default)]
+struct Pass {
+    exe: HashMap<i32, Option<PathBuf>>,
+    argv: HashMap<i32, Option<Vec<String>>>,
+    args: HashMap<i32, Option<(Vec<String>, Vec<String>)>>,
+    stdio: HashMap<i32, Option<[u64; 2]>>,
+    canon: HashMap<PathBuf, PathBuf>,
+    shared: HashMap<(PathBuf, i32, u64), bool>,
+}
+
+thread_local! {
+    static PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
+}
+
+/// Keeps per-process kernel lookups and canonical paths cached for one index pass on this thread.
+/// Nested scopes reuse the outer one; dropping the outermost clears it so nothing survives a pass.
+pub struct Scope(bool);
+
+pub fn scope() -> Scope {
+    PASS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_some() {
+            Scope(false)
+        } else {
+            *slot = Some(Pass::default());
+            Scope(true)
+        }
+    })
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        if self.0 {
+            PASS.with(|cell| *cell.borrow_mut() = None);
+        }
+    }
+}
+
+/// Drops cached lookups inside an active pass after refreshing the process snapshot mid-pass.
+pub fn reset_scope() {
+    PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            *pass = Pass::default();
+        }
+    });
+}
+
+/// The file a process runs, cached within an active pass scope.
+pub fn exe(pid: i32) -> Option<PathBuf> {
+    if let Some(hit) = PASS.with(|c| c.borrow().as_ref().and_then(|p| p.exe.get(&pid).cloned())) {
+        return hit;
+    }
+    let val = os::exe(pid);
+    PASS.with(|c| {
+        if let Some(p) = c.borrow_mut().as_mut() {
+            p.exe.insert(pid, val.clone());
+        }
+    });
+    val
+}
+
+/// A process's arguments without decoding its environment, cached within an active pass scope.
+pub fn argv(pid: i32) -> Option<Vec<String>> {
+    if let Some(hit) = PASS.with(|c| {
+        let slot = c.borrow();
+        let p = slot.as_ref()?;
+        p.argv
+            .get(&pid)
+            .cloned()
+            .or_else(|| p.args.get(&pid).map(|a| a.as_ref().map(|x| x.0.clone())))
+    }) {
+        return hit;
+    }
+    let val = os::argv(pid);
+    PASS.with(|c| {
+        if let Some(p) = c.borrow_mut().as_mut() {
+            p.argv.insert(pid, val.clone());
+        }
+    });
+    val
+}
+
+/// A process's arguments and environment, cached within an active pass scope.
+pub fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
+    if let Some(hit) = PASS.with(|c| c.borrow().as_ref().and_then(|p| p.args.get(&pid).cloned())) {
+        return hit;
+    }
+    let val = os::args(pid);
+    PASS.with(|c| {
+        if let Some(p) = c.borrow_mut().as_mut() {
+            p.args.insert(pid, val.clone());
+        }
+    });
+    val
+}
+
+/// The pipe or socket ends a process has as stdin and stdout, cached within an active pass scope.
+pub fn stdio(pid: i32) -> Option<[u64; 2]> {
+    if let Some(hit) = PASS.with(|c| c.borrow().as_ref().and_then(|p| p.stdio.get(&pid).copied())) {
+        return hit;
+    }
+    let val = os::stdio(pid);
+    PASS.with(|c| {
+        if let Some(p) = c.borrow_mut().as_mut() {
+            p.stdio.insert(pid, val);
+        }
+    });
+    val
+}
+
+/// Canonical path with fallback to `path`, cached within an active pass scope.
+pub fn canonical(path: &Path) -> PathBuf {
+    if let Some(hit) = PASS.with(|c| c.borrow().as_ref().and_then(|p| p.canon.get(path).cloned())) {
+        return hit;
+    }
+    let val = crate::canonical(path).unwrap_or_else(|_| path.into());
+    PASS.with(|c| {
+        if let Some(p) = c.borrow_mut().as_mut() {
+            p.canon.insert(path.to_path_buf(), val.clone());
+        }
+    });
+    val
+}
+
+pub(crate) fn shared_cached(data: &Path, p: &Proc, compute: impl FnOnce() -> bool) -> bool {
+    let key = (canonical(data), p.pid, p.start_us);
+    if let Some(hit) = PASS.with(|c| c.borrow().as_ref().and_then(|pass| pass.shared.get(&key).copied())) {
+        return hit;
+    }
+    let val = compute();
+    PASS.with(|c| {
+        if let Some(pass) = c.borrow_mut().as_mut() {
+            pass.shared.insert(key, val);
+        }
+    });
+    val
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Proc {
