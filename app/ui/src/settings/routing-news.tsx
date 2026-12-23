@@ -13,8 +13,8 @@ type Does = {
   dismiss: (row: Row) => void;
 };
 type Item = { row: Row; from?: Entry; back?: boolean; entry: Entry };
-/** What a card says of its model: it's ahead, it's cheaper, it can't be used, or it stayed on after a rule that moved the job went. */
-const SAYS = { ahead: "is now rated clearly higher.", cheaper: "is almost as good and costs less.", gone: "can't be used any more.", moved: "is in use now." };
+/** What a card says of its model: it's ahead, it can't be used, or it stayed on after a rule that moved the job went. */
+const SAYS = { ahead: "is now rated clearly higher.", gone: "can't be used any more.", moved: "is in use now." };
 type Kind = keyof typeof SAYS;
 
 /** What just happened, said once: an account out of use, or a better model and the jobs it touches. */
@@ -36,9 +36,9 @@ export function News({ rows, table, groups, does }: { rows: Row[]; table: Routin
     const [old, now] = [points(from), points(to)];
     tell(gone ? from : to, gone ? "gone" : old != null && now != null && now <= old ? "moved" : "ahead", { row, from, back, entry: to });
   }
-  for (const { job, entry, cheaper } of table.news.offers) {
+  for (const { job, entry } of table.news.offers) {
     const row = rowOf(job);
-    if (row?.shown.yours && row.job.entries[0]) tell(entry, cheaper ? "cheaper" : "ahead", { row, entry });
+    if (row?.shown.yours && row.job.entries[0]) tell(entry, "ahead", { row, entry });
   }
   return (
     <>

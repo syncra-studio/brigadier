@@ -311,7 +311,7 @@ function RoutingPage({ table, settled, groups, change }: { table: Routing; settl
       </SettingsSection>
       {brigadier && (
         <p className="text-xs text-pretty text-quiet-foreground">
-          Picks follow public benchmarks matched to each job, skipping much costlier models without a clear lead. When another model is clearly ahead, its jobs switch and you're told here. Work already running keeps its model.
+          Picks follow public benchmarks matched to each job. When another model is clearly ahead, its jobs switch and you're told here. Work already running keeps its model.
         </p>
       )}
       <Rules rules={table.rules} groups={groups} onSave={(rules) => change(() => ({ rules }), { said: rules.length > table.rules.length ? "Rule added" : "Rule removed" })} />

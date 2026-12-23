@@ -97,6 +97,7 @@ function JobSpot({ row, groups, roomy, coder, does, onHot }: { row: Row; groups:
   const [open, setOpen] = useState(false);
   const Icon = iconOf(job.id);
   const isReview = job.id === REVIEW_ID;
+  const isQuick = job.id === "quick";
   // A review leaves the agent that wrote the code, unless only that agent has a model for it.
   const stays = isReview && !!shown.now && shown.now.agent === coder?.agent;
   const entries = shown.entries.filter((entry) => !isReview || entry.agent !== coder?.agent || (stays && keyOf(entry) === keyOf(shown.now!)));
@@ -107,10 +108,10 @@ function JobSpot({ row, groups, roomy, coder, does, onHot }: { row: Row; groups:
       ? `A different model than ${nameOf(groups, coder!)}, which writes your code. Connect another agent for a more independent review.`
       : isReview
         ? `Always another company than ${coder ? nameOf(groups, coder) : "the code"}'s, which writes your code.`
-        : job.id === "quick"
-          ? "Only the fast, low-cost models are compared."
-          : !scored
-            ? "No benchmark scores for these yet."
+        : !scored
+          ? "No benchmark scores for these yet."
+          : isQuick
+            ? "Compares each agent's fast model by its computer use score."
             : job.on
               ? `Ranked on benchmarks for ${job.on}.`
               : "Ranked on overall benchmarks.";
@@ -188,6 +189,16 @@ function JobSpot({ row, groups, roomy, coder, does, onHot }: { row: Row; groups:
               )}
               <p className="text-xs text-quiet-foreground">
                 {said}
+                {isQuick && scored && (
+                  <>
+                    {" "}
+                    Scores from{" "}
+                    <a href="https://llm-stats.com" target="_blank" rel="noreferrer" className="text-link hover:underline">
+                      LLM Stats
+                    </a>
+                    .
+                  </>
+                )}
                 {entries.length > 1 && " Press another model to use it instead."}
               </p>
               <div className="flex items-center justify-between gap-2">

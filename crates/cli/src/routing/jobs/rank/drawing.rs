@@ -36,8 +36,8 @@ pub(in crate::routing::jobs) fn rank_drawing(
             .enumerate()
             .map(|(i, m)| {
                 let id = str_of(m, "id");
-                let img = model_score(board.as_deref(), rules, a, m, "images");
-                let overall = model_score(board.as_deref(), rules, a, m, "quick");
+                let img = model_score(board.as_deref(), a, m, "images");
+                let overall = model_score(board.as_deref(), a, m, DEBUG_ID);
                 (i, id, m["default"] == true, img, overall)
             })
             .min_by(|a, b| match (a.3, b.3) {

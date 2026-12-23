@@ -1,6 +1,6 @@
 //! Keyless HTTP fetchers for public benchmark sources (Terminal-Bench 4.1, Epoch Capabilities
-//! Index, and LMArena agent/image boards). Every source fetches independently and fails cleanly
-//! without affecting the others.
+//! Index, OSWorld 2.1, and LMArena agent/image boards). Every source fetches independently and fails
+//! cleanly without affecting the others.
 
 use super::super::*;
 use super::{
@@ -13,6 +13,8 @@ use std::process::Command;
 const TB_API: &str = "https://ofhuhcpkvzjlejydnvyd.supabase.co/functions/v1/leaderboard-read";
 const TB_BODY: &str = r#"{"package":"terminal-bench/terminal-bench","name":"4-1-0"}"#;
 const ECI_CSV: &str = "https://epoch.ai/data/eci_scores.csv";
+const OSWORLD_API: &str =
+    "https://api.zeroeval.com/leaderboard/benchmarks/osworld-2.1-partial/details";
 const LMARENA_API: &str = "https://datasets-server.huggingface.co/filter";
 
 const PAGE_SIZE: usize = 100;
@@ -42,7 +44,6 @@ struct RowInput {
     agent: String,
     effort: String,
     score: f64,
-    cost: Option<f64>,
 }
 
 fn upsert_row(models: &mut BTreeMap<String, SourceModel>, row: RowInput) {
@@ -53,7 +54,6 @@ fn upsert_row(models: &mut BTreeMap<String, SourceModel>, row: RowInput) {
         agent,
         effort,
         score,
-        cost,
     } = row;
     if key.is_empty() || !score.is_finite() {
         return;
@@ -72,14 +72,12 @@ fn upsert_row(models: &mut BTreeMap<String, SourceModel>, row: RowInput) {
     {
         if score > cur.score {
             cur.score = score;
-            cur.cost = cost;
         }
     } else {
         entry.rows.push(ScoreRow {
             agent,
             effort,
             score,
-            cost,
         });
     }
 }
@@ -129,12 +127,6 @@ pub(super) fn fetch_tb() -> Option<SourceBoard> {
         {
             published = date.to_string();
         }
-        let cost = item["metrics"]["total_cost_usd"]
-            .as_f64()
-            .zip(item["metrics"]["n_trials"].as_f64())
-            .and_then(|(usd, n)| {
-                (usd.is_finite() && usd > 0.0 && n.is_finite() && n > 0.0).then_some(usd / n)
-            });
         let name = strip_parens(label).trim().to_string();
         upsert_row(
             &mut models,
@@ -145,7 +137,6 @@ pub(super) fn fetch_tb() -> Option<SourceBoard> {
                 agent,
                 effort,
                 score: acc,
-                cost,
             },
         );
     }
@@ -251,13 +242,41 @@ pub(super) fn fetch_eci() -> Option<SourceBoard> {
                 agent: String::new(),
                 effort,
                 score,
-                cost: None,
             },
         );
     }
     (!models.is_empty()).then(|| SourceBoard {
         fetched_ms: log::now_ms(),
         published,
+        models,
+    })
+}
+
+/// Fetches OSWorld 2.1 partial scores (computer use, 0 to 1 as percent) from LLM Stats, which asks
+/// for a visible credit: Settings > Routing links to it on Quick actions.
+pub(super) fn fetch_osworld() -> Option<SourceBoard> {
+    let v: Value = serde_json::from_slice(&curl_bytes(OSWORLD_API, None)?).ok()?;
+    let mut models = BTreeMap::new();
+    for item in v["models"].as_array()? {
+        let raw = str_of(item, "model_name");
+        let Some(score) = item["score"].as_f64().filter(|s| (0.0..=1.0).contains(s)) else {
+            continue;
+        };
+        upsert_row(
+            &mut models,
+            RowInput {
+                key: canonical_key(raw),
+                name: strip_parens(raw).trim().to_string(),
+                org: norm_org(str_of(item, "organization_name")),
+                agent: String::new(),
+                effort: extract_effort(raw).to_string(),
+                score: score * 100.0,
+            },
+        );
+    }
+    (!models.is_empty()).then(|| SourceBoard {
+        fetched_ms: log::now_ms(),
+        published: str_of(&v, "updated_at").to_string(),
         models,
     })
 }
@@ -306,7 +325,6 @@ pub(super) fn fetch_lmarena(cfg: &str, cat: &str, score_col: &str) -> Option<Sou
                     agent: String::new(),
                     effort,
                     score,
-                    cost: None,
                 },
             );
         }
@@ -348,7 +366,6 @@ pub(super) fn migrate_v2_images(bytes: &[u8], now: u64) -> Option<SourceBoard> {
                         agent: String::new(),
                         effort: eff.clone(),
                         score,
-                        cost: None,
                     },
                 );
             }
