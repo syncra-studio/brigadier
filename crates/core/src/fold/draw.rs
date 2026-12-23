@@ -32,6 +32,16 @@ impl super::Fold {
         }
     }
 
+    /// A turn ended before its agent took it: an answer it carried is taken back, as on its row.
+    pub(super) fn drawing_unheard(&mut self, turn: &super::Turn) {
+        if let Some((_, cid)) = &mut self.drawing
+            && turn.delivered.is_none()
+            && turn.cid.as_ref() == Some(cid)
+        {
+            cid.clear();
+        }
+    }
+
     /// Whether the newest drawing waits on the user: not answered, or its agent never took it.
     pub(super) fn open_drawing(&self) -> bool {
         (self.drawing.as_ref()).is_some_and(|(_, cid)| cid.is_empty() || self.answer_refused(cid))
