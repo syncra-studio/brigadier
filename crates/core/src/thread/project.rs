@@ -179,11 +179,16 @@ impl Thread {
         let mut kept = vec![false; body.len()];
         let (mut next, mut after) = (None, false);
         // While it runs, also the agent's latest words, the run of steps it is in, what still runs
-        // or waits, and a worker that failed.
+        // or waits, and a worker that failed or waits on the user.
         let live = end.is_none();
         let latest = (0..body.len()).rfind(|&i| {
             live && vis[i] && kind(row(i)) == "message" && row(i)["role"] == "assistant"
         });
+        let asks = |r: &Value| {
+            let has = |k: &str, w: &str| r[k].as_array().is_some_and(|a| a.iter().any(|x| x == w));
+            r["word"] == "started"
+                && (self.asking.iter()).any(|w| has("workers", w) && !has("done", w))
+        };
         let mut going: BTreeSet<usize> = o.group.into_iter().filter(|_| live).collect();
         for i in (0..body.len()).rev().filter(|&i| vis[i]) {
             if live && runs(row(i)) {
@@ -197,7 +202,10 @@ impl Thread {
                 || answer[i]
                 || Some(i) == latest
                 || going.contains(&body[i])
-                || live && (row(i)["word"] == "failed" || self.pending.contains(&body[i]))
+                || live
+                    && (row(i)["word"] == "failed"
+                        || asks(row(i))
+                        || self.pending.contains(&body[i]))
                 || retained(row(i), next.map(row), ends);
             if !matches!(kind(row(i)), "reasoning" | "compaction" | "group") {
                 next = Some(i);
@@ -206,8 +214,13 @@ impl Thread {
         let n = |i: usize| body[i] as u64 + 1;
         let shown = |i: &usize| kept[*i] && vis[*i];
         let kept_ns: Vec<u64> = (0..body.len()).filter(shown).map(n).collect();
-        // A run that shows says its own steps.
-        let said = |i: usize| self.member.get(&body[i]).is_some_and(|g| going.contains(g));
+        // A run that shows says its own steps; one of workers' lines alone has none to say yet.
+        let stepped: BTreeSet<usize> = (0..body.len())
+            .filter(|&i| vis[i] && !matches!(kind(row(i)), "reasoning" | "team" | "team_step"))
+            .filter_map(|i| self.member.get(&body[i]).copied())
+            .filter(|g| going.contains(g))
+            .collect();
+        let said = |i: usize| (self.member.get(&body[i])).is_some_and(|g| stepped.contains(g));
         let work = |i: usize| vis[i] && !kept[i] && real(row(i)) && !said(i);
         let shows = live && !quiet;
         // Its header sits over its first row, whatever that is, or where that will be, so none

@@ -4,6 +4,8 @@ import { liveLine } from "./session/turn";
 import type { Item, Session, Setup, Turn, Work, WorkFold } from "./thread";
 import { foldKind } from "./words";
 
+export { launching, pendingSetup, threadSetup } from "./session/setup";
+
 export type Group = Extract<Item, { kind: "group" }>;
 type TeamItem = Extract<Item, { kind: "team" }>;
 
@@ -365,6 +367,12 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       if (group.line.live?.kind === "reasoning") group.line.live = undefined;
       if (item.kind === "reasoning" && !thoughts) continue;
       const { open: opened, steps } = group.line;
+      // A worker that waits on the user shows over its run's closed line, which stays last.
+      if (live && !opened && item.kind === "team" && turn?.kept?.includes(n!)) {
+        out.splice(out.indexOf(group.line), 0, { type: "item", id: item.id, gap: group.line.gap, item, turn, step: false });
+        group.line.gap = "part";
+        continue;
+      }
       const last = steps.at(-1);
       // Workers that ended one after another are one step, as they are one row.
       if (opened && isResult(item) && last && isResult(last.item)) steps[steps.length - 1] = { ...last, results: [...(last.results ?? [last.item]), item] };
@@ -380,8 +388,9 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       // ended, stopped, resumed or reloaded: one line saying what its steps did [D697, D755].
       const members = stepsOf(items, at, item.span, thoughts);
       // A run that ended with one step is that step's own row: nothing to sum up [D762]. Thoughts and workers' lines
-      // alone are each their own row, by their own words, never a bare "Thought" [D172].
-      if (!(live && item.run) && ((members.length === 1 && !running(members[0]!) && !stays) || !members.some(isStep))) continue;
+      // alone are each their own row, by their own words, never a bare "Thought" [D172]; so are workers' lines a live run starts with.
+      const bare = !members.some(isStep);
+      if (live && item.run ? bare && members.length > 0 : bare || (members.length === 1 && !running(members[0]!) && !stays)) continue;
       const line: GroupLine = { type: "group", id: item.id, gap: gap(item, false), item, turn, open: open.has(item.id), steps: [], members };
       push(line);
       group = { span: item.span, line };
@@ -419,27 +428,6 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
     headed = false;
     finish();
   }
-}
-
-/**
- * While the session's agent is on its way and Rust has no word of its launch yet, its step shows starting under the
- * worktree, so the start reads in its order and its row runs on till the agent is up.
- */
-export function launching(setup: Setup, cli: string | null): Setup {
-  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || (step.kind !== "background" && !(step.kind === "build" && step.beside) && step.state !== "done"))) return setup;
-  return { ...setup, state: "running", steps: [...setup.steps, { kind: "cli", state: "running", cli, error: null }] };
-}
-
-/** Only its own turn can keep a setup open while the agent launches. */
-export function threadSetup(setup: Session["setup"], items: Session["items"] | undefined, last: Turn | undefined, cli: string | null) {
-  if (setup?.after == null || last?.status !== "running" || last.quiet) return setup;
-  const input = items?.findLast((item) => item.kind === "message" && item.role === "user");
-  return setup.after === input?.id ? launching(setup, cli) : setup;
-}
-
-/** The requested branch until Rust reports its first setup step. */
-export function pendingSetup(base: string): Setup {
-  return { state: "running", after: null, steps: [{ kind: "worktree", state: "running", branch: null, base, error: null }] };
 }
 
 /**

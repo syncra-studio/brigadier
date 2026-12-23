@@ -239,8 +239,9 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         return n === undefined || lines.some((line) => line.id === row) ? row : lines.findLast((line) => (numberOf(line) ?? Infinity) <= n)?.id;
       },
       // From the list's own offsets, never stale as the rows drawn can be mid-scroll.
-      seen: (top) => {
-        const at = list.current?.findItemIndex(top);
+      seen: (top, whole) => {
+        let at = list.current?.findItemIndex(top);
+        if (whole && at !== undefined && list.current!.getItemOffset(at) < top && drawnData.current[at + 1]) at++;
         const line = at === undefined ? undefined : drawnData.current[at];
         const start = line ? list.current!.getItemOffset(at!) : 0;
         // Past the last row, in the footer: none, so it's kept by the distance from the end.

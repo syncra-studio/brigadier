@@ -21,8 +21,8 @@ import { flagOf, forget, type Going, uncertain, useGoingOf } from "./uncertain";
 
 export { addArgs, draftArgs, sendOp } from "../../../shared/session/sent";
 
-/** This Mac's sends (app/shared/session/sent.ts), each on the connection it went on. */
-const sending = sendState(uncertain, drafts, { connection, sendFailed: (cid, queued) => (sendFailed(cid), queued || sendDropped(cid)), told: (why) => showToast(why, { tone: "error" }) });
+/** This Mac's sends (app/shared/session/sent.ts), each on the connection it went on, read then: daemon.ts may still be loading here. */
+const sending = sendState(uncertain, drafts, { connection: () => connection(), sendFailed: (cid, queued) => (sendFailed(cid), queued || sendDropped(cid)), told: (why) => showToast(why, { tone: "error" }) });
 export const { keep, go, answered, adopt, again, discard, sendMessage } = sending;
 
 /** Session `id`'s messages Rust may not hold, handed to it on each new connection (app/shared/session/sent.ts). */
