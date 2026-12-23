@@ -34,7 +34,7 @@ export function CopyDesign({ shot }: { shot: string }) {
 /** Whether a card's design is still the newest of its frame: one drawn again since has its own card further down. */
 export const isNewest = (board: Board | null, design: BoardDesign) => board?.frames.find((f) => f.id === design.frame)?.url === design.url;
 
-function BuildButton({ session, board, design, disabled }: { session: string; board: Board | null; design: BoardDesign; disabled: boolean }) {
+export function BuildButton({ session, board, design, disabled }: { session: string; board: Board | null; design: BoardDesign; disabled: boolean }) {
   const [asked, setAsked] = useState(false);
   // Stop shows once the pointer or the keyboard comes to it, never under the click that chose Build.
   const [near, setNear] = useState(false);
