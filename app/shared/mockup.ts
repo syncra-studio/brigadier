@@ -75,6 +75,9 @@ export type BoardPin = {
   frame: string;
   x: number;
   y: number;
+  /** The page's size when it was made, which `x` and `y` are on; absent on an older one. */
+  w?: number;
+  h?: number;
   el?: BoardEl | null;
   text: string;
   kind: "comment";

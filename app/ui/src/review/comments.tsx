@@ -7,7 +7,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Kbd } from "../components/kbd";
 import { keysOf, matches } from "../shortcuts";
 import type { DiffComment } from "./types";
-import { COMMENT_WORDS, commentAt } from "../../../shared/chips";
+import { COMMENT_WORDS, commentAt, type DesignComment, designCommentAt } from "../../../shared/chips";
 
 /**
  * Comments to the agent (D1040): select lines or press a line's +, write in the box under them, and the comment
@@ -102,3 +102,8 @@ export function CommentChip({ comment, onRemove }: { comment: DiffComment; onRem
     />
   );
 }
+
+/** A comment on a mockup's design waiting above the composer: its words over the design and what they're on. */
+export const DesignCommentChip = ({ comment, onRemove }: { comment: DesignComment; onRemove: () => void }) => (
+  <Tile slot="composer-comment" hint={comment.text} icon={<Comment aria-hidden className="size-icon-md" />} title={comment.text} detail={designCommentAt(comment)} remove={<TileRemove label={COMMENT_WORDS.remove} onClick={onRemove} />} />
+);

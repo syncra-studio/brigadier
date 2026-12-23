@@ -1,7 +1,7 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, pickChipLabel } from "../../../app/shared/chips";
+import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, designCommentAt, designCommentWords, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
 import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
 import { absolute } from "../../../app/shared/files";
@@ -247,6 +247,12 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
       </Card>
     );
   }
+  if (chip.kind === "design")
+    return (
+      <Card icon={<Comment width={20} height={20} color={color.foreground} />} title={chip.comment.text} detail={designCommentAt(chip.comment)} label={designCommentWords(chip.comment)}>
+        <Remove label={COMMENT_WORDS.remove} onPress={onRemove} image={false} />
+      </Card>
+    );
   if (chip.kind === "pick") {
     // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile. Its picture is in the
     // Mac's draft, which a device can't send or remove (attach.rs), so the pick is sent or removed there (send.ts).

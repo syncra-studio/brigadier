@@ -6,6 +6,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
+import { designCommentAt } from "../../../app/shared/chips";
 import { holdLink, openLink } from "../browser/links";
 import { color, fontWeight, leading, mono, radius, space, spacing, text as type } from "../theme";
 import { CodeBlock } from "./Code";
@@ -70,6 +71,8 @@ function InlineCode({ text }: { text: string }) {
 /** A sent command or mention, in place as the desktop's ComposerChip: its kind's icon and its name, in its tone. */
 function ChipWord({ chip }: { chip: Named }) {
   if (chip.kind === "element") return <Text style={{ color: chipTone(chip) }}>{chip.label}</Text>;
+  // The user's own words: its place stands out, its words read on.
+  if (chip.kind === "design") return <Text><Text style={{ color: color.link }}>{designCommentAt(chip)}</Text>{` ${chip.text}`}</Text>;
   const command = chip.kind === "command";
   const name = command || ["note", "chat", "tab", "plugin"].includes(chip.type) ? chip.label : chip.label.slice(chip.label.lastIndexOf("/") + 1);
   return (

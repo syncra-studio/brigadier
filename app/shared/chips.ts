@@ -1,6 +1,7 @@
 // The chips a message takes from the side panel (a diff comment, a Fix or Resolve with agent) or a Browser tab (a
 // pick), for both apps [D58].
 
+import type { Board, BoardDesign } from "./mockup";
 import { store } from "./store";
 import { plural } from "./words";
 
@@ -12,7 +13,26 @@ import { plural } from "./words";
 export type Chip =
   | { kind: "comment"; id: string; on: string; comment: DiffComment }
   | { kind: "agent"; id: string; key: string; pr: number | null; chip: AgentChip; text: string }
-  | { kind: "pick"; id: string; pick: PagePick };
+  | { kind: "pick"; id: string; pick: PagePick }
+  | { kind: "design"; id: string; comment: DesignComment };
+
+/**
+ * A comment on a spot of a mockup's design, waiting to go with the next message. It is sent whole, as a part of the
+ * message (`draft.ts`), and Rust writes what the agent reads of it.
+ */
+export type DesignComment = {
+  frame: string;
+  /** The design's name, as its card shows it. */
+  name: string;
+  /** The spot, in CSS pixels from the page's top left, on the page as it was laid out then: `w` by `h`. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** What the page says lies there. */
+  under: string | null;
+  text: string;
+};
 
 /**
  * A part of a Browser tab's page the user picked, an element or a box they drew, with their note: it goes with the next
@@ -205,12 +225,34 @@ export function withChips(message: string, sent: readonly Chip[]): string {
       const changes = designChanges?.length ? `\nRequested design changes, previewed live on the page (make them in the code):\n${designLines(designChanges)}` : "";
       return `${designChanges?.length ? "Design edit" : "Pick"} ${pickNumber(sent, chip.id)}: ${text}${changes}\n- its crop: the attached image ${file}${note ? `\n\n${note}` : ""}`;
     }
+    if (chip.kind === "design") return designCommentWords(chip.comment);
     const { on, comment } = chip;
     const lines = comment.start === comment.end ? `${comment.start}` : `${comment.start}-${comment.end}`;
     const where = [on !== "review" && `in commit ${on.slice(0, 12)}`, comment.side === "deletions" && "before the change"].filter(Boolean).join(", ");
     return `${comment.path}:${lines}${where ? ` (${where})` : ""}\n${comment.excerpt.split("\n").map((line) => `> ${line}`).join("\n")}\n\n${comment.text}`;
   });
   return [message.trim(), ...blocks].filter(Boolean).join("\n\n");
+}
+
+/** Where a design comment is: "Calm · Pick a plan", for its chip on both apps. */
+export const designCommentAt = ({ name, under }: DesignComment) => (under ? `${name} · ${under}` : name);
+/** A design comment as plain words, where a message shows no chips. */
+export const designCommentWords = (comment: DesignComment) => `${designCommentAt(comment)}: ${comment.text}`;
+
+/** A comment's pin on a design, its spot as parts of the design's width and height. `chip`: still waiting in the composer, by its chip's id. */
+export type DesignPin = { n: number; x: number; y: number; text: string; state: "waiting" | "open" | "done"; chip?: string };
+
+/** A design's pins, sent ones then those waiting in the composer, and the number the next one gets. */
+export function designPins(board: Board, design: BoardDesign, chips: readonly Chip[]): { pins: DesignPin[]; next: number } {
+  const last = Math.max(0, ...[board, ...(board.more ?? [])].flatMap((each) => each.pins.map((pin) => pin.n)));
+  const waiting = chips.filter((chip) => chip.kind === "design");
+  return {
+    pins: [
+      ...board.pins.filter((pin) => pin.frame === design.frame).map(({ n, x, y, w, h, text, state }) => ({ n, x: x / (w || design.w || 1), y: y / (h || design.h || 1), text, state })),
+      ...waiting.flatMap(({ id, comment }, at) => (comment.frame === design.frame ? [{ n: last + at + 1, x: comment.x / (comment.w || 1), y: comment.y / (comment.h || 1), text: comment.text, state: "waiting" as const, chip: id }] : [])),
+    ],
+    next: last + waiting.length + 1,
+  };
 }
 
 /** A pick's title on its tile, the same on both apps: its note, else what Design mode changed, else that it has none. */

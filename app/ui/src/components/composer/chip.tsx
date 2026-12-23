@@ -18,7 +18,9 @@ import {
 } from "lexical";
 import { createContext, type ReactNode, useContext } from "react";
 
+import { designCommentAt } from "../../../../shared/chips";
 import { cx } from "../cx";
+import { Comment } from "../../icons";
 import { ChipView } from "../../mockup/chip-view";
 import { MentionedWorker } from "../../workers/live";
 import { InlineAttachment } from "./attachments";
@@ -57,6 +59,13 @@ export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => 
   // A worker is the pill a worker has everywhere in the conversation [D3010].
   if (chip.kind === "mention" && chip.type === "worker") return <MentionedWorker id={chip.id} onOpen={onOpen} />;
   if (chip.kind === "element") return <ChipView chip={{ frame: chip.frame, name: chip.label, selector: chip.selector }} onRemove={onRemove} fly={!onRemove} />;
+  // The user's own words: its place stands out, its words read on.
+  if (chip.kind === "design")
+    return (
+      <span>
+        <span className="text-link"><Comment aria-hidden className="mr-0.5 inline-block size-icon-sm align-icon" />{designCommentAt(chip)}</span> {chip.text}
+      </span>
+    );
   const open = onOpen && (() => onOpen(chip.type, chip.id));
   const command = chip.kind === "command";
   const content = command ? (

@@ -1,5 +1,5 @@
 import type { A2uiActionMessage } from "./a2ui";
-import { type Chip as PanelChip, withChips } from "./chips";
+import { type Chip as PanelChip, type DesignComment, designCommentWords, withChips } from "./chips";
 
 /**
  * A message being written, as the composer's props carry it: one shape for saving and restoring a draft,
@@ -18,6 +18,8 @@ export type Chip =
   | { kind: "mention"; id: string; type: "file" | "folder" | "chat" | "worker" | "tab" | "note" | "plugin"; label: string }
   | { kind: "command"; id: string; type: "command" | "tool" | "skill" | "mcp" | "prompt"; label: string }
   | { kind: "element"; frame: string; selector: string; label: string }
+  /** A comment on a spot of a design, sent from its chip above the field; `label`, its place and words. */
+  | ({ kind: "design"; id: string; label: string } & DesignComment)
   | { kind: "image"; attachmentId: string }
   /** `preview`: the paste's first words, for its chip. */
   | { kind: "paste"; attachmentId: string; preview?: string };
@@ -76,6 +78,10 @@ export const picksCommand = (parts: Draft["parts"]) =>
 /** The draft as Rust takes it, when it holds more than words; none for plain text [D109]. */
 export const payload = (parts: Draft["parts"], tiles: readonly string[]): string | undefined =>
   parts.some((part) => typeof part !== "string") || tiles.length > 0 ? JSON.stringify({ parts, attachmentIds: tiles }) : undefined;
-/** The draft for Rust, which builds the agent's words from its parts: the chips' words go after them, as in the text. */
-export const body = (parts: Draft["parts"], tiles: readonly string[], sent: readonly PanelChip[]) =>
-  payload(sent.length === 0 ? parts : [...parts, `${isEmpty({ parts, attachmentIds: [] }) ? "" : "\n\n"}${withChips("", sent)}`], tiles);
+/** The draft for Rust, which builds the agent's words from its parts: the chips' words go after them, as in the text, then each design comment as a part of its own. */
+export const body = (parts: Draft["parts"], tiles: readonly string[], sent: readonly PanelChip[]) => {
+  const words = withChips("", sent.filter((chip) => chip.kind !== "design"));
+  const comments = sent.flatMap((chip) => (chip.kind === "design" ? [{ kind: "design" as const, id: chip.id, label: designCommentWords(chip.comment), ...chip.comment }] : []));
+  const typed = !isEmpty({ parts, attachmentIds: [] });
+  return payload([...parts, ...(words ? [`${typed ? "\n\n" : ""}${words}`] : []), ...comments.flatMap((part, at) => (typed || words || at > 0 ? ["\n\n", part] : [part]))], tiles);
+};
