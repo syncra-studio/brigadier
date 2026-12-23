@@ -1,7 +1,7 @@
 // A tool call and a `!` command, after the desktop's components/thread/tool.tsx and session/bang-row.tsx.
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { PendingApproval } from "../../../../app/shared/cards";
+import { allowedBy, type PendingApproval } from "../../../../app/shared/cards";
 import type { Item, Progress, StepKind } from "../../../../app/shared/thread";
 import { actionWords, shellEnding, type ToolFix } from "../../../../app/shared/words";
 import { toolFixTarget, toolRowWords } from "../../../../app/shared/thread-rows";
@@ -16,11 +16,11 @@ import { color, fontWeight, radius, space, text } from "../../theme";
 import { Check, Mcp, Stop } from "../../../../app/ui/src/icons";
 import { Box, Capped, ErrorLine, Line, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 
-/** Inside the step it allowed: "Allowed by you", and the agent's reason when it gave one [D173]. */
+/** Inside the step it allowed: "Allowed by you" or by Brigadier, and the agent's reason when it gave one [D173]. */
 export function Allowed({ approval }: { approval: PendingApproval }) {
   return (
     <Text style={[s.row, st.allowed]} selectable>
-      Allowed by you{approval.reason ? <Text style={{ color: color.rowForeground }}> · {approval.reason}</Text> : null}
+      {allowedBy(approval)}{approval.reason ? <Text style={{ color: color.rowForeground }}> · {approval.reason}</Text> : null}
     </Text>
   );
 }

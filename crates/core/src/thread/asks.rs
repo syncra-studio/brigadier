@@ -19,6 +19,11 @@ impl Thread {
             self.hide(at);
             return self.resume_group();
         }
+        self.waits_on(at, to, ts);
+    }
+
+    /// The request at row `at` waits on `to`, or on the user.
+    pub(super) fn waits_on(&mut self, at: usize, to: Option<&str>, ts: u64) {
         self.approval_tool(at, None);
         self.agent_waits(at, true);
         if let Some(to) = to {
@@ -233,7 +238,9 @@ impl Thread {
         if c["kind"] != "answer" {
             return;
         }
-        if let Some(at) = self.unwait(c["request"].as_str().unwrap_or("")) {
+        let id = c["request"].as_str().unwrap_or("");
+        self.let_go(id, &c["by"], ts);
+        if let Some(at) = self.unwait(id) {
             self.withdraw_row(at);
             let cid = item["cid"].as_str().unwrap_or("").to_string();
             // When it was given: an allowed subagent starts then.
@@ -254,6 +261,10 @@ impl Thread {
         }
         let row = &mut self.items[at];
         if row["kind"] == "approval" {
+            // A delete it allowed itself says so in its step; a repeat was the user's own yes.
+            if c["by"] == "brigadier" && row["request"]["safety"] == true {
+                row["request"]["by"] = "brigadier".into();
+            }
             // A reply to a plan is its deny with words: the agent plans on [D177].
             row["decision"] = if c["decision"] == "deny" || c["reply"].is_string() {
                 "denied"

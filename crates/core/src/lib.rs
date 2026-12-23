@@ -38,6 +38,7 @@ pub mod picks;
 pub mod ports;
 pub mod projects;
 pub mod rebirth;
+pub mod removal;
 pub mod repos;
 pub mod reset;
 pub mod rewind;

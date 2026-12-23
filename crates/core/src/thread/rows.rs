@@ -439,6 +439,7 @@ impl Thread {
             "note" if item["event"] == "peer" => self.peer(item),
             "note" if item["event"] == "shell" => self.shell(item),
             "note" if item["event"] == "plan_review" => self.plan_review(item, ts),
+            "note" if item["event"] == "removal" => self.removal(item, ts),
             // A native fork whose first launch fell to the hand-off: its line says so [D90].
             "note" if item["event"] == "unforked" => {
                 let forked = self.items.iter().rposition(|r| r["kind"] == "forked");
