@@ -157,8 +157,11 @@ impl Look {
         if to.starts_with('/') {
             into = vec![to.into()];
         }
-        // One that may fail or not run leaves the later commands where they were.
+        // One that may fail or not run leaves the later commands where they were, known or not.
         if !sure || self.deletes || !into.iter().all(|p| p.is_dir()) {
+            if scope.cwds.is_empty() {
+                return Some(());
+            }
             into.append(&mut scope.cwds);
         }
         scope.cwds = into;
