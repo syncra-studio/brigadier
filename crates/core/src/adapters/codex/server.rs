@@ -99,6 +99,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "-c",
             "suppress_unstable_features_warning=true",
         ])
+        .args(["-c", "features.step_model_switching=true"])
         .args(&args[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
