@@ -4780,6 +4780,10 @@
     background: var(--color-fill-subtle);
   }
 }
+.tool-on, .tool-on:hover {
+  color: white;
+  background: var(--color-ring);
+}
 /* The minichat: the chat page over the designs or a note (session/minichat.tsx). Only its card, its strips and an open thread take the
    pointer; the canvas has the rest. Solid, as the canvas's other tools are, so words stay readable on a white frame. */
 .minichat {
@@ -4890,27 +4894,112 @@
   /* Its page is as tall as it is, never the other way round. */
   min-height: 0;
 }
-/* Side by side (mockup/side-by-side.tsx): each page keeps its real size and is drawn at the zoom. */
-.design-side {
-  container-type: size;
-  scrollbar-width: none;
-  overflow-anchor: none;
-  cursor: grab;
-  & > div {
-    /* Pan room around the row, outside what fits above the composer. */
-    flex: none;
-    margin: 100cqh 100cqw;
-  }
-  &[data-hand] .design-place {
-    pointer-events: none;
-  }
-  &:active {
-    cursor: grabbing;
-  }
-  --zoom: attr(data-zoom type(<number>), 1);
+/* The Mockups tab's canvas: its places come as data attributes mockup/engine.ts writes each frame. Designs are at their
+   real size in it, and what goes with them at the screen's, by --inv. */
+.board-world {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 120px;
+  width: max-content;
+  transform-origin: 0 0;
+  --zoom: 1;
+  --z: attr(data-z type(<number>), 1);
+  --inv: calc(1 / var(--z));
+  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
+}
+/* The canvas's dot grid, moving and scaling with the camera; it steps to every other dot as it zooms out, so they
+   stay 20 to 40 screen px apart, never a crowd. */
+.board-stage {
+  --z: attr(data-z type(<number>), 1);
+  --dot-gap: calc(20px * var(--z) * pow(2, round(up, log(1 / var(--z), 2), 1)));
+  background-image: radial-gradient(circle, var(--color-marker) 1px, transparent 1.5px);
+  background-size: var(--dot-gap) var(--dot-gap);
+  background-position: attr(data-x px, 0px) attr(data-y px, 0px);
 }
 .design-place {
-  width: calc(attr(data-width px) * var(--zoom));
+  position: relative;
+  --fw: attr(data-width px);
+  width: var(--fw);
+  /* What opens beside the chosen one's comments is over the next design. */
+  &[aria-current] {
+    z-index: 1;
+  }
+}
+.frame-label {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  transform: scale(var(--inv));
+  transform-origin: 0 100%;
+  padding-bottom: 10px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+}
+/* The header row is the design's width on screen; as it narrows it drops whole items, never cutting one. Each width
+   below is what the fullest row still showing the item needs (the name at its smallest), plus some room to spare. */
+.frame-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  width: calc(var(--fw) * var(--z));
+  overflow: hidden;
+  container-type: inline-size;
+  & > * {
+    flex-shrink: 0;
+  }
+  /* The name gives way first, down to its smallest, then alone on the narrowest row; what is being done with it. */
+  & > :is(.frame-name, .frame-status) {
+    flex-shrink: 1;
+  }
+}
+@container (width < 275px) {
+  .frame-row > .frame-status {
+    display: none;
+  }
+}
+@container (width < 210px) {
+  .frame-row > :is(.frame-copy, .frame-link) {
+    display: none;
+  }
+}
+@container (width < 160px) {
+  .frame-row > .frame-build {
+    display: none;
+  }
+}
+@container (width < 120px) {
+  .frame-row > .frame-name {
+    min-width: 0;
+  }
+}
+.frame-name {
+  min-width: 3.5rem;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  color: var(--color-muted-foreground);
+  &:is(:hover, [aria-pressed="true"]) {
+    color: var(--color-foreground);
+  }
+}
+.frame-status {
+  min-width: 3.5rem;
+}
+/* In the place of a design not there yet: at screen size too. */
+.design-box > .frame-status {
+  flex-shrink: 0;
+  max-width: calc(100% * var(--z));
+  scale: var(--inv);
+}
+.board-world .design-box > p {
+  bottom: calc(16px * var(--inv));
+  scale: var(--inv);
+  transform-origin: 50% 100%;
 }
 .design-page {
   width: calc(100% / var(--zoom));
@@ -4919,14 +5008,18 @@
   transform-origin: 0 0;
   &.rounded-panel { border-radius: calc(var(--radius-panel) / var(--zoom)); }
 }
-.design-side .design-box, .design-stack > * {
+.board-world .design-box, .design-stack > * {
   border-radius: var(--radius-panel);
   background: var(--color-background);
   box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
   cursor: auto;
 }
-.design-side .design-box > img, .design-side .design-box > .overflow-clip {
-  border-radius: inherit;
+.board-world .design-box {
+  border-radius: calc(var(--radius-panel) * var(--inv));
+  box-shadow: 0 0 0 calc(1px * var(--inv)) var(--color-popover-edge), var(--shadow-mockup-control);
+  & > img, & > .overflow-clip, & .design-page {
+    border-radius: inherit;
+  }
 }
 /* In chat, only the page scales. Its pins and their fields scroll with it at reading size. */
 .design-stack {
@@ -4986,6 +5079,24 @@
     max-width: 100%;
     left: clamp(0px, attr(data-x type(<number>), 0) * 100% - 128px, 100% - 256px);
     top: min(attr(data-y type(<number>), 0) * 100% + 8px, 100% - 52px);
+  }
+}
+/* On the canvas both are the screen's size at any zoom; with no room at the comment's right, its words open at the left. */
+.board-world .design-pin {
+  scale: var(--inv);
+  transform-origin: 0 100%;
+}
+.board-world .design-beside {
+  --at: calc(attr(data-x type(<number>), 0) * 100%);
+  scale: var(--inv);
+  transform-origin: 0 0;
+  left: calc(var(--at) + 32px * var(--inv));
+  top: clamp(8px * var(--inv), attr(data-y type(<number>), 0) * 100% - 30px * var(--inv), 100% - 60px * var(--inv));
+  &[data-inside] {
+    max-width: none;
+    left: auto;
+    right: calc(100% - var(--at) + 8px * var(--inv));
+    transform-origin: 100% 0;
   }
 }
 /* The page's own scheme: the app's dark one would put a white sheet behind a page with none. */

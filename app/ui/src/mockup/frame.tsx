@@ -69,7 +69,7 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   const hear = useEffectEvent((message: PageMessage) => {
     if (threw.current) return;
     if (message.type === "ready") {
-      if (el.current?.closest(".design-side")) el.current.contentWindow?.postMessage({ mockup: 1, type: "canvas" }, "*");
+      if (el.current?.closest(".board-stage")) el.current.contentWindow?.postMessage({ mockup: 1, type: "canvas" }, "*");
       setReady(true);
       setBroken(false);
     }
