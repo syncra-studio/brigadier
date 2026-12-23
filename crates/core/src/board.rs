@@ -89,6 +89,9 @@ pub struct Frame {
     /// The preview server Brigadier started for this frame's local page, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server: Option<Server>,
+    /// On a built frame: the controls the user had changed in its design at Build, `[{label, value}]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<serde_json::Value>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -138,6 +141,12 @@ pub struct Board {
     /// `designing`, `designed`, `building` or `built`.
     pub phase: String,
     pub level: u8,
+    /// `desktop` or `phone`; empty on a board from before design cards.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub screen: String,
+    /// Raised by every show and drop; the thread's newest card has it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub version: u32,
     pub frames: Vec<Frame>,
     pub agents: Vec<Agent>,
     pub pins: Vec<Pin>,
