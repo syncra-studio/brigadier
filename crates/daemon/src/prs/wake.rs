@@ -28,6 +28,25 @@ const FACTS: [&str; 7] = [
     "reviewRequested",
 ];
 
+/// Whether the user asked for `owner_id` to be woken.
+pub(super) fn watch_enabled(data: &Path, owner_id: &str) -> bool {
+    std::fs::read(session_dir(data, owner_id).join(CONFIG))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .is_some_and(|v| v["enabled"] == true)
+}
+
+/// Clears any stale PR-watch baseline once the watch is off, without a host read.
+pub(crate) fn clear_watch(data: &Path, state: &Shared, id: &str) {
+    let owner = id.split_once('@').map_or(id, |(s, _)| s);
+    if !owner.is_empty()
+        && session_dir(data, owner).join(LOOKED).exists()
+        && !watch_enabled(data, owner)
+    {
+        check(data, state, owner, &Value::Null);
+    }
+}
+
 /// What a PR's row says it needs.
 struct Look {
     head: String,

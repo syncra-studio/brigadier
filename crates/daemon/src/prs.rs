@@ -7,7 +7,7 @@
 //! its branch pushed) is read at once, before the rest [D200].
 
 mod folders;
-mod wake;
+pub(super) mod wake;
 
 use super::{Shared, lock};
 use brigadier_core::{host, ids, session_dir};
@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
+use wake::{clear_watch, watch_enabled};
 
 const TICK: Duration = Duration::from_secs(10);
 const RUNNING: Duration = Duration::from_secs(30);
@@ -73,17 +74,10 @@ pub(super) fn has_subscribers() -> bool {
         .is_some_and(|state| !lock(state).subs.is_empty())
 }
 
-/// Clears any stale PR-watch baseline once the watch is off, without a host read.
-pub(super) fn clear_watch(data: &Path, state: &Shared, id: &str) {
-    let owner = id.split_once('@').map_or(id, |(s, _)| s);
-    if !owner.is_empty()
-        && session_dir(data, owner)
-            .join("pr-watch-looked.json")
-            .exists()
-        && !watch_enabled(data, owner)
-    {
-        wake::check(data, state, owner, &Value::Null);
-    }
+/// Reads the live folders again soon, at once after a PR write: a PR no chat has is only in them.
+pub(super) fn folders_changed() {
+    folders::ask();
+    poke();
 }
 
 fn poke() {
@@ -326,6 +320,7 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     (data.clone(), state.clone(), next.clone(), busy.clone());
                 thread::spawn(move || {
                     let before_at = kept_at(&data, &id);
+                    let before = host::kept(&kept_dir(&data, &id));
                     let window = !lock(&state).subs.is_empty();
                     let owner_id = id.split_once('@').map_or(id.as_str(), |(s, _)| s);
                     let dir = session_dir(&data, owner_id);
@@ -343,6 +338,9 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                     let after_at = kept_at(&data, &id);
                     if after_at != before_at {
                         brigadier::queue::wake::now();
+                        if host::kept(&kept_dir(&data, &id))["prs"] != before["prs"] {
+                            folders::ask();
+                        }
                     }
                     let ok_at = match &kept {
                         Some(k) => k["okAt"].as_u64(),
@@ -350,7 +348,11 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                             .and_then(|_| host::kept(&kept_dir(&data, &id))["okAt"].as_u64()),
                     };
                     let (pace, errors) = pace_of(kept.as_ref(), window, prev_errors);
-                    let at = Instant::now() + pace;
+                    // A turn at work may raise its published branch's PR any moment.
+                    let works =
+                        |id| (lock(&state).rows.get(id)).is_some_and(|row| row["running"] == true);
+                    let soon = pace == OPEN && has_none(kept.as_ref()) && works(owner_id);
+                    let at = Instant::now() + if soon { RUNNING } else { pace };
                     let moved_noop = triggered_by_moved && kept.is_none() && after_at == before_at;
                     // Under `QUEUE`'s lock, as the scheduler reads it: a change noted meanwhile is never lost.
                     let should_poke = {
@@ -465,11 +467,9 @@ fn has_merged(kept: Option<&Value>) -> bool {
         .is_some_and(|prs| prs.iter().any(|p| p["state"] == "merged"))
 }
 
-fn watch_enabled(data: &Path, owner_id: &str) -> bool {
-    std::fs::read(session_dir(data, owner_id).join("pr-watch.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .is_some_and(|v| v["enabled"] == true)
+fn has_none(kept: Option<&Value>) -> bool {
+    kept.and_then(|k| k["prs"].as_array())
+        .is_some_and(Vec::is_empty)
 }
 
 fn pace_of(kept: Option<&Value>, window: bool, prev_errors: u32) -> (Duration, u32) {
@@ -487,7 +487,7 @@ fn every(kept: Option<&Value>, window: bool) -> Duration {
     match () {
         _ if !window => QUIET,
         // Published with no PR yet: one made outside the app (gh, the host's page) shows soon.
-        _ if kept.is_some() && prs.is_empty() => OPEN,
+        _ if has_none(kept) => OPEN,
         _ if open.is_empty() => QUIET,
         _ if open
             .iter()

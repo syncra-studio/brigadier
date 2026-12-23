@@ -116,8 +116,8 @@ export function fold(box: HTMLElement, open: boolean, rest: string | null, shut:
   const row = rest && list.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(rest)}"]`);
   const motion = open ? FOLDER.open() : row ? FOLDER.closeOnOpenChat() : FOLDER.close();
   const full = list.offsetHeight;
-  // With the hair over it.
-  const small = row ? row.offsetHeight + 1 : 0;
+  // With the room round its list.
+  const small = row ? row.offsetHeight + full - (list.firstElementChild as HTMLElement).offsetHeight : 0;
   // Its rows cascade out from under it and tuck back, but not round the chat that stays.
   const rows = row ? [] : [...list.querySelectorAll<HTMLElement>(":scope > ul > li")];
   const under = { translate: `0px ${row ? list.getBoundingClientRect().top + 1 - row.getBoundingClientRect().top : -SLIDE}px`, opacity: row ? "1" : "0" };
@@ -179,13 +179,13 @@ export function fit(box: HTMLElement, was: number) {
 type Head = { el: HTMLElement; at: DOMRect; scroll: number; box: Element | null };
 /** The list showing, where each of its rows was, folds done, and its folders' rows. */
 let seen: { id: string; list: HTMLElement; busy: boolean; tops: Map<string, number>; heads: Map<string, Head> } | null = null;
-let due = false;
+/** The list to glide before the next paint. */
+let due: { list: HTMLElement; id: string } | null = null;
 /** Every folder ever drawn here: only one never seen before is new, not one a space change or a filter shows again; a folder that shows by itself is new when it says so (`data-new`). */
 const known = new Set<string>();
 
 /** Rows of space `id`'s `list` moving to their place or coming in, less what a fold moves; not as the space changes. */
-export function glide(list: HTMLElement, id: string) {
-  due = false;
+function glide(list: HTMLElement, id: string) {
   // Not as it loads: a list empty once loaded is a list.
   const was = seen?.id === id && !seen.busy ? seen.tops : null;
   const tops = new Map<string, number>();
@@ -201,7 +201,9 @@ export function glide(list: HTMLElement, id: string) {
   const grows = [...folding.values()].map((each) => ({ grow: each.moves[0], at: each.moves[0].currentTime }));
   for (const { grow } of grows) grow.currentTime = Number(grow.effect!.getComputedTiming().endTime) - 0.01;
   const moves: [HTMLElement, Keyframe[]][] = [];
-  // Each row, and each folder's and group's own row.
+  /** How far each live folder's card moves, its rows with it; null for one coming in. */
+  const cards = new Map<HTMLElement, number | null>();
+  // Each row, each folder's and group's own row, and each part's header.
   for (const row of list.querySelectorAll<HTMLElement>("[data-row-id], [data-flip]")) {
     const key = row.dataset.rowId ?? row.dataset.flip!;
     const inside = [...folding].find(([box]) => box.contains(row));
@@ -209,23 +211,31 @@ export function glide(list: HTMLElement, id: string) {
     const top = inside?.[1].to === "shut" ? topOf(inside[0]) + 1 : topOf(row);
     tops.set(key, top);
     const auto = key.startsWith("auto:");
-    if (auto || key.startsWith("f:")) {
-      const li = row.closest("li");
-      const el = auto ? row.closest("section")! : li?.hasAttribute("data-live") ? li : row;
+    const part = key.startsWith("s:");
+    const head = auto || part || key.startsWith("f:");
+    const card = row.closest<HTMLElement>(".live-card");
+    // A live folder moves as its whole card.
+    const el = head && card ? card : row;
+    if (head) {
       heads.set(key, { el, at: el.getBoundingClientRect(), scroll: list.scrollTop, box: el.parentElement!.closest("[data-drawer]") });
-      if (was && (auto ? row.hasAttribute("data-new") : !known.has(key))) made.push(row);
+      if (was && !part && (auto ? row.hasAttribute("data-new") : !known.has(key))) made.push(row);
       row.removeAttribute("data-new");
       known.add(key);
     }
     if (!was || (inside && inside[1].to !== "fit")) continue;
     let before = was.get(key);
+    const ride = !head && card ? cards.get(card) : 0;
+    if (ride === null) continue;
     if (before === undefined) {
-      moves.push([row, [{ opacity: 0, translate: `0px ${row.closest("[data-drawer]") ? -SLIDE : 0}px` }, { opacity: 1, translate: "0px 0px" }]]);
+      if (head && card) cards.set(card, null);
+      moves.push([el, [{ opacity: 0, translate: `0px ${row.closest("[data-drawer]") ? -SLIDE : 0}px` }, { opacity: 1, translate: "0px 0px" }]]);
       continue;
     }
     // The other spaces' lists, off to the side, fold too.
     for (const [box, by] of shifts) if (list.contains(box) && box.compareDocumentPosition(row) === Node.DOCUMENT_POSITION_FOLLOWING) before += by;
-    if (before !== top) moves.push([row, [{ translate: `0 ${before - top}px` }, { translate: "0" }]]);
+    const by = before - top - (ride ?? 0);
+    if (head && card) cards.set(card, by);
+    if (by) moves.push([el, [{ translate: `0 ${by}px` }, { translate: "0" }]]);
   }
   for (const { grow, at } of grows) grow.currentTime = at;
   // A folder deleted fades where it was; not one under a folder that shut, nor scrolled out of the list, nor in a list
@@ -234,11 +244,17 @@ export function glide(list: HTMLElement, id: string) {
   const hidden = list.closest("[inert]") !== null;
   const gone = was && !hidden ? [...seen!.heads].filter(([key, { box }]) => !tops.has(key) && (!box || (box.isConnected && !box.hasAttribute("data-shut")))) : [];
   if (made.length || gone.length) motion = gap();
-  for (const [, { el, at, scroll }] of gone) {
+  // One that shows by itself goes as it came, backwards: its name first, then it fades, a header left empty with it, as its gap closes.
+  const leaves = gone.some(([key]) => key.startsWith("auto:"));
+  const wipe = sweep();
+  const delay = leaves ? wipe.duration * 0.6 : 0;
+  for (const [key, { el, at, scroll }] of gone) {
     const where = new DOMRect(at.x, at.y + scroll - list.scrollTop, at.width, at.height);
-    if (where.bottom > view.top && where.top < view.bottom) float(el, where, [{ opacity: 1 }, { opacity: 0 }], motion);
+    if (where.bottom <= view.top || where.top >= view.bottom) continue;
+    const over = float(el, where, leaves ? [{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }], leaves ? { ...wipe, easing: "linear" } : motion);
+    if (over && key.startsWith("auto:")) sparkle(over, true);
   }
-  for (const [row, frames] of moves) row.animate(frames, motion);
+  for (const [row, frames] of moves) row.animate(frames, { ...motion, delay, fill: "backwards" });
   if (!hidden) for (const row of made) sparkle(row);
   shifts.clear();
   seen = { id, list, busy: Boolean(list.querySelector("[aria-busy]")), tops, heads };
@@ -247,10 +263,13 @@ export function glide(list: HTMLElement, id: string) {
 /** Measures text as `el` draws it. */
 const ruler = document.createElement("canvas").getContext("2d")!;
 
-/** A folder just made (Arc's live folder): its name shows left to right as a burst of sparkles trails off its end. */
-function sparkle(head: HTMLElement) {
+/** A new folder's name coming in, or one's that shows by itself going. */
+const sweep = () => curve(280, "cubic-bezier(0.3, 0, 0.4, 1)");
+
+/** A folder just made (Arc's live folder): its name shows left to right as a burst of sparkles trails off its end; `going`, it's wiped right to left as they drift off. */
+function sparkle(head: HTMLElement, going = false) {
   const text = head.querySelector<HTMLElement>("input, .truncate");
-  const motion = curve(280, "cubic-bezier(0.3, 0, 0.4, 1)");
+  const motion = sweep();
   if (!text || !motion.duration) return;
   const look = getComputedStyle(text);
   ruler.font = look.font;
@@ -260,33 +279,34 @@ function sparkle(head: HTMLElement) {
   // A soft edge 8px wide crosses the name, left to right.
   const pad = start - box.left;
   const mask = { maskImage: "linear-gradient(to right, var(--color-foreground) calc(100% - 8px), transparent)", maskRepeat: "no-repeat" };
-  text.animate([{ ...mask, maskSize: `${pad}px 100%` }, { ...mask, maskSize: `${pad + w + 8}px 100%` }], motion);
+  text.animate([{ ...mask, maskSize: `${pad}px 100%` }, { ...mask, maskSize: `${pad + w + 8}px 100%` }], { ...motion, direction: going ? "reverse" : "normal", fill: going ? "forwards" : "none" });
   const over = layer();
   if (!over) return;
   over.classList.replace("inset-auto", "inset-0");
   // Each from the edge as it passes, the last few from the end, flying past the name's end and off to the right.
   const dots = Array.from({ length: 18 }, (_, i) => {
-    const along = Math.min(i / 12, 1);
+    const when = Math.min(i / 12, 1);
+    const along = going ? 1 - when : when;
     const dot = document.createElement("span");
     const size = 1.5 + Math.random() * 1.5;
     dot.className = "absolute rounded-full bg-foreground";
     const place = { width: `${size}px`, height: `${size}px`, left: `${start + w * along}px`, top: `${box.top + box.height / 2 + (Math.random() - 0.5) * box.height * 0.6}px` };
     over.append(dot);
-    const dx = w * (1 - along) + 6 + Math.random() * 36;
+    const dx = (going ? 0 : w * (1 - along)) + 6 + Math.random() * 36;
     const dy = (Math.random() - 0.5) * 14;
-    return dot.animate([{ opacity: 0, translate: "0 0" }, { opacity: 1, offset: 0.15 }, { opacity: 0, translate: `${dx}px ${dy}px`, scale: 0.4 }].map((each) => ({ ...place, ...each })), { duration: 220 + Math.random() * 60, delay: motion.duration * along * 0.8 + (i > 12 ? Math.random() * 40 : 0), easing: "cubic-bezier(0.1, 0.7, 0.3, 1)", fill: "backwards" });
+    return dot.animate([{ opacity: 0, translate: "0 0" }, { opacity: 1, offset: 0.15 }, { opacity: 0, translate: `${dx}px ${dy}px`, scale: 0.4 }].map((each) => ({ ...place, ...each })), { duration: 220 + Math.random() * 60, delay: motion.duration * when * 0.8 + (i > 12 ? Math.random() * 40 : 0), easing: "cubic-bezier(0.1, 0.7, 0.3, 1)", fill: "backwards" });
   });
   void Promise.all(dots.map((each) => each.finished)).finally(() => over.remove());
 }
 
-/** After a folder drew, for when the whole sidebar didn't: glides the list before the next paint, once. */
-export function glideSoon() {
-  if (due) return;
-  due = true;
-  queueMicrotask(() => {
-    if (due && seen?.list.isConnected) glide(seen.list, seen.id);
-    due = false;
+/** Glides `next`, else the list showing, before the next paint, once: after what this draw brings with it too, as a live folder does the Pinned header. */
+export function glideSoon(next?: { list: HTMLElement; id: string }) {
+  if (!due) queueMicrotask(() => {
+    const now = due;
+    due = null;
+    if (now?.list.isConnected) glide(now.list, now.id);
   });
+  due = next ?? due ?? seen;
 }
 
 /** A count that changed, or came in, drops into place. */

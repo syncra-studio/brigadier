@@ -19,7 +19,7 @@
   --color-ground-graphite: #838389;
   /* The pill the tabs sit in (uB9LC). */
   --color-tab-strip: rgb(0 0 0 / 25%);
-  /* Menus, popovers, tooltips and the summary card: opaque [D655]; the edge, the overlay ring. */
+  /* Menus, popovers and tooltips: opaque [D655]; the edge, the overlay ring. */
   --color-popover: #2d2d2d;
   --color-popover-edge: rgb(255 255 255 / 12%);
   /* The summary card's edge [D136]. */
@@ -1933,11 +1933,124 @@
   & > .titlebar-clear {
     --tabs-start: calc(
       max(var(--spacing-toggle-start) + var(--toggle-room), var(--sidebar-open-width)) * (1 - var(--sidebar-fold)) +
-        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold)
+        (var(--spacing-toggle-start) + var(--toggle-room) + var(--spacing) * 10.5) * var(--sidebar-fold) +
+        var(--side-panel-room, 0px) * (1 - var(--sidebar-fold))
     );
   }
   & > .content-card {
     margin-inline-start: calc(var(--spacing) * 2.5 * var(--sidebar-fold));
+  }
+}
+/* Space and project settings (settings-panel/), a card between the sidebar and the chat's: its room opens as the
+   sidebar's does. With the sidebar hidden it's under the titlebar's buttons. */
+[data-slot="sidebar-wrapper"]:has(> .side-panel[data-open]) {
+  --side-panel-room: calc(21.5rem + var(--spacing) * 2.5);
+}
+.side-panel {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  width: 0;
+  margin-block: calc(var(--spacing) * 2.5);
+  transition:
+    width var(--duration-fold) var(--ease-sidebar),
+    margin var(--duration-fold) var(--ease-sidebar);
+  &[data-open] {
+    width: var(--side-panel-room);
+  }
+  & > aside {
+    width: 21.5rem;
+    height: 100%;
+    opacity: 0;
+    translate: calc(var(--spacing) * -6) 0;
+    border-radius: var(--radius-content-card);
+    background: var(--color-fill);
+    transition:
+      opacity var(--duration-fold) var(--ease-sidebar),
+      translate var(--duration-fold) var(--ease-sidebar);
+  }
+  &[data-open] > aside {
+    opacity: 1;
+    translate: 0 0;
+    @starting-style {
+      opacity: 0;
+      translate: calc(var(--spacing) * -6) 0;
+    }
+  }
+  [data-state="collapsed"] > & {
+    margin-top: var(--spacing-tab-bar);
+    &[data-open] {
+      width: 21.5rem;
+      margin-inline-start: calc(var(--spacing) * 2.5);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    & > aside {
+      transition: none;
+    }
+  }
+}
+/* No room for three columns: it lies over the chat's start. */
+@media (width < 70rem) {
+  [data-slot="sidebar-wrapper"][data-state="expanded"]:has(> .side-panel) {
+    --side-panel-room: 0px;
+    & > .side-panel {
+      margin-top: var(--spacing-tab-bar);
+      & > aside {
+        background: var(--color-material);
+        backdrop-filter: blur(var(--blur-material)) saturate(165%);
+        box-shadow: var(--shadow-overlay);
+      }
+    }
+  }
+}
+@media (width < 50rem) {
+  [data-slot="sidebar-wrapper"][data-state="collapsed"]:has(> .side-panel) {
+    --side-panel-room: 0px;
+    & > .side-panel {
+      &[data-open] {
+        width: 0;
+      }
+      & > aside {
+        background: var(--color-material);
+        backdrop-filter: blur(var(--blur-material)) saturate(165%);
+        box-shadow: var(--shadow-overlay);
+      }
+    }
+  }
+}
+.panel-page {
+  animation: panel-in 200ms var(--ease-sidebar);
+  &[data-from="back"] {
+    animation-name: panel-back;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: calc(var(--spacing) * 4) 0;
+  }
+}
+@keyframes panel-back {
+  from {
+    opacity: 0;
+    translate: calc(var(--spacing) * -4) 0;
+  }
+}
+/* A setting asked for by name (⌘K) says which it is. */
+.found {
+  animation: found 1.2s ease-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes found {
+  from {
+    background: var(--color-fill-active);
   }
 }
 /* The window's ground (oRRjI, LRrqL, fn0j4): graphite with no project open, else the open space's project colour
@@ -2179,6 +2292,43 @@
   background-color: var(--color-sidebar-row-on);
   box-shadow: inset 0 0.5px 0 var(--color-sidebar-row-on-line);
 }
+/* A live folder in the sidebar: a card of its own ground, a little apart from what's around it, its rows closer than the
+   list's; folded, as tall as any row. Its copy in a layer over the list (sidebar/motion.ts float) lies where the card did. */
+.live-card {
+  margin-block: var(--spacing);
+  /* In another folder, its steps in (sidebar-drop). */
+  margin-inline-start: calc(var(--drop-from, var(--spacing) * 2) - var(--spacing) * 2);
+  padding-inline: calc(var(--spacing) * 1.25);
+  border-radius: var(--radius-surface);
+  background-color: var(--color-fill);
+  [popover] > & {
+    margin: 0;
+  }
+  & > [data-drawer] {
+    --spacing-nav-row: calc(var(--spacing) * 7.25);
+    & > :not(:empty) {
+      padding-bottom: calc(var(--spacing) * 1.25);
+    }
+  }
+  & .live-cut,
+  & span:has(> .live-cut) {
+    color: var(--color-foreground);
+  }
+}
+[data-sidebar="sidebar"] .live-card :is([data-nav-row]:hover, .group\/row:is(:hover, :has([data-popup-open])) [data-nav-row]) {
+  background-color: var(--color-fill);
+}
+/* Its name is the card's title: hovered, only its ⋯ shows. */
+[data-sidebar="sidebar"] .live-card > .group\/row:is(:hover, :has([data-popup-open])) > [data-nav-row] {
+  background-color: transparent;
+}
+[data-sidebar="sidebar"] .live-card [data-nav-row]:is([aria-current="page"], [data-active]) {
+  background-color: var(--color-sidebar-row-on);
+  box-shadow: none;
+  & > .truncate {
+    font-weight: var(--font-weight-semibold);
+  }
+}
 /* A session row's Pin and Archive spring as they're pressed (sidebar/motion.ts press), in place of the kit's press. */
 [data-sidebar="sidebar"] [data-row-id] > div > button {
   transition-property: color, background-color;
@@ -2187,8 +2337,8 @@
 [data-step-in] {
   padding-inline-start: calc(var(--spacing) * (2 + attr(data-step-in type(<number>), 1) * 6));
 }
-/* A closed live folder's rows in its peek: at its edge, not a step in. */
-.peek-rows [data-step-in] {
+/* A closed live folder's rows in its peek, and its chats in its card: at its edge, not a step in. */
+:is(.peek-rows, .live-card [data-row-id]) [data-step-in] {
   padding-inline-start: calc(var(--spacing) * 2);
 }
 /* Where a dragged row drops (Arc's): a ring and a line from it at --drop-y in its list, there and gone at once. In a
@@ -2441,7 +2591,7 @@
   /* Clears the 22px floating pills (20px above the foot) with a 4px cushion. */
   --foot-float: 1.5rem;
 }
-.sidebar-column :is([data-space-list], [data-space-page]) {
+.sidebar-column [data-space-list] {
   --foot-room: calc(var(--spacing) * 13.5 + var(--foot-float) * 1.25);
   padding-bottom: var(--foot-room);
 }
@@ -2658,7 +2808,7 @@
     var(--right-panel-width, var(--spacing-sidebar)),
     max(
       var(--spacing-sidebar-min),
-      min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-to))
+      min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-to) - var(--side-panel-room, 0px))
     )
   );
 }
@@ -3096,6 +3246,17 @@
     }
   }
 }
+/* Room for its name alone: what a Mockups tab is doing stays in its spinner and its hover title. */
+@container session-tab (width < 250px) {
+  .session-tab > [role="tab"] > [data-slot="mockup-doing"][data-long] {
+    display: none;
+  }
+}
+@container session-tab (width < 180px) {
+  .session-tab > [role="tab"] > [data-slot="mockup-doing"] {
+    display: none;
+  }
+}
 /* Too narrow for its title: its icon alone, centred, and no ×, so a click there only ever picks the tab. The front
    one stays wide and keeps its ×. */
 @container session-tab (width < 100px) {
@@ -3104,7 +3265,7 @@
     &::after {
       min-width: 0;
     }
-    & > :is(.tab-title, [data-slot="browser-your-turn"]) {
+    & > :is(.tab-title, [data-slot="browser-your-turn"], [data-slot="mockup-doing"]) {
       display: none;
     }
   }
@@ -3122,8 +3283,7 @@
   }
   /* Chat's mark, in its icon's place. */
   .session-tab[data-marked] {
-    & > [role="tab"] > :first-child,
-    & > .tab-project-settings {
+    & > [role="tab"] > :first-child {
       visibility: hidden;
     }
   }
@@ -3132,20 +3292,6 @@
     margin-inline: auto;
   }
 }
-/* The project's settings button on Chat's icon spot, wherever centring puts it (chat-tab.tsx). */
-.tab-icon-spot {
-  anchor-name: --tab-icon;
-}
-.tab-project-settings {
-  position: absolute;
-  position-anchor: --tab-icon;
-  left: anchor(center);
-  top: anchor(center);
-  translate: -50% -50%;
-  /* It goes with its icon at once, never after it. */
-  transition-property: color, background-color, opacity, scale;
-}
-
 /* "+", 28 square, a little past the last tab [D44], beside the session's name with only the chat (uB9LC). */
 .session-tab-new {
   margin-inline-start: calc(var(--spacing) * -1);
@@ -4616,6 +4762,10 @@
 .frame-starting > .frame-page {
   opacity: 0.35;
 }
+/* A whole drawing being changed: its last picture quieter, the making look over it. */
+.frame-changing > .frame-page {
+  opacity: 0.45;
+}
 .frame-slide {
   animation: frame-slide 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -4642,6 +4792,7 @@
 .frame-making {
   position: absolute;
   inset: 0;
+  background-image: radial-gradient(circle, var(--color-foreground) calc(1px * var(--inv)), transparent calc(1.5px * var(--inv)));
   background-size: calc(12px * var(--inv)) calc(12px * var(--inv));
 }
 .frame-live {
@@ -4705,8 +4856,8 @@
   & > * {
     flex-shrink: 0;
   }
-  /* The name gives way first, down to its smallest, then alone on the narrowest row. */
-  & > .frame-name {
+  /* The name gives way first, down to its smallest, then alone on the narrowest row; what is being drawn with it. */
+  & > :is(.frame-name, .frame-status) {
     flex-shrink: 1;
   }
 }
@@ -4727,7 +4878,7 @@
   }
 }
 @container (width < 360px) {
-  .frame-row > .frame-status,
+  .frame-row:has(.frame-continue, .frame-reload) > .frame-status,
   .frame-row:has(.frame-continue, .frame-reload, .frame-build-group) > .frame-ideas {
     display: none;
   }
@@ -4743,6 +4894,7 @@
   }
 }
 @container (width < 275px) {
+  .frame-row > .frame-status,
   .frame-row > .frame-ideas,
   .frame-row > .frame-continue,
   .frame-row > .frame-reload {
@@ -4999,6 +5151,10 @@
     pointer-events: auto;
     /* A picture whole, at any width. */
     object-fit: contain;
+  }
+  /* Its box is at screen size already. */
+  & .frame-making {
+    --inv: 1;
   }
 }
 /* The thread's Mockups card ("Pictures first", mockup/card.tsx): fixed picture heights and responsive

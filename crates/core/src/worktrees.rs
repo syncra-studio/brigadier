@@ -369,6 +369,13 @@ pub fn branch(dir: &Path) -> io::Result<Option<String>> {
     Ok(read(dir)?.and_then(|o| o.branch.filter(|b| has_branch(Path::new(&o.repo), b))))
 }
 
+/// Whether nothing is left to restore the session's worktree from: neither its branch nor the
+/// commit a free kept of it.
+pub fn unrestorable(dir: &Path) -> io::Result<bool> {
+    let freed = |o: &Owned| (o.freed.as_ref()).is_some_and(|f| f.there(Path::new(&o.repo)));
+    Ok(branch(dir)?.is_none() && !read(dir)?.is_some_and(|o| freed(&o)))
+}
+
 /// Takes a session's worktree away for delete [D35, D181]. `drop`: all goes, nothing kept first
 /// (`freed::drop_all`). Else freed as above, then its branch goes when its base holds all of it;
 /// a branch with work that never landed, kept, is returned. The caller holds `lock`.

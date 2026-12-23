@@ -10,7 +10,7 @@ import { Find } from "./find";
 import { Follow, OLDER } from "./follow";
 import { KeptHold } from "./kept";
 import { heights, keepHeights, keepOpened, opened, type Heights, type Phase, type Space } from "./left";
-import { onShow, shownRow, takePlace, takeShown } from "./place";
+import { arrive, drawnAt, glides, onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { cx } from "../components/cx";
@@ -371,16 +371,28 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     fill();
   }, [follow, data]);
 
-  // A row asked for from elsewhere (a mockup's Show in chat): there once drawn, its turns loaded first if not held.
+  // A row asked for from elsewhere (a plan step's Show in chat): there once drawn, its turns loaded first if not held, the fold it's in opened.
   const shown = useSyncExternalStore(onShow, () => shownRow(id));
   const asked = useRef<number | null>(null);
+  const unfolded = useRef<number | null>(null);
   useEffect(() => {
-    if (shown === undefined || id === undefined || !listed) return;
-    const at = data.findIndex((line) => line.type === "item" && line.item.n === shown);
-    if (at >= 0) {
+    // Older rows still going in above: asked again once they're drawn.
+    if (shown === undefined || id === undefined || !data.length || data !== all) return;
+    if ((session?.before ?? 0) <= shown && (after === null || shown < after)) {
+      const at = drawnAt(data, items ?? [], shown);
+      const line = data[at]!;
+      if (line.type === "work" && line.open === false && unfolded.current !== shown) {
+        unfolded.current = shown;
+        return openAll([line.id]);
+      }
       takeShown(id);
-      asked.current = null;
-      return void requestAnimationFrame(() => toIndex(at));
+      asked.current = unfolded.current = null;
+      return void requestAnimationFrame(() => {
+        follow.away();
+        const tall = (list.current?.getItemSize(at) ?? 0) > (follow.el?.clientHeight ?? 0);
+        list.current?.scrollToIndex(at, { align: tall ? "start" : "center", smooth: glides(follow.el, line.id) });
+        void arrive(follow.el, line.id);
+      });
     }
     const jump = (sourceRef.current as { jump?: (n: number) => Promise<Paged> }).jump;
     if (asked.current !== shown && jump) {
@@ -392,7 +404,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         if (paged.error !== "loading") takeShown(id);
       });
     }
-  }, [shown, data, id, listed, toIndex]);
+  }, [shown, data, all, items, session?.before, after, id, openAll, follow]);
 
   // Words here would flash on every open; the column stays empty for the moment it takes.
   if (!listed && !session) return <Loading />;

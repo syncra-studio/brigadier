@@ -4,7 +4,7 @@
 
 <h1 align="center">Brigadier</h1>
 
-<p align="center">The coding agents you already use, working as one brigade on your projects.</p>
+<p align="center">One chat leads. A brigade builds. A rival checks.</p>
 
 <p align="center">
   <a href="#install"><strong>Download</strong></a> ·
@@ -22,27 +22,11 @@
   </a>
 </p>
 
-Brigadier runs Claude Code, Codex, OpenCode and Google Antigravity as one team. One chat leads the job, hands parts to workers in their own git worktrees, and has a rival company's model check the risky changes.
+Running agents side by side is the easy part. Brigadier makes them a team. One chat leads the job, hands parts to workers on Claude Code, Codex, OpenCode or Google Antigravity, each in its own git worktree, and has a rival company's model attack the risky changes.
 
-It is a desktop app for Mac, Windows and Linux, with a free iPhone and iPad app. The agents are the official CLIs, unmodified, on your own subscriptions, API keys or local models. There is no Brigadier account, no API markup and no telemetry.
+Your plan goes further, too. In 180-turn runs against the plain CLIs, Brigadier cost **27% to 69% less** at list price, used **66% to 77% fewer tokens**, and recalled **168 of 168 facts with none invented**.
 
-## What you get
-
-- **A whole brigade on one job.** One chat leads and starts workers on whichever agent fits, each in its own git worktree. Nothing caps how many run at once.
-- **Checked by a rival company's model.** Risky changes and plans go to a model from another company, which must quote the exact lines. One review, one fix pass, never a loop.
-- **A chat that never hits a context wall.** When context fills up, the chat renews between turns from its own log. Your rules, corrections and answers stay word for word.
-- **Agents that outlive the app.** Every session runs in its own process. Quit, update or crash, and your agents keep working.
-- **Usage limits that don't stop the work.** Add several accounts for each agent and see their live usage. At a limit, a chat carries on with your next account or agent, or waits for the reset. Your own rules can bar a model or cap its effort.
-- **A browser already signed in as you.** Cookies and saved passwords come over from Safari, Firefox and Chromium browsers while they stay open. Agents sign in from an encrypted vault without ever seeing the password, and it keeps your passkeys too.
-- **Computer use that leaves your pointer alone.** Agents drive your Mac and Windows apps in the background.
-- **Real devices.** Agents boot iOS Simulators and Android emulators, then tap, type and read the screen while you watch.
-- **Overnight.** It asks its questions up front, then works through the night. You wake up to a plain reply: what works, with pictures, and what is left.
-- **An iPhone app that is not a remote.** Answer, approve, comment on diffs and merge pull requests from your phone, end-to-end encrypted.
-- **Spaces and one Library.** Group projects into spaces, each with its own colour, and their chats into folders. Add a skill or an MCP server once, and every agent has it.
-- **Git built in.** Pull requests from GitHub, GitLab and Bitbucket in one inbox. Nothing commits on its own.
-- **Open.** MIT licensed, with GPG-signed releases.
-
-[FEATURES.md](FEATURES.md) lists everything.
+It is a polished desktop app for Mac, Windows and Linux, with a free native iPhone and iPad app. The agents are the official CLIs, unmodified, on your own subscriptions, API keys or local models. There is no Brigadier account, no API markup and no telemetry.
 
 ## Faster and cheaper than the plain CLI
 
@@ -55,6 +39,36 @@ One 180-turn run per model, against each unmodified CLI as it ships. Every promp
 | **Antigravity** (`gemini-4-neon`) | **88.2 min** vs 93.8 min (**6% faster**) | **$33.44** vs $45.66 (**27% lower**) | **25.6M** vs 113.4M (**77% fewer**) | **56/56** vs 56/56 | **0** vs 0 |
 
 *Plain Codex restarts a fresh `codex exec` process for each message and omits cache-write counts (making its cost a floor); Claude Code and Antigravity run one continuous CLI process timed on identical working time. Every figure comes straight from the saved run files—nothing typed by hand.*
+
+## What you get
+
+**A team, not a row of tabs**
+
+- **Real orchestration.** One chat plans, starts workers on whichever agent fits, answers their questions and brings the work back to your branch. Nothing caps how many run at once.
+- **Adversarial review, on by default.** Risky changes and plans go to a model from another company, told to break them. It must quote the exact lines, or its finding is dropped. One review, one fix pass, never a loop.
+- **Chats that never end.** When context fills up, the chat renews between turns from its own log. Your rules, corrections and answers stay word for word.
+- **Agents that outlive the app.** Every session runs in its own process. Quit, update or crash, and your agents keep working.
+- **Usage limits that don't stop the work.** Add several accounts for each agent and see their live usage. At a limit, a chat carries on with your next account or agent, or waits for the reset. Your own rules can bar a model or cap its effort.
+- **Overnight.** It asks its questions up front, then works through the night. You wake up to a plain reply: what works, with pictures, and what is left.
+
+**Agents that can use everything you use**
+
+- **One of the best browsers out there, built for agents.** Bring your daily browser over while it stays open: sign-ins, cookies, saved passwords, history and bookmarks, profile by profile, from Safari, Firefox, Chrome, Arc, Brave, Edge and more. (Chrome on Windows locks its cookies, so few come over from there.)
+- **Passkeys and a vault.** Sign in with passkeys, autofill and one-time codes. Agents sign in from the encrypted vault without ever seeing a password, and only you can use a passkey.
+- **Fast, quiet computer use.** Agents drive your Mac and Windows apps in the background while your pointer stays yours. Eight clicks and a read of the result take about 1.3 seconds.
+- **Real simulators.** Agents boot iOS Simulators and Android emulators, then tap, type and read the screen while you watch live at up to 60 fps. Take over with a click.
+
+**An app you'll want to live in**
+
+- **Spaces.** Give work and side projects a space each, with its own icon and a colour that tints the whole window. Swipe between them, and sort chats into nested folders.
+- **An Inbox you can clear.** Snooze a chat until tonight, tomorrow or Monday. It comes back sooner if it needs you.
+- **Any chat in its own window.** Open as many windows as you like. Every one shows a change at once.
+- **Git built in.** Review, comment on and merge pull requests from GitHub, GitLab and Bitbucket in one place. Nothing commits on its own.
+- **An iPhone app that is not a remote.** Answer, approve, comment on diffs, drive the agent's browser and merge pull requests from your phone, end-to-end encrypted.
+- **One Library.** Add a skill or an MCP server once, and every agent has it.
+- **Open.** MIT licensed, with GPG-signed releases.
+
+[FEATURES.md](FEATURES.md) lists everything.
 
 ## Install
 

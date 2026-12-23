@@ -82,7 +82,7 @@ function PullsFolderTile({ pin, folder, lifted, hidden, drag }: TileProps) {
                 />
               }
             >
-              <LiveIcon live={folder.live!} open={open} />
+              <LiveIcon live={folder.live!} />
               {tileCount && <span ref={popIn} className="sidebar-tile-count">{tileCount}</span>}
             </TooltipTrigger>
             <TooltipContent side="bottom">{folder.name}</TooltipContent>
@@ -175,7 +175,7 @@ function RunsFolderTile({ pin, folder, lifted, hidden, drag, rows, row }: TilePr
                 />
               }
             >
-              <LiveIcon live={folder.live!} open={open} />
+              <LiveIcon live={folder.live!} />
               {count > 0 && <span ref={popIn} className="sidebar-tile-count">{count > 99 ? "99+" : count}</span>}
             </TooltipTrigger>
             <TooltipContent side="bottom">{folder.name}</TooltipContent>

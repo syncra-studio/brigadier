@@ -99,6 +99,17 @@ impl Thread {
             return;
         }
         if item["event"] == "board" {
+            // The feature's card, come again for a change: where it was only points down to it.
+            let earlier = (self.items.iter()).rposition(|r| {
+                !said
+                    && r["kind"] == "board"
+                    && r["card"] == "live"
+                    && r["feature"] == item["feature"]
+            });
+            if let Some(at) = earlier {
+                self.items[at]["card"] = "past".into();
+                self.changed_items.insert(at);
+            }
             self.kept_row(match said {
                 true => json!({"kind": "board_line", "name": item["name"], "color": item["color"], "frame": item["frame"], "text": item["text"]}),
                 false => json!({"kind": "board", "card": item["card"], "feature": item["feature"]}),
@@ -423,14 +434,6 @@ impl Thread {
             self.resume_group();
         }
         row
-    }
-
-    /// A step's row changed: its group counts it again.
-    pub(super) fn step_changed(&mut self, at: usize) {
-        self.changed_items.insert(at);
-        if let Some(&g) = self.member.get(&at) {
-            self.recount(g);
-        }
     }
 
     fn withdraw_row(&mut self, at: usize) {

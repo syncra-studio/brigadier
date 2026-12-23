@@ -1,11 +1,13 @@
 import { view } from "../daemon";
 import { homeProject } from "../home/start";
+import { store } from "../onboarding/api";
 import { newId } from "../session/store";
+import type { Turn } from "../components/two-up";
 import { closeSheets } from "../shell/close-sheets";
-import { currentOwner, HOME, openTab, tabsOf } from "../shell/tab-store";
+import { currentOwner, HOME, openTab } from "../shell/tab-store";
 
 /*
- * Notes as full-page tabs: the Notes library tab (`notes`) and each note's own tab (`note`). Old `#notes` and
+ * Notes as full-page tabs: the Notes page (`notes`) and each note's own tab (`note`). Old `#notes` and
  * `#notes/<project>/<note>` addresses still parse and open in the current strip.
  */
 
@@ -36,13 +38,13 @@ const startsIn = new Map<string, string>();
 export const setStartProject = (note: string, project: string): void => void startsIn.set(note, project);
 export const peekStartProject = (note: string): string | undefined => startsIn.get(note);
 
-/** Opens the Notes library tab in the current chat, or on Home when in no chat. */
+/** Opens the Notes page in the current chat, or on Home when in no chat. */
 export function openNotes(): void {
   closeSheets();
   openTab(currentOwner(), "notes");
 }
 
-/** Opens `note` of `project` as a tab where the user is, or the Notes library tab when omitted. */
+/** Opens `note` of `project` as a tab where the user is, or the Notes page when omitted. */
 export function openNote(open?: OpenNote): void {
   closeSheets();
   const owner = currentOwner();
@@ -51,34 +53,34 @@ export function openNote(open?: OpenNote): void {
   openTab(owner, "note", open.note);
 }
 
-/** The list's kept pick: a project's id, `""` for the notes in none, or every project's; one store for every list. */
-export const PICK = "notes.project";
-export const ALL = "all";
-const picked = new Set<() => void>();
-export const subscribePick = (on: () => void) => (picked.add(on), () => void picked.delete(on));
-export const pickOf = () => localStorage.getItem(PICK);
-export function setPick(next: string): void {
-  localStorage.setItem(PICK, JSON.stringify(next));
-  picked.forEach((on) => on());
+/** The page both sides: `item`: the note open, none for the first there is. The same in every chat. */
+export const notesPlace = store<{ item?: string; turn: Turn }>({ turn: "list" });
+
+// Keeps the last edit of the note the page has open before another takes its place.
+let keepsFirst: ((go: () => void) => void) | null = null;
+export function keepFirst(leave: (go: () => void) => void): () => void {
+  keepsFirst = leave;
+  return () => void (keepsFirst === leave && (keepsFirst = null));
 }
 
-// What each Notes library tab in sight shows, the last shown last.
-const lists = new Set<{ project: string }>();
-export function showsNotes(project: string): () => void {
-  const list = { project };
-  lists.add(list);
-  return () => void lists.delete(list);
+/** Opens `note` of `project` in the page. */
+export function pickNote(project: string, note: string): void {
+  const go = () => {
+    startsIn.set(note, project);
+    notesPlace.set({ item: note, turn: "item" });
+  };
+  if (keepsFirst && notesPlace.get().item !== note) keepsFirst(go);
+  else go();
 }
 
-/** A new note, its cursor ready: opens as a tab where the user is, starting in the Notes list's filtered project if that
- *  tab is in front, else the open chat's project, else Home's picked project (or no project). */
-export function newNote(): void {
-  closeSheets();
+/** The project a new note starts in: the open chat's, else Home's picked one, else none. */
+export function newNoteProject(): string {
   const owner = currentOwner();
-  const list = [...lists].at(-1);
-  const { tabs, active } = tabsOf(owner);
-  const onNotes = tabs.some((tab) => tab.id === active && tab.kind === "notes");
-  const hereProject = owner === HOME ? (homeProject() ?? "") : (view.rows?.find((row) => row.id === owner)?.project ?? "");
-  const project = onNotes && list && list.project !== ALL ? list.project : hereProject;
-  openNote({ project, note: newId() });
+  return (owner === HOME ? homeProject() : view.rows?.find((row) => row.id === owner)?.project) ?? "";
+}
+
+/** A new note in the Notes page, its cursor ready, from anywhere. */
+export function newNote(): void {
+  pickNote(newNoteProject(), newId());
+  openNotes();
 }

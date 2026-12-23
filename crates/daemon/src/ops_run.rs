@@ -262,7 +262,7 @@ fn sync_prs(data: &Path, args: &[String], reply: &Value, state: &Shared) {
                 }
                 "watch" if matches!(args.get(3).map(String::as_str), Some("on" | "off")) => {
                     if reply["prWatch"]["enabled"] != true {
-                        prs::clear_watch(data, state, id);
+                        prs::wake::clear_watch(data, state, id);
                     }
                     brigadier::queue::wake::now();
                 }
@@ -271,6 +271,7 @@ fn sync_prs(data: &Path, args: &[String], reply: &Value, state: &Shared) {
                         prs::changed(data, id);
                         git::turned(data, &[id]);
                     }
+                    prs::folders_changed();
                 }
                 "attach" => {
                     if active_session(data, state, id) {
@@ -308,6 +309,7 @@ fn sync_prs(data: &Path, args: &[String], reply: &Value, state: &Shared) {
                     for target in targets {
                         prs::changed(data, &target);
                     }
+                    prs::folders_changed();
                 }
                 _ => {}
             }

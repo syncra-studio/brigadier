@@ -146,6 +146,9 @@ pub struct Board {
     /// Command id of `picked`'s waiting `Build` message, so stopping takes back that untouched row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_cid: Option<String>,
+    /// Its work ended, however it did, since the user last had its tab in front.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unseen: bool,
     pub started_at: u64,
     /// The lead's brief, which each designer starts from and a retry starts from again, but in a
     /// round with a brief of its own.
@@ -161,6 +164,16 @@ impl Board {
     /// Every feature of the session, this one first.
     pub fn all(&self) -> impl DoubleEndedIterator<Item = &Board> + Clone {
         std::iter::once(self).chain(&self.more)
+    }
+
+    /// Being drawn or built, or held at a usage limit on the way.
+    fn busy(&self) -> bool {
+        let built = self.frames.iter().any(|f| f.kind == "built");
+        let builder = self.agents.iter().rfind(|a| a.role == "builder");
+        self.frames.iter().any(|f| f.state == "drawing")
+            || self.picked.is_some()
+                && (!built
+                    || builder.is_some_and(|a| matches!(a.state.as_str(), "working" | "waiting")))
     }
 
     /// `change` on every feature.

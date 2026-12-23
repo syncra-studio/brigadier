@@ -31,6 +31,8 @@ export type Session = {
   questions?: PendingQuestion[];
   /** The user messages a rewind can go back to, by command id; Rust decides [D384]. */
   rewind?: string[];
+  /** Where each step of its plan began, by the step's words: its first row's `n`. */
+  steps?: Record<string, number>;
   /** Its Mockups board, whole, as Rust keeps it, or null; a frame's own `board` replaces it. */
   board?: Board | null;
   /** Its tabs on the computer, as Rust lists them for the phone; a frame's own `tabs` replaces them. */
@@ -333,8 +335,9 @@ export type Item = Base &
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }
-    /** The Mockups board's card for a feature, from its start: its directions, then its build (Rust's board). */
-    | { kind: "board"; card: "live"; feature?: number | null }
+    /** The Mockups board's card for a feature: its directions, then its build (Rust's board). It comes again where a change
+     *  was asked for, and is "past" where it was before. */
+    | { kind: "board"; card: "live" | "past"; feature?: number | null }
     /** What a board's designer or builder said as it finished, under its cursor's colour; `frame` is the one it drew. */
     | { kind: "board_line"; name: string; color: string; frame: string; text: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */
@@ -422,6 +425,7 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     approvals: frame.approvals ?? session.approvals,
     questions: frame.questions ?? session.questions,
     rewind: frame.rewind ?? session.rewind,
+    steps: frame.steps ?? session.steps,
   };
 }
 
