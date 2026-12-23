@@ -89,9 +89,6 @@ pub struct Frame {
     /// The preview server Brigadier started for this frame's local page, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server: Option<Server>,
-    /// On a built frame: the controls the user had changed in its design at Build, `[{label, value}]`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub changes: Option<serde_json::Value>,
 }
 
 fn is_zero(n: &u32) -> bool {

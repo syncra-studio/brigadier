@@ -1,16 +1,12 @@
 // The board: one canvas per session where designers draw directions as live pages, the user points and comments, and
 // one direction is built. Rust owns it and pushes it with the session's thread.
 
-import type { ControlValue, ControlValues } from "./design";
-
 /** How far a frame strays from the project's own design: 0 its components only, 1 those plus new pieces in its style, 2 a new look. */
 export type BoardLevel = 0 | 1 | 2;
 /** The screen a set of designs is drawn for: a phone is 393 wide; a desktop one fills the width it gets, up to 1,024 in the chat. */
 export type BoardScreen = "desktop" | "phone";
 /** One design as a thread card shows it: its page and picture as they were then, and the size it was measured at. */
 export type BoardDesign = { name: string; frame: string; url: string; shot: string; w: number; h: number };
-/** A control the user changed in a design, for its agent. */
-export type BoardChange = { label: string; value: ControlValue };
 
 /** One element of a frame's page, as a pick, a chip, a pin or a reply names it. */
 export type BoardEl = { frame: string; name: string; selector: string };
@@ -54,8 +50,6 @@ export type BoardFrame = {
   version?: number;
   /** Its designer's worktree is gone, so its other versions can't be put back. */
   worktreeGone?: boolean;
-  /** On a built frame: the controls the user had changed in its design when they chose Build. */
-  changes?: BoardChange[];
 };
 
 /** A worker on the board, with its own cursor. */
@@ -118,11 +112,9 @@ export type Board = {
 
 /** What the app asks of Rust about a session's board: `mockup <session> <verb> <json of the rest>`. */
 export type BoardAsk =
-  | { verb: "pin"; frame: string; x: number; y: number; el?: BoardEl | null; text: string; changes?: BoardChange[]; values?: ControlValues }
+  | { verb: "pin"; frame: string; x: number; y: number; el?: BoardEl | null; text: string }
   /** Marks the design and starts its builder, in one step; again while it builds changes nothing. Also Try again and Continue. */
-  | { verb: "build"; frame: string; changes?: BoardChange[]; values?: ControlValues }
-  /** Send changes from Design controls: `note` is all the thread shows. */
-  | { verb: "changes"; feature: number; frame: string; note: string; changes: BoardChange[] }
+  | { verb: "build"; frame: string }
   | { verb: "version"; frame: string; to: number }
   | { verb: "ideas"; feature: number }
   | { verb: "seen"; feature: number }
