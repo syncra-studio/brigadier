@@ -32,6 +32,9 @@ export const MockupsTab = (props: Props) => (
 
 const designOf = (frame: BoardFrame): BoardDesign => ({ name: frame.name, frame: frame.id, url: frame.url, shot: frame.shot ?? "", w: frame.w, h: frame.h });
 
+/** Drawn before a design had a page of its own: its address was a server's, long gone. */
+const old = (design: { url: string }) => /^https?:/i.test(design.url);
+
 function SideBySide({ session, feature, active }: Props) {
   const board = useBoardOf(session, (each) => each, feature);
   const offline = useDaemonStatus().daemon === null;
@@ -57,6 +60,18 @@ function SideBySide({ session, feature, active }: Props) {
   const stage = !!drawer && !designs.some((each) => each.url || each.shot);
   const some = !!design && !stage;
   const { stage: scroller, row, zoom, touched } = useZoom(active && some, `${set}:${drawn.length}:${built?.id}`);
+
+  // Each old design gets its page as its set is opened, one at a time; its picture shows till then, and if it can't have one.
+  const renew = useEffectEvent(async (over: () => boolean) => {
+    for (const frame of drawn.filter(old)) if (!over()) await answers(session, frame);
+  });
+  const reach = active && !offline && drawn.some(old);
+  useEffect(() => {
+    if (!reach) return;
+    let over = false;
+    void renew(() => over);
+    return () => void (over = true);
+  }, [reach, session, fid]);
 
   // The session's one chat moves in over its tab while that's in front.
   useLayoutEffect(() => (active && host && chat.current ? host(chat.current) : undefined), [active, host]);
@@ -112,7 +127,7 @@ function SideBySide({ session, feature, active }: Props) {
             {designs.map((each, index) => {
               const frame = drawn[index]!;
               const on = index === at;
-              const live = !!board.screen && !!each.url;
+              const live = !!each.url && !old(each);
               const seen = live || !!each.shot;
               return [
                 <section key={each.frame} aria-label={each.name} aria-current={on || undefined} data-width={widthOf(board, frame)} className="design-place" onPointerDownCapture={() => point(index)}>
