@@ -30,10 +30,6 @@ impl Adapter for Antigravity {
         "Antigravity"
     }
 
-    fn harness(&self) -> &'static str {
-        "Antigravity CLI"
-    }
-
     fn access(&self, check: &Value, model: &Value) -> super::Access {
         models::access(check, model)
     }
