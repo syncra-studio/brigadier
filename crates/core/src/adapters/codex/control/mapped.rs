@@ -3,7 +3,7 @@
 //! descriptions are its TUI's (codex-rs/tui/src/slash_command.rs).
 
 use crate::Spec;
-use crate::adapters::Retune;
+use crate::adapters::{Delivery, Retune, uuid};
 use serde_json::{Value, json};
 
 /// Codex's own `/init` prompt (codex-rs/tui/assets/prompt_for_init_command.md, Apache-2.0).
@@ -77,6 +77,18 @@ pub fn retune(last: &Spec, next: &Spec) -> Retune {
         true => Retune::Restart,
         false => Retune::InMessage,
     }
+}
+
+/// A new model or effort for the turn that runs, from its next step on: `turn/settings/update`,
+/// which takes no level. One `retune` starts the child again for waits.
+pub fn live(last: &Spec, next: &Spec) -> Retune {
+    let retune = retune(last, next);
+    if last.level != next.level || !matches!(retune, Retune::InMessage) {
+        return retune;
+    }
+    let id = format!("brigadier-{}", uuid());
+    let line = json!({"id": id, "settings": {"model": next.model, "effort": next.effort}});
+    Retune::Confirm(Delivery::Stdin(format!("{line}\n")), vec![id])
 }
 
 /// A message whose chip names one: its text (init's, its prompt), and the call that takes its

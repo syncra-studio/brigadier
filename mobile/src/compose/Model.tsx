@@ -144,9 +144,12 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     setError(null);
     const args = setArgs(id, to.choice, to.op, to.account);
     const mac = pk;
+    const mine = looked.current;
     void trackSet(id, () => (to.choice.provider === row?.backend && to.account === undefined ? run(args) : signed(args, undefined, mac))).then((reply) => {
       if (reply.ok) {
         modelPicks.settle(id, to.op);
+        // Saved, but the running reply couldn't take it.
+        if (reply.missed && mine === looked.current) setError(String(reply.missed));
         setTimeout(() => setPending((now) => (now?.op === to.op ? null : now)), 3000);
         return;
       }

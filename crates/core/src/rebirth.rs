@@ -177,21 +177,27 @@ pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
     }
 }
 
-/// A context reading, `{used, window, start}`: the window kept from an earlier one where its CLI
-/// leaves it out, and `start` its conversation's first reading, so one that began past its
-/// threshold isn't reborn again and again. A renewal's conversation also keeps what Brigadier sent
+/// A context reading, `{used, window, of, start}`: the window of the model `of` it, kept from an
+/// earlier one where its CLI leaves it out, and `start` its conversation's first reading, so one
+/// that began past its threshold isn't reborn again and again. A renewal's conversation also keeps what Brigadier sent
 /// it, whether it's a redo, and its `overhead`: what its CLI added by itself [§2.6].
-pub fn reading(was: Option<&Value>, item: &Value) -> Value {
+pub fn reading(was: Option<&Value>, item: &Value, model: &Value) -> Value {
     let was = was.cloned().unwrap_or_default();
     let used = item["used"].as_u64().unwrap_or(0);
     // Ignore pre-turn zero readings (e.g. an agent's session-open frame) so start & overhead stay accurate.
     let first = was["start"].is_null() && used > 0;
     let start = if first { &item["used"] } else { &was["start"] };
-    let window = item["window"]
-        .as_u64()
-        .map_or(was["window"].clone(), Value::from);
-    let mut c = json!({"used": item["used"], "window": window, "start": start,
+    // The first window after a model changed in a turn may be the step's before it: not taken.
+    let moved = was["moved"] == true;
+    let (window, of) = match item["window"].as_u64().filter(|_| !moved) {
+        Some(w) => (w.into(), model.clone()),
+        None => (was["window"].clone(), was["of"].clone()),
+    };
+    let mut c = json!({"used": item["used"], "window": window, "of": of, "start": start,
         "sent": was["sent"], "redo": was["redo"], "overhead": was["overhead"]});
+    if moved && item["window"].is_null() {
+        c["moved"] = true.into();
+    }
     if let Some(sent) = was["sent"].as_u64().filter(|_| first) {
         c["overhead"] = (used.saturating_sub(sent)).into();
     }

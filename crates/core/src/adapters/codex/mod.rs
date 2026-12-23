@@ -236,6 +236,10 @@ impl Adapter for Codex {
         control::mapped::retune(last, next)
     }
 
+    fn retune_live(&self, last: &Spec, next: &Spec) -> Retune {
+        control::mapped::live(last, next)
+    }
+
     fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
         control::control(spec, msg)
     }

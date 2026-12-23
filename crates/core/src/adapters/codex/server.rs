@@ -42,6 +42,7 @@ enum Pending {
     Start(String, String),
     /// A goal change that runs no turn (calls.rs).
     Goal(String),
+    Settings(String, Value),
 }
 const QUIET: Pending = Pending::Reply(String::new()); // A reply nobody waits on.
 
@@ -314,6 +315,7 @@ fn settle(st: &mut State, then: Pending, result: Result<Value, String>) {
         Pending::Steer(cid) => steer::answered(st, &cid, result),
         Pending::Start(cid, by) => steer::started(st, &cid, &by, result),
         Pending::Goal(cid) => calls::goal(&cid, result),
+        Pending::Settings(cid, set) => calls::settings(st, &cid, set, result),
     }
 }
 

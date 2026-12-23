@@ -13,9 +13,15 @@ fn read(u: &Value) -> u64 {
     keys.iter().map(|k| u[k].as_u64().unwrap_or(0)).sum()
 }
 
+/// A model's id without its window's mark, `[1m]`, which a request's own model leaves out.
+pub fn bare(id: &str) -> &str {
+    id.split('[').next().unwrap_or(id)
+}
+
 /// Its window and to-do list [D88, D104]: a main reply's usage as what's in the window; at the
-/// turn's end its last request's, and the window of the model that read the most; TodoWrite's list.
-pub fn records(v: &Value) -> Vec<Event> {
+/// turn's end its last request's, and the window of `ran`, that request's model (else of the one
+/// that read the most, as the counts add up over the session); TodoWrite's list.
+pub fn records(v: &Value, ran: &str) -> Vec<Event> {
     match v["type"].as_str() {
         Some("assistant") if v["parent_tool_use_id"].is_null() => {
             let usage = &v["message"]["usage"];
@@ -38,15 +44,16 @@ pub fn records(v: &Value) -> Vec<Event> {
         }
         Some("result") => {
             let models = v["modelUsage"].as_object().into_iter().flatten();
-            let main = models.map(|(_, m)| m).max_by_key(|m| {
+            let main = models.max_by_key(|(id, m)| {
                 let keys = [
                     "inputTokens",
                     "cacheReadInputTokens",
                     "cacheCreationInputTokens",
                 ];
-                keys.iter().map(|k| m[k].as_u64().unwrap_or(0)).sum::<u64>()
+                let read: u64 = keys.iter().map(|k| m[k].as_u64().unwrap_or(0)).sum();
+                (bare(id) == bare(ran), read)
             });
-            let window = main.and_then(|m| m["contextWindow"].as_u64());
+            let window = main.and_then(|(_, m)| m["contextWindow"].as_u64());
             let last = v["usage"]["iterations"].as_array().and_then(|i| i.last());
             last.map(|u| Event::Context(read(u), window, false))
                 .into_iter()

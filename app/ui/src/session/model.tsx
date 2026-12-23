@@ -67,7 +67,7 @@ export function ModelLine({ row, className }: { row: object; className?: string 
   );
 }
 
-const { picks, pick, settle } = pickState(threadSource);
+const { picks, pick, settle } = pickState(() => threadSource);
 
 export { modelSetSettled };
 
@@ -201,8 +201,8 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const loginName = (account: string, provider?: string) => nameLogin(allAccounts, groups, row, account, provider);
   /** A model, or `account`, another login of the chat's agent or another provider; Rust keeps a login picked for its models [D226]. */
   const change = (choice: ModelChoice, account?: string) => {
-    // Any newer pick outdates a look still on its way.
-    looked.current++;
+    // Any newer pick outdates a look still on its way, and an older pick's late word.
+    const mine = ++looked.current;
     setChecking(false);
     const chosenAccount = account ?? (choice.provider !== row?.backend ? otherAccounts[choice.provider] : undefined);
     const op = newId();
@@ -210,8 +210,10 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     setError(null);
     const line = pickedLine({ groups, row, accounts: allAccounts, choice, op, account: chosenAccount, held: pending });
     if (line) pick(id, line);
-    void trackSet(id, () => run(setArgs(id, choice, op, chosenAccount))).then(() => {
+    void trackSet(id, () => run(setArgs(id, choice, op, chosenAccount))).then((reply) => {
       settle(id, op);
+      // Saved, but the running reply couldn't take it.
+      if (reply.missed && mine === looked.current) setError(String(reply.missed));
       // If another device superseded this op before a row snapshot landed, reconcile to Rust's row.
       setTimeout(() => setPending((now) => (now?.op === op ? null : now)), 3000);
     }, (cause) => {

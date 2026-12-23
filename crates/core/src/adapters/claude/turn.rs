@@ -217,6 +217,21 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
     // A subagent's own steps stream here too, under the Agent call that runs it [D78].
     let parent = v["parent_tool_use_id"].as_str().map(String::from);
     let kind = s(&v, &["type"]);
+    // The model its main requests run on: one changed mid-turn shows from the next request.
+    let asks = match (kind, s(&v, &["subtype"])) {
+        ("system", "init") => &v["model"],
+        ("stream_event", _) if parent.is_none() => &v["event"]["message"]["model"],
+        _ => &Value::Null,
+    };
+    let was = state["model"].as_str().map(String::from);
+    if asks.is_string() {
+        state["model"] = asks.clone();
+    }
+    let moved = (kind == "stream_event").then(|| asks.as_str()).flatten();
+    let moved = moved.filter(|m| {
+        was.as_ref()
+            .is_some_and(|w| tools::bare(w) != tools::bare(m))
+    });
     // The main chain's latest entry: the resume point SDK docs say to cut at, not only replies.
     let mark = (parent.is_none() && matches!(kind, "assistant" | "user"))
         .then(|| v["uuid"].as_str())
@@ -227,6 +242,7 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
         });
     // The inputs it took go first, so a turn's end never reads before its confirmation [D66].
     let mut events = echoed(&v);
+    events.extend(moved.map(|m| Event::Model(m.into())));
     events.extend(match (kind, s(&v, &["subtype"])) {
         ("system", "init") => [
             Some(Event::Resume(s(&v, &["session_id"]).into())),
@@ -316,6 +332,6 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
         _ => vec![Event::Unknown(line.into())],
     });
     events.extend(mark);
-    events.extend(tools::records(&v));
+    events.extend(tools::records(&v, was.as_deref().unwrap_or_default()));
     events
 }
