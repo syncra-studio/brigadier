@@ -413,8 +413,7 @@ pub fn asks_parent(data: &Path, me: &str, wid: &str, user: bool) -> bool {
 pub fn answer(
     data: &Path,
     me: &str,
-    wid: &str,
-    request: Option<&str>,
+    (wid, request): (&str, Option<&str>),
     allow: bool,
     deny: Option<&str>,
     text: &str,

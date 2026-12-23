@@ -348,7 +348,7 @@ pub fn run(
                 || workers::asks_parent(data, me, id, user) =>
         {
             let (allow, deny) = (call.has("--allow"), call.value("--deny"));
-            Ok(workers::answer(data, me, id, at, allow, deny, text, user))
+            Ok(workers::answer(data, me, (id, at), allow, deny, text, user))
         }
         // A worker talks only within its own family [D65 Q6].
         "send" if let Some(no) = workers::outside(data, me, id) => Err(no),
