@@ -174,7 +174,7 @@ export function WorkInPicker({ value, onChange, repo }: { value: WorkIn; onChang
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         render={
-          <SelectTrigger label="Work in" title={tips[value]} icon={<Icon className={FIELD_ICON} />} className="flex-1">
+          <SelectTrigger label="Work in" title={tips[value]} icon={<Icon className={FIELD_ICON} />} className="max-w-44">
             {label}
           </SelectTrigger>
         }

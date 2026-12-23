@@ -1,5 +1,5 @@
 import { peek } from "../browser/peek";
-import { addSheet, closeProject } from "../projects/store";
+import { addSheet } from "../projects/store";
 import { sheet } from "../settings/plugins-nav";
 import { closeSettings } from "../settings/shell";
 
@@ -8,7 +8,6 @@ export function closeSheets(): void {
   const over = peek.get();
   if (over && !over.closing) peek.set({ ...over, closing: true });
   closeSettings();
-  closeProject();
   addSheet.set({ ...addSheet.get(), open: false });
   sheet.set({ open: false, detail: null });
 }

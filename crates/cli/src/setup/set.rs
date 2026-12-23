@@ -1,6 +1,6 @@
 //! `projects set`: a project's settings from the flags given, each left as it is when absent.
 
-use crate::flag;
+use crate::{flag, has};
 use brigadier_core::{self as core, projects};
 use serde_json::{Value, json};
 use std::io;
@@ -34,7 +34,11 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         .map(|id| crate::browser::hold_profile(data, id))
         .transpose()?;
     let change = projects::Change {
-        branch_prefix: flag(args, "--branch-prefix").map(String::from),
+        branch_prefix: if has(args, "--inherit-branch-prefix") {
+            Some(None)
+        } else {
+            flag(args, "--branch-prefix").map(|v| Some(v.to_string()))
+        },
         name: flag(args, "--name").map(String::from),
         folder: flag(args, "--folder").map(String::from),
         trusted,

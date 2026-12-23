@@ -13,7 +13,8 @@ const MAX_MINUTES: u64 = 24 * 60;
 /// What `set` changes; None leaves a field as it is.
 #[derive(Default)]
 pub struct Change {
-    pub branch_prefix: Option<String>,
+    /// `Some(None)`: Settings' own again.
+    pub branch_prefix: Option<Option<String>>,
     pub name: Option<String>,
     pub folder: Option<String>,
     pub trusted: Option<Option<bool>>,
@@ -45,7 +46,7 @@ pub struct Change {
 /// Every trust change goes through here; its caller then syncs the CLIs' own entries (1i).
 pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
     let name = new.name.as_deref().map(clean).transpose()?;
-    if let Some(prefix) = &new.branch_prefix {
+    if let Some(Some(prefix)) = &new.branch_prefix {
         crate::worktrees::names::check_prefix(prefix)?;
     }
     if let Some(Some(login)) = &new.github_account
@@ -118,7 +119,7 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         }
         let p = find(list, id)?;
         if let Some(prefix) = new.branch_prefix {
-            p.branch_prefix = Some(prefix);
+            p.branch_prefix = prefix;
         }
         if let Some(name) = name {
             p.name = name;

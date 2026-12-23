@@ -50,16 +50,6 @@ export function openAddProject(path = "", space = spaceToAdd()): void {
   addSheet.set({ open: true, path, space: space === ALL_SPACES ? spaceToAdd() : space });
 }
 
-export type ProjectGroup = "project" | "setup" | "remove";
-/** Project settings: open, on which project and group; its own id stays while it closes. */
-const settings = store({ open: false, id: "", group: "project" as ProjectGroup });
-export const useProjectSettings = settings.use;
-
-/** Opens a project's settings, at `group`, over the page in front. */
-export const openProject = (id: string, group: ProjectGroup = "project") => settings.set({ open: true, id, group });
-/** Closes them; with `id`, only that project's. */
-export const closeProject = (id = settings.get().id) => id === settings.get().id && settings.set({ ...settings.get(), open: false });
-
 // The sidebar reveals added projects; search expands one without changing the chosen grouping [D289].
 let show: (id: string, group: boolean) => void = () => {};
 export const showProject = (id: string, group = true) => show(id, group);

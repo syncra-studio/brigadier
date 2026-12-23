@@ -45,7 +45,7 @@ const BEATS: readonly Beat[] = [
   // The palette lit over the window: Enter or Esc closes it and moves on.
   { stop: 1, target: "[data-slot=dialog-content]", side: "below", title: "One search for everything.", line: "Type a few letters. Enter opens it.", when: layerUp, done: () => !layerUp() },
   { stop: 2, target: ".sidebar-plus-btn", side: "right", title: "Give each kind of work a space.", line: "Press +, then New space.", done: () => draftSpace.get() !== null },
-  { stop: 2, target: SIDEBAR, side: "right", title: "Name it, then Create.", line: "Pick the projects that live there too.", when: () => draftSpace.get() !== null, done: () => draftSpace.get() === null },
+  { stop: 2, target: ".side-panel", side: "right", title: "Name it, then Create.", line: "Pick the projects that live there too.", when: () => draftSpace.get() !== null, done: () => draftSpace.get() === null },
   // The Inbox and a space are always there, so there's always one to swipe to.
   { stop: 2, target: SIDEBAR, side: "right", title: "Now move between spaces.", line: "Swipe two fingers across the list, or click a space's dot below it.", done: (from) => spaceHere() !== from },
   { stop: 3, target: ".sidebar-foot", side: "right", title: "Check your account limits.", line: "Click the bulb to see usage or change Keep awake. Updates appear above the dots." },
