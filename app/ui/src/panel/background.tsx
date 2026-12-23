@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
-import { type Row, useRow } from "../daemon";
+import { useRow } from "../daemon";
 import { StopCircle, Terminal } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Clock } from "../landing/icons";
@@ -21,9 +21,6 @@ export type BackgroundProcess = Job & { session: string; owner: Worker | null };
 
 export const processKey = (job: Pick<BackgroundProcess, "session" | "pid" | "start_us" | "task">) =>
   `${job.session}.${job.pid}.${job.start_us}.${job.task ?? ""}`;
-/** What a CLI runs in the background with no process of its own, as a row: no pid, so no Stop. */
-export const watchesOf = (row: Row | undefined): Job[] =>
-  (row?.watches ?? []).map(({ started, ...watch }) => ({ ...watch, ...(started === null ? {} : { started }), pid: 0, start_us: 0, ports: [], apps: [] }));
 /**
  * A job that opened several apps is a row each, and one for the ports none of them listens on.
  * shortcut: that one's Stop ends the job, its apps too; upgrade if a job with both shows.
