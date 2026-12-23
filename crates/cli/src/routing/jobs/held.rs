@@ -7,7 +7,7 @@ use super::*;
 use serde_json::Map;
 
 /// How many points ahead another model has to be.
-pub(super) const CLEAR: f64 = 20.0;
+const CLEAR: f64 = 20.0;
 
 /// The table as it stands: each job's own `mode` and `own` order, and in `entries` what it tries now.
 pub(in crate::routing) struct Settled {
@@ -19,7 +19,8 @@ pub(in crate::routing) struct Settled {
     pub sure: bool,
 }
 
-/// What benchmarks rank a job on, to fit "Best at ..."; None for work without its own axis.
+/// What benchmarks rank a job on, to fit "Best at ..."; None for work without its own axis
+/// and for Quick actions, whose first is the best of the fast models only.
 fn judged(id: &str) -> Option<&'static str> {
     match id {
         CODE_ID => Some("coding"),
@@ -81,21 +82,16 @@ fn listed_in(rec: &Value, k: &str) -> Vec<Value> {
     rec[k].as_array().cloned().unwrap_or_default()
 }
 
-fn rules_without(rules: &[Value], groups: &[Value], skip: &[Value]) -> Vec<Value> {
-    let mut out = rules.to_vec();
+/// The models the job can use, best first, without the turned-down ones in `skip`.
+fn ranked(rules: &[Value], groups: &[Value], id: &str, skip: &[Value]) -> Vec<Value> {
+    let mut rules = rules.to_vec();
     if !skip.is_empty() {
-        out.extend(
+        rules.extend(
             everything(groups)
                 .filter(|e| skip.contains(&key(groups, e)))
                 .map(|e| json!({"never": "model", "agent": e["agent"], "model": e["model"]})),
         );
     }
-    out
-}
-
-/// The models the job can use, best first, without the turned-down ones in `skip`.
-fn ranked(rules: &[Value], groups: &[Value], id: &str, skip: &[Value]) -> Vec<Value> {
-    let rules = rules_without(rules, groups, skip);
     let mut list = match id {
         IMAGES_ID => rank::rank_drawing(&rules, groups, &Value::Null),
         _ => rank::rank_job(&rules, groups, id),
@@ -105,34 +101,22 @@ fn ranked(rules: &[Value], groups: &[Value], id: &str, skip: &[Value]) -> Vec<Va
 }
 
 /// Whether `to` is clearly better than `from`: never without a score for both.
-fn clear(rules: &[Value], groups: &[Value], id: &str, from: &Value, to: &Value) -> bool {
-    let points = |e| rank::points(rules, groups, id, e);
+fn clear(groups: &[Value], id: &str, from: &Value, to: &Value) -> bool {
+    let points = |e| rank::points(groups, id, e);
     // A hair under: 1520.1 - 1500.1 isn't quite 20 in floats.
     matches!((points(from), points(to)), (Some(a), Some(b)) if b - a >= CLEAR - 1e-6)
 }
 
-/// Whether `from` loses by the within-agent cost rule to another allowed model of its own agent.
-fn cost_beaten(rules: &[Value], groups: &[Value], id: &str, from: &Value) -> bool {
-    !rank::cost_beaters(rules, groups, id, from).is_empty()
-}
-
-/// Every model clearly better than `than`, or beating it by the cost rule, which the user chose over.
+/// Every model clearly better than `than`, which the user chose over.
 fn ahead(rules: &[Value], groups: &[Value], id: &str, than: &Value) -> Vec<Value> {
-    let mut out: Vec<Value> = everything(groups)
+    everything(groups)
         .filter(|e| {
             usable(rules, groups, id, e) == Some(true)
                 && rank::in_best_tier(rules, groups, id, e)
-                && clear(rules, groups, id, than, e)
+                && clear(groups, id, than, e)
         })
         .map(|e| key(groups, &e))
-        .collect();
-    for e in rank::cost_beaters(rules, groups, id, than) {
-        let k = key(groups, &e);
-        if !out.contains(&k) {
-            out.push(k);
-        }
-    }
-    out
+        .collect()
 }
 
 fn add(rec: &mut Value, k: &str, more: Vec<Value>) {
@@ -188,12 +172,9 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
             j["entries"] = pick(saved, &rules, groups, &id, &mut rec, ready(&id)).into();
             // The user switched back to it over a better pick, so nobody calls it the best.
             let best = ranked(&rules, groups, &id, &[]);
-            j["kept"] = (best.first().is_some_and(|b| {
-                !same(&j["entries"][0], b)
-                    && (clear(&rules, groups, &id, &j["entries"][0], b)
-                        || cost_beaten(&rules, groups, &id, &j["entries"][0]))
-            }))
-            .into();
+            j["kept"] = (best.first())
+                .is_some_and(|b| clear(groups, &id, &j["entries"][0], b))
+                .into();
             if rec["from"].is_object() && same(&rec["first"], &j["entries"][0]) {
                 moved.push(
                     json!({"job": id, "from": rec["from"], "to": rec["first"], "on": judged(&id),
@@ -203,8 +184,9 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
         } else {
             // Nothing is held for the user's own order: Brigadier picking again starts afresh.
             if let Some(o) = rec.as_object_mut() {
-                o.remove("first");
-                o.remove("from");
+                for k in ["first", "from", "scored"] {
+                    o.remove(k);
+                }
             }
             let mut own = listed_in(j, "own");
             // An entry its enabled agent no longer lists isn't tried; it stays in `own`.
@@ -213,18 +195,11 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
                     || model_of(groups, str_of(e, "agent"), str_of(e, "model")).is_some()
             });
             let skip = [listed_in(&rec, "back"), listed_in(&rec, "dismissed")].concat();
-            let rules_ex = rules_without(&rules, groups, &skip);
             if let (Some(on), Some(first)) = (judged(&id), own.first())
                 && let Some(best) = ranked(&rules, groups, &id, &skip).first()
-                && !same(first, best)
-                // Where the best isn't clearly better, the offer is its own agent's cheaper one that is.
-                && let better = clear(&rules, groups, &id, first, best)
-                && let Some(won) = match better {
-                    true => Some(best.clone()),
-                    false => (rank::cost_beaters(&rules_ex, groups, &id, first).into_iter()).next(),
-                }
+                && clear(groups, &id, first, best)
             {
-                offers.push(json!({"job": id, "entry": won, "on": on, "cheaper": !better}));
+                offers.push(json!({"job": id, "entry": best, "on": on}));
             }
             j["entries"] = own.into();
         }
@@ -253,6 +228,17 @@ fn pick(
     rec: &mut Value,
     ready: bool,
 ) -> Vec<Value> {
+    // One held since before the job's own benchmark chose is chosen afresh, once, unless it's the one
+    // the user switched back to.
+    if ready && rec["scored"] != true && rank::scored_on_main(id) {
+        let theirs = same(&rec["undo"]["held"]["from"], &rec["first"]);
+        if let Some(o) = rec.as_object_mut().filter(|_| !theirs) {
+            for k in ["first", "from", "undo"] {
+                o.remove(k);
+            }
+        }
+        rec["scored"] = true.into();
+    }
     for k in ["first", "from"] {
         let (agent, model) = (str_of(&rec[k], "agent"), str_of(&rec[k], "model"));
         if let Some(now) = renamed::renamed(saved, groups, agent, model) {
@@ -269,7 +255,6 @@ fn pick(
         rec.as_object_mut().map(|o| o.remove("from"));
     }
     let skip = listed_in(rec, "back");
-    let rules_ex = rules_without(rules, groups, &skip);
     let mut order = ranked(rules, groups, id, &[]);
     // One the user switched back from never comes first again, unless it's all that's left; it
     // stays a backup.
@@ -286,12 +271,7 @@ fn pick(
             Some(f) => {
                 let can = usable(rules, groups, id, f);
                 let out_tier = can == Some(true) && !rank::in_best_tier(rules, groups, id, f);
-                if can == Some(false)
-                    || out_tier
-                    || can.is_some()
-                        && (clear(rules, groups, id, f, &best)
-                            || cost_beaten(&rules_ex, groups, id, f))
-                {
+                if can == Some(false) || out_tier || can.is_some() && clear(groups, id, f, &best) {
                     // Still unread, the move is told from the model the user last knew of.
                     let known = Some(&rec["from"]).filter(|w| {
                         w.is_object()
@@ -438,15 +418,6 @@ pub(in crate::routing) fn answer(
         ("take", None) => return Err(format!("{name} has no offer to take.")),
         ("dismiss", Some(entry)) => {
             add(&mut rec, "dismissed", vec![key(groups, &entry)]);
-            if let Some(first) = j["entries"].as_array().and_then(|a| a.first())
-                && !clear(&rules, groups, job, first, &entry)
-            {
-                let beaters = rank::cost_beaters(&rules, groups, job, first)
-                    .into_iter()
-                    .map(|e| key(groups, &e))
-                    .collect();
-                add(&mut rec, "dismissed", beaters);
-            }
         }
         ("dismiss", None) => return Ok(()),
         ("undo", _) => match undo {

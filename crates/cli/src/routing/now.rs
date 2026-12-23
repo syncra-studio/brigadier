@@ -124,7 +124,7 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
                     true => (json!({"text": "Doesn't make images", "off": true}), true),
                     false => state(&snap, groups, &rules, e),
                 };
-            entry_state["points"] = jobs::rank::points(&rules, groups, str_of(j, "id"), e).into();
+            entry_state["points"] = jobs::rank::points(groups, str_of(j, "id"), e).into();
             let key = format!("{agent}/{id}");
             if i >= tried.len() {
                 entries.entry(key).or_insert(entry_state);
