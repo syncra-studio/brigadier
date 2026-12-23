@@ -4,7 +4,7 @@
 // built by its own Vite and plugins; any other by a Vite fetched once into the cache folder, on the project's own packages.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
+import { syncBuiltinESMExports } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -25,8 +25,8 @@ const above = function* (dir) {
 const json = (file) => {
   // Comments and trailing commas out, strings kept whole: a tsconfig has both, and its "@/*" looks like a comment.
   const kept = (re) => (text) => text.replace(re, (m) => (m[0] === '"' ? m : ""));
-  const bare = kept(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/.*/g)(readFileSync(file, "utf8"));
-  return JSON.parse(kept(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g)(bare).replace(/^\uFEFF/, ""));
+  const bare = kept(/"(?:\\.|[^"\\])*"|\/\*.*?\*\/|\/\/[^\n]*/gs)(readFileSync(file, "utf8"));
+  return JSON.parse(kept(/"(?:\\.|[^"\\])*"|,(?=\s*(?:\}|\]))/g)(bare).replace(/^\uFEFF/, ""));
 };
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 class Plain extends Error {}
@@ -34,11 +34,13 @@ class Plain extends Error {}
 // The project: its packages, and what builds it.
 const files = existsSync(root) ? readdirSync(root) : [];
 const file = (...starts) => files.find((f) => starts.some((s) => f.startsWith(s)));
-const home = [...above(root)].find((d) => existsSync(join(d, ".git"))) ?? root;
-const packageDir = [...above(root)].find((d) => inside(home, d) && existsSync(join(d, "package.json")));
-const manifest = packageDir ? json(join(packageDir, "package.json")) : {};
-const deps = { ...manifest.peerDependencies, ...manifest.devDependencies, ...manifest.dependencies };
-const req = createRequire(join(root, "package.json"));
+// Its repository or its workspace, whose other packages an app may use.
+const top = (d) => [".git", "pnpm-workspace.yaml", "nx.json"].some((f) => existsSync(join(d, f))) || (existsSync(join(d, "package.json")) && json(join(d, "package.json")).workspaces);
+const home = [...above(root)].find(top) ?? root;
+const manifests = [...above(root)].filter((d) => inside(home, d) && existsSync(join(d, "package.json"))).map((d) => json(join(d, "package.json")));
+const depsOf = (m) => ({ ...m.peerDependencies, ...m.devDependencies, ...m.dependencies });
+const deps = Object.assign({}, ...manifests.map(depsOf).reverse());
+const own = existsSync(join(root, "package.json")) ? depsOf(manifests[0]) : {};
 
 /** An installed package's folder, as `from` finds it. */
 const dirOf = (name, from = root) => {
@@ -48,7 +50,7 @@ const dirOf = (name, from = root) => {
 const versionOf = (dir) => dir && json(join(dir, "package.json")).version;
 /** Imports an installed package, or a part of it, as `from` finds it: Node alone resolves only from this file. */
 async function load(id, from = root) {
-  const [, name, sub] = /^((?:@[^/]+\/)?[^/]+)(.*)$/.exec(id);
+  const [, name, sub] = /^((?:@.+?\/)?[^/]+)(.*)$/.exec(id);
   const dir = dirOf(name, from);
   if (!dir) throw new Plain(`This project's package ${name} is not installed. Install the project's packages, then try again.`);
   const { exports: e, main } = json(join(dir, "package.json"));
@@ -59,9 +61,8 @@ async function load(id, from = root) {
 const plugin = async (id, from) => ((m) => m.default?.default ?? m.default ?? m)(await load(id, from));
 
 // In a monorepo that keeps its packages at the top, only an app's own files tell what it is.
-const ownPackages = packageDir === root;
-const is = (name, config) => name in deps && (ownPackages || !!file(config));
-const angular = "@angular/core" in deps && (ownPackages || [...above(root)].some((d) => existsSync(join(d, "angular.json"))) || (file("project.json") && /angular/.test(readFileSync(join(root, "project.json"), "utf8"))));
+const is = (name, config) => name in own || (name in deps && !!file(config));
+const angular = "@angular/core" in own || ("@angular/core" in deps && ([...above(root)].some((d) => existsSync(join(d, "angular.json"))) || (file("project.json") && /angular/.test(readFileSync(join(root, "project.json"), "utf8")))));
 const kind = is("next", "next.config") ? "next"
   : is("nuxt", "nuxt.config") ? "nuxt"
   : is("astro", "astro.config") ? "astro"
@@ -111,7 +112,7 @@ async function kit(packages) {
 }
 
 /** The paths of the project's tsconfig or jsconfig, with what it extends and refers to: [prefix, suffix, targets]. */
-function tsPaths() {
+function tsPaths(folder) {
   const found = [];
   const seen = new Set();
   let base = null;
@@ -130,10 +131,18 @@ function tsPaths() {
     for (const u of [up].flat()) if (u.startsWith(".")) read(resolve(dir, u.endsWith(".json") ? u : `${u}.json`));
     for (const { path } of references) read(resolve(dir, path.endsWith(".json") ? path : join(path, "tsconfig.json")));
   };
-  for (const name of ["tsconfig.json", "jsconfig.json", "tsconfig.app.json", "tsconfig.base.json"]) read(join(root, name));
+  for (const name of ["tsconfig.json", "jsconfig.json", "tsconfig.app.json", "tsconfig.base.json"]) read(join(folder, name));
   return { paths: found.sort((a, b) => b[0].length - a[0].length), base, jsx };
 }
-const ts = tsPaths();
+const ts = tsPaths(root);
+const others = new Map();
+/** The paths a file goes by: the app's, or its own package's elsewhere in the workspace. */
+const pathsOf = (at) => {
+  const dir = inside(root, at) ? null : [...above(dirname(at))].find((d) => inside(home, d) && existsSync(join(d, "tsconfig.json")));
+  if (!dir) return ts;
+  if (!others.has(dir)) others.set(dir, tsPaths(dir));
+  return others.get(dir);
+};
 
 const IMAGE = /\.(svg|png|jpe?g|gif|webp|avif|ico)$/i;
 const MIME = { svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", ico: "image/x-icon", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf", mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", wav: "audio/wav" };
@@ -145,17 +154,19 @@ const leftOut = new Set();
 const common = {
   name: "mockup",
   enforce: "pre",
-  // A part the page itself loads later is wanted; one a component would is left out, and draws nothing.
+  // A part the page itself loads later is wanted, and so is one a plugin makes; one a component would is left out, and
+  // draws nothing.
   resolveDynamicImport(id, importer) {
-    if (importer && inside(dirname(entry), importer.split("?")[0])) return null;
+    if ((importer && inside(dirname(entry), importer.split("?")[0])) || String(id).startsWith("virtual:")) return null;
     leftOut.add(typeof id === "string" ? id : "(computed)");
     return LEFT_OUT;
   },
   async resolveId(id, importer, options) {
     if (id === LEFT_OUT) return id;
     if (!importer || /^[./\0]/.test(id) || importer.includes("/node_modules/")) return null;
-    const tries = ts.paths.filter(([a, b]) => (b === undefined ? id === a : id.startsWith(a) && id.endsWith(b))).flatMap(([a, b, to]) => to.map((t) => t.replace("*", () => id.slice(a.length, id.length - (b?.length ?? 0)))));
-    if (ts.base) tries.push(join(ts.base, id));
+    const { paths, base } = pathsOf(importer.split("?")[0]);
+    const tries = paths.filter(([a, b]) => (b === undefined ? id === a : id.startsWith(a) && id.endsWith(b))).flatMap(([a, b, to]) => to.map((t) => t.replace("*", () => id.slice(a.length, id.length - (b?.length ?? 0)))));
+    if (base) tries.push(join(base, id));
     for (const at of tries) {
       const hit = await this.resolve(at, importer, { ...options, skipSelf: true });
       if (hit) return hit;
@@ -200,6 +211,7 @@ export default new Proxy({}, { get: (_, name) => (o = {}) => { const family = St
   astro: {
     // A picture stays as it is: what would resize it runs on a server.
     "virtual:image-service": 'import whole from "astro/assets/services/noop"; const { transform, parseURL, ...service } = whole; export default { ...service, getURL: ({ src }) => src?.src ?? src };',
+    "virtual:astro:logger": 'export default null; export const level = "error";',
   },
   native: {
     "expo-router": `${REACT} import { Text } from "react-native"; const Pass = ({ children }) => typeof children === "function" ? null : children ?? null; const None = () => null;
@@ -235,11 +247,11 @@ const webpackWays = (vite, jsx) => ({
     const [at] = id.split("?");
     if (at.includes("/node_modules/") || !/\.[cm]?[jt]sx?$/.test(at)) return null;
     // A server action's file never reaches a browser: only its names do.
-    if (/^(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*["']use server["']/.test(code)) {
+    if (/^(?:\s|\/\/[^\n]*|\/\*.*?\*\/)*(?:"|')use server/s.test(code)) {
       const names = [...code.matchAll(/export\s+(?:async\s+)?(?:function|const|let)\s+([\w$]+)/g)].map((m) => `export const ${m[1]} = async () => {};`);
       return { code: `${names.join("\n")}\nexport default async () => {};`, map: null };
     }
-    let text = code.replace(/import\s*\{([^}]*)\}\s*from\s*["']next\/font\/google["'];?/g, (_, names) => `import mockupFonts from "next/font/google"; const {${names.replace(/\s+as\s+/g, ": ")}} = mockupFonts;`);
+    let text = code.replace(/import\s*\{([^}]*)\}\s*from\s*(?:"|')next\/font\/google["'];?/g, (_, names) => `import mockupFonts from "next/font/google"; const {${names.replace(/\s+as\s+/g, ": ")}} = mockupFonts;`);
     if (/["']next\/font\/local["']/.test(text)) text = text.replace(/\b(src|path)(\s*:\s*)(["'])(\.{0,2}\/[^"']+)\3/g, (_, key, colon, q, p) => `${key}${colon}new URL(${q}${p}${q}, import.meta.url).href`);
     if (at.endsWith(".js") && /<[A-Za-z>]/.test(text)) return vite.transformWithOxc(text, at, { lang: "jsx", jsx });
     return text === code ? null : { code: text, map: null };
@@ -389,7 +401,7 @@ async function tailwind(config, packages) {
   const dir = dirOf("tailwindcss");
   if (!dir || [config.plugins].flat(9).some((p) => p?.name?.startsWith("@tailwindcss/vite"))) return;
   const at = [...above(root)].filter((d) => inside(home, d)).flatMap((d) => readdirSync(d).filter((f) => /^(postcss\.config\.|\.postcssrc)/.test(f)).map((f) => join(d, f)))[0];
-  if (at || manifest.postcss) {
+  if (at || manifests[0]?.postcss) {
     // Next takes its plugins as names in a list, which PostCSS's own reader does not.
     const found = at && /\.[cm]?js$/.test(at) ? (await import(pathToFileURL(at).href)).default : null;
     if (!Array.isArray(found?.plugins)) return;
@@ -449,13 +461,14 @@ async function setUp() {
     config.plugins = (await flat(config.plugins)).filter((p) => !/^(virtual:astro:|@astro\/|astro-manifest|astro:(environment|routes|static-paths|app|server|adapter|scripts|container|chromedevtools|dev-|hmr|head|html|integration|watcher))/.test(p.name));
     // Astro empties its own components and pictures for a browser. Asked as a server, it makes them, and its container
     // draws them on the page.
+    const but = (on, key, value) => new Proxy(on, { get: (_, k) => (k === key ? value : typeof on[k] === "function" ? on[k].bind(on) : on[k]) });
     const asServer = (name, hook) => {
       const on = config.plugins.find((p) => p.name === name)?.[hook];
       const run = on?.handler;
       if (run) on.handler = function (...args) {
-        const { name, mode, config } = this.environment;
-        const environment = { name, mode, config: { ...config, consumer: "server" } };
-        return run.apply(new Proxy(this, { get: (from, key) => (key === "environment" ? environment : typeof from[key] === "function" ? from[key].bind(from) : from[key]) }), args);
+        const { environment } = this;
+        const server = but(but(environment, "config", but(environment.config, "consumer", "server")), "name", "ssr");
+        return run.apply(but(this, "environment", server), args);
       };
     };
     asServer("astro:build", "transform");
@@ -562,7 +575,7 @@ function biggest(outputs) {
   for (const o of outputs) {
     if (o.fileName.endsWith(".css")) add("styles", Buffer.byteLength(o.source));
     for (const [id, m] of Object.entries(o.modules ?? {})) {
-      const inPackage = /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(id);
+      const inPackage = /.*\/node_modules\/((?:@.+?\/)?[^/]+)/.exec(id);
       add(inPackage?.[1] ?? (id.startsWith("\0") ? "its build's helpers" : relative(root, id.split("?")[0])), m.renderedLength);
     }
   }
@@ -573,7 +586,7 @@ async function pack() {
   if (!existsSync(entry)) throw new Plain(`There is no page at ${entry}.`);
   const html = readFileSync(entry, "utf8");
   // A page that needs nothing beside it is one file already.
-  if (!/\b(src|href|srcset|poster)\s*=\s*["']?(?!https?:|\/\/|data:|#|mailto:|tel:|["'\s>])|\bimport\b|url\(\s*["']?(?!https?:|\/\/|data:|#)|type\s*=\s*["']?module/i.test(html)) {
+  if (!/\b(src|href|srcset|poster)\s*=\s*(?:"|')?(?!https?:|\/\/|data:|#|mailto:|tel:|["'\s>])|\bimport\b|url\(\s*(?:"|')?(?!https?:|\/\/|data:|#|"|')|type\s*=\s*(?:"|')?module/i.test(html)) {
     fs.mkdirSync(dirname(out), { recursive: true });
     fs.copyFileSync(entry, out);
     return { biggest: [] };
@@ -591,7 +604,7 @@ async function pack() {
   const result = await vite.build({
     ...config, root, configFile: false, base: "/", mode: "production", logLevel: "error", clearScreen: false, cacheDir: join(tmpdir(), "brigadier-mockup-vite"),
     plugins: [common, ...[config.plugins].flat(), { name: "mockup-end", configResolved: (c) => void (publicDir = c.publicDir) }],
-    environments: undefined, builder: undefined, ssr: undefined,
+    environments: { ssr: {} }, builder: undefined, ssr: undefined,
     build: {
       write: false, assetsInlineLimit: 1e9, cssCodeSplit: false, modulePreload: false, copyPublicDir: false, reportCompressedSize: false, target: "esnext",
       rollupOptions: { input: entry, shimMissingExports: true, output: Number.parseInt(vite.version) >= 8 ? { codeSplitting: false } : { inlineDynamicImports: true } },
@@ -608,9 +621,9 @@ function reason(e) {
   if (e instanceof Plain) return e.message;
   const first = e.errors?.[0] ?? e;
   const said = stripVTControlCharacters(String(first.message ?? first)).trim();
-  const missing = /(?:failed to resolve import|Could not resolve|Cannot find (?:module|package)) ["']([^"']+)["'](?:[^\n]*? (?:from|in|imported from) ["']?([^"'\n]+?)["']?(?:\.? |\.?$))?/im.exec(said);
+  const missing = /(?:failed to resolve import|Could not resolve|Cannot find (?:module|package)) ["']([^"']+)["'](?:[^\n]*? (?:from|in) (["']?)([^\n]+?)\2(?:\. |\.?$))?/im.exec(said);
   const at = (p) => (p ? ` in ${relative(root, p.split("?")[0]) || p}` : "");
-  if (missing) return `Could not find "${missing[1]}", which the page needs${at(missing[2] ?? first.id)}.`;
+  if (missing) return `Could not find "${missing[1]}", which the page needs${at(missing[3] ?? first.id)}.`;
   const lines = said.split("\n").map((l) => l.trim()).filter((l) => l && !/^(Build failed with|\[plugin)/i.test(l));
   return `The project's parts did not build${at(first.id ?? first.loc?.file)}: ${(lines[0] ?? "no reason given").slice(0, 400)}`;
 }
