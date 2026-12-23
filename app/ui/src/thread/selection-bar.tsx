@@ -101,10 +101,11 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
     let pressed = false;
     /** The press under way changed the selection. */
     let touched = false;
-    // Writing more of a reply replaces its last words' text, which drops a selection in them: put back before it's drawn.
+    // Writing more of a reply replaces its last words' text, which drops a selection in them: put back before it's drawn,
+    // unless a field has taken the focus, and the selection with it.
     const written = new MutationObserver(() => {
       const root = scroller();
-      if (root && pick && !same(picked(root)?.pick ?? null, pick)) reselect(root, pick);
+      if (root && pick && !document.activeElement?.matches("input, textarea, [contenteditable=true]") && !same(picked(root)?.pick ?? null, pick)) reselect(root, pick);
     });
     const show = () => setShown(pick && { pick, text: getSelection()!.toString() });
     const changed = () => {
