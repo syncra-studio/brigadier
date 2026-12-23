@@ -73,8 +73,8 @@ export function Count({ children }: { children: number | string }) {
 }
 
 /** A folder's icon, its closed and open shapes one over the other: opening, its flap tips open and pops; closing, it tucks back. */
-export const FolderShape = ({ open, className }: { open: boolean; className?: string }) => (
-  <span data-open={open || undefined} className={cx("folder-flap shrink-0 text-muted-foreground", className)}>
+export const FolderShape = ({ open }: { open: boolean }) => (
+  <span data-open={open || undefined} className="folder-flap shrink-0 text-muted-foreground">
     <FolderIcon />
     <FolderOpen />
   </span>
@@ -83,12 +83,14 @@ export const FolderShape = ({ open, className }: { open: boolean; className?: st
 /** Whether a live folder's rows are drawn in its card, not in a peek. */
 export const InCard = createContext(false);
 
-/** A live folder's icon: the folder with its corner cut away for a small mark of what fills it. */
-export function LiveIcon({ live, open }: { live: Pick<Live, "kind">; open: boolean }) {
+/** A live folder's icon, the same open and closed: the folder with its corner cut away for a small mark of what fills it. */
+export function LiveIcon({ live }: { live: Pick<Live, "kind"> }) {
   const Mark = live.kind === "runs" ? Clock : PullRequestOpen;
   return (
     <span className="relative flex shrink-0 text-muted-foreground">
-      <FolderShape open={open} className="live-cut" />
+      <span className="live-cut flex">
+        <FolderIcon />
+      </span>
       <span className="absolute -end-0.5 -bottom-0.5 flex">
         <Mark className="size-2.5" />
       </span>
@@ -221,7 +223,7 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
               }
             >
               <NavRow aria-expanded={open} onClick={toggle} className="group-hover/row:pe-8 group-has-data-popup-open/row:pe-8">
-                <LiveIcon live={{ kind }} open={open} />
+                <LiveIcon live={{ kind }} />
                 <span className="min-w-0 flex-1 truncate font-semibold">{title}</span>
                 <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
                   {!open && mark}

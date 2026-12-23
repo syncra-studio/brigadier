@@ -143,7 +143,7 @@ function PinTile({
   } else if (pin.kind === "folder") {
     const folder = folders.find((each) => each.id === pin.folder);
     fullLabel = folder?.name || pin.label;
-    icon = folder?.live ? <LiveIcon live={folder.live} open={false} /> : <FolderIcon aria-hidden />;
+    icon = folder?.live ? <LiveIcon live={folder.live} /> : <FolderIcon aria-hidden />;
   } else if (pin.kind === "settings") {
     fullLabel = pin.label;
     // An extension's page wears the extension's own picture and colour, as its row in the sheet does.

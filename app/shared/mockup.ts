@@ -94,6 +94,8 @@ export type Board = {
   pins: BoardPin[];
   /** The direction picked to build. */
   picked?: string | null;
+  /** Its work ended, however it did, since the user last had its tab in front. */
+  unseen?: boolean;
   startedAt: number;
   /** The thread row of its card, to go back to it. */
   n?: number;
@@ -106,6 +108,7 @@ export type BoardAsk =
   | { verb: "build"; frame: string }
   | { verb: "version"; frame: string; to: number }
   | { verb: "ideas"; feature: number }
+  | { verb: "seen"; feature: number }
   | { verb: "retry"; frame: string }
   | { verb: "wake"; frame: string }
   | { verb: "stop"; frame?: string }
@@ -123,8 +126,6 @@ export type BoardStatus =
 
 /** At work: the tab spins and the board's row can be stopped. */
 export const statusWorks = (status: BoardStatus) => status.phase === "drawing" || status.phase === "building";
-/** Waiting on the user: a pick, or work that stopped. */
-export const statusWaits = (status: BoardStatus) => status.phase === "ready" || status.phase === "stopped";
 
 /** A stopped direction drawn far enough to play and build. */
 export const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state === "stopped" && f.drawn > 0);

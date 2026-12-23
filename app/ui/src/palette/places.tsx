@@ -146,7 +146,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
       id: `folder:${folder.id}`,
       title: folder.name,
       also: "folder",
-      icon: folder.live ? <LiveIcon live={folder.live} open={folder.open} /> : folder.open ? <FolderOpen /> : <Folder />,
+      icon: folder.live ? <LiveIcon live={folder.live} /> : folder.open ? <FolderOpen /> : <Folder />,
       place: (folder.project && projectOf.get(folder.project)?.name) || (spaces.list.find((each) => each.id === folder.space)?.name ?? "Folder"),
       typed: true,
       run: () => openFolder(folder),

@@ -72,6 +72,13 @@ export function stepVersion(session: string, frame: string, to: number): Promise
   );
 }
 
+/** Its tab is in front: its dot goes at once, and stays gone once Rust has it. */
+export function seeBoard(session: string, feature: number): void {
+  const root = wholeBoard(session);
+  if (root) setBoard(session, mapFeatures(root, (each) => (featureId(each) === feature ? { ...each, unseen: false } : each)));
+  void daemonRun(["mockup", session, "seen", JSON.stringify({ feature })]);
+}
+
 /** Asks for two more ideas beside the current drawing(s) in `feature`. */
 export async function moreIdeas(session: string, feature: number): Promise<boolean> {
   setView(session, (view) => ({ ideasPending: { ...view.ideasPending, [feature]: true } }));

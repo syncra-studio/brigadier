@@ -6,27 +6,32 @@ import { boardStatus, type Board } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
-import { SidebarClock } from "../icons";
+import { SidebarClock, SidebarError } from "../icons";
 import { Grid } from "../icons/tab";
 import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
-import { setView, useBoardOf, useFeaturesOf, useViewOf } from "./board";
+import { seeBoard } from "./acts";
+import { useBoardOf, useFeaturesOf } from "./board";
 import { BoardCard } from "./card";
 
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
 export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
 
 /** On a Mockups tab, in short words what that app area is doing, then the session tabs' own marks for it: a spinner while it draws or builds,
- *  a usage limit's grey clock while it waits on one, the blue dot once it waits on the user and the tab hasn't been looked at since, else nothing. */
+ *  a usage limit's grey clock while it waits on one, and once that ended, till the tab is looked at, a failure's red mark or the blue dot. */
 export function BoardTabMark({ session, feature, selected }: { session: string; feature?: number; selected: boolean }) {
   const fid = useBoardOf(session, (board) => (board ? featureId(board) : (feature ?? 0)), feature);
-  const unseen = useViewOf(session, (view) => !!view.unseen[fid]);
+  const unseen = useBoardOf(session, (board) => !!board?.unseen, feature);
   const unread = unseen && !selected;
   const phase = useBoardOf(session, (board) => (board ? boardStatus(board).phase : undefined), feature);
   const words = useBoardOf(session, (board) => (board ? statusWords(boardStatus(board)) : ""), feature);
+  const failed = useBoardOf(session, (board) => {
+    const status = board && boardStatus(board);
+    return status?.phase === "stopped" && status.failed;
+  }, feature);
   const short = useBoardOf(session, (board) => (board ? tabWords(boardStatus(board), unread) : ""), feature);
   useEffect(() => {
-    if (selected && unseen) setView(session, (view) => ({ unseen: { ...view.unseen, [fid]: false } }));
+    if (selected && unseen) seeBoard(session, fid);
   }, [selected, unseen, session, fid]);
   const mark =
     phase === "drawing" || phase === "building" ? (
@@ -34,6 +39,10 @@ export function BoardTabMark({ session, feature, selected }: { session: string; 
     ) : phase === "waiting" ? (
       <span role="img" aria-label={words} className={ROW_SLOT}>
         <SidebarClock className="size-icon-md text-muted-foreground" />
+      </span>
+    ) : unread && failed ? (
+      <span role="img" aria-label={words} className={ROW_SLOT}>
+        <SidebarError className="size-icon-md rotate-180 text-destructive" />
       </span>
     ) : (
       unread && <SidebarMark mark="unread" label={words} />

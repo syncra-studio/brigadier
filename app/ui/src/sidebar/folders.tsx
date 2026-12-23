@@ -81,7 +81,7 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
   const live = useLive(folder, rows, props.row, step + 1);
   const hasCount = live?.count != null && live.count !== 0 && live.count !== "";
   const menu = <FolderMenuItems folder={folder} entry={entry} live={live} />;
-  const icon = folder.live ? <LiveIcon live={folder.live} open={folder.open} /> : <FolderShape open={folder.open} />;
+  const icon = folder.live ? <LiveIcon live={folder.live} /> : <FolderShape open={folder.open} />;
   // The open chat shows under its folder closed too.
   const kept = rows.find((each) => each.id === active);
   return (

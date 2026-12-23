@@ -28,7 +28,7 @@ export function tabWords(status: BoardStatus, unread: boolean): string {
     case "stopped":
       return unread ? (status.failed ? "Failed" : "Stopped") : "";
     case "built":
-      return "";
+      return unread ? "Built" : "";
   }
 }
 /** Once a direction is picked, the feature's others are drawn dimmed. A board from before features may hold several in one,

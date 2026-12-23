@@ -10,8 +10,8 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
-import { boardTabTitle, featureId } from "../../../shared/board";
-import { useBoardOf, useViewOf } from "../mockup/board";
+import { boardTabTitle } from "../../../shared/board";
+import { useBoardOf } from "../mockup/board";
 import { BoardTabMark } from "../mockup/board-card";
 import { useScheduled } from "../scheduled/store";
 import { PinMenuItem } from "../sidebar/pin-menu";
@@ -112,8 +112,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
   const scheduleName = tab.target ? schedules?.find((each) => each.id === tab.target)?.name : SCHEDULE_WORDS.new;
   // Each Mockups tab shows one app area (feature) by `target`, named after it; no target is the front feature.
   const mockupFeature = tab.kind === "mockups" && tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined;
-  const mockupId = useBoardOf(owner, (board) => (board ? featureId(board) : (mockupFeature ?? 0)), mockupFeature);
-  const mockupUnread = useViewOf(owner, (view) => tab.kind === "mockups" && !selected && !!view.unseen[mockupId]);
+  const mockupUnread = useBoardOf(owner, (board) => tab.kind === "mockups" && !selected && !!board?.unseen, mockupFeature);
   const feature = useBoardOf(owner, (board) => (tab.kind === "mockups" && board?.title) || "", mockupFeature);
   const mockupLabel = useBoardOf(owner, (board) => (tab.kind === "mockups" ? boardTabTitle(board, mockupUnread) : ""), mockupFeature);
   const name = tab.kind === "schedule" ? scheduleName ?? TAB_KINDS.schedule.name : tab.kind === "note" ? note : tab.kind === "notes" || tab.kind === "scheduled" ? TAB_KINDS[tab.kind].name : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : tab.kind === "mockups" ? feature || TAB_KINDS.mockups.name : tabName(tab);

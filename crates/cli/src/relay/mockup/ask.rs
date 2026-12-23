@@ -223,6 +223,11 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                 }
                 return Ok(Then::Stop(live, back));
             }
+            // Its tab came in front.
+            "seen" => {
+                b.unseen &= feature_of(v) != Some(u64::from(b.id));
+                return Ok(Then::Nothing);
+            }
             // Step to a kept version (1..=versions) and put its files back so the page reloads.
             "version" => {
                 let frame = frame_of(v)?;

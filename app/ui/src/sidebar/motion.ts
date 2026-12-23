@@ -116,8 +116,8 @@ export function fold(box: HTMLElement, open: boolean, rest: string | null, shut:
   const row = rest && list.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(rest)}"]`);
   const motion = open ? FOLDER.open() : row ? FOLDER.closeOnOpenChat() : FOLDER.close();
   const full = list.offsetHeight;
-  // With the hair over it.
-  const small = row ? row.offsetHeight + 1 : 0;
+  // With the room round its list.
+  const small = row ? row.offsetHeight + full - (list.firstElementChild as HTMLElement).offsetHeight : 0;
   // Its rows cascade out from under it and tuck back, but not round the chat that stays.
   const rows = row ? [] : [...list.querySelectorAll<HTMLElement>(":scope > ul > li")];
   const under = { translate: `0px ${row ? list.getBoundingClientRect().top + 1 - row.getBoundingClientRect().top : -SLIDE}px`, opacity: row ? "1" : "0" };
