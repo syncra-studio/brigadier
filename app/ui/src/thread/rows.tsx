@@ -12,7 +12,8 @@ import { ForkAction, ForkedLine } from "../session/fork";
 import { FailedNotice, GoOn, PluginSignIn } from "../session/notices";
 import { SetupRow } from "../components/thread/setup";
 import { DrawBoundary } from "../components/thread/error-state";
-import { ImageRow } from "../components/thread/image";
+import { Files } from "../components/thread/files";
+import { Pictures } from "../components/thread/pictures";
 import { PeerRow } from "../peers/live";
 import { OvernightRow } from "../sessions/overnight-row";
 import { TeamRow } from "../workers/live";
@@ -46,6 +47,8 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <AnswerMarks text={props.item.text} time={props.item.sentAt} fork={fork} older={props.older} />
       ) : props.type === "work" ? (
         <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} open={props.open} onToggle={props.onToggle} />
+      ) : props.type === "files" ? (
+        <Files {...props.made} />
       ) : props.type === "group" ? (
         <GroupLine {...props} />
       ) : props.item.kind === "switch" ? (
@@ -68,8 +71,8 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <SideLine item={props.item} />
       ) : props.item.kind === "forked" ? (
         <ForkedLine item={props.item} />
-      ) : props.item.kind === "image" ? (
-        <ImageRow item={props.item} />
+      ) : props.pictures ? (
+        <Pictures pictures={props.pictures} retry />
       ) : props.item.kind === "a2ui" ? (
         <A2uiRow item={props.item} />
       ) : props.item.kind === "notice" && "why" in props.item ? (

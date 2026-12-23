@@ -75,6 +75,9 @@ impl Thread {
     /// A worker's routing hold [D2028, D342]: Rust's question card for the user, closed by the
     /// user's answer.
     pub(super) fn hold(&mut self, item: &Value, ts: u64) {
+        if item["event"] == "made" {
+            return self.made(item);
+        }
         if matches!(item["event"].as_str(), Some("account" | "unsummarized")) {
             return self.account_note(item);
         }

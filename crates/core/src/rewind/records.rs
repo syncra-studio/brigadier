@@ -26,7 +26,7 @@ pub fn switched(spec: &Spec, f: &Fold, cid: &str) {
         .chain(super::repos::stores(spec))
     {
         if let Ok(before) = store.capture() {
-            let _ = store.save(cid, &Record { before, end: None });
+            let _ = store.save(cid, &Record { before, ..Record::default() });
         }
     }
 }

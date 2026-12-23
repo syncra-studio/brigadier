@@ -5,12 +5,12 @@ import { Text, View } from "react-native";
 import { liveLine, STILL_STARTING } from "../../../../app/shared/session/turn";
 import { lists } from "../../mac/mac";
 import type { Item, Turn } from "../../../../app/shared/thread";
-import { type Group, running, type StepLine } from "../../../../app/shared/lines";
+import { type Group, type Picture, running, type StepLine } from "../../../../app/shared/lines";
 import { groupRowMeta, handoffStatusWords } from "../../../../app/shared/thread-rows";
 import { DialogButton } from "../../Button";
 import { sheet } from "../../sheets/open";
 import { StateDot } from "../../StateDot";
-import { color } from "../../theme";
+import { color, space } from "../../theme";
 import { useThreadSession } from "../session-context";
 import { ApprovalRow, QuestionRow } from "./asks";
 import { BoardLineRow, BoardRow } from "./board";
@@ -28,7 +28,7 @@ import { ShellRow, ToolFixLine, ToolRow } from "./tool";
  * One item's row. `step` marks one of an opened group's steps, a command saying its line alone [D95]; `actions`
  * false keeps a final answer's marks off it, for the marks line under it to draw.
  */
-export function Body({ item, turn, step, actions = true, batch, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
+export function Body({ item, turn, step, actions = true, batch, pictures, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; pictures?: Picture[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
   switch (item.kind) {
     case "group":
       return null;
@@ -77,7 +77,7 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
     case "forked":
       return <ForkedLine item={item} />;
     case "image":
-      return <ImageRow item={item} />;
+      return <View style={{ gap: space(3) }}>{(pictures ?? [item]).map((each) => <ImageRow key={each.id} item={each} />)}</View>;
     case "browser_handoff":
       return <HandoffRow item={item} />;
     default:

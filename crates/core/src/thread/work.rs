@@ -37,6 +37,27 @@ impl Thread {
             .and_then(|i| i["text"].as_str().map(String::from))
     }
 
+    /// The files a turn made (`rewind::made`), on the block its rows went into: its reply starts with them.
+    pub(super) fn made(&mut self, item: &Value) {
+        let start = self.starts.iter().rfind(|s| item["turn"] == s.0.as_str());
+        let Some(at) = start.and_then(|s| self.turns.iter().rposition(|t| t["id"] == s.1.as_str()))
+        else {
+            return;
+        };
+        for k in ["files", "folders"] {
+            let new = item[k].as_array().cloned().unwrap_or_default();
+            let mut all = self.turns[at]["made"][k]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            // One made again by the block's next turn is there once.
+            all.retain(|old| !new.iter().any(|n| n["path"] == old["path"]));
+            all.extend(new);
+            self.turns[at]["made"][k] = all.into();
+        }
+        self.changed_turns.insert(at);
+    }
+
     /// The newest block that ended without a reply, with only turns nobody sees after it.
     pub(super) fn last_silent(&mut self) -> Option<Open> {
         let aside = self.aside.take();

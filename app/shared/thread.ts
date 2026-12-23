@@ -89,7 +89,13 @@ export type Turn = {
   workStart?: number | null;
   /** Live: it has a row its header can shut away. */
   liveFoldable?: boolean;
+  /** The files it made that aren't code, noted once it ended: its reply starts with them. */
+  made?: { files: MadeFile[]; folders: MadeFolder[] };
 };
+/** `root`: the folder it worked in, gone with a worktree; both paths absolute. */
+export type MadeFile = { path: string; root: string; bytes: number };
+/** Too many to list: `n` of them somewhere in `path`. */
+export type MadeFolder = { path: string; root: string; n: number; kind: "screenshots" | "pictures" | "files" };
 
 /** What a step of work did, provider-neutral. */
 export type StepKind = "read" | "edit" | "list" | "search" | "run" | "web" | "agent" | "skill" | "other";

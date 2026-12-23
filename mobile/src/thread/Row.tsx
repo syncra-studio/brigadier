@@ -23,6 +23,8 @@ const ENTER = FadeIn.duration(180);
 export const Row = memo(function Row({ line, onToggle, dated, fresh, session, mac }: { line: Line; onToggle: (id: string) => void; dated?: boolean; fresh?: boolean; session?: string; mac?: string }) {
   // A widget's response is shown on its widget: a computer yet to update still sends a message for it.
   if (line.type === "item" && line.item.kind === "message" && line.item.draft?.a2ui) return null;
+  // Those are on the computer, for its own file manager to show.
+  if (line.type === "files") return null;
   const at = dated && line.type === "item" && line.item.kind === "message" ? line.item.sentAt : undefined;
   return (
     <Reanimated.View entering={fresh ? ENTER : undefined} style={{ paddingTop: GAPS[line.gap] }}>
@@ -39,7 +41,7 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         ) : line.item.kind === "a2ui" ? (
           <A2uiRow item={line.item} session={session} mac={mac} />
         ) : (
-          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
+          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} pictures={line.pictures} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
         )}
       </DrawBoundary>
     </Reanimated.View>
