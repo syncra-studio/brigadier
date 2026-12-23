@@ -89,11 +89,17 @@ impl Store {
     fn attached(&self, path: &str) -> bool {
         let file = self.cwd().join(path);
         let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
-        let sent = fs::read_dir(sent(&self.dir)).into_iter().flatten().flatten();
-        (sent.flat_map(|e| fs::read_dir(e.path())).flatten().flatten())
-            .map(|e| e.path())
-            .filter(|theirs| size(theirs) == size(&file))
-            .any(|theirs| matches!((fs::read(theirs), fs::read(&file)), (Ok(a), Ok(b)) if a == b))
+        let sent = fs::read_dir(sent(&self.dir))
+            .into_iter()
+            .flatten()
+            .flatten();
+        (sent
+            .flat_map(|e| fs::read_dir(e.path()))
+            .flatten()
+            .flatten())
+        .map(|e| e.path())
+        .filter(|theirs| size(theirs) == size(&file))
+        .any(|theirs| matches!((fs::read(theirs), fs::read(&file)), (Ok(a), Ok(b)) if a == b))
     }
 
     /// The files to show that are new at `end`, not one moved there.
@@ -117,7 +123,11 @@ impl Store {
         for some in big.chunks(CHUNK) {
             let args = ["ls-tree", "-z", "--name-only", &before.tree, "--"];
             let had = split(self.read(&[&args[..], some].concat())?)?;
-            new.extend(some.iter().map(|p| p.to_string()).filter(|p| !had.contains(p)));
+            new.extend(
+                some.iter()
+                    .map(|p| p.to_string())
+                    .filter(|p| !had.contains(p)),
+            );
         }
         if !new.is_empty() {
             let came = self.came(before, end).unwrap_or_default();
@@ -133,11 +143,13 @@ impl Store {
             return None;
         }
         let names = ["-z", "--name-only", "--diff-filter=A", "--relative"];
-        let mut came: BTreeSet<String> =
-            split(self.source(&[&["diff"][..], &names, &[from, to]].concat()).ok()?)
-                .ok()?
-                .into_iter()
-                .collect();
+        let mut came: BTreeSet<String> = split(
+            self.source(&[&["diff"][..], &names, &[from, to]].concat())
+                .ok()?,
+        )
+        .ok()?
+        .into_iter()
+        .collect();
         let (since, range) = (
             format!("--since=@{} +0000", before.at? / 1000),
             format!("{from}..{to}"),

@@ -494,9 +494,4 @@ impl Thread {
                 && (self.fold.turn.as_ref())
                     .is_some_and(|t| t.joined.iter().any(|c| self.fold.acking.contains_key(c)))
     }
-
-    /// Only unfinished script or CLI startup needs the host's live state.
-    pub fn setup_running(&self, setup: &Value) -> bool {
-        self.startup.running(setup)
-    }
 }

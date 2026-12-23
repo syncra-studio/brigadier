@@ -39,7 +39,15 @@ impl Thread {
     }
 
     pub(super) fn content(&mut self, item: &Value, kind: &str, ts: u64) {
-        let early = ["hold", "mockup", "board", "left", "account", "unsummarized", "made"]; // Before any turn [D2028, C38].
+        let early = [
+            "hold",
+            "mockup",
+            "board",
+            "left",
+            "account",
+            "unsummarized",
+            "made",
+        ]; // Before any turn [D2028, C38].
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
@@ -479,16 +487,5 @@ impl Thread {
             json!({"kind": "forked", "source": forked["source"], "where": forked["where"],
             "summary": forked["summary"], "leftOut": forked["leftOut"]}),
         );
-    }
-
-    /// The messages a rewind can go back to, when they changed [D384].
-    pub(super) fn send_points(&mut self, out: &mut Value) -> bool {
-        let points = self.fold.points();
-        let changed = points != self.points;
-        if changed {
-            out["rewind"] = points.clone().into();
-            self.points = points;
-        }
-        changed
     }
 }

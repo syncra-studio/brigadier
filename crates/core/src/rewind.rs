@@ -103,7 +103,13 @@ pub fn before(spec: &Spec, f: &Fold, cid: &str) {
         if store.load(cid).is_none()
             && let Ok(before) = end.map_or_else(|| store.capture(), Ok)
         {
-            let _ = store.save(cid, &Record { before, ..Record::default() });
+            let _ = store.save(
+                cid,
+                &Record {
+                    before,
+                    ..Record::default()
+                },
+            );
         }
     }
 }

@@ -23,7 +23,13 @@ pub fn switched(spec: &Spec, f: &Fold, cid: &str) {
     }
     for store in super::edges(spec) {
         if let Ok(before) = store.capture() {
-            let _ = store.save(cid, &Record { before, ..Record::default() });
+            let _ = store.save(
+                cid,
+                &Record {
+                    before,
+                    ..Record::default()
+                },
+            );
         }
     }
 }

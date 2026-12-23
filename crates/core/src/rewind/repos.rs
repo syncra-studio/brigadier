@@ -42,7 +42,13 @@ pub fn claimed(spec: &Spec, rec: &Path) -> Option<String> {
     if let Some(store) = Store::claim(rec)
         && let Ok(before) = store.capture()
     {
-        let _ = store.save(&turn, &Record { before, ..Record::default() });
+        let _ = store.save(
+            &turn,
+            &Record {
+                before,
+                ..Record::default()
+            },
+        );
     }
     Some(turn)
 }
