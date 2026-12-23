@@ -26,7 +26,9 @@ impl Thread {
             self.held.insert(o.id.clone(), (o, Value::Null));
             self.worker_waits(ts);
         } else {
-            self.ended = Some(self.settle_block(o, status, ts));
+            let mut o = o;
+            self.project(&mut o, Some((status, ts)));
+            self.ended = Some(o);
         }
     }
 
@@ -183,7 +185,7 @@ impl Thread {
             .as_str()
             .unwrap_or("done")
             .to_string();
-        let o = self.settle_block(o, &status, ended);
+        self.project(&mut o, Some((&status, ended)));
         // Kept to carry on from, its waits while held are no worked time there either.
         if let Some(e) = self.ended.as_mut().filter(|e| e.id == id) {
             *e = o.clone();
@@ -245,13 +247,7 @@ impl Thread {
         turn["endedAt"] = Value::Null;
         turn["held"] = Value::Null;
         self.changed_turns.insert(o.at);
-        // The view keeps the work it has until this turn's new work replaces it by turn id.
-        if let Some(i) = self.work.iter().position(|w| w["turnId"] == o.id.as_str()) {
-            self.work.remove(i);
-            if i < self.sent_work {
-                self.sent_work -= 1;
-            }
-        }
+        self.drop_work(&o.id);
         self.open = Some(o);
     }
 

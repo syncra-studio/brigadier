@@ -376,7 +376,7 @@ impl Fold {
     }
 
     pub(super) fn close(&mut self, outcome: &str, reason: Value, ts: u64) {
-        if let Some(turn) = self.turn.as_ref().cloned() {
+        if let Some(mut turn) = self.turn.as_ref().cloned() {
             // Interrupted stays so: its agent stopped, not the CLI withdrawing them.
             self.end_asks(outcome, ts);
             if turn.held {
@@ -403,11 +403,11 @@ impl Fold {
             // A plan sent back, unbuilt when its turn ends, ends its review: the next is reviewed anew.
             self.plans.now = Value::Null;
             let silent = outcome == "done" && turn.silent();
+            turn.quiet &= outcome != "done" || !turn.tells();
             if !turn.quiet {
                 self.finished = if silent { self.finished } else { ts };
                 // A worker's ask a Steer made tell is no result: only `took` says one went in [D48].
-                let result =
-                    turn.origin.starts_with("result:") && !turn.origin.starts_with("result:asks:");
+                let result = turn.origin.starts_with("result:") && !turn.of_ask();
                 if turn.took || result {
                     self.dealt = ts;
                 }

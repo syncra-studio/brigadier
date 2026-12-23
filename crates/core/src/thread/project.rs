@@ -142,10 +142,8 @@ impl Thread {
     /// `o`'s rows as they show: live, or settled (`end`: its status and when it ended), when its
     /// final reply is marked and its folds go out as its Work, by turn id.
     pub(super) fn project(&mut self, o: &mut Open, end: Option<(&str, u64)>) {
-        let rows: Vec<usize> = (o.from..self.items.len())
-            .filter(|&at| self.items[at]["turnId"] == o.id.as_str())
-            .collect();
-        let quiet = self.quieten(o, &rows);
+        let quiet = self.quieten(o);
+        let rows = self.rows_of(o);
         let items = &self.items;
         let start = (rows.iter())
             .position(|&at| !above(&items[at]))
@@ -368,28 +366,30 @@ impl Thread {
         }
     }
 
+    fn rows_of(&self, o: &Open) -> Vec<usize> {
+        (o.from..self.items.len())
+            .filter(|&at| self.items[at]["turnId"] == o.id.as_str())
+            .collect()
+    }
+
     /// A quiet turn hides whole, its rows hidden by quietness alone, never those hidden for
     /// themselves; any row the user should see shows it all. A summary or compaction turn stays
     /// quiet, its divider and the user's stop shown. Whether the turn is quiet.
-    fn quieten(&mut self, o: &mut Open, rows: &[usize]) -> bool {
+    fn quieten(&mut self, o: &mut Open) -> bool {
         if o.quiet || o.internal {
             // Its own rows: those hidden for themselves stay as they are.
-            let span: Vec<usize> = (rows.iter().copied())
+            let span: Vec<usize> = (self.rows_of(o).into_iter())
                 .filter(|&at| at >= o.quiet_at)
                 .filter(|at| self.items[*at]["hidden"] != true || o.quiet_hidden.contains(at))
                 .collect();
             if !o.internal && o.quiet && span.iter().any(|&at| trigger(&self.items[at])) {
-                o.quiet = false;
-                // Showing a previously quiet turn settles any held block so only one block is live.
-                self.settle_held_all();
+                self.show_quiet(o);
             }
             let mut moved = false;
-            for &at in &span {
+            for &at in span.iter().filter(|_| o.quiet || o.internal) {
                 let r = &self.items[at];
-                let show = !o.quiet
-                    || o.internal
-                        && (kind(r) == "compaction"
-                            || kind(r) == "line" && r["reason"] == "stopped");
+                let show = o.internal
+                    && (kind(r) == "compaction" || kind(r) == "line" && r["reason"] == "stopped");
                 if show != (r["hidden"] == true) {
                     continue;
                 }

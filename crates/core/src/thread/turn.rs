@@ -235,8 +235,8 @@ impl Thread {
         // The turn's answer is its last text, unless its CLI marks that text as said on the way
         // (Codex's commentary) or its turn as having none (Claude's empty result) [D6]. A quiet
         // wake's hidden text never takes the answer from the block's real reply [D329], nor does a
-        // wake only the lead sees ever leave one, whatever row of it shows.
-        let leads = |t: &Turn| t.quiet && t.origin.starts_with("result:asks:");
+        // wake only the lead sees, whatever row of it shows, until it ends on words (`told`).
+        let leads = |t: &Turn| t.quiet && t.of_ask();
         let lead = !orig_empty && self.fold.turn.as_ref().is_some_and(leads);
         let words = |o: &&mut Open| item["commentary"] != true && !lead && o.own_words();
         if let Some(o) = self.open.as_mut().filter(words) {
@@ -262,11 +262,11 @@ impl Thread {
             .is_some_and(|(o, _)| o.cut());
         // Only wakes (subagent/worker/system wake or a Brigadier cut carry-on) rejoin a held turn;
         // a user or peer message settles it first. A worker's quiet ask leaves it be, its wakes too.
-        let asks = t.origin.starts_with("result:asks:");
+        let asks = t.of_ask();
         let wakes = (matches!(t.origin.as_str(), "agent" | "system")
             || t.origin.starts_with("result:") && !asks)
             && (t.switch.is_null() || (cut && t.origin == "system"));
-        // Settled now, while the block above still waits aside to take it in.
+        // Settled first, so only one block is live.
         if !wakes && !asks && !self.cids.contains(&t.id) {
             self.settle_held_all();
         }

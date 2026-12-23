@@ -303,6 +303,9 @@ impl Thread {
                 self.open_turn(&t, ts);
             }
             self.turn_ended(&t, item, &outcome, ts);
+            if outcome == "done" && t.tells() {
+                self.told();
+            }
             self.close_turn(&outcome, ts);
         }
         if let Some(t) = self

@@ -21,6 +21,16 @@ impl Turn {
     pub fn silent(&self) -> bool {
         !self.users && !self.reply.trim().is_empty() && no_words(&self.reply)
     }
+
+    /// A worker's ask woke it, for its parent alone to handle [D119].
+    pub fn of_ask(&self) -> bool {
+        self.origin.starts_with("result:asks:")
+    }
+
+    /// Such a turn ended on words, not the marker: they are for the user after all.
+    pub fn tells(&self) -> bool {
+        self.of_ask() && !no_words(&self.reply)
+    }
 }
 
 impl Fold {
