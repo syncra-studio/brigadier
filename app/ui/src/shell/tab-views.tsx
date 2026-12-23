@@ -23,7 +23,6 @@ const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ defaul
 const LazyMockupsTab = lazy(() => import("../mockup/canvas").then((m) => ({ default: m.MockupsTab })));
 const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 const LazyNotesPage = lazy(() => import("../notes/page").then((m) => ({ default: m.NotesPage })));
-const LazyScheduleTab = lazy(() => import("../scheduled/tab").then((m) => ({ default: m.ScheduleTab })));
 const LazyScheduledPage = lazy(() => import("../scheduled/page").then((m) => ({ default: m.ScheduledPage })));
 import { TerminalPanel } from "../terminal/panel";
 import { onStrip } from "../terminal/dock";
@@ -189,15 +188,13 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                 ) : tab.kind === "note" ? (
                   <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} tabId={tab.id} active={tab.id === active} />
                 ) : tab.kind === "notes" ? (
-                  <LazyNotesPage active={tab.id === active} />
+                  <LazyNotesPage owner={owner} active={tab.id === active} />
                 ) : tab.kind === "browser" ? (
                   <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                   <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
                 ) : tab.kind === "mockups" || tab.kind === "mockup" ? (
                   <LazyMockupsTab session={owner} feature={tab.target !== undefined && tab.target !== "" ? Number(tab.target) : undefined} active={tab.id === active} />
-                ) : tab.kind === "schedule" ? (
-                  <LazyScheduleTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
                 ) : tab.kind === "scheduled" ? (
                   <LazyScheduledPage active={tab.id === active} />
                 ) : (

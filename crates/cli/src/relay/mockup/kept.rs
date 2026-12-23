@@ -322,7 +322,9 @@ pub(super) fn check(data: &Path, owner: &str, frame: &str, by_user: bool) {
                         .frame_mut(&frame)
                         .filter(|f| f.state != "drawing" && f.version == ver && f.at == at)
                         .ok_or("")?;
-                    (f.state, f.step, f.error) = ("failed".into(), Some(e.clone()), Some(e));
+                    // "Didn't open" tells the app it's this kept version, not a new drawing, that failed.
+                    (f.state, f.step, f.error) =
+                        ("failed".into(), Some(format!("Didn't open: {e}")), Some(e));
                     super::designed(b);
                     Ok(())
                 });

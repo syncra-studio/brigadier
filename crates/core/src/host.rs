@@ -59,7 +59,7 @@ pub use prs::kept;
 pub(crate) use repo::Kind;
 pub use repo::{Repo, pr_ref, project_of, repo};
 use repo::{hosted_slug, slug, split_pr_url};
-pub use search::{kept_key, kept_search, search_waits};
+pub use search::{kept_key, kept_search, pulls_stamp, pulls_written, search_cheap, search_waits};
 pub use sources::{account_for_host, is_valid_github_account, login_for_host};
 use std::collections::BTreeMap;
 use std::io;
@@ -198,6 +198,11 @@ fn gh(repo: &Repo, pick: Option<&str>) -> Option<Gh> {
 
 /// Whether `gh` can read `repo`; None when GitHub couldn't be asked (offline, rate-limited, or SAML SSO).
 fn reads(gh: &Gh, repo: &Repo) -> Option<bool> {
+    answer(gh, repo).map(|status| status == 200)
+}
+
+/// What GitHub answered `gh` for `repo`: 200, or the status it refused with; None as `reads`.
+fn answer(gh: &Gh, repo: &Repo) -> Option<u16> {
     let mut probe = gh.command();
     let path = format!("repos/{}", repo.path);
     probe.args(["api", "--hostname", &repo.host, "--silent", &path]);
@@ -209,7 +214,7 @@ fn reads(gh: &Gh, repo: &Repo) -> Option<bool> {
         }
     };
     if out.status.success() {
-        return Some(true);
+        return Some(200);
     }
     let said = String::from_utf8_lossy(&out.stderr);
     if cache::is_rate_limit(&said) {
@@ -219,14 +224,13 @@ fn reads(gh: &Gh, repo: &Repo) -> Option<bool> {
     if cache::is_saml_error(&said) {
         return None;
     }
-    let refused = ["(HTTP 401)", "(HTTP 403)", "(HTTP 404)"];
-    if refused.iter().any(|c| said.contains(c)) {
-        if said.contains("(HTTP 401)") {
-            invalidate_token(&gh.host, gh.login.as_deref());
-        }
-        return Some(false);
+    let status = [401, 403, 404]
+        .into_iter()
+        .find(|status| said.contains(&format!("(HTTP {status})")))?;
+    if status == 401 {
+        invalidate_token(&gh.host, gh.login.as_deref());
     }
-    None
+    Some(status)
 }
 
 /// `repo`'s reader failed an auth/access read: the next one probes again.

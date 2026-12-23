@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
-import { ask, useDaemon, useOnline } from "../daemon";
+import { ask, onPulls, useDaemon, useOnline } from "../daemon";
 import { useStored } from "../sidebar/sidebar";
 import { LOOK_MS, mergePullUnits, normPullRef, parsePullRead, prRowOf, type PullHostKind, pullReadKey, pullReads, type PullsFound, type SeenPull, wholeSha } from "../../../shared/live-folders";
 import type { PullRequest } from "../../../shared/pull-requests";
@@ -90,7 +90,7 @@ type SpecSnap = {
 const EMPTY_SNAP: SpecSnap = { found: undefined, hasMore: false, loadingMore: false, complete: false, lowerBound: false, loaded: false, rowAt: {} };
 const activeSpecs = new Map<string, number>();
 let ticker: ReturnType<typeof setInterval> | null = null;
-let focusBound = false;
+let unbind: (() => void) | null = null;
 
 function lookActive() {
   if (document.hidden || !activeSpecs.size) return;
@@ -109,14 +109,19 @@ function watchSpec(key: string): () => void {
   activeSpecs.set(key, prev + 1);
   if (prev === 0) folders.look(key);
   if (!ticker) ticker = setInterval(lookActive, LOOK_MS);
-  if (!focusBound) (addEventListener("focus", lookActive), (focusBound = true));
+  if (!unbind) {
+    addEventListener("focus", lookActive);
+    const off = onPulls(lookActive);
+    unbind = () => (removeEventListener("focus", lookActive), off());
+  }
   return () => {
     const left = (activeSpecs.get(key) ?? 1) - 1;
     if (left <= 0) activeSpecs.delete(key);
     else activeSpecs.set(key, left);
     if (!activeSpecs.size) {
       if (ticker) (clearInterval(ticker), (ticker = null));
-      if (focusBound) (removeEventListener("focus", lookActive), (focusBound = false));
+      unbind?.();
+      unbind = null;
     }
   };
 }
@@ -168,7 +173,8 @@ export function useLiveSearch(query: string | null, on: boolean, account?: strin
   return { ...snap, online, again, more };
 }
 
-export type Scopes = { accounts: string[]; githubAccounts?: string[]; projects: { id: string; name: string; repos: string[]; hosts?: PullHostKind[] }[] };
+/** `accountKeys`: each account whole, `forge:host:login`. */
+export type Scopes = { accounts: string[]; githubAccounts?: string[]; accountKeys?: string[]; projects: { id: string; name: string; repos: string[]; hosts?: PullHostKind[] }[] };
 export const SCOPES_TTL_MS = 60_000;
 export let scopesCache: { value: Scopes; at: number } | null = null;
 let scopesPending: Promise<Scopes | null> | null = null;
@@ -184,6 +190,7 @@ export function fetchScopes(fresh = false): Promise<Scopes | null> {
           const next: Scopes = {
             accounts: reply.accounts,
             ...(Array.isArray(reply.githubAccounts) ? { githubAccounts: reply.githubAccounts } : {}),
+            accountKeys: reply.accountKeys,
             projects: reply.projects,
           };
           scopesCache = { value: next, at: Date.now() };

@@ -17,7 +17,7 @@ import { EmojiButton, NoteTopBar } from "../note/top-bar";
 import { dropNotePin, findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { headOf, NOTE_WORDS, splitHead } from "../../../shared/notes";
 import "../note/page.css";
-import { deletedNotes, openNotes, peekStartProject, setStartProject } from "../notes/route";
+import { deletedNotes, keepFirst, openNotes, peekStartProject, setStartProject } from "../notes/route";
 import { Path } from "./path-bar";
 import { CHAT, closeTab, HOME, openTab, replaceTab, selectTab } from "./tab-store";
 import { quoted } from "../note/tools";
@@ -38,12 +38,15 @@ type Content = { emoji: string | null; title: string; body: string };
 type Read = Content & { revision: string; chat: string | null; project: string };
 const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null, project: reply.project ?? "" });
 
+/** What the Notes page does for the note it has open, its list beside it. */
+export type NoteOnPage = NonNullable<Parameters<typeof NoteTopBar>[0]["page"]> & { onOpen: (note: string) => void; onDelete: () => void };
+
 /**
  * A project's note as a full-page tab: its emoji over its body, named by its first line until renamed [D913],
  * rich text kept by Rust as Markdown once typing rests, and a floating minichat at the bottom centre that can read
  * and write it [D244, D281]. External edits show at once when clean, or via the conflict banner when unsaved edits exist.
  */
-export function NoteTab({ owner, note, tabId, active }: { owner: string; note: string; tabId: string; active: boolean }) {
+export function NoteTab({ owner, note, tabId = "", active, page }: { owner: string; note: string; tabId?: string; active: boolean; page?: NoteOnPage }) {
   const { daemon } = useDaemonStatus();
   const offline = daemon === null;
   const homeProject = useNotesProject(owner);
@@ -230,6 +233,8 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
   }, [active]);
   // Another note or the Notes list opens once this one's edit is kept: one not kept stays here with its banner.
   const leave = useCallback((go: () => void) => (keep(), void writes.current.then(() => !bodyDirty.current && pending.current === null && !savingRef.current && go())), [keep]);
+  const paged = page !== undefined;
+  useEffect(() => (paged ? keepFirst(leave) : undefined), [paged, leave]);
   // A new note starts with the cursor ready: its first line names it [D913].
   const fresh = read !== null && "revision" in read && !read.title && !read.body;
   useEffect(() => {
@@ -239,6 +244,7 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
   }, [active, fresh]);
 
   const remove = () => {
+    if (page) return page.onDelete(), Promise.resolve(null);
     window.clearTimeout(timer.current);
     deletingRef.current = true;
     return run(["delete", note]).then((reply) => {
@@ -357,7 +363,8 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
     }
     setError(null);
     useTheirs();
-    openTab(owner, "note", copy);
+    if (page) page.onOpen(copy);
+    else openTab(owner, "note", copy);
   };
   const showList = (on: boolean) => ((listing = on), setList(on));
   const startInlineRename = () => {
@@ -374,7 +381,7 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
     <NoteWithChat owner={owner} at={movedTo} note={note} active={active} chat={read && "revision" in read ? read.chat : null} offline={offline} onChat={(chat) => setRead((was) => (was && "revision" in was ? { ...was, chat } : was))}>
       {(ask) => (
       <div className="flex min-h-0 flex-1">
-        {listed && (
+        {listed && !page && (
           <NotesColumn
             note={note}
             project={movedTo ?? ownProject}
@@ -390,20 +397,21 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
         )}
         <div data-slot="note-tab" className="note-tab">
           <NoteTopBar
-            path={<Path parts={[{ label: "Notes", onClick: showInNotes }, { label: title }]} />}
+            path={<Path parts={[{ label: "Notes", onClick: page ? undefined : showInNotes }, { label: title }]} />}
             saved={saved && !error && !conflict && Boolean(headOf(content) || content.body)}
             content={content}
             getContent={flushBody}
             name={title}
             listing={listed}
+            page={page}
             editor={() => editor.current}
             sidebarPinned={Boolean(findNotePin(pins, read.project, note))}
             onSidebarPin={() => toggleNotePin(read.project, note, title, content.emoji)}
             project={read.project}
             active={active}
             onMove={move}
-            onList={() => showList(!listed)}
-            onRename={listed ? () => setRenaming(note) : startInlineRename}
+            onList={page ? undefined : () => showList(!listed)}
+            onRename={listed && !page ? () => setRenaming(note) : startInlineRename}
             onDelete={remove}
           />
           {conflict && (

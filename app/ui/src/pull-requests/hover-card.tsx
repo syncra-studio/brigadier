@@ -266,19 +266,22 @@ export function PrHoverCard({
   row,
   account,
   more,
+  off = false,
   children,
 }: {
   refName: string;
   row?: HoverRow;
   account?: string | null;
   more?: (pr: PullRequest | null | undefined, close: () => void) => ReactNode;
+  /** Not shown: a menu is open over what it's on. */
+  off?: boolean;
   children: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <HoverCard
       beside={Boolean(more)}
-      open={open}
+      open={open && !off}
       onOpenChange={setOpen}
       card={<PrHoverBody refName={refName} open={open} row={row} account={account} more={more} close={() => setOpen(false)} />}
     >

@@ -11,7 +11,7 @@ import { ArrowLeft, Reload } from "../icons";
 import { pressOf } from "../shortcuts";
 import { wakePage } from "./acts";
 import { pickEl, setView, useBoard, useFeature, useSession, useView, viewOf, wholeFrame, type Chip } from "./board";
-import { BuildControls, VersionControls } from "./controls";
+import { BuildControls, FrameStatus, VersionControls } from "./controls";
 import { put, type Rect } from "./engine";
 import { chainAt, leaveAllPages, onPageEscape, pickSpot, type Spot } from "./page";
 
@@ -134,7 +134,7 @@ export function FullScreenLayer({ frameId, offline }: { frameId: string; offline
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="truncate text-sm font-medium text-foreground">{f.name}</span>
             <VersionControls frame={f} offline={offline} />
-            {f.state === "drawing" && <span className="shrink-0 text-xs text-muted-foreground">Drawing</span>}
+            <FrameStatus frame={f} />
           </div>
 
           <BuildControls frame={f} broken={broken} offline={offline} />

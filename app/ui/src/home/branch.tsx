@@ -55,16 +55,15 @@ type BranchChoice = {
   base: string | null;
   /** The existing worktree picked here. */
   worktree: string | null;
-  worktreeName?: string;
   onBase: (branch: string) => void;
   onWorktree: (path: string) => void;
 };
 
 /** What the branch pick reads: the checkout's branch, the worktree picked, or the base a new worktree starts from. */
-export function branchLabel({ workIn, repo, base, worktree, worktreeName }: Pick<BranchChoice, "workIn" | "repo" | "base" | "worktree" | "worktreeName">): string {
+export function branchLabel({ workIn, repo, base, worktree }: Pick<BranchChoice, "workIn" | "repo" | "base" | "worktree">): string {
   const { info, loading } = repo;
   if (workIn === "local") return info?.current ?? (loading ? "…" : "No branch");
-  if (workIn === "existing") return worktree ? (worktreeName ?? folderName(worktree)) : "Pick a worktree";
+  if (workIn === "existing") return worktree ? folderName(worktree) : "Pick a worktree";
   return base ?? info?.current ?? (loading ? "…" : HOME_WORDS.pickBranch);
 }
 
@@ -184,7 +183,7 @@ export function BranchPicker(props: BranchChoice) {
     >
       <PopoverTrigger
         render={
-          <SelectTrigger label={local ? "Branch" : existing ? "Worktree" : "Base branch"} icon={existing ? <Folder className={FIELD_ICON} /> : <Branch className={FIELD_ICON} />} className={cx("flex-1", repo.loading && "invisible")}>
+          <SelectTrigger label={local ? "Branch" : existing ? "Worktree" : "Base branch"} icon={existing ? <Folder className={FIELD_ICON} /> : <Branch className={FIELD_ICON} />} className={cx("max-w-44", repo.loading && "invisible")}>
             {branchLabel(props)}
           </SelectTrigger>
         }

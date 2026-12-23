@@ -3,7 +3,6 @@ import { useSyncExternalStore } from "react";
 import { hasBackground } from "../../../shared/rows";
 import { turnState } from "../../../shared/session/turn";
 import { CHAT, useTabs } from "../shell/tab-store";
-import { keptUnread } from "../sidebar/actions";
 import type { Mark, SessionRow } from "../sidebar/words";
 import type { Source } from "../thread/thread";
 import type { ComposerRow } from "./composer";
@@ -59,10 +58,8 @@ export function useMark(row: SessionRow, active: boolean): Mark {
     active ? uncertain.subscribe : NOOP_SUBSCRIBE,
     active ? () => sends(goingOf(row.id)).some((each) => each.stuck === undefined) : FALSE,
   );
-  // Marked unread while open, it shows so till another is opened.
-  const kept = keptUnread.use() === row.id;
   const tabs = useTabs(active ? row.id : "");
-  const chatInFront = (tabs.active === CHAT || tabs.tabs.find((tab) => tab.id === tabs.active)?.kind === "mockups") && !kept;
+  const chatInFront = tabs.active === CHAT || tabs.tabs.find((tab) => tab.id === tabs.active)?.kind === "mockups";
   if (!active) return row.mark;
   if (sending) return "working";
   if (live === "card") return "needs";

@@ -1,8 +1,14 @@
-/* Scheduled as full-page tabs: the Scheduled library tab (`scheduled`) and each schedule's own tab (`schedule`). */
+/* Scheduled, one full-page tab (`scheduled`): what's open in it, the same in every chat. */
 
+import { homeProject } from "../home/start";
 import { store } from "../onboarding/api";
+import { newId } from "../session/store";
 import { closeSheets } from "../shell/close-sheets";
-import { currentOwner, openTab } from "../shell/tab-store";
+import { currentOwner, HOME, openTab } from "../shell/tab-store";
+import type { Turn } from "../components/two-up";
+import { view } from "../daemon";
+import { flagValue } from "../../../shared/scheduled";
+import type { Schedule } from "../../../shared/schedules";
 
 const PREFIX = "#scheduled";
 
@@ -17,33 +23,35 @@ export function scheduledPageOf(hash: string): string | null {
   }
 }
 
-/** The schedules whose tabs show their Edit form in place. */
-export const editingSchedules = store<readonly string[]>([]);
+/** `item`: the schedule open, the draft's id for a new one, none for the first there is; `run`: its run open in its place. */
+export type SchedulePlace = { item?: string; run?: string; turn: Turn };
+export const schedulePlace = store<SchedulePlace>({ turn: "list" });
 
-/** Opens the Scheduled library tab, or schedule `id`'s own tab, right where the user is. */
+/** A new schedule before it's saved, kept while the app runs. Rust takes its id, so it's the same one once saved. */
+export const blankSchedule = (project = ""): Schedule => ({
+  id: `sch-${newId().replaceAll("-", "").slice(0, 8)}`,
+  name: "",
+  on: true,
+  when: { kind: "daily", time: "09:00" },
+  next: null,
+  start: [...(project ? ["--project", project] : []), "--text", ""],
+  same: true,
+  runs: [],
+});
+export const scheduleDraft = store<Schedule>(blankSchedule());
+
+/** Opens Scheduled right where the user is, on schedule `id` where one is named. */
 export function openScheduled(id?: string): void {
   closeSheets();
-  const owner = currentOwner();
-  if (id) openTab(owner, "schedule", id);
-  else openTab(owner, "scheduled");
+  if (id !== undefined) schedulePlace.set({ item: id, turn: "item" });
+  openTab(currentOwner(), "scheduled");
 }
+export const editInPage = (id: string): void => openScheduled(id);
 
-/** Opens schedule `id`'s tab directly on its Edit form, right where the user is. */
-export function editInPage(id: string): void {
-  closeSheets();
-  editingSchedules.set([...editingSchedules.get().filter((each) => each !== id), id]);
-  openTab(currentOwner(), "schedule", id);
-}
-
-/** What a new schedule's tab starts from, a starter's prompt, by the tab's id; read once as it opens. */
-export const seeds = new Map<string, string>();
-
-/** New schedule, from anywhere: opens a tab beside the chat the user is in, or on Home's strip. */
+/** New schedule, from anywhere: the one being written, or a fresh one in the project the user is in. */
 export function newSchedule(): void {
-  newScheduleFrom();
-}
-export function newScheduleFrom(seed?: string): void {
-  closeSheets();
-  const id = openTab(currentOwner(), "schedule");
-  if (seed) seeds.set(id, seed);
+  const owner = currentOwner();
+  const written = scheduleDraft.get();
+  if (!flagValue(written.start, "--text") && !written.name) scheduleDraft.set(blankSchedule((owner === HOME ? homeProject() : view.rows?.find((row) => row.id === owner)?.project) ?? ""));
+  openScheduled(scheduleDraft.get().id);
 }
