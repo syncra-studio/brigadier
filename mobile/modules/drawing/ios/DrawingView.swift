@@ -111,6 +111,10 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         scripts.add(wall)
         scripts.addScriptMessageHandler(self, contentWorld: Self.world, name: "app")
         scripts.addUserScript(WKUserScript(source: Self.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
+        if #unavailable(iOS 18.4) {
+            scripts.addUserScript(WKUserScript(source: Self.noFiles, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
+            scripts.addUserScript(WKUserScript(source: Self.noPicker, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         // The kit reads its state from the window's name as it starts.
         if let name = try? JSONEncoder().encode(kept) {
             scripts.addUserScript(WKUserScript(source: "window.name=\(String(decoding: name, as: UTF8.self))", injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -213,6 +217,24 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         }
       };
       next().catch(() => {});
+    })()
+    """
+
+    /// Before iOS 18.4 the app isn't asked about a file field, so its press is stopped in the page: a label's and a key's
+    /// come here as its click too.
+    private static let noFiles = """
+    for (const type of ["click", "DOMActivate"]) addEventListener(type, (event) => {
+      const [target] = event.composedPath();
+      if (target instanceof HTMLInputElement && target.type === "file") event.preventDefault();
+    }, true);
+    """
+    /// The ways to open one that no listener hears, in the page's own world: `showPicker`, and a click on a field that was
+    /// never put in the page.
+    private static let noPicker = """
+    (() => {
+      const { click } = HTMLElement.prototype, { apply } = Reflect;
+      Object.defineProperty(HTMLInputElement.prototype, "showPicker", { value() {}, writable: false, configurable: false });
+      Object.defineProperty(HTMLElement.prototype, "click", { value() { if (this.isConnected) apply(click, this, []); }, writable: false, configurable: false });
     })()
     """
 
