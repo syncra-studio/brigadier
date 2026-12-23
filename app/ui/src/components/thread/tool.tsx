@@ -52,6 +52,7 @@ export function ToolRow({
   approval,
   steps,
   description,
+  title,
 }: {
   keep: string;
   kind?: StepKind;
@@ -71,9 +72,11 @@ export function ToolRow({
   steps?: ReactNode;
   /** What the agent said a command does: its row reads by it, its command shows opened [D214]. */
   description?: string;
+  /** Its whole line in words, in place of its verb and command. */
+  title?: string;
 }) {
   const { command, skill, object, live: running, verb, what, shimmer } = toolRowWords({ kind, name, input, progress, line, bare, server, description });
-  const words = <Words verb={verb} object={what} live={shimmer} />;
+  const words = <Words verb={title ?? verb} object={title ? null : what} live={shimmer} />;
   const head = (
     <>
       <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : server ? Mcp : undefined} />

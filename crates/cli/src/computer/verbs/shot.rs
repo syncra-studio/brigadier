@@ -5,7 +5,8 @@
 use super::typing::finder;
 #[cfg(windows)]
 use super::window::roles;
-use super::{Sess, call, lane, refuse};
+use super::{SESSIONS, Sess, call, lane, lock, refuse};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::fs;
@@ -100,6 +101,21 @@ pub(in crate::computer) fn throwaway<R>(mut shot: Value, take: impl FnOnce(Value
         let _ = fs::remove_dir_all(dir);
     });
     found
+}
+
+/// The window session `me` works in, small and base64, for its card in the chat; none before it has
+/// one. A look only: it names no session, so the driver keeps nothing of it for the agent's own calls.
+pub(in crate::computer) fn live(data: &Path, me: &str) -> Option<String> {
+    let s = lock(&SESSIONS).get(me).cloned().filter(|s| s.window != 0)?;
+    let shot = json!({"pid": s.pid, "window_id": s.window, "include_accessibility_tree": false, "display_only": true, "max_dimension": 704});
+    throwaway(shot, |shot| {
+        let file = shot["screenshot_out_file"].as_str()?.to_string();
+        let wait = Duration::from_secs(5);
+        super::super::waited(data, "get_window_state", shot, wait, &|| false, false)
+            .ok()?
+            .ok()?;
+        Some(STANDARD.encode(fs::read(file).ok()?))
+    })
 }
 
 /// The window as a picture in the session's folder, gone with it [D35]; only its path comes back.
