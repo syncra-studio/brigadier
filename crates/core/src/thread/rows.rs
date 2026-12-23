@@ -196,9 +196,6 @@ impl Thread {
                     "options": item["options"].as_array().cloned().unwrap_or_default(), "answer": null,
                     "request": item["request"]}));
                 self.keys.insert(key(str_of("id")), at);
-                if let Some(o) = self.open.as_mut() {
-                    o.asked = Some(at);
-                }
                 self.wait_on(at, ts, item);
             }
             "approval" => {
@@ -245,15 +242,16 @@ impl Thread {
                 if let Some(&at) = self.keys.get(&key(str_of("id"))) {
                     self.items[at]["answer"] = item["text"].clone();
                     self.changed_items.insert(at);
-                    if let Some(o) = self.open.as_mut().filter(|o| o.asked == Some(at)) {
-                        o.asked = None;
-                    }
                 }
                 self.unwait(&str_of("id"));
                 self.end_wait(ts);
             }
-            // A steer its agent refused, or a Stop cancelled, unread: it waits in the queue again.
-            "reply" if item["error"].is_string() && self.refused_steer(&str_of("id"), ts) => {}
+            // An answer its agent refused: its card is back. A steer refused, or cancelled by a Stop,
+            // unread: it waits in the queue again.
+            "reply" if item["error"].is_string() => {
+                self.refused(&str_of("id"), ts);
+                self.refused_steer(&str_of("id"), ts);
+            }
             // A process gone ends its background subagents with it, and no wake can come for them.
             "exited" => {
                 self.end_children("failed", ts);

@@ -262,15 +262,15 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
         );
     } else if c["answer"].is_object() {
         let (rid, result) = (c["answer"]["rid"].clone(), c["answer"]["result"].clone());
-        if c["grant"].is_object() {
-            st.grants.push(c["grant"].clone());
-        }
         if c["before"].is_string() {
             let params = json!({"threadId": c["thread"], "expectedTurnId": c["turn"], "input": input(&c["before"])});
             ask(st, "turn/steer", params, Pending::Deny(cid, rid, result));
         } else {
-            write(st, json!({"id": rid, "result": result}));
-            reply(&cid, None);
+            let wrote = sent(st, json!({"id": rid, "result": result}));
+            if wrote.is_ok() && c["grant"].is_object() {
+                st.grants.push(c["grant"].clone());
+            }
+            reply(&cid, wrote.err().map(|e| e.to_string()));
         }
     }
     Ok(())
@@ -305,8 +305,8 @@ fn settle(st: &mut State, then: Pending, result: Result<Value, String>) {
             if let Err(e) = result {
                 eprintln!("Codex took no deny reason: {e}");
             }
-            write(st, json!({"id": rid, "result": deny}));
-            reply(&cid, None);
+            let wrote = sent(st, json!({"id": rid, "result": deny}));
+            reply(&cid, wrote.err().map(|e| e.to_string()));
         }
         Pending::Limits => {
             limits::read(st, result);

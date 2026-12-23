@@ -2,17 +2,17 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Alert } from "react-native";
 import type { Chip as PanelChip } from "../../../app/shared/chips";
-import { body, type Draft, EMPTY_DRAFT, isEmpty, payload, picksCommand, plainText, sendMode } from "../../../app/shared/draft";
+import { body, type Draft, EMPTY_DRAFT, inlineFiles, isEmpty, payload, picksCommand, plainText } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
 import { askEdit, changedFrom, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
+import { sendMode, sendWay } from "../../../app/shared/session/send";
 import { prependParts } from "../../../app/shared/session/draft";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
 import { flagOf, type Going } from "../../../app/shared/session/uncertain";
-import { currentOf } from "../../../app/shared/cards-state";
-import { answerWith, kept, keptKey, openCards, picks } from "../cards/kept";
+import { answerWith, openCards } from "../cards/kept";
 import { tellFocus } from "../mac/focus";
 import { lists, thread } from "../mac/mac";
 import { markStop } from "../../../app/shared/session/stopping";
@@ -21,15 +21,6 @@ import { shellLine } from "../../../app/shared/shell";
 import { modelSetSettled } from "./Model";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, tilesOf, type To, unsigned, unsure } from "./parts";
 import { type forMac, newId, sides, type ToLost } from "./state";
-
-/** The open question card in `id` has answers given on it, as the desktop's `answerWith` asks: a send keeps them. */
-const answersGiven = (id: string) => {
-  const card = openCards.get(id);
-  if (!card) return false;
-  const key = keptKey(id, card.question);
-  const now = kept.get(key);
-  return picks.has(key) || Boolean(now && card.question.items.some((item, i) => currentOf(item, now, i, card.question.held) !== null));
-};
 
 /** What the composer's actions read from its render, each render's own. */
 type Scope = {
@@ -262,11 +253,18 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const message = withChips(plainText(parts), sent);
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return setError("A message can't start with --");
-    // Into a question card with answers given, keeping them, as the desktop's; the card closed first, it comes back to the field.
-    if (!editing.get() && sent.length === 0 && tiles.length === 0 && answersGiven(id) && answerWith(id, message, () => drafts.takeBack(run, id, { cid: newId(), parts, attachmentIds: [] }))) return void take();
+    // shortcut: an answer from here takes no files (fresh.rs `answer`), so one with them goes as any message; let the Mac take them there when that's needed.
+    const card = openCards.has(id) && tiles.length === 0 && inlineFiles(parts).length === 0;
+    const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), other, canSteer: canSteer && turning, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
+    if (mode === "answer") {
+      // The card closed first: it comes back to the field, what waited above it too.
+      let closed = false;
+      const back = () => ((closed = true), drafts.takeBack(run, id, { cid: newId(), parts, attachmentIds: [], chips: sent }));
+      void answerWith(id, message, back).then(() => !closed && sent.length > 0 && waitingChips.drop(id, sent.map((chip) => chip.id)));
+      take();
+      return waitingChips.leave(id, sent);
+    }
     const draft = body(parts, tiles, sent);
-    // Enter queues, held it steers [D65 Q7]. A paused worker's waits till Resume [D3041].
-    const mode = chosen ?? (!connected ? "now" : row?.worker?.kind === "paused" ? "queue" : sendMode(turning || commands, other, canSteer && turning && !picksCommand(parts)));
     if (!chosen && mode === "now" && paused && items.length > 0) {
       const words = pausedWords(items.length);
       return Alert.alert(words.title, words.body, [

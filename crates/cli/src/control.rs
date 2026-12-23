@@ -21,8 +21,7 @@ mod going;
 mod level;
 mod origin;
 mod steer;
-pub use given::beside;
-use given::with;
+use given::{beside, with};
 pub(crate) use going::enter;
 pub use going::{hush, repeats};
 pub use level::level;
@@ -78,8 +77,8 @@ pub(crate) fn written(
         let Some(a) = adapters::get(&backend) else {
             return Ok(refused("unknown_backend", backend.into()));
         };
-        let run = core::Spec {
-            cid: req["cid"].as_str().map(String::from),
+        let run = |msg: &Value, cid: Option<&str>| core::Spec {
+            cid: cid.map(String::from),
             // A steer's images, in the agent's own form [D2008].
             images: (msg["images"].as_array().into_iter().flatten())
                 .filter_map(|p| p.as_str().map(Into::into))
@@ -87,19 +86,22 @@ pub(crate) fn written(
             commands: msg["commands"].as_array().cloned().unwrap_or_default(),
             ..as_run(&spec, &f.fold, &backend, None)
         };
+        let own = run(&msg, req["cid"].as_str());
         let sent = match msg["kind"] == "command" {
-            true => a.command(&run, msg["name"].as_str().unwrap_or("")),
-            false => a.control(&run, &msg),
+            true => a.command(&own, msg["name"].as_str().unwrap_or("")),
+            false => a.control(&own, &msg),
         };
-        let Delivery::Stdin(bytes) = match sent {
-            Ok(d) => d,
-            Err(e) => return Ok(refused("unsupported", e.into())),
-        };
-        let no_ack = matches!(
-            req["control"]["kind"].as_str(),
-            Some("beside" | "interrupt")
-        );
-        if !no_ack && a.acks_control(&msg) {
+        // An answer's images lead it in the same write: they go only if it claims its request.
+        let images = msg["beside"].is_object().then(|| &msg["beside"]);
+        let images = images.map(|m| a.control(&run(m, Some(&new_cid())), m));
+        let mut bytes = String::new();
+        for part in images.into_iter().chain([sent]) {
+            match part {
+                Ok(Delivery::Stdin(line)) => bytes += &line,
+                Err(e) => return Ok(refused("unsupported", e.into())),
+            }
+        }
+        if req["control"]["kind"] != "interrupt" && a.acks_control(&msg) {
             req["ack"] = true.into();
         }
         req["op"] = "input".into();
@@ -234,10 +236,6 @@ fn answered(
     }
     let decision = control["decision"].as_str().map(String::from);
     let answers = control["answers"].as_array().cloned();
-    let images = beside(data, id, given, Some(request))?;
-    if images["result"] == "refused" {
-        return Ok(images);
-    }
     let req = with(json!({"cid": new_cid()}), &mut control, given);
     let took = std::cell::RefCell::new(Value::Null);
     deliver(data, id, req, true, |f| {
@@ -266,58 +264,32 @@ fn answered(
         if answers.is_some() {
             msg["answers"] = given.told.clone().into();
         }
+        msg["beside"] = beside(given, asked);
         Ok(msg)
     })
     .map(|out| crate::offer::heard(data, id, &took.take(), answers.as_deref(), out))
 }
 
-/// A plain message while the agent waits on a question: its answer, through its control channel,
-/// so agent and log agree; None when none waits or it can't take it there [D159, D222]. Also a
-/// plan's reply: its answerer's words, or its reviewer's findings while the review holds it [D177].
+/// Words that answer `request`, given by someone other than the user's card: a question's answer, or
+/// a plan's reply [D177]; through its control channel, so agent and log agree [D159, D222]. None
+/// when it no longer waits, or its agent can't take them.
 pub fn reply(
     data: &Path,
     id: &str,
+    request: &str,
     text: &str,
-    parts: &Value,
-    cid: Option<&str>,
-    by: Option<&str>,
+    by: &str,
 ) -> io::Result<Option<Value>> {
-    let f = core::fold(&core::session_dir(data, id), true).map_err(unsent)?;
-    let review = by == Some("review");
-    let asked = f.fold.turn.as_ref().and_then(|t| {
-        t.asks.iter().find_map(|(k, r)| {
-            let plan = r["action"] == "plan" && (r["to"] == "review") == review;
-            // The user's words never answer what a worker asked its parent [D131, D305].
-            let to_us = by == Some("parent") || r["to"] != "parent";
-            let is_q = r["items"].is_array();
-            (is_q && !review && to_us || plan && by != Some("overnight")).then(|| (k.clone(), is_q))
-        })
-    });
-    let Some((request, is_question)) = asked else {
-        return Ok(None);
-    };
-    let given = Answers::of(&core::load(data, id).map_err(unsent)?, text, parts).map_err(unsent)?;
-    if beside(data, id, &given, Some(&request))?["result"] == "refused" {
-        return Ok(None);
-    }
-    let mut control =
-        json!({"kind": "answer", "request": request, "reply": given.said[0], "by": by});
-    let cid = cid.map_or_else(new_cid, String::from);
-    let req = with(json!({"cid": cid}), &mut control, &given);
-    let mut reply = deliver(data, id, req, true, |f| {
-        match f.turn.as_ref().and_then(|t| t.asks.get(request.as_str())) {
-            Some(asked) => {
-                let mut msg = control.clone();
-                msg["request"] = asked.clone();
-                msg["reply"] = given.told[0].clone();
-                Ok(msg)
-            }
-            None => Err(refused("not_pending", Value::Null)),
-        }
+    let spec = core::load(data, id).map_err(unsent)?;
+    let given = Answers::of(&spec, text, &Value::Null).map_err(unsent)?;
+    let control = json!({"kind": "answer", "request": request, "reply": given.said[0], "by": by});
+    let req = json!({"cid": new_cid(), "control": control});
+    let reply = deliver(data, id, req, true, |f| {
+        let mut msg = control.clone();
+        msg["request"] = pending(f, request)?.clone();
+        msg["reply"] = given.told[0].clone();
+        Ok(msg)
     })?;
-    if is_question && reply["ok"] == true {
-        reply["question"] = true.into();
-    }
     Ok((reply["result"] != "refused").then_some(reply))
 }
 

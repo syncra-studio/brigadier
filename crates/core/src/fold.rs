@@ -187,6 +187,9 @@ pub struct Fold {
     /// "Allow … for this session" answers logged and not yet delivered: command id → request.
     #[serde(default)]
     pub granting: BTreeMap<String, Value>,
+    /// The requests of the open turn those answers claimed, back in it if its agent refuses one.
+    #[serde(default)]
+    pub claimed: BTreeMap<String, Value>,
     /// The session's grants, as the requests they answered: held while its host lives, and given
     /// again to a child started anew, never written to a CLI's settings [D193].
     #[serde(default)]
