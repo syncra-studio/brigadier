@@ -130,9 +130,9 @@ export const statusWaits = (status: BoardStatus) => status.phase === "ready" || 
 export const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state === "stopped" && f.drawn > 0);
 
 /** The version a whole drawing is being changed into, or failed to become; null for a first drawing, and for a kept
- *  version put back whose page won't open (its step is its error). Rust keeps 25: past that the newest stays the 25th. */
+ *  version put back whose page won't open (its step says so). Rust keeps 25: past that the newest stays the 25th. */
 export const nextVersion = (f: BoardFrame): number | null =>
-  f.kind === "direction" && f.good && (f.state === "drawing" || (f.state === "failed" && !(f.error && f.error === f.step))) ? Math.min((f.versions ?? 1) + 1, 25) : null;
+  f.kind === "direction" && f.good && (f.state === "drawing" || (f.state === "failed" && !f.step?.startsWith("Didn't open"))) ? Math.min((f.versions ?? 1) + 1, 25) : null;
 
 /** The directions in a line: how many are ready of all of them, and how many stopped or failed. */
 export function readyCount(dirs: BoardFrame[]): string {

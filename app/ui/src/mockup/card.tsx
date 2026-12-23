@@ -231,6 +231,8 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
   const status = boardStatus(board);
   const built = board.frames.findLast((f) => f.kind === "built");
   const heightClass = pictureHeightClass(list.length || 1, multiArea);
+  // After the build, a drawing held at a usage limit says so on its own tile: the build isn't what waits.
+  const drawing = status.phase === "drawing" || (status.phase === "waiting" && built?.state === "ready" && !frameWork(board, built));
 
   const openFrame = (frameId?: string) => {
     if (frameId) setView(session, (view) => ({ focused: { ...view.focused, [fid]: frameId } }));
@@ -260,7 +262,7 @@ export function BoardCard({ session, board, multiArea = false, offline = false, 
         </div>
       </div>
     );
-  } else if (board.picked && status.phase !== "drawing") {
+  } else if (board.picked && !drawing) {
     const chosen = list.find((f) => f.id === board.picked) ?? board.frames.find((f) => f.id === board.picked) ?? list[0]!;
     const others = dirs.filter((f) => f.id !== chosen.id);
     const buildTarget = built ?? chosen;
