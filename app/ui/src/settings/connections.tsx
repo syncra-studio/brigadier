@@ -113,7 +113,7 @@ export type Done = { phone: string; ask: boolean; choose?: boolean };
  * status at once. The
  * daemon's status, read every second while the page shows; it pushes nothing.
  */
-export function ConnectionsPage({ remote = daemon, embedded = false, enabled }: { detail?: string; remote?: Remote; embedded?: boolean; enabled?: boolean }) {
+export function ConnectionsPage({ remote = daemon, embedded = false, enabled, onPaired }: { detail?: string; remote?: Remote; embedded?: boolean; enabled?: boolean; /** Only the pair dialog, up at once, over whatever asked for it; called as it closes. */ onPaired?: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [failed, setError] = useState<string | null>(null);
   // Refresh's own read: the button spins, and its failure shows at once, as the owner asked.
@@ -177,7 +177,7 @@ export function ConnectionsPage({ remote = daemon, embedded = false, enabled }: 
   useEffect(() => {
     if (embedded || !status || failed || opening.current) return;
     opening.current = true;
-    if (none && !status.on) connect();
+    if (onPaired || (none && !status.on)) connect();
   });
   const togglePush = (next: boolean) => {
     setPushing(next);
@@ -233,12 +233,13 @@ export function ConnectionsPage({ remote = daemon, embedded = false, enabled }: 
       standing={standing}
       done={done}
       setDone={setDone}
-      close={() => (setPairing(false), setDone(null))}
+      close={() => (setPairing(false), setDone(null), onPaired?.())}
       remote={remote}
       load={load}
       error={error}
     />
   );
+  if (onPaired) return pairDialog;
   // Where the phones work now: away too only while a way from away is up.
   const works = glance?.away === true && on;
   const addButton = (

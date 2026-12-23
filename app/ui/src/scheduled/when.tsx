@@ -59,13 +59,7 @@ export function WhenSentence({ when, onWhen }: { when: When; onWhen: (when: When
       {when.kind === "weekly" && (
         <>
           <span>on</span>
-          <SegmentedRoot aria-label={W.days} multiple value={when.days.map(String)} onValueChange={(days) => onWhen({ ...when, days: days.map(Number) })} className="flex items-center gap-0.5">
-            {DAYS.map((each) => (
-              <Segment key={each.day} value={String(each.day)} aria-label={each.name} title={each.name} className={DAY}>
-                {each.letter}
-              </Segment>
-            ))}
-          </SegmentedRoot>
+          <DaysPick value={when.days.map(String)} onChange={(days) => onWhen({ ...when, days: days.map(Number) })} />
         </>
       )}
       {when.kind === "monthly" && (
@@ -86,11 +80,25 @@ export function WhenSentence({ when, onWhen }: { when: When; onWhen: (when: When
       {when.kind === "hourly" || when.kind === "every" ? (
         <TimeSelect value={`:${pad(when.minute)}`} slots={MINUTES} none={W.pickMinute} typed={minuteOf} onChange={(next) => onWhen({ ...when, minute: Number(next.slice(1)) })} />
       ) : (
-        <TimeSelect value={time} slots={HALF_HOURS} none={W.pickTime} typed={hhmmOf} onChange={(next) => onWhen(when.kind === "once" ? onceAt(dateOf(when.at), next) : { ...when, time: next })} />
+        <TimePick value={time} onChange={(next) => onWhen(when.kind === "once" ? onceAt(dateOf(when.at), next) : { ...when, time: next })} />
       )}
     </div>
   );
 }
+
+/** Weekdays, any number of them, by their number: "0" is Sunday. */
+export const DaysPick = ({ value, onChange }: { value: string[]; onChange: (days: string[]) => void }) => (
+  <SegmentedRoot aria-label={W.days} multiple value={value} onValueChange={onChange} className="flex items-center gap-0.5">
+    {DAYS.map((each) => (
+      <Segment key={each.day} value={String(each.day)} aria-label={each.name} title={each.name} className={DAY}>
+        {each.letter}
+      </Segment>
+    ))}
+  </SegmentedRoot>
+);
+
+/** A time of day, "09:00". */
+export const TimePick = ({ value, onChange }: { value: string; onChange: (time: string) => void }) => <TimeSelect value={value} slots={HALF_HOURS} none={W.pickTime} typed={hhmmOf} onChange={onChange} />;
 
 /** A time from a list, or any other one typed over it. ↑/↓ move over the list, Enter picks. */
 function TimeSelect({ value, slots, none, typed, onChange }: { value: string; slots: string[]; none: string; typed: (text: string) => string | undefined; onChange: (time: string) => void }) {

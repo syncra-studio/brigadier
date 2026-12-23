@@ -1,0 +1,52 @@
+{
+  "items": [
+    { "kind": "offer", "id": "offer-row-1", "offer": { "id": "offer-schedule", "feature": "schedule", "need": "suggestion", "title": "Run this every weekday", "why": "You asked for the release notes three mornings in a row.", "explain": "Brigadier starts a new chat with this message at that time.", "fields": [
+      { "key": "name", "label": "Name", "type": "text", "value": "Release notes" },
+      { "key": "message", "label": "Message", "type": "long", "value": "Read yesterday's merged pull requests and write the release notes in plain words." },
+      { "key": "days", "label": "Days", "type": "days", "value": "1,2,3,4,5" },
+      { "key": "time", "label": "Time", "type": "time", "value": "09:00", "hint": "Your computer's time." },
+      { "key": "project", "label": "Project", "type": "choice", "value": "site", "options": [{ "value": "site", "label": "Website" }, { "value": "app", "label": "App" }] }
+    ], "steps": [], "state": "open", "accept": "Schedule" } },
+    { "kind": "offer", "id": "offer-row-2", "offer": { "id": "offer-token", "feature": "bitbucket", "need": "setup", "title": "Connect Bitbucket", "why": "I need it to open the pull request you asked for.", "explain": "Kept in this computer's keychain. The agent never sees it.", "fields": [
+      { "key": "email", "label": "Email", "type": "text", "value": "" },
+      { "key": "token", "label": "API token", "type": "secret", "value": "", "hint": "It needs to read and write pull requests." }
+    ], "steps": [], "state": "open", "accept": "Connect" } },
+    { "kind": "offer", "id": "offer-row-3", "offer": { "id": "offer-wrong", "feature": "bitbucket", "need": "setup", "title": "Connect Bitbucket", "why": "I need it to open the pull request you asked for.", "explain": "Kept in this computer's keychain.", "fields": [
+      { "key": "email", "label": "Email", "type": "text", "value": "ana@example.com" },
+      { "key": "token", "label": "API token", "type": "secret", "value": "" }
+    ], "steps": [], "state": "open", "accept": "Connect", "error": "Bitbucket didn't accept this token. Check that it hasn't expired." } },
+    { "kind": "offer", "id": "offer-row-4", "offer": { "id": "offer-computer", "feature": "computer", "need": "setup", "title": "Let the agent use your apps", "why": "The export only works from the app's own menu.", "explain": "Brigadier turns computer use on. macOS asks you twice.", "fields": [], "steps": [
+      { "id": "accessibility", "label": "Allow Accessibility", "state": "todo" },
+      { "id": "screen", "label": "Allow Screen Recording", "state": "todo" }
+    ], "state": "open", "accept": "Turn on" } },
+    { "kind": "offer", "id": "offer-row-5", "offer": { "id": "offer-sim", "feature": "sim", "target": "android", "need": "setup", "title": "Set up an Android emulator", "why": "The bug only shows on Android.", "fields": [], "steps": [
+      { "id": "tools", "label": "Android tools", "state": "done" },
+      { "id": "image", "label": "Downloading Android 16", "state": "running", "progress": 0.42, "detail": "620 MB of 1.5 GB" },
+      { "id": "boot", "label": "Start the emulator", "state": "todo" }
+    ], "state": "running", "accept": "Set up" } },
+    { "kind": "offer", "id": "offer-row-6", "offer": { "id": "offer-github", "feature": "github", "need": "setup", "title": "Connect GitHub", "why": "I need it to read the failing check.", "fields": [], "steps": [
+      { "id": "tool", "label": "GitHub tool", "state": "done" },
+      { "id": "sign-in", "label": "Sign in to GitHub", "state": "waiting", "detail": "Type this code on GitHub's page.", "code": "WDJB-MJHT", "open": { "kind": "url", "target": "https://github.com/login/device", "label": "Open GitHub" } }
+    ], "state": "running", "accept": "Connect" } },
+    { "kind": "offer", "id": "offer-row-7", "offer": { "id": "offer-screen", "feature": "computer", "need": "setup", "title": "Let the agent use your apps", "why": "The export only works from the app's own menu.", "fields": [], "steps": [
+      { "id": "accessibility", "label": "Allow Accessibility", "state": "done" },
+      { "id": "screen", "label": "Allow Screen Recording", "state": "waiting", "detail": "Turn Brigadier on in the list. This card goes on by itself.", "open": { "kind": "system", "target": "screenRecording", "label": "Open System Settings" } }
+    ], "state": "running", "accept": "Turn on" } },
+    { "kind": "offer", "id": "offer-row-8", "offer": { "id": "offer-import", "feature": "browser-import", "need": "suggestion", "title": "Bring your sign-ins over", "why": "The page needs the account you use in your own browser.", "fields": [], "steps": [
+      { "id": "import", "label": "Choose a browser", "state": "waiting", "open": { "kind": "dialog", "target": "browser-import", "label": "Choose" } }
+    ], "state": "running", "accept": "Import" } },
+    { "kind": "offer", "id": "offer-row-9", "offer": { "id": "offer-phone", "feature": "phone", "need": "suggestion", "title": "Follow this chat from your iPhone", "why": "This will run for about an hour.", "fields": [], "steps": [
+      { "id": "pair", "label": "Pair your iPhone", "state": "waiting", "open": { "kind": "dialog", "target": "phone", "label": "Show the code" } }
+    ], "state": "running", "accept": "Connect" } },
+    { "kind": "offer", "id": "offer-row-10", "offer": { "id": "offer-failed", "feature": "sim", "target": "android", "need": "setup", "title": "Set up an Android emulator", "why": "The bug only shows on Android.", "fields": [], "steps": [
+      { "id": "tools", "label": "Android tools", "state": "done" },
+      { "id": "image", "label": "Download Android 16", "state": "failed", "detail": "Not enough disk space: 1.5 GB needed, 0.4 GB free." }
+    ], "state": "failed", "accept": "Set up", "error": "Not enough disk space: 1.5 GB needed, 0.4 GB free." } },
+    { "kind": "offer", "id": "offer-row-11", "offer": { "id": "offer-failed-plain", "feature": "mcp", "target": "linear", "need": "setup", "title": "Connect Linear", "why": "The task you named lives there.", "fields": [], "steps": [], "state": "failed", "accept": "Connect", "error": "Linear didn't answer." } },
+    { "kind": "offer", "id": "offer-row-12", "offer": { "id": "offer-done", "feature": "schedule", "need": "suggestion", "title": "Release notes", "why": "", "fields": [], "steps": [], "state": "done", "accept": "Schedule", "result": "Every weekday at 09:00", "undo": "Undo" } },
+    { "kind": "offer", "id": "offer-row-13", "offer": { "id": "offer-done-keeps", "feature": "sim", "target": "android", "need": "setup", "title": "Android emulator", "why": "", "fields": [], "steps": [], "state": "done", "accept": "Set up", "result": "Ready with Android 16", "undo": "Turn off", "keeps": "The downloaded files stay." } },
+    { "kind": "offer", "id": "offer-row-14", "offer": { "id": "offer-declined", "feature": "phone", "need": "suggestion", "title": "Follow this chat from your iPhone", "why": "", "fields": [], "steps": [], "state": "declined", "accept": "Connect" } },
+    { "kind": "offer", "id": "offer-row-15", "offer": { "id": "offer-undone", "feature": "sim", "target": "android", "need": "setup", "title": "Android emulator", "why": "", "fields": [], "steps": [], "state": "undone", "accept": "Set up", "keeps": "The downloaded files stay." } },
+    { "kind": "offer", "id": "offer-row-16", "offer": { "id": "offer-gone", "feature": "peek", "need": "suggestion", "title": "Look at the preview", "why": "", "fields": [], "steps": [], "state": "gone", "accept": "Open" } }
+  ]
+}
