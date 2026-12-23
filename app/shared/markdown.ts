@@ -402,6 +402,7 @@ export const codeWord = (text: string) => text.trim();
 const CODE = /(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)/g;
 // A bare file name WORD can't read whole: `my photo.png`, `语言.png`, `a(b).png`.
 const NAMED = /\.[A-Za-z\d]{1,8}$/;
+const asksCode = (code: string) => code.includes("/") || NAMED.test(code);
 
 /**
  * What a whole answer asks Rust's `paths` about: its path-like words, links' targets (any but a `#part`: `[Read](README)`)
@@ -411,7 +412,7 @@ const NAMED = /\.[A-Za-z\d]{1,8}$/;
  * that go unasked.
  */
 export function refPaths(text: string): string[] {
-  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[2]!)).filter((code) => code.includes("/") || NAMED.test(code));
+  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[2]!)).filter(asksCode);
   const words = [...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish);
   const targets = linkTargets(text).map((target) => target.replace(LINE, "")).filter((target) => !target.startsWith("#"));
   return [...new Set([...targets, ...words])].slice(0, 200);
@@ -429,10 +430,11 @@ export function linkedPaths(text: string): { paths: string[]; shown: string[] } 
     .map((line) => (codeAt(line) === null ? line : ""))
     .join("\n")
     .replace(/\[[^\]\n]*\](?=[(\[])/g, "[]")
-    .replace(CODE, (_, _ticks, code: string) => (codes.push(codeWord(code).replace(LINE, "")), "` `"))
+    .replace(CODE, (_, _ticks, code: string) => (codes.push(codeWord(code)), "` `"))
     .replace(/<[a-z][\w-]*\s[^>\n]*=[^>\n]*>/gi, "");
   const shown = prose.split("![](").slice(1).flatMap((rest) => linkTargets(`[](${rest}`).slice(0, 1));
-  return { paths: [...new Set([...refPaths(prose), ...codes])], shown };
+  const asked = codes.filter(asksCode).map((code) => code.replace(LINE, "")).filter(pathish);
+  return { paths: [...new Set([...refPaths(prose), ...asked])], shown };
 }
 
 // What Rust's `paths` last found of each session's words, while the app runs: an answer drawn again (its session opened

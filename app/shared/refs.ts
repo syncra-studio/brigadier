@@ -24,8 +24,9 @@ export const hitOf = <Hit>(found: Record<string, Hit | null>, word: string): Hit
 /** What Rust's `paths` found of a session's words (`pathsSeen`), as far as `unlinked` reads it. */
 export type Found = Record<string, { path: string; at?: string } | null>;
 type Made = NonNullable<Turn["made"]>;
-// The pictures Rust counts as a folder's (crates/core/src/rewind/made.rs).
+// The pictures and other files Rust counts as a folder's (crates/core/src/rewind/made.rs).
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|avif|heic|tiff|bmp)$/i;
+const MADE_FILE = /\.(pdf|docx?|odt|rtf|pages|epub|md|xlsx?|ods|csv|tsv|numbers|pptx?|odp|zip|tar|gz|tgz|7z|rar|dmg|pkg|apk|ipa|exe|msi|mp4|mov|webm|mkv|avi|mp3|wav|m4a|aac|flac|ogg|psd)$/i;
 
 /**
  * What a turn made that its reply (`text`) doesn't link or show, compared by whole path, so another folder's file of the
@@ -45,7 +46,7 @@ export function unlinked(made: Made, text: string, found: Found): Made | null {
   const files = made.files.filter((file) => !linked(file.root).has(file.path));
   const folders = made.folders.filter(({ path, root, n, kind }) => {
     const links = linked(root);
-    const held = [...links].filter((link) => link.startsWith(`${path}/`) && (kind === "files" || MADE_PICTURE.test(link)) && !made.files.some((file) => file.path === link));
+    const held = [...links].filter((link) => link.startsWith(`${path}/`) && (MADE_PICTURE.test(link) || (kind === "files" && MADE_FILE.test(link))) && !made.files.some((file) => file.path === link));
     return !links.has(path) && held.length < n;
   });
   if (files.length === made.files.length && folders.length === made.folders.length) return made;
