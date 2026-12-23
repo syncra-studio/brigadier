@@ -3407,7 +3407,7 @@ async function asksLead() {
   await idle(w1)
   r.ask = { w1, out: asked.out.slice(0, 70), card: c1, lead: status(['l0']).l0?.state }
   r.kept = !!c1 && !asksResolved(w1, c1)
-  cli(['send', 'l0', 'yes'])
+  cli(['answer', 'l0', asksItems('l0').findLast((i) => i.kind === 'question')?.id, '--answers', JSON.stringify(['yes'])])
   await idle('l0')
   r.reached_lead = (await waitFor(() => told('l0', `(${w1}) asks for permission (browser)`), 20000)).ok
   const results = `${DATA}/sessions/l0/results`
