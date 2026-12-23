@@ -129,7 +129,12 @@ pub(super) fn file(dir: &Path, url: &str) -> Option<PathBuf> {
 /// The designs of a page just checked join set `b`'s stage by name; those that look as they were
 /// shown leave it.
 pub(super) fn add(dir: &Path, owner: &str, b: &mut Board, c: &Checked) -> Result<(), String> {
-    let differ = changed(dir, b, &c.designs);
+    // A page the set shows already is no draft, as `show` has it.
+    let shown = b.frames.iter().any(|f| page(&f.url) == c.url);
+    let differ = match shown {
+        true => vec![false; c.designs.len()],
+        false => changed(dir, b, &c.designs),
+    };
     let wide = b.wide();
     for (i, (d, differs)) in c.designs.iter().zip(differ).enumerate() {
         let s = b.stage.as_mut().ok_or("It isn't being drawn.")?;
