@@ -246,8 +246,9 @@ impl Thread {
         if kind == "note" && item["event"] == "rewound" {
             self.settle_held(true); // no block is held past a rewind
         }
-        if let Some(before) = pick {
-            self.picked(item, before);
+        match pick {
+            Some(before) => self.picked(item, before),
+            None => self.pick_taken(kind),
         }
         // Show when revoked trust moves the session to Ask, unless it started there [D166].
         let setup = &item["setup"];

@@ -124,7 +124,7 @@ pub(super) fn idle(spec: &Spec, call: Call, needs_child: bool) -> Result<(u64, F
 
 /// A new level, model or effort reaches a running child at once, the turn going on [D17, D166]: as
 /// its agent's own requests where it takes them mid-turn, confirmed and recorded as what the child
-/// runs with. One that takes them only with a turn start (Codex) gets them with its next. A
+/// runs with; what it takes only with a turn's start or a restart waits for the next message. A
 /// stricter level isn't sent: `rebirth::due` stops the running step and carries on under it [D70].
 pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> Result<(), Value> {
     let Some(g) = f.given.as_ref() else {
@@ -144,77 +144,85 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     if w.is_some() && w < was && !unchecked {
         return Ok(());
     }
-    let given = |k: &str| g[k].as_str().map(String::from);
+    let run = as_run(spec, f, backend, None);
+    let text = |g: &Value, k: &str| g[k].as_str().map(String::from);
     // Under Settings › Routing's rules; a model they bar waits for the turn start that refuses it.
-    let at = |effort: Option<String>| {
+    let hand = |now: &mut Value, level: Option<String>, model, effort| -> Result<(), Value> {
         let next = Spec {
-            level: want.map(String::from),
-            model: given("model"),
+            level,
+            model,
             effort,
-            ..as_run(spec, f, backend, None)
+            ..run.clone()
         };
-        let next = next.ruled(backend).ok()?;
+        let Ok(next) = next.ruled(backend) else {
+            return Ok(());
+        };
         let last = Spec {
-            level: given("level"),
-            model: given("model"),
-            effort: given("effort"),
+            level: text(now, "level"),
+            model: text(now, "model"),
+            effort: text(now, "effort"),
             ..next.clone()
         };
         if (&last.level, &last.model, &last.effort) == (&next.level, &next.model, &next.effort) {
-            return None;
+            return Ok(());
         }
-        match a.retune(&last, &next) {
-            Retune::Confirm(Delivery::Stdin(bytes), ids) => Some((last, next, bytes, ids)),
-            _ => None,
-        }
-    };
-    // A model picked while it runs waits for the next turn, its effort with it
-    // [session-design-research D103].
-    let cur_model = f
-        .models
-        .get(backend)
-        .or_else(|| spec.model.as_ref().filter(|_| backend == &spec.backend));
-    let same = cur_model.map(String::as_str) == given("model").as_deref();
-    let effort = match same {
-        true => f.efforts.get(backend).cloned().or_else(|| {
-            spec.effort
-                .clone()
-                .filter(|_| backend == &spec.backend && !f.models.contains_key(backend))
-        }),
-        false => given("effort"),
-    };
-    // An effort it takes only with a restart waits too; a new level still goes now.
-    let Some((last, next, bytes, ids)) = at(effort).or_else(|| at(given("effort"))) else {
-        return Ok(());
-    };
-    let base = json!({"cid": cid, "origin": "user", "backend": backend});
-    // Unconfirmed, what the child runs with is unknown: the next message restarts it, as `retuned`'s.
-    // The wider level it may have is kept apart, for a stricter one to still stop its step.
-    // A definite refusal leaves the child on its old setup, so nothing is marked unknown or tried.
-    let took = confirm(spec, call, &base, child, bytes, &ids).map_err(|(err, uncertain)| {
-        if uncertain {
-            let mut setup = g.clone();
-            setup["unknown"] = true.into();
-            if w > was {
-                setup["tried"] = want.into();
+        let Retune::Confirm(Delivery::Stdin(bytes), ids) = a.retune_live(&last, &next) else {
+            return Ok(());
+        };
+        let base = json!({"cid": cid, "origin": "user", "backend": backend});
+        let mut setup = now.clone();
+        let took = match confirm(spec, call, &base, child, bytes, &ids) {
+            Ok(took) => took,
+            Err((err, _)) if err["why"] == adapters::LATER => return Ok(()),
+            // Unconfirmed, what the child runs with is unknown: the next message restarts it, as
+            // `retuned`'s. The wider level it may have is kept apart, for a stricter one to still
+            // stop its step. A definite refusal leaves the child on its old setup, so nothing is
+            // marked unknown or tried.
+            Err((err, uncertain)) => {
+                if uncertain {
+                    setup["unknown"] = true.into();
+                    if last.level != next.level && w > was {
+                        setup["tried"] = want.into();
+                    }
+                    let _ =
+                        call(json!({"op": "note", "data": {"event": "retuned", "setup": setup}}));
+                }
+                return Err(err);
             }
-            let _ = call(json!({"op": "note", "data": {"event": "retuned", "setup": setup}}));
+        };
+        // A level confirmed now: one an earlier unconfirmed change tried is no longer in doubt.
+        if last.level != next.level {
+            setup.as_object_mut().map(|o| o.remove("tried"));
+            setup["level"] = took.or(next.level).into();
         }
-        err
-    })?;
-    let mut setup = g.clone();
-    // A level confirmed now: one an earlier unconfirmed change tried is no longer in doubt.
-    if last.level != next.level {
-        setup.as_object_mut().map(|o| o.remove("tried"));
+        if last.model != next.model {
+            setup.as_object_mut().map(|o| o.remove("real"));
+        }
+        (setup["model"], setup["effort"]) = (next.model.into(), next.effort.into());
+        let note = json!({"op": "note", "data": {"event": "retuned", "setup": setup}});
+        call(note).map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
+        *now = setup;
+        Ok(())
+    };
+    // The level on its own, so a model its agent refuses never holds it back.
+    let level = want.map(String::from);
+    let mut now = g.clone();
+    hand(&mut now, level, text(g, "model"), text(g, "effort"))?;
+    let leveled = now["level"] != g["level"];
+    // A summary's or a compaction's requests stay on the model they began on: a pick waits.
+    let summing = (f.turn.as_ref()).is_some_and(|t| matches!(&*t.origin, "summary" | "compact"));
+    if run.model.is_none() || summing || crate::rebirth::compacting(f) {
+        return Ok(());
     }
-    if last.model != next.model {
-        setup.as_object_mut().map(|o| o.remove("real"));
+    let level = text(&now, "level");
+    match hand(&mut now, level, run.model.clone(), run.effort.clone()) {
+        // The level went in and is the caller's to save; the pick was told of when it was made.
+        Err(e) if leveled || e["error"] == "no_child" => {
+            eprintln!("the model picked waits for the next message: {e}");
+            Ok(())
+        }
+        done => done,
     }
-    setup["level"] = took.as_deref().or(want).into();
-    (setup["model"], setup["effort"]) = (next.model.into(), next.effort.into());
-    let note = json!({"op": "note", "data": {"event": "retuned", "setup": setup}});
-    call(note).map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
-    Ok(())
 }
 
 /// Whether another agent, login, model, effort, speed or level is picked for the next turn: what

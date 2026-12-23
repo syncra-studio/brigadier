@@ -7,8 +7,8 @@ import { loginName } from "./start";
 
 export type PickLine = NonNullable<ReturnType<typeof pickLine>>;
 
-/** One app's picks by session; `open`, its open thread, whose rows settle them. */
-export function pickState(open: { subscribe: (listener: () => void) => () => void; get: () => Session | null | undefined }) {
+/** One app's picks by session; `open`, its open thread, whose rows settle them: read when used, as its module may load after. */
+export function pickState(open: () => { subscribe: (listener: () => void) => () => void; get: () => Session | null | undefined }) {
   const picks = store<ReadonlyMap<string, PickLine>>(new Map());
   const pick = (id: string, line: PickLine | null) => {
     const next = new Map(picks.get());
@@ -21,13 +21,13 @@ export function pickState(open: { subscribe: (listener: () => void) => () => voi
    * never brings it back at the bottom [D92].
    */
   function settle(id: string, op: string) {
-    const has = () => open.get()?.items.some((item) => "op" in item && item.op === op) === true;
+    const has = () => open().get()?.items.some((item) => "op" in item && item.op === op) === true;
     const done = () => {
       stop();
       clearTimeout(timer);
       if (picks.get().get(id)?.op === op) pick(id, null);
     };
-    const stop = open.subscribe(() => has() && done());
+    const stop = open().subscribe(() => has() && done());
     // shortcut: a pick Rust draws no row for (no model known before it) goes after 3s; drop once `set` says whether it drew one.
     const timer = setTimeout(done, 3000);
     if (has()) done();
@@ -35,12 +35,15 @@ export function pickState(open: { subscribe: (listener: () => void) => () => voi
   return { picks, pick, settle };
 }
 
-/** Session `id`'s pick as the row Rust will draw for it, while `session` is its open thread without that row yet. */
+/** A pick's own row in the thread, still waiting: the next pick's takes its place. */
+const waiting = (item: Item) => (item.kind === "line" && item.reason === "model" && item.live === true) || (item.kind === "switch" && item.state === "next");
+
+/** Session `id`'s pick as the row Rust will draw for it, while `session` is its open thread without that row, or one it replaces, yet. */
 export function pickRow(line: PickLine | undefined, id: string, session: Session | null | undefined): Item | null {
-  if (!line || session?.id !== id || session.items.some((item) => "op" in item && item.op === line.op)) return null;
+  if (!line || session?.id !== id || session.items.some((item) => waiting(item) || ("op" in item && item.op === line.op))) return null;
   const base = { id: line.op, turnId: "" };
   if (line.agent) return { ...base, kind: "switch", state: "next", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "", agent: line.agent, toBackend: line.backend, effort: line.effort };
-  return { ...base, kind: "line", reason: "model", why: "changed", from: line.from, to: line.to, live: session.turns.some((turn) => turn.status === "running") };
+  return { ...base, kind: "line", reason: "model", why: "changed", from: line.from, to: line.to, live: true };
 }
 
 /**

@@ -46,6 +46,11 @@ impl Fold {
             .filter(|g| !starts && g["model"] == setup["model"])
             .map(|g| g["real"].clone())
             .filter(|r| !r.is_null());
+        // The step that runs may still report the model's window from before the change.
+        let moved = !starts && (self.given.as_ref()).is_some_and(|g| g["model"] != setup["model"]);
+        if let Some(c) = (self.context.as_mut()).filter(|_| moved && self.turn.is_some()) {
+            c["moved"] = true.into();
+        }
         self.given = Some(setup.clone());
         real.inspect(|r| self.took("real", r));
     }

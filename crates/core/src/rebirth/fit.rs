@@ -42,12 +42,17 @@ pub fn net(spec: &Spec, b: &str) -> u64 {
     ceiling(seen(spec, b).or(row["window"].as_u64()))
 }
 
-/// The window the session's CLI last reported, while its child runs the model `spec` launches on `b`.
+/// The window the session's CLI last reported, where it's of the model `spec` launches on `b`.
 fn seen(spec: &Spec, b: &str) -> Option<u64> {
     let f = crate::fold(&spec.dir, true).ok()?.fold;
-    let ran = f.given.as_ref()?["model"].as_str().map(String::from);
-    let same = backend(spec, &f) == b && ran == spec.model;
-    f.context.as_ref()?["window"].as_u64().filter(|_| same)
+    let same = backend(spec, &f) == b;
+    read(&f, spec.model.as_deref()).filter(|_| same)
+}
+
+/// The window last read, where it's `model`'s own.
+fn read(f: &Fold, model: Option<&str>) -> Option<u64> {
+    let c = f.context.as_ref()?;
+    c["window"].as_u64().filter(|_| c["of"].as_str() == model)
 }
 
 /// Base lull ceiling when skeleton lull renewal is active, else None: 85k (or 45% of a smaller
@@ -100,10 +105,8 @@ pub fn line(spec: &Spec, f: &Fold) -> u64 {
 /// picked (else the list's default): the window as the fold last read it on the same model, else
 /// its list's.
 pub(super) fn window_to(spec: &Spec, f: &Fold, to: &str, model: Option<&str>) -> Option<u64> {
-    let runs = as_run(spec, f, to, None).model;
-    let same = to == backend(spec, f) && model.is_none_or(|m| runs.as_deref() == Some(m));
-    let read = (f.context.as_ref()).and_then(|c| c["window"].as_u64().filter(|_| same));
-    let model = model.map(String::from).or(runs);
+    let model = (model.map(String::from)).or_else(|| as_run(spec, f, to, None).model);
+    let read = read(f, model.as_deref()).filter(|_| to == backend(spec, f));
     // No model picked: the list's default, as `net` reads it.
     let row = (read.is_none() || model.is_none()).then(|| listed(spec, to, model.as_deref()));
     read.or(row.flatten().unwrap_or_default()["window"].as_u64())
