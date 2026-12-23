@@ -1,7 +1,7 @@
 // The Mockups board in the thread, after the desktop's mockup/board-card.tsx: a set of designs as a live card, the
 // place it comes to while it's drawn, and a line for a board from before design cards. They open the board's sheet.
 import { useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { listNames } from "../../../../app/shared/accounts";
 import { featureId, features, PAST_CARD, statusWords, titled } from "../../../../app/shared/board";
 import { boardStatus, draftsOf, type Board } from "../../../../app/shared/mockup";
@@ -12,7 +12,7 @@ import { Shimmer } from "../../compose/motion";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { color, colorOf, radius, space, text } from "../../theme";
-import { Designs } from "../DesignCard";
+import { chatSize, Designs } from "../DesignCard";
 import { useThreadSession } from "../session-context";
 import { useSecond } from "./work";
 
@@ -52,6 +52,20 @@ function StageLine({ item, board }: { item: StageItem; board?: Board }) {
   );
 }
 
+/** Where the first design comes to, as large as it will be. */
+function Stage({ item, board }: { item: StageItem; board?: Board }) {
+  const screen = useWindowDimensions();
+  const [room, setRoom] = useState(screen.width - 2 * space(4));
+  const { width, height } = chatSize(item.screen, room, screen.height);
+  return (
+    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
+      <View style={[s.stage, { width, height }]}>
+        <StageLine item={item} board={board} />
+      </View>
+    </View>
+  );
+}
+
 /** A feature's card in its thread; none while the thread has no board of it. */
 export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const { id } = useThreadSession();
@@ -62,11 +76,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     const drafts = draftsOf(board);
     // Of the version the set to come will be: the design open in it stays so as that takes over.
     if (board && drafts.length) return <><Designs board={board} designs={drafts} screen={item.screen} set={setKey(id, feature, (board.version ?? 0) + 1)} draft /><StageLine item={item} board={board} /></>;
-    return (
-      <View style={[s.stage, item.screen === "phone" ? { aspectRatio: 0.65, maxWidth: 393 } : { aspectRatio: 1.6 }]}>
-        <StageLine item={item} board={board} />
-      </View>
-    );
+    return <Stage item={item} board={board} />;
   }
   if (!board) return null;
   const onOpen = () => sheet.set({ id, kind: "board", feature });
@@ -94,7 +104,7 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
 }
 
 const s = StyleSheet.create({
-  stage: { width: "100%", alignSelf: "center", marginTop: space(3), alignItems: "center", justifyContent: "center", padding: space(4), borderRadius: radius.panel, backgroundColor: color.card },
+  stage: { alignSelf: "center", marginTop: space(3), alignItems: "center", justifyContent: "center", padding: space(4), borderRadius: radius.panel, backgroundColor: color.card },
   doing: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(1.5), marginTop: space(2) },
   held: { ...text.sm, color: color.mutedForeground, textAlign: "center", flexShrink: 1 },
   time: { ...text.sm, color: color.faintForeground, fontVariant: ["tabular-nums"] },
