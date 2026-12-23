@@ -258,10 +258,13 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         // A summary turn's isn't the user's news: the new host ends it, its renewal goes ahead.
         "interrupted" if summarizing(fold) => return None,
         "interrupted" if turn.is_some() => ("failed", format!("end:{}", turn?.id), None),
-        // An approval card its ended turn left up: told once, as it was asked.
+        // A card its ended turn left up: told once, as it was asked.
         "idle" | "idle_jobs" if turn.is_none() && !fold.kept.is_empty() => {
             let (id, ask) = fold.kept.iter().next()?;
-            ("approval", format!("ask:{id}"), ask_text(ask))
+            match ask["items"].is_array() {
+                true => ("question", format!("ask:{id}"), first_question(ask)),
+                false => ("approval", format!("ask:{id}"), ask_text(ask)),
+            }
         }
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.
         _ if turn.is_some() || fold.finished == 0 || fold.last.is_none() => return None,

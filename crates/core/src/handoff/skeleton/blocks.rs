@@ -12,6 +12,8 @@ const REPLY: usize = 2_000;
 const REASONING: usize = 800;
 const REPORT: usize = 1_200;
 const LONG_FACT: usize = 5_000;
+/// The most files a turn's fact line, or a run of collapsed steps, names.
+const NAMES: usize = 8;
 /// History's verbatim ceilings per message: user or peer, assistant, worker report.
 const VERBATIM: (usize, usize, usize) = (8_000, 4_000, 3_000);
 /// Picture endings a step's line may name: its receipt keeps the path whole.
@@ -49,6 +51,35 @@ fn rel<'a>(cwd: &str, path: &'a str) -> &'a str {
     path.strip_prefix(cwd)
         .and_then(|r| r.strip_prefix('/'))
         .unwrap_or(path)
+}
+
+/// The files these steps read or changed, the newest `NAMES` of them, or nothing.
+fn names(cwd: &str, steps: &[&Entry]) -> String {
+    let path = |line: &str| {
+        let named = rel(cwd, line);
+        let ext = named.rsplit_once('.').map_or("", |(_, e)| e);
+        line.contains('/')
+            && (1..=5).contains(&ext.len())
+            && (named.chars()).all(|c| c.is_alphanumeric() || "/._-+@~".contains(c))
+    };
+    let mut all: Vec<&str> = vec![];
+    for e in steps {
+        let read = e.text.lines().next().filter(|l| path(l));
+        for f in read.into_iter().chain(e.files.iter().map(String::as_str)) {
+            let f = rel(cwd, f);
+            all.retain(|x| *x != f);
+            all.push(f);
+        }
+    }
+    let older = all.len().saturating_sub(NAMES);
+    let more = match older {
+        0 => String::new(),
+        n => format!(" (+{n} earlier)"),
+    };
+    match all.is_empty() {
+        true => String::new(),
+        false => format!("Files: {}{more}", all[older..].join(", ")),
+    }
 }
 
 /// Strips Brigadier's `[From session …]` wrapper from a peer message for compact archiving.
@@ -103,8 +134,12 @@ fn flush_tools(spec: &Spec, p: &Past, cur: &mut String, buf: &mut Vec<(usize, &E
     let emit_skipped = |cur: &mut String, skipped: &mut Vec<&Entry>| {
         if skipped.len() >= 3 {
             let (first, last) = (&skipped[0].at, &skipped[skipped.len() - 1].at);
+            let files = match names(&spec.cwd, skipped) {
+                n if n.is_empty() => n,
+                n => format!(" {n};"),
+            };
             *cur += &format!(
-                "- (... {} earlier read/shell steps; full: `brigadier read {}#{first} --to {last}`)\n",
+                "- (... {} earlier read/shell steps;{files} full: `brigadier read {}#{first} --to {last}`)\n",
                 skipped.len(),
                 spec.id
             );
@@ -205,13 +240,14 @@ pub(super) struct TurnBlock {
 /// One turn's facts as they come: what opened it, and the assistant's lines with how many of them
 /// came before its last step.
 #[derive(Default)]
-struct Facts {
+struct Facts<'a> {
     opened: Option<String>,
     said: Vec<(String, String)>,
     cut: usize,
+    steps: Vec<&'a Entry>,
 }
 
-impl Facts {
+impl Facts<'_> {
     fn said(&mut self, e: &Entry) {
         let line = clean(&e.text);
         if !line.is_empty() && !self.said.iter().any(|(l, _)| *l == line) {
@@ -220,8 +256,9 @@ impl Facts {
     }
 
     /// The turn's fact line: what opened it, the reasoning before its last step, and its final
-    /// reply (the last line before a step when none came after), each reply with its reference.
-    fn line(self, id: &str, turn: usize) -> Option<String> {
+    /// reply (the last line before a step when none came after), each reply with its reference, then
+    /// the files its steps read or changed.
+    fn line(self, id: &str, cwd: &str, turn: usize) -> Option<String> {
         let (before, after) = self.said.split_at(self.cut.min(self.said.len()));
         let (thought, reply) = match (after.is_empty(), before.split_last()) {
             (true, Some((last, rest))) => (rest, std::slice::from_ref(last)),
@@ -238,7 +275,8 @@ impl Facts {
                 .collect();
             format!("Reasoning: {}", head(&shown.join(" / "), REASONING))
         });
-        let parts: Vec<String> = [self.opened, r, a].into_iter().flatten().collect();
+        let files = Some(names(cwd, &self.steps)).filter(|n| !n.is_empty());
+        let parts: Vec<String> = [self.opened, r, a, files].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| format!("- [T{turn}] {}\n", parts.join(" | ")))
     }
 }
@@ -262,7 +300,7 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
     let mut tools: Vec<(usize, &Entry)> = vec![];
     let flush = |out: &mut Vec<TurnBlock>, turn, cur: &mut String, facts: Facts, user| {
         if !cur.is_empty() {
-            let fact = facts.line(id, turn);
+            let fact = facts.line(id, &spec.cwd, turn);
             let text = std::mem::take(cur);
             out.push(TurnBlock {
                 turn,
@@ -320,7 +358,10 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
             "worker" => facts.opened = Some(report(id, e)),
             // A step splits the turn's lines: those before it are reasoning, not its reply.
             "agent" => facts.said(e),
-            _ => facts.cut = facts.said.len(),
+            _ => {
+                facts.cut = facts.said.len();
+                facts.steps.push(e);
+            }
         }
         match e.from {
             "user" | "peer" => cur += &format!("{}\n", clip(id, e, &text, user_max)),

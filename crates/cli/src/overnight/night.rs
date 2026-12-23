@@ -187,7 +187,16 @@ fn waits_on_us(row: &Value) -> bool {
 /// Moves a session or a worker on from what its user would settle. Says how long to leave it (ms).
 fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
     match row["state"].as_str().unwrap_or("") {
-        "waiting_answer" => answer(data, id).map(|()| 2_000),
+        "waiting_answer" => {
+            answer(data, id)?;
+            // One its agent refused is the user's, for as long as a silent turn is left.
+            let f = core::fold(&core::session_dir(data, id), true)?.fold;
+            if (f.tried()).is_some_and(|at| log::now_ms() >= at + SILENT_MS) {
+                halt(data, id)?;
+                return Ok(MINUTE);
+            }
+            Ok(2_000)
+        }
         "stalled" => {
             // Its process stopped, or not a word for long: a tool it runs would show as working.
             let silent = row["reason"]["silent_ms"].as_u64().unwrap_or(SILENT_MS);
@@ -309,7 +318,8 @@ fn step(data: &Path, id: &str, row: &Value, team: &[Value]) -> io::Result<u64> {
             return Ok(0);
         }
     }
-    if queue::takes(dir, None) {
+    // At a limit nothing queued goes by itself: the night goes on first.
+    if f.limit.is_none() && queue::takes(dir, None) {
         return Ok(1_000);
     }
     if team_works(data, id, team) {
@@ -440,10 +450,11 @@ fn carry_on(data: &Path, id: &str, f: &Fold, turn: &str, fails: bool, cut: bool)
     let plain = cut && text.is_empty(); // A hand-off says where it was.
     // A fix cut before it started may never have reached its agent: its list goes again.
     text += &words(&o, fix || cut, plain);
-    let takes = || queue::takes(&dir, None);
+    let takes = || f.limit.is_none() && queue::takes(&dir, None);
     if !f.cids.contains_key(&cid) && !queue::own(data, id, turn, &cid, &text, true, &takes)? {
         return Ok(());
     }
+    queue::late(data, id);
     let ran = matches!(last["outcome"].as_str(), Some("done" | "stopped"));
     change(&dir, |o| {
         // Closed while the message was on its way, it counts for nothing.

@@ -22,12 +22,10 @@ pub fn outlives(request: &Value) -> bool {
     request["outlives"] == true
 }
 
-/// A steer its agent answers only once it reads it: it waits till then, as an inbox row does.
-pub(super) fn reads_later(item: &Value) -> bool {
-    item["steer"] == true
-        && item["ack"] == true
-        && adapters::get(item["backend"].as_str().unwrap_or(""))
-            .is_some_and(|a| a.steer_waits_for_ack())
+/// Whether request `new` takes the place of `old`, a question a limit left up: asked again, or
+/// another under its id, as an agent's new conversation may count from the start.
+pub(crate) fn again(old: &Value, new: &Value) -> bool {
+    old["id"] == new["id"] || old["items"].is_array() && old["items"] == new["items"]
 }
 
 impl Fold {
@@ -154,6 +152,12 @@ impl Fold {
             self.kept.insert(id.into(), request);
             return;
         }
+        let taken = |r: &Value| r["left"].is_u64() && again(r, &request);
+        let old = (self.kept.iter()).find_map(|(k, r)| taken(r).then(|| k.clone()));
+        if let Some(old) = old {
+            self.kept.remove(&old);
+            self.closed.insert(old, "withdrawn".into());
+        }
         self.plan_asked(&mut request);
         if let Some(t) = self.turn.as_mut().filter(|_| !id.is_empty()) {
             t.asks.insert(id.into(), request);
@@ -220,9 +224,17 @@ impl Fold {
         }
     }
 
-    /// Whether a card its ended turn left up waits on the user, not on its parent agent.
+    /// Whether a card its ended turn left up, or one whose agent refused Brigadier's own answer,
+    /// waits on the user, not on its parent agent.
     pub fn left_to_user(&self) -> bool {
-        self.kept.values().any(|r| r["to"].is_null())
+        self.kept.values().any(|r| r["to"].is_null()) || self.tried().is_some()
+    }
+
+    /// When the running turn's agent first refused an answer Brigadier gave for an away user, its
+    /// card still up: it's never answered for them again.
+    pub fn tried(&self) -> Option<u64> {
+        let asks = self.turn.iter().flat_map(|t| t.asks.values());
+        asks.filter_map(|r| r["tried"].as_u64()).min()
     }
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.
@@ -247,16 +259,22 @@ impl Fold {
     }
 
     /// Every pending request of the first turn leaves: the turn ended [D77]. Brigadier's own stays
-    /// up, its answer told to the agent as a message.
-    pub(super) fn end_asks(&mut self, why: &str) {
+    /// up, its answer told to the agent as a message; so does a question at a limit (`left`, when).
+    pub(super) fn end_asks(&mut self, why: &str, ts: u64) {
         self.claimed.clear();
         let ids: Vec<String> = (self.turn.as_ref())
             .map(|t| t.asks.keys().cloned().collect())
             .unwrap_or_default();
         for id in ids {
-            let kept = (self.turn.as_mut()).filter(|t| t.asks.get(&id).is_some_and(outlives));
+            let stays = |r: &Value| outlives(r) || why == "limited" && r["items"].is_array();
+            let kept = (self.turn.as_mut()).filter(|t| t.asks.get(&id).is_some_and(stays));
             match kept.and_then(|t| t.asks.remove(&id)) {
-                Some(r) => drop(self.kept.insert(id, r)),
+                Some(mut r) => {
+                    if !outlives(&r) {
+                        r["left"] = ts.into();
+                    }
+                    self.kept.insert(id, r);
+                }
                 None => self.end_ask(&id, why),
             }
         }
@@ -326,7 +344,7 @@ impl Fold {
             // says it read it, its bubble below the steps run before that.
             _ => {
                 let t = self.turn.as_mut().filter(|t| t.began);
-                let read = reads_later(item);
+                let read = super::input::reads_later(item);
                 let joins =
                     item["steer"] == true && item["delivery"] != "queue" && !read && t.is_some();
                 if let Some(t) = t.filter(|_| joins) {
@@ -381,7 +399,11 @@ impl Fold {
         if let Some(id) = self.claims.remove(cid) {
             // Still open there: it waits for an answer again.
             match (self.turn.as_mut(), self.claimed.remove(cid)) {
-                (Some(t), Some(r)) => {
+                (Some(t), Some(mut r)) => {
+                    // Refused what Brigadier said for an away user: the card is the user's now.
+                    if input["by"] == "overnight" {
+                        r["tried"] = ts.into();
+                    }
                     if r["items"].is_array() {
                         t.question = r["items"][0]["text"].as_str().map(Into::into);
                     }

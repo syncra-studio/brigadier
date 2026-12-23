@@ -57,7 +57,7 @@ impl Thread {
 
     /// The same limit said again in its turn, or on a silent turn right after it with no visible
     /// rows between: one row, its latest words and reset time [D74].
-    pub(super) fn limit_again(&mut self, item: &Value, kind: &str, turn: &str, ts: u64) -> bool {
+    pub(super) fn limit_again(&mut self, item: &Value, kind: &str, turn: &str) -> bool {
         let Some(at) = self.limit_row else {
             return false;
         };
@@ -90,7 +90,7 @@ impl Thread {
         }
         (self.items[at]["state"], self.items[at]["error"]) = ("limit".into(), Value::Null);
         if let Some(r) = item["resets"].as_u64() {
-            (self.items[at]["resets"], self.reset_at) = (r.into(), (r > ts).then_some(r));
+            self.items[at]["resets"] = r.into();
         }
         self.changed_items.insert(at);
         true
@@ -419,7 +419,6 @@ impl Thread {
             let at = picked.or_else(|| self.limit_row.take()).unwrap_or_else(|| {
                 self.add(json!({"kind": "switch", "reason": reason(sw["why"].as_str())}))
             });
-            self.reset_at = None;
             for (k, v) in switched.as_object().unwrap() {
                 self.items[at][k] = v.clone();
             }
@@ -434,21 +433,17 @@ impl Thread {
         } else {
             let visible = (t.origin.starts_with("result:") && !asks)
                 || (t.cid.is_some() && !carried && !t.quiet && t.parts["handoff"] != true);
-            let reset = self.reset_at.filter(|&at| at <= ts);
-            if visible
-                || reset.is_some()
-                || resume
-                || (t.origin == "system" && t.text == crate::reset::LIMIT_RESET)
-            {
-                self.end_limit();
-            }
+            // Brigadier's own carry-on at the reset says so on the limit's row, with when it went [C34, C54].
+            let reset = self.limit_row.filter(|&at| {
+                t.origin == "system"
+                    && (t.text == crate::reset::LIMIT_RESET
+                        || self.items[at]["resets"].as_u64().is_some_and(|r| r <= ts))
+            });
             if let Some(at) = reset {
-                self.reset_at = None;
-                // Brigadier's own carry-on at the reset says so on that line, with when it went [C34, C54].
-                let carried = (t.origin == "system").then_some(ts);
-                self.add(
-                    json!({"kind": "line", "reason": "limit-reset", "at": at, "carried": carried}),
-                );
+                self.items[at]["carried"] = ts.into();
+            }
+            if visible || resume || reset.is_some() {
+                self.end_limit();
             }
         }
         // Brigadier's words carrying on a cut or stopped turn are no row: its steps flow on in that block [D124, D693].

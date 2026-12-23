@@ -32,6 +32,7 @@ pub use cut::{goes_on, off as cut_off, recover};
 pub use drain::{drain, takes, will_go};
 pub use peer::{UNSURE, add_peer, pending, waits_for};
 pub(crate) use peer::{answers, own, stopped_at};
+pub(crate) use push::{LATE, late};
 use push::{gone, passing};
 pub use step::{later, settle, step};
 pub use stop::{started, stop, stopping};

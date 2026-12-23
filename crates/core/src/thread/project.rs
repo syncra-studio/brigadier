@@ -15,15 +15,12 @@ fn steer(r: &Value) -> bool {
     kind(r) == "message" && r["role"] == "user" && r["steer"] == true && r["origin"] != "system"
 }
 
-/// A row above the turn's work that opens it: its message and the lines about the model or limit
-/// it runs on.
+/// A row above the turn's work that opens it: its message and the lines about the model it
+/// runs on.
 fn opening(r: &Value) -> bool {
     match kind(r) {
         "message" => r["role"] == "user" && r["steer"] != true,
-        "line" => matches!(
-            r["reason"].as_str(),
-            Some("model" | "limit-reset" | "retried")
-        ),
+        "line" => matches!(r["reason"].as_str(), Some("model" | "retried")),
         "switch" | "forked" => true,
         "notice" => r["reason"] == "untrusted",
         _ => false,

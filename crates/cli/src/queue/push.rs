@@ -180,3 +180,26 @@ pub(super) fn steer(
         thread::sleep(Duration::from_secs(1));
     }
 }
+
+/// What the id of an answer to a question a limit left up starts with (`control/given.rs`).
+pub(crate) const LATE: &str = "late";
+
+/// Such answers that wait in the queue, into the turn that carries the chat on: its agent needs
+/// them now, not once that turn ends. One it can't take so stays queued for then.
+pub(crate) fn late(data: &Path, id: &str) {
+    let dir = core::session_dir(data, id);
+    let q = read(&dir).unwrap_or_default();
+    let late = |i: Item| (i.id.starts_with(LATE) && i.handed.is_none()).then_some(i.id);
+    let ids: Vec<_> = q.items.into_iter().filter_map(late).collect();
+    if ids.is_empty() {
+        return;
+    }
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    thread::spawn(move || {
+        for qid in ids {
+            if let Err(e) = steer(&data, &id, &dir, &qid, &[]) {
+                eprintln!("brigadierd: queue {id}: {e}");
+            }
+        }
+    });
+}

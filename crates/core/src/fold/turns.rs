@@ -378,7 +378,7 @@ impl Fold {
     pub(super) fn close(&mut self, outcome: &str, reason: Value, ts: u64) {
         if let Some(turn) = self.turn.as_ref().cloned() {
             // Interrupted stays so: its agent stopped, not the CLI withdrawing them.
-            self.end_asks(outcome);
+            self.end_asks(outcome, ts);
             if turn.held {
                 return self.close_held();
             }

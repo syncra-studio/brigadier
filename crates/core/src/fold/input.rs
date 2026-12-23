@@ -26,6 +26,23 @@ pub struct Picked {
     pub to_label: String,
 }
 
+impl Picked {
+    /// Whether a switch there runs this pick.
+    pub fn goes(&self, backend: &str, account: &str, model: Option<&str>) -> bool {
+        self.backend == backend
+            && self.account.as_deref().is_none_or(|a| a == account)
+            && model == Some(&self.model)
+    }
+}
+
+/// A steer its agent answers only once it reads it: it waits till then, as an inbox row does.
+pub(super) fn reads_later(item: &Value) -> bool {
+    item["steer"] == true
+        && item["ack"] == true
+        && crate::adapters::get(item["backend"].as_str().unwrap_or(""))
+            .is_some_and(|a| a.steer_waits_for_ack())
+}
+
 impl Fold {
     /// What the running child takes, as its agent confirmed it: its level, or its `real` model.
     pub(super) fn took(&mut self, k: &str, v: &Value) {
@@ -71,10 +88,8 @@ impl Fold {
         let effort = item["effort"].as_str().map(String::from);
         let fast = item["fast"] == true;
         self.setup_op = item["op"].as_str().map(String::from);
-        // The user's pick at a limit is their way on, as their Stop is: no switch, and the queue goes [D51].
-        (self.limit, self.resets) = (None, None);
         if item["pick"] == true {
-            // So is a pick of another agent or login after a refused resume.
+            // A pick after a refused resume is the user's way on; at a limit the switch takes it.
             self.refused = None;
             self.picked = Some(Picked {
                 name: item["name"].as_str().unwrap_or(&model).into(),
@@ -155,6 +170,7 @@ impl Fold {
                 .as_ref()
                 .filter(|c| !c.exited && item["steer"] == true);
             keep.insert("child".into(), to.map(|c| c.start_us).into());
+            keep.insert("by".into(), item["control"]["by"].clone());
             self.acking.insert(cid.clone(), Value::Object(keep));
         }
         // The user's words to a worker, a steer too, for its parent's one-line note [D294, D303].
@@ -202,16 +218,32 @@ impl Fold {
         // A switch takes effect with the input that continues it, in the same frame [D51].
         let switch = &item["switch"];
         // The turn it carries on, by that turn's stable id where it's the one just ended; so does
-        // Brigadier's resume once the network is back [D339].
+        // Brigadier's resume once the network is back [D339] or a usage limit has reset [C34].
         let back = item["origin"] == "system"
-            && (item["text"] == crate::send::RECONNECT || item["text"] == crate::send::DIED);
+            && [
+                crate::send::RECONNECT,
+                crate::send::DIED,
+                crate::reset::LIMIT_RESET,
+            ]
+            .iter()
+            .any(|t| item["text"] == *t);
+        // A wake its CLI started ends the turn it carries on.
+        let served = |id: &str| {
+            let own = |e: &super::End| e.id == id;
+            let of = self.ends.iter().find(|(_, ends)| ends.iter().any(own));
+            of.map_or(id, |(turn, _)| turn).to_string()
+        };
         if let Some(of) = item["retry_of"]
             .as_str()
             .filter(|_| back || switch["to"]["backend"].is_string())
         {
             let last = self.last.as_ref().filter(|l| l["cid"] == of);
             let of = last.and_then(|l| l["id"].as_str()).unwrap_or(of);
-            self.carried.insert(of.into(), cid.clone());
+            self.carried.insert(served(of), cid.clone());
+        } else if let Some(of) = (cid.strip_prefix("rb-")).filter(|_| switch["quiet"] != true) {
+            // A rebirth names the turn it carries on in its id alone; a renewal after a turn's end
+            // carries none on.
+            self.carried.insert(served(of), cid.clone());
         }
         if let Some(to) = switch["to"]["backend"].as_str() {
             self.generation += 1;
@@ -231,8 +263,10 @@ impl Fold {
                 true => self.fast.insert(to.into()),
                 false => self.fast.remove(to),
             };
-            // A rebirth or cut renews the same agent: a pick still waits for its own turn.
-            if !matches!(switch["why"].as_str(), Some("rebirth" | "cut")) {
+            // A rebirth or cut renews the same agent, and an automatic move goes past a pick that
+            // couldn't run: the pick still waits for its own turn.
+            if !matches!(switch["why"].as_str(), Some("rebirth" | "cut")) && switch["auto"] != true
+            {
                 self.picked = None;
             }
             // For delete, `convs` keeps the old conversation, or the same one's new account.
@@ -299,7 +333,7 @@ impl Fold {
             direct,
             users,
             took: item["took"] == true,
-            inbox: item["delivery"] == "queue" || super::asks::reads_later(item),
+            inbox: item["delivery"] == "queue" || reads_later(item),
             ..Default::default()
         };
         match mid {

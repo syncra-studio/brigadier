@@ -275,6 +275,8 @@ export type Item = Base &
         account?: string;
         /** When the limit resets (ms), if its CLI said; null otherwise [D74]. */
         resets?: number | null;
+        /** When Brigadier carried the chat on once it reset (ms) [C34, C54]. */
+        carried?: number | null;
         /** `op`: the app's pick it came from, to take its pending line's place [D76]. */
         op?: string;
         /** The side switched to, for its logo in place of `agent`, its name (D231); `login` where it names one (D133). */
@@ -305,13 +307,11 @@ export type Item = Base &
         left?: string[] | null;
       }
     /**
-     * A line across the thread where something changed, its words written here (D487): a usage limit that reset
-     * (`at`, ms); a model the same agent moved to, picked between turns or the CLI's own reroute; the user's Stop
+     * A line across the thread where something changed, its words written here (D487): a model the same agent moved to, picked between turns or the CLI's own reroute; the user's Stop
      * (`ms` since the turn started; null when not known), or a worker's Pause in its own thread; a turn the agent's
      * automatic reviewer ended; a failed turn's message sent again in its place (D492); a run that stopped before its
      * turn ended (D92).
      */
-    | { kind: "line"; reason: "limit-reset"; at: number; carried?: number | null }
     /** `op`: the app's pick it came from, to take its pending line's place [D76]; `live` till the new model draws a row [D241]. */
     | { kind: "line"; reason: "model"; why: "changed" | "rerouted"; from: string | null; to: string; op?: string; live?: boolean }
     /** `by` "lead": a session ended it, `from` that session [C76]; else the user's Stop. */

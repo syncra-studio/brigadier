@@ -181,8 +181,6 @@ pub struct Thread {
     reborn: Option<usize>,
     /// A switch's divider, live from the pick or its input till the new model's first output [D241].
     switching: Option<usize>,
-    /// When the last limit on this side resets (ms), as its CLI said: the next turn after it says so [D487].
-    reset_at: Option<u64>,
     /// The agent and model the last turn ran: the next turn on another model of the same agent says so [D487].
     ran: Option<(String, String)>,
     /// The turn whose terminal failure was already shown (some CLIs repeat it in their result).

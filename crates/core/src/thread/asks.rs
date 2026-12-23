@@ -11,6 +11,16 @@ impl Thread {
     /// its lead's [D119, D122].
     pub(super) fn wait_on(&mut self, at: usize, ts: u64, item: &Value) {
         let to = self.fold.to(item);
+        // One a limit left up, asked again: this card takes its place.
+        let left = (self.pending.iter()).position(|&p| {
+            self.items[p]["turnId"] != self.items[at]["turnId"]
+                && self.items[p]["kind"] == "question"
+                && crate::fold::again(&self.items[p]["request"], &item["request"])
+        });
+        if let Some(p) = left {
+            let old = self.pending.remove(p);
+            self.withdraw_row(old);
+        }
         self.pending.push(at);
         self.pending_changed = true;
         // A repeat Brigadier answers itself never shows: its step runs on as if never asked [D391].
@@ -140,7 +150,11 @@ impl Thread {
     /// turn's, whose subagent asked. A worker's wait keeps only a held one waiting: a turn that
     /// runs works on meanwhile [D551].
     pub(super) fn end_wait(&mut self, ts: u64) {
-        if (self.pending.iter()).any(|&at| self.items[at]["to"].is_null()) {
+        // A card an earlier turn left up is none of this turn's wait.
+        let kept = |r: &Value| (r["id"].as_str()).is_some_and(|id| self.fold.kept.contains_key(id));
+        if (self.pending.iter().map(|&at| &self.items[at]))
+            .any(|r| r["to"].is_null() && !kept(&r["request"]))
+        {
             return;
         }
         let lead = (self.pending.iter()).find(|&&at| self.items[at]["to"] == "parent");
@@ -411,27 +425,6 @@ impl Thread {
         row
     }
 
-    /// The turn's last group takes steps again when nothing shows after it, as when the ask that
-    /// broke it went inside its step: no two groups side by side for one run of steps.
-    fn resume_group(&mut self) {
-        let Some(o) = self.open.as_ref().filter(|o| o.group.is_none()) else {
-            return;
-        };
-        let g = (self.items.range(o.from..self.items.len()))
-            .rposition(|r| r["kind"] == "group")
-            .map(|g| o.from + g);
-        let quiet = |i: usize| {
-            let r = &self.items[i];
-            r["hidden"] == true || r["kind"] == "reasoning" || self.member.get(&i) == g.as_ref()
-        };
-        let g = g.filter(|&g| (g + 1..self.items.len()).all(quiet));
-        if let (Some(o), Some(g)) = (self.open.as_mut(), g) {
-            o.group = Some(g);
-            self.items[g]["run"] = true.into();
-            self.changed_items.insert(g);
-        }
-    }
-
     /// A step's row changed: its group counts it again.
     pub(super) fn step_changed(&mut self, at: usize) {
         self.changed_items.insert(at);
@@ -454,10 +447,11 @@ impl Thread {
         let ids: Vec<(usize, String)> = (self.pending.iter())
             // A mockup offer outlives its turn: a later pick comes as a message [D2055]. So does
             // Brigadier's own approval card, a later answer too [D518, D31], and a worker's
-            // routing hold card [D2028].
+            // routing hold card [D2028], and a question a limit left up.
             .filter(|&&at| self.items[at]["offer"] != true && self.items[at]["held"] != true)
             .filter(|&&at| !crate::fold::outlives(&self.items[at]["request"]))
             .filter_map(|&at| Some((at, self.items[at]["request"]["id"].as_str()?.to_string())))
+            .filter(|(_, id)| !self.fold.kept.contains_key(id))
             .collect();
         for (at, id) in ids {
             self.withdraw(&id, None, &Value::Null, 0);

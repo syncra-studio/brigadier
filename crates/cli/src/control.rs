@@ -2,7 +2,7 @@
 //! a stop, each an input with a command id through the adapter's channel, logged and marked
 //! delivered as a message is; one never proven delivered stays uncertain, never resent [D60, D82].
 
-use crate::{attach::book::unsent, call_fn, child, flag, owner, rewind, workers};
+use crate::{attach::book::unsent, call_fn, child, flag, has, owner, rewind, workers};
 use brigadier_core::adapters::{self, Delivery};
 use brigadier_core::fold::{self, Fold};
 use brigadier_core::message::answers::{Answers, answers as answers_of};
@@ -146,6 +146,11 @@ pub fn answer(data: &Path, args: &[String]) -> io::Result<Value> {
         let args = ["routing", "answer", id, request, choice.unwrap_or("")].map(String::from);
         return crate::routing::run(data, &args);
     }
+    if let Some(raw) = &answers
+        && let Some(reply) = given::late(data, id, request, raw, &given, has(args, "--behind"))?
+    {
+        return Ok(reply);
+    }
     let control = json!({"kind": "answer", "request": request, "decision": decision, "reason": reason, "answers": answers.map(|_| &given.said)});
     answered(data, id, request, control, &given)
 }
@@ -280,6 +285,12 @@ pub fn reply(
     text: &str,
     by: &str,
 ) -> io::Result<Option<Value>> {
+    // One a limit left up is over in its agent: its lead's words go to it as a message.
+    if by == "parent"
+        && let Some(reply) = given::lead(data, id, request, text)?
+    {
+        return Ok(Some(reply));
+    }
     let spec = core::load(data, id).map_err(unsent)?;
     let given = Answers::of(&spec, text, &Value::Null).map_err(unsent)?;
     let control = json!({"kind": "answer", "request": request, "reply": given.said[0], "by": by});
