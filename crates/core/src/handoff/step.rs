@@ -15,6 +15,23 @@ pub(super) fn next(
     pending: &str,
     ahead: bool,
 ) -> String {
+    // The limit can arrive after a tool returned, before the agent could use its result.
+    if why == "limited"
+        && pending.is_empty()
+        && last["outcome"] == "limited"
+        && let Some((i, tool)) = p.entries.iter().enumerate().next_back()
+        && last["began_at"].as_u64().is_some_and(|at| tool.ts >= at)
+        && let Some(("done", at)) = p.outcomes.get(&i)
+    {
+        let output = match tool.out.is_empty() {
+            true => "It returned no output.".into(),
+            false => format!("Read its output with `brigadier read {id}#{at}` if needed."),
+        };
+        return format!(
+            "Your last {} call finished before the limit. Do not repeat it. {output} Continue with the next step.",
+            tool.who
+        );
+    }
     let newest = p
         .entries
         .iter()
