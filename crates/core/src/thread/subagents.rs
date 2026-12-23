@@ -86,6 +86,37 @@ impl Thread {
         let turn = self.items[row]["turnId"].as_str().unwrap_or("").to_string();
         self.count_helpers(&turn);
         self.held_left(&turn, ts);
+        self.fold_ended(&turn, row as u64 + 1);
+    }
+
+    /// Row `n`'s subagent ran on past its block's fold, shown out of it: ended, it folds in.
+    fn fold_ended(&mut self, turn: &str, n: u64) {
+        if self.held.contains_key(turn) || self.open.as_ref().is_some_and(|o| o.id == turn) {
+            return;
+        }
+        let (Some(mut work), Some(at)) = (
+            self.work.iter().find(|w| w["turnId"] == turn).cloned(),
+            self.turns.iter().rposition(|t| t["id"] == turn),
+        ) else {
+            return;
+        };
+        let Some(kept) = self.turns[at]["kept"].as_array_mut() else {
+            return;
+        };
+        kept.retain(|k| *k != n);
+        let kept = kept.clone();
+        let refold = |span: &mut Value| {
+            let end = span["folded"][1].as_u64().unwrap_or(0).max(n);
+            span["folded"][1] = end.into();
+            let within = kept.iter().filter(|k| k.as_u64() <= Some(end));
+            span["kept"] = within.cloned().collect();
+        };
+        refold(&mut work);
+        if let Some(fold) = work["folds"].as_array_mut().and_then(|f| f.last_mut()) {
+            refold(fold);
+        }
+        self.changed_turns.insert(at);
+        self.put_work(work);
     }
 
     fn held_left(&mut self, turn: &str, ts: u64) {
