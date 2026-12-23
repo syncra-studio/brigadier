@@ -1,11 +1,11 @@
-import { type DragEvent, type ReactNode, useEffect, useMemo } from "react";
+import { type DragEvent, type ReactNode, use, useEffect, useMemo } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { DropdownMenuItem } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { openLink, swapped } from "../browser/links";
-import type { PeekPlace } from "../browser/peek";
+import { peek, type PeekPlace } from "../browser/peek";
 import { useDaemonProjects, useRow, useRows } from "../daemon";
 import { Branch, Chat, Check, Comment, Eye, EyeOff, Filter, Reload, SidebarSpinner, Warning, XCircleFilled } from "../icons";
 import { Star } from "../icons/composer";
@@ -18,10 +18,10 @@ import { useLiveSearch, useSeenPrs } from "../pull-requests/sections";
 import { useUpdateBranch, useWatch } from "../pull-requests/watch";
 import { useSettings } from "../settings/api";
 import { FOLDER_DRAG, heldFolder } from "./drop";
-import { AutoFolder, openChat, QuietLine } from "./live-parts";
+import { AutoFolder, InCard, openChat, QuietLine } from "./live-parts";
 import { isPullsFiltered, openPrInPeek, openPullsFilter, projectOfPr, useLiveScopes } from "./live-pulls-filter";
 import { pinPlace } from "./pin-store";
-import { stepIn } from "./row";
+import { ROW_SLOT } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
 import { inPullRepos, inTrouble, livePulls, type LivePull, normPullRef, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
 import { ownPulls, pickedScope, pullChats, pullRepos } from "../../../shared/live-pulls";
@@ -120,7 +120,7 @@ export function pullRows(id: string, depth: number, { pulls, space, projectOf, p
   const urls = pulls.map((pull) => pull.url);
   const place = { account: prefs.account, space, projectOf };
   const empty = isPullsFiltered(prefs) ? "None match these filters" : "No pull requests";
-  const rows: ReactNode[] = pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} place={place} depth={depth} again={again} onPicked={onPicked} />);
+  const rows: ReactNode[] = pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} place={place} again={again} onPicked={onPicked} />);
   if (hasMore) {
     rows.push(
       <QuietLine key="more" id={`more:${id}`} depth={depth} onClick={loadingMore || !online ? undefined : more}>
@@ -138,30 +138,40 @@ export function pullRows(id: string, depth: number, { pulls, space, projectOf, p
   return rows;
 }
 
-/** One: its state mark, title and what's most urgent about it; a click opens its page in Peek, which steps through the folder's (`urls`); resting on it, its card. */
-function PullRow({ id, pull, urls, place, depth, again, onPicked }: { id: string; pull: LivePull; urls: string[]; place: PeekPlace; depth: number; again: () => void; onPicked?: () => void }) {
+/** One: its state mark, title and what's most urgent about it, in its folder's card a mark for failing or approved; a click opens its page in Peek, which steps through the folder's (`urls`) and lights the row it's on; resting on it, its card. */
+function PullRow({ id, pull, urls, place, again, onPicked }: { id: string; pull: LivePull; urls: string[]; place: PeekPlace; again: () => void; onPicked?: () => void }) {
   const badge = pullBadge(pull);
+  const card = use(InCard);
+  const shown = peek.use();
+  const on = card && shown?.url === pull.url && !shown.closing;
+  const says = card && (badge.label === "Failing" ? "Checks failed" : badge.label === "Approved" ? "Approved" : null);
   return (
     <li data-flip={`p:${id}:${pull.ref}`}>
       <PrHoverCard refName={pull.ref} row={pull} account={place.account} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} place={place} again={again} close={close} onPicked={onPicked} />}>
         <NavRow
-          {...stepIn(depth)}
+          aria-current={on ? "page" : undefined}
           onClick={(event) => {
             onPicked?.();
             if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
             else openPrInPeek(pull.url, urls, place);
           }}
         >
-          <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} />
-          <span className="min-w-0 flex-1 truncate">{pull.title}</span>
-          <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
-            {pull.running && badge.label === "Running" && (
-              <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
-                <SidebarSpinner className="size-icon-sm" />
-              </span>
-            )}
-            {badge.label}
-          </span>
+          <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} className={cx(card && "svg:size-icon-md!", card && (on ? "svg:text-foreground" : "svg:text-muted-foreground"))} />
+          <span className={cx("min-w-0 flex-1 truncate", card && !on && badge.tone !== "bad" && "text-muted-foreground")}>{pull.title}</span>
+          {says ? (
+            <span role="img" aria-label={says} title={says} className={cx(ROW_SLOT, "svg:size-icon-sm", TONES[badge.tone])}>
+              {badge.tone === "bad" ? <XCircleFilled /> : <Check />}
+            </span>
+          ) : (
+            <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
+              {pull.running && badge.label === "Running" && (
+                <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
+                  <SidebarSpinner className="size-icon-sm" />
+                </span>
+              )}
+              {badge.label}
+            </span>
+          )}
         </NavRow>
       </PrHoverCard>
     </li>
