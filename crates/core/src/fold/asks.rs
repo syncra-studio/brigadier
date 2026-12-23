@@ -146,6 +146,7 @@ impl Fold {
             self.held_ask(ts);
         }
         let mut request = item["request"].clone();
+        request["asked"] = ts.into();
         if let Some(to) = self.to(item) {
             request["to"] = to.into();
         }
@@ -156,34 +157,6 @@ impl Fold {
         self.plan_asked(&mut request);
         if let Some(t) = self.turn.as_mut().filter(|_| !id.is_empty()) {
             t.asks.insert(id.into(), request);
-        }
-    }
-
-    /// A subagent asks after its parent's turn ended, held for it: the ask gets a turn of its own,
-    /// so it waits on the user and can be answered [D128, D131].
-    pub(super) fn held_ask(&mut self, ts: u64) {
-        if self.turn.is_none() && !self.agents.is_empty() {
-            self.turn = Some(super::Turn {
-                id: format!("a{}", self.items),
-                origin: "agent".into(),
-                backend: self.backend.clone(),
-                ts,
-                delivered: Some(ts),
-                began: true,
-                held: true,
-                ..Default::default()
-            });
-        }
-    }
-
-    /// That turn goes once nothing it was opened for waits.
-    pub(super) fn unhold(&mut self) {
-        if self
-            .turn
-            .as_ref()
-            .is_some_and(|t| t.held && t.asks.is_empty())
-        {
-            self.close_held();
         }
     }
 
@@ -237,10 +210,10 @@ impl Fold {
                 .any(|l| matches!(l.as_str(), Some("auto" | "full")))
     }
 
-    /// A `removal` note: a delete not proven to stay in the chat's own folders goes to its answerer.
-    pub(super) fn removal(&mut self, item: &Value) {
+    /// A request Brigadier won't answer goes to its answerer: a delete not proven to stay in the
+    /// chat's own folders (a `removal` note), or its own yes refused.
+    pub(super) fn hand_on(&mut self, id: &str) {
         let parent = self.for_parent(&json!({"kind": "approval"}));
-        let id = item["id"].as_str().unwrap_or("");
         let asked = self.turn.as_mut().and_then(|t| t.asks.get_mut(id));
         if let Some(r) = asked.filter(|r| r["to"] == "brigadier") {
             r["to"] = parent.then_some("parent").into();
@@ -254,6 +227,8 @@ impl Fold {
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.
     pub(super) fn end_ask(&mut self, id: &str, why: &str) {
+        // One an answer has claimed is over too: a late refusal must not bring it back.
+        (self.claimed).retain(|cid, _| self.claims.get(cid).is_none_or(|c| c != id));
         if self.kept.remove(id).is_some() {
             self.closed.insert(id.into(), why.into());
         }
@@ -274,6 +249,7 @@ impl Fold {
     /// Every pending request of the first turn leaves: the turn ended [D77]. Brigadier's own stays
     /// up, its answer told to the agent as a message.
     pub(super) fn end_asks(&mut self, why: &str) {
+        self.claimed.clear();
         let ids: Vec<String> = (self.turn.as_ref())
             .map(|t| t.asks.keys().cloned().collect())
             .unwrap_or_default();
@@ -306,8 +282,9 @@ impl Fold {
                     }
                     self.plan_left(&request, &c["decision"], &c["by"]);
                     if c["decision"] == "allowSession" && request["grant"].is_object() {
-                        self.granting.insert(cid.into(), request);
+                        self.granting.insert(cid.into(), request.clone());
                     }
+                    self.claimed.insert(cid.into(), request);
                     self.claims.insert(cid.into(), id.into());
                     self.closed.insert(id.into(), "uncertain".into());
                 }
@@ -379,7 +356,7 @@ impl Fold {
     }
 
     /// The agent's reply to an input it acks [D222]: success delivers it; an error refuses it with
-    /// the agent's reason, closing its request or failing its turn. No reply keeps it uncertain.
+    /// the agent's reason: its request waits again, or its turn fails. No reply keeps it uncertain.
     pub(super) fn acked(&mut self, item: &Value, ts: u64) {
         let cid = item["id"].as_str().unwrap_or("");
         let Some(input) = self.acking.remove(cid) else {
@@ -402,7 +379,18 @@ impl Fold {
             return self.delivered(cid, ts);
         };
         if let Some(id) = self.claims.remove(cid) {
-            self.closed.insert(id, "refused".into());
+            // Still open there: it waits for an answer again.
+            match (self.turn.as_mut(), self.claimed.remove(cid)) {
+                (Some(t), Some(r)) => {
+                    if r["items"].is_array() {
+                        t.question = r["items"][0]["text"].as_str().map(Into::into);
+                    }
+                    t.asks.insert(id.clone(), r);
+                    self.closed.remove(&id);
+                    self.hand_on(&id);
+                }
+                _ => drop(self.closed.insert(id, "refused".into())),
+            }
         }
         self.granting.remove(cid);
         // Never taken in, it's no turn to come: a stop's promote mustn't open it [D75 T2].
@@ -461,9 +449,11 @@ impl Fold {
         if let Some(id) = self.claims.remove(cid) {
             self.closed.insert(id, "answered".into());
         }
+        self.claimed.remove(cid);
         if let Some(request) = self.granting.remove(cid) {
             self.grants.push(request);
         }
+        self.unhold();
     }
 }
 

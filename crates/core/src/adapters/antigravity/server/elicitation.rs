@@ -218,11 +218,13 @@ pub(in super::super) fn content(cli: &Value, msg: &Value) -> Value {
                     }
                     rest = tail.strip_prefix(", ").unwrap_or(tail);
                 }
-                if !picked.is_empty() {
-                    out.insert(id.clone(), picked.into());
+                // With no field of its own, a write-in is one more pick, never in place of them.
+                match other.filter(|_| !extra.is_empty()) {
+                    Some(o) => drop(out.insert(o, extra.join("\n").into())),
+                    None => picked.extend(extra.into_iter().map(Value::from)),
                 }
-                if !extra.is_empty() {
-                    out.insert(other.unwrap_or(id), extra.join("\n").into());
+                if !picked.is_empty() {
+                    out.insert(id, picked.into());
                 }
             }
             "boolean" => {

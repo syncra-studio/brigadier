@@ -23,6 +23,11 @@ impl Thread {
         let Some(at) = held.filter(|_| *to != "brigadier") else {
             return;
         };
+        self.handed_on(at, to, ts);
+    }
+
+    /// Brigadier's own hidden request at row `at` shows, waiting on `to`.
+    pub(super) fn handed_on(&mut self, at: usize, to: &Value, ts: u64) {
         if let Some(r) = self.items[at].as_object_mut() {
             r.remove("hidden");
             r.remove("to");

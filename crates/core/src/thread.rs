@@ -31,6 +31,7 @@ mod steer;
 mod subagents;
 mod team;
 mod turn;
+mod waits;
 mod work;
 
 pub use saved::{Rows, Saved};
@@ -55,8 +56,6 @@ struct Open {
     /// The group row taking steps, by index; how many groups the turn has had.
     group: Option<usize>,
     groups: usize,
-    /// The newest question still unanswered, by index.
-    asked: Option<usize>,
     wait: Option<u64>,
     waited: u64,
     /// Its waits on the user, each from and till: a fold counts only its own.
@@ -231,12 +230,6 @@ impl Thread {
         let ts = item["ts"].as_u64().unwrap_or(0);
         let kind = item["kind"].as_str().unwrap_or("");
         let open_before = self.fold.turn.as_ref().map(|t| t.id.clone());
-        // An input while the agent waits on a question is its answer (the status fold's rule).
-        let answering = kind == "input"
-            && !item["control"].is_object()
-            && item["steer"] != true
-            && item["parts"]["a2ui"].is_null()
-            && (self.fold.turn.as_ref()).is_some_and(|t| t.question.is_some() && !t.held);
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
         self.reborn_shown(item, kind);
@@ -260,15 +253,7 @@ impl Thread {
                 self.add(json!({"kind": "notice", "reason": "untrusted"}));
             }
         }
-        if answering {
-            if let Some(at) = self.open.as_mut().and_then(|o| o.asked.take()) {
-                self.items[at]["answer"] = item["text"].clone();
-                self.items[at]["files"] = json!([item["parts"]["files"]]);
-                self.changed_items.insert(at);
-                self.unwait_row(at);
-            }
-            self.end_wait(ts);
-        } else if kind == "input" && item["control"].is_object() {
+        if kind == "input" && item["control"].is_object() {
             self.control(item, ts);
         } else if kind == "input" {
             self.a2ui_submission(item);

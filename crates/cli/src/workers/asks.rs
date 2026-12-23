@@ -449,7 +449,7 @@ pub fn answer(
     let (question, plan) = (r["items"].is_array(), r["action"] == "plan");
     let reply = match (question || plan, allow && named, deny.filter(|_| named)) {
         (true, false, None) if named && !text.trim().is_empty() => {
-            control::reply(data, wid, text, &Value::Null, None, Some("parent"))
+            control::reply(data, wid, &id, text, "parent")
         }
         (true, true, None) if plan => control::answer_as(data, wid, &id, "allow", None, by),
         (true, false, Some(why)) if plan && user => {

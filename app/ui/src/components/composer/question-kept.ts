@@ -27,10 +27,10 @@ export function standing(session: string, { id, items, held }: PendingQuestion):
   return items.map((item, at) => current(session, key, item, kept, at, held));
 }
 
-/** The round as it stands with `message` (a message sent while the card waits) in its open question. */
+/** The round as it stands with `message` (a message sent while the card waits) in its open question, its chips kept for Rust to read. */
 export function withMessage(session: string, question: PendingQuestion, message: Draft): Given[] {
   const { page, answers } = keptCards.get(cardKey(session, question.id)) ?? FRESH;
-  return withWords(standing(session, question), answers, Math.min(page, question.items.length - 1), asGiven(message));
+  return withWords(standing(session, question), answers, Math.min(page, question.items.length - 1), asGiven(message, message.parts.some((part) => typeof part !== "string")));
 }
 
 /** A card answered: what was kept for it goes. */

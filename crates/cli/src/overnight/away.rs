@@ -2,7 +2,7 @@
 
 use crate::control;
 use brigadier_core as core;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::io;
 use std::path::Path;
 
@@ -35,7 +35,7 @@ pub(super) fn answer(data: &Path, id: &str) -> io::Result<()> {
     };
     for (request, r) in turn.asks.iter().filter(|(_, r)| r["to"].is_null()) {
         if r["items"].is_array() {
-            control::reply(data, id, AWAY, &Value::Null, None, Some("overnight"))?;
+            control::reply(data, id, request, AWAY, "overnight")?;
         } else if r["action"] == "plan" {
             control::answer_as(data, id, request, "allow", None, "overnight")?;
         } else {

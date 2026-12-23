@@ -215,6 +215,10 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
         }
         _ => {}
     }
+    // The request itself is gone: its card goes, never back for another answer.
+    if let (Ok((404, _)), Some(gone)) = (&result, p["id"].as_str().or(f["id"].as_str())) {
+        say(json!({"type": "brigadier.gone", "data": {"id": gone}}));
+    }
     // Its id for this message is where a later rewind cuts [D384].
     if let (Ok((_, out)), None, true) = (
         &result,

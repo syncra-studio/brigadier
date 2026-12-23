@@ -71,7 +71,9 @@ export type Turn = {
   backend?: string;
   /** When the running turn began waiting on the user (a question or an approval); null when it isn't waiting. */
   waitingSince?: number | null;
-  /** How long the turn has waited on the user in all (ms). */
+  /** That wait is a worker's on its lead alone, not on the user. */
+  waitsOnLead?: boolean | null;
+  /** How long the turn has waited in all, on the user or its lead (ms). */
   waitedMs?: number;
   /** Drawn stopped by the UI while the user's Stop is on its way to Rust [D693]. */
   stopping?: true;

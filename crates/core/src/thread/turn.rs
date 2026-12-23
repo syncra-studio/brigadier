@@ -126,7 +126,6 @@ impl Thread {
             answer: None,
             group: None,
             groups: 0,
-            asked: None,
             wait: None,
             waited: 0,
             waits: vec![],

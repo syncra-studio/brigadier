@@ -278,13 +278,13 @@ export function workHeaderWords(turn: Turn, work: Work | undefined, now: number,
   const live = turn.status === "running" || Boolean(turn.held);
   const subagents = turn.helpers ?? 0;
   const running = [workers && count(workers, "worker"), subagents && count(subagents, "subagent")].filter(Boolean).join(" · ");
-  const { waitingSince } = turn;
+  const { waitingSince, waitsOnLead } = turn;
   const waitedMs = fold ? fold.waitedMs : turn.waitedMs;
   return (
     workWords(turn, work, now, fold) +
     (live && running ? ` · ${running} running` : "") +
     (live && paused ? ` · ${count(paused, "worker")} paused` : "") +
-    (live && waitingSince != null ? " · waiting for you" : !live && waitedMs !== undefined && waitedMs >= 1000 ? ` · waited for ${duration(waitedMs)}` : "") +
+    (live && waitingSince != null ? ` · waiting for ${waitsOnLead ? "its lead" : "you"}` : !live && waitedMs !== undefined && waitedMs >= 1000 ? ` · waited for ${duration(waitedMs)}` : "") +
     (turn.held && waitingSince == null && now - heard >= QUIET_MS ? " · no activity for 30 min" : "")
   );
 }

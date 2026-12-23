@@ -85,7 +85,7 @@ pub fn steer_turn(
     let reply = written(data, &spec.id, req, false, |f| {
         let running = f.turn.as_ref().is_some_and(|t| t.began);
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().steer);
-        // Summary, compaction, or a pending user question takes no steer: waits or answers [rev 3 §2.2].
+        // Summary, compaction, or a pending user question takes no steer: it waits, the card open [rev 3 §2.2].
         let question = origin == "user"
             && f.turn.as_ref().is_some_and(|t| {
                 t.asks

@@ -250,24 +250,6 @@ impl Fold {
             // A fork's hand-off ahead of a command begins its own conversation: one switch more (D219).
             self.generation += 1;
         }
-        // An input while the agent waits on a question is its answer, not a new turn.
-        if let Some(t) = self.turn.as_mut().filter(|t| {
-            t.question.is_some() && item["steer"] != true && item["parts"]["a2ui"].is_null()
-        }) {
-            t.question = None;
-            let asked = t.asks.iter().filter(|(_, r)| r["items"].is_array());
-            let asked: Vec<String> = asked.map(|(id, _)| id.clone()).collect();
-            asked.iter().for_each(|id| self.end_ask(id, "answered"));
-            let Some(t) = self.turn.as_mut() else { return };
-            if item["origin"] == "user" {
-                t.users = true;
-                self.sent = ts;
-            }
-            t.delivered = None;
-            t.cid = Some(cid);
-            t.ts = ts;
-            return;
-        }
         if item["origin"] == "summary" {
             // A failed one's retry serves the same turn [session-design-research D113].
             let held = (self.renewing.take())

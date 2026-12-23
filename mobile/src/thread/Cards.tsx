@@ -11,6 +11,7 @@ import { answering, forget, send } from "../cards/answers";
 import { FRESH, type Kept, kept, keptKey, openCards, picks, sendAnswers } from "../cards/kept";
 import { haptic } from "../haptics";
 import { ask } from "../link";
+import { ownCard } from "../../../app/shared/session/send";
 import { familyOf } from "../../../app/shared/workers";
 import { lists } from "../mac/mac";
 import { sheet } from "../sheets/open";
@@ -68,8 +69,8 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   const showApproval = approvalKeys.some((each) => !hidden.has(each));
   const questionHidden = questionIds.length > 0 && (!showQuestion || (showApproval && reviewing));
   const approvalHidden = approvalKeys.length > 0 && (!showApproval || (showQuestion && !reviewing));
-  // Build's message goes in the card shown, else in the first that can take words; a worker's answers by its own card.
-  const open = [question.card, ...shownQuestions].find((card) => card && !card.held && !card.session && listed.has(card.id));
+  // The composer shows only with no card on screen: its message answers this session's own; a worker's answers by its own card.
+  const open = ownCard(question.card, shownQuestions, (card) => listed.has(card.id));
   useEffect(() => {
     if (!open) return;
     const card = { question: open, show: () => (question.show(shownQuestions.indexOf(open)), setReviewing(false), hide(questionIds, false)) };

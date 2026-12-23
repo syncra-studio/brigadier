@@ -300,6 +300,15 @@ fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
     if !allowed && !why.is_empty() {
         line["after"] = denied(msg).into();
     }
+    // Words that name none of its options have no place in its reply: they go after it.
+    let said = msg["reply"].as_str().or(msg["answers"][0].as_str());
+    if line["answer"]["result"]["outcome"]["outcome"] == "cancelled"
+        && said.is_some_and(|a| !a.trim().is_empty())
+    {
+        let words = asked(r, msg);
+        line["after"] =
+            format!("Your question's answer, in other words than its options:\n{words}").into();
+    }
     Ok(line)
 }
 
@@ -321,7 +330,7 @@ fn asked(r: &Value, msg: &Value) -> String {
 }
 
 /// Maps Brigadier question answers to ACP `session/request_permission` option selection: only an
-/// offered option, by its id or its one name; anything else cancels the question.
+/// offered option, by its id or its one name; anything else cancels it, its words sent after.
 fn question_result(cli: &Value, msg: &Value) -> Value {
     let options = cli["options"].as_array().cloned().unwrap_or_default();
     let chosen = msg["reply"]
