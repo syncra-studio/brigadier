@@ -88,7 +88,7 @@ fn of(data: &Path, owner: &str, me: &str, what: &str) -> Option<Board> {
 
 /// How wide the page at `what` shows in the chat.
 pub(super) fn wide(data: &Path, owner: &str, me: &str, what: &str) -> f64 {
-    of(data, owner, me, what).map_or(1024.0, |b| b.wide())
+    of(data, owner, me, what).map_or(1440.0, |b| b.wide())
 }
 
 /// `look` with a width, clicks or keys: pictures for its agent alone, of pages the set never gets.

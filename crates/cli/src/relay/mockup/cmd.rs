@@ -176,7 +176,7 @@ fn look(data: &Path, owner: &str, me: &str, what: &str, a: &Args) -> Result<Stri
     if url.is_empty() {
         return Err("It has no page yet.".into());
     }
-    let how = a.tried(if phone { 393.0 } else { 1280.0 })?;
+    let how = a.tried(if phone { 393.0 } else { 1440.0 })?;
     let taken = match &how {
         Some(how) => gate::capture_as(&url, how),
         None => gate::capture(&url, phone),

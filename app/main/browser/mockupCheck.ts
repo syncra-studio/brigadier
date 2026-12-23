@@ -31,11 +31,9 @@ type Heard = { fatal: string[]; errors: string[] };
 type Checked = Heard & { ok: boolean; blank: boolean; png: string | null; h?: number; designs?: { name: string; h: number }[] };
 
 const SIZES: Record<"desktop" | "mobile", { width: number; height: number }> = {
-  desktop: { width: 1280, height: 800 },
+  desktop: { width: 1440, height: 900 },
   mobile: { width: 393, height: 852 },
 };
-/** The screen a desktop design starts on, before the chat scales it. */
-const DESIGN = { width: 1024, height: 640 };
 /** The most a picture can be tall (app/shared/design.ts's LIMITS). */
 const TALLEST = 20_000;
 /** Past any real page of designs: a broken one mustn't open windows for ever. */
@@ -146,6 +144,13 @@ const FOUND = (what: string) => `(() => {
   return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
 })()`;
 
+// Whether typing lands in a field: the one in use, else the first on the page. With none, it would break the page's frame.
+const FIELD = `(() => {
+  const fields = "input:not([type=button], [type=submit], [type=checkbox], [type=radio]), textarea, [contenteditable]:not([contenteditable=false])";
+  if (!document.activeElement?.matches(fields)) [...document.querySelectorAll(fields)].find((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))?.focus();
+  return !!document.activeElement?.matches(fields);
+})()`;
+
 /** Runs an agent's steps with real input; what stopped it, or null. */
 async function run(contents: Electron.WebContents, steps: Step[]): Promise<string | null> {
   for (const step of steps) {
@@ -155,7 +160,10 @@ async function run(contents: Electron.WebContents, steps: Step[]): Promise<strin
       contents.sendInputEvent({ type: "mouseMove", ...at });
       contents.sendInputEvent({ type: "mouseDown", ...at, button: "left", clickCount: 1 });
       contents.sendInputEvent({ type: "mouseUp", ...at, button: "left", clickCount: 1 });
-    } else if (step.do === "type") await contents.insertText(step.with);
+    } else if (step.do === "type") {
+      if (!(await within(contents.executeJavaScript(FIELD)))) return `There is no field to type ${JSON.stringify(step.with)} in.`;
+      await contents.insertText(step.with);
+    }
     else {
       contents.sendInputEvent({ type: "keyDown", keyCode: step.with });
       if (step.with === "Enter") contents.sendInputEvent({ type: "char", keyCode: "\r" });
@@ -218,7 +226,7 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
   if (!/^mockup:/i.test(url) && !loopback(url)) return { checked: { ok: false, blank: true, fatal: [`unsupported mockup address: ${url}`], errors: [], png: null } };
   made ??= checkSession();
   const design = /^mockup:\/\/[^/]+\/p\d+\//i.test(url);
-  const screen = viewport === "mobile" || (design && viewport === SIZES.mobile.width) ? SIZES.mobile : design ? DESIGN : SIZES.desktop;
+  const screen = viewport === "mobile" || (design && viewport === SIZES.mobile.width) ? SIZES.mobile : SIZES.desktop;
   const size = typeof viewport === "number" ? { ...screen, width: Math.min(Math.max(Math.round(viewport), 200), 4096) } : screen;
   const page = new BrowserWindow({
     show: false,

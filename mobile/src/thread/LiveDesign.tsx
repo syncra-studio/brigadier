@@ -95,7 +95,7 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onAgain }: P
           shown={shown}
           accessibilityLabel={name}
           pointerEvents={ready ? "auto" : "none"}
-          style={[s.page, !ready && { height: width === 393 ? 852 : 640 }, broken && s.hidden]}
+          style={[s.page, !ready && { height: width === 393 ? 852 : 900 }, broken && s.hidden]}
           onSaid={(event) => onSaid(event.nativeEvent.said)}
           onField={(event) => onField(event.nativeEvent)}
           onSide={(event) => onSide(event.nativeEvent)}

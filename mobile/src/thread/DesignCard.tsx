@@ -108,7 +108,7 @@ function Pins({ pins, next, size, page, commenting, onUnder, onAdd, onRemove }: 
 
 /** Fit one screen in the chat. Longer pages scroll inside that same space. */
 export function chatSize(screen: BoardScreen, room: number, screenHeight: number) {
-  const [w, h] = screen === "phone" ? [393, 852] : [1024, 640];
+  const [w, h] = screen === "phone" ? [393, 852] : [1440, 900];
   const zoom = Math.min(1, room / w, screenHeight * 0.6 / h);
   return { width: w * zoom, height: h * zoom, zoom };
 }
@@ -213,7 +213,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const page = useRef<Page | null>(null);
   const chat = chatSize(screen, room, screenHeight);
   const zoom = swipe ? 1 : chat.zoom;
-  const natural = screen === "phone" ? 393 : 1024;
+  const natural = screen === "phone" ? 393 : 1440;
   const width = swipe ? (screen === "phone" ? Math.min(room, natural) : room) : natural;
   const heightOf = (each: BoardDesign) => heights.get(`${width}:${each.url}`) ?? Math.round(width * (each.w && each.h ? each.h / each.w : screen === "phone" ? 852 / 393 : 0.625));
   // One drawn again since has its own card further down.

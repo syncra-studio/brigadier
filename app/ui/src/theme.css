@@ -5154,8 +5154,8 @@
   }
 }
 .design-stack > *, .design-stage {
-  --screen: 640px;
-  --wide: 1024px;
+  --screen: 900px;
+  --wide: 1440px;
   &:is([data-width="393"], :has(> [data-width="393"])) {
     --screen: 852px;
     --wide: 393px;

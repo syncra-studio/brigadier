@@ -12,11 +12,10 @@ mod store;
 pub use stage::Stage;
 pub use store::{dir, path, read, read_on, start, update, update_on, write};
 
-/// A built frame's page size, the room between frames, and how wide a design is drawn for a desktop
+/// The room between frames, and how wide a design is drawn for a desktop
 /// and a phone.
-pub const DESKTOP: (f64, f64) = (1280.0, 800.0);
 pub const GAP: f64 = 120.0;
-const WIDE: f64 = 1024.0;
+const WIDE: f64 = 1440.0;
 const PHONE: f64 = 393.0;
 /// How many frames a row takes: layout only, never a cap.
 const ROW_MAX: usize = 4;

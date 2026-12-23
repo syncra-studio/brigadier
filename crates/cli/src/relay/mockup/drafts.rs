@@ -207,9 +207,9 @@ fn slug(name: &str) -> String {
     words.join("-")
 }
 
-/// What worker `wid`, folded as `f`, does now on the set it draws: `reading`, `drawing` or
-/// `checking`, and which design where that's known. From its calls and files, never its words, so
-/// it stays true while it thinks or writes with no call at work.
+/// What worker `wid`, folded as `f`, does now on the set it draws: `reading`, `drawing`,
+/// `improving` (one the user tries already) or `checking`, and which design where that's known. From
+/// its calls and files, never its words, so it stays true while it thinks or writes with no call at work.
 pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
     let b = b.having(wid)?;
     let s = b.stage.as_ref()?;
@@ -239,6 +239,8 @@ pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
         ("reading", None)
     } else if at_work.or(next).is_none() && open.is_none() && !s.drafts.is_empty() {
         ("checking", None)
+    } else if at_work.is_some_and(|n| !ready(&n)) {
+        ("improving", at_work)
     } else {
         ("drawing", at_work.or(next))
     };

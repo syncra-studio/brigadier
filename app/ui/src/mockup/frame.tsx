@@ -56,7 +56,7 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   const phone = screen === "phone";
   // A frame opened in a hidden pane can report zero, clamped to one by pageMessage.
   const measured = height && height > 1 ? height : undefined;
-  const viewport = phone ? 852 : 640;
+  const viewport = phone ? 852 : 900;
 
   const fail = useEffectEvent((error: string) => {
     if (broken || ready) return;
@@ -98,7 +98,7 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   }, [id, address, offline]);
 
   return (
-    <div className="design-box relative" data-width={phone ? 393 : 1024} data-height={measured ?? (h || viewport)}>
+    <div className="design-box relative" data-width={phone ? 393 : 1440} data-height={measured ?? (h || viewport)}>
       {(!ready || offline) && shot && <img src={shot} alt={name} className={cx("absolute inset-0 size-full object-contain object-top", !phone && "rounded-panel")} />}
       {!offline && (
         <div className="absolute inset-0 overflow-clip">

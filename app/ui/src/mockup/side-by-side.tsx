@@ -222,7 +222,7 @@ function SideBySide({ session, feature, active }: Props) {
 }
 
 /** How wide a design is at real size; a build is as wide as what it was built from. */
-const widthOf = (board: Board, frame: BoardFrame) => (board.screen === "phone" ? Math.min(frame.w || 393, 393) : frame.w || 1024);
+const widthOf = (board: Board, frame: BoardFrame) => (board.screen === "phone" ? Math.min(frame.w || 393, 393) : frame.w || 1440);
 
 /** What's being done to a design or a build, or how that ended; nothing once it's ready. */
 const Words = ({ board, frame }: { board: Board; frame: BoardFrame }) => {

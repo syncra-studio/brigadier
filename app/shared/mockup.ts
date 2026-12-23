@@ -4,11 +4,11 @@
 import type { DrawingStep } from "./rows";
 
 /** What the worker drawing a set of designs does now. */
-export const drawingStep = ({ kind, name }: DrawingStep) => (kind === "reading" ? "Reading your app’s code" : `${kind === "checking" ? "Checking" : "Drawing"} ${name ?? "the designs"}`);
+export const drawingStep = ({ kind, name }: DrawingStep) => (kind === "reading" ? "Reading your app’s code" : `${kind === "checking" ? "Checking" : kind === "improving" ? "Improving" : "Drawing"} ${name ?? "the designs"}`);
 
 /** How far a frame strays from the project's own design: 0 its components only, 1 those plus new pieces in its style, 2 a new look. */
 export type BoardLevel = 0 | 1 | 2;
-/** The screen a set of designs is drawn for: a phone is 393 wide; a desktop one fills the width it gets, up to 1,024 in the chat. */
+/** The screen a set of designs is drawn for: a phone is 393 wide; a desktop one fills the width it gets, up to 1,440 in the chat. */
 export type BoardScreen = "desktop" | "phone";
 /** One design as a thread card shows it: its page and picture as they were then, the size it was measured at, and when it last changed (absent on an older card). */
 export type BoardDesign = { name: string; frame: string; url: string; shot: string; w: number; h: number; at?: number };

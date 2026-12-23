@@ -69,7 +69,6 @@ pub(super) fn designer(
         "phone" => "a phone",
         _ => "a desktop",
     };
-    let wide = b.wide();
     let now = match change {
         Some(change) => format!(
             "\n\nThese designs of it are in the chat already:{there}\n\nThe user now wants this, and nothing else changed:\n{change}"
@@ -87,17 +86,18 @@ How it should look: {}
 Write in {folder}, and nowhere else. {app}
 Commit nothing and start no server.
 
-The user picks one of these or none, by how good it looks and how well it works. A quick, plain or awkward one is worth nothing to them. So:
+The user picks one of these or none, by how good it looks and how well it works. A quick, plain or awkward one is worth nothing to them.
+They watch an empty card in the chat till the first design is in it, and then see each one get better. So get a first whole version there fast, and do your judging after:
 
-1) See the screen as it is now before you draw: a picture the user gave or the project has, or its real parts laid out in {folder}/now.html and looked at. Know what it says, what it is for, and what stands around it. Read the code it is made of, not the whole project.
+1) Learn the screen from as little as you can: the picture the user gave or the project has, the files this screen is made of, and the few parts you will use. Look up a class or a color by its name; never print a whole stylesheet, and read nothing twice. Don't lay out today's screen first: start with the design named first above, and put what always stands around it in a file of its own that every design uses.
 2) Give each design one clear idea that answers what the user asked, and take it all the way. The names and ideas above are a start: where the screen shows you a better layout for one, draw that.
-3) Draw one at a time, the first one named above first, each in a page of its own, named as the design is: \"Waiting for you\" is waiting-for-you.html. Files already in that folder are this set's own: go on from them.
-4) Look at it by yourself: `brigadier mockup look \"{folder}/<its file>.html\" --width {wide}`. Any look with --width, --click, --type or --press is yours alone, so never write a page to try things on. Read the picture as a stranger who has to pay for it: what is dull, crowded, cut off, out of line, or not like the app? Redraw that, more than once if it needs it. Then use what the design is about, such as `--click \"Project\" --type \"web\"`, and look at a narrow width.
-5) When you would pick it yourself, look without those options: that puts it in front of the user. Then start the next.
+3) Draw one at a time, each in a page of its own, named as the design is: \"Waiting for you\" is waiting-for-you.html. Files already in that folder are this set's own: go on from them.
+4) As soon as a design is whole, with its real content in place, `brigadier mockup look \"{folder}/<its file>.html\"`. It gives you its picture and puts it in front of the user. Don't polish before that.
+5) That first version is never the last. Read the picture as a stranger who has to pay for it: what is dull, crowded, cut off, out of line, or not like the app? Redraw that and look again the same way, more than once if it needs it: the user's copy changes in place, so leave it working each time. Then try what the design is about, for you alone, such as `--click \"Project\" --type \"web\"`, and a narrow width. When you would pick it yourself, start the next.
 6) When every design is there, `brigadier mockup show \"{folder}\"` puts the whole set in the chat.
 
 A design is known by its name. Draw it again under that name and it is replaced; a new name joins the set; one with no page there stays as it is.
-Later messages bring the user's changes and comments: change only what they ask, in the page that design is in, look at it by yourself till it is right, and show again. For a question, answer and change nothing.
+Later messages bring the user's changes and comments: change only what they ask, in the page that design is in, look, put right what the picture shows is wrong, and show again. For a question, answer and change nothing.
 End with one short plain sentence on what you drew.
 
 {GUIDE}",
