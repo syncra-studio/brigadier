@@ -34,10 +34,10 @@ jobs:
           else
             files=".github/workflows/ci.yml"
           fi
-          # Clippy also reads the a2ui catalog and the drawing guide; the phone imports app/shared and some of app/ui/src.
+          # Clippy also reads the drawing guide; the phone imports app/shared and some of app/ui/src.
           changed() { grep -qE "^(\.github/workflows/ci\.yml\$|$2)" <<<"$files" && echo "$1=true" || echo "$1=false"; }
           {
-            changed rust 'crates/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|\.?(clippy|rustfmt)\.toml$|app/shared/(a2ui|draw)/'
+            changed rust 'crates/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|\.?(clippy|rustfmt)\.toml$|app/shared/draw/'
             changed desktop 'app/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.node-version$'
             changed mobile 'mobile/|app/shared/|app/ui/|\.node-version$'
           } | tee -a "$GITHUB_OUTPUT"

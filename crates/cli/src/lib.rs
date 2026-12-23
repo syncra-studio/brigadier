@@ -1,7 +1,6 @@
 //! The commands every client shares: the `brigadier` CLI and drills, and the daemon that is the
 //! app's one way to every host. Each command answers one JSON value.
 
-mod a2ui;
 mod accounts;
 pub mod agent;
 mod answers;
@@ -195,7 +194,6 @@ fn status_of(data: &Path, id: &str, all: &[procs::Proc]) -> io::Result<Value> {
     Ok(s)
 }
 
-pub use a2ui::resolve_input as a2ui_input;
 pub use attach::book::kept_op;
 pub use attach::note::own as own_notes;
 pub use attach::slot::forget_device;
@@ -217,7 +215,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // Every session id this command names, checked before any path is built from it [D706].
     let ids = match cmd {
         "status" | "up" | "archive" => &args[1..],
-        "a2ui" | "draw" => args.get(2..3).unwrap_or_default(),
+        "draw" => args.get(2..3).unwrap_or_default(),
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
@@ -411,7 +409,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "level" => control::level(data, args),
         "overnight" => overnight::run(data, args),
         "answer" => control::answer(data, args),
-        "a2ui" => a2ui::app(data, args),
         "draw" => draw::app(data, args),
         "up" => (args[1..].iter())
             .try_for_each(|id| owner::ensure(data, &core::load(data, id)?))

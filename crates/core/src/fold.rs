@@ -14,7 +14,6 @@ mod status;
 pub mod todo;
 mod turns;
 mod waiting;
-mod widgets;
 pub use asks::outlives;
 pub use cycle::Cycle;
 pub use input::Picked;
@@ -261,9 +260,6 @@ pub struct Fold {
     /// The last running total a CLI reported: a process's cost carries on across its turns.
     #[serde(default)]
     pub cost_last: f64,
-    /// Each widget shown since the user last wrote, by surface id, with its messages.
-    #[serde(default)]
-    pub widgets: Vec<(String, Vec<Value>)>,
     /// The newest drawing that asks, and the message that answered it, if any (`fold/draw`).
     pub drawing: Option<(String, String)>,
 }
@@ -490,7 +486,6 @@ impl Fold {
                 }
                 Some("worker") => self.worker(item),
                 Some("outcome") => self.outcomes.push(item.clone()),
-                Some("a2ui") => self.widget(item),
                 Some("draw") => self.drew(item),
                 _ => {}
             },

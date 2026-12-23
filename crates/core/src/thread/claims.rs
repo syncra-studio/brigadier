@@ -1,5 +1,6 @@
-//! The user's answer to a row an agent showed them, a widget or a drawing: one answer each, on its
-//! row once logged, open again when its agent never took it, and the same one sent again.
+//! The user's answer to a drawing an agent showed them: one answer each, on its row once logged,
+//! open again when its agent never took it, and the same one sent again. An old chat's widget
+//! keeps the one it had, in its words (`a2ui`).
 
 use super::Thread;
 use crate::answer;
@@ -29,15 +30,17 @@ impl Thread {
                 false => Err(io::Error::other(answer::ANSWERED)),
             };
         }
-        match row["kind"] == "drawing" {
-            true => {
-                let submitted = &parts[crate::draw::KEY];
-                crate::draw::check_answer(row, submitted)?;
-                let ask = row["ask"].as_str().filter(|_| submitted["skip"] != true);
-                Ok(ask.map(String::from))
-            }
-            false => self.a2ui_answer(row, &parts["a2ui"]),
+        if row["kind"] != "drawing" {
+            // Only a message that carried one may go again.
+            return match retry_of {
+                Some(_) => Ok(None),
+                None => Err(io::Error::other("This can't be answered anymore.")),
+            };
         }
+        let submitted = &parts[crate::draw::KEY];
+        crate::draw::check_answer(row, submitted)?;
+        let ask = row["ask"].as_str().filter(|_| submitted["skip"] != true);
+        Ok(ask.map(String::from))
     }
 
     pub(super) fn answer_note(&mut self, item: &Value) {
@@ -92,23 +95,23 @@ impl Thread {
         }
         // Sent again, it keeps the id it was first answered under: the lock knows its retry by it.
         let first = item["retry_of"].as_str().unwrap_or(&cid);
-        let mut answer =
-            json!({"cid": first, "kind": "skipped", "at": item["ts"], "delivered": false});
-        let claim = match self.items[at]["kind"] == "drawing" {
-            true => {
-                super::draw::answered(&mut answer, item);
-                Value::Null
-            }
-            false => self.a2ui_answered(at, item, &mut answer),
-        };
-        self.items[at]["answer"] = answer;
+        if self.items[at]["kind"] == "drawing" {
+            let mut answer =
+                json!({"cid": first, "kind": "skipped", "at": item["ts"], "delivered": false});
+            super::draw::answered(&mut answer, item);
+            self.items[at]["answer"] = answer;
+        } else {
+            self.a2ui_answered(at, item);
+        }
         self.changed_items.insert(at);
-        self.claims.insert(cid, (at, claim));
+        self.claims.insert(cid, (at, Value::Null));
     }
 
     pub(super) fn answer_delivered(&mut self, at: usize) {
-        self.items[at]["answer"]["delivered"] = true.into();
-        self.changed_items.insert(at);
+        if let Some(answer) = self.items[at].get_mut("answer") {
+            answer["delivered"] = true.into();
+            self.changed_items.insert(at);
+        }
     }
 
     /// An answer its agent never took (refused, or stopped before it ran) leaves its row open
@@ -117,11 +120,12 @@ impl Thread {
         let Some(at) = self.claim(cid) else {
             return;
         };
-        let claim = self.claims.remove(cid).map(|(_, c)| c).unwrap_or_default();
-        if let Some(row) = self.items[at].as_object_mut() {
+        self.claims.remove(cid);
+        if self.items[at]["kind"] == "a2ui" {
+            self.a2ui_undo(at, cid);
+        } else if let Some(row) = self.items[at].as_object_mut() {
             row.remove("answer");
         }
-        self.a2ui_undo(at, &claim);
         self.changed_items.insert(at);
     }
 

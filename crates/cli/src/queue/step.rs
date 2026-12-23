@@ -56,7 +56,7 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     for item in &rows {
         let cid = item.cid();
         let (text, parts) = (&item.text, &item.parts);
-        // An answer to a widget or drawing never waits in an inbox for the turn's end: the agent reads it at its
+        // An answer to a drawing never waits in an inbox for the turn's end: the agent reads it at its
         // next step, checked against it as it goes.
         let priority = match core::answer::is(parts) {
             true => "next",
@@ -88,7 +88,7 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
                         i.inbox |= priority == "queue";
                     }
                 }
-                Ok(r) if r["error"] == "widget_action" => {
+                Ok(r) if r["error"] == "answer_refused" => {
                     i.handed = None;
                     i.error = r["message"].as_str().map(String::from);
                 }

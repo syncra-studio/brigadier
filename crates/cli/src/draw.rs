@@ -241,12 +241,7 @@ pub(super) fn app(data: &Path, args: &[String]) -> io::Result<Value> {
         _ => return wrong(super::USAGE),
     };
     let cid = answers::cid(rest)?;
-    let said = |thread: &Thread, ask: Option<String>, submitted: &mut Value| {
-        let row = thread.drawing(drawing).unwrap_or(&Value::Null);
-        let text = ask.unwrap_or_else(|| "Skipped".into());
-        Ok((text, draw::words(row, submitted)))
-    };
-    answers::send(data, &spec, cid, draw::KEY, submitted, said)
+    answers::send(data, &spec, cid, submitted)
 }
 
 /// The page shown as `rev` failed to run: said on its row, and once to its agent while it works.

@@ -1,15 +1,14 @@
-//! The user's answer to what an agent showed them in the chat, a widget or a drawing: which one a
-//! message answers, and whether agents may show more. The lock, the delivery and a retry are one
-//! path for both (`thread/claims`).
+//! The user's answer to a drawing an agent showed them in the chat: which one a message answers, and
+//! whether agents may show more. An old chat's log also holds answers to its widgets.
 
 use serde_json::Value;
 use std::path::Path;
 
-/// Settings › General's switch, for widgets and drawings alike.
+/// Settings › General's switch, under the name it was first kept by.
 pub const SETTING: &str = "a2ui";
 pub const ANSWERED: &str = "This was already answered.";
-/// All an agent hears of widgets and drawings while the switch is off.
-pub const OFF: &str = "Widgets and drawings are off in Settings › General. Answer in plain text, and don't ask the user to turn them on.";
+/// All an agent hears of drawings while the switch is off.
+pub const OFF: &str = "Drawings are off in Settings › General. Answer in plain text, and don't ask the user to turn them on.";
 
 pub fn enabled(data: &Path) -> bool {
     std::fs::read(data.join("settings.json"))
@@ -20,7 +19,7 @@ pub fn enabled(data: &Path) -> bool {
 
 /// Whether a message's `parts` are an answer: it shows on its row alone, never as a bubble.
 pub fn is(parts: &Value) -> bool {
-    [crate::draw::KEY, crate::a2ui::KEY]
+    [crate::draw::KEY, "a2ui"]
         .iter()
         .any(|key| parts.get(key).is_some_and(|v| !v.is_null()))
 }
@@ -28,12 +27,12 @@ pub fn is(parts: &Value) -> bool {
 /// The row an answer in `parts` is for, by the name the thread keeps it under.
 pub fn target(parts: &Value) -> Option<String> {
     let drawing = crate::draw::target(&parts[crate::draw::KEY]).map(crate::draw::named);
-    drawing.or_else(|| Some(format!("a2ui:{}", crate::a2ui::target(&parts["a2ui"])?)))
+    let old = &parts["a2ui"];
+    let old = ["action", "skip"].map(|k| old[k]["surfaceId"].as_str());
+    drawing.or_else(|| Some(format!("a2ui:{}", old.into_iter().flatten().next()?)))
 }
 
-/// Whether the command list's line `line` is about widgets or drawings: left out while they're off.
+/// Whether the command list's line `line` is about drawings: left out while they're off.
 pub fn command(line: &str) -> bool {
-    ["  brigadier a2ui ", "  brigadier draw "]
-        .iter()
-        .any(|s| line.starts_with(s))
+    line.starts_with("  brigadier draw ")
 }

@@ -17,7 +17,7 @@ impl Thread {
             self.result_row(rest, cid.as_str().unwrap_or(""), ts, ts);
             return;
         }
-        // A widget's or drawing's answer shows on its row alone, under its message's id.
+        // A drawing's answer shows on its row alone, under its message's id.
         if crate::answer::is(parts) {
             self.cids.insert(cid.as_str().unwrap_or("").into());
             return;

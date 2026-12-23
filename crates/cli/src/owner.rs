@@ -190,7 +190,7 @@ pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
             };
             if let Err(why) = crate::answers::guard(&dir, &mut req, &ping) {
                 return Ok(
-                    json!({"ok": false, "result": "refused", "error": "widget_action",
+                    json!({"ok": false, "result": "refused", "error": "answer_refused",
                                  "message": why.to_string(), "logged": false}),
                 );
             }

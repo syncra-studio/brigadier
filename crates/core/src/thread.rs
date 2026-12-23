@@ -127,8 +127,7 @@ pub struct Thread {
     /// (a wake, a rebirth's carry-on) rather than being another's words in it (a steer).
     #[serde(default)]
     pub starts: Vec<(String, String, usize, bool)>,
-    /// (turn, tool or question id) → its row's index.
-    #[serde(with = "pairs")]
+    #[serde(with = "pairs")] // (turn, tool or question id) → its row's index
     keys: HashMap<(String, String), usize>,
     /// A step's row index → its group row's index.
     member: HashMap<usize, usize>,
@@ -158,8 +157,7 @@ pub struct Thread {
     results: Vec<(Option<String>, usize, Value)>,
     /// Workers waiting on the user, at Ask: the block waits while any does [D551].
     asking: HashSet<String>,
-    /// What old rows the fold looks up, kept so it never reads old history back [D503]: message
-    /// rows' `cid`s, rows by a custom id, and each turn's first row.
+    /// Old rows the fold looks up without reading history back [D503]: messages' `cid`s, custom ids, turns' first rows.
     cids: HashSet<String>,
     named: HashMap<String, usize>,
     first_rows: HashMap<String, usize>,
@@ -195,7 +193,9 @@ pub struct Thread {
     pending_changed: bool,
     /// A plan sent back, its card kept while its agent revises; its next plan takes its row [D401].
     revising: Option<usize>,
-    /// Answers logged, not yet delivered: command id → (row, the answer), a widget's action too.
+    /// Old widgets as logged, by their row's index (`a2ui`).
+    old: HashMap<usize, a2ui::Old>,
+    /// Answers logged, not yet delivered: command id → (row, the answer).
     claims: HashMap<String, (usize, Value)>,
     /// The level the last input set up, to tell when trust taken back holds the next to Ask.
     level: Option<Value>,
