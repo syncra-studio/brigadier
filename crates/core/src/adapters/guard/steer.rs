@@ -21,7 +21,7 @@ const CHECK: &str = "Brigadier: run final tests and builds as `brigadier check \
 const SIM: &str = "Brigadier: devices are `brigadier sim`'s, shown in Brigadier's Devices panel: never Apple's Simulator, Device Hub or the emulator's own window unless the user asked for it; `brigadier help sim` says how.";
 const SIM_RUN: &str = "Brigadier: give it the device `brigadier sim boot` gave you (its UDID; on Android its `adb devices` serial), so the app lands there; `brigadier help sim` says how for each tool.";
 const READ: &str = "Brigadier: a session's words, results and state come from `brigadier read <id>` and `brigadier sessions`, not from its files.";
-const WAIT: &str = "Brigadier: `brigadier wait [<id>]` waits until a session or worker stops working, with no sleep loop.";
+const WAIT: &str = "Brigadier: `brigadier wait <id>` says if a session stopped working, or messages you when it does, with no sleep loop.";
 
 /// Whether `hint` is the external simulator/emulator steering hint.
 pub fn is_sim(hint: &str) -> bool {

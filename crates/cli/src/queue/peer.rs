@@ -3,7 +3,7 @@
 
 use super::{Item, change, cut, read};
 use crate::{owner, workers};
-use brigadier_core::{self as core, adapters};
+use brigadier_core::{self as core, adapters, fold};
 use brigadier_frames::take_lock;
 use serde_json::{Value, json};
 use std::io;
@@ -47,6 +47,14 @@ pub fn add_peer(
     })
 }
 
+/// When chat `id` was stopped, while nothing began there since: what waits for its next turn
+/// doesn't start one itself [D95].
+pub(crate) fn stopped_at(data: &Path, id: &str) -> io::Result<Option<u64>> {
+    let (f, state) = cut::now(data, id)?;
+    let at = f.last.as_ref().and_then(|l| l["ts"].as_u64());
+    Ok(fold::resumable(&f, &state).then(|| at.unwrap_or(0)))
+}
+
 /// Whether `mid` waits in the queue, or is being edited there.
 pub fn pending(dir: &Path, mid: &str) -> bool {
     read(dir).is_ok_and(|q| {
@@ -73,6 +81,10 @@ pub fn waits_for(data: &Path, from: &str, id: &str, mid: &str, held: bool) -> St
     }
     let link = cut::link(&dir);
     let origin = format!("peer:{from}");
+    if held && fold::resumable(&f, &state) && !cut::parents(&dir, Some(&origin)) {
+        return "It's queued: it was stopped, so it waits for its user's next message or Resume."
+            .into();
+    }
     // Held behind its sender's earlier message that still waits [D67].
     let earlier = (q.items.iter()).find(|i| i.origin.as_deref() == Some(origin.as_str()));
     let on_way = crate::peers::written(data, from, id)

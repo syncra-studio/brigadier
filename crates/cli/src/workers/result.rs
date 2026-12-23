@@ -303,7 +303,10 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             };
             // A late wake's end reports at once, whatever else still runs. A host gone (its lock
             // free) with no exit in the log wakes nothing.
-            if !cut && !late && newest && holds(&f, turn) && !gone(data, wid) {
+            // Nor is one that ended its turn to wait for another session's answer done yet.
+            let asks = || end.how == "done" && crate::peers::waits::holds(data, wid);
+            let works = || holds(&f, turn) && !gone(data, wid);
+            if !cut && !late && newest && (works() || asks()) {
                 waits = true;
                 break;
             }

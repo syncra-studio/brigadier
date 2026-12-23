@@ -44,7 +44,7 @@ impl Thread {
                 self.break_group();
                 self.add(
                     json!({"kind": "peer", "mid": mid, "to": item["to"], "text": item["text"],
-                    "wait": item["wait"] == true, "state": state, "why": item["why"]}),
+                    "wait": item["wait"] == true && item["lead"] != true, "state": state, "why": item["why"]}),
                 );
             }
             return;
