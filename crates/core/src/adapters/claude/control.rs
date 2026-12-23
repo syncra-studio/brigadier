@@ -362,6 +362,8 @@ fn approval(id: &str, r: &Value) -> Event {
             a["command"] = field("command").into();
             a["whole"] = a["command"].clone();
             a["safety"] = (r["decision_reason_type"] == "safetyCheck").into();
+            let why = s(r, &["decision_reason"]).to_lowercase();
+            a["removal"] = why.contains("dangerous r").into(); // A "removal" or an "rm".
             if let Some(p) = r["blocked_path"].as_str() {
                 a["paths"] = json!([p]);
             }

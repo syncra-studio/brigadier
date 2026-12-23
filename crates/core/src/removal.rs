@@ -44,6 +44,21 @@ pub fn inside(dir: &Path, line: &str, cwd: Option<&str>) -> bool {
     proven.is_some() && look.deletes
 }
 
+/// Whether `line` has no word that deletes, or that runs text it doesn't show. A CLI's check for wide
+/// deletes also asks about a line it only finds hard to read. What a script or program it runs does
+/// isn't judged: on Full access they run unasked on their own.
+pub fn unnamed(line: &str) -> bool {
+    const NOT: &str = "rm rmdir rmtree rmsync unlink unlinksync rimraf shred trash del erase rd ri \
+                       eval base64 clean";
+    // As the shell joins a word: `r\m` and `r''m` are `rm`.
+    let joined = line.replace("\\\n", "").replace(['\\', '\'', '"'], "");
+    let joined = joined.to_lowercase();
+    let names = |w: &str| NOT.split(' ').any(|n| n == w) || w.contains("delete");
+    !line.contains("$'\\")
+        && !joined.contains("remove-item")
+        && !joined.split(|c: char| !c.is_alphanumeric()).any(names)
+}
+
 /// What a command runs with: the variables known for certain, and each folder it may be in.
 #[derive(Clone, PartialEq)]
 struct Scope {

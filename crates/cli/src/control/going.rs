@@ -49,8 +49,8 @@ pub fn repeats(data: &Path, rows: &BTreeMap<String, Value>) {
     }
 }
 
-/// Or a delete its CLI's own check asks about: a yes only where all it deletes is proven inside the
-/// chat's own folders, else it goes on to its answerer.
+/// Or a line its CLI's own check for deletes asks about: a yes only where it names none, or all it
+/// deletes is proven inside the chat's own folders, else it goes on to its answerer.
 fn repeat(data: &Path, id: &str, request: &str) -> io::Result<()> {
     let spec = core::load(data, id)?;
     let fold = core::fold(&spec.dir, true)?.fold;
@@ -61,7 +61,10 @@ fn repeat(data: &Path, id: &str, request: &str) -> io::Result<()> {
     let line = r["command"].as_str().unwrap_or("");
     let computer = r["whole"].as_str().is_some_and(core::agent::computer);
     let cwd = r["cli"]["cwd"].as_str();
-    if r["safety"] == true && !computer && !core::removal::inside(&spec.dir, line, cwd) {
+    let whole = r["whole"].as_str().unwrap_or(line);
+    let unnamed = r["removal"] == true && core::removal::unnamed(whole);
+    let proven = computer || unnamed || core::removal::inside(&spec.dir, line, cwd);
+    if r["safety"] == true && !proven {
         let note = json!({"event": "removal", "id": request});
         return owner::call(data, id, json!({"op": "note", "data": note})).map(drop);
     }
