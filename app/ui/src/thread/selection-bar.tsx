@@ -99,6 +99,8 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
   useEffect(() => {
     let pick: Pick | null = null;
     let pressed = false;
+    /** The press under way changed the selection. */
+    let touched = false;
     // Writing more of a reply replaces its last words' text, which drops a selection in them: put back before it's drawn.
     const written = new MutationObserver(() => {
       const root = scroller();
@@ -106,6 +108,7 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
     });
     const show = () => setShown(pick && { pick, text: getSelection()!.toString() });
     const changed = () => {
+      touched = true;
       const root = scroller();
       const now = (root && picked(root)?.pick) ?? null;
       if (same(now, pick)) return;
@@ -117,6 +120,7 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
     const down = (event: PointerEvent) => {
       if (bar.current?.contains(event.target as Node)) return;
       pressed = event.button === 0;
+      touched = false;
       pick = null;
       written.disconnect();
       setShown(null);
@@ -125,10 +129,13 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
       if (!pressed) return;
       pressed = false;
       // The click that ends a press may still clear the selection.
-      requestAnimationFrame(() => {
+      setTimeout(() => {
         if (pressed) return;
+        // A press where nothing can be selected keeps the old selection, but it's still a press elsewhere.
+        const kept = !touched;
         changed();
-        show();
+        if (kept) setShown(null);
+        else show();
       });
     };
     document.addEventListener("selectionchange", changed);
