@@ -1,7 +1,7 @@
 //! What the app reads and asks of a session's board, and its push with the thread.
 
 use super::ask;
-use brigadier_core::board;
+use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::fs;
@@ -63,7 +63,7 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     match args.get(2).map(String::as_str) {
         None => Ok(json!({
             "ok": true,
-            "board": board::read(&dir).filter(|_| on)
+            "board": board(&dir).filter(|_| on)
         })),
         Some(_) if !on => Err(io::Error::other(OFF)),
         Some(verb) => {
@@ -77,22 +77,45 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
-/// Watches a session's board file: the board, or null, when it changed.
+/// The board as the app shows it: with the comments of messages still waiting in the queue.
+pub(super) fn board(dir: &Path) -> Option<Board> {
+    // The queue first: a message that goes meanwhile has its comments on the board already.
+    let waiting = crate::queue::waiting(dir);
+    let mut b = board::read(dir)?;
+    for parts in &waiting {
+        b.comment(parts);
+    }
+    Some(b)
+}
+
+/// Watches a session's board file and queue: the board, or null, when it changed.
 #[derive(Default)]
-pub struct Watch(Option<SystemTime>);
+pub struct Watch {
+    at: [Option<SystemTime>; 2],
+    sent: Value,
+}
 
 impl Watch {
-    /// Asked ten times a second: the board is read only when its file changed.
+    /// Asked ten times a second: the board is read only when a file of it changed.
     pub fn changed(&mut self, data: &Path, session: &str, force: bool) -> Option<Value> {
         let dir = core::session_dir(data, session);
-        let at = fs::metadata(board::path(&dir))
-            .and_then(|m| m.modified())
-            .ok()
-            .filter(|_| crate::mods::mockups_on(data));
-        if !force && at == self.0 {
+        let on = crate::mods::mockups_on(data);
+        let at = [board::path(&dir), dir.join("queue.json")].map(|p| {
+            fs::metadata(p)
+                .and_then(|m| m.modified())
+                .ok()
+                .filter(|_| on)
+        });
+        if !force && at == self.at {
             return None;
         }
-        self.0 = at;
-        Some(at.map_or(Value::Null, |_| json!(board::read(&dir))))
+        self.at = at;
+        let now = at[0].map_or(Value::Null, |_| json!(board(&dir)));
+        // Most changes of the queue aren't the board's.
+        if !force && now == self.sent {
+            return None;
+        }
+        self.sent = now.clone();
+        Some(now)
     }
 }

@@ -72,7 +72,7 @@ pub(super) fn start(data: &Path, owner: &str, design: &str, by: By) -> Result<St
             renew(&mut f, &data, &owner);
             let now = sources(&dir, &f);
             let words = format!("{}\nThe design now: {now}", talk::go_on(&state));
-            talk::steer_as(&data, Some(&owner), &[wid], &words, None);
+            talk::steer_as(&data, Some(&owner), &[wid], &words);
             Ok(format!(
                 "The builder of \"{name}\" goes on with it. Start none yourself."
             ))

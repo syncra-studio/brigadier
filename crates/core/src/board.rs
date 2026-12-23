@@ -5,6 +5,7 @@
 //! shape is app/shared/mockup.ts's `Board`, field for field.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 mod store;
 pub use store::{dir, path, read, read_on, start, update, update_on, write};
@@ -118,6 +119,14 @@ pub struct Pin {
     pub frame: String,
     pub x: f64,
     pub y: f64,
+    /// The page's size `x` and `y` are on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub w: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub h: Option<f64>,
+    /// The message part it came as, so it's taken once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub el: Option<El>,
     pub text: String,
@@ -267,6 +276,38 @@ impl Board {
             .max()
             .unwrap_or(0)
             + 1
+    }
+
+    /// Pins a message's comments on designs, each once however often it's sent. Whether it took any.
+    pub fn comment(&mut self, parts: &Value) -> bool {
+        let mut took = false;
+        let all = parts["parts"].as_array().into_iter().flatten();
+        for p in all.filter(|p| p["kind"] == "design") {
+            let (Some(id), Some(frame)) = (p["id"].as_str(), p["frame"].as_str()) else {
+                continue;
+            };
+            let has = |b: &Board| b.pins.iter().any(|p| p.id.as_deref() == Some(id));
+            if self.all().any(has) || !self.all().any(|b| b.has(frame)) {
+                continue;
+            }
+            let size = |k: &str| p[k].as_f64().filter(|n| *n > 0.0);
+            let pin = Pin {
+                n: self.next_pin(),
+                frame: frame.into(),
+                x: p["x"].as_f64().unwrap_or(0.0),
+                y: p["y"].as_f64().unwrap_or(0.0),
+                w: size("w"),
+                h: size("h"),
+                id: Some(id.into()),
+                el: None,
+                text: p["text"].as_str().unwrap_or("").into(),
+                kind: "comment".into(),
+                state: "open".into(),
+            };
+            self.with(|b| b.has(frame), |b| b.pins.push(pin));
+            took = true;
+        }
+        took
     }
 
     /// How wide its designs are drawn.

@@ -42,13 +42,11 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
             return Ok(true);
         }
         let is_edited = crate::has(args, "--edited");
-        let (mut at, mut sends, mut retry_of, mut edited) =
-            (at, 0, flag(args, "--retry-of").map(String::from), is_edited);
+        let (mut at, mut sends, mut retry_of) = (at, 0, flag(args, "--retry-of").map(String::from));
         // Sending an edited message puts it back, where it was: the edit is over.
         if let Some(e) = q.editing.take_if(|e| e.id == qid) {
             (at, sends) = (Some(e.place(q)), e.sends);
             retry_of = retry_of.or(e.retry_of);
-            edited |= e.edited;
         // Its own try again after a lost reply: this very line ran under this id, so it isn't gone.
         } else if is_shell
             && crate::tabs::terminal::shell::ran(data, id, qid).as_ref() == Some(&text)
@@ -84,7 +82,6 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
             to: to.clone(),
             sends,
             retry_of,
-            edited,
             ..Item::default()
         };
         // The same id again (a retry) replaces it in place, under no command id it went under before.
@@ -93,7 +90,6 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
                 *old = Item {
                     sends: old.sends.max(item.sends),
                     retry_of: item.retry_of.clone().or(old.retry_of.take()),
-                    edited: old.edited || item.edited,
                     ..item
                 }
             }
@@ -143,32 +139,15 @@ pub(super) fn restore(q: &mut Queue) {
             shell: e.shell,
             sends: e.sends,
             retry_of: e.retry_of,
-            edited: e.edited,
             ..Item::default()
         };
         q.items.insert(slot, item);
     }
 }
 
-/// Removes queued message `qid`. With `untouched`, takes back only an unedited board-queued
-/// message (carrying `parts.brief`) that still waits in `items`, never one the user wrote, pulled
-/// to edit or edited.
-pub(super) fn remove(
-    data: &Path,
-    id: &str,
-    dir: &Path,
-    qid: &str,
-    untouched: bool,
-) -> io::Result<Option<Value>> {
+/// Removes queued message `qid`.
+pub(super) fn remove(data: &Path, id: &str, dir: &Path, qid: &str) -> io::Result<Option<Value>> {
     let there = change(dir, |q| {
-        if untouched {
-            let Some(item) = q.items.iter().find(|i| i.id == qid) else {
-                return Ok(false);
-            };
-            if item.edited || !item.parts["brief"].is_string() {
-                return Ok(false);
-            }
-        }
         super::step::mine(q, qid)?;
         super::inbox::cancel(data, id, q, qid)?;
         let item = q.items.iter().find(|i| i.id == qid);
@@ -178,7 +157,7 @@ pub(super) fn remove(
         }
         let (was, editing) = (
             q.items.len(),
-            !untouched && q.editing.as_ref().is_some_and(|e| e.id == qid),
+            q.editing.as_ref().is_some_and(|e| e.id == qid),
         );
         q.items.retain(|i| i.id != qid);
         if editing {

@@ -4,7 +4,7 @@
 use crate::workers;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// Whether an agent can still hear: working, between turns or held at its limit.
@@ -31,20 +31,13 @@ pub(super) fn go_on(state: &str) -> String {
     )
 }
 
-/// Steers `words` into each of `to`, as the user's own message: into the turn that runs, else a turn;
-/// each under its own id of the message `cid` it came from. One on `owner`'s board that
-/// can't be reached has failed there, and what it was drawing or building with it.
-pub(super) fn steer_as(
-    data: &Path,
-    owner: Option<&str>,
-    to: &[String],
-    words: &str,
-    cid: Option<&str>,
-) {
+/// Steers `words` into each of `to`, as the user's own message: into the turn that runs, else a turn.
+/// One on `owner`'s board that can't be reached has failed there, and what it was drawing or
+/// building with it.
+pub(super) fn steer_as(data: &Path, owner: Option<&str>, to: &[String], words: &str) {
     for wid in to {
         let (data, wid, words) = (data.to_path_buf(), wid.clone(), words.to_string());
         let owner = owner.map(String::from);
-        let cid = cid.map(|c| under(c, &wid));
         std::thread::spawn(move || {
             let builds = workers::link(&data, &wid).is_some_and(|l| l.asked["board"] == "builder");
             let word = match builds.then(|| workers::board_word(&data, &wid)).transpose() {
@@ -55,12 +48,7 @@ pub(super) fn steer_as(
                 }
             };
             let mut args: Vec<String> = ["send", &wid, &words, "--steer"].map(String::from).into();
-            args.extend(
-                word.clone()
-                    .or(cid)
-                    .into_iter()
-                    .flat_map(|c| ["--cid".into(), c]),
-            );
+            args.extend((word.clone().into_iter()).flat_map(|c| ["--cid".into(), c]));
             // Taken, or in its log or queue: it hears it. Else it was refused or never got in.
             let heard = |v: Value| {
                 let r = v["result"].as_str();
@@ -113,22 +101,4 @@ pub(super) fn shot(dir: &Path, f: &Frame) -> Option<PathBuf> {
     let att = f.shot.as_deref()?.split('?').next()?.rsplit('/').next()?;
     let name = format!("{}.png", att.strip_prefix("board-")?);
     Some(dir.join("attachments").join(att).join(name)).filter(|p| p.is_file())
-}
-
-/// Agent `wid`'s own id of the message `cid`.
-fn under(cid: &str, wid: &str) -> String {
-    format!("{cid}-{wid}")
-}
-
-/// The owner's message to its own session, as if typed: a comment on the board.
-/// The thread shows only `said`, the user's click in a line; the lead reads `brief` after it.
-pub(super) fn lead(data: &Path, session: &str, said: &str, brief: &str) {
-    let parts = json!({"parts": [said], "attachmentIds": [], "brief": brief}).to_string();
-    let (data, session, said) = (data.to_path_buf(), session.to_string(), said.to_string());
-    std::thread::spawn(move || {
-        let args = ["send", &session, &said, "--parts", &parts].map(String::from);
-        if let Err(e) = crate::send::message(&data, &args, false) {
-            eprintln!("brigadierd: board message to {session}: {e}");
-        }
-    });
 }

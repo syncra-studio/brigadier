@@ -3,7 +3,7 @@
 //! does. The chat's own agent draws only where no worker can start.
 
 use super::cmd::Args;
-use super::{old, pages, setup, talk, words};
+use super::{comments, old, pages, setup, talk, words};
 use crate::workers;
 use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
@@ -34,7 +34,7 @@ pub(super) fn draw(
     let titled = |b: &&Board| b.title.to_lowercase() == to.to_lowercase();
     let set = old.as_ref().and_then(|b| b.all().find(titled));
     if let Some(b) = set {
-        return change(data, owner, b.id, said, a);
+        return change(data, owner, b.id, None, said, a);
     }
     if let Some(level) = a.value("--level") {
         let b = new(&dir, owner, to, said, level, a)?;
@@ -43,7 +43,8 @@ pub(super) fn draw(
     let design = old.as_ref().and_then(|b| b.find_frame(to).map(|f| (b, f)));
     if let Some((b, f)) = design {
         let id = b.all().find(|b| b.has(&f.id)).map_or(b.id, |b| b.id);
-        return change(data, owner, id, &format!("On {}: {said}", f.name), a);
+        let said = format!("On {}: {said}", f.name);
+        return change(data, owner, id, Some(&f.id), &said, a);
     }
     let there: Vec<String> = (old.iter().flat_map(Board::all))
         .map(|b| format!("\"{}\"", b.title))
@@ -148,8 +149,16 @@ fn heavy(data: &Path, wid: &str) -> bool {
     used >= HEAVY || c["window"].as_u64().is_some_and(|w| used > w / 2)
 }
 
-/// Set `id` changes as the user `said`: its worker hears it, else a new one starts with it.
-fn change(data: &Path, owner: &str, id: u32, said: &str, a: &Args) -> Result<String, String> {
+/// Set `id`, or its design `on`, changes as the user `said`: its worker hears it, else a new one
+/// starts with it.
+fn change(
+    data: &Path,
+    owner: &str,
+    id: u32,
+    on: Option<&str>,
+    said: &str,
+    a: &Args,
+) -> Result<String, String> {
     let b = read(data, owner, id)?;
     if b.on("", "designer").is_some_and(|a| a.state == "waiting") {
         return Err(HELD.into());
@@ -172,7 +181,8 @@ fn change(data: &Path, owner: &str, id: u32, said: &str, a: &Args) -> Result<Str
         },
     )?;
     stage(data, owner, &b, Some(&wid), a);
-    match heard(data, &wid, said) {
+    let marked = comments::marked(&core::session_dir(data, owner), &b, on);
+    match heard(data, &wid, &format!("{said}{marked}")) {
         true => Ok(told(&b.title)),
         false => begin(data, owner, id, Some(said), a),
     }
@@ -261,14 +271,8 @@ fn begin(
             Some(p) => there += &format!(" (drawn from {p}: read it there)"),
             None => {}
         }
-        for p in b
-            .pins
-            .iter()
-            .filter(|p| p.frame == f.id && p.state == "open")
-        {
-            there += &format!("\n  open comment {}: {}", p.n, p.text);
-        }
     }
+    there += &comments::marked(&core::session_dir(data, owner), &b, None);
     let folder = folder.to_string_lossy();
     let brief = words::designer(&b, &folder, &app, &there, said);
     let flags = |k: &str| match k {
