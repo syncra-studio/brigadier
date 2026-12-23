@@ -41,7 +41,7 @@ const minutes = (all: number[], now: number, label: (minutes: number) => string)
 const limitName = (limit: number) => (limit ? W.limitOf(limit) : W.noLimit);
 const waitName = (decide: number) => (decide ? `Decide after ${W.limitOf(decide)}` : "Wait for me");
 
-/** Where its runs work, picked in the When sentence. */
+/** Where its runs work: the chip at the end of the bar, as a note's. */
 export function ProjectPick({ form }: { form: FormDraft }) {
   const [open, setOpen] = useState(false);
   const { project } = form;
@@ -49,12 +49,13 @@ export function ProjectPick({ form }: { form: FormDraft }) {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <SelectTrigger label={W.project} icon={project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <ProjectBadge name={null} />}>
-            {project?.name ?? W.noProject}
-          </SelectTrigger>
+          <button type="button" aria-label={`${W.project}: ${project?.name ?? W.noProject}`} className="note-capsule note-file-button max-w-48">
+            {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <ProjectBadge name={null} />}
+            <span className="min-w-0 truncate text-label @max-card-one-row/schedule:hidden">{project?.name ?? W.noProject}</span>
+          </button>
         }
       />
-      <PopoverContent side="bottom" align="start" className="w-80 max-w-full">
+      <PopoverContent side="bottom" align="end" className="w-80 max-w-full">
         <ProjectList projects={form.projects ?? []} value={project} onChange={form.onProject} onAdd={form.onAddProject} onNone={form.onNoProject} onPicked={() => setOpen(false)} />
       </PopoverContent>
     </Popover>

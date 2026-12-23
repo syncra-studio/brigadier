@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import { type KeyboardEvent, useId, useState } from "react";
 
 import { cx } from "../components/cx";
 import { Input } from "../components/input";
@@ -40,8 +40,8 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, at) => ({ value: String(at + 1
 const MINUTES = Array.from({ length: 12 }, (_, at) => `:${pad(at * 5)}`);
 const HALF_HOURS = Array.from({ length: 48 }, (_, at) => `${pad(Math.floor(at / 2))}:${at % 2 ? "30" : "00"}`);
 
-/** "Every day at 10:00 in brigadier", each part picked where it stands; `project`: its picker. */
-export function WhenSentence({ when, onWhen, project }: { when: When; onWhen: (when: When) => void; project: ReactNode }) {
+/** "Every day at 10:00", each part picked where it stands. */
+export function WhenSentence({ when, onWhen }: { when: When; onWhen: (when: When) => void }) {
   const time = when.kind === "once" ? timeWords(when.at) : "time" in when ? when.time : "09:00";
   const onKind = (next: string) => {
     const minute = "minute" in when ? when.minute : 0;
@@ -53,7 +53,7 @@ export function WhenSentence({ when, onWhen, project }: { when: When; onWhen: (w
     onWhen({ kind: next as "daily" | "weekdays", time });
   };
   return (
-    <div role="group" aria-label="When and where" className="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm">
+    <div role="group" aria-label="When" className="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm">
       <span>{when.kind === "once" ? "Only" : "Every"}</span>
       <Select label={W.often} align="start" value={when.kind === "every" ? `every${when.hours}` : when.kind} options={EVERY} onChange={onKind} />
       {when.kind === "weekly" && (
@@ -88,8 +88,6 @@ export function WhenSentence({ when, onWhen, project }: { when: When; onWhen: (w
       ) : (
         <TimeSelect value={time} slots={HALF_HOURS} none={W.pickTime} typed={hhmmOf} onChange={(next) => onWhen(when.kind === "once" ? onceAt(dateOf(when.at), next) : { ...when, time: next })} />
       )}
-      <span>in</span>
-      {project}
     </div>
   );
 }

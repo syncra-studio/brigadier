@@ -28,7 +28,7 @@ import type { Ran } from "./state";
 
 type Props = { schedule: Schedule; name: string; ran: Ran[]; run: Ran; unmerged: boolean; enter: boolean; onBack: () => void; onAgain: () => void; onSwitch: () => void };
 
-/** A run in place of its schedule's page: the note page's bar, over the app's own thread and composer. */
+/** A run in place of its schedule's page: the note page's bar and paper, with the app's own thread and composer. */
 export function RunView({ schedule, name, ran, run, unmerged, enter, onBack, onAgain, onSwitch }: Props) {
   const id = run.run.session!;
   const offline = useDaemonStatus().daemon === null;
@@ -71,7 +71,7 @@ export function RunView({ schedule, name, ran, run, unmerged, enter, onBack, onA
   });
   const answer = run.run.how === "done" ? (shown?.items.findLast((item) => item.kind === "message" && item.role === "assistant" && (!run.run.turn || item.turnId === run.run.turn)) as { text?: string } | undefined)?.text : undefined;
   return (
-    <section aria-label={`${name}, ${runTime(run.at)}`} className={cx("flex min-h-0 min-w-0 flex-1 flex-col", fade && "motion-safe:animate-fade-in")}>
+    <section aria-label={`${name}, ${runTime(run.at)}`} data-dotted="" className={cx("note-tab", fade && "motion-safe:animate-fade-in")}>
       <PathBar
         slot="run-top-bar"
         start={
@@ -113,7 +113,7 @@ export function RunView({ schedule, name, ran, run, unmerged, enter, onBack, onA
           </>
         }
       >
-        <Path parts={[{ label: name, onClick: onBack }, { label: runTime(run.at) }]} />
+        <Path parts={[{ label: W.title }, { label: name, onClick: onBack }, { label: runTime(run.at) }]} />
       </PathBar>
       {row?.archived ? (
         <ArchivedPage row={row} />
