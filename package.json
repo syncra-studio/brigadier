@@ -37,6 +37,7 @@
     "dompurify": "3.5.1",
     "electron-updater": "6.8.12",
     "highlight.js": "11.13.0",
+    "katex": "0.19.1",
     "lexical": "0.53.0",
     "marked": "18.4.2",
     "pele": "1.13.0",

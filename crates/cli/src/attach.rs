@@ -1,10 +1,11 @@
-//! `attach <@home|id> add <aid> <name> --backend B (--path P | --data BASE64) | read <aid> | write <aid> <text> | remove <aid> | list | view <path> | reveal <path>`
+//! `attach <@home|id> add <aid> <name> --backend B (--path P | --data BASE64) | keep <name> --data BASE64 | read <aid> | write <aid> <text> | remove <aid> | list | view <path> | reveal <path>`
 //! and `draft <@home|id> [<json>|""]`: the composer's files and its unsent draft, kept by Rust
 //! under the session's folder (book.rs), or Home's until Send makes its session [D35, D127, D363,
-//! D2022]; and `note`, the session's notes (note.rs). A paired device's own draft and files are
-//! its slot's (`--slot`, slot.rs) [D51].
+//! D2022]; and `note`, the session's notes (note.rs). A paired device's own draft and files are its
+//! slot's (`--slot`, slot.rs) [D51].
 
 pub(crate) mod book;
+mod keep;
 pub(crate) mod note;
 pub(crate) mod slot;
 
@@ -13,9 +14,8 @@ use brigadier_core::git::{self, Target};
 use brigadier_core::message::{self, MAX_BYTES, draft_of, file_in, is_image, sent};
 use brigadier_core::{self as core, adapters, check_id};
 use serde_json::{Value, json};
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 /// `device`: a paired device's, whose files are its slot's alone, never the Mac's [D51].
 pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Value> {
@@ -41,13 +41,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
         "add" => {
             let (id, name) = (arg(args, 3)?, arg(args, 4)?);
             check_id(id)?;
-            let name = Path::new(name)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            if name.is_empty() || name.starts_with('.') {
-                return Err(io::Error::other("This file has no name to keep it by."));
-            }
+            let name = keep::name_in(name)?;
             // The message's other files, as its composer holds them now: 20 a message at most [D2022].
             let others = flag(args, "--in").map_or(0, |ids| {
                 ids.split(',').filter(|i| !i.is_empty() && *i != id).count()
@@ -83,6 +77,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             core::write_atomic(&file, &bytes)?;
             Ok(json!({"ok": true, "id": id}))
         }
+        "keep" => keep::run(data, args, device),
         // One opened in its tab, as the Files viewer reads a file: the draft's, a sent one, or a
         // picture `brigadier show` copied under `viewed/` [D2104].
         "read" => {

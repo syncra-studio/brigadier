@@ -5,17 +5,20 @@ import remarkGfm from "remark-gfm";
 import { marked, type TokensList } from "marked";
 
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceMeta, fenceOf, nestUnderItems, type Node, openFence, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../shared/markdown";
+import { mathInText, mathOf, writtenMath } from "../../../shared/math";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
 import { drawable, ImageWords, InLink, ReplyImage, ReplyVideo, Streaming } from "../components/thread/image";
 import { Check, Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
 import { CodeBlock } from "./code";
 import { Diagram } from "./diagram";
+import { Formula, FormulaComing } from "./math";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./reply-cards";
 import { linkPath, pathOf } from "../../../shared/markdown";
 import { ReplyPictures } from "../components/thread/pictures";
 import { picturesMeet, pictureRows, rowPictures } from "../../../shared/picture-rows";
 import { RefWord } from "./refs";
+import { Table } from "./table";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import { pastedRef } from "../pull-requests/route";
 
@@ -29,9 +32,9 @@ const plugins = [remarkGfm, remarkBreaks, remarkRefs];
  * put it [D2107]. The chunks a streaming reply grows by fade in [D53].
  */
 export function Markdown({ text: written, keep, chip, streaming }: { text: string; keep: string; chip?: (n: number) => ReactNode; streaming?: boolean }) {
-  // A text nested in a reply (a draft) is written as it is.
+  // A text nested in a reply (a draft) is written as it is. What the user typed stays theirs: no formula in it.
   const within = useContext(Streaming);
-  const text = useMemo(() => nestUnderItems(written), [written]);
+  const text = useMemo(() => nestUnderItems(chip ? written : mathInText(written, streaming)), [written, !chip, streaming]);
   const chunks = useChunks(text);
   const tokens = useTokens(text);
   const blocks = useMemo(() => pictureBlocks(tokens), [tokens]);
@@ -303,7 +306,9 @@ const Block = memo(function Block({ text, keep, chip, open, tail, chunks }: { te
   // Where a fence still being written ends: stored in a ref so `components` keeps stable function identities while streaming.
   const endRef = useRef(-1);
   endRef.current = open ? text.replace(/[\s>]+$/, "").length : -1;
-  const components = useMemo(() => fences(keep, chip, endRef), [keep, chip]);
+  const writtenRef = useRef({ text, tail });
+  writtenRef.current = { text, tail };
+  const components = useMemo(() => fences(keep, chip, endRef, writtenRef), [keep, chip]);
   return (
     <ReactMarkdown
       remarkPlugins={plugins}
@@ -334,7 +339,7 @@ function TaskBox({ checked }: { checked?: boolean }) {
  * Fenced code becomes a code block; inline code stays react-markdown's. A chip's link becomes its chip. A word or
  * inline code an answer's refs know becomes the composer's chip (refs.tsx); a web link opens in the browser [D251, D252].
  */
-const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, openEnd: { current: number }): Components => ({
+const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, openEnd: { current: number }, written: { current: { text: string; tail: boolean } }): Components => ({
   span: ({ node, ...span }) => {
     const { dataAt: at, dataRef: word } = (node as Node | undefined)?.properties ?? {};
     if (word !== undefined) return <RefWord word={word} plain={span.children} />;
@@ -352,7 +357,18 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
   // Only a row of pictures (pictureRows).
   figure: ({ node }) => <PictureRow row={node as Node | undefined} keep={keep} />,
   // Its words from the tree, as a chunk still fading splits them.
-  code: ({ node, children, ...rest }) => <CodeRef word={codeWord(textOf(node as Node | undefined))} plain={<code {...rest}>{children}</code>} />,
+  code: ({ node, children, ...rest }) => {
+    const said = textOf(node as Node | undefined);
+    const math = mathOf(said);
+    return math ? <Formula {...math} /> : <CodeRef word={codeWord(said)} plain={<code {...rest}>{children}</code>} />;
+  },
+  table: ({ node, children }) => {
+    const { start, end } = (node as Node | undefined)?.position ?? {};
+    const { text, tail } = written.current;
+    // Without the marks of the quote or list it stands in.
+    const source = writtenMath(text.slice(start?.offset, end?.offset)).replace(/^[ \t>]+/gm, "");
+    return <Table source={source} live={tail && (end?.offset ?? 0) >= text.trimEnd().length}>{children}</Table>;
+  },
   ...(chip && {
     // A chip typed between backticks still shows as itself, as the old app lifted it out of the code.
     // shortcut: one inside a fenced block shows its placeholder, until a user's code block draws chips.
@@ -387,8 +403,8 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
     if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} keep={at} /> : <MessageFrame />;
     // Words to paste somewhere are a writing card in the reply's own font [D520].
     if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} keep={at} live={live} />;
-    // A finished Mermaid fence is its diagram; until it closes, its code [D53].
-    if (fence.kind === "diagram") return <Diagram code={said} keep={at} />;
+    if (fence.kind === "diagram") return <Diagram code={said} keep={at} live={live} />;
+    if (fence.kind === "math") return live ? <FormulaComing /> : <Formula tex={said} display />;
     // The words after a fence's language name what it is: a draft's destination, a diff's file [D477].
     const Icon = FENCE_ICONS[language] ?? Code;
     const title = fence.title ? (
@@ -397,7 +413,7 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
         <span className="font-medium text-foreground">{fence.title}</span>
       </>
     ) : undefined;
-    return <CodeBlock code={said} language={language} keep={at} title={title} live={live} />;
+    return <CodeBlock code={said} language={language} keep={at} title={title} name={fence.title} live={live} />;
   },
   // A GitHub alert (`> [!WARNING]`) is a callout; any other quote stays a quote [D477].
   blockquote: ({ node, children }) => {
