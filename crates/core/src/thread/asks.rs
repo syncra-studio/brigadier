@@ -78,30 +78,12 @@ impl Thread {
         if matches!(item["event"].as_str(), Some("account" | "unsummarized")) {
             return self.account_note(item);
         }
-        // The old mockup sets' notes and "review" cards, which the board's one card a feature
-        // replaced, and what its agents "said" as they simply ended: only their failures stay.
-        let said = item["event"] == "board" && item["card"] == "said";
-        let old = item["event"] == "mockup" || item["card"] == "review";
-        if old || (said && item["error"] != true) {
+        // The old mockup sets' notes and "review" cards, which the board's cards replaced.
+        if item["event"] == "mockup" || item["card"] == "review" {
             return;
         }
         if item["event"] == "board" {
-            // The feature's card, come again for a change: where it was only points down to it.
-            let earlier = (self.items.iter()).rposition(|r| {
-                !said
-                    && r["kind"] == "board"
-                    && r["card"] == "live"
-                    && r["feature"] == item["feature"]
-            });
-            if let Some(at) = earlier {
-                self.items[at]["card"] = "past".into();
-                self.changed_items.insert(at);
-            }
-            self.kept_row(match said {
-                true => json!({"kind": "board_line", "name": item["name"], "color": item["color"], "frame": item["frame"], "text": item["text"]}),
-                false => json!({"kind": "board", "card": item["card"], "feature": item["feature"]}),
-            });
-            return;
+            return self.board_row(item);
         }
         let r = &item["request"];
         if item["phase"] == "asked" {

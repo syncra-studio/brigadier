@@ -182,9 +182,6 @@ pub fn run(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let help = args.iter().any(|a| a == "--help");
-    if let Some(no) = (!help).then(|| mockup::no_tab(data, me, args)).flatten() {
-        return refuse(no);
-    }
     match args.first().map(String::as_str) {
         Some("mockup") if !help => return mockup::agent(data, me, args),
         Some("a2ui") => return crate::a2ui::agent(data, me, &args[1..]),

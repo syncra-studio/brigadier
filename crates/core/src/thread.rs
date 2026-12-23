@@ -1,8 +1,7 @@
-//! The thread fold [D64, D65]: normalised items in, the thread view's `item.ts` out. Rust sends
-//! structure (rows, groups, each turn's work, step kinds); the UI writes the words. Which turn runs
-//! comes from the status fold, so it has one answer. Grouping follows the old app [D48]: steps in a
-//! row are one group; reasoning and plumbing don't break it; any other row does. The same items
-//! give the same thread, so ids and `n` stay stable across reads.
+//! The thread fold [D64, D65]: normalised items in, the thread view's `item.ts` out. Rust sends structure
+//! (rows, groups, each turn's work, step kinds); the UI writes the words. Which turn runs comes from the
+//! status fold, so it has one answer. Grouping follows the old app [D48]: steps in a row are one group;
+//! reasoning and plumbing don't break it; any other row does. The same items give the same thread, so ids and `n` stay stable across reads.
 
 use crate::adapters;
 use crate::fold::Fold;
@@ -13,6 +12,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 mod a2ui;
 mod answers;
 mod asks;
+mod board;
 mod changes;
 mod drafts;
 mod find;

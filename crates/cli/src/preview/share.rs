@@ -67,54 +67,18 @@ pub(super) fn holder_tag(me: &str, p: &Value) -> String {
     }
 }
 
-/// Whether worker `dir` is exempt from sharing the lead's preview: mockup workers (serving
-/// `mockup-fixtures` from their own worktree) and overnight verifiers (`overnight::tries`).
-fn exempt(data: &Path, dir: &Path, me: &str) -> bool {
-    if crate::overnight::tries(data, me) || dir.join("mockup-app").exists() {
-        return true;
-    }
-    let Some(link) = crate::workers::link(data, me) else {
-        return false;
-    };
-    if link.asked["board"].is_string() {
-        return true;
-    }
-    let Ok(view) = crate::relay::mockup::app(data, &["mockup".into(), link.parent]) else {
-        return false;
-    };
-    let Some(sets) = view["mockups"].as_array() else {
-        let more = view["board"]["more"].as_array().into_iter().flatten();
-        return (std::iter::once(&view["board"]).chain(more))
-            .flat_map(|b| b["agents"].as_array().into_iter().flatten())
-            .any(|a| a["id"] == me);
-    };
-    // Before the first set is posted, setup leaves an ignored folder in the worker's checkout.
-    sets.iter().any(|m| m["worker"] == me)
-        || core::load(data, me).is_ok_and(|spec| {
-            Path::new(&spec.cwd).join("mockup-fixtures").is_dir()
-                || crate::workers::git(
-                    &spec.cwd,
-                    &[
-                        "ls-files",
-                        "--others",
-                        "--ignored",
-                        "--exclude-standard",
-                        "--directory",
-                        "--",
-                        ":(glob)**/mockup-fixtures/**",
-                    ],
-                )
-                .is_some_and(|s| !s.is_empty())
-        })
+/// Whether worker `me` is exempt from sharing the lead's preview: a mockup's builder, which shows its
+/// own copy, and overnight verifiers (`overnight::tries`).
+fn exempt(data: &Path, me: &str) -> bool {
+    crate::overnight::tries(data, me)
+        || crate::workers::link(data, me).is_some_and(|l| l.asked["board"].is_string())
 }
 
 /// Task lead `(lead_dir, lead_id)` when `dir` is a non-exempt worker that should borrow its lead's
 /// test copy rather than start its own.
 fn task_lead(dir: &Path) -> Option<(PathBuf, String)> {
     let data = dir.parent()?.parent()?;
-    (!exempt(data, dir, &id(dir)))
-        .then(|| lead_of(dir))
-        .flatten()
+    (!exempt(data, &id(dir))).then(|| lead_of(dir)).flatten()
 }
 
 /// Handles `--release` and worker sharing/turn-taking before acquiring worktree or start locks.

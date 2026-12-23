@@ -2,7 +2,7 @@
 //! marked and its Built frame put beside it under the board's lock, then its builder starts here:
 //! the chat's agent starts none, and its frame says why when it didn't start.
 
-use super::{cmd, designers, gate, plain, stop, talk};
+use super::{cmd, designers, gate, old, plain, stop, talk};
 use brigadier_core::board::{self, Board, Frame, GAP};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
@@ -55,14 +55,24 @@ pub(super) fn start(data: &Path, owner: &str, design: &str, by: By) -> Result<St
         let next = mark(data, b, &id, now_ms())?;
         Ok((id, next))
     })?;
-    let f = b.frame(&id).ok_or(GONE)?.clone();
+    let mut f = b.frame(&id).ok_or(GONE)?.clone();
     let (data, owner, name) = (data.to_path_buf(), owner.to_string(), f.name.clone());
+    // One from before packed pages is built from its page; without one, from its picture.
+    let renew = move |f: &mut Frame, data: &Path, owner: &str| {
+        if let Ok(true) = old::renew(data, owner, &f.id)
+            && let Some(now) = board::read_on(&core::session_dir(data, owner), |b| b.has(&f.id))
+                .and_then(|b| b.frame(&f.id).cloned())
+        {
+            *f = now;
+        }
+    };
     let go = move || match next {
         Next::Same(said) => Ok(said),
         Next::GoOn { wid, state } => {
+            renew(&mut f, &data, &owner);
             let now = sources(&dir, &f);
-            let words = format!("{}\nThe design now: {now}", talk::go_on("builder", &state));
-            talk::steer_as(&data, Some(&owner), &[wid], &words, None);
+            let words = format!("{}\nThe design now: {now}", talk::go_on(&state));
+            talk::steer_as(&data, Some(&owner), &[wid], &words);
             Ok(format!(
                 "The builder of \"{name}\" goes on with it. Start none yourself."
             ))
@@ -92,6 +102,7 @@ pub(super) fn start(data: &Path, owner: &str, design: &str, by: By) -> Result<St
                     }
                 });
             }
+            renew(&mut f, &data, &owner);
             let brief = order(&dir, &f, was);
             let wid = begin(&data, &owner, &name, &built, &brief).inspect_err(|e| {
                 designers::unstarted(&data, &owner, &built, e);
