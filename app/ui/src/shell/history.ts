@@ -24,8 +24,9 @@ import { CHAT, closeTab, HOME, isSame, openFile, openTab, readTabsOf, replaceTab
 /*
  * The trail Back and Forward walk, one for the whole app [D170 replaced]: every page, chat, tab, page in a browser tab,
  * file in a preview tab, Peek, and Settings' or Extensions' page as they were visited, in order. A new place clears what's
- * ahead. Back past the step that opened a tab closes it, and Forward opens it again. A place gone since (a chat deleted, a
- * tab the user closed, a note deleted) is passed over, so no press is dead.
+ * ahead. A page in front steps in its own history while that has any, and the trail follows it. Back past the step that
+ * opened a tab closes it, and Forward opens it again. A place gone since (a chat deleted, a tab the user closed, a note
+ * deleted) is passed over, so no press is dead.
  */
 
 /** Where in a live page's own history a place is: a page made again has another guest, and none of it. */
@@ -143,6 +144,9 @@ function record(place: Place, pending: boolean): void {
     const web = webOf(id);
     if (web) place.web = web;
   }
+  const moved = place.web && now?.web?.guest === place.web.guest ? Math.sign(place.web.at - now.web.at) : 0;
+  // Chromium counts a load as there before the page says its address: the one it leaves keeps its own spot till then.
+  if (moved && same(now!, place) && browserPage(id!)?.loading) return;
   if (place.kind === "new" && place.tab) fresh.add(place.tab);
   // Peek's page goes on in a tab of its id once it becomes one.
   if (place.peek) userOpened.add(place.peek.from.id);
@@ -151,14 +155,24 @@ function record(place: Place, pending: boolean): void {
   if (now && same(now, place)) return commit(places, at, kept(now));
   if (now && sameFrame(now, place)) {
     // The page's own Back or Forward, or the tab's back to its New tab: the cursor follows.
-    for (const near of [at - 1, at + 1]) {
-      const each = places[near];
-      const stepped = each && !each.web && place.web && now.web && place.web.guest === now.web.guest && (near < at ? place.web.at < now.web.at : place.web.at > now.web.at);
-      if (each && sameFrame(each, place) && same(each, place) && (sameWeb(each, place) || stepped || (!place.peek && place.kind !== now.kind))) return commit(places, near, kept(each));
+    for (const side of [-1, 1]) {
+      for (let near = at + side; places[near] && sameFrame(places[near], place); near += side) {
+        const each = places[near];
+        const next = near === at + side && ((!each.web && moved === side) || (!place.peek && place.kind !== now.kind));
+        // Behind, a spot is still the same entry, whatever its address is now; ahead, a new page may have taken it.
+        if (same(each, place) ? sameWeb(each, place) || next : side < 0 && moved < 0 && sameWeb(each, place)) return commit(places, near, kept(each));
+      }
     }
     // A redirect, or an address the page changed in place: no step of its own.
     if (id !== undefined && id === pageOf(now) && urlOf(now) !== urlOf(place) && (!now.web || (!pending && (now.web.guest !== place.web?.guest || sameWeb(now, place))))) {
       return commit(places, at, { ...place, opens: now.opens || opens });
+    }
+    // Back to a page the trail missed: it goes in before those the page came to after it, and is what opened the tab if they were.
+    if (moved < 0) {
+      let into = at;
+      while (into > 0 && sameFrame(places[into - 1]!, place) && places[into - 1]!.web?.guest === place.web!.guest && places[into - 1]!.web!.at > place.web!.at) into--;
+      const after = places[into]!;
+      return commit(places.toSpliced(into, 1, place, { ...after, opens: false }), into, { ...place, opens: after.opens || opens });
     }
   }
   gone.clear();
@@ -260,14 +274,30 @@ function reachable(place: Place): boolean {
 /** What a tab Back closed opens on again. */
 const targetOf = (place: Place, was: Tab) => (SHOWN.includes(place.kind) ? place.target : was.target);
 
-/** The nearest place on `side` that's still there, isn't where you are and is `wanted`. */
+/** The page in front, by its tab's id or Peek's, where a step can go through its own history: none being sent elsewhere or an agent's. */
+function frontPage(): string | undefined {
+  const { places, at } = trail.get();
+  const id = places[at] && pageOf(places[at]);
+  return id !== undefined && !browserPage(id)?.asked && guestIn(id) ? id : undefined;
+}
+/** Whether `id`'s page last said it goes on `side`, as its toolbar's arrows have it. */
+const pageCan = (id: string, side: Side): boolean => (side < 0 ? browserPage(id)?.canGoBack : browserPage(id)?.canGoForward) === true;
+
+/** The nearest place on `side` that's still there, isn't where you are and is `wanted`, past the front page's own history. */
 function nextOf(side: Side, wanted = (_place: Place) => true): number | null {
   const { places, at } = trail.get();
-  for (let each = at + side; each >= 0 && each < places.length; each += side) if (!same(places[each]!, places[at]!) && wanted(places[each]!) && reachable(places[each]!)) return each;
+  const front = frontPage();
+  const guest = front === undefined ? undefined : guestOf(front);
+  // The page steps through its own places itself (stepPage): any left here are ones it passes over, as those no one touched.
+  const its = (place: Place) => guest !== undefined && place.web?.guest === guest && sameFrame(place, places[at]!);
+  for (let each = at + side; each >= 0 && each < places.length; each += side) if (!same(places[each]!, places[at]!) && !its(places[each]!) && wanted(places[each]!) && reachable(places[each]!)) return each;
   return null;
 }
-/** Whether Back (-1) or Forward (1) has somewhere to go. */
-export const canStep = (delta: Side): boolean => nextOf(delta) !== null;
+/** Whether Back (-1) or Forward (1) has somewhere to go: in the page in front, else along the trail. */
+export function canStep(delta: Side): boolean {
+  const front = frontPage();
+  return (front !== undefined && pageCan(front, delta)) || nextOf(delta) !== null;
+}
 
 const LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not(:empty)';
 /** Whether something open now keeps Back and Forward from stepping: any dialog or menu but the trail's own, and those under Peek. */
@@ -280,13 +310,29 @@ export function trailBlocked(): boolean {
 export function stepHistory(delta: Side): boolean {
   if (trailBlocked()) return false;
   look();
-  const { places, at } = trail.get();
-  const id = places[at] && pageOf(places[at]);
-  // A page may pass over ones of its own that no one touched: where it already is, is no step.
-  const web = id === undefined || browserPage(id)?.asked ? undefined : webOf(id);
-  const next = nextOf(delta, (place) => !(web && sameFrame(place, places[at]!) && place.web?.guest === web.guest && place.web.at === web.at));
+  const front = frontPage();
+  if (front !== undefined && stepPage(front, delta)) return true;
+  const next = nextOf(delta);
   if (next === null) return false;
   land(next);
+  return true;
+}
+
+/** `id`'s page one step through its own history, which the trail follows as it gets there; false when it has none on that side. */
+function stepPage(id: string, delta: Side): boolean {
+  const page = guestIn(id);
+  // Asked now where it can be: what it last said may be a moment old.
+  if (!pageReady(id) || browserPage(id)?.asked || !(page ? (delta < 0 ? page.canGoBack() : page.canGoForward()) : pageCan(id, delta))) return false;
+  const { places, at } = trail.get();
+  const now = places[at];
+  const next = nextOf(delta) ?? -1;
+  const to = places[next];
+  // Peek's other link, on the same page: its card goes there too.
+  if (now?.web && now.peek?.from.id === id && to?.peek && to.web?.guest === now.web.guest && to.web.at === now.web.at + delta) land(next);
+  else {
+    userUsed(id);
+    go(id, delta < 0 ? "back" : "forward");
+  }
   return true;
 }
 
@@ -423,22 +469,28 @@ function toNewTab(owner: string, tab: Tab): void {
   closeBrowserPage(tab.id);
 }
 
-/** Whether a browser tab's own Back goes somewhere: its page's, else the New tab it started as. */
+/** The place on `side` the trail has for tab `id`, in front, where its page has none: one made again has no history. */
+function tabPlace(id: string, side: Side): number | null {
+  const { places, at } = trail.get();
+  const now = places[at];
+  const next = now && (now.peek?.from.id ?? now.tab) === id ? nextOf(side) : null;
+  return next !== null && sameFrame(places[next]!, now!) ? next : null;
+}
+
+/** Whether a browser tab's own Back goes somewhere: its page's, the trail's in it, else the New tab it started as. */
 export function canTabBack(tabId: string, pageCanGoBack: boolean): boolean {
   const tab = tabAnywhere(tabId)?.tab;
-  return pageCanGoBack || (fresh.has(tabId) && tab?.kind === "browser" && !tab.driver);
+  return pageCanGoBack || tabPlace(tabId, -1) !== null || (fresh.has(tabId) && tab?.kind === "browser" && !tab.driver);
 }
-/** Whether a browser tab's own Forward goes somewhere: its page's, else from the New tab to the page it left. */
-export const canTabForward = (tabId: string, pageCanGoForward: boolean): boolean => pageCanGoForward || (left.has(tabId) && tabAnywhere(tabId)?.tab.kind === "new");
+/** Whether a browser tab's own Forward goes somewhere: its page's, the trail's in it, else from the New tab to the page it left. */
+export const canTabForward = (tabId: string, pageCanGoForward: boolean): boolean => pageCanGoForward || tabPlace(tabId, 1) !== null || (left.has(tabId) && tabAnywhere(tabId)?.tab.kind === "new");
 
 /** A browser tab's, or Peek's, own Back (-1) or Forward (1): through its page's history and its New tab, never closing it. */
 export function stepTabHistory(owner: string, tabId: string, delta: Side): boolean {
-  const page = pageReady(tabId) ? browserPage(tabId) : undefined;
-  if (delta < 0 ? page?.canGoBack : page?.canGoForward) {
-    userUsed(tabId);
-    go(tabId, delta < 0 ? "back" : "forward");
-    return true;
-  }
+  look();
+  if (stepPage(tabId, delta)) return true;
+  const next = tabPlace(tabId, delta);
+  if (next !== null) return land(next), true;
   if (delta < 0 ? !canTabBack(tabId, false) : !canTabForward(tabId, false)) return false;
   if (delta < 0) toNewTab(owner, tabAnywhere(tabId)!.tab);
   else replaceTab(owner, tabId, "browser", left.get(tabId)!);
