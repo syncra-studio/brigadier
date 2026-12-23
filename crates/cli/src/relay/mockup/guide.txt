@@ -39,15 +39,40 @@ one that needs a router or a store a made-up one. Never import the app's shell, 
 - What the page loads later is packed only when its import() is in this folder; look names what it goes without.
 If it can't be packed, look says why: fix that, or draw the same design as plain HTML in the project's colors and fonts.
 
+LOOKING
+
+brigadier mockup look calm.html                                 checks it and puts it in front of the user
+brigadier mockup look calm.html --width 420                     a picture for you alone, at that width
+brigadier mockup look calm.html --click "Project" --type "web" --press Enter
+                                                                the same, after real clicks and keys, in that order
+--click takes the words on a button or field, its label, or a CSS selector. Each picture is of the page after the last step.
+
 WHAT MAKES IT GOOD
 
-- The whole screen, with real copy and believable data, never filler. Tabs, menus, fields and dialogs work.
-- Show a dialog, menu or sheet open from the start, with a way to open it again.
+The idea
+- One thing leads on the screen: the eye goes to it first, and the rest steps back. Say what that is before you draw.
+- Directions differ in how the screen works and is laid out. Three versions of one card are one direction.
+- Take away before you add. What isn't needed now is one step away, not one more row of buttons.
+- It is something the user hasn't got already: next to the screen as it is now, the difference shows at once.
+
+The look
+- It belongs to the app: the same type sizes, weights, corners, borders, icons, density and colors as the screens around
+  it. Draw what always stands around it, such as a sidebar or top bar, as it is now, so it is seen in its place.
+- Few type sizes, one strong contrast between what leads and what follows, one accent where it means something.
+- Everything lines up on a few shared edges. Space groups what belongs together: tight inside a group, open between them.
+- The space is used on purpose: no small block adrift in an empty screen, no wide row stretched thin, no box in a box in
+  a box.
+- No decoration to fill a gap: no gradients, glows, badges, emoji, taglines or explaining lines the app wouldn't have.
+
+How it shows
+- The screen as the user meets it, at rest, with real copy and believable data, never filler. A menu, dialog or sheet
+  is open at the start only when the design is that menu itself, and it never covers what the screen is about.
+- Only what the product would have: no switch between states, no captions, notes or labels about the design.
+- Tabs, menus, fields and dialogs work. What opens stays inside the page and covers nothing it is needed with.
 - Works at any width from 320 px up. In the chat a desktop design is laid out 1,024 px wide and a phone one 393 px, then
   scaled down whole to fit a small card, which shows about the first 640 px of a desktop screen or 852 px of a phone; the
-  rest scrolls inside it. So the idea shows in that first screen, and small text still reads at about two thirds of its
-  size. Side by side shows it bigger. Nothing is cut off; it is as tall as it needs, so size nothing by the window's
-  height.
-- Directions differ in idea and layout, not only in color.
+  rest scrolls inside it. So the idea shows in that first screen, fills it, and small text still reads at about two
+  thirds of its size. Side by side shows it bigger. Nothing is cut off; it is as tall as it needs, so size nothing by the
+  window's height.
 - Anything over https loads: fonts, pictures, styles, scripts, data. This computer's own servers don't.
 - It fits light and dark where the app has both, works by keyboard, and has enough contrast.

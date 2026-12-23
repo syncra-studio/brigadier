@@ -13,7 +13,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Flags that take a value.
-pub(crate) const VALUES: &[&str] = &["--level", "--design", "--screen", "--dir"];
+pub(crate) const VALUES: &[&str] = &[
+    "--level", "--design", "--screen", "--dir", "--width", "--click", "--type", "--press",
+];
 pub(super) const NONE: &str = "This chat has no mockups.";
 
 pub(super) struct Args<'a> {
@@ -32,6 +34,26 @@ impl Args<'_> {
             .filter(|(f, _)| *f == k)
             .map(|(_, v)| *v)
             .collect()
+    }
+
+    /// How an agent's look for itself is taken: at a width of its own, else `wide`, after its clicks
+    /// and keys in their order. None: it's the plain look.
+    fn tried(&self, wide: f64) -> Result<Option<Value>, String> {
+        let steps: Vec<Value> = (self.values.iter())
+            .filter(|(f, _)| matches!(*f, "--click" | "--type" | "--press"))
+            .map(|(f, v)| json!({"do": f.trim_start_matches('-'), "with": v}))
+            .collect();
+        let width = match self.value("--width") {
+            Some(w) => Some(
+                (w.trim_end_matches("px").parse::<u32>().ok())
+                    .filter(|w| (200..=4096).contains(w))
+                    .ok_or("--width is CSS pixels, from 200 to 4096.")?,
+            ),
+            None => None,
+        };
+        let plain = steps.is_empty() && width.is_none();
+        let width = width.map_or(wide, f64::from);
+        Ok((!plain).then(|| json!({"width": width, "steps": steps})))
     }
 }
 
@@ -94,7 +116,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
             None => Err("Name the design: `brigadier mockup build <design>`.".into()),
         },
         "draw" | "drop" | "build" => Err("Only the chat the mockups are in runs it.".into()),
-        "look" => page().and_then(|p| look(data, &owner, me, p)),
+        "look" => page().and_then(|p| look(data, &owner, me, p, &a)),
         "show" => page().and_then(|p| pages::show(data, &owner, me, p)),
         "building" | "built" => super::build::shown(data, &owner, me, rest, verb == "built"),
         "resolve" => resolve(data, &owner, me, rest, more),
@@ -124,7 +146,7 @@ pub(super) fn frame_id(b: &Board, named: &str) -> Result<String, String> {
 
 /// A page being drawn, checked with a picture of each design; or the picture of a design shown, of
 /// the `built` screen or of a local page, as the user sees it.
-fn look(data: &Path, owner: &str, me: &str, what: &str) -> Result<String, String> {
+fn look(data: &Path, owner: &str, me: &str, what: &str, a: &Args) -> Result<String, String> {
     let dir = core::session_dir(data, owner);
     let b = board::read(&dir);
     let built = || {
@@ -144,12 +166,22 @@ fn look(data: &Path, owner: &str, me: &str, what: &str) -> Result<String, String
             (f.url.clone(), f.w < 600.0, f.id.clone())
         }
         None if gate::loopback(what) => (what.into(), false, "page".into()),
-        None => return pages::look(data, owner, me, what),
+        None => {
+            return match a.tried(pages::wide(data, owner, me, what))? {
+                Some(how) => pages::peek(data, owner, me, what, &how),
+                None => pages::look(data, owner, me, what),
+            };
+        }
     };
     if url.is_empty() {
         return Err("It has no page yet.".into());
     }
-    let (png, warnings) = gate::capture(&url, phone).map_err(|e| format!("{url}: {e}"))?;
+    let how = a.tried(if phone { 393.0 } else { 1280.0 })?;
+    let taken = match &how {
+        Some(how) => gate::capture_as(&url, how),
+        None => gate::capture(&url, phone),
+    };
+    let (png, warnings) = taken.map_err(|e| format!("{url}: {e}"))?;
     let to = board::dir(&dir).join("looks");
     let file = to.join(format!("{name}.png"));
     fs::create_dir_all(&to)

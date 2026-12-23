@@ -7,6 +7,7 @@ use super::pack::{Packed, pack};
 use super::setup::FOLDER;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
+use serde_json::Value;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -224,6 +225,31 @@ fn ready(data: &Path, owner: &str, page: &Path, b: Option<&Board>) -> Result<Che
             Err(format!("{e}\nIt isn't shown. Fix it and run this again."))
         }
     }
+}
+
+/// Pictures of the designs of the page at `page`, taken as `how` says: nothing else of it is kept.
+pub(super) fn peeked(
+    data: &Path,
+    owner: &str,
+    page: &Path,
+    how: &Value,
+) -> Result<Vec<(String, PathBuf)>, String> {
+    let made = make(data, owner, page)?;
+    let to = looks(&core::session_dir(data, owner), made.n);
+    let done = gate::named(&made.url, false).and_then(|designs| {
+        names(designs.iter().map(|d| d.name.as_str()))?;
+        fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+        let one = |(i, d): (usize, Named)| {
+            let (png, _) = gate::capture_as(&address(&made.url, &d.name), how)
+                .map_err(|e| format!("{}: {e}", d.name))?;
+            let file = to.join(format!("{}.png", i + 1));
+            core::write_atomic(&file, &png).map_err(|e| e.to_string())?;
+            Ok((d.name, file))
+        };
+        designs.into_iter().enumerate().map(one).collect()
+    });
+    let _ = fs::remove_file(&made.file);
+    done
 }
 
 /// Where the pictures of page `n`'s designs are, for its agent.

@@ -78,6 +78,39 @@ pub(super) fn look(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
     Ok(out)
 }
 
+/// The set of the page at `what`, from the folder of `me`.
+fn of(data: &Path, owner: &str, me: &str, what: &str) -> Option<Board> {
+    let page = super::checks::found(data, me, what).ok()?.swap_remove(0);
+    let top = board::read(&core::session_dir(data, owner))?;
+    let id = set(&top, owner, me, &page);
+    top.all().find(|b| b.id == id).cloned()
+}
+
+/// How wide the page at `what` shows in the chat.
+pub(super) fn wide(data: &Path, owner: &str, me: &str, what: &str) -> f64 {
+    of(data, owner, me, what).map_or(1024.0, |b| b.wide())
+}
+
+/// `look` with a width, clicks or keys: pictures for its agent alone, of pages the set never gets.
+pub(super) fn peek(
+    data: &Path,
+    owner: &str,
+    me: &str,
+    what: &str,
+    how: &Value,
+) -> Result<String, String> {
+    let mut out = String::from("Only you see this. Read each picture:");
+    for page in super::checks::found(data, me, what)? {
+        let file = page.file_name().unwrap_or_default().to_string_lossy();
+        for (name, png) in
+            super::checks::peeked(data, owner, &page, how).map_err(|e| format!("{file}: {e}"))?
+        {
+            out += &format!("\n- {name}: {}", png.display());
+        }
+    }
+    Ok(out)
+}
+
 /// The set's design of this name.
 fn named<'a>(b: &'a Board, name: &str) -> Option<&'a Frame> {
     let name = name.to_lowercase();
