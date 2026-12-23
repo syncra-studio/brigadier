@@ -43,6 +43,9 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
+        if kind == "plan" {
+            self.steps.wrote(&self.fold.plan.shown(), self.items.len());
+        }
         // The agent's next output ends a wait on the user [D77]; an open turn's own output settles any open limit row.
         if matches!(
             kind,
