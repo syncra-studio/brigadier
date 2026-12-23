@@ -274,10 +274,11 @@ function reachable(place: Place): boolean {
 /** What a tab Back closed opens on again. */
 const targetOf = (place: Place, was: Tab) => (SHOWN.includes(place.kind) ? place.target : was.target);
 
-/** The page in front, by its tab's id or Peek's, where a step can go through its own history: none being sent elsewhere or an agent's. */
+/** The page in front, by its tab's id or Peek's, where a step can go through its own history: none under a sheet, being sent elsewhere or an agent's. */
 function frontPage(): string | undefined {
   const { places, at } = trail.get();
-  const id = places[at] && pageOf(places[at]);
+  const now = places[at];
+  const id = now && (now.peek || (now.settings === undefined && !now.caps)) ? pageOf(now) : undefined;
   return id !== undefined && !browserPage(id)?.asked && guestIn(id) ? id : undefined;
 }
 /** Whether `id`'s page last said it goes on `side`, as its toolbar's arrows have it. */
@@ -457,8 +458,9 @@ function layPeek(place: Place): void {
     return;
   }
   const profile = from.profile ?? from.found?.profile;
-  // One closed comes back as another, so it opens from where it did, on a page of its own.
-  peek.set({ ...from, id: id ?? `t-${newId()}`, url, ...(profile && { found: { url, profile } }) });
+  // Another link of the page still open is a step in its history; one closed comes back as another, on a page of its own.
+  const walked = id !== undefined && toWeb(id, place, false);
+  peek.set({ ...from, id: id ?? `t-${newId()}`, url, ...(profile && { found: { url, profile, walked } }) });
 }
 
 /** A browser tab is the New tab it was, in its place; `left` keeps its page for Forward. */
