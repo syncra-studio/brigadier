@@ -35,8 +35,9 @@ const agentsPage = (element: Element | null): boolean =>
   element instanceof HTMLElement && element.tagName === "WEBVIEW" && (element.inert || inputs.includes(element) || covered(element));
 
 function giveBack(): void {
+  // Always, whatever document.hasFocus() says: the cursor alone can come back while the page still gets the keys.
+  takeKeyboard();
   if (userElement instanceof HTMLElement && userElement !== document.body && userElement.isConnected) userElement.focus({ preventScroll: true });
-  else takeKeyboard();
 }
 
 /** Keeps the keyboard with the user from now on. `isCovered` says an agent holds a page. */
@@ -51,11 +52,11 @@ export function watchUserFocus(isCovered: (page: HTMLElement) => boolean): void 
     setTimeout(() => { if (userElement === target && document.activeElement === document.body && document.hasFocus()) userElement = null; });
   }, true);
   // A page taking the keyboard blurs this window, with no focusin. It goes back at once, not when the page has answered:
-  // a slow one would get the user's typing until then.
+  // a slow one would get the user's typing until then. A task later, since taking it back mid-blur doesn't hold.
   window.addEventListener("blur", (event) => {
     const page = document.activeElement;
     if (event.target !== window || page?.tagName !== "WEBVIEW") return;
-    if (agentsPage(page)) queueMicrotask(giveBack);
+    if (agentsPage(page)) setTimeout(giveBack);
     else userElement = page;
   }, true);
 }
