@@ -255,6 +255,8 @@ impl Fold {
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.
     pub(super) fn end_ask(&mut self, id: &str, why: &str) {
+        // One an answer has claimed is over too: a late refusal must not bring it back.
+        (self.claimed).retain(|cid, _| self.claims.get(cid).is_none_or(|c| c != id));
         if self.kept.remove(id).is_some() {
             self.closed.insert(id.into(), why.into());
         }
