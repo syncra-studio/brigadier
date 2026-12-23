@@ -179,7 +179,7 @@ pub fn mark(
         // So does an unanswered widget or drawing, once no turn runs.
         "idle" | "idle_jobs" | "stopped"
             if fold.turn.is_none()
-                && (fold.open_widget() || fold.drawing.is_some())
+                && (fold.open_widget() || fold.open_drawing())
                 && !super::quit(fold, state) =>
         {
             Some("needs")

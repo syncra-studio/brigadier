@@ -264,8 +264,8 @@ pub struct Fold {
     /// Each widget shown since the user last wrote, by surface id, with its messages.
     #[serde(default)]
     pub widgets: Vec<(String, Vec<Value>)>,
-    /// The drawing that waits on the user, by id (`fold/draw`).
-    pub drawing: Option<String>,
+    /// The newest drawing that asks, and the message that answered it, if any (`fold/draw`).
+    pub drawing: Option<(String, String)>,
 }
 
 impl Fold {

@@ -100,7 +100,7 @@ impl Fold {
         {
             self.heard = ts;
             self.widgets.clear();
-            self.drawing = None;
+            self.drawing_heard(item);
             if let Some(t) = self.turn.as_mut().filter(|_| !control.is_null()) {
                 t.users = true;
             }

@@ -129,10 +129,7 @@ impl Thread {
     /// gone before it read it, or a Recover that couldn't tell. One sent again inside another input
     /// (`as`) stays.
     pub(super) fn answers_refused(&mut self) {
-        let refused = |cid: &&String| {
-            (self.fold.replies.get(*cid))
-                .is_some_and(|r| !r["error"].is_null() && !r["as"].is_string())
-        };
+        let refused = |cid: &&String| self.fold.answer_refused(cid);
         let gone: Vec<_> = self.claims.keys().filter(refused).cloned().collect();
         for cid in gone {
             self.withdraw_answer(&cid);
