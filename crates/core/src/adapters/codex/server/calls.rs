@@ -65,7 +65,9 @@ pub(super) fn settings(st: &mut State, cid: &str, set: Value, result: Result<Val
         Ok(_) => Some(LATER.into()),
         Err(e) if e.contains("unknown variant")
             || e.contains("require the step_model_switching feature")
-            || e.starts_with("the destination changes the admitted ") =>
+            || e.starts_with("the destination changes ")
+            || e.ends_with("model has only fallback metadata")
+            || e.starts_with("Change the model on the next turn ") =>
         {
             Some(LATER.into())
         }
