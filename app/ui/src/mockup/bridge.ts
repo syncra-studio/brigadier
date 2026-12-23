@@ -47,11 +47,14 @@ function keep(key: string, state: string): void {
 
 /** What a new frame of the design starts from: the page reads its name as it starts. */
 export const stateOf = (key: string) => states.get(key) ?? localStorage.getItem(PLACE + key) ?? "";
+/** A set of designs, by the version of the card that brought it. */
+export const setKey = (session: string, feature: number, version = 0) => `${session}:${feature}:${version}`;
 export const heightOf = (address: string) => heights.get(address);
 
 /** The design a card or tab shows, by the set's own key, so both agree. */
 export const useShowing = (set: string): string | undefined => useSyncExternalStore(subscribe, () => showing.get(set));
 export const show = (set: string, name: string) => (showing.set(set, name), notify());
+export const onShowing = subscribe;
 
 /** Thread rows whose design the user has used: they stay drawn when scrolled away, so what was clicked in them stays. */
 export const useTouched = () => useSyncExternalStore(subscribe, () => touched);

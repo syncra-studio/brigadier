@@ -43,6 +43,7 @@ export function MiniChat({
   shown = true,
   bodyRef,
   tools,
+  bar,
   ignoreOutsideField = true,
   onEscapeBefore,
   onEscapeAfter,
@@ -56,6 +57,8 @@ export function MiniChat({
   shown?: boolean;
   bodyRef?: Ref<HTMLDivElement>;
   tools?: ReactNode;
+  /** In place of the tools and the pill: a row of its own that opens the chat too. */
+  bar?: ReactNode;
   ignoreOutsideField?: boolean;
   onEscapeBefore?: (outside: boolean) => boolean;
   onEscapeAfter?: (outside: boolean) => boolean;
@@ -103,7 +106,9 @@ export function MiniChat({
           {children}
         </div>
       )}
-      {(tools || shown) && (
+      {bar ? (
+        <div data-minichat-bar="" className="pointer-events-auto w-full max-w-reading">{bar}</div>
+      ) : (tools || shown) && (
         <div data-minichat-bar="" className="canvas-chrome pointer-events-auto relative! flex items-center gap-1 p-1">
           {tools}
           {tools && shown && <span className="mx-0.5 h-4 w-px bg-divider" />}
