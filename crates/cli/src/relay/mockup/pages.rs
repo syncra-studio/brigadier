@@ -145,9 +145,9 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
         return Err("None of these pages is one of the set's designs: name each page as its design is, \"Two picks\" in two-picks.html.".into());
     }
     good = ours;
-    // New ones join in the order they were drawn.
+    // New ones join in the order they were drawn: by name, as this look gave each a new address.
     good.sort_by_key(|c| {
-        let one = |f: &Frame| drafts::page(&f.url) == c.url;
+        let one = |f: &Frame| c.designs.iter().any(|d| drafts::alike(&f.name, &d.name));
         (drafts::all(b).position(one)).unwrap_or(usize::MAX)
     });
     let src = keep(&dir, &pages).map_err(|e| format!("Could not keep its source: {e}"))?;

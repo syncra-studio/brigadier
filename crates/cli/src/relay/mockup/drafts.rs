@@ -193,7 +193,7 @@ pub(super) fn ours(b: &Board, c: &Checked) -> bool {
         })
 }
 
-fn alike(a: &str, b: &str) -> bool {
+pub(super) fn alike(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 

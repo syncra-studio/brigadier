@@ -265,6 +265,9 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
     const overlay: string | null = design ? null : await within(contents.executeJavaScript(OVERLAY));
     if (overlay) fatal.push(overlay);
     if (steps.length) {
+      // A hidden window never has focus, so a page's own focus() would do nothing here, though it works for the user.
+      contents.debugger.attach();
+      await within(contents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }));
       contents.focus();
       const failed = await run(contents, steps);
       if (failed) fatal.push(failed);
