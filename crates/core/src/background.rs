@@ -74,6 +74,8 @@ fn save(path: &Path, of: &HashMap<(i32, u64), Option<String>>) {
     }
 }
 
+type CachedSightings = ((SystemTime, u64), Vec<(i32, u64)>);
+
 /// The session folder each process was started for, where it shows its environment, and the
 /// session of one data folder that owns it.
 #[derive(Default)]
@@ -81,7 +83,7 @@ struct Marks {
     at: Option<(Instant, PathBuf)>,
     of: HashMap<(i32, u64), Option<String>>,
     owner: HashMap<(i32, u64), String>,
-    sightings: HashMap<String, ((SystemTime, u64), Vec<(i32, u64)>)>,
+    sightings: HashMap<String, CachedSightings>,
 }
 
 static MARKS: Mutex<Option<Marks>> = Mutex::new(None);
