@@ -1,6 +1,7 @@
-// Reusable floating minichat overlay (Mockups tab and Note tab): composer at the bottom centre, the latest reply over
-// it while closed, the whole thread over it when opened, Escape stepping back, and one Show chat / Hide chat pill.
-import { createContext, type ReactNode, type Ref, useEffect, useRef, useSyncExternalStore } from "react";
+// Reusable floating minichat overlay (Mockups tab and Note tab): composer at the bottom centre till it's dragged elsewhere
+// or folded into a ball (minichat-place.ts), the latest reply over it while closed, the whole thread over it when opened,
+// Escape stepping back, and one Show chat / Hide chat pill.
+import { createContext, type MouseEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { tidy } from "../../../shared/markdown";
 import { liveLine } from "../../../shared/session/turn";
@@ -10,13 +11,15 @@ import { inField } from "../components/composer/decision-parts";
 import { RailItem } from "../components/composer/rail";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { LiveLine } from "../components/thread/message";
+import { LiveLine, WorkingMark } from "../components/thread/message";
 import { WorkingLine } from "../components/thread/work";
-import { X } from "../icons";
+import { useRow } from "../daemon";
+import { Minus, X } from "../icons";
 import { Chat, ChevronUp } from "../icons/thread";
 import { Markdown } from "../thread/markdown";
 import { AnswerRefs } from "../thread/refs";
 import type { Source } from "../thread/thread";
+import { useMinichatPlace } from "./minichat-place";
 
 /** State shared between MiniChat and SessionComposer's LatestReply strip. */
 export type MiniChatState = {
@@ -32,18 +35,27 @@ export const MiniChatContext = createContext<MiniChatState | null>(null);
 // An empty listbox is Lexical's closed typeahead anchor on a note page, never an open menu.
 const MINI_OVERLAYS = "[role=dialog], [role=menu], [role=listbox]:not(:empty), [data-slot=composer-menu]";
 
+/** The empty part of the strips over the field, which drags the chat: never a button, a row, a card to answer or selected text. */
+function onStrip({ target }: MouseEvent) {
+  const strip = target instanceof Element && target.closest("[data-slot=composer-rail-item]:not([data-variant=decision])");
+  if (!strip || target.closest("button, a, input, textarea, label, li, [contenteditable], [role=button], .minichat-reply")) return false;
+  const picked = getSelection();
+  return !picked || picked.isCollapsed || !picked.containsNode(target, true);
+}
+
 /**
  * Floating minichat shell: `.minichat` body above a bottom pill bar with optional `tools` and a single
- * Show chat / Hide chat pill. Handles Escape step-back while `active`.
+ * Show chat / Hide chat pill. Handles Escape step-back while `active`. Its body stays mounted, folded or moved.
  */
 export function MiniChat({
+  session,
   active,
   open,
   onOpenChange,
   shown = true,
   bodyRef,
   tools,
-  bar,
+  attached = false,
   ignoreOutsideField = true,
   onEscapeBefore,
   onEscapeAfter,
@@ -51,14 +63,16 @@ export function MiniChat({
   onToggle,
   children,
 }: {
+  /** The chat's session, whose state its ball shows. */
+  session?: string;
   active: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   shown?: boolean;
   bodyRef?: Ref<HTMLDivElement>;
   tools?: ReactNode;
-  /** In place of the tools and the pill: a row of its own that opens the chat too. */
-  bar?: ReactNode;
+  /** The bar is the chat's own, moving and folding with it; else it stays at the tab's foot. */
+  attached?: boolean;
   ignoreOutsideField?: boolean;
   onEscapeBefore?: (outside: boolean) => boolean;
   onEscapeAfter?: (outside: boolean) => boolean;
@@ -66,15 +80,16 @@ export function MiniChat({
   onToggle?: () => void;
   children?: ReactNode;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  const latest = useRef({ open, onOpenChange, ignoreOutsideField, onEscapeBefore, onEscapeAfter, onFoldReply });
-  latest.current = { open, onOpenChange, ignoreOutsideField, onEscapeBefore, onEscapeAfter, onFoldReply };
+  const { tab, card, ball, folded, home, dragCard, dragBall, fold, unfold, dragged } = useMinichatPlace(open, active);
+  const away = folded !== null;
+  const latest = useRef({ open, away, onOpenChange, ignoreOutsideField, onEscapeBefore, onEscapeAfter, onFoldReply });
+  latest.current = { open, away, onOpenChange, ignoreOutsideField, onEscapeBefore, onEscapeAfter, onFoldReply };
 
   // Heard on the body: after the field's own Escape, before Stop's, which gets it once there's no step back left.
   useEffect(() => {
     if (!active) return;
     const key = (e: KeyboardEvent) => {
-      const page = box.current?.closest("[role=tabpanel]");
+      const page = tab.current?.closest("[role=tabpanel]");
       const target = e.target as Element;
       if (e.key !== "Escape" || e.defaultPrevented || !page || page.closest("[inert]") || document.querySelector(MINI_OVERLAYS)) return;
       if ((target !== document.body && !page.contains(target)) || target.closest("[data-slot=action-card]")) return;
@@ -83,9 +98,9 @@ export function MiniChat({
       if (outside && now.ignoreOutsideField && inField(target)) return;
       if (now.onEscapeBefore?.(outside)) {
         // handled before folding/closing chat
-      } else if (page.querySelector(".minichat-reply") && now.onFoldReply) {
+      } else if (!now.away && page.querySelector(".minichat-reply") && now.onFoldReply) {
         now.onFoldReply();
-      } else if (now.open) {
+      } else if (!now.away && now.open) {
         now.onOpenChange(false);
       } else if (now.onEscapeAfter?.(outside)) {
         // handled after closing chat
@@ -99,28 +114,62 @@ export function MiniChat({
     return () => document.body.removeEventListener("keydown", key);
   }, [active]);
 
-  return (
-    <div ref={box} className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end pb-3">
+  const toggle = onToggle ?? (() => onOpenChange(!open));
+  const foot = (tools || shown) && (
+    <div data-minichat-bar="" className="canvas-chrome pointer-events-auto relative! mb-3 flex shrink-0 items-center gap-1 self-center p-1">
+      {tools}
+      {tools && shown && <span className="mx-0.5 h-4 w-px bg-divider" />}
       {shown && (
-        <div ref={bodyRef} data-minichat="" data-open={open ? "" : undefined} className="minichat home-composer flex min-h-0 w-full flex-1 flex-col">
-          {children}
-        </div>
-      )}
-      {bar ? (
-        <div data-minichat-bar="" className="pointer-events-auto w-full max-w-reading">{bar}</div>
-      ) : (tools || shown) && (
-        <div data-minichat-bar="" className="canvas-chrome pointer-events-auto relative! flex items-center gap-1 p-1">
-          {tools}
-          {tools && shown && <span className="mx-0.5 h-4 w-px bg-divider" />}
-          {shown && (
-            <ComposerPill aria-pressed={open} onClick={onToggle ?? (() => onOpenChange(!open))} className="h-8 px-3">
-              <Chat />
-              {open ? "Hide chat" : "Show chat"}
-            </ComposerPill>
-          )}
-        </div>
+        <ComposerPill aria-pressed={open && !away} onClick={() => (away && unfold(), (away && open) || toggle())} className="h-8 px-3">
+          <Chat />
+          {open && !away ? "Hide chat" : "Show chat"}
+        </ComposerPill>
       )}
     </div>
+  );
+
+  return (
+    <div ref={tab} className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end">
+      {shown && (
+        <div
+          ref={card}
+          data-minichat=""
+          data-open={open ? "" : undefined}
+          data-folded={away ? "" : undefined}
+          inert={away}
+          className="minichat-card"
+          onPointerDown={(event) => onStrip(event) && dragCard(event)}
+          onMouseDown={(event) => onStrip(event) && event.preventDefault()}
+        >
+          {/* A press here leaves the keyboard where it is. */}
+          <div className="minichat-grip" onMouseDown={(event) => event.preventDefault()}>
+            <div title="Drag to move" className="minichat-handle" onPointerDown={(event: PointerEvent<HTMLElement>) => dragCard(event)} onDoubleClick={home} />
+            <TooltipIconButton tooltip="Fold chat" size="icon-round-xs" side="top" className="text-muted-foreground" onClick={(event) => fold(event.detail === 0)}>
+              <Minus />
+            </TooltipIconButton>
+          </div>
+          <div ref={bodyRef} data-open={open ? "" : undefined} className={cx("minichat home-composer", attached ? "contents" : "flex min-h-0 w-full flex-auto flex-col")}>
+            {children}
+          </div>
+          {attached && foot}
+        </div>
+      )}
+      {!attached && foot}
+      {shown && <Ball ref={ball} session={session} since={folded} onPointerDown={dragBall} onClick={() => dragged.current || unfold()} />}
+    </div>
+  );
+}
+
+/** The chat folded: its icon, or the working mark, and a dot once a reply came in `since` or something waits for the user. */
+function Ball({ ref, session, since, onPointerDown, onClick }: { ref: Ref<HTMLButtonElement>; session: string | undefined; since: number | null; onPointerDown: (event: PointerEvent<HTMLElement>) => void; onClick: () => void }) {
+  const row = useRow(session);
+  const waits = row?.mark === "needs" || row?.mark === "amber";
+  const news = waits || (since !== null && (row?.finished ?? 0) > since);
+  const working = row?.mark === "working";
+  return (
+    <TooltipIconButton ref={ref} tooltip={waits ? "Open chat, it needs you" : news ? "Open chat, new reply" : working ? "Open chat, working" : "Open chat"} side="top" variant={null} size={null} dot={news ? "bg-link" : undefined} data-folded={since !== null ? "" : undefined} className="minichat-ball" onPointerDown={onPointerDown} onClick={onClick}>
+      {working && since !== null ? <WorkingMark /> : <Chat />}
+    </TooltipIconButton>
   );
 }
 
