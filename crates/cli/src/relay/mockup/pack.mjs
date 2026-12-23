@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { devNull, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify, stripVTControlCharacters } from "node:util";
 
 const { existsSync, readFileSync, readdirSync, realpathSync } = fs;
@@ -33,20 +33,22 @@ class Plain extends Error {}
 
 // The project: its packages, and what builds it.
 const files = existsSync(root) ? readdirSync(root) : [];
-const file = (...starts) => files.find((f) => starts.some((s) => f.startsWith(s)));
+// A config by its whole name first: a "vite.config.base.ts" beside it is only a part of it.
+const file = (...starts) => files.find((f) => starts.some((s) => f.startsWith(s) && /^(\.[cm]?[jt]s)?$/.test(f.slice(s.length)))) ?? files.find((f) => starts.some((s) => f.startsWith(s)));
 // Its repository or its workspace, whose other packages an app may use.
 const top = (d) => [".git", "pnpm-workspace.yaml", "nx.json"].some((f) => existsSync(join(d, f))) || (existsSync(join(d, "package.json")) && json(join(d, "package.json")).workspaces);
 const home = [...above(root)].find(top) ?? root;
 const manifests = [...above(root)].filter((d) => inside(home, d) && existsSync(join(d, "package.json"))).map((d) => json(join(d, "package.json")));
-const depsOf = (m) => ({ ...m.peerDependencies, ...m.devDependencies, ...m.dependencies });
-const deps = Object.assign({}, ...manifests.map(depsOf).reverse());
-const own = existsSync(join(root, "package.json")) ? depsOf(manifests[0]) : {};
 
 /** An installed package's folder, as `from` finds it. */
 const dirOf = (name, from = root) => {
   const at = [...above(from ?? root)].map((d) => join(d, "node_modules", name)).find((d) => existsSync(join(d, "package.json")));
   return at ? realpathSync(at) : null;
 };
+// A peer is often one of several an app may choose from: only an installed one is the project's.
+const depsOf = (m) => ({ ...Object.fromEntries(Object.entries(m.peerDependencies ?? {}).filter(([name]) => dirOf(name))), ...m.devDependencies, ...m.dependencies });
+const deps = Object.assign({}, ...manifests.map(depsOf).reverse());
+const own = existsSync(join(root, "package.json")) ? depsOf(manifests[0]) : {};
 const versionOf = (dir) => dir && json(join(dir, "package.json")).version;
 /** Imports an installed package, or a part of it, as `from` finds it: Node alone resolves only from this file. */
 async function load(id, from = root) {
@@ -75,12 +77,12 @@ const kind = is("next", "next.config") ? "next"
  *  of a config it reads is let through, as it imports it, and removes it at once. */
 function readOnly() {
   const kept = (p) => {
-    const at = resolve(p instanceof URL ? p.pathname : String(p));
+    const at = resolve(p instanceof URL ? fileURLToPath(p) : String(p));
     return inside(home, at) && !inside(cache, at) && at !== out && !/\.timestamp-|\.vite-temp/.test(at);
   };
   const guard = (on, name, done) => {
     const run = on[name];
-    if (run) on[name] = (...args) => (kept(/^(rename|copyFile|cp|symlink|link)/.test(name) ? args[1] : args[0]) ? done(args) : run.apply(on, args));
+    if (run) on[name] = (...args) => ((/^(rename|copyFile|cp|symlink|link)/.test(name) && kept(args[1])) || (!/^(copyFile|cp|symlink|link)/.test(name) && kept(args[0])) ? done(args) : run.apply(on, args));
   };
   for (const name of ["writeFile", "appendFile", "mkdir", "rm", "rmdir", "unlink", "rename", "copyFile", "cp", "symlink", "link"]) {
     guard(fs.promises, name, async () => {});
@@ -251,7 +253,7 @@ const webpackWays = (vite, jsx) => ({
       const names = [...code.matchAll(/export\s+(?:async\s+)?(?:function|const|let)\s+([\w$]+)/g)].map((m) => `export const ${m[1]} = async () => {};`);
       return { code: `${names.join("\n")}\nexport default async () => {};`, map: null };
     }
-    let text = code.replace(/import\s*\{([^}]*)\}\s*from\s*(?:"|')next\/font\/google["'];?/g, (_, names) => `import mockupFonts from "next/font/google"; const {${names.replace(/\s+as\s+/g, ": ")}} = mockupFonts;`);
+    let text = code.replace(/import\s*\{([^}]*)\}\s*from\s*(?:"|')next\/font\/google["'];?/g, (_, names, n) => `import mockupFonts${n} from "next/font/google"; const {${names.replace(/\s+as\s+/g, ": ")}} = mockupFonts${n};`);
     if (/["']next\/font\/local["']/.test(text)) text = text.replace(/\b(src|path)(\s*:\s*)(["'])(\.{0,2}\/[^"']+)\3/g, (_, key, colon, q, p) => `${key}${colon}new URL(${q}${p}${q}, import.meta.url).href`);
     if (at.endsWith(".js") && /<[A-Za-z>]/.test(text)) return vite.transformWithOxc(text, at, { lang: "jsx", jsx });
     return text === code ? null : { code: text, map: null };
@@ -420,13 +422,13 @@ async function tailwind(config, packages) {
 
 /** The aliases of a webpack config of the project's own. */
 async function webpackAliases() {
-  const at = file("webpack.config.");
+  const at = file("webpack.config");
   if (!at) return [];
   try {
     let c = (await import(pathToFileURL(join(root, at)).href)).default;
     if (typeof c === "function") c = await c({}, { mode: "production" });
     const alias = Object.entries([c].flat()[0]?.resolve?.alias ?? {}).filter(([, to]) => typeof to === "string");
-    return alias.map(([k, to]) => ({ find: new RegExp(k.endsWith("$") ? `^${escape(k)}` : `^${escape(k)}(?=/|$)`), replacement: to }));
+    return alias.map(([k, to]) => ({ find: new RegExp(k.endsWith("$") ? `^${escape(k.slice(0, -1))}$` : `^${escape(k)}(?=/|$)`), replacement: to }));
   } catch {
     // One that runs only in its own build: the page's error then names the path it could not find.
     return [];
@@ -494,8 +496,8 @@ async function setUp() {
     const compiler = await load("vue/compiler-sfc", dirOf("vue") ? root : dirOf("nuxt"));
     config.plugins.unshift((await plugin("@vitejs/plugin-vue", at))({ compiler }));
   }
-  if ("svelte" in deps) config.plugins.push(...(await flat((await load("@sveltejs/vite-plugin-svelte")).svelte())));
-  if ("solid-js" in deps) config.plugins.push((await plugin("vite-plugin-solid"))());
+  if ("svelte" in deps && dirOf("@sveltejs/vite-plugin-svelte")) config.plugins.push(...(await flat((await load("@sveltejs/vite-plugin-svelte")).svelte())));
+  if ("solid-js" in deps && dirOf("vite-plugin-solid")) config.plugins.push((await plugin("vite-plugin-solid"))());
   if (styles) config.plugins.push(...[await styles(at)].flat());
   const env = publicEnv(vite);
   Object.assign(config.define, { "process.env": "{}", global: "globalThis" }, Object.fromEntries(Object.entries(env).map(([k, v]) => [`process.env.${k}`, JSON.stringify(v)])));
