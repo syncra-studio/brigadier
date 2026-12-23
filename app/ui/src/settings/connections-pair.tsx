@@ -25,7 +25,8 @@ type Props = {
   open: boolean;
   /** No phone paired yet: the first one's words. */
   first: boolean;
-  status: Status;
+  /** null until the daemon first answers: the code's place waits, or says why. */
+  status: Status | null;
   glance: Glance | null;
   /** Where phone access stands, with its fixes: shown where the code would be when something stops pairing. */
   standing: ReactNode;
@@ -45,20 +46,20 @@ type Props = {
 export function PairDialog({ open, first, status, glance, standing, done: doneNow, setDone, close, remote, load, error }: Props) {
   const act = useSave();
   // A check from before the daemon stopped answering can't be answered.
-  const pendingNow = error ? null : status.pending;
+  const pendingNow = error ? null : (status?.pending ?? null);
   // Closing, it keeps the step it showed: its fade never drops back to the code, which would ask for a fresh one.
   const [held, setHeld] = useState({ done: doneNow, pending: pendingNow });
   if (open && (held.done !== doneNow || held.pending !== pendingNow)) setHeld({ done: doneNow, pending: pendingNow });
   const { done, pending } = open ? { done: doneNow, pending: pendingNow } : held;
   const at = done ? (done.choose ? 4 : 3) : pending ? 2 : 1;
   // A fourth step, away from home, only while neither way is on: fixed at the Allow, so turning one on doesn't renumber.
-  const of = (done ? done.ask : !status.relay.on && !status.tailscale_on) ? 4 : 3;
+  const of = (done ? done.ask : !status?.relay.on && !status?.tailscale_on) ? 4 : 3;
   const [way, setWay] = useState<Way>("relay");
   // The step moves on before the status is read again, so the check never shows the code in between.
   const answer = (yes: boolean) =>
     act.run(() =>
       remote(yes ? "allow" : "deny")
-        .then(() => (yes && pending ? setDone({ phone: pending.device, ask: !status.relay.on && !status.tailscale_on }) : close()))
+        .then(() => (yes && pending ? setDone({ phone: pending.device, ask: !status?.relay.on && !status?.tailscale_on }) : close()))
         .then(load),
     );
   const words = (title: string, line: string) => (
@@ -86,7 +87,7 @@ export function PairDialog({ open, first, status, glance, standing, done: doneNo
             ))}
           </div>
         </div>
-        {done?.choose ? (
+        {done?.choose && status ? (
           <>
             {words(REACH_WORDS.awayAsk, REACH_WORDS.awayWhat(MAC))}
             <SettingsCard>
@@ -168,9 +169,10 @@ function Offer({ first, status, glance, standing, remote, load, error, close }: 
         .finally(() => (asking.current = false)),
     );
   };
-  const offer = error ? null : status.offer;
+  const offer = error ? null : (status?.offer ?? null);
   // Each status tick: none yet, or about to expire; and when the daemon says the shown one was used again.
   useEffect(() => {
+    if (!status) return;
     if (status.warning === "reused") setReused(true);
     // A shown offer gone means a phone took it: wait for its check, so the same QR scanned again reads as reused.
     if (offer) shownOne.current = true;
@@ -181,7 +183,7 @@ function Offer({ first, status, glance, standing, remote, load, error, close }: 
   });
   // No QR yet (connections just turned on, the gateway starting): read status at once, not at the next second.
   useEffect(() => {
-    if (offer || error || !status.on || status.unable) return;
+    if (offer || error || !status?.on || status.unable) return;
     const timer = window.setTimeout(() => void load(), FIRST_MS);
     return () => clearTimeout(timer);
   });

@@ -23,6 +23,7 @@ import { modelSetSettled, takesImages, useSessionModel } from "./model";
 import { modelScope } from "../../../shared/session/model";
 import { prependParts } from "../../../shared/session/draft";
 import { SessionNotices, useRefusal } from "./notices";
+import { WaitingOffer } from "../offer/waiting";
 import { draftOf, givenError, keepDraft, loadDraft, onGiven, revOf, takeBack } from "./draft";
 import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
@@ -404,6 +405,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
           <NamedQueue {...card} canEdit={isBlank} onEdit={edit} />
+          <WaitingOffer session={id} source={source} />
           <SessionQuestions id={id} run={run} waiting={waiting} open={card$} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }

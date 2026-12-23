@@ -9,6 +9,7 @@ import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setBoard } from "./mockup/board";
 import { pruneUncertain } from "./session/uncertain";
 import { pruneDeleting } from "./sessions/archive";
+import { HOME } from "./shell/tab-kinds";
 import { pruneTabs, syncTabs } from "./shell/tab-store";
 import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
@@ -320,6 +321,11 @@ function onFrame(frame: Record<string, any>): void {
   // menu-bar item, as Try it may come from the phone [archived-bench D61]. Only the main window asks.
   if (frame.settings !== undefined && frame.re === undefined) {
     void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
+    return;
+  }
+  // A page an accepted card was about, over the chat.
+  if (frame.peek !== undefined && frame.re === undefined) {
+    void import("./browser/peek").then(({ openPeek }) => openPeek(frame.peek, frame.session ?? HOME));
     return;
   }
   // Not a reply that came after its request timed out, which may say the same.

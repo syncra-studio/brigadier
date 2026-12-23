@@ -18,6 +18,7 @@ import { PeerRow } from "../peers/live";
 import { OvernightRow } from "../sessions/overnight-row";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
+import { OfferRow } from "../offer/card";
 import { DrawingRow } from "./drawing";
 import { type Gap, isLive, type Line } from "./lines";
 import "./markdown.css";
@@ -59,6 +60,8 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <BoardLineRow item={props.item} />
       ) : props.item.kind === "board" ? (
         <BoardRow item={props.item} />
+      ) : props.item.kind === "offer" ? (
+        <OfferRow item={props.item} />
       ) : props.item.kind === "overnight" ? (
         <OvernightRow item={props.item} />
       ) : props.item.kind === "peer" ? (

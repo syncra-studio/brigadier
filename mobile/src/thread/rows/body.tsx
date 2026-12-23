@@ -22,6 +22,7 @@ import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
 import { OLD_WIDGET, toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
 import { Globe, Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
 import { Box, Capped, Line, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
+import { OfferRow } from "./offer";
 import { SubagentRow, TeamRow } from "./team";
 import { ShellRow, ToolFixLine, ToolRow } from "./tool";
 
@@ -67,6 +68,8 @@ export function Body({ item, turn, step, actions = true, batch, results, picture
       return <TeamRow item={item} results={results} />;
     case "board":
       return <BoardRow item={item} />;
+    case "offer":
+      return <OfferRow item={item} />;
     case "board_line":
       return <BoardLineRow item={item} />;
     case "overnight":
