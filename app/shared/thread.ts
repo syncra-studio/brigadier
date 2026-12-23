@@ -1,3 +1,4 @@
+import type { Offer } from "./offer";
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
 import type { Drawing } from "./draw";
@@ -342,6 +343,8 @@ export type Item = Base &
     /** The Mockups board's card for a feature: its directions, then its build (Rust's board). It comes again where a change
      *  was asked for, and is "past" where it was before. */
     | { kind: "board"; card: "live" | "past"; feature?: number | null }
+    /** A setup or suggestion card, one row Rust changes in place. */
+    | { kind: "offer"; offer: Offer }
     /** What a board's designer or builder said as it finished, under its cursor's colour; `frame` is the one it drew. */
     | { kind: "board_line"; name: string; color: string; frame: string; text: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */
