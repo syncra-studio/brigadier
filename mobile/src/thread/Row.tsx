@@ -31,7 +31,7 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         ) : line.type === "marks" ? (
           <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} />
         ) : line.type === "work" ? (
-          <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} open={line.open} onToggle={onToggle} />
+          <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} waiting={line.waiting} open={line.open} onToggle={onToggle} />
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />
         ) : line.item.kind === "a2ui" ? (

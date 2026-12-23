@@ -19,19 +19,19 @@ export { useSecond };
  * waits on and "· waiting for you" [D551]; then "Worked for 3m 4s ›" (with "· waited for 1m 2s"), which opens and shuts
  * the turn's folded work, as it runs too [D93].
  */
-export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
+export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; waiting?: boolean; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
   const owner = useThreadSession().id;
   // Narrow derived summary: skips re-renders on unrelated list updates.
   const stats = useSyncExternalStore(lists.subscribe, () => {
-    if (!live || !owner) return "0:0:0";
+    if (!(live || waiting) || !owner) return "0:0:0";
     const { activeCount, pausedCount, lastHeard } = workHeaderStats(lists.get().rows, owner);
     return `${activeCount}:${pausedCount}:${lastHeard}`;
   });
   const [activeCount, pausedCount, lastHeard] = stats.split(":").map(Number);
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard ?? 0);
-  const label = workHeaderWords(turn, work, now, activeCount ?? 0, pausedCount ?? 0, heard, fold);
+  const label = workHeaderWords(turn, work, now, activeCount ?? 0, pausedCount ?? 0, heard, fold, waiting);
   const words = <Text style={st.label}>{label}</Text>;
   if (open === null) return <View style={st.rule}>{words}</View>;
   return (

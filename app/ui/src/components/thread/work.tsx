@@ -25,14 +25,14 @@ const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabul
  * word from any of them, "· no activity for 30 min" [D552]. Then "Worked for 3m 4s ›" (with "· waited for 1m 2s" when
  * it waited), which opens and shuts the turn's folded work, as it runs too [D93].
  */
-export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
+export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; waiting?: boolean; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
-  // Only a live turn counts its workers: an earlier turn's header never hears their ticks.
+  // Only a live turn, or one waiting on them, counts its workers: an earlier turn's header never hears their ticks.
   const thread = useThreadId();
-  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live ? thread : undefined), thread ?? "");
+  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live || waiting ? thread : undefined), thread ?? "");
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard);
-  const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold);
+  const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold, waiting);
   if (open === null) {
     return (
       <p className={RULE}>

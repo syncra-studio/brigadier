@@ -26,8 +26,8 @@ export type Line =
    */
   | { type: "group"; id: string; gap: Gap; item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: Item[] }
   /** "Working for 12s" over a running turn's work, then each of its folds' ("Worked for 3m 4s"); `open` null: nothing to
-   * fold; `toggleKey`: what a click toggles in the opened set; `drawn`: rows it folds that still show, by `n`. */
-  | { type: "work"; id: string; gap: Gap; turn: Turn; work: Work | undefined; open: boolean | null; fold?: WorkFold; toggleKey?: string; drawn?: number[] };
+   * fold; `toggleKey`: what a click toggles in the opened set; `drawn`: rows it folds that still show, by `n`; `waiting`: the latest, ended with no reply. */
+  | { type: "work"; id: string; gap: Gap; turn: Turn; work: Work | undefined; open: boolean | null; fold?: WorkFold; toggleKey?: string; drawn?: number[]; waiting?: boolean };
 
 type GroupLine = Extract<Line, { type: "group" }>;
 export type StepLine = Extract<Line, { type: "item" }>;
@@ -280,7 +280,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
     const shown = Boolean(each.openWhenLatest && turn.id === latest);
     const toggleKey = shown ? shutKey(turn.id) : id;
     const opened = shown ? !open.has(toggleKey) : open.has(toggleKey);
-    const drawn = header(turn, id, at, { work: done, fold: each, open: each.folded[1] < each.folded[0] ? null : opened, toggleKey });
+    const drawn = header(turn, id, at, { work: done, fold: each, open: each.folded[1] < each.folded[0] ? null : opened, toggleKey, waiting: each.waits && turn.id === latest });
     fold = { span: each.folded, kept: each.kept ?? [], open: opened, thoughts: opened, drawn };
   };
   // The turn's end: a fold with no row of its own (an empty span) goes last, as a live turn's header till its first row;

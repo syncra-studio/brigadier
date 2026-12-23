@@ -21,6 +21,9 @@ impl Thread {
             // Its agent couldn't start: one line, the CLI's own words under it [D476].
             self.add(json!({"kind": "notice", "reason": "failed", "why": "start-failed", "cause": null, "text": self.startup.failed()}));
         }
+        if let Some(o) = &mut self.open {
+            o.silent = outcome == "done" && t.silent();
+        }
         self.summary_ended(t);
     }
 
@@ -142,6 +145,7 @@ impl Thread {
             joins: None,
             after: None,
             spoke: false,
+            silent: false,
         });
     }
 

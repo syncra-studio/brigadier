@@ -277,9 +277,10 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /**
  * A turn's work header: workWords, with what it waits on, a count per kind ("· 2 workers · 1 subagent running",
  * "· 1 worker paused") [D67, D550, D553], "· waiting for you" [D551] or "· waited for 1m 2s", and "· no activity for
- * 30 min" once held that long with no word from any of them (`heard`: the latest word) [D552].
+ * 30 min" once held that long with no word from any of them (`heard`: the latest word) [D552]. Ended with no reply, it
+ * says why: "· waiting for 2 workers" while it is the latest (`waiting`), else "· no reply needed".
  */
-export function workHeaderWords(turn: Turn, work: Work | undefined, now: number, workers: number, paused: number, heard: number, fold?: WorkFold): string {
+export function workHeaderWords(turn: Turn, work: Work | undefined, now: number, workers: number, paused: number, heard: number, fold?: WorkFold, waiting = false): string {
   const live = turn.status === "running" || Boolean(turn.held);
   const subagents = turn.helpers ?? 0;
   const running = [workers && count(workers, "worker"), subagents && count(subagents, "subagent")].filter(Boolean).join(" · ");
@@ -287,6 +288,7 @@ export function workHeaderWords(turn: Turn, work: Work | undefined, now: number,
   const waitedMs = fold ? fold.waitedMs : turn.waitedMs;
   return (
     workWords(turn, work, now, fold) +
+    (!fold?.waits ? "" : waiting && workers ? ` · waiting for ${count(workers, "worker")}` : " · no reply needed") +
     (live && running ? ` · ${running} running` : "") +
     (live && paused ? ` · ${count(paused, "worker")} paused` : "") +
     (live && waitingSince != null ? ` · waiting for ${waitsOnLead ? "its lead" : "you"}` : !live && waitedMs !== undefined && waitedMs >= 1000 ? ` · waited for ${duration(waitedMs)}` : "") +

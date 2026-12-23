@@ -94,6 +94,9 @@ struct Open {
     /// It replied, asked or showed a mockup: its agent waking on its own no longer carries it on.
     #[serde(default)]
     spoke: bool,
+    /// Its latest turn ended well on the no-reply marker alone, woken by no message of the user's.
+    #[serde(default)]
+    silent: bool,
 }
 
 impl Open {

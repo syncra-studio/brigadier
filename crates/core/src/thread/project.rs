@@ -279,6 +279,8 @@ impl Thread {
                 }
                 if silent {
                     fold["silent"] = true.into();
+                } else if o.silent && last.is_none() {
+                    fold["waits"] = true.into();
                 }
                 if matches!(fold_kind, "stopped" | "failed") {
                     fold["openWhenLatest"] = true.into();
