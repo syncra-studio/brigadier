@@ -1,6 +1,7 @@
 // A set of designs in the thread: one live design on a dotted stage with one row of controls, and the stage while they're drawn.
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
+import { listNames } from "../../../shared/accounts";
 import { COMMENT_WORDS, type DesignComment, type DesignPin, designPins } from "../../../shared/chips";
 import { type Board, type BoardDesign, type BoardScreen, shownOf } from "../../../shared/mockup";
 import type { PageMessage } from "../../../shared/design";
@@ -106,7 +107,8 @@ export const AskLink = ({ session, link, onDone }: { session: string; link: stri
   />
 );
 
-const Dots = () => <div aria-hidden className="design-dots pointer-events-none absolute inset-0" />;
+/** `words`: they fade out behind the words in the middle. */
+const Dots = ({ words }: { words?: boolean }) => <div aria-hidden data-words={words || undefined} className="design-dots pointer-events-none absolute inset-0" />;
 
 type DesignCardProps = { row: string; session: string; board: Board; version: number; title: string; screen: BoardScreen; designs: BoardDesign[]; offline?: boolean; onSide: (name: string) => void };
 
@@ -187,21 +189,14 @@ export function DesignCard({ row, session, board, version, title, screen, design
   );
 }
 
-const DRAWING = ["Reading your app’s colors and type", "Sketching the layouts", "Drawing the art", "Checking every tap"];
-
 /** The place the designs come to, while they're drawn: as tall as their card. `held`: why the drawing waits. */
-export function Stage({ screen, held }: { screen: BoardScreen; held?: string }) {
-  const [said, setSaid] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setSaid((was) => Math.min(was + 1, DRAWING.length - 1)), 1100);
-    return () => clearInterval(timer);
-  }, []);
+export function Stage({ screen, names, held }: { screen: BoardScreen; names: string[]; held?: string }) {
   return (
     <div role="group" aria-label="Drawing designs" className="relative">
-      <Dots />
+      <Dots words />
       <div className="design-box relative mx-auto my-3.5" data-width={screen === "phone" ? 360 : undefined} data-ratio={screen === "phone" ? 0.65 : 1.6}>
-        <p role="status" className="absolute inset-0 flex items-center justify-center text-sm">
-          {held ? <span className="text-muted-foreground">{held}</span> : <span key={said} className="shimmer animate-fade-in" data-shimmer="">{DRAWING[said]}</span>}
+        <p role="status" className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm">
+          {held ? <span className="text-muted-foreground">{held}</span> : <span className="shimmer">Drawing {listNames(names) || "the designs"}</span>}
         </p>
       </div>
       <div className="h-8.5" />

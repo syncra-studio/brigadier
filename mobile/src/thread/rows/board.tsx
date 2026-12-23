@@ -2,6 +2,7 @@
 // place it comes to while it's drawn, and a line for a board from before design cards. They open the board's sheet.
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { listNames } from "../../../../app/shared/accounts";
 import { featureId, features, PAST_CARD, statusWords, titled } from "../../../../app/shared/board";
 import { boardStatus, type Board } from "../../../../app/shared/mockup";
 import type { Item } from "../../../../app/shared/thread";
@@ -29,9 +30,6 @@ function useFeature(id: string, feature: number): Board | undefined {
   return useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? features(thread.get()?.session?.board).find((each) => featureId(each) === feature) : undefined));
 }
 
-/** "Calm, Dense and Split": iOS's own Hermes has no `Intl.ListFormat`. */
-const listed = (names: string[]) => [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ");
-
 /** A feature's card in its thread; none while the thread has no board of it. */
 export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const { id } = useThreadSession();
@@ -42,7 +40,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     if (item.over) return null;
     return (
       <View style={[s.stage, item.screen === "phone" ? { aspectRatio: 0.65, maxWidth: 393 } : { aspectRatio: 1.6 }]}>
-        {worker?.state === "waiting" ? <Text style={s.held}>{worker.line}</Text> : <Shimmer style={s.held}>{`Drawing ${listed(item.names)}`}</Shimmer>}
+        {worker?.state === "waiting" ? <Text style={s.held}>{worker.line}</Text> : <Shimmer style={s.held}>{`Drawing ${listNames(item.names) || "the designs"}`}</Shimmer>}
       </View>
     );
   }

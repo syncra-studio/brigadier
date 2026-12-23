@@ -156,7 +156,7 @@ function SideBySide({ session, feature, active }: Props) {
       ) : (
         <div className="absolute inset-0 flex items-center justify-center px-7 pb-32">
           {stage ? (
-            <div className="w-full max-w-reading"><Stage screen={board?.screen ?? "desktop"} held={drawer.state === "waiting" ? drawer.line : undefined} /></div>
+            <div className="w-full max-w-reading"><Stage screen={board?.screen ?? "desktop"} names={designs.map((each) => each.name)} held={drawer.state === "waiting" ? drawer.line : undefined} /></div>
           ) : !board && status === `${session}\0loading` ? (
             <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><SidebarSpinner className="size-4 motion-safe:animate-row-spin" />Loading mockups…</p>
           ) : !board && (status === `${session}\0error` || status === `${session}\0missing`) ? (

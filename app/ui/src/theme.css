@@ -4814,6 +4814,13 @@
     linear-gradient(to right, transparent, black 18%, black 82%, transparent),
     linear-gradient(to bottom, transparent, black 14%, black 80%, transparent);
   mask-composite: intersect;
+  /* Out behind the words, which stand above the row's place. */
+  &[data-words] {
+    mask-image:
+      radial-gradient(ellipse 15rem 3rem at 50% calc(50% - var(--spacing) * 4.25), transparent 45%, black),
+      linear-gradient(to right, transparent, black 18%, black 82%, transparent),
+      linear-gradient(to bottom, transparent, black 14%, black 80%, transparent);
+  }
 }
 /* A design's own box: as wide as it's drawn for, or all there is; as tall as its page says, or as its picture till then. */
 .design-box {

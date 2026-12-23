@@ -82,7 +82,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
   if (item.card === "stage") {
     const worker = board?.agents.find((agent) => agent.id === item.worker);
-    return item.over ? null : <Stage screen={item.screen} held={worker?.state === "waiting" ? worker.line : undefined} />;
+    return item.over ? null : <Stage screen={item.screen} names={item.names} held={worker?.state === "waiting" ? worker.line : undefined} />;
   }
   if (!board) return null;
   if (item.card === "set") {
