@@ -25,10 +25,11 @@ type Found = Record<string, Hit>;
 /** What each row's paths last came to, so one scrolled back shows it at once. */
 const seen = new Map<string, Found>();
 
-/** Which of `made` the computer has now, asked again as it comes back; none until it has answered. */
+/** Which of `made` the computer has now, asked again as a turn ends or it comes back; none until it has answered. */
 function useFound(made: readonly { path: string; root: string }[]) {
   const { id, mac } = useThreadSession();
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
+  const running = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.running === true);
   const all = [...new Set(made.flatMap(({ path, root }) => [path, root]))].join("\0");
   const key = `${mac}\n${id}\n${all}`;
   const [, answered] = useState<Found>();
@@ -41,7 +42,7 @@ function useFound(made: readonly { path: string; root: string }[]) {
       if (live) answered(reply.found);
     }, () => undefined);
     return () => void (live = false);
-  }, [key, ready]);
+  }, [key, ready, running]);
   return seen.get(key);
 }
 

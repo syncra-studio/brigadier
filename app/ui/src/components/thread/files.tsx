@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 
 import { SessionOfThread } from "../../accounts/limit";
-import { ask } from "../../daemon";
+import { ask, useSteadyRow } from "../../daemon";
 import { FileIcon, Folder, FolderOpen } from "../../icons";
 import { daemonRun } from "../../session/composer";
 import { baseName, fileManager, madeWords, sizeWords } from "../../../../shared/files";
@@ -11,9 +11,10 @@ import { cx } from "../cx";
 import { TooltipIconButton } from "../icon-button";
 import { showToast } from "../toast";
 
-/** Which of `made` were deleted since, looked at again as the window comes back; never one whose whole checkout went. */
+/** Which of `made` were deleted since, looked at again as a turn ends or the window comes back; never one whose whole checkout went. */
 function useDeleted(owner: string | undefined, made: readonly { path: string; root: string }[]) {
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
+  const running = useSteadyRow(owner)?.running === true;
   const all = [...new Set(made.flatMap(({ path, root }) => [path, root]))].join("\0");
   useEffect(() => {
     if (!owner) return;
@@ -29,7 +30,7 @@ function useDeleted(owner: string | undefined, made: readonly { path: string; ro
       window.removeEventListener("focus", look);
     };
     // `all` is what `made` says.
-  }, [owner, all]);
+  }, [owner, all, running]);
   return deleted;
 }
 

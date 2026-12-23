@@ -117,7 +117,7 @@ pub fn words(row: &Value, submitted: &Value) -> String {
     let name = format!("\"{}\" ({})", text(&row["title"]), text(&row["drawing"]));
     if submitted["skip"] == true {
         return format!(
-            "The user skipped the drawing {name}. Carry on with your own defaults and don't ask again."
+            "The user skipped the drawing {name}. If it asked them to confirm or allow something, that is a no: don't do it. For anything else, carry on with your own defaults. Don't ask again."
         );
     }
     let mut out = format!(
