@@ -8,7 +8,7 @@ import { sessionId, sideArgs } from "../../../app/shared/session/side";
 import { askEdit, changedFrom, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { sendMode, sendWay } from "../../../app/shared/session/send";
 import { prependParts } from "../../../app/shared/session/draft";
-import { pausedWords } from "../../../app/shared/session/composer";
+import { COMPOSER_WORDS, pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
 import { flagOf, type Going } from "../../../app/shared/session/uncertain";
@@ -257,10 +257,17 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const card = openCards.has(id) && tiles.length === 0 && inlineFiles(parts).length === 0;
     const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), other, canSteer: canSteer && turning, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
     if (mode === "answer") {
-      // The card closed first: it comes back to the field, what waited above it too.
+      // Nothing keeps an answer to send later.
+      if (!connected) return setError(COMPOSER_WORDS.reconnecting);
+      setError(null);
+      // The card closed first: it comes back to the field, what waited above it too. Refused, only that waits again.
       let closed = false;
       const back = () => ((closed = true), drafts.takeBack(run, id, { cid: newId(), parts, attachmentIds: [], chips: sent }));
-      void answerWith(id, message, back).then(() => !closed && sent.length > 0 && waitingChips.drop(id, sent.map((chip) => chip.id)));
+      void answerWith(id, plainText(parts).trim(), message, back).then((taken) => {
+        if (closed || sent.length === 0) return;
+        if (taken) waitingChips.drop(id, sent.map((chip) => chip.id));
+        else waitingChips.back(id, sent);
+      });
       take();
       return waitingChips.leave(id, sent);
     }

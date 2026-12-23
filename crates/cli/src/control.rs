@@ -126,7 +126,7 @@ pub(crate) fn written(
 
 /// `answer <id> <request> allow|allowSession|deny [--reason R]` for an approval, or
 /// `answer <id> <request> --answers JSON` for a question: one answer per item, null skipped, one
-/// with images or files as its draft [D177].
+/// with images or files as its draft [D177], `--from` the session whose composer holds them.
 pub fn answer(data: &Path, args: &[String]) -> io::Result<Value> {
     let usage = || io::Error::other(crate::USAGE);
     let id = args.get(1).ok_or_else(usage)?;
@@ -137,7 +137,7 @@ pub fn answer(data: &Path, args: &[String]) -> io::Result<Value> {
         .transpose()
         .map_err(|e| io::Error::other(format!("--answers: {e}")))?;
     let given = match &answers {
-        Some(given) => answers_of(data, &core::load(data, id)?, given)?,
+        Some(given) => answers_of(data, &core::load(data, id)?, given, flag(args, "--from"))?,
         None => Answers::default(),
     };
     // A worker's routing hold: Rust's own question, the user's call [D2028].

@@ -177,14 +177,13 @@ impl Fold {
         }
     }
 
-    /// That turn goes once nothing it was opened for waits.
+    /// That turn goes once nothing it was opened for waits, nor an answer its agent may still refuse.
     pub(super) fn unhold(&mut self) {
         if self
             .turn
             .as_ref()
-            .is_some_and(|t| t.held && t.asks.is_empty())
+            .is_some_and(|t| t.held && t.asks.is_empty() && self.claimed.is_empty())
         {
-            self.claimed.clear();
             self.close_held();
         }
     }
@@ -479,6 +478,7 @@ impl Fold {
         if let Some(request) = self.granting.remove(cid) {
             self.grants.push(request);
         }
+        self.unhold();
     }
 }
 

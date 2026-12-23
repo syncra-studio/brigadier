@@ -188,7 +188,8 @@ export async function sendAnswer(
   const retry = answerOf(owner, request.id)?.error !== undefined;
   const sending: CardAnswer = { ...answer, state: "sending" };
   setAnswer(owner, request.id, sending);
-  const args = answers ? ["--answers", JSON.stringify(answers)] : [decision!, ...(reason ? ["--reason", reason] : [])];
+  // Files typed in the owner's composer are in its draft, not the worker's.
+  const args = answers ? ["--answers", JSON.stringify(answers), ...(owner !== session ? ["--from", owner] : [])] : [decision!, ...(reason ? ["--reason", reason] : [])];
   const reply = await run(["answer", session, request.id, ...args]);
   if (reply.ok) {
     setAnswer(owner, request.id, { ...sending, state: reply.result === "delivered" ? "delivered" : "logged" });

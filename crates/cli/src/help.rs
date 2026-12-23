@@ -16,7 +16,7 @@ macro_rules! computer_usage {
 
 pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P] [--scratch] [--local] [--base B] [--cwd D] [--account ID] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
        brigadier send <id> <text> [--cid C] [--backend B] [--steer] [--from F] [--parts JSON] [--retry-of C] [--draft JSON [--draft-rev R] [--chips <id,…>]] | side <id> <new-id> --text T --cid C [--qid Q]
-       brigadier answer <id> <request> allow|allowSession|deny [--reason R] | answer <id> <request> --answers JSON
+       brigadier answer <id> <request> allow|allowSession|deny [--reason R] | answer <id> <request> --answers JSON [--from F]
        brigadier status [<id>...|--all] | seen <id> <ms>
        brigadier rename <id> <title> [--preview] [--branch <name|->] | pin <id> [--off] [--at KEY] | place <id> KEY|--off | join <id> <project> | label <id> <name> [--off]
        brigadier draft <@home|@home:P|id> [<json>|\"\" [--base R] [--took <cid,…>] | retry|drop <cid> | adopt <cid> --kind send|queue|start --op JSON --draft JSON [--draft-rev R]] | command <id> <name> | commands <id> [reveal <name>] | commands @home --backend B [--project P]

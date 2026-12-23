@@ -26,10 +26,10 @@ export const openCards = new Map<string, { question: PendingQuestion; show: () =
 
 /**
  * A message sent while the card is open as its answer, in its open question, with the answers already given, as the
- * desktop's `answerWith`. Refused, the card comes back with the message in its field; `onStale`: the card closed first,
- * so the message answered nothing.
+ * desktop's `answerWith`. Refused, the card comes back with the words typed in its field (`typed`: `message` without
+ * its chips); `onStale`: the card closed first, so the message answered nothing. Whether nothing refused it.
  */
-export function answerWith(session: string, message: string, onStale: () => void): Promise<void> {
+export function answerWith(session: string, typed: string, message: string, onStale: () => void): Promise<boolean> {
   const card = openCards.get(session)!;
   const { question } = card;
   const key = keptKey(session, question);
@@ -49,9 +49,12 @@ export function answerWith(session: string, message: string, onStale: () => void
   const sent = withMessage(standing, answers, at, message);
   // Kept as it went, the message in its field and what's open still open, for a refusal to bring back; taken, `sendAnswers` drops it.
   const slot = sent.findIndex((each, i) => each !== standing[i]);
+  const back = withMessage(standing, answers, at, typed || null);
   const item = question.items[slot]!;
-  kept.set(key, { ...now, page: slot, answers: sent.map((each, i) => (answers[i] === undefined ? undefined : each)), drafts: put(now.drafts, slot, shownParts(item, sent[slot]!, undefined)), marked: put(now.marked, slot, []), build: message });
+  kept.set(key, { ...now, page: slot, answers: back.map((each, i) => (answers[i] === undefined ? undefined : each)), drafts: put(now.drafts, slot, shownParts(item, back[slot]!, undefined)), marked: put(now.marked, slot, []), build: typed });
   return sendAnswers(session, question, sent, onStale).then(() => {
-    if (answerOf(session, question.id)?.error !== undefined) card.show();
+    const refused = answerOf(session, question.id)?.error !== undefined;
+    if (refused) card.show();
+    return !refused;
   });
 }
