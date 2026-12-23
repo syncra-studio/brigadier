@@ -28,6 +28,11 @@ const WAIT: Duration = Duration::from_secs(28);
 /// A try's longest: one that starts a turn waits for its agent's start (`owner::call`'s spawn).
 const TRY: Duration = Duration::from_secs(20);
 
+/// The Stops session `dir` has had.
+pub(crate) fn stops(dir: &Path) -> io::Result<u64> {
+    Ok(read(dir)?.stops)
+}
+
 /// Whether steer `cid` is logged and its agent hasn't read it: its row is handed, till its receipt
 /// settles it (`step::settle`). One that became a turn of its own is that turn's to show.
 fn unsettled(dir: &Path, cid: &str) -> bool {
@@ -40,8 +45,15 @@ fn unsettled(dir: &Path, cid: &str) -> bool {
 }
 
 /// A message steered straight from the field: a handed row till its agent has read it, so one
-/// refused or stopped unread waits in the queue again. Whether it was kept so.
-pub(crate) fn steered(dir: &Path, cid: &str, text: &str, parts: &Value) -> io::Result<bool> {
+/// refused or stopped unread waits in the queue again, paused after a Stop since it was sent
+/// (`stops`, those counted before). Whether it was kept so.
+pub(crate) fn steered(
+    dir: &Path,
+    cid: &str,
+    text: &str,
+    parts: &Value,
+    stops: u64,
+) -> io::Result<bool> {
     change(dir, |q| {
         let keep = unsettled(dir, cid);
         if keep && !q.items.iter().any(|i| i.id == cid) {
@@ -54,7 +66,7 @@ pub(crate) fn steered(dir: &Path, cid: &str, text: &str, parts: &Value) -> io::R
                 handed: Some(now),
                 ..Item::default()
             });
-            q.paused |= q.stopping;
+            q.paused |= q.stopping || q.stops != stops;
         }
         Ok(keep)
     })

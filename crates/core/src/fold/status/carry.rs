@@ -77,7 +77,9 @@ fn unread(t: &Turn) -> Option<Value> {
     let own = matches!(t.origin.as_str(), "summary" | "compact")
         || t.switch["why"] == "cut"
         || t.switch["quiet"] == true;
-    let due = t.delivered.is_none() && !own && !cid.split('.').skip(1).any(resent);
+    // One that carries steers given back is their one resend already.
+    let went = cid.split('.').skip(1).any(resent) || t.parts["back"].is_array();
+    let due = t.delivered.is_none() && !own && !went;
     (due && now_ms().saturating_sub(t.ts) < FRESH_MS).then(|| again(&t.id, cid, &t.backend))
 }
 

@@ -245,17 +245,41 @@ fn settle_now(data: &Path, id: &str) -> io::Result<()> {
     change(&dir, |q| {
         let verdicts: Vec<_> = (q.items.iter())
             .filter(|i| i.handed.is_some())
-            .map(|i| (i.id.clone(), verdict(i)))
+            .map(|i| (i.clone(), verdict(i)))
             .collect();
-        for (qid, v) in verdicts {
+        for (i, v) in verdicts {
             match v {
-                Some(true) => q.items.retain(|i| i.id != qid),
-                Some(false) => back(q, &qid),
+                Some(false) if !taken(data, id, &f, &i)? => back(q, &i.id),
+                Some(_) => q.items.retain(|each| each.id != i.id),
                 None => {}
             }
         }
         Ok(())
     })
+}
+
+/// Whether the agent that ended with `item` in its inbox had taken it in after all, by its own
+/// record: noted so in the log, and never sent again [D66].
+fn taken(data: &Path, id: &str, f: &core::fold::Fold, item: &Item) -> io::Result<bool> {
+    let cid = item.cid();
+    let gone = f.replies.get(&cid).and_then(|r| r["gone"].as_str());
+    let Some((backend, resume)) = gone.and_then(|b| Some((b, f.resume.get(b)?))) else {
+        return Ok(false);
+    };
+    let spec = core::load(data, id)?;
+    let run = core::as_run(&spec, f, backend, None);
+    if !core::adapters::get(backend).is_some_and(|a| a.accepted(&run, resume, &cid)) {
+        return Ok(false);
+    }
+    owner::ensure(data, &spec)?;
+    let note = json!({"event": "confirmed", "cid": cid, "how": "accepted", "origin": item.origin,
+                      "text": item.text, "parts": item.parts, "at": item.at});
+    match owner::call(data, id, json!({"op": "note", "data": note}))? {
+        r if r["ok"] == true => Ok(true),
+        r => Err(io::Error::other(format!(
+            "{cid} wasn't noted as taken in: {r}"
+        ))),
+    }
 }
 
 impl Item {

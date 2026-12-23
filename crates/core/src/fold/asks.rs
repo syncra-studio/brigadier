@@ -81,7 +81,7 @@ impl Fold {
         for t in self.waiting.extract_if(.., |t| t.inbox) {
             let cid = t.cid.unwrap_or_default();
             if self.acking.remove(&cid).is_some() {
-                let gone = serde_json::json!({"id": cid, "error": "Its agent ended before it read it.", "steer": true});
+                let gone = serde_json::json!({"id": cid, "error": "Its agent ended before it read it.", "steer": true, "gone": t.backend});
                 self.replies.insert(cid, gone);
             }
         }
@@ -422,8 +422,20 @@ impl Fold {
     /// it (`accepted`), it went again inside the input `as`, or neither is known (`unknown`).
     pub(super) fn confirmed(&mut self, item: &Value) {
         let cid = item["cid"].as_str().unwrap_or("");
-        if self.acking.remove(cid).is_some() {
+        // One its agent ended with, taken in unseen: its bubble shows now [D75 T1].
+        let taken = item["how"] == "accepted" && self.unread(cid);
+        if self.acking.remove(cid).is_some() || taken {
             self.replies.insert(cid.into(), item.clone());
+        }
+        if taken {
+            self.joined_now = Some(super::Turn {
+                id: cid.into(),
+                origin: item["origin"].as_str().unwrap_or("user").into(),
+                text: item["text"].as_str().unwrap_or("").into(),
+                parts: item["parts"].clone(),
+                ts: item["at"].as_u64().unwrap_or(0),
+                ..Default::default()
+            });
         }
     }
 
