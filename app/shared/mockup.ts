@@ -34,8 +34,6 @@ export type BoardFrame = {
   step?: string | null;
   drawn: number;
   of?: number | null;
-  /** When an agent last looked at it: the canvas shows a read. */
-  lookedAt?: number | null;
   /** Its page's error while it has one: the canvas shows its last picture. */
   error?: string | null;
   /** When its page last changed: reloads a page that has no hot reload. */
@@ -44,12 +42,8 @@ export type BoardFrame = {
   round?: number;
   /** Its page was whole once: a stop mid-change puts that back. */
   good?: boolean;
-  /** How many versions of this frame are kept; absent is 1. */
-  versions?: number;
   /** The version shown, from 1; absent is 1. */
   version?: number;
-  /** Its designer's worktree is gone, so its other versions can't be put back. */
-  worktreeGone?: boolean;
 };
 
 /** A worker on the board, with its own cursor. */
@@ -84,9 +78,6 @@ export type BoardPin = {
   state: "open" | "done";
 };
 
-/** What's typed in the minichat: words, and elements in place among them. */
-export type BoardPart = string | BoardEl;
-
 /** One feature's board. A session's push is the feature being worked on, its others beside it in `more`. */
 export type Board = {
   session: string;
@@ -119,37 +110,25 @@ export type BoardAsk =
   | { verb: "build"; frame: string }
   /** A design's page threw before `ready`, or never started: its agent is told once per `url`, unless the design has a newer page. */
   | { verb: "failed"; frame: string; url: string; error: string }
-  | { verb: "version"; frame: string; to: number }
-  | { verb: "ideas"; feature: number }
   | { verb: "seen"; feature: number }
-  | { verb: "retry"; frame: string }
-  | { verb: "wake"; frame: string }
-  | { verb: "stop"; frame?: string }
-  | { verb: "continue"; frame: string };
+  /** Whether a build's page answers, refused if it doesn't; with `start`, its server is started again first. */
+  | { verb: "wake"; frame: string; start?: boolean }
+  | { verb: "stop"; frame?: string };
 
 /** Where the whole board stands, the one status every place shows: read from its frames and its build. */
 export type BoardStatus =
-  /** `next`: each drawing at work's coming version, null for one's first. */
-  | { phase: "drawing"; ready: number; of: number; next: (number | null)[] }
+  | { phase: "drawing"; ready: number; of: number }
   | { phase: "building"; name: string }
   | { phase: "waiting"; line: string }
   | { phase: "ready" }
   | { phase: "stopped"; failed: boolean; count?: string }
   | { phase: "built"; name: string };
 
-/** At work: the tab spins and the board's row can be stopped. */
-export const statusWorks = (status: BoardStatus) => status.phase === "drawing" || status.phase === "building";
-
 /** A stopped direction drawn far enough to play and build. */
 export const hasPage = (f: BoardFrame) => f.state === "ready" || (f.state === "stopped" && f.drawn > 0);
 
-/** The version a whole drawing is being changed into, or failed to become; null for a first drawing, and for a kept
- *  version put back whose page won't open (its step says so). Rust keeps 25: past that the newest stays the 25th. */
-export const nextVersion = (f: BoardFrame): number | null =>
-  f.kind === "direction" && f.good && (f.state === "drawing" || (f.state === "failed" && !f.step?.startsWith("Didn't open"))) ? Math.min((f.versions ?? 1) + 1, 25) : null;
-
 /** The directions in a line: how many are ready of all of them, and how many stopped or failed. */
-export function readyCount(dirs: BoardFrame[]): string {
+function readyCount(dirs: BoardFrame[]): string {
   const count = (state: BoardFrame["state"]) => dirs.filter((f) => f.state === state).length;
   const rest = (["stopped", "failed"] as const).map((s) => (count(s) ? `, ${count(s)} ${s}` : "")).join("");
   return `${count("ready")} of ${dirs.length} ready${rest}`;
@@ -163,8 +142,7 @@ export function boardStatus(board: Board): BoardStatus {
   };
   const dirs = board.frames.filter((f) => f.kind === "direction");
   const ready = dirs.filter((f) => f.state === "ready").length;
-  const next = dirs.filter((f) => f.state === "drawing").map(nextVersion);
-  const drawing = () => (next.length ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready, of: dirs.length, next } as const)) : null);
+  const drawing = () => (dirs.some((f) => f.state === "drawing") ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready, of: dirs.length } as const)) : null);
   if (!board.picked) return drawing() ?? (ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(dirs) });
   const name = board.frames.find((f) => f.id === board.picked)?.name ?? "";
   const built = board.frames.findLast((f) => f.kind === "built");

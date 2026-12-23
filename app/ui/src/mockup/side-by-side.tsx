@@ -15,7 +15,7 @@ import { ExternalLink, Grid, SidebarSpinner } from "../icons";
 import { Chat } from "../icons/thread";
 import { MiniChat } from "../session/minichat";
 import { ChatHost } from "../shell/tab-views";
-import { act, seeInApp } from "./acts";
+import { act, answers, seeInApp } from "./acts";
 import { setView, useBoardOf, useViewOf } from "./board";
 import { designKey, setKey, show, useShowing } from "./bridge";
 import { AskLink, Pins, Stage } from "./card";
@@ -133,7 +133,7 @@ function SideBySide({ session, feature, active }: Props) {
                     <Empty frame={frame} board={board} />
                   )}
                 </section>,
-                built && board.picked === each.frame && <Built key={built.id} session={session} board={board} frame={built} design={each} offline={offline} />,
+                built && board.picked === each.frame && <Built key={built.id} session={session} board={board} frame={built} design={each} active={active} offline={offline} />,
               ];
             })}
           </div>
@@ -190,22 +190,39 @@ const Empty = ({ board, frame }: { board: Board; frame: BoardFrame }) => (
   </div>
 );
 
-/** The app as built from a design, beside it: live at its own address, its picture till that's up. */
-function Built({ session, board, frame, design, offline }: { session: string; board: Board; frame: BoardFrame; design: BoardDesign; offline: boolean }) {
+/** The app as built from a design, beside it: live at its own address, its picture till that's up and once its server stops. */
+function Built({ session, board, frame, design, active, offline }: { session: string; board: Board; frame: BoardFrame; design: BoardDesign; active: boolean; offline: boolean }) {
   const [loaded, setLoaded] = useState("");
-  const live = !offline && frame.state === "ready" && /^https?:/i.test(frame.url);
+  const web = !offline && frame.state === "ready" && /^https?:/i.test(frame.url);
+  // Asked again each time its page loads: one that reloads after its server went is the browser's own error page.
+  const [up, setUp] = useState<boolean | null>(null);
+  const [loads, setLoads] = useState(0);
+  useEffect(() => {
+    if (!web || !active) return;
+    let over = false;
+    void answers(session, frame).then((yes) => over || (setUp(yes), yes || setLoaded("")));
+    return () => void (over = true);
+  }, [web, active, session, frame.id, frame.url, frame.at, loads]);
+  const live = web && up === true;
+  const asleep = web && up === false;
+  const [starting, setStarting] = useState(false);
+  const start = () => {
+    setStarting(true);
+    void act(session, { verb: "wake", frame: frame.id, start: true }).then((yes) => (setStarting(false), yes && setUp(true)));
+  };
   const shot = frame.shot;
   const failed = frame.state === "failed";
   return (
     <section aria-label={`${design.name}, built`} data-width={widthOf(board, frame)} className="design-place animate-fade-in">
-      <Head name={design.name} says={!live && !shot ? null : frame.state === "ready" && !frameWork(board, frame) ? <span className="text-muted-foreground">Built</span> : <Words board={board} frame={frame} />}>
-        {frame.state === "ready" && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" onClick={() => seeInApp(session, frame)}>See it in your app<ExternalLink className="size-icon-xs" /></Button>}
+      <Head name={design.name} says={!live && !shot ? null : frame.state === "ready" && !frameWork(board, frame) ? <span className="min-w-0 truncate text-muted-foreground">{asleep ? "Not running" : "Built"}</span> : <Words board={board} frame={frame} />}>
+        {asleep && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start it again"}</Button>}
+        {frame.state === "ready" && !asleep && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" onClick={() => seeInApp(session, frame)}>See it in your app<ExternalLink className="size-icon-xs" /></Button>}
         {failed && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" disabled={offline} onClick={() => void act(session, { verb: "build", frame: design.frame })}>Try again</Button>}
       </Head>
       {live || shot ? (
         <div className="design-box relative overflow-clip rounded-panel" data-height={frame.h || undefined} data-ratio={1.6}>
           {shot && !(live && loaded === frame.url) && <img src={shot} alt={`${design.name}, built`} className="absolute inset-0 size-full object-cover object-top" />}
-          {live && <iframe key={frame.url} src={frame.url} title={`${design.name}, built`} sandbox="allow-scripts allow-forms allow-same-origin" onLoad={() => setLoaded(frame.url)} className={cx("design-page relative block", loaded !== frame.url && "opacity-0")} />}
+          {live && <iframe key={frame.url} src={frame.url} title={`${design.name}, built`} sandbox="allow-scripts allow-forms allow-same-origin" onLoad={() => (setLoaded(frame.url), setLoads((n) => n + 1))} className={cx("design-page relative block", loaded !== frame.url && "opacity-0")} />}
         </div>
       ) : (
         <Empty board={board} frame={frame} />

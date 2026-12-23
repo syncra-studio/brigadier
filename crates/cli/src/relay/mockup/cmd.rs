@@ -138,7 +138,7 @@ fn look(data: &Path, owner: &str, me: &str, what: &str) -> Result<String, String
     let (url, phone, name) = match shown {
         Some(f) => {
             // Its server, ended since, back for the look.
-            let _ = plain::wake(data, owner, &f.id, false);
+            let _ = plain::wake(data, owner, &f.id, plain::Start::WithFull);
             let b = board::read(&dir).ok_or(NONE)?;
             let f = b.find_frame(&f.id).ok_or("That design is gone.")?;
             (f.url.clone(), f.w < 600.0, f.id.clone())

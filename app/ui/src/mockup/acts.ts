@@ -61,6 +61,9 @@ export function seeBoard(session: string, feature: number): void {
   void daemonRun(["mockup", session, "seen", JSON.stringify({ feature })]);
 }
 
+/** Whether a build's page answers: its server may have stopped since. */
+export const answers = (session: string, frame: BoardFrame): Promise<boolean> => daemonRun(["mockup", session, "wake", JSON.stringify({ frame: frame.id })]).then((said) => !!said?.ok);
+
 /** Opens the built app in a Browser tab for "See it in your app". */
 export function seeInApp(session: string, frame: BoardFrame): void {
   if (/^https?:\/\//i.test(frame.url)) openTab(session, "browser", frame.url);
