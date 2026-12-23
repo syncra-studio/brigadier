@@ -388,6 +388,7 @@ fn harmless(program: &str, args: &[Word], scope: &Scope) -> bool {
 }
 
 /// Whether `brigadier check` is given one plain command, with no word that deletes or runs another.
+/// What the project's own scripts do isn't judged: on Full access they run unasked on their own.
 fn checks(command: &str) -> bool {
     const NOT: [&str; 20] = [
         "rm", "rmdir", "unlink", "rimraf", "shred", "find", "xargs", "eval", "exec", "sudo", "env",

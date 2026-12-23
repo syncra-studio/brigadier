@@ -329,6 +329,8 @@ type LineItem = Extract<Item, { kind: "line" }>;
  */
 export function lineWords(item: LineItem, lead?: string | null): { words: string; tip?: string } {
   switch (item.reason) {
+    case "limit-reset":
+      return { words: `Usage limit reset · ${item.carried ? `carried on at ${hhmm(item.carried)}` : hhmm(item.at)}` };
     case "model":
       return item.why === "changed"
         ? { words: item.live ? `Model for next message: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }

@@ -71,10 +71,10 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   const going = turn?.status === "running" && !turn.quiet;
   // Steps in the browser, an app or a simulator are a card of their own, the plain ones beside them a group as ever.
   const parts = partSteps(members);
-  if (!parts) return <PlainLine item={item} turn={turn} open={open} steps={steps} live={live} members={members} onToggle={onToggle} />;
+  // One keyed list either way: a first step in the browser must not draw the line anew.
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {parts.map(({ surface, steps: own }, at) => {
+      {!parts ? [<PlainLine key="plain" item={item} turn={turn} open={open} steps={steps} live={live} members={members} onToggle={onToggle} />] : parts.map(({ surface, steps: own }, at) => {
         const goes = Boolean(item.run && going && at === parts.length - 1);
         if (!surface) return <PlainLine key="plain" item={{ ...item, run: goes }} turn={turn} open={open} steps={steps.filter((step) => own.includes(step.item))} live={live && own.includes(live) ? live : undefined} members={own} onToggle={onToggle} />;
         return <WorkRun key={surface} surface={surface} steps={own} turn={turn} going={goes} opened={parts.length === 1 ? { open, onToggle: () => onToggle(item.id) } : undefined} draw={(step) => <Body item={step} turn={turn} step />} />;

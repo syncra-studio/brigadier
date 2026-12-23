@@ -131,7 +131,7 @@ pub fn recover(
     let state = status["state"].as_str().unwrap_or("");
     let now = log::now_ms();
     let note = |data: Value| call(json!({"op": "note", "data": data}));
-    let unread = f.turns().find(|t| t.delivered.is_none()).cloned();
+    let unread = f.turn.as_ref().filter(|t| t.delivered.is_none()).cloned();
     let unsent = (f.last.as_ref())
         .filter(|l| f.turn.is_none() && l["reason"]["undelivered"].is_string())
         .map(unsent);
