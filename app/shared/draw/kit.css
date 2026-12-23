@@ -298,7 +298,7 @@ label.field:has(> *) {
   min-inline-size: 0;
   flex: 1 1 calc(var(--spacing) * 24);
 }
-.field > :is(select, input:not([type="checkbox"], [type="radio"], [type="number"], [type="color"])) {
+.field > :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="number"], [type="color"])) {
   inline-size: calc(var(--spacing) * 48);
 }
 .field > input[type="range"] {

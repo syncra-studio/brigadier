@@ -11,6 +11,9 @@
   const theme = new CSSStyleSheet();
   /** What the kit wrote in a slider's output, so words the page puts there are left alone. */
   const written = new WeakMap();
+  /** The error line shown for each control, by its name. */
+  const errors = new Map();
+  let errorCount = 0;
   let fields = {};
   let loaded = false;
   let locked = false;
@@ -92,19 +95,24 @@
     return group || el.localName === "select" ? "Choose one." : tick(el) ? "Tick this to go on." : "Fill this in.";
   };
 
-  const showError = (all, message, index) => {
+  const showError = (name, all, message) => {
     const [el] = all;
-    const id = `brigadier-error-${index}`;
-    const old = document.getElementById(id);
-    for (const each of all) {
-      if (message) each.setAttribute("aria-invalid", "true");
-      else if (old) each.removeAttribute("aria-invalid");
-      if (message) each.setAttribute("aria-errormessage", id);
+    const old = errors.get(name);
+    if (!message) {
+      if (!old) return;
+      for (const each of all) for (const attribute of ["aria-invalid", "aria-errormessage"]) each.removeAttribute(attribute);
+      old.remove();
+      errors.delete(name);
+      return;
     }
-    if (!message) return old?.remove();
-    const line = old ?? Object.assign(document.createElement("span"), { id, className: "error" });
+    const line = old ?? Object.assign(document.createElement("span"), { id: `brigadier-error-${(errorCount += 1)}`, className: "error" });
+    errors.set(name, line);
+    for (const each of all) {
+      each.setAttribute("aria-invalid", "true");
+      each.setAttribute("aria-errormessage", line.id);
+    }
     if (line.textContent !== message) line.textContent = message;
-    if (old) return;
+    if (line.isConnected) return;
     const place = isGroup(all) ? groupOf(el) : (el.closest(".field") ?? (tick(el) ? null : el.closest("label")));
     if (place) place.append(line);
     else (el.closest("label") ?? el).after(line);
@@ -135,7 +143,8 @@
 
   const size = () => {
     root.toggleAttribute("data-narrow", innerWidth < NARROW);
-    if (!document.body) return;
+    // Out of view it has no height to tell.
+    if (!document.body?.checkVisibility()) return;
     // With the room a sideways scrollbar takes.
     tell("height", { px: Math.ceil(document.body.getBoundingClientRect().height) + Math.max(0, innerHeight - root.clientHeight) });
   };
@@ -155,16 +164,15 @@
     const values = [];
     const state = {};
     let valid = true;
-    let index = 0;
     for (const [name, every] of found) {
-      index += 1;
       state[name] = keep(every);
       const all = every.filter(seen);
       const wrong = all.length ? wrongWith(all) : "";
       if (wrong) valid = false;
-      if (checked) showError(every, wrong, index);
+      if (checked) showError(name, every, wrong);
       if (all.length) values.push({ name, label: labelOf(all, name), value: valueOf(all) });
     }
+    for (const name of errors.keys()) if (!found.has(name)) showError(name, [], "");
     for (const [name, each] of extra) values.push({ name, ...each });
     tell("values", { values, valid });
     const now = JSON.stringify({ fields: { ...state, ...fields }, saved: brigadier.saved });
@@ -246,7 +254,11 @@
 
   addEventListener("DOMContentLoaded", () => {
     new MutationObserver(later).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "style", "open", "required"] });
-    new ResizeObserver(size).observe(document.body);
+    // Also as the app puts the page back in view: what it couldn't read there is read now.
+    new ResizeObserver(() => {
+      size();
+      later();
+    }).observe(document.body);
     post("ready");
     size();
     sync();
