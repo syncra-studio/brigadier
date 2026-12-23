@@ -127,7 +127,16 @@ fn start(data: &Path, id: &str, title: &str, ask: Option<&str>) -> io::Result<Va
         return Err(e);
     }
     let file = draw::page(&spec.dir, &drawing);
-    Ok(json!({"ok": true, "id": drawing, "file": file.to_string_lossy(), "guide": GUIDE}))
+    // Whole with the chat's first only: it's long, and each one would fill the agent's context.
+    let guide = match drawing.as_str() {
+        "d1" => GUIDE,
+        _ => "The guide is the one your first drawing gave; `brigadier draw help` has it again.",
+    };
+    let text = format!(
+        "Drawing {drawing}. Write its HTML to this file:\n{}\nThen show it: brigadier draw show {drawing} --text \"<what it shows>\"\n\n{guide}",
+        file.display()
+    );
+    Ok(json!({"ok": true, "id": drawing, "file": file.to_string_lossy(), "text": text}))
 }
 
 /// The page as its agent wrote it: its own plain file, never one a link leads to.

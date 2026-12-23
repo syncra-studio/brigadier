@@ -15,7 +15,7 @@ pub const LEAD: &str = include_str!("standing/lead.txt");
 /// always there [D33], the rule files through `brigadier instructions` [D58], diagrams [D53].
 const WORKER: &str = include_str!("standing/worker.txt");
 pub const HELP: &str = include_str!("standing/help.txt");
-const A2UI: &str = include_str!("standing/a2ui.txt");
+const DRAW: &str = include_str!("standing/draw.txt");
 /// The lead's brief in its folder, given with its first `brigadier start --brief` [D72, D14].
 pub const BRIEF: &str = "brief.md";
 
@@ -111,7 +111,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     };
     let caps = capabilities(&spec.told, spec.naked);
     let widgets = if !spec.naked && spec.told.widgets {
-        format!("\n\n{}", A2UI.trim_end())
+        format!("\n\n{}", DRAW.trim_end())
     } else {
         String::new()
     };
