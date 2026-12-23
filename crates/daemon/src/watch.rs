@@ -105,6 +105,7 @@ pub(super) fn watch(
     // The session's Mockups board goes with its thread, then again on each write of it.
     let mut board = brigadier::MockupWatch::default();
     let mut session = session;
+    brigadier::made::live(data, id, &mut session);
     session["board"] = board.changed(data, id, true).unwrap_or_default();
     // Its tabs on the computer go too, then again on each write of its strip, for the phone's Tabs sheet.
     let strip = dir.join("tabs.json");
@@ -176,6 +177,7 @@ pub(super) fn watch(
             }
         };
         if let Some(mut update) = update {
+            brigadier::made::live(data, id, &mut update);
             n += 1;
             update["n"] = n.into();
             if out.send(tag(update)).is_err() {

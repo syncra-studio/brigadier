@@ -39,7 +39,7 @@ export function Body({ item, turn, step, actions = true, batch, results, picture
     case "message":
       if (item.origin === "peer" && item.from) return <PeerBubble from={item.from} text={item.text} at={item.sentAt ?? 0} />;
       if (item.role === "user") return <UserBubble item={item} under={under || item.steer} />;
-      return <AssistantMessage item={item} final={actions && item.final === true} />;
+      return <AssistantMessage item={item} turn={turn} final={actions && item.final === true} />;
     case "a2ui":
       return item.text ? <AssistantMessage item={{ id: item.id, turnId: item.turnId, text: item.text }} final={false} /> : <Text style={s.row}>{OLD_WIDGET}</Text>;
     case "reasoning":

@@ -7,8 +7,8 @@ import { baseName, type FileStatus } from "./files";
 import { plural, sentAt } from "./words";
 
 /** What a review compares (D1035); Last turn is the session's last turn, from rewind's captures (D1000), and a night,
- * by when it began and ended (ms), from its own two. */
-export type ReviewScope = "last" | `night:${number}-${number}` | "uncommitted" | "staged" | "unstaged" | "branch";
+ * by when it began and ended (ms), from its own two; a turn, by its first message's id and its last's. */
+export type ReviewScope = "last" | `turn:${string}` | `night:${number}-${number}` | "uncommitted" | "staged" | "unstaged" | "branch";
 
 /** Why a file is worth a look first, as Rust classed it (D1188, D1213): a test file deleted or with lines removed, a
  * lock file, a dependency manifest, CI or build config, a migration. */
@@ -19,7 +19,9 @@ export type FileFlag = { kind: "test" | "lock" | "manifest" | "build" | "migrati
 export type LastRun = { command: string; exit: number | null; at: number; changed: boolean };
 
 /** A scope read between two captures of the folder. */
-export const captured = (scope: ReviewScope) => scope === "last" || scope.startsWith("night:");
+export const captured = (scope: ReviewScope) => scope === "last" || askedScope(scope) !== null;
+/** A scope no menu lists but where something opened Review on it: its name. */
+export const askedScope = (scope: ReviewScope) => (scope.startsWith("night:") ? "Overnight" : scope.startsWith("turn:") ? "This turn" : null);
 
 /** Why Last turn or a night has nothing to compare (D30). */
 export type NoTurn = "noNight" | "noProject" | "notGit" | "noTurn" | "midTurn" | "noSnapshot";

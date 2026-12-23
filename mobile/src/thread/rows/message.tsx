@@ -5,14 +5,15 @@ import { AccessibilityInfo, Alert, Animated, Easing, Pressable, StyleSheet, Text
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
 import { kindOf } from "../../../../app/shared/session/composer";
-import type { Item, SentFile } from "../../../../app/shared/thread";
+import type { Item, SentFile, Turn } from "../../../../app/shared/thread";
 import { thoughtTitle, userMessageText } from "../../../../app/shared/thread-rows";
+import { sourcesWords } from "../../../../app/shared/session/sources";
 import { sentAt } from "../../../../app/shared/words";
 import type { Draft } from "../../../../app/shared/draft";
 import { copiedReply, tidy } from "../../../../app/shared/markdown";
 import { NOTE_WORDS } from "../../../../app/shared/notes";
 import { failure } from "../../../../app/shared/session/run";
-import { CopyButton, ToggleIconButton } from "../../Button";
+import { CopyButton, DialogButton, ToggleIconButton } from "../../Button";
 import { haptic } from "../../haptics";
 import { Card, type Named, named } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
@@ -28,6 +29,7 @@ import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
+import { MadeCard } from "./made";
 import { Glyph, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 import { workingWord } from "../../../../app/shared/session/turn";
 import { BrigadierMark } from "../../BrandMark";
@@ -197,7 +199,7 @@ export function PeerBubble({ from: sender, text: words, at, waiting = false }: {
 }
 
 /** The agent's message, an image path in it shown when tapped, its files and folders as refs; under a turn's final answer, its marks. */
-export function AssistantMessage({ item, final }: { item: Pick<Message, "id" | "text" | "turnId"> & Partial<Pick<Message, "streaming" | "sentAt">>; final: boolean }) {
+export function AssistantMessage({ item, turn, final }: { turn?: Turn; item: Pick<Message, "id" | "text" | "turnId"> & Partial<Pick<Message, "streaming" | "sentAt">>; final: boolean }) {
   const said = useMemo(() => tidy(item.text), [item.text]);
   return (
     <View style={{ gap: space(1.5) }}>
@@ -206,15 +208,16 @@ export function AssistantMessage({ item, final }: { item: Pick<Message, "id" | "
           <Markdown text={said} keep={item.id} streaming={item.streaming} />
         </AnswerRefs>
       </ReplyImages>
-      {final && <AnswerMarks time={item.sentAt} text={item.text} at={item.turnId} />}
+      {final && <AnswerMarks time={item.sentAt} text={item.text} at={item.turnId} turn={turn} />}
     </View>
   );
 }
 
-/** A finished answer's marks, as the desktop's: its time, Copy, Fork from here (`at`, its turn) and Save as note. */
-export function AnswerMarks({ time, text: words, at }: { time?: number; text: string; at: string }) {
+/** Under a finished answer, as the desktop's: what its turn made, then its time, Copy, Fork from here (`at`, its turn), Save as note and its sources. */
+export function AnswerMarks({ time, text: words, at, turn }: { time?: number; text: string; at: string; turn?: Turn }) {
   const { id } = useThreadSession();
-  return (
+  const sources = turn?.sources?.length ?? 0;
+  const marks = (
     <View style={st.marks}>
       {time !== undefined && <Text style={[st.time, st.stamp, { color: color.faintForeground }]}>{sentAt(time)}</Text>}
       <CopyButton text={copiedReply(words)} copied="Answer copied" size="xs" tint={color.mutedForeground} />
@@ -224,6 +227,14 @@ export function AnswerMarks({ time, text: words, at }: { time?: number; text: st
         </ToggleIconButton>
       ) : null}
       <SaveAsNote text={words} />
+      {id && sources > 0 ? <DialogButton title={sourcesWords(sources)} variant="link-blue" size="inline" onPress={() => sheet.set({ id, kind: "sources", turn: at })} /> : null}
+    </View>
+  );
+  if (!turn?.results?.length && !turn?.changes) return marks;
+  return (
+    <View style={{ gap: space(1.5) }}>
+      <MadeCard keep={turn.id} made={turn} />
+      {marks}
     </View>
   );
 }

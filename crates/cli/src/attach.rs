@@ -84,7 +84,8 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             let id = arg(args, 3)?;
             check_id(id)?;
             let dir = (owner != HOME_DRAFT).then(|| core::session_dir(data, owner));
-            let kept = dir.iter().flat_map(|d| [sent(d), d.join("viewed")]);
+            let peeked = device.map_or("peeked", |_| "viewed"); // Never a device's to read.
+            let kept = (dir.iter()).flat_map(|d| [sent(d), d.join("viewed"), d.join(peeked)]);
             let found = (file_in(&folder, id).map(|f| (f, folder.clone(), false))).or_else(|| {
                 kept.into_iter()
                     .find_map(|d| Some((file_in(&d, id)?, d, true)))
@@ -132,9 +133,8 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
         // An image a thread's link or reply names, anywhere on disk, copied under the session's own `viewed/` for
         // the page to show from there, so it goes with the session [D35, D290]; for `view`, any file a phone opens
         // read only, a PDF in QuickLook [D146]. `at` is its file, or the copy once that's gone.
-        // `peek` is the same for a link's click on this Mac, under `peeked/`, which only this Mac's page reads: no
-        // file outside the project is handed to a phone; a video too, which its reply plays there. `hover` is its
-        // hover card's: what is there now, kept ten minutes.
+        // `peek` is the same for a click on this Mac, any file, under `peeked/`, which only this Mac's page reads: no
+        // file outside the project is handed to a phone. `hover` is its hover card's: what is there now, kept ten minutes.
         verb @ ("view" | "peek" | "hover") => {
             let asked = arg(args, 3)?;
             if owner == HOME_DRAFT {
@@ -144,7 +144,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             let at = path.as_ref().filter(|p| p.is_file());
             let Some(name) = Path::new(asked).file_name().filter(|n| {
                 let n = Path::new(n);
-                verb == "view" || is_image(n) || svg(n) || (verb == "peek" && video(n))
+                verb != "hover" || is_image(n) || svg(n)
             }) else {
                 return Ok(json!({"ok": false, "error": "This isn't an image to show.", "at": at}));
             };

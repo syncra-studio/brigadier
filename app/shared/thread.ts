@@ -3,6 +3,7 @@ import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
 import type { Drawing } from "./draw";
 import type { Board } from "./mockup";
+import type { Made } from "./session/made";
 import type { Connections } from "./words";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
@@ -62,7 +63,7 @@ export type SetupStep = {
   minutes?: number | null;
 } & ({ kind: "worktree"; branch: string | null; base: string | null } | { kind: "build"; beside?: boolean } | { kind: "setupScript" } | { kind: "background" } | { kind: "cli"; cli: string | null });
 
-export type Turn = {
+export type Turn = Made & {
   /** Actions turned down, even when none ran and there is no work fold. */
   denied?: number;
   /** Its agent's own safety check gave no verdict on an action, so the rest of the turn asks you instead (D455). */

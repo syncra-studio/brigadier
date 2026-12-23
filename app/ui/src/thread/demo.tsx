@@ -1,6 +1,7 @@
 // The thread on fake data: `pnpm thread`. Pick a size, stream replies, jump around.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { SessionOfThread } from "../accounts/limit";
 import { ApprovalCard, type PendingApproval } from "../components/composer/approval";
 import { type PendingQuestion, QuestionCard } from "../components/composer/question";
 import { WorkingLine } from "../components/thread/work";
@@ -17,7 +18,7 @@ const LOADING: Source = { subscribe: () => () => {}, get: () => null };
 
 // The shared samples, one file per item kind and card [D58]: each file's rows under a done turn of its own, its `n`
 // counted on from the file before, so a group's span reaches its own steps.
-const files = import.meta.glob<{ items: Item[] }>("../../../shared/samples/*.json", { eager: true, import: "default" });
+const files = import.meta.glob<{ items: Item[]; /** What its turn holds besides. */ turn?: Partial<Turn> }>("../../../shared/samples/*.json", { eager: true, import: "default" });
 const cards = (name: string) => files[`../../../shared/samples/${name}.json`] as unknown as unknown[];
 const SAMPLES: Source = (() => {
   const [turns, items]: [Turn[], Item[]] = [[], []];
@@ -25,7 +26,7 @@ const SAMPLES: Source = (() => {
     if (path.endsWith("-cards.json")) continue;
     const turnId = `sample:${path.slice(path.lastIndexOf("/") + 1, -5)}`;
     const base = items.length;
-    turns.push({ id: turnId, status: "done", startedAt: 0, endedAt: 0 });
+    turns.push({ id: turnId, status: "done", startedAt: 0, endedAt: 0, ...file.turn });
     for (const [at, item] of file.items.entries()) {
       const moved = { ...item, turnId, n: base + at + 1 } as Item;
       if (moved.kind === "group") Object.assign(moved, { span: moved.span.map((n) => n + base), steps: moved.steps.map((step) => ({ ...step, n: step.n + base })) });
@@ -35,6 +36,8 @@ const SAMPLES: Source = (() => {
   const session: Session = { id: "samples", title: "Samples", turns, items };
   return { subscribe: () => () => {}, get: () => session };
 })();
+
+const SAMPLE_SESSION = { id: "samples", offline: true };
 
 /** The cards, as the composer shows them, their answers going nowhere. */
 function SampleCards() {
@@ -127,7 +130,9 @@ export function Demo() {
         <div className="app-drag h-full flex-1" />
       </header>
       <div className="min-h-0 flex-1">
-        <Thread key={samples ? "samples" : shown?.key} source={source} ref={thread} footer={samples ? <SampleCards /> : running && store ? <Working store={store} /> : null} />
+        <SessionOfThread value={samples ? SAMPLE_SESSION : null}>
+          <Thread key={samples ? "samples" : shown?.key} source={source} ref={thread} footer={samples ? <SampleCards /> : running && store ? <Working store={store} /> : null} />
+        </SessionOfThread>
       </div>
       {/* Stands in for the composer, keeping its height and gap to the window's bottom. */}
       <div className="mx-auto w-full max-w-reading shrink-0 px-6 pb-3">

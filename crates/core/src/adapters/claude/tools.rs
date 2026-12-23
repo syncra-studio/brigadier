@@ -462,7 +462,7 @@ pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event>
         changes,
         child: child.or_else(|| result["backgroundTaskId"].as_str().map(String::from)),
         parent,
-        at: None,
+        ..Default::default()
     })]
 }
 

@@ -239,7 +239,7 @@ pub(super) fn serve(
                 };
                 let thread = held(&shown).or_else(|| held(&side_shown));
                 // Off the connection's reads: a find reads the whole thread. Answered under the lock.
-                let op = op.to_string();
+                let (op, id, data) = (op.to_string(), id.to_string(), PathBuf::from(data));
                 run_op(re, &out, move |re, out| {
                     let mut locked = thread.as_ref().map(|t| lock(t));
                     let n = |key: &str| req[key].as_u64();
@@ -270,6 +270,7 @@ pub(super) fn serve(
                         }
                         None => json!({"ok": false, "error": "not_watching"}),
                     };
+                    brigadier::made::live(&data, &id, &mut reply);
                     reply["re"] = re;
                     if reply["ok"].is_null() {
                         reply["ok"] = true.into();

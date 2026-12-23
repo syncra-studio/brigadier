@@ -20,6 +20,7 @@ mod draw;
 mod find;
 mod groups;
 mod live;
+mod made;
 mod page;
 mod pairs;
 mod peer;

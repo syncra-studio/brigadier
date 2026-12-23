@@ -29,7 +29,7 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         {line.type === "setup" ? (
           <SetupRow keep={line.id} setup={line.setup} />
         ) : line.type === "marks" ? (
-          <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} />
+          <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} turn={line.turn} />
         ) : line.type === "work" ? (
           <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} waiting={line.waiting} open={line.open} onToggle={onToggle} />
         ) : line.type === "group" ? (

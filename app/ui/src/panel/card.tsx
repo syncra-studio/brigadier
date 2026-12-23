@@ -47,19 +47,22 @@ export function CardSection({
   foldedSummary,
   attention,
   startsFolded = false,
+  unfolded = false,
   children,
 }: {
   title: ReactNode;
   fold: string;
   /** Folded until the user opens it once. */
   startsFolded?: boolean;
+  /** Open as it's first drawn, whatever was folded before: what a press just asked for. */
+  unfolded?: boolean;
   end?: ReactNode | ((folded: boolean) => ReactNode);
   count?: number;
   foldedSummary?: ReactNode;
   attention?: string;
   children?: ReactNode;
 }) {
-  const [folded, setFolded] = useState(() => readFolds()[fold] ?? startsFolded);
+  const [folded, setFolded] = useState(() => !unfolded && (readFolds()[fold] ?? startsFolded));
   // Another window's folds since, kept: it writes the same key whole.
   const onOpenChange = (open: boolean) => {
     const next = !open;

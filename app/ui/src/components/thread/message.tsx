@@ -18,8 +18,13 @@ import { TooltipIconButton } from "../icon-button";
 import { openChip } from "../../session/commands";
 import { urlOf } from "../../session/files";
 import { useSettings } from "../../settings/api";
+import { SessionOfThread } from "../../accounts/limit";
 import { SaveAsNote } from "../../note/save";
+import type { Turn } from "../../thread/item";
 import { ROW, Words } from "./activity-row";
+import { MoreActions, SourcesButton } from "./answer-actions";
+import { MadeCard } from "./made";
+import { useReading } from "./read-aloud";
 import { LiveTurn, SwapIcon } from "./swap";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
@@ -247,16 +252,20 @@ export function UserBubble({
  * its actions. Commentary between the turn's steps, a steer's too, has none.
  */
 export function AssistantMessage({
+  id,
   text,
   final,
   time,
+  turn,
   fork,
   older,
   children,
 }: {
+  id?: string;
   text: string;
   final: boolean;
   time?: number;
+  turn?: Turn;
   fork?: ReactNode;
   /** Not the thread's latest answer: its actions only on hover. */
   older?: boolean;
@@ -265,22 +274,29 @@ export function AssistantMessage({
   return (
     <div className="group/answer flex flex-col gap-1.5">
       <div data-chat className="text-chat wrap-break-word text-chat-foreground">{children}</div>
-      {final && <AnswerMarks text={text} time={time} fork={fork} older={older} />}
+      {final && <AnswerMarks id={id} text={text} time={time} turn={turn} fork={fork} older={older} />}
     </div>
   );
 }
 
-/** A finished answer's actions: copy, save as a note, then fork where offered [D1069], and its time [D102]. */
-export function AnswerMarks({ text, time, fork, older = false }: { text: string; time?: number; fork?: ReactNode; older?: boolean }) {
+/** Under a finished answer: what its turn made, then its actions: copy, save as a note, fork where offered [D1069], its sources, More, and its time [D102]. */
+export function AnswerMarks({ id = "", text, time, turn, fork, older = false }: { id?: string; text: string; time?: number; turn?: Turn; fork?: ReactNode; older?: boolean }) {
+  const owner = useContext(SessionOfThread)?.id;
+  const reading = useReading() === id;
   return (
-    // Only the latest answer keeps them in view; an older one's show on hover or focus [D82].
-    <div className={cx("group/answer -ms-1 flex items-center gap-0.5 text-faint-foreground", older && "opacity-0 group-focus-within/answer:opacity-100 group-hover/answer:opacity-100")}>
-      <CopyButton text={copiedReply(text)} tooltip="Copy response" size="icon-answer" />
-      <SaveAsNote text={text} />
-      {fork}
-      {time !== undefined && (
-        <span className="ps-1.5 text-xs tabular-nums">{sentAt(time)}</span>
-      )}
+    <div className="group/answer flex min-w-0 flex-col gap-1.5">
+      {owner && turn && <MadeCard owner={owner} made={turn} />}
+      {/* Only the latest answer keeps them in view; an older one's show on hover or focus [D82], and while its menu is open or it's read aloud. */}
+      <div className={cx("-ms-1 flex items-center gap-0.5 text-faint-foreground", older && !reading && "opacity-0 group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 has-data-popup-open:opacity-100")}>
+        <CopyButton text={copiedReply(text)} tooltip="Copy response" size="icon-answer" />
+        <SaveAsNote text={text} />
+        {fork}
+        {owner && turn?.sources && <SourcesButton owner={owner} turn={turn.id} count={turn.sources.length} />}
+        <MoreActions id={id} text={text} reading={reading} />
+        {time !== undefined && (
+          <span className="ps-1.5 text-xs tabular-nums">{sentAt(time)}</span>
+        )}
+      </div>
     </div>
   );
 }

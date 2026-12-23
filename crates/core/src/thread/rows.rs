@@ -170,6 +170,9 @@ impl Thread {
                         row["output"] = item["output"].clone();
                         row["exitCode"] = item["exit"].clone();
                         row["endedAt"] = ended.into();
+                        if item["pages"].is_array() {
+                            row["pages"] = item["pages"].clone();
+                        }
                     }
                     "fileChange" if item["changes"].as_array().is_some_and(|c| !c.is_empty()) => {
                         row["changes"] = item["changes"].clone();

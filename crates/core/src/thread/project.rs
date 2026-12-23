@@ -320,6 +320,9 @@ impl Thread {
             self.items[at]["final"] = want.into();
             self.changed_items.insert(at);
         }
+        if settled.is_some() {
+            self.made(o, &rows, last.map(|i| start + i));
+        }
         if let (Some(at), Some(ms)) = (stop_line, stop_ms) {
             self.items[at]["ms"] = ms;
             self.changed_items.insert(at);

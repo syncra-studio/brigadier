@@ -205,7 +205,7 @@ async function copy(file: string): Promise<void> {
   else throw new Error("gone");
 }
 
-async function saveAs(window: BrowserWindow, file: string): Promise<void> {
+export async function saveAs(window: BrowserWindow, file: string): Promise<void> {
   const picked = await dialog.showSaveDialog(window, { defaultPath: path.basename(file) });
   if (!picked.canceled && picked.filePath) await copyFile(file, picked.filePath);
 }

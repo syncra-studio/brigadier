@@ -312,6 +312,14 @@ impl Thread {
             s["progress"] = if item["ok"] == true { "done" } else { "failed" }.into();
             s["exitCode"] = item["exit"].clone();
             s["endedAt"] = item["at"].as_u64().unwrap_or(ts).into();
+            // Which files, never their diffs: its turn counts them with its own (`made`).
+            let changes = item["changes"].as_array().into_iter().flatten();
+            let files: Vec<Value> = changes
+                .map(|c| json!({"path": c["path"], "change": c["change"], "added": c["added"], "removed": c["removed"]}))
+                .collect();
+            if !files.is_empty() {
+                s["changes"] = files.into();
+            }
             count(row);
             self.changed_items.insert(at);
         }

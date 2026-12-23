@@ -230,7 +230,7 @@ export function Sheets({ id: lead, onOpen }: { id: string; onOpen: (id: string, 
         />
       );
     case "sources":
-      return inTabs(open.fromTabs, <Sources id={id} onClose={close} />);
+      return inTabs(open.fromTabs, <Sources id={id} turn={open.turn} onClose={close} />);
     case "servers":
       return <Servers id={id} onClose={close} />;
     case "workers":

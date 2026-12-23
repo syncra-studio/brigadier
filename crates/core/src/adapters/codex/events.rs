@@ -1,7 +1,7 @@
 //! What Codex prints, as events: app-server lines and `exec --json` output [D48, D65].
 
 use super::super::{
-    Done, Event, Tool, change, classify, counts, s, shell_step, temporary, unwrap_shell,
+    Done, Event, Tool, change, classify, counts, pages, s, shell_step, temporary, unwrap_shell,
 };
 use serde_json::{Value, json};
 
@@ -148,7 +148,18 @@ fn end(item: &Value) -> Done {
         "mcp_tool_call" => item["result"].to_string(),
         _ => String::new(),
     };
+    let mut found = pages(item["results"].as_array().into_iter().flatten());
+    if let Some(url) = item["action"]["url"]
+        .as_str()
+        .filter(|u| u.starts_with("http"))
+    {
+        match found.iter_mut().find(|p| p["url"] == url) {
+            Some(page) => page["opened"] = true.into(),
+            None => found.push(json!({"url": url, "opened": true})),
+        }
+    }
     Done {
+        pages: found,
         id: s(item, &["id"]).into(),
         output,
         ok: !matches!(s(item, &["status"]), "failed" | "declined") && exit.is_none_or(|c| c == 0),

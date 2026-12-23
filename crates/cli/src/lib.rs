@@ -26,6 +26,7 @@ mod host;
 pub mod index;
 mod labels;
 mod last;
+pub mod made;
 pub mod mcp;
 pub mod mention;
 mod models;

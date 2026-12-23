@@ -1,0 +1,78 @@
+// What a finished turn made and changed, under its answer, after the desktop's components/thread/made.tsx: a file opens read
+// only, a local site in a tab of the chat on the computer, the changes on that turn.
+import { type ReactNode, useContext, useSyncExternalStore } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { IMAGE_FILE } from "../../../../app/shared/files";
+import { FIRST_RESULTS, type Made, MADE_WORDS, type Result, resultKey, resultKind, resultName } from "../../../../app/shared/session/made";
+import { plural } from "../../../../app/shared/words";
+import { FileDocument, FileImage, Globe } from "../../../../app/ui/src/icons";
+import { Compare } from "../../../../app/ui/src/icons/review";
+import { holdLink, openLink } from "../../browser/links";
+import { DialogButton } from "../../Button";
+import { haptic } from "../../haptics";
+import { lists } from "../../mac/mac";
+import { ReplyImages } from "../../powers/View";
+import { sheet } from "../../sheets/open";
+import { color, space, touch } from "../../theme";
+import { useThreadSession } from "../session-context";
+import { ViewImage } from "../view-image";
+import { Counts } from "./file-change";
+import { type IconType, RowIcon, s, useKept } from "./parts";
+
+function MadeRow({ icon, name, end, onPress, onLongPress }: { icon: IconType; name: string; end: ReactNode; onPress?: () => void; onLongPress?: () => void }) {
+  return (
+    <Pressable accessibilityRole={onPress ? "button" : undefined} disabled={!onPress} onPress={() => (haptic.soft(), onPress?.())} onLongPress={onLongPress} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fill }]}>
+      <RowIcon icon={icon} />
+      <Text style={st.name} numberOfLines={1}>{name}</Text>
+      {end}
+    </Pressable>
+  );
+}
+
+function ResultRow({ id, result }: { id: string; result: Result }) {
+  const view = useContext(ViewImage);
+  const name = resultName(result);
+  const end = <Text style={s.small}>{resultKind(result)}</Text>;
+  if (result.url !== undefined) {
+    const { url } = result;
+    return <MadeRow icon={Globe} name={name} end={end} onPress={() => openLink(url, id)} onLongPress={() => holdLink(url, id)} />;
+  }
+  // Read only, as a reply's link opens; the computer takes one in the checkout by its path there (remote/rows.rs).
+  const { path, at = path, outside } = result;
+  const open = view && (() => view(outside ? at : path));
+  return <MadeRow icon={IMAGE_FILE.test(path) ? FileImage : FileDocument} name={name} end={end} onPress={open ?? undefined} />;
+}
+
+/** `keep`: its turn, whose results stay shown once asked for. */
+export function MadeCard({ keep, made: { results = [], changes } }: { keep: string; made: Made }) {
+  const { id } = useThreadSession();
+  const [all, setAll] = useKept(`${keep}:made`);
+  // Changes reads a checkout: a chat in no project has none.
+  const project = useSyncExternalStore(lists.subscribe, () => Boolean(lists.get().rows.find((row) => row.id === id)?.project));
+  if (!results.length && !changes) return null;
+  const more = all ? 0 : results.length - FIRST_RESULTS;
+  return (
+    <ReplyImages keep={`${keep}:made`}>
+      <View accessibilityLabel={MADE_WORDS.results} style={st.frame}>
+        {(more > 0 ? results.slice(0, FIRST_RESULTS) : results).map((result) => <ResultRow key={resultKey(result)} id={id} result={result} />)}
+        {more > 0 && <View style={st.more}><DialogButton title={`Show ${more} more`} variant="link-blue" size="inline" onPress={() => setAll(true)} /></View>}
+        {changes && (
+          <MadeRow
+            icon={Compare}
+            name={`Changed ${plural(changes.files, "file")}`}
+            end={<Counts added={changes.added ?? 0} removed={changes.removed ?? 0} />}
+            onPress={project ? () => sheet.set({ id, kind: "changes", scope: changes.scope }) : undefined}
+          />
+        )}
+      </View>
+    </ReplyImages>
+  );
+}
+
+const st = StyleSheet.create({
+  // A reply card's surface (ReplyCards.tsx).
+  frame: { borderRadius: 14, backgroundColor: color.codeCard, overflow: "hidden" },
+  row: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: touch, paddingHorizontal: space(4) },
+  name: { flex: 1, fontSize: 15, color: color.foreground },
+  more: { minHeight: touch, justifyContent: "center", alignItems: "flex-start", paddingHorizontal: space(4) },
+});

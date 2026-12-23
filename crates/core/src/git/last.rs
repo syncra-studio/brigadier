@@ -76,6 +76,46 @@ pub fn of(spec: &Spec, f: &Fold, checkout: &Checkout) -> Result<Last, &'static s
     })
 }
 
+/// One earlier turn's block, from its first turn's start to its last's end (`turn:<first>[/<last>]`,
+/// as the thread's changes line gives it). The latest turn reads as Last turn does.
+pub fn turn(
+    spec: &Spec,
+    f: &Fold,
+    checkout: &Checkout,
+    name: &str,
+    (first, last): (&str, &str),
+) -> Result<Last, &'static str> {
+    let store = Store::of(spec).ok_or("noProject")?;
+    let before = store.load(first).ok_or("noSnapshot")?.before;
+    let at = (f.boundaries.iter())
+        .rposition(|b| b.cid == last)
+        .map_or(0, |i| i + 1);
+    let (to, later) = f.boundaries.split_at(at);
+    // A steer's end is kept with the turn it carried on.
+    let whole = to.iter().rposition(|b| b.whole).unwrap_or(0);
+    let ended = (to[whole..].iter().rev()).find_map(|b| store.load(&b.cid)?.end);
+    // An agent that woke by itself has no capture of its own: the next turn's start is its end.
+    let open = f.turn.iter().map(|t| &t.id);
+    let next = || {
+        let mut ids = later.iter().map(|b| &b.cid).chain(open);
+        ids.find_map(|id| Some(store.load(id)?.before))
+    };
+    let (after, missed) = match ended.or_else(next) {
+        Some(end) => (end, false),
+        None => (now(spec, &store)?, true),
+    };
+    let prefix = prefix(&store, checkout);
+    Ok(Last {
+        name: name.into(),
+        store,
+        before,
+        after,
+        live: false,
+        missed,
+        prefix,
+    })
+}
+
 /// A finished night's, between its own two captures (`rewind::night_starts`): what was there before
 /// Start night, commits and uncommitted edits, and what came after it ended stay out. Each repo a
 /// folder chat claimed has its own, its paths `<repo>/<path>`.

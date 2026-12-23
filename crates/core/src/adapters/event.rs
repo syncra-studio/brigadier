@@ -148,6 +148,8 @@ pub struct Done {
     pub exit: Option<i64>,
     pub cut: bool,
     pub changes: Vec<Value>,
+    /// Web pages a search found or a fetch read, as its CLI lists them: `{url, title, snippet, opened}`.
+    pub pages: Vec<Value>,
     /// A subagent's own session id, or the id its CLI gave a command it sent to the background.
     pub child: Option<String>,
     pub parent: Option<String>,

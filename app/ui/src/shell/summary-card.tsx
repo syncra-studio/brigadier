@@ -8,6 +8,7 @@ import { BackgroundCard } from "../panel/background";
 import { AttachmentsCard, type CardFile, ChangesCard, FolderChanges, summaryReady, type TouchedRepo } from "../panel/card";
 import { PrsCard } from "../panel/card-prs";
 import { frontBranch } from "../panel/create-pr";
+import { ResultsCard } from "../panel/card-results";
 import { SourcesCard } from "../panel/card-sources";
 import { isWorking, pickRepo, useRepoPick } from "../panel/git";
 import { daemonRun } from "../session/composer";
@@ -144,6 +145,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
         {!loose && <PrsCard owner={owner} prs={prs} kept={kept} nowMs={Date.now()} offline={shown.offline} />}
         <AgentsCard owner={owner} />
         <BackgroundCard owner={owner} />
+        <ResultsCard owner={owner} />
         <SourcesCard key={`sources-${owner}`} owner={owner} />
         <AttachmentsCard key={owner} files={files} onOpen={(file, label) => openAttachment(owner, file.id, label)} />
         {/* Drawn only while every card above draws nothing; with a plan, its card stands alone. */}
