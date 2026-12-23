@@ -28,14 +28,6 @@ pub(crate) fn again(old: &Value, new: &Value) -> bool {
     old["id"] == new["id"] || old["items"].is_array() && old["items"] == new["items"]
 }
 
-/// A steer its agent answers only once it reads it: it waits till then, as an inbox row does.
-pub(super) fn reads_later(item: &Value) -> bool {
-    item["steer"] == true
-        && item["ack"] == true
-        && adapters::get(item["backend"].as_str().unwrap_or(""))
-            .is_some_and(|a| a.steer_waits_for_ack())
-}
-
 impl Fold {
     /// A lost host ends delivered turns; unproven inputs stay available for explicit recovery.
     pub(crate) fn interrupt(&mut self, reason: Value, ts: u64) {
@@ -344,7 +336,7 @@ impl Fold {
             // says it read it, its bubble below the steps run before that.
             _ => {
                 let t = self.turn.as_mut().filter(|t| t.began);
-                let read = reads_later(item);
+                let read = super::input::reads_later(item);
                 let joins =
                     item["steer"] == true && item["delivery"] != "queue" && !read && t.is_some();
                 if let Some(t) = t.filter(|_| joins) {

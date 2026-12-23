@@ -35,6 +35,14 @@ impl Picked {
     }
 }
 
+/// A steer its agent answers only once it reads it: it waits till then, as an inbox row does.
+pub(super) fn reads_later(item: &Value) -> bool {
+    item["steer"] == true
+        && item["ack"] == true
+        && crate::adapters::get(item["backend"].as_str().unwrap_or(""))
+            .is_some_and(|a| a.steer_waits_for_ack())
+}
+
 impl Fold {
     /// What the running child takes, as its agent confirmed it: its level, or its `real` model.
     pub(super) fn took(&mut self, k: &str, v: &Value) {
@@ -324,7 +332,7 @@ impl Fold {
             direct,
             users,
             took: item["took"] == true,
-            inbox: item["delivery"] == "queue" || super::asks::reads_later(item),
+            inbox: item["delivery"] == "queue" || reads_later(item),
             ..Default::default()
         };
         match mid {
