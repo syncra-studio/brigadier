@@ -76,7 +76,8 @@ fn exclude(fixtures: &Path) -> io::Result<bool> {
     let file = fixtures.join(".gitignore");
     // One already there is the agent's.
     match OpenOptions::new().write(true).create_new(true).open(&file) {
-        Ok(mut out) => out.write_all(b"*\n")?,
+        // Ignore every file, but let Tailwind walk the set folders for @source globs.
+        Ok(mut out) => out.write_all(b"*\n!*/\n")?,
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
     }
