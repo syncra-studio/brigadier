@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { AccessibilityInfo, StyleSheet, Text, View } from "react-native";
 
-import { compact, recordOf } from "../../../../app/shared/a2ui/record";
+import { compact, recordOf, type RecordPart } from "../../../../app/shared/a2ui/record";
 import type { WidgetAnswer } from "../../../../app/shared/a2ui/use-answer";
 import type { WidgetView } from "../../../../app/shared/a2ui/use-surface";
 import { A2UI_WORDS as W, sentAt } from "../../../../app/shared/words";
@@ -24,6 +24,20 @@ export function AnswerRecord({ view, answer, render, onRetry, onEdit }: {
   onEdit?: () => void;
 }) {
   const { title, pressed, parts } = recordOf(view, answer);
+  return <AnsweredCard title={title} pressed={pressed} parts={parts.filter((part) => answer.known || "node" in part)} narrow={compact(view)} answer={answer} render={render} onRetry={onRetry} onEdit={onEdit} />;
+}
+
+/** The record itself, an answered drawing's too. `parts`: what's under the head. */
+export function AnsweredCard({ title, pressed = "", parts, narrow, answer, render, onRetry, onEdit }: {
+  title: string;
+  pressed?: string;
+  parts: RecordPart[];
+  narrow: boolean;
+  answer: WidgetAnswer;
+  render?: (id: string) => ReactNode;
+  onRetry?: () => void;
+  onEdit?: () => void;
+}) {
   const { state } = answer;
   const skipped = answer.kind === "skipped";
   const at = sentAt(answer.at);
@@ -64,9 +78,8 @@ export function AnswerRecord({ view, answer, render, onRetry, onEdit }: {
     );
   }
   const both = title !== "" && pressed !== "";
-  const shown = parts.filter((part) => answer.known || "node" in part);
   return (
-    <Card style={compact(view) ? { maxWidth: container.cardNarrow } : undefined}>
+    <Card style={narrow ? { maxWidth: container.cardNarrow } : undefined}>
       <View accessibilityLabel={title || W.group} style={r.card}>
         <View style={r.head}>
           {mark}
@@ -75,9 +88,9 @@ export function AnswerRecord({ view, answer, render, onRetry, onEdit }: {
             {both ? <><Text style={{ color: color.foreground }}>{pressed}</Text> · </> : null}{when}
           </Text>
         </View>
-        {shown.length > 0 ? (
+        {parts.length > 0 ? (
           <View style={r.parts}>
-            {shown.map((part, index) => "node" in part ? <View key={index}>{render(part.node)}</View>
+            {parts.map((part, index) => "node" in part ? <View key={index}>{render?.(part.node)}</View>
               : "heading" in part ? <Text key={index} accessibilityRole="header" style={r.title}>{part.heading}</Text>
               : (
                 <View key={index} style={{ gap: space(1), maxWidth: container.cardNarrow }}>

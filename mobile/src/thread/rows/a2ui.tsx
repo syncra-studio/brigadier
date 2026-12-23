@@ -14,19 +14,25 @@ import { ErrorLine } from "./parts";
 
 const LOST = "Your answer may not have reached your computer";
 
-export function A2uiRow({ item, session, mac }: { item: Extract<Item, { kind: "a2ui" }>; session?: string; mac?: string }) {
+/** Sends a widget's or drawing's command and gives back what went wrong; none while this thread isn't live. */
+export function useWidgetRun(session?: string, mac?: string) {
   const open = useThreadSession();
   // Live only in its own loaded thread.
   const live = open.id === session && open.session !== null;
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready && lists.get().mac === mac);
-  const readOnly = item.inherited === true || !mac || !ready || !live;
-  const { surfaceId } = item;
-  const draftKey = JSON.stringify([mac, session, item.id, surfaceId]);
-  const run = async (args: string[]) => {
-    if (!mac || macNow() !== mac) return A2UI_WORDS.failed;
+  if (!mac || !ready || !live) return undefined;
+  return async (args: string[]) => {
+    if (macNow() !== mac) return A2UI_WORDS.failed;
     const reply = await forMac(mac).run(args).catch(() => null);
     return reply?.ok ? null : !reply || reply.error === "closed" ? LOST : refusal(reply);
   };
+}
+
+export function A2uiRow({ item, session, mac }: { item: Extract<Item, { kind: "a2ui" }>; session?: string; mac?: string }) {
+  const run = useWidgetRun(session, mac);
+  const readOnly = item.inherited === true || !run;
+  const { surfaceId } = item;
+  const draftKey = JSON.stringify([mac, session, item.id, surfaceId]);
   const { answer, act, skip, retry, edit } = useAnswer({ session, surfaceId, draftKey, answer: item.answer, run: readOnly ? undefined : run });
 
   return (

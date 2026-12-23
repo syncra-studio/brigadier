@@ -121,15 +121,16 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
 }
 
 type Field = React.ComponentRef<typeof View>;
+type Placed = Pick<Field, "measureInWindow">;
 /** Where a focused field is brought up over the keyboard and the composer: the thread's list, for its rows' fields. */
-export const Reveal = createContext<((field: Field) => void) | undefined>(undefined);
+export const Reveal = createContext<((field: Placed) => void) | undefined>(undefined);
 
 /**
  * The thread's `Reveal`: once the keyboard is in, the list scrolls a field it covers, or the composer does, up over
  * them. `inset` is the list's at its newest end; `from`, its offset as the thread keeps it (inverted, past the inset).
  */
 export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>, pad: SharedValue<number>) {
-  return useCallback((field: Field) => void setTimeout(() => field.measureInWindow((_x, y, _w, h) => {
+  return useCallback((field: Placed) => void setTimeout(() => field.measureInWindow((_x, y, _w, h) => {
     const under = y + h + space(4) - (Dimensions.get("window").height - inset.current - pad.value);
     if (under <= 0) return;
     follow.current = false;

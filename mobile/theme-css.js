@@ -11,6 +11,7 @@ const upstream = require("@expo/metro-config/babel-transformer");
 const THEME = path.resolve(__dirname, "../app/ui/src/theme.css");
 const STUB = path.resolve(__dirname, "src/theme-values.js");
 const CODE = path.resolve(__dirname, "../app/ui/src/thread/code.css");
+const KIT = ["kit.css", "kit.js"].map((name) => path.resolve(__dirname, "../app/shared/draw", name));
 const REM = 16;
 
 /** `--name: value` pairs of the `@theme static` block, comments dropped. */
@@ -99,7 +100,20 @@ function diagram(css, byName) {
   return out;
 }
 
-function values(css, codeCss) {
+/**
+ * What a drawing's page is made with (src/thread/drawing-page.tsx): every token under its own name with the kit's look,
+ * the kit's script, and the sizes of text apart, which grow with the phone's.
+ */
+function draw(raw, resolve, [kitCss, kitJs]) {
+  const tokens = [...raw.keys()].filter((name) => !name.startsWith("color-phone-")).map((name) => [`--${name}`, resolve(name)]);
+  return {
+    css: `:root{color-scheme:dark;${tokens.map(([name, value]) => `${name}:${value};`).join("")}}\n${kitCss}`,
+    js: kitJs,
+    text: Object.fromEntries(tokens.filter(([name, value]) => name.startsWith("--text-") && /^[\d.]+rem$/.test(value))),
+  };
+}
+
+function values(css, codeCss, kit) {
   const raw = declarations(css);
   // The phone's own text (--color-phone-*) under the desktop's name; tokens built on that name keep the desktop's [D5].
   const desktop = resolver(raw);
@@ -134,19 +148,22 @@ function values(css, codeCss) {
   }
   if (codeCss) theme.syntax = syntax(codeCss, byName);
   if (codeCss) theme.diagram = diagram(codeCss, byName);
+  if (kit) theme.draw = draw(raw, resolve, kit);
   return theme;
 }
+
+const read = (file) => fs.readFileSync(file, "utf8");
 
 module.exports = {
   values,
   transform(args) {
     if (path.resolve(args.filename) !== STUB) return upstream.transform(args);
-    return upstream.transform({ ...args, src: `module.exports = ${JSON.stringify(values(...[THEME, CODE].map((file) => fs.readFileSync(file, "utf8"))))};` });
+    return upstream.transform({ ...args, src: `module.exports = ${JSON.stringify(values(read(THEME), read(CODE), KIT.map(read)))};` });
   },
   // shortcut: Metro takes this key once per server, so a dev server keeps the old values after a theme.css edit until
   // it restarts (`npx expo start -c`); every Xcode bundle starts a new one. Upgrade if anyone styles live against it.
   getCacheKey(...args) {
-    const theme = crypto.createHash("sha1").update(fs.readFileSync(THEME)).update(fs.readFileSync(CODE)).update(fs.readFileSync(__filename)).digest("hex");
+    const theme = crypto.createHash("sha1").update(fs.readFileSync(THEME)).update(fs.readFileSync(CODE)).update(KIT.map(read).join("")).update(fs.readFileSync(__filename)).digest("hex");
     return `${upstream.getCacheKey ? upstream.getCacheKey(...args) : ""}${theme}`;
   },
 };
