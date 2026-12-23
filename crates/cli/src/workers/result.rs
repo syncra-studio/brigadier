@@ -2,7 +2,7 @@
 //! last message, its branch and commits, then delivers it into the parent once, on the delivery
 //! rules [D54, D82, D237]: written first in the parent's `results/`, sent under its own id with the
 //! parent between turns and its queue empty, done once the parent's log proves the agent took it.
-//! Logged without that proof, it's uncertain and never sent again by itself. An idle parent wakes;
+//! Logged without that proof, it's uncertain, and goes again by itself only after a crash. An idle parent wakes;
 //! a busy one gets it after its turn. Turns the user starts in a worker report nothing.
 
 mod deliver;

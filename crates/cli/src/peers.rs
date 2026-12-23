@@ -7,8 +7,8 @@
 //! queue item's id and its steer's command id all the way through. The sender's record
 //! (`peers/out/<id>.json`) is written first; the receiver's (`peers/in/<id>.json`) under the
 //! receiver's queue lock, which drops a repeat. The daemon's pass finishes any message a restart
-//! cut short and settles each by the receiver's log; one never proven taken is uncertain and never
-//! sent again by itself. A chain stops at 8 hops and a sender at 20 a minute; only the user's
+//! cut short and settles each by the receiver's log; one never proven taken is uncertain, and
+//! goes again by itself only after a crash. A chain stops at 8 hops and a sender at 20 a minute; only the user's
 //! Send anyway lets that message through.
 
 mod finish;

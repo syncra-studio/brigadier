@@ -160,12 +160,13 @@ pub(super) fn withdraw(server: &Server, state: &Shared) {
     }
 }
 
-/// Rows a helper gone before their turn's end left waiting in its inbox: the strip holds them,
-/// and Recover carries any it gave the agent, so they go once, never also from here.
+/// What a helper gone before it was taken in left in its inbox: the strip holds its rows, and what
+/// carries the turn on takes its messages, so they go once, never also from here.
 pub(super) fn left_behind(server: &Server, state: &Shared) {
     let session = state.lock().unwrap().session.clone();
     for item in waiting(server, &session).unwrap_or_default() {
-        if item["delivery"] == "queue" && item["type"] == "user" {
+        let ours = item["payload"]["metadata"]["brigadier"].is_string();
+        if ours || item["delivery"] == "queue" && item["type"] == "user" {
             let path = format!(
                 "/api/session/{session}/inbox/{}",
                 item["id"].as_str().unwrap_or("")

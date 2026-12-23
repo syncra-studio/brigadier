@@ -9,6 +9,7 @@ use std::borrow::Cow;
 
 mod carry;
 mod text;
+pub(super) use carry::unchosen;
 pub use carry::{RECONNECTS, host_died, reconnect};
 use text::{ask_text, first_question, reply_preview};
 
@@ -332,7 +333,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             ),
             _ if fold.refused.is_some() => ("unresumable", fold.refused.clone().into()),
             // A summary turn cut off isn't continued as work: its renewal goes at the next message.
-            _ if matches!(outcome, "interrupted" | "failed")
+            _ if matches!(outcome, "interrupted" | "failed" | "done")
                 && reconnect(fold, false).is_some() =>
             {
                 ("reconnecting", reconnect(fold, false).unwrap_or_default())
@@ -376,12 +377,18 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         // long that takes (its servers, a loaded Mac): one that acks settles it itself, not a clock.
         let up = hosted && live.child.as_ref().is_some_and(|c| !c.stopped);
         let waited = live.now.saturating_sub(turn.ts.max(woke_ms()));
+        let due = match live.owner {
+            Owner::Dead => host_died(fold),
+            _ => reconnect(fold, false),
+        };
         return match () {
             _ if hosted && waited < wait => ("logged", Value::Null),
             _ if (up || hosted && turn.spawning) && waited <= timing.no_start_ms => {
                 ("starting", waited.into())
             }
             _ if up && acks => ("no_turn_started", waited.into()),
+            // A crash nobody chose: it goes again by itself, once [D54].
+            _ if due.is_some() => ("reconnecting", due.unwrap_or_default()),
             // Written to an agent gone without its reply: it may have taken it [D82, D222].
             _ if acks && !never_ran => ("uncertain", turn.cid.clone().into()),
             _ => ("undelivered", turn.cid.clone().into()),

@@ -392,11 +392,6 @@ pub trait Adapter: Sync {
     fn accepted(&self, _spec: &Spec, _resume: &str, _cid: &str) -> bool {
         false
     }
-    /// Whether its own record proves it never took input `cid`: only a record written before
-    /// anything is acted on, whose failure stops the agent, can [D66]. Else nothing is proven.
-    fn missed(&self, _spec: &Spec, _resume: &str, _cid: &str) -> bool {
-        false
-    }
     /// Whether its own record of conversation `resume` is gone, so resuming would go on empty.
     fn lost(&self, _spec: &Spec, _resume: &str) -> bool {
         false

@@ -16,12 +16,8 @@ pub fn run(data: &Path, id: &str, now: bool) -> io::Result<Value> {
     let f = core::fold(&spec.dir, true)?.fold;
     let call = crate::call_fn(data, id);
     let spec = crate::routing::told(data, &spec);
-    // A worker reports the resume's end: its fold carries the cut turn on to it.
-    Ok(core::reconnect(
-        &spec,
-        &f,
-        crate::child(data, id),
-        &call,
-        now,
-    ))
+    let child = crate::child(data, id);
+    // A worker reports the resume's end: its fold carries the cut turn on to it. Another session's
+    // message that goes again with it settles by it.
+    crate::peers::held::recovery(data, id, || core::reconnect(&spec, &f, child, &call, now))
 }

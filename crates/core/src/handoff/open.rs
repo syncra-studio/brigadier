@@ -82,13 +82,21 @@ pub(crate) fn ended(dir: &Path, r: &Value) -> &'static str {
     }
 }
 
-/// How an input logged under `id` came out, by the session's fold and state; none while open.
-pub fn settled(f: &fold::Fold, id: &str, state: &str) -> Option<&'static str> {
+/// How an input logged under `id` came out, by the session's fold and state; none while open. One
+/// sent again came out as its last resend did [D66].
+pub fn settled<'a>(f: &'a fold::Fold, mut id: &'a str, state: &str) -> Option<&'static str> {
+    for _ in 0..16 {
+        let next = f.replies.get(id).filter(|r| r["how"] == "resent");
+        let Some(next) = next.and_then(|r| r["as"].as_str()) else {
+            break;
+        };
+        id = next;
+    }
     let turn = f.turns().find(|t| t.id == id);
     let last = f.last.as_ref().filter(|l| l["id"] == id);
     Some(match (turn, last) {
         (Some(t), _) if t.delivered.is_some() => "delivered",
-        // The agent may have taken it or not: shown, never sent again by itself [D54, D82].
+        // The agent may have taken it or not, and it isn't due to go again by itself [D54, D82].
         (Some(_), _) if matches!(state, "uncertain" | "undelivered") => "uncertain",
         // The turn before it was cut off: one that carries that on is `state` a moment behind.
         (Some(t), _) if state == "interrupted" && f.turn.as_ref().is_some_and(|o| o.id != t.id) => {
@@ -97,8 +105,14 @@ pub fn settled(f: &fold::Fold, id: &str, state: &str) -> Option<&'static str> {
         (Some(_), _) => return None,
         (None, Some(l)) if l["delivered"] == true => "delivered",
         (None, Some(_)) => "uncertain",
-        // shortcut: its turn ended and a later one followed, so the fold no longer holds it;
-        // it counts as delivered. Upgrade when the fold keeps each turn's delivery.
+        // No turn of its own, or one long over: its agent's word on it, still to come from a live one.
+        (None, None) if f.acking.contains_key(id) => {
+            let to = &f.acking[id]["child"];
+            let live = (f.child.as_ref())
+                .is_some_and(|c| !c.exited && (to.is_null() || *to == c.start_us));
+            return (!live).then_some("uncertain");
+        }
+        (None, None) if f.replies.get(id).is_some_and(|r| r["error"].is_string()) => "uncertain",
         (None, None) => "delivered",
     })
 }

@@ -252,6 +252,8 @@ impl Thread {
                 self.unwait(&str_of("id"));
                 self.end_wait(ts);
             }
+            // A steer its agent refused, or a Stop cancelled, unread: it waits in the queue again.
+            "reply" if item["error"].is_string() && self.refused_steer(&str_of("id"), ts) => {}
             // A process gone ends its background subagents with it, and no wake can come for them.
             "exited" => {
                 self.end_children("failed", ts);

@@ -165,8 +165,10 @@ fn main() {
     }
     // Claude's step ended: what waits in the strip goes in at its next one [D34, D49].
     if hook.is_some_and(|h| h == "step") {
-        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-        if let Some(dir) = env::var_os(brigadier_core::agent::SESSION) {
+        // A subagent's step names it: nothing goes in at one.
+        let input: Value = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
+        let dir = env::var_os(brigadier_core::agent::SESSION);
+        if let Some(dir) = dir.filter(|_| !input["agent_id"].is_string()) {
             let _ = brigadier::queue::step(std::path::Path::new(&dir));
         }
         return;

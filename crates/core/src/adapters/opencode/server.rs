@@ -126,7 +126,7 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     let session = c["session"].as_str().map_or_else(own, String::from);
     let at = |rest: &str| format!("/api/session/{session}{rest}");
     let (p, f) = (&c["permission"], &c["form"]);
-    let (method, path, body) = if c["open"].is_object() {
+    let (method, path, mut body) = if c["open"].is_object() {
         ("POST", "/api/session".into(), c["open"].clone())
     } else if c["model"].is_object() {
         ("POST", at("/model"), json!({"model": c["model"]}))
@@ -175,8 +175,12 @@ pub(super) fn command(server: &Server, state: &Shared, c: &Value) -> Result<(), 
     } else {
         return Ok(());
     };
-    let result = server.request(method, &path, &body);
     let id = c["id"].as_str();
+    // Kept on the message, unseen by the model: proof it was taken in (`record::took`).
+    if id.is_some() && (c["prompt"].is_object() || c["synthetic"].is_object()) {
+        body["metadata"] = json!({"brigadier": id});
+    }
+    let result = server.request(method, &path, &body);
     let error = match &result {
         Ok((code, _)) if *code < 300 => None,
         Ok((code, body)) if *code < 500 => {

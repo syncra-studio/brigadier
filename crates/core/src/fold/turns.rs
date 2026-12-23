@@ -54,8 +54,10 @@ pub struct Turn {
     /// Who stopped it (user, rebirth, stall): its end's reason, as a process stop's is.
     #[serde(default)]
     pub stop_by: Value,
-    /// Logged, then its owner died before delivering it.
+    /// Logged, then its owner died before delivering it; `died`: of a crash nobody chose [D54].
     pub orphaned: bool,
+    #[serde(default)]
+    pub died: bool,
     /// How long it waited on an answer (ms), and since when its open asks wait.
     #[serde(default)]
     pub waited: u64,
