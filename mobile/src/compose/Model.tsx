@@ -69,8 +69,10 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   const [otherAccounts, setOtherAccounts] = useState<Record<string, string>>({});
   // A login's look on its way: said, so a slow one isn't a lost tap.
   const [checking, setChecking] = useState(false);
+  // A chat just sent isn't the computer's yet: asked then, it refuses.
+  const there = row !== undefined;
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || !there) return;
     let live = true;
     void run(["models", "--session", id, "--older"]).then((reply) => {
       if (!live) return;
@@ -78,7 +80,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       else setError(refusal(reply));
     });
     return () => { live = false; };
-  }, [scope, connected]);
+  }, [scope, connected, there]);
   // Settled once Rust's row has taken it (or if the component moved to another session).
   if (pending && (pending.id !== id || row?.setup_op === pending.op)) setPending(null);
   const shown = choiceOf(row);
