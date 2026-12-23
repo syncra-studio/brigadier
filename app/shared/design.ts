@@ -10,6 +10,8 @@ export const LIMITS = {
   options: 200,
   label: 200,
   text: 2000,
+  /** What a page keeps for itself, in characters. */
+  state: 128 * 1024,
   /** One message, as JSON, and how many a frame may send in a second: a wheel's among them. */
   message: 256 * 1024,
   perSecond: 240,
@@ -35,6 +37,11 @@ export type PageMessage =
   | { type: "at"; x: number; y: number; under: string }
   | { type: "wheel"; x: number; y: number; dx: number; dy: number; ctrl: boolean; meta: boolean }
   | { type: "focus" }
+  /** What the user filled in and what the page keeps for itself, as text of the helper's own: the app gives it back as the
+   *  frame's `name`, so a design that scrolled away, or opens side by side, is as they left it. */
+  | { type: "state"; state: string }
+  /** The page's script threw: before `ready` its picture takes its place and its agent is told, after it the page stays. */
+  | { type: "error"; message: string }
   /** A link to a site was clicked: the app asks, then opens it in the browser. */
   | { type: "link"; url: string }
   | { type: "key"; key: "Escape" | "ArrowLeft" | "ArrowRight" };
@@ -109,6 +116,10 @@ export function pageMessage(raw: unknown): PageMessage | null {
       return num(m.x) && num(m.y) && num(m.dx) && num(m.dy) ? { type: "wheel", x: m.x, y: m.y, dx: m.dx, dy: m.dy, ctrl: m.ctrl === true, meta: m.meta === true } : null;
     case "focus":
       return { type: "focus" };
+    case "state":
+      return text(m.state, LIMITS.state) ? { type: "state", state: m.state } : null;
+    case "error":
+      return typeof m.message === "string" ? { type: "error", message: m.message.slice(0, LIMITS.text) } : null;
     case "link":
       return text(m.url, LIMITS.text) && /^https?:\/\//i.test(m.url) ? { type: "link", url: m.url } : null;
     case "key":
