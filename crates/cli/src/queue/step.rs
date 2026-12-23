@@ -38,8 +38,10 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
         return Ok(());
     }
     let now = log::now_ms();
-    // Claimed under the queue's lock and kept on disk: an Edit or Delete after this is refused.
-    let rows: Vec<Item> = change(dir, |q| {
+    // One lock from the claim to the last send, so no other batch passes this one; each claim is
+    // kept on disk before it's sent: an Edit or Delete after this is refused.
+    let lock = hold(dir)?.0;
+    let rows: Vec<Item> = locked(dir, |q| {
         Ok((q.ready(priority).into_iter())
             .map(|at| {
                 q.items[at].handed = Some(now);
@@ -53,20 +55,10 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     let path = dir.join("log");
     let from = fs::metadata(&path).map_or(0, |m| m.len());
     let mut sent = vec![];
-    for item in &rows {
+    for (at, item) in rows.iter().enumerate() {
         let cid = item.cid();
         let (text, parts) = (&item.text, &item.parts);
-        // Each under the queue's lock, as a Stop pauses it: one claimed before a Stop and not yet
-        // sent waits again, unsent, never handed in after the Stop [D75 T2].
-        change(dir, |q| {
-            let row = q.items.iter_mut().find(|i| i.id == item.id);
-            let Some(i) = row.filter(|i| i.handed.is_some()) else {
-                return Ok(());
-            };
-            if q.paused || q.stopping {
-                i.handed = None;
-                return Ok(());
-            }
+        let on = locked(dir, |q| {
             let reply = match core::message::take(data, dir, parts, None) {
                 Ok(_) => {
                     crate::control::steer_turn(data, &spec, text, parts, &cid, "user", priority)
@@ -83,16 +75,31 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
                     }
                 }
                 Ok(r) if r["error"] == "widget_action" => {
-                    i.handed = None;
-                    i.error = r["message"].as_str().map(String::from);
+                    if let Some(i) = q.items.iter_mut().find(|i| i.id == item.id) {
+                        i.handed = None;
+                        i.error = r["message"].as_str().map(String::from);
+                    }
                 }
-                Ok(_) => back(q, &item.id),
+                // What came after it waits behind it.
+                Ok(_) => {
+                    back(q, &item.id);
+                    for i in &mut q.items {
+                        if rows[at + 1..].iter().any(|r| r.id == i.id) {
+                            i.handed = None;
+                        }
+                    }
+                    return Ok(false);
+                }
                 // No answer: it may be logged. The log's receipts settle it (`settle`), never a resend.
                 Err(_) => {}
             }
-            Ok(())
+            Ok(true)
         })?;
+        if !on {
+            break;
+        }
     }
+    drop(lock);
     if priority == "next" {
         held(&path, from, &sent);
     }
@@ -222,10 +229,7 @@ fn settle_now(data: &Path, id: &str) -> io::Result<()> {
             return (now.saturating_sub(i.handed?) > LOST_MS).then_some(false);
         }
         // Refused unread, as a Stop's cancel; a Recover's note (`how`) settles as Recover did.
-        if f.replies
-            .get(&cid)
-            .is_some_and(|r| r["error"].is_string() && r["how"].is_null())
-        {
+        if f.unread(&cid) {
             return Some(false);
         }
         let Some(input) = f.acking.get(&cid) else {

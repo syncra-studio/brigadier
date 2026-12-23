@@ -476,6 +476,10 @@ impl Adapter for OpenCode {
         rewind::landed(self.exe(), self.env(spec), spec, resume, cut)
     }
 
+    fn accepted(&self, _spec: &Spec, resume: &str, cid: &str) -> bool {
+        record::took(resume, cid)
+    }
+
     fn lost(&self, _spec: &Spec, resume: &str) -> bool {
         record::lost(resume)
     }

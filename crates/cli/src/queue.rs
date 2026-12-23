@@ -20,7 +20,7 @@ mod cut;
 mod drain;
 mod inbox;
 mod peer;
-mod push;
+pub(crate) mod push;
 mod step;
 mod stop;
 mod to;
@@ -444,7 +444,7 @@ fn go_on(q: &mut Queue) {
 }
 
 /// Whether a message reached the log under `cid`: delivered, logged though not proven delivered
-/// (never sent again by itself), written to an agent whose reply is still to come, or found there.
+/// (the log's to settle from here), written to an agent whose reply is still to come, or found there.
 fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
     matches!(
         reply["result"].as_str(),

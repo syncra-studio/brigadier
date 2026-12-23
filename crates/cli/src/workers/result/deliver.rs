@@ -156,7 +156,8 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
                     && went_to.is_none_or(|w| w.is_null() || w == c.start_us)
                     && procs::same(c.pid, c.start_us).is_some_and(|p| Some(p.ppid) == host)
             });
-            if alive {
+            // Or while it goes again by itself: its resend settles it.
+            if alive || fold::reconnect(&f, false).is_some() {
                 r.state = "sent".into();
                 write_json(path, &r)?;
                 continue;

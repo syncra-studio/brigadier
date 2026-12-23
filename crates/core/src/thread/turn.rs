@@ -285,7 +285,7 @@ impl Thread {
         // A message the last turn showed but its CLI took in only as its next turn (a steer after
         // its last step, Claude's ⌘Enter split) goes on in that block, its bubble already there [D75, D73].
         let mut carried = self.cids.contains(&t.id);
-        let prev_ended = carried.then(|| self.ended.clone()).flatten();
+        let prev_ended = self.ended.clone();
         let resumed = self.carries(t, carried);
         let resuming = resumed.is_some();
         let held = last
@@ -317,9 +317,8 @@ impl Thread {
             }
             None => {
                 (!asks).then(|| self.settle_held_all());
-                if carried && self.move_carried_steer(&t.id, prev_ended, ts) {
-                    carried = false;
-                }
+                self.move_carried_steers(&t.id, prev_ended, ts);
+                carried &= self.cids.contains(&t.id);
                 self.new_turn(t, ts);
                 let start = (t.id.clone(), t.id.clone(), self.items.len(), false);
                 self.starts.push(start);

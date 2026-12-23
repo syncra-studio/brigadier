@@ -28,6 +28,38 @@ const WAIT: Duration = Duration::from_secs(28);
 /// A try's longest: one that starts a turn waits for its agent's start (`owner::call`'s spawn).
 const TRY: Duration = Duration::from_secs(20);
 
+/// Whether steer `cid` is logged and its agent hasn't read it: its row is handed, till its receipt
+/// settles it (`step::settle`). One that became a turn of its own is that turn's to show.
+fn unsettled(dir: &Path, cid: &str) -> bool {
+    core::fold(dir, true).is_ok_and(|f| {
+        let f = f.fold;
+        let turn = f.turn.as_ref().and_then(|t| t.cid.as_deref());
+        let own = turn == Some(cid) || f.last.as_ref().is_some_and(|l| l["cid"] == cid);
+        !own && (f.acking.contains_key(cid) || f.unread(cid))
+    })
+}
+
+/// A message steered straight from the field: a handed row till its agent has read it, so one
+/// refused or stopped unread waits in the queue again. Whether it was kept so.
+pub(crate) fn steered(dir: &Path, cid: &str, text: &str, parts: &Value) -> io::Result<bool> {
+    change(dir, |q| {
+        let keep = unsettled(dir, cid);
+        if keep && !q.items.iter().any(|i| i.id == cid) {
+            let now = brigadier_frames::log::now_ms();
+            q.items.push(Item {
+                id: cid.into(),
+                text: text.into(),
+                parts: parts.clone(),
+                at: now,
+                handed: Some(now),
+                ..Item::default()
+            });
+            q.paused |= q.stopping;
+        }
+        Ok(keep)
+    })
+}
+
 /// `queue <id> steer <qid>`, under its queued id: gone from the queue once the log has it. Between
 /// states nothing takes it yet: it's tried again a second apart, the lock let go between. A Stop since it was clicked (`--stops`, those its row showed) or its first try ends
 /// it, a Resume after it too; a queue paused before then doesn't (Send now on a paused row). Still
@@ -119,16 +151,7 @@ pub(super) fn steer(
                 }
             };
             let went = went(dir, &reply, &cid);
-            // Logged but its agent hasn't read it: handed, till its receipt settles the row.
-            let unread = went
-                && core::fold(dir, true).is_ok_and(|f| {
-                    let w = f
-                        .fold
-                        .waiting
-                        .iter()
-                        .any(|w| w.cid.as_deref() == Some(&cid));
-                    w && f.fold.acking.contains_key(&cid)
-                });
+            let unread = went && unsettled(dir, &cid);
             match q.items.iter_mut().find(|i| i.id == qid) {
                 Some(i) if unread => i.handed = Some(brigadier_frames::log::now_ms()),
                 _ if went => q.items.retain(|i| i.id != qid),

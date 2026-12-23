@@ -160,7 +160,7 @@ fn compact_window(spec: &Spec) -> Option<u64> {
 /// its cached prefix holds; a fresh one gets it rendered anew.
 pub fn standing(spec: &Spec) -> Vec<String> {
     let load = concat!("\n\n", include_str!("../../standing/claude-todo.txt"));
-    // Its `PostToolUse` hook hands what waits in the strip over at each step's end [D49].
+    // Its `PostToolBatch` hook hands what waits in the strip over at each step's end [D49].
     let me = brigadier_frames::beside("brigadier");
     let hook = |what: &str| {
         format!(
@@ -182,7 +182,7 @@ pub fn standing(spec: &Spec) -> Vec<String> {
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
     let step = super::hooks::step(&spec.dir, &hook("step claude"));
-    settings["hooks"]["PostToolUse"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
+    settings["hooks"]["PostToolBatch"] = json!([{"hooks": [{"type": "command", "command": step}]}]);
     // After each compaction, its own safety net's too, the note's facts it may drop go back in [session-design-research D101].
     settings["hooks"]["SessionStart"] =
         json!([{"matcher": "compact", "hooks": [{"type": "command", "command": hook("recall")}]}]);

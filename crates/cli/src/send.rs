@@ -36,8 +36,14 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
         // whose host died takes none either: as a message, it starts the host again.
         let gone = reply["error"] == "not_running" && reply["answered"] != false;
         if reply["error"] != "busy" && !gone {
+            let dir = core::session_dir(data, id);
+            let kept = queue::push::steered(&dir, &cid, text, &parts).unwrap_or(false);
             // Its agent's reply is waited for here, with no lock held [D66].
-            return Ok(core::applied(&core::session_dir(data, id), &cid, reply));
+            let reply = core::applied(&dir, &cid, reply);
+            // Refused unread: its row waits in the queue again.
+            let back = kept && reply["error"] == "agent";
+            let queued = || json!({"ok": true, "result": "queued", "cid": cid});
+            return Ok(if back { queued() } else { reply });
         }
     }
     let spec = core::load(data, id).map_err(unsent)?;

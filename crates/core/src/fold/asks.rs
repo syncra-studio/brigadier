@@ -60,13 +60,17 @@ impl Fold {
     pub(super) fn owner_started(&mut self, ts: u64) {
         self.unsettled();
         let signal = std::mem::take(&mut self.signal);
+        let died = signal.is_null();
         self.interrupt(
             serde_json::json!({"owner_restarted": true, "signal": signal}),
             ts,
         );
         self.turns_mut()
             .filter(|t| t.delivered.is_none())
-            .for_each(|t| t.orphaned = true);
+            .for_each(|t| {
+                t.died |= died && !t.orphaned && !t.stopping;
+                t.orphaned = true;
+            });
         self.grants.clear();
         self.granting.clear();
     }
@@ -77,8 +81,7 @@ impl Fold {
         for t in self.waiting.extract_if(.., |t| t.inbox) {
             let cid = t.cid.unwrap_or_default();
             if self.acking.remove(&cid).is_some() {
-                let gone =
-                    serde_json::json!({"id": cid, "error": "Its agent ended before it read it."});
+                let gone = serde_json::json!({"id": cid, "error": "Its agent ended before it read it.", "steer": true});
                 self.replies.insert(cid, gone);
             }
         }
@@ -92,8 +95,6 @@ impl Fold {
         };
         child.exited = true;
         (self.agents, self.pending) = Default::default();
-        // shortcut: one OpenCode took in while its event stream was down, the helper gone before it
-        // came back, goes twice; reconcile with its inbox at the next open if that ever shows.
         let per_turn = adapters::get(&child.backend).is_some_and(|a| a.per_turn());
         self.inbox_gone();
         self.unsettled();
@@ -111,7 +112,11 @@ impl Fold {
         {
             // It died before confirming its message, which it may have taken: uncertain,
             // as when its owner dies, so a Recover asks its record first [D66].
-            self.turns_mut().for_each(|t| t.orphaned = true);
+            let died = super::status::unchosen(&json!({"child_exited": item}));
+            self.turns_mut().for_each(|t| {
+                t.died |= died && !t.orphaned && !t.stopping;
+                t.orphaned = true;
+            });
         } else {
             if mute && let Some(c) = first {
                 self.acking.remove(&c);
@@ -385,11 +390,25 @@ impl Fold {
         self.granting.remove(cid);
         // Never taken in, it's no turn to come: a stop's promote mustn't open it [D75 T2].
         self.waiting.retain(|w| w.cid.as_deref() != Some(cid));
+        let turn = self.turn.as_mut();
+        let own = turn.as_ref().is_some_and(|t| t.cid.as_deref() == Some(cid));
+        if let Some(t) = turn {
+            t.joined.retain(|j| j != cid);
+        }
+        if let Some(r) = self.replies.get_mut(cid).filter(|_| !own) {
+            r["steer"] = input["steer"].clone();
+        }
         // A Stop's own (its interrupt cancelled the message unread): its turn ends as the Stop
         // has it, so Resume carries it on [D66].
         if (self.turn.as_ref()).is_some_and(|t| t.cid.as_deref() == Some(cid) && !t.stopping) {
             self.close("failed", serde_json::json!({"refused": error}), ts);
         }
+    }
+
+    /// Whether steer `cid` was never read: its agent refused it, a Stop cancelled it, or its agent
+    /// ended first. One that was a turn of its own by then is that turn's to say.
+    pub fn unread(&self, cid: &str) -> bool {
+        (self.replies.get(cid)).is_some_and(|r| r["error"].is_string() && r["steer"] == true)
     }
 
     /// Written to the agent: delivery, unless only its reply says so [D222].

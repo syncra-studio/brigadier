@@ -48,14 +48,24 @@ pub(super) fn snapshot_dirs(spec: &Spec) -> Vec<PathBuf> {
 /// Asked for an id it doesn't have, its server makes an empty session of it, so its store is read
 /// first; a store it can't read proves nothing.
 pub(super) fn lost(resume: &str) -> bool {
-    let db = home_path(".local/share/opencode/opencode.db");
-    let found = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).and_then(|db| {
-        db.busy_timeout(Duration::from_secs(2))?;
-        db.query_row("SELECT 1 FROM session_v2 WHERE id = ?1", [resume], |_| {
-            Ok(())
-        })
-    });
+    let found = holds("SELECT 1 FROM session_v2 WHERE id = ?1", &[resume]);
     matches!(found, Err(Error::QueryReturnedNoRows))
+}
+
+/// Whether its session or a subagent's holds input `cid`, by the helper's tag: taken in, as one
+/// still waiting is only in its inbox.
+pub(super) fn took(resume: &str, cid: &str) -> bool {
+    let tagged = "SELECT 1 FROM session_message WHERE type IN ('user', 'synthetic')
+        AND session_id IN (SELECT id FROM session_v2 WHERE id = ?1 OR parent_id = ?1)
+        AND json_extract(data, '$.metadata.brigadier') = ?2";
+    holds(tagged, &[resume, cid]).is_ok()
+}
+
+fn holds(query: &str, with: &[&str]) -> rusqlite::Result<()> {
+    let db = home_path(".local/share/opencode/opencode.db");
+    let db = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(Duration::from_secs(2))?;
+    db.query_row(query, rusqlite::params_from_iter(with), |_| Ok(()))
 }
 
 /// Assistant texts and tool calls in its export.

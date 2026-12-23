@@ -23,8 +23,12 @@ pub(super) enum How {
 pub(crate) fn present(dir: &Path, cid: &str) -> bool {
     let q = crate::queue::row(dir);
     let mut items = q["items"].as_array().into_iter().flatten();
-    items.any(|i| i["id"] == cid)
-        || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
+    // A steer its agent never read went nowhere, unless it went back and out again as `<cid>.<n>`.
+    let went = |f: &core::fold::Fold| {
+        let (again, mut later) = (format!("{cid}."), f.cids.range(cid.to_string()..));
+        f.cids.contains_key(cid) && !f.unread(cid) || later.any(|(c, _)| c.starts_with(&again))
+    };
+    items.any(|i| i["id"] == cid) || core::fold(dir, true).is_ok_and(|f| went(&f.fold))
 }
 
 /// The same, in the lock a drain sends under, so none is midway: for a caller holding no
