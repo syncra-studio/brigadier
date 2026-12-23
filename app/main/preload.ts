@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld("brigadier", {
     ipcRenderer.on("scroll-wheel", heard);
     return () => void ipcRenderer.off("scroll-wheel", heard);
   },
+  presses: (): Promise<number> => ipcRenderer.invoke("brigadier:presses"),
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
   ignoreMenuKeys: (on: boolean | "device") => ipcRenderer.send("ignore-menu-keys", on),
   openLink: (url: string) => ipcRenderer.send("open-link", url),
@@ -211,12 +212,6 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
   checkMockup: (url: string, viewport?: "desktop" | "mobile") => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
   auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),
-  mockupBoard: (frame: string, ask: unknown) => ipcRenderer.invoke("brigadier:mockup-board", frame, ask),
-  onBoardEscape: (listener: () => void) => {
-    const heard = () => listener();
-    ipcRenderer.on("brigadier:board-escape", heard);
-    return () => void ipcRenderer.off("brigadier:board-escape", heard);
-  },
   captureRect: (rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }): Promise<string | null> =>
     ipcRenderer.invoke("brigadier:capture-rect", rect),
   onGuestSignIn: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-sign-in", (_event, details) => listener(details)),

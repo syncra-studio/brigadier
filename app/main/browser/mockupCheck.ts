@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { BlockList } from "node:net";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -5,23 +7,35 @@ import { BrowserWindow, net, protocol, session, webContents } from "electron";
 
 import { handleFromApp } from "./appPage";
 
+// Shared with the phone, so outside this folder's build: package.json's `build` puts it in dist.
+const { DESIGN_CSP, withHelper } = require("../design-helper.js") as { DESIGN_CSP: string; withHelper: (html: string, pin: string) => string };
+// As guestFailedLoad.ts reads it: a page can't read the app's stylesheet.
+const PIN = /--color-mockup-pin:\s*([^;]+);/.exec(readFileSync(path.join(__dirname, "../../../ui/src/theme.css"), "utf8"))?.[1] ?? "";
+
 /**
- * Offscreen thumbnail capture and sandboxed `mockup://` file protocol for lightweight HTML mockups.
- * Captures a PNG screenshot in a no-network, sandboxed offscreen window. A page that didn't load, gave no picture,
- * lost its own script or stylesheet, or shows its framework's error overlay is fatal; every other console or network error
- * is a warning, so harmless messages never block showing the preview.
+ * The `mockup://` pages agents draw, walled off from this computer, and the offscreen look at one: its picture, and for a
+ * page of designs their names and heights. A page that didn't load, gave no picture, lost its own script or stylesheet,
+ * shows its framework's error overlay or, drawn as designs, threw is fatal; every other console or network error is a
+ * warning, so harmless messages never block showing it.
  */
 const PARTITION = "mockup-check";
 const LOAD_MS = 10_000;
 
 type Viewport = "desktop" | "mobile";
 type Heard = { fatal: string[]; errors: string[] };
-type Checked = Heard & { ok: boolean; blank: boolean; png: string | null };
+/** `h` is the asked design's full height; `designs` is what a page offers when its address names none, in its order. */
+type Checked = Heard & { ok: boolean; blank: boolean; png: string | null; h?: number; designs?: { name: string; h: number }[] };
 
 const SIZES: Record<Viewport, { width: number; height: number }> = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 393, height: 852 },
 };
+/** As wide as a desktop design's card grows in the chat. */
+const DESIGN_WIDTH = 1024;
+/** The most a picture can be tall (app/shared/design.ts's LIMITS). */
+const TALLEST = 20_000;
+/** Past any real page of designs: a broken one mustn't open windows for ever. */
+const DESIGNS = 100;
 
 const heard = new Map<number, Heard>();
 
@@ -34,6 +48,28 @@ export function loopback(url: string): boolean {
     return false;
   }
 }
+
+const PRIVATE = new BlockList();
+for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16]] as const) PRIVATE.addSubnet(net, bits, "ipv4");
+for (const [net, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10]] as const) PRIVATE.addSubnet(net, bits, "ipv6");
+
+/** What a design may not reach: anything but https, this computer and its network. A public name that leads here has no
+ *  certificate to answer https with, so names aren't looked up. */
+function walled(url: string): boolean {
+  const to = URL.parse(url);
+  if (to?.protocol !== "https:") return true;
+  const host = to.hostname.replace(/\.$/, "");
+  if (host.startsWith("[")) return PRIVATE.check(host.slice(1, -1), "ipv6");
+  return !host.includes(".") || /\.(localhost|local|internal|home\.arpa)$/.test(host) || (/^[\d.]+$/.test(host) && PRIVATE.check(host, "ipv4"));
+}
+
+/** Whether a request comes from a design, or from a frame it made inside itself. */
+function fromDesign(frame: Electron.WebFrameMain | null | undefined): boolean {
+  for (let at = frame ?? null; at; at = at.parent) if (at.url.startsWith("mockup:")) return true;
+  return false;
+}
+
+const NETWORK = { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] };
 
 /**
  * A page is broken when it answers with an error itself, or without its own scripts and stylesheets; any other file it
@@ -85,12 +121,19 @@ const READY = `new Promise((ready) => {
   changed();
 })`;
 
+// A page of designs is ready too once it broke, or can't draw what its address asks: then it stays empty.
+const SETTLED = `new Promise((done) => {
+  const asked = new URLSearchParams(location.hash.slice(1)).get("design")?.trim().toLowerCase();
+  setInterval(() => (mockup.error() !== null || (mockup.names().length && !mockup.names().some((name) => name.toLowerCase() === asked))) && done(), 50);
+  ${READY}.then(done);
+})`;
+
 function checkSession() {
   const ses = session.fromPartition(PARTITION);
   ses.setPermissionRequestHandler((_page, _permission, answer) => answer(false));
   ses.setPermissionCheckHandler(() => false);
-  // A local preview loads its own bundles from this computer; nothing else reaches the network.
-  ses.webRequest.onBeforeRequest(({ url }, answer) => answer({ cancel: /^(https?|wss?):/i.test(url) && !loopback(url.replace(/^ws/i, "http")) }));
+  // A local preview loads its own bundles from this computer.
+  ses.webRequest.onBeforeRequest(NETWORK, ({ url, frame }, answer) => answer({ cancel: walled(url) && (fromDesign(frame) || !loopback(url.replace(/^ws/i, "http"))) }));
   // The page's own failed load is told by did-fail-load.
   ses.webRequest.onErrorOccurred(({ webContentsId, resourceType, url, error }) => {
     if (resourceType !== "mainFrame") hear(webContentsId, resourceType, url, error);
@@ -103,15 +146,46 @@ function checkSession() {
 
 let made: Electron.Session | null = null;
 
-async function check(url: string, viewport: Viewport = "desktop"): Promise<Checked> {
-  if (!/^mockup:/i.test(url) && !loopback(url)) return { ok: false, blank: true, fatal: [`unsupported mockup address: ${url}`], errors: [], png: null };
+/** What came of it, or null in time: a page stuck in a loop never answers. */
+async function within<T>(work: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((done) => (timer = setTimeout(done, LOAD_MS, null)));
+  return Promise.race([work.catch(() => null), late]).finally(() => clearTimeout(timer));
+}
+
+/** The look at a page; one of designs that names none is looked at once more for each it offers. */
+async function check(url: string, viewport: Viewport): Promise<Checked> {
+  const seen = await look(url, viewport);
+  const page = /^mockup:\/\/[^/]+\/p\d+\/page$/.test(url);
+  if (!page || !seen.names) return seen.checked;
+  const { checked, names } = seen;
+  if (names.length > DESIGNS) return { ...checked, ok: false, fatal: [...checked.fatal, `The page offers ${names.length} designs, more than ${DESIGNS}.`], designs: [] };
+  const heights = new Map<string, number>();
+  const left = [...new Set(names)];
+  // A few windows at once, so a page of many is seen in the time its agent waits.
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let name = left.shift(); name !== undefined; name = left.shift()) {
+        const one = (await look(`${url}#${new URLSearchParams({ design: name })}`, viewport)).checked;
+        heights.set(name, one.h ?? 0);
+        for (const kind of ["fatal", "errors"] as const) checked[kind].push(...one[kind].map((problem) => `${name}: ${problem}`));
+      }
+    }),
+  );
+  return { ...checked, ok: checked.fatal.length === 0, designs: names.map((name) => ({ name, h: heights.get(name)! })) };
+}
+
+async function look(url: string, viewport: Viewport): Promise<{ checked: Checked; names?: string[] }> {
+  if (!/^mockup:/i.test(url) && !loopback(url)) return { checked: { ok: false, blank: true, fatal: [`unsupported mockup address: ${url}`], errors: [], png: null } };
   made ??= checkSession();
-  const size = SIZES[viewport === "mobile" ? "mobile" : "desktop"];
+  const design = /^mockup:\/\/[^/]+\/p\d+\//i.test(url);
+  const size = { ...SIZES[viewport], ...(design && viewport === "desktop" && { width: DESIGN_WIDTH }) };
   const page = new BrowserWindow({
     show: false,
     width: size.width,
     height: size.height,
     useContentSize: true,
+    enableLargerThanScreen: true,
     webPreferences: {
       offscreen: true,
       sandbox: true,
@@ -138,16 +212,34 @@ async function check(url: string, viewport: Viewport = "desktop"): Promise<Check
       contents.on("did-fail-load", (_event, code, description, _url, mainFrame) => mainFrame && (clearTimeout(timer), done(`${description} (${code})`)));
       contents.loadURL(url).catch(() => {});
     });
-    if (loaded) return { ok: false, blank: true, fatal: [`The page did not load: ${loaded}`, ...fatal], errors, png: null };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise((done) => (timer = setTimeout(done, LOAD_MS)));
-    await Promise.race([contents.executeJavaScript(READY).catch(() => {}), deadline]).finally(() => clearTimeout(timer));
-    const overlay: string | null = await contents.executeJavaScript(OVERLAY).catch(() => null);
+    if (loaded) return { checked: { ok: false, blank: true, fatal: [`The page did not load: ${loaded}`, ...fatal], errors, png: null } };
+    await within(contents.executeJavaScript(design ? SETTLED : READY));
+    const overlay: string | null = design ? null : await within(contents.executeJavaScript(OVERLAY));
     if (overlay) fatal.push(overlay);
-    const picture = await contents.capturePage();
-    const png = picture.isEmpty() ? null : picture.toPNG().toString("base64");
+    let h: number | undefined;
+    let names: string[] | undefined;
+    let stuck = false;
+    if (design) {
+      const said = await within(contents.executeJavaScript("({ names: mockup.names(), h: mockup.height(), error: mockup.error() })"));
+      const asked = new URLSearchParams(new URL(url).hash.slice(1)).get("design");
+      names = Array.isArray(said?.names) ? said.names.map(String) : [];
+      stuck = !said;
+      if (stuck) fatal.push("The page stopped answering: its script is stuck.");
+      else if (asked !== null && !names!.some((name) => name.toLowerCase() === asked.trim().toLowerCase())) fatal.push(`The page has no design named ${JSON.stringify(asked)}.`);
+      if (said?.error) fatal.push(String(said.error));
+      if (asked !== null && Number.isFinite(said?.h)) {
+        h = Math.min(Math.max(Math.round(said.h), 1), TALLEST);
+        page.setContentSize(size.width, h);
+        await within(contents.executeJavaScript(`new Promise((done) => {
+          const grown = () => (innerHeight === ${h} ? requestAnimationFrame(() => requestAnimationFrame(done)) : setTimeout(grown, 20));
+          grown();
+        })`));
+      }
+    }
+    const picture = stuck ? null : await within(contents.capturePage());
+    const png = !picture || picture.isEmpty() ? null : picture.toPNG().toString("base64");
     if (!png) fatal.push("No picture of the page could be taken.");
-    return { ok: fatal.length === 0, blank: !png, fatal, errors, png };
+    return { checked: { ok: fatal.length === 0, blank: !png, fatal, errors, png, ...(h !== undefined && { h }) }, names };
   } finally {
     heard.delete(contents.id);
     page.destroy();
@@ -155,6 +247,7 @@ async function check(url: string, viewport: Viewport = "desktop"): Promise<Check
 }
 
 export function installMockupCheck(): void {
+  handleFromApp("brigadier:presses", (event) => presses.get(event.sender) ?? 0);
   handleFromApp("brigadier:mockup-check", (_event, url: string, viewport?: Viewport) =>
     check(String(url), viewport === "mobile" ? "mobile" : "desktop"),
   );
@@ -195,9 +288,9 @@ const ASSETS: Record<string, string> = {
 };
 
 /**
- * Serves a board frame's standalone page at `mockup://<session>/<frame>/page` from
- * `sessions/<session>/board/<frame>/page.html`, and the files beside it at `mockup://<session>/<frame>/<name>`, with a
- * strict sandboxed no-network CSP.
+ * Serves a page of designs at `mockup://<session>/p<n>/page` from `sessions/<session>/board/pages/<n>.html`, and an older
+ * board frame's own page at `mockup://<session>/<frame>/page` from `board/<frame>/page.html`, with the files beside it at
+ * `mockup://<session>/<frame>/<name>`: each sandboxed, with the helper before anything of its own.
  */
 export function serveMockupPages(dataDir: string): void {
   const handler = async (request: Request): Promise<Response> => {
@@ -205,26 +298,30 @@ export function serveMockupPages(dataDir: string): void {
     const [, frame = "", name = "", ...rest] = url.pathname.split("/");
     const page = name === "page";
     const type = page ? "text/html; charset=utf-8" : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
-    if (rest.length > 0 || !type || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) || !/^f\d{1,9}$/.test(frame)) {
+    if (rest.length > 0 || !type || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) || !(page ? /^[fp]\d{1,9}$/ : /^f\d{1,9}$/).test(frame)) {
       return new Response(null, { status: 404 });
     }
-    const file = path.join(dataDir, "sessions", url.host, "board", frame, page ? "page.html" : name);
+    const file = path.join(dataDir, "sessions", url.host, "board", ...(frame.startsWith("p") ? ["pages", `${frame.slice(1)}.html`] : [frame, page ? "page.html" : name]));
     const fetched = await net.fetch(pathToFileURL(file).toString()).catch(() => null);
     if (!fetched?.ok) return new Response(null, { status: 404 });
     const headers = new Headers({ "Content-Type": type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
-    headers.set(
-      "Content-Security-Policy",
-      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms",
-    );
-    return new Response(fetched.body, { status: 200, headers });
+    headers.set("Content-Security-Policy", `${DESIGN_CSP}; sandbox allow-scripts allow-forms`);
+    return new Response(page ? withHelper(await fetched.text(), PIN) : fetched.body, { status: 200, headers });
   };
   protocol.handle("mockup", handler);
+  session.defaultSession.webRequest.onBeforeRequest(NETWORK, ({ url, frame }, answer) => answer({ cancel: fromDesign(frame) && walled(url) }));
   session.fromPartition(PARTITION).protocol.handle("mockup", handler);
 }
+
+const presses = new WeakMap<Electron.WebContents, number>();
 
 /** Guards sandboxed `mockup:` iframes and local preview iframes hosted inside the app page: each stays on its own origin. */
 export function guardMockupFrames(contents: Electron.WebContents): void {
   contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+  // The user's presses, in its frames too: a page can forge a link's message, not the press before it.
+  const pressed = () => void presses.set(contents, (presses.get(contents) ?? 0) + 1);
+  contents.on("before-mouse-event", (_event, mouse) => mouse.type === "mouseDown" && pressed());
+  contents.on("before-input-event", (_event, input) => input.type === "keyDown" && !input.isAutoRepeat && pressed());
   contents.on("will-frame-navigate", (details) => {
     const own = details.frame?.url ?? "";
     if (details.isMainFrame) return;
