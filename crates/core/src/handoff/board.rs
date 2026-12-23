@@ -112,8 +112,16 @@ pub(super) fn section(
     // Only the user's: a request routed to a parent, a reviewer or Brigadier isn't theirs to answer.
     let asks =
         (f.turn.as_ref()).map_or(0, |t| t.asks.values().filter(|r| r["to"].is_null()).count());
-    let q = (f.turn.as_ref().and_then(|t| t.question.as_deref()))
-        .map_or(String::new(), |q| format!(" (\"{}\")", one(q, 120)));
+    // One a limit left up is still on screen, though the call that asked it is gone.
+    let left = (f.kept.values()).find_map(|r| r["items"][0]["text"].as_str());
+    let q = match (f.turn.as_ref().and_then(|t| t.question.as_deref()), left) {
+        (_, Some(q)) => format!(
+            " (\"{}\": the user's answer comes to you as a message, so don't ask it again)",
+            one(q, 120)
+        ),
+        (Some(q), None) => format!(" (\"{}\")", one(q, 120)),
+        (None, None) => String::new(),
+    };
     let open = asks + f.kept.len();
     out += &format!(
         "\n## You now\n- Cards and approvals of yours waiting on the user: {}\n",

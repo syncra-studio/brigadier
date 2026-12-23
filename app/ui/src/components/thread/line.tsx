@@ -50,7 +50,6 @@ function StoppedBy({ item }: { item: Extract<Item, { kind: "line"; reason: "stop
 }
 
 const ICONS: Record<Extract<Item, { kind: "line" }>["reason"], Icon> = {
-  "limit-reset": ArrowRotateCw,
   model: Sparkle,
   stopped: Stop,
   paused: PauseCircle,

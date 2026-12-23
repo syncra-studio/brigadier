@@ -103,8 +103,8 @@ pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
     // One past the cycle's, its CLI's own (in a summary turn too), leaves it spent: below the line
-    // or not, the rebirth goes on [D31]. In skeleton mode (most == 0), any emergency mid-turn CLI
-    // compaction renews on the next turn so lossy compactions never stack.
+    // or not, the rebirth goes on [D31]. In skeleton mode (most == 0) one renews before the next
+    // turn: a long turn can still stack several, but none carries over into another turn.
     let spent = c.done > most;
     if c.early.is_some() || c.asked.is_some() || little || spent {
         return Some("rebirth");
@@ -126,7 +126,7 @@ pub fn compacting(f: &Fold) -> bool {
 }
 
 /// Whether the conversation goes on in a fresh one now: past its line, early after compaction,
-/// at a lull past the soft ceiling, or idle past the floor; never while `busy` [D10].
+/// at a lull past the soft ceiling, or idle past the floor; never while `busy` or its `jobs` run [D10].
 pub fn renews(spec: &Spec, f: &Fold) -> bool {
     let next = step(spec, f);
     if next == Some("compact") {
@@ -139,7 +139,7 @@ pub fn renews(spec: &Spec, f: &Fold) -> bool {
             && lull_line(spec, f).zip(used).is_some_and(|(l, u)| u >= l)
             && at_lull(spec, f)
     };
-    !busy(f) && (next == Some("rebirth") || idle_expired(spec, f) || lull())
+    !busy(f) && (next == Some("rebirth") || idle_expired(spec, f) || lull()) && !jobs(spec, f)
 }
 
 /// Whether its CLI's own record of the conversation is gone, so a resume would go on empty,
@@ -295,11 +295,10 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let done = last["outcome"] == "done" || compact && last["outcome"] == "failed";
     if done
         && f.picked.is_none()
-        && renews(spec, f)
-        && !busy(f)
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)
         && crate::summary::applies(spec, f)
+        && renews(spec, f)
     {
         return Some("summary");
     }
@@ -325,6 +324,19 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
 /// and lose the wake their end brings, so it waits for them [D10].
 fn busy(f: &Fold) -> bool {
     f.child.as_ref().is_some_and(|c| !c.exited) && (f.pending.wakes() || !f.agents.is_empty())
+}
+
+/// Commands its turns left running that a new child would stop with the old one: under it, or in a
+/// group its host ends. Its CLI may never have listed them, so `busy` can't see them.
+fn jobs(spec: &Spec, f: &Fold) -> bool {
+    if f.child.as_ref().is_none_or(|c| c.exited) {
+        return false;
+    }
+    let all = brigadier_frames::procs::all();
+    let group = |pid: i32| all.iter().find(|p| p.pid == pid).map(|p| p.pgid);
+    let ends = |pid: i32| f.groups.iter().any(|g| group(pid) == Some(g.0));
+    let live = crate::fold::live(f, crate::fold::Owner::Alive, &spec.dir, &all);
+    live.left.iter().any(|j| j.under || ends(j.pid))
 }
 
 /// Whether the session's level, its project's trust included, is stricter than the one the

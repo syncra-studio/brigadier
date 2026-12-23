@@ -2,7 +2,7 @@
 //! what came of it once its turn is over.
 
 use super::{MIN, Schedule, change, opt, read};
-use brigadier_core::{self as core, adapters};
+use brigadier_core::{self as core, adapters, fold::Fold};
 use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -170,6 +170,20 @@ pub(super) fn launch_all(data: &Path, ready: Vec<Ready>) {
     }
 }
 
+/// The turn that carries run turn `turn` on now, and how long it waited at usage limits on the
+/// way (ms).
+fn carried<'a>(f: &'a Fold, turn: &'a String) -> (&'a String, u64) {
+    let (mut last, mut waited) = (turn, 0);
+    while let Some(next) = f.carried.get(last) {
+        let hit = f.end(last).filter(|e| e.how == "limited").map(|e| e.at);
+        let began = (f.ends.get(next).and_then(|e| e.first()).map(|e| e.began))
+            .or_else(|| f.turn.as_ref().filter(|t| t.id == *next).map(|t| t.ts));
+        waited += (began.zip(hit)).map_or(0, |(on, at)| on.saturating_sub(at));
+        last = next;
+    }
+    (last, waited)
+}
+
 /// Keeps what came of each run whose turn is over since the list was last read. One that didn't
 /// end well is looked at again: it may have been carried on.
 pub(super) fn settle(data: &Path) -> io::Result<()> {
@@ -188,10 +202,7 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
             continue;
         };
         let f = f.fold;
-        let mut last = turn;
-        while let Some(next) = f.carried.get(last) {
-            last = next;
-        }
+        let (last, limited) = carried(&f, turn);
         let Some(end) = f.end(last) else {
             continue;
         };
@@ -199,11 +210,20 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
             continue;
         }
         let own = f.last.as_ref().filter(|l| l["id"] == end.id.as_str());
+        // At a usage limit it still waits out: not over yet.
+        let waits = |spec| crate::accounts::reset::row(&spec, &f, false);
+        if own.is_some()
+            && end.how == "limited"
+            && (core::load(data, sid).ok().and_then(waits))
+                .is_some_and(|r| r["held"].is_null() || r["held"] == "unknown")
+        {
+            continue;
+        }
         // A later turn in its chat took `last`, which says why: what was kept while it was there stays.
         if own.is_none() && run.how.as_ref() == Some(&end.how) {
             continue;
         }
-        let waited = own.and_then(|l| l["waited"].as_u64()).unwrap_or(0);
+        let waited = limited + own.and_then(|l| l["waited"].as_u64()).unwrap_or(0);
         let said = match end.how.as_str() {
             "done" => crate::workers::last_of_turn(data, sid, last),
             "stopped" => None,
@@ -289,9 +309,13 @@ pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
         let Some(run) = runs.into_iter().find(|r| r.session.as_ref() == Some(sid)) else {
             continue;
         };
-        let (Some(ran), Some(turn), None) = (run.ran, &run.turn, &run.how) else {
+        let (Some(ran), Some(turn)) = (run.ran, &run.turn) else {
             continue;
         };
+        // One kept as cut short may have been carried on, as `settle` looks at it again.
+        if matches!(run.how.as_deref(), Some("done" | "limit")) {
+            continue;
+        }
         live.insert(turn.clone());
         if now.saturating_sub(ran) < limit || lock(&STOPPING).contains(turn) {
             continue;
@@ -299,10 +323,7 @@ pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
         let Ok(f) = core::fold(&core::session_dir(data, sid), true).map(|f| f.fold) else {
             continue;
         };
-        let mut last = turn;
-        while let Some(next) = f.carried.get(last) {
-            last = next;
-        }
+        let (last, limited) = carried(&f, turn);
         let Some(t) = f.turn.as_ref().filter(|t| t.id == *last) else {
             continue;
         };
@@ -311,7 +332,11 @@ pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
         } else {
             now.saturating_sub(t.asked_at)
         };
-        if now.saturating_sub(ran).saturating_sub(t.waited + asking) < limit {
+        if now
+            .saturating_sub(ran)
+            .saturating_sub(limited + t.waited + asking)
+            < limit
+        {
             continue;
         }
         lock(&STOPPING).insert(turn.clone());

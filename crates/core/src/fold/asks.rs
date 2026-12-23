@@ -22,6 +22,12 @@ pub fn outlives(request: &Value) -> bool {
     request["outlives"] == true
 }
 
+/// Whether request `new` takes the place of `old`, a question a limit left up: asked again, or
+/// another under its id, as an agent's new conversation may count from the start.
+pub(crate) fn again(old: &Value, new: &Value) -> bool {
+    old["id"] == new["id"] || old["items"].is_array() && old["items"] == new["items"]
+}
+
 /// A steer its agent answers only once it reads it: it waits till then, as an inbox row does.
 pub(super) fn reads_later(item: &Value) -> bool {
     item["steer"] == true
@@ -154,6 +160,12 @@ impl Fold {
             self.kept.insert(id.into(), request);
             return;
         }
+        let taken = |r: &Value| r["left"].is_u64() && again(r, &request);
+        let old = (self.kept.iter()).find_map(|(k, r)| taken(r).then(|| k.clone()));
+        if let Some(old) = old {
+            self.kept.remove(&old);
+            self.closed.insert(old, "withdrawn".into());
+        }
         self.plan_asked(&mut request);
         if let Some(t) = self.turn.as_mut().filter(|_| !id.is_empty()) {
             t.asks.insert(id.into(), request);
@@ -247,16 +259,22 @@ impl Fold {
     }
 
     /// Every pending request of the first turn leaves: the turn ended [D77]. Brigadier's own stays
-    /// up, its answer told to the agent as a message.
-    pub(super) fn end_asks(&mut self, why: &str) {
+    /// up, its answer told to the agent as a message; so does a question at a limit (`left`, when).
+    pub(super) fn end_asks(&mut self, why: &str, ts: u64) {
         self.claimed.clear();
         let ids: Vec<String> = (self.turn.as_ref())
             .map(|t| t.asks.keys().cloned().collect())
             .unwrap_or_default();
         for id in ids {
-            let kept = (self.turn.as_mut()).filter(|t| t.asks.get(&id).is_some_and(outlives));
+            let stays = |r: &Value| outlives(r) || why == "limited" && r["items"].is_array();
+            let kept = (self.turn.as_mut()).filter(|t| t.asks.get(&id).is_some_and(stays));
             match kept.and_then(|t| t.asks.remove(&id)) {
-                Some(r) => drop(self.kept.insert(id, r)),
+                Some(mut r) => {
+                    if !outlives(&r) {
+                        r["left"] = ts.into();
+                    }
+                    self.kept.insert(id, r);
+                }
                 None => self.end_ask(&id, why),
             }
         }

@@ -322,9 +322,6 @@ type LineItem = Extract<Item, { kind: "line" }>;
  */
 export function lineWords(item: LineItem, lead?: string | null): { words: string; tip?: string } {
   switch (item.reason) {
-    case "limit-reset":
-      // Brigadier's own carry-on at the reset says so (proposed) [C34, C54].
-      return { words: `Usage limit reset · ${item.carried ? `carried on at ${hhmm(item.carried)}` : hhmm(item.at)}` };
     case "model":
       return item.why === "changed"
         ? { words: item.live ? `Model for next message: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
@@ -418,8 +415,8 @@ function switchParts(change: Switch, state: Switch["state"], from: string, carri
       if (change.automatic) return { status: hit + back, words: to ? `· couldn’t switch to ${to}` : "· couldn’t switch automatically", tip: change.error ?? "" };
       return { words: `Couldn’t switch to ${to} · the thread is unchanged`, tip: change.error };
     case "over":
-      // History: no "try again", which a carry-on or a later message has settled (proposed) [C54].
-      return { status: hit };
+      // History: no "try again", which a carry-on or a later message has settled; Brigadier's own carry-on says when (proposed) [C34, C54].
+      return { status: change.carried ? `${hit} · carried on at ${hhmm(change.carried)}` : hit };
   }
 }
 

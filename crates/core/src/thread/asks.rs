@@ -11,6 +11,16 @@ impl Thread {
     /// its lead's [D119, D122].
     pub(super) fn wait_on(&mut self, at: usize, ts: u64, item: &Value) {
         let to = self.fold.to(item);
+        // One a limit left up, asked again: this card takes its place.
+        let left = (self.pending.iter()).position(|&p| {
+            self.items[p]["turnId"] != self.items[at]["turnId"]
+                && self.items[p]["kind"] == "question"
+                && crate::fold::again(&self.items[p]["request"], &item["request"])
+        });
+        if let Some(p) = left {
+            let old = self.pending.remove(p);
+            self.withdraw_row(old);
+        }
         self.pending.push(at);
         self.pending_changed = true;
         // A repeat Brigadier answers itself never shows: its step runs on as if never asked [D391].
@@ -454,10 +464,11 @@ impl Thread {
         let ids: Vec<(usize, String)> = (self.pending.iter())
             // A mockup offer outlives its turn: a later pick comes as a message [D2055]. So does
             // Brigadier's own approval card, a later answer too [D518, D31], and a worker's
-            // routing hold card [D2028].
+            // routing hold card [D2028], and a question a limit left up.
             .filter(|&&at| self.items[at]["offer"] != true && self.items[at]["held"] != true)
             .filter(|&&at| !crate::fold::outlives(&self.items[at]["request"]))
             .filter_map(|&at| Some((at, self.items[at]["request"]["id"].as_str()?.to_string())))
+            .filter(|(_, id)| !self.fold.kept.contains_key(id))
             .collect();
         for (at, id) in ids {
             self.withdraw(&id, None, &Value::Null, 0);

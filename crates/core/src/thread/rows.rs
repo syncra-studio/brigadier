@@ -228,6 +228,11 @@ impl Thread {
                 };
                 self.wait_on(at, ts, item);
             }
+            // A question a limit left up, answered by a message: its row shows that answer.
+            "resolved" if item["control"].is_object() => {
+                self.control(item, ts);
+                self.delivered(&str_of("cid"));
+            }
             "resolved" => {
                 self.withdraw(&str_of("id"), item["decision"].as_str(), &item["by"], ts);
                 self.end_wait(ts);
@@ -278,7 +283,7 @@ impl Thread {
             }
             // A limit (or a refused resume) is no error of the turn: one row that a switch turns into the switched line in place, as compaction's row changes, never a second row [D51, D132].
             "limited" | "unresumable" => {
-                if self.limit_again(item, kind, &turn, ts) {
+                if self.limit_again(item, kind, &turn) {
                     return;
                 }
                 self.break_group();
@@ -300,7 +305,6 @@ impl Thread {
                     "backend": backend, "account": account, "handoff": false, "automatic": false,
                     "text": item["message"], "resets": item["resets"]}));
                 self.limit_row = Some(at);
-                self.reset_at = item["resets"].as_u64().filter(|&r| r > ts);
             }
             // Kept out of the work fold: where the model changed shows once the turn is done [D92].
             "rerouted" => {
@@ -387,12 +391,9 @@ impl Thread {
                 self.add(json!({"kind": "unknown", "raw": raw}));
             }
             "note" if item["event"] == "limit_resets" => {
-                if let Some(r) = item["resets"].as_u64() {
-                    if let Some(at) = self.limit_row {
-                        self.items[at]["resets"] = r.into();
-                        self.changed_items.insert(at);
-                    }
-                    self.reset_at = (r > ts).then_some(r);
+                if let (Some(r), Some(at)) = (item["resets"].as_u64(), self.limit_row) {
+                    self.items[at]["resets"] = r.into();
+                    self.changed_items.insert(at);
                 }
             }
             "note" if item["event"] == "switch_failed" => self.switch_failed(item),

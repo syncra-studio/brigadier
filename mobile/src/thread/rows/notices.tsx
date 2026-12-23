@@ -74,7 +74,6 @@ export function Compaction({ id, progress: reported = "done" }: { id?: string; p
 type LineItem = Extract<Item, { kind: "line" }>;
 
 const ICONS: Record<LineItem["reason"], IconType> = {
-  "limit-reset": ArrowRotateCw,
   model: Sparkle,
   stopped: Stop,
   paused: PauseCircle,
