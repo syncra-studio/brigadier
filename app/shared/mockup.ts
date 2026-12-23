@@ -5,8 +5,15 @@
 export type BoardLevel = 0 | 1 | 2;
 /** The screen a set of designs is drawn for: a phone is 393 wide; a desktop one fills the width it gets, up to 1,024 in the chat. */
 export type BoardScreen = "desktop" | "phone";
-/** One design as a thread card shows it: its page and picture as they were then, and the size it was measured at. */
-export type BoardDesign = { name: string; frame: string; url: string; shot: string; w: number; h: number };
+/** One design as a thread card shows it: its page and picture as they were then, the size it was measured at, and when it last changed (absent on an older card). */
+export type BoardDesign = { name: string; frame: string; url: string; shot: string; w: number; h: number; at?: number };
+
+/** Which design of a set shows: the one called `showing`, else the first of those changed last. */
+export function shownOf(designs: readonly BoardDesign[], showing: string | undefined): number {
+  const chosen = designs.findIndex((each) => each.name === showing);
+  const newest = Math.max(...designs.map((each) => each.at ?? 0));
+  return Math.max(0, chosen < 0 ? designs.findIndex((each) => each.at === newest) : chosen);
+}
 
 /** One element of a frame's page, as a pick, a chip, a pin or a reply names it. */
 export type BoardEl = { frame: string; name: string; selector: string };

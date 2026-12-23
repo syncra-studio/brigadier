@@ -3,6 +3,7 @@
 //! the chat's agent starts none, and its frame says why when it didn't start.
 
 use super::{cmd, designers, gate, old, plain, stop, talk};
+use crate::overnight::png;
 use brigadier_core::board::{self, Board, Frame, GAP};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
@@ -423,6 +424,7 @@ pub(super) fn shown(
     .map_err(|e| {
         format!("{what} was refused: {e}. Fix it and run `brigadier mockup {verb}` again.")
     })?;
+    let size = png::inspect(&png);
     let server = (live.then(|| plain::remember(data, owner, me, what))).flatten();
     board::update_on(
         &dir,
@@ -433,6 +435,10 @@ pub(super) fn shown(
             let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
             let f = b.frame_mut(&fid).ok_or(OVER)?;
             (f.shot, f.step, f.error, f.at) = (Some(shot), None, None, now_ms());
+            // Its place takes the screen's own shape, not its design's.
+            if size.width > 0 {
+                f.h = (f.w * f64::from(size.height) / f64::from(size.width)).round();
+            }
             f.url = if live { what.into() } else { String::new() };
             f.server = if live {
                 server.or(f.server.take())

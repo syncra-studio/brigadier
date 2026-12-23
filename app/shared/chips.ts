@@ -244,16 +244,16 @@ export function designCommentAt({ name, under }: DesignComment): string {
 export const designCommentWords = (comment: DesignComment) => `${designCommentAt(comment)}: ${comment.text}`;
 
 /** A comment's pin on a design, its spot as parts of the design's width and height. `chip`: still waiting in the composer, by its chip's id. */
-export type DesignPin = { n: number; x: number; y: number; text: string; state: "waiting" | "open" | "done"; chip?: string };
+export type DesignPin = { n: number; x: number; y: number; text: string; chip?: string };
 
-/** A design's pins, sent ones then those waiting in the composer, and the number the next one gets. */
+/** A design's pins, sent ones still to be dealt with (once one is, its design is drawn again) then those waiting in the composer, and the number the next one gets. */
 export function designPins(board: Board, design: BoardDesign, chips: readonly Chip[]): { pins: DesignPin[]; next: number } {
   const last = Math.max(0, ...[board, ...(board.more ?? [])].flatMap((each) => each.pins.map((pin) => pin.n)));
   const waiting = chips.filter((chip) => chip.kind === "design");
   return {
     pins: [
-      ...board.pins.filter((pin) => pin.frame === design.frame).map(({ n, x, y, w, h, text, state }) => ({ n, x: x / (w || design.w || 1), y: y / (h || design.h || 1), text, state })),
-      ...waiting.flatMap(({ id, comment }, at) => (comment.frame === design.frame ? [{ n: last + at + 1, x: comment.x / (comment.w || 1), y: comment.y / (comment.h || 1), text: comment.text, state: "waiting" as const, chip: id }] : [])),
+      ...board.pins.filter((pin) => pin.frame === design.frame && pin.state !== "done").map(({ n, x, y, w, h, text }) => ({ n, x: x / (w || design.w || 1), y: y / (h || design.h || 1), text })),
+      ...waiting.flatMap(({ id, comment }, at) => (comment.frame === design.frame ? [{ n: last + at + 1, x: comment.x / (comment.w || 1), y: comment.y / (comment.h || 1), text: comment.text, chip: id }] : [])),
     ],
     next: last + waiting.length + 1,
   };

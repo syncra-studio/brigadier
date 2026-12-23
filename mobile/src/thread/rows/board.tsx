@@ -72,7 +72,7 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
 }
 
 const s = StyleSheet.create({
-  stage: { width: "100%", alignSelf: "center", marginTop: space(3), alignItems: "center", justifyContent: "center", padding: space(4), borderRadius: radius.panel, backgroundColor: color.mockupStage },
+  stage: { width: "100%", alignSelf: "center", marginTop: space(3), alignItems: "center", justifyContent: "center", padding: space(4), borderRadius: radius.panel, backgroundColor: color.card },
   held: { ...text.sm, color: color.mutedForeground, textAlign: "center" },
   said: { flexDirection: "row", alignItems: "baseline", gap: space(2), marginTop: space(2) },
   fill: { flex: 1 },

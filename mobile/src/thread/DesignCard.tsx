@@ -3,9 +3,9 @@
 import { type ComponentType, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { frameWork } from "../../../app/shared/board";
+import { type BuildSays, buildOf } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
-import type { Board, BoardDesign, BoardFrame, BoardScreen } from "../../../app/shared/mockup";
+import { type Board, type BoardDesign, type BoardScreen, shownOf } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Plus } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
@@ -20,16 +20,6 @@ import { LiveDesign, pictureOf } from "./LiveDesign";
 import { act, designKey, type Page, show, under, useConnected, useHeights, useShowing } from "./design";
 import { copyImage, imageUri } from "./Image";
 import { useThreadSession } from "./session-context";
-
-type Says = "Build" | "Building" | "Waiting" | "Built" | "Try again" | "Continue";
-/** A design's build as its button says it, from the board alone. */
-function buildOf(board: Board, design: BoardDesign): Says {
-  if (board.picked !== design.frame) return "Build";
-  const frame: BoardFrame | undefined = board.frames.findLast((f) => f.kind === "built");
-  const work = frame ? frameWork(board, frame) : "working";
-  if (work) return work === "waiting" ? "Waiting" : "Building";
-  return frame!.state === "ready" ? "Built" : frame!.state === "failed" ? "Try again" : "Continue";
-}
 
 /** A spot on a design, as parts of its page's width and height. */
 type Spot = { x: number; y: number };
@@ -117,7 +107,7 @@ function Pins({ pins, next, size, page, commenting, onUnder, onAdd, onRemove }: 
 }
 
 type DrawnProps = { board: Board; design: BoardDesign; size: { width: number; height: number }; rounded: boolean; live: boolean; shown: boolean; commenting: boolean; page: RefObject<Page | null> };
-/** One design in its place, with its comments: those waiting over the message field, and those sent and still to be dealt with (once one is, its design is drawn again). */
+/** One design in its place, with its comments. */
 function Drawn({ board, design, size, rounded, live, shown, commenting, page }: DrawnProps) {
   const { id, mac } = useThreadSession();
   const { chips } = forMac(mac);
@@ -133,7 +123,7 @@ function Drawn({ board, design, size, rounded, live, shown, commenting, page }: 
   return (
     <View style={[s.design, size, rounded && s.rounded]}>
       {live ? <LiveDesign id={designKey(mac, id, board.id ?? 0, design.name)} design={design} shown={shown} page={page} onSide={setSide} /> : null}
-      <Pins pins={pins.filter((pin) => pin.state !== "done")} next={next} size={size} page={wide} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
+      <Pins pins={pins} next={next} size={size} page={wide} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
     </View>
   );
 }
@@ -162,7 +152,7 @@ function CopyDesign({ design }: { design: BoardDesign }) {
   return <Round icon={copied ? Check : Copy} label={copied ? "Copied" : "Copy as image"} disabled={!picture} onPress={() => void copy()} />;
 }
 
-function BuildButton({ says: board, name, disabled, onBuild, onBuilt }: { says: Says; name: string; disabled: boolean; onBuild: () => Promise<unknown>; onBuilt?: () => void }) {
+function BuildButton({ says: board, name, disabled, onBuild, onBuilt }: { says: BuildSays; name: string; disabled: boolean; onBuild: () => Promise<unknown>; onBuilt?: () => void }) {
   const [asked, setAsked] = useState(false);
   const says = asked ? "Building" : board;
   const still = says === "Building" || says === "Waiting" || (says === "Built" && !onBuilt);
@@ -197,7 +187,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
   const still = useStill();
   const heights = useHeights();
   const showing = useShowing(set);
-  const at = Math.max(0, designs.findIndex((each) => each.name === showing));
+  const at = shownOf(designs, showing);
   const design = designs[at]!;
   const { width: screenWidth, fontScale } = useWindowDimensions();
   const [room, setRoom] = useState(screenWidth - 2 * space(4));
@@ -265,7 +255,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Next design" disabled={count < 2} hitSlop={UPDOWN} onPress={() => (haptic.select(), go(at + 1))} style={({ pressed }) => [s.arrow, pressed && s.pressed, count < 2 && s.off]}><ChevronRight width={15} height={15} color={color.mutedForeground} /></Pressable>
           <View style={s.line} />
-          <BuildButton key={design.name} says={buildOf(board, design)} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />
+          <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />
         </View>
         {tight ? side : null}
         <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />
@@ -276,7 +266,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
           anchor={menu}
           value={design.name}
           options={designs.map((each) => {
-            const says = buildOf(board, each);
+            const { says } = buildOf(board, each);
             return { value: each.name, label: each.name, hint: says === "Built" || says === "Building" || says === "Waiting" ? says : undefined };
           })}
           onClose={() => setMenu(null)}

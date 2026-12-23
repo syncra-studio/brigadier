@@ -4,7 +4,7 @@ import { type ReactNode, useContext, useEffect, useEffectEvent, useLayoutEffect,
 
 import { featureId, frameWork, frameWords } from "../../../shared/board";
 import type { PageMessage } from "../../../shared/design";
-import type { Board, BoardDesign, BoardFrame } from "../../../shared/mockup";
+import { type Board, type BoardDesign, type BoardFrame, shownOf } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { inField } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
@@ -30,7 +30,7 @@ export const MockupsTab = (props: Props) => (
   </DrawBoundary>
 );
 
-const designOf = (frame: BoardFrame): BoardDesign => ({ name: frame.name, frame: frame.id, url: frame.url, shot: frame.shot ?? "", w: frame.w, h: frame.h });
+const designOf = (frame: BoardFrame): BoardDesign => ({ name: frame.name, frame: frame.id, url: frame.url, shot: frame.shot ?? "", w: frame.w, h: frame.h, at: frame.at });
 
 /** Drawn before a design had a page of its own: its address was a server's, long gone. */
 const old = (design: { url: string }) => /^https?:/i.test(design.url);
@@ -52,7 +52,7 @@ function SideBySide({ session, feature, active }: Props) {
   const showing = useShowing(set);
   const drawn = board?.frames.filter((frame) => frame.kind === "direction") ?? [];
   const designs = drawn.map(designOf);
-  const at = Math.max(0, designs.findIndex((each) => each.name === showing));
+  const at = shownOf(designs, showing);
   const design = designs[at];
   const built = board?.picked ? board.frames.findLast((frame) => frame.kind === "built") : undefined;
   const drawer = board?.agents.find((agent) => agent.role === "designer" && (agent.state === "working" || agent.state === "waiting"));

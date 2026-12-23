@@ -1,6 +1,6 @@
 // The Mockups board's view rules and words, for both apps: its frames' tags and
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
-import { boardStatus, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
+import { boardStatus, type Board, type BoardAgent, type BoardDesign, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
 /** Every feature of a session's pushed board, in the order they were started. */
 export const features = (board: Board | null | undefined): Board[] => (board ? [board, ...(board.more ?? [])].sort((a, b) => featureId(a) - featureId(b)) : []);
@@ -86,6 +86,20 @@ export function frameWords(board: Board | null, f: BoardFrame): string {
   // Stopped mid-change, Rust puts its last whole page back.
   if (f.state === "ready") return f.good && f.kind === "direction" && !board?.picked && agent?.state === "stopped" ? `Kept version ${f.version ?? 1}` : "";
   return FRAME_STATE[f.state];
+}
+
+export type BuildSays = "Build" | "Building" | "Waiting" | "Built" | "Try again" | "Continue";
+/** A design's build as its button says it, from the board alone: one drawn again since it was built can be built again. */
+export function buildOf(board: Board | null, design: BoardDesign): { says: BuildSays; frame?: BoardFrame; words?: string } {
+  if (board?.picked !== design.frame) return { says: "Build" };
+  const frame = board.frames.findLast((f) => f.kind === "built");
+  if (!frame) return { says: "Building" };
+  const work = frameWork(board, frame);
+  if (work === "waiting") return { says: "Waiting", frame, words: frameWords(board, frame) };
+  if (work) return { says: "Building", frame };
+  const drawn = board.frames.find((f) => f.id === design.frame)?.at ?? 0;
+  if (frame.state === "ready") return { says: drawn > frame.at ? "Build" : "Built", frame };
+  return { says: frame.state === "failed" ? "Try again" : "Continue", frame };
 }
 
 /** An agent's state once it isn't working (null while it is). */

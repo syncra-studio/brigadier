@@ -224,6 +224,20 @@ pub(super) fn look(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
     Ok(format!("{out}\n{}", weight(&made.packed).trim_start()))
 }
 
+/// The set's design of this name.
+fn named<'a>(b: &'a Board, name: &str) -> Option<&'a Frame> {
+    let name = name.to_lowercase();
+    (b.frames.iter()).find(|f| f.kind == "direction" && f.name.to_lowercase() == name)
+}
+
+/// Whether a design came back untouched: its picture is the one the set has, and no comment asked for more.
+fn same(dir: &Path, b: &Board, d: &Drawn) -> bool {
+    named(b, &d.name).is_some_and(|f| {
+        !(b.pins.iter()).any(|p| p.frame == f.id && p.state != "done")
+            && super::talk::shot(dir, f).is_some_and(|p| fs::read(p).is_ok_and(|png| png == d.png))
+    })
+}
+
 /// `show <folder | file.html>`: the page's designs join their set by name, and the set as it is now
 /// goes in the chat as a new card.
 pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<String, String> {
@@ -241,12 +255,14 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
         |b| b.id == id,
         |b| {
             let (version, mut said) = (b.version + 1, Vec::new());
-            for d in &designs {
-                let name = d.name.to_lowercase();
-                let old = (b.frames.iter())
-                    .find(|f| f.kind == "direction" && f.name.to_lowercase() == name)
-                    .map(|f| f.id.clone());
+            let same: Vec<bool> = designs.iter().map(|d| same(&dir, b, d)).collect();
+            // All alike: the change is in how they behave, and which one it's in can't be told.
+            let hidden = same.iter().all(|s| *s);
+            for (d, same) in designs.iter().zip(same) {
+                let old = named(b, &d.name).map(|f| f.id.clone());
+                let same = same && !hidden;
                 said.push(match &old {
+                    Some(_) if same => format!("{} (looks the same)", d.name),
                     Some(_) => format!("{} (changed)", d.name),
                     None => format!("{} (new)", d.name),
                 });
@@ -265,7 +281,8 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
                 let f = b.frame_mut(&fid).ok_or("That design is gone.")?;
                 (f.name, f.url) = (d.name.clone(), address(&made.url, &d.name));
                 (f.path, f.shot) = (Some(src.to_string_lossy().into_owned()), Some(shot));
-                (f.w, f.h, f.at, f.drawn) = (w, d.h, at, 1);
+                (f.w, f.h, f.drawn) = (w, d.h, 1);
+                f.at = if same { f.at } else { at };
                 (f.state, f.good, f.versions, f.version) = ("ready".into(), true, 0, 0);
                 (f.error, f.step, f.server) = (None, None, None);
             }
@@ -303,7 +320,7 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
 fn card(data: &Path, owner: &str, b: &Board) {
     let designs: Vec<Value> = (b.frames.iter())
         .filter(|f| f.kind == "direction" && !f.url.is_empty())
-        .map(|f| json!({"name": f.name, "frame": f.id, "url": f.url, "shot": f.shot, "w": f.w, "h": f.h}))
+        .map(|f| json!({"name": f.name, "frame": f.id, "url": f.url, "shot": f.shot, "w": f.w, "h": f.h, "at": f.at}))
         .collect();
     let screen = if b.screen == "phone" {
         "phone"

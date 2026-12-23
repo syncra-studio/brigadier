@@ -95,7 +95,7 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
   const drawn = board.frames.filter((f) => f.kind === "direction" && hasPage(f));
   const rest = board.frames.filter((f) => !drawn.includes(f));
   const built = rest.some((f) => f.kind === "built");
-  const designs = drawn.map(({ id: frame, name, url, shot, w, h }): BoardDesign => ({ name, frame, url, shot: shot ?? "", w, h }));
+  const designs = drawn.map(({ id: frame, name, url, shot, w, h, at }): BoardDesign => ({ name, frame, url, shot: shot ?? "", w, h, at }));
   const others = rest.length > 0 && <Frames key={`${featureId(board)}-frames`} board={board} frames={rest} />;
 
   return (
@@ -161,7 +161,7 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
 const s = StyleSheet.create({
   shot: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.control },
   changing: { opacity: 0.45 },
-  stage: { alignItems: "center", justifyContent: "center", backgroundColor: color.mockupStage },
+  stage: { alignItems: "center", justifyContent: "center", backgroundColor: color.card },
   meta: { paddingHorizontal: space(1), gap: 2 },
   page: { textAlign: "center", marginTop: space(2) },
   dot: { width: 8, height: 8, borderRadius: 4 },

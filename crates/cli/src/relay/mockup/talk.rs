@@ -99,6 +99,6 @@ fn unheard(data: &Path, owner: &str, wid: &str) {
 /// The picture the board has of frame `f`: its file.
 pub(super) fn shot(dir: &Path, f: &Frame) -> Option<PathBuf> {
     let att = f.shot.as_deref()?.split('?').next()?.rsplit('/').next()?;
-    let name = format!("{}.png", att.strip_prefix("board-")?);
-    Some(dir.join("attachments").join(att).join(name)).filter(|p| p.is_file())
+    let file = dir.join("attachments").join(att);
+    Some(file.join(format!("{}.png", f.id))).filter(|p| p.is_file())
 }

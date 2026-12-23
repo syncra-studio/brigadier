@@ -2,12 +2,12 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { COMMENT_WORDS, type DesignComment, type DesignPin, designPins } from "../../../shared/chips";
-import type { Board, BoardDesign, BoardScreen } from "../../../shared/mockup";
+import { type Board, type BoardDesign, type BoardScreen, shownOf } from "../../../shared/mockup";
 import type { PageMessage } from "../../../shared/design";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
-import { Check, Plus } from "../icons";
+import { Plus } from "../icons";
 import { Grid } from "../icons/tab";
 import { addChip, dropChips, useChips } from "../panel/chips";
 import { openTab } from "../shell/tab-store";
@@ -66,8 +66,8 @@ export function Pins({ session, board, design, live, commenting, active = true, 
       }}
     >
       {pins.map((each) => (
-        <button key={idOf(each)} type="button" data-x={each.x} data-y={each.y} aria-expanded={open === idOf(each)} aria-label={`Comment ${each.n}${each.chip ? ", not sent yet" : ""}: ${each.text}`} onClick={(event) => (fit(event.currentTarget, event.currentTarget.getBoundingClientRect().left), setOpen(open === idOf(each) ? null : idOf(each)))} className={cx(PIN, each.chip ? WAITING : SENT, "pointer-events-auto cursor-pointer focus-visible:focus-ring", each.state === "done" && "opacity-60")}>
-          {each.state === "done" ? <Check className="size-icon-xs" /> : each.n}
+        <button key={idOf(each)} type="button" data-x={each.x} data-y={each.y} aria-expanded={open === idOf(each)} aria-label={`Comment ${each.n}${each.chip ? ", not sent yet" : ""}: ${each.text}`} onClick={(event) => (fit(event.currentTarget, event.currentTarget.getBoundingClientRect().left), setOpen(open === idOf(each) ? null : idOf(each)))} className={cx(PIN, each.chip ? WAITING : SENT, "pointer-events-auto cursor-pointer focus-visible:focus-ring")}>
+          {each.n}
         </button>
       ))}
       {opened && (
@@ -114,7 +114,7 @@ export function DesignCard({ row, session, board, version, title, screen, design
   const feature = board.id ?? 0;
   const set = setKey(session, feature, version);
   const showing = useShowing(set);
-  const at = Math.max(0, designs.findIndex((each) => each.name === showing));
+  const at = shownOf(designs, showing);
   const design = designs[at]!;
   const [commenting, setCommenting] = useState(false);
   const [link, setLink] = useState<string | null>(null);

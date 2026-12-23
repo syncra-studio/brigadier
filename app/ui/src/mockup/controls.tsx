@@ -1,8 +1,8 @@
 // The row of controls under a set of designs, in the chat and side by side: which one, build it, comment on it, copy it.
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 
-import { frameWords, frameWork } from "../../../shared/board";
-import type { Board, BoardDesign, BoardFrame } from "../../../shared/mockup";
+import { buildOf } from "../../../shared/board";
+import type { Board, BoardDesign } from "../../../shared/mockup";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/menu";
@@ -29,17 +29,6 @@ export function CopyDesign({ shot }: { shot: string }) {
   // Copied as it's clicked; one that failed says so itself.
   const copy = () => (setCopied(true), void copyImage(shot).then((done) => done || setCopied(false)));
   return <Round tooltip={copied ? "Copied" : "Copy as image"} disabled={!shot} onClick={copy}>{copied ? <Check className="animate-copied-in motion-reduce:animate-none" /> : <Copy />}</Round>;
-}
-
-/** A design's build as its button says it, from the board alone. */
-function buildOf(board: Board | null, design: BoardDesign): { says: "Build" | "Building" | "Waiting" | "Built" | "Try again" | "Continue"; frame?: BoardFrame; words?: string } {
-  if (board?.picked !== design.frame) return { says: "Build" };
-  const frame = board.frames.findLast((f) => f.kind === "built");
-  if (!frame) return { says: "Building" };
-  const work = frameWork(board, frame);
-  if (work === "waiting") return { says: "Waiting", frame, words: frameWords(board, frame) };
-  if (work) return { says: "Building", frame };
-  return { says: frame.state === "ready" ? "Built" : frame.state === "failed" ? "Try again" : "Continue", frame };
 }
 
 /** Whether a card's design is still the newest of its frame: one drawn again since has its own card further down. */
