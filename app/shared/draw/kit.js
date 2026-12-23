@@ -3,6 +3,8 @@
 (() => {
   const NARROW = 480;
   const STATE_BYTES = 16384;
+  /** A picture this wide or high opens large at a press; a smaller one, an icon or a logo, is part of what it's in. */
+  const OPENS = 120;
   const SKIPPED = ["hidden", "submit", "button", "reset", "image", "file", "password"];
   const root = document.documentElement;
   const post = (type, more) => parent.postMessage({ brigadier: 1, type, ...more }, "*");
@@ -17,6 +19,7 @@
   let fields = {};
   let loaded = false;
   let locked = false;
+  let viewer = false;
   let checked = false;
   let failed = false;
   let waiting = 0;
@@ -56,7 +59,7 @@
   /** An element's own words, without the control, hint and error in it. */
   const words = (node) => {
     const copy = node?.cloneNode(true);
-    copy?.querySelectorAll("input, select, textarea, output, small, .error").forEach((each) => each.remove());
+    copy?.querySelectorAll("input, select, textarea, output, button, small, .error").forEach((each) => each.remove());
     return (text(copy) || text(node)).replace(/\s*(\*|:)$/, "");
   };
   /** The label around or for a control. Around an output too, the browser may give it to that instead. */
@@ -141,12 +144,33 @@
     }
   };
 
+  /** Marks the pictures a press opens in the app's viewer, where it has one. */
+  const openable = () => {
+    for (const each of document.images) {
+      const { width, height } = each.getBoundingClientRect();
+      const opens = viewer && Math.max(width, height) >= OPENS && !each.closest("button, a");
+      if (opens === each.hasAttribute("data-opens")) continue;
+      each.toggleAttribute("data-opens", opens);
+      if (opens) Object.assign(each, { tabIndex: 0, role: "button" });
+      else for (const name of ["tabindex", "role"]) each.removeAttribute(name);
+    }
+  };
+  /** A press on such a picture: large in the app, with the page's others. In a choice it chooses nothing. */
+  const view = (event) => {
+    const all = [...document.querySelectorAll("img[data-opens]")];
+    const at = all.indexOf(event.target);
+    if (at < 0 || event.defaultPrevented) return;
+    event.preventDefault();
+    post("picture", { at, images: all.map(({ alt, src }) => ({ name: alt.slice(0, 200), url: src })) });
+  };
+
   const size = () => {
     root.toggleAttribute("data-narrow", innerWidth < NARROW);
     // Out of view it has no height to tell.
     if (!document.body?.checkVisibility()) return;
+    openable();
     // With the room a sideways scrollbar takes.
-    tell("height", { px: Math.ceil(document.body.getBoundingClientRect().height) + Math.max(0, innerHeight - root.clientHeight) });
+    tell("height", { px: Math.ceil(document.body.getBoundingClientRect().height) + Math.max(0, innerHeight - root.clientHeight), wide: Boolean(document.querySelector(".full")) });
   };
 
   const sync = () => {
@@ -234,6 +258,8 @@
   // Nothing in the page may leave it: Enter in a field is no Send.
   addEventListener("submit", (event) => event.preventDefault());
   addEventListener("input", ({ isTrusted, target }) => isTrusted && delete fields[target.name || target.id]);
+  addEventListener("click", view);
+  addEventListener("keydown", (event) => (event.key === "Enter" || event.key === " ") && view(event));
   for (const type of ["input", "change", "click", "keyup"]) addEventListener(type, later);
 
   addEventListener("message", ({ source, data }) => {
@@ -241,6 +267,8 @@
     if (data.type === "init") {
       paint(data.theme);
       load(data.state);
+      viewer = data.pictures === true;
+      size();
       // The app waits for values after init, also when nothing changed.
       delete sent.values;
       sync();

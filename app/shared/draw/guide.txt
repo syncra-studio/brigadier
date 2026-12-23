@@ -10,6 +10,8 @@ Draw when seeing or trying it beats reading it:
 - a comparison worth sorting, or a form: several answers, or one from a few choices
 
 Don't draw a short answer, prose, a list or a small plain table: write it in the reply. One open question: just ask it.
+Pictures only to look at go in the reply, one after another as ![name](/full/path.png): the app makes them a grid that
+opens large. To choose between pictures, draw a form and lay it out for those pictures: see Pictures in 4.
 Never draw for decoration. One drawing answers one question: leave out the rest.
 
 2. THREE STEPS
@@ -25,7 +27,7 @@ Never draw for decoration. One drawing answers one question: leave out the rest.
 
 3. RULES
 
-- Write a fragment only: no html, head or body tag. Your own <style> and <script> are fine. At most 256 KB.
+- Write a fragment only: no html, head or body tag. Your own <style> and <script> are fine. At most 4 MB.
 - Write real HTML, not text with \n or \" in it.
 - No network: no remote script, style, font or picture, no links, no fetch. A picture must be a data: address in the
   file. Draw with SVG or HTML, not canvas.
@@ -59,6 +61,7 @@ Layout
   .box      a quiet box around a part
   .scroll   around a big table, to scroll it sideways
   .wide     hidden when narrow
+  .full     on a form: as wide as the reply. Without it a form is a narrow card, right for plain fields
 
 Buttons
   <button>Add</button>       <button class="quiet">Back</button>
@@ -85,6 +88,18 @@ One of several
   Each group sits in a <fieldset>, the question its <legend>. To choose several: type="checkbox", one name;
   required on the first asks for at least one.
   In a tool: buttons with aria-pressed, as class="choice" or in a .segmented.
+
+Pictures
+  An <img> gets only round corners and never overflows. The layout is yours, made for these pictures: how many, their
+  shape, what the user compares in them. Your own CSS wins over the kit's, also on a .choice.
+  - Side by side where they fit, all in view at once if they can be, never one long column in a wide reply.
+  - Each picture, its control and its words are one part. A press on the control, the words or the space around them
+    chooses. A press on the picture opens it large in the app's own viewer, with the page's others: that comes by
+    itself, so add no button for it. One under 120 px, such as an icon or a logo, doesn't open: a press on it chooses.
+  - Shown whole, big enough to tell apart. Pictures of different shapes still line up.
+  - Many of them: smaller, more to a row, short words, so few screens hold them all. Over about 40, sort them into
+    named groups, or ask first what to leave out. Leave none out without saying so.
+  Make the files webp: about 1200 px wide for a few, 800 for twenty or more, together under 2.8 MB.
 
 Figures
   <div class="stat">Interest <b>4,349</b></div>    class="stat big" for the number that matters most

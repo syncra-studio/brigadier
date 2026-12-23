@@ -25,8 +25,8 @@ export async function copyImage(url: string): Promise<void> {
 
 /** Saves a copy of a sent image where the user picks, starting in Downloads, as the old viewer's Download. */
 export async function downloadImage(image: ViewerImage): Promise<void> {
-  // One drawn here (a diagram) is no sent file: the window's own download asks where, as Electron does by default.
-  if (image.url.startsWith("blob:")) return void Object.assign(document.createElement("a"), { href: image.url, download: image.name }).click();
+  // One drawn here (a diagram, a drawing's picture) is no sent file: the window's own download asks where, as Electron does by default.
+  if (/^(blob|data):/.test(image.url)) return void Object.assign(document.createElement("a"), { href: image.url, download: image.name }).click();
   try {
     await window.brigadier?.saveAttachment(new URL(image.url, location.href).pathname, image.name || "image");
   } catch {

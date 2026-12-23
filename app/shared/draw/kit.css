@@ -263,7 +263,8 @@ label {
   flex-direction: column;
   gap: var(--spacing);
 }
-label:has(> :is([type="checkbox"], [type="radio"])) {
+/* No stronger than a plain label, so one class of the page's own can lay it out anew. */
+label:where(:has(> :is([type="checkbox"], [type="radio"]))) {
   flex-direction: row;
   align-items: start;
   gap: calc(var(--spacing) * 2);
@@ -506,8 +507,7 @@ label:is(.segmented > *) {
 }
 
 /* A choice with a line about it: a label around a radio or checkbox, or a button. */
-.choice,
-label.choice:has(> *) {
+.choice {
   display: flex;
   min-block-size: 0;
   flex: 0 1 auto;
@@ -634,6 +634,18 @@ th[aria-sort="ascending"] button::after {
 }
 th[aria-sort="descending"] button::after {
   content: "↓";
+}
+
+/* Pictures. How they sit is the page's own; a press opens one that isn't small (kit.js). */
+img {
+  display: block;
+  max-inline-size: -webkit-fill-available;
+  max-inline-size: stretch;
+  block-size: auto;
+  border-radius: var(--radius-control);
+}
+img[data-opens] {
+  cursor: zoom-in;
 }
 
 /* Drawing. The four chart colours in the app's order, and the quiet one for what isn't the point. */

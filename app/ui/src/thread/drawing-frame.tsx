@@ -7,14 +7,17 @@ import { KeptHold } from "./kept";
 /** How long a page has to say it started. */
 const START_MS = 10_000;
 
-/** What a page filled in, by drawing, and its height, by revision: a frame that comes back starts from both. */
+/** What a page filled in, by drawing, and its height and width, by revision: a frame that comes back starts from them. */
 const states = new Map<string, string>();
-const heights = new Map<string, number>();
+const sizes = new Map<string, { px: number; wide: boolean }>();
 function keep<T>(map: Map<string, T>, key: string, value: T) {
   map.delete(key);
   map.set(key, value);
   if (map.size > 200) map.delete(map.keys().next().value!);
 }
+
+/** Whether a page last asked for the whole column. */
+export const wideOf = (src: string) => sizes.get(src)?.wide ?? false;
 
 /** The app's tokens as they stand, by their own names. */
 function themeNow(): DrawTheme {
@@ -52,7 +55,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, onSaid, onSilent
   onSaid: (said: FromPage) => void;
   onSilent: () => void;
 }) {
-  const [height, setHeight] = useState(() => heights.get(src));
+  const [height, setHeight] = useState(() => sizes.get(src)?.px);
   // The page reads its state from its window's name as it starts, and keeps it there itself over a reload.
   const [name] = useState(() => states.get(keptBy) ?? "");
   const hold = useContext(KeptHold);
@@ -60,14 +63,15 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, onSaid, onSilent
     if (said.type === "height") {
       // Grown by what the user does in it: it stays under their pointer, as a row they open does.
       if (said.px !== height && document.activeElement === ref.current) hold();
-      keep(heights, src, said.px);
+      keep(sizes, src, { px: said.px, wide: said.wide });
       setHeight(said.px);
+      onSaid(said);
     } else if (said.type === "state") keep(states, keptBy, said.state);
     // The thread hears it as over any other row: it scrolls by itself, but its listeners don't hear a frame's wheel.
     else if (said.type === "wheel") ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaX: said.x, deltaY: said.y, bubbles: true }));
     else {
       if (said.type === "ready") {
-        tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeNow() });
+        tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeNow(), pictures: true });
         if (locked) tell(ref.current, { type: "lock" });
       }
       onSaid(said);

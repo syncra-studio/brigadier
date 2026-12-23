@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 /// An answer's part in its message: `{id, values}`, or `{id, skip: true}`.
 pub const KEY: &str = "drawing";
-pub const MOST_PAGE: u64 = 256 << 10;
+/// Room for some forty pictures in the page itself.
+pub const MOST_PAGE: u64 = 4 << 20;
 const MOST_ANSWER: usize = 64 << 10;
 const MOST_VALUES: usize = 100;
 const MOST_NAME: usize = 200;

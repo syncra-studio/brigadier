@@ -43,7 +43,7 @@ export function partSteps(members: readonly Item[]): { surface: Surface | null; 
 
 // A verb's forms as [plain, -ing, -ed]. A doubled last letter is marked with +, an irregular past follows its slash.
 const VERBS =
-  "add adjust allow apply ask book/booked browse build/built capture change check choose/chose clear click close collect compare complete confirm connect copy count create delete download drag+ edit empty enter exercise expand explore fetch fill find/found finish fix follow get+/got go/went grab+ handle hide/hid hover import inspect install interact keep/kept launch list load locate log+ look make/made measure move navigate open paste pause play pick press preview publish read/read record refresh reload remove rename reopen reproduce rerun+/reran reset+/reset resize restart retry return review rotate run+/ran save scan+ screenshot scroll search see/saw select send/sent set+/set show/showed sign shut+/shut sort start stop+ submit swipe switch take/took tap+ test toggle tour trigger try turn type update upload use verify view visit wait walk watch write/wrote zoom";
+  "add adjust allow apply ask book/booked browse build/built capture change check choose/chose clear click close collect compare complete confirm connect copy count create delete download drag+ edit empty enter exercise expand explore fetch fill find/found finish fit+ fix follow get+/got go/went grab+ handle hide/hid hover import inspect install interact keep/kept launch list load locate log+ look make/made measure move navigate open paste pause play pick picture press preview publish read/read record refresh reload remove rename reopen reproduce rerun+/reran reset+/reset resize restart retry return review rotate run+/ran save scan+ screenshot scroll search see/saw select send/sent set+/set show/showed sign shut+/shut sort start stop+ submit swipe switch take/took tap+ test toggle tour trigger try turn type update upload use verify view visit wait walk watch write/wrote zoom";
 const FORMS = new Map<string, [string, string, string]>();
 for (const word of VERBS.split(" ")) {
   const [marked, past] = word.split("/") as [string, string?];
@@ -119,9 +119,6 @@ export function deviceOf(steps: readonly ToolStep[]): string | null {
   return null;
 }
 
-/** Why a step failed, as its command said it. */
-export const failureOf = (item: ToolStep) => item.output.trim().split("\n").pop()!.replace(/^error:\s*/i, "") || null;
-
 export const LIVE_WORDS = {
   browser: "Browser",
   computer: "Computer use",
@@ -131,8 +128,6 @@ export const LIVE_WORDS = {
   stopped: (what: string) => `${what} · stopped by you`,
   openTab: "Open the browser tab",
   handoffTab: "Open tab",
-  tryAgain: "Try again",
-  startServer: "Start the dev server, then try again.",
   inPip: "Shown in the pip",
   inPanel: "Open in the Devices panel",
   inWindow: "Open in its own window",

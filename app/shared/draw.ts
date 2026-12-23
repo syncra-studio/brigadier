@@ -18,18 +18,26 @@ export type Drawing = {
 
 export type DrawTheme = { scheme: "dark" | "light"; vars: Record<string, string> };
 
+export type DrawPicture = { name: string; url: string };
+
 export type FromPage =
   | { type: "ready" }
-  | { type: "height"; px: number }
+  /** `wide`: it asks for the reply's whole width. */
+  | { type: "height"; px: number; wide: boolean }
   | { type: "values"; values: DrawValue[]; valid: boolean }
   | { type: "ask"; text: string }
   | { type: "error"; message: string }
   | { type: "state"; state: string }
+  /** The user asked to see one of the page's pictures larger. */
+  | { type: "picture"; at: number; images: DrawPicture[] }
   | { type: "wheel"; x: number; y: number };
-export type ToPage = { type: "init"; state: string | null; theme: DrawTheme } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" };
+/** `pictures`: the app can show one larger. */
+export type ToPage = { type: "init"; state: string | null; theme: DrawTheme; pictures?: boolean } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" };
 
 const STATE_BYTES = 16 * 1024;
 const MAX_HEIGHT = 20_000;
+/** As much as a whole page may be (MOST_PAGE, crates/core/src/draw.rs). */
+const PICTURE_CHARS = 4 * 1024 * 1024;
 
 const words = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
 
@@ -43,6 +51,17 @@ function valuesOf(list: unknown): DrawValue[] | null {
   return values;
 }
 
+/** Pictures that are in the page itself: an address to fetch is none. */
+function picturesOf(list: unknown): DrawPicture[] | null {
+  if (!Array.isArray(list) || list.length > 100) return null;
+  const pictures: DrawPicture[] = [];
+  for (const each of list) {
+    if (!words(each?.name, 200) || !words(each.url, PICTURE_CHARS) || !each.url.startsWith("data:image/")) return null;
+    pictures.push({ name: each.name, url: each.url });
+  }
+  return pictures;
+}
+
 /** A page's message, or null for anything that isn't one of ours, whole and in size. */
 export function fromPage(data: unknown): FromPage | null {
   if (typeof data !== "object" || data === null) return null;
@@ -52,7 +71,7 @@ export function fromPage(data: unknown): FromPage | null {
     case "ready":
       return { type: "ready" };
     case "height":
-      return typeof said.px === "number" && said.px >= 0 && Number.isFinite(said.px) ? { type: "height", px: Math.min(Math.ceil(said.px), MAX_HEIGHT) } : null;
+      return typeof said.px === "number" && said.px >= 0 && Number.isFinite(said.px) ? { type: "height", px: Math.min(Math.ceil(said.px), MAX_HEIGHT), wide: said.wide === true } : null;
     case "values": {
       const values = valuesOf(said.values);
       return values && typeof said.valid === "boolean" ? { type: "values", values, valid: said.valid } : null;
@@ -63,6 +82,10 @@ export function fromPage(data: unknown): FromPage | null {
       return typeof said.message === "string" ? { type: "error", message: said.message.slice(0, 2_000) } : null;
     case "state":
       return words(said.state, STATE_BYTES) && new TextEncoder().encode(said.state).length <= STATE_BYTES ? { type: "state", state: said.state } : null;
+    case "picture": {
+      const images = picturesOf(said.images);
+      return images && typeof said.at === "number" && images[said.at] ? { type: "picture", at: said.at, images } : null;
+    }
     case "wheel":
       return Number.isFinite(said.x) && Number.isFinite(said.y) ? { type: "wheel", x: said.x as number, y: said.y as number } : null;
     default:

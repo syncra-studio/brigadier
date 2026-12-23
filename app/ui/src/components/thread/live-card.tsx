@@ -8,7 +8,6 @@ import { ArrowUpRight, ChevronRightAlt, Cursor, Globe, Phone } from "../../icons
 import { PictureInPicture } from "../../icons/note";
 import { usePanelMemory } from "../../panel/memory";
 import { daemonRun } from "../../session/composer";
-import { sendMessage } from "../../session/sent";
 import { ToolFixLine } from "../../session/tool-fix";
 import { allTabs, own, selectTab, useTabs } from "../../shell/tab-store";
 import type { Item, Turn } from "../../thread/item";
@@ -16,13 +15,13 @@ import { useKept } from "../../thread/kept";
 import { running } from "../../thread/lines";
 import { type PendingApproval, WAITING_FOR_YOU } from "../../../../shared/cards";
 import { sendAnswer } from "../../../../shared/cards-state";
-import { appName, appOf, deviceOf, failureOf, LIVE_WORDS as WORDS, siteOf, stepTitle, type Surface, type ToolStep, using } from "../../../../shared/live-work";
+import { appName, appOf, deviceOf, LIVE_WORDS as WORDS, siteOf, stepTitle, type Surface, type ToolStep, using } from "../../../../shared/live-work";
 import { liveLine } from "../../../../shared/session/turn";
+import { toolFixTarget } from "../../../../shared/thread-rows";
 import { toolFix } from "../../../../shared/words";
 import { Button } from "../button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { cx } from "../cx";
-import { ErrorLine } from "../error-line";
 import { Skeleton } from "../skeleton";
 import { StateDot } from "../state-dot";
 import { useAppIcon, usePicture } from "./live-picture";
@@ -120,23 +119,17 @@ export function WorkRun({ surface, ...run }: Run & { surface: Surface }) {
 /** The running step, else the last one: what the card's title says. */
 const titled = (tools: ToolStep[]) => tools.findLast(running) ?? tools.at(-1)!;
 
-/** A run that's over: its row, or a card saying why its last step failed while its turn still goes. */
-function Over({ steps, tools, turn, keep, opened, draw, icon, picture, what, uses, hint }: Shown & { icon: ReactNode; picture?: string; what: string; uses: string; hint?: string }) {
-  const at = useContext(SessionOfThread);
+/** A run that's over: its row, or a card while its turn goes when only the user can fix why its last step failed. Any other
+ * failure is the agent's to get past. */
+function Over({ steps, tools, turn, keep, opened, draw, icon, picture, what, uses }: Shown & { icon: ReactNode; picture?: string; what: string; uses: string }) {
   const [open, setOpen] = useKept(`${keep}:work`);
   const step = tools.at(-1)!;
   const command = step.command ?? step.input;
-  if (step.progress === "failed" && turn?.status === "running") {
-    const fix = toolFix(command, step.output);
-    const again = !fix && at && !at.offline && (
-      <Button variant="outline" size="xs" onClick={() => void sendMessage(daemonRun, at.id, `Run \`${command}\` again.`)}>
-        {WORDS.tryAgain}
-      </Button>
-    );
+  const fix = step.progress === "failed" && turn?.status === "running" ? toolFix(command, step.output) : null;
+  if (fix && toolFixTarget(fix) !== "retry") {
     return (
-      <LiveCard icon={icon} title={stepTitle(step)} using={uses} action={again}>
-        {fix ? <ToolFixLine fix={fix} command={command} /> : <ErrorLine error={failureOf(step)} className="mt-1.5 line-clamp-3" />}
-        {!fix && hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      <LiveCard icon={icon} title={stepTitle(step)} using={uses}>
+        <ToolFixLine fix={fix} command={command} />
       </LiveCard>
     );
   }
@@ -179,7 +172,7 @@ function BrowserRun(run: Shown) {
   // A tab in front covers the chat: no pictures of it meanwhile.
   const picture = usePicture(keep, live && tab && active !== tab.id ? { tab: tab.id } : null);
   const uses = WORDS.usingBrowser(site ?? (live && url && URL.canParse(url) ? new URL(url).host : null));
-  if (!live) return <Over {...run} icon={<Globe />} picture={picture} what={WORDS.browser} uses={uses} hint={/^(?:localhost|127\.0\.0\.1)\b/.test(site ?? "") ? WORDS.startServer : undefined} />;
+  if (!live) return <Over {...run} icon={<Globe />} picture={picture} what={WORDS.browser} uses={uses} />;
   return <LiveCard icon={<Globe />} title={stepTitle(step, true)} using={uses} live={moves} picture={picture} starting={opening || tab !== undefined} onOpen={tab && (() => selectTab(owner, tab.id))} openLabel={WORDS.openTab} />;
 }
 

@@ -5,14 +5,16 @@ import { useAnswering } from "../../../shared/draw-answer";
 import { liveLine } from "../../../shared/session/turn";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
+import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
+import { viewImage } from "../components/image-viewer";
 import { SettingsCard } from "../components/settings-card";
 import { useRowState } from "../daemon";
 import { daemonRun, failure } from "../session/composer";
 import { sendMessage, useOnItsWay } from "../session/sent";
 import { useSettings } from "../settings/api";
 import { AnsweredCard } from "./drawing-answer";
-import { DrawingFrame, pressedIn, tell } from "./drawing-frame";
+import { DrawingFrame, pressedIn, tell, wideOf } from "./drawing-frame";
 import type { Item } from "./item";
 
 type Row = { item: Extract<Item, { kind: "drawing" }> };
@@ -60,6 +62,8 @@ export function DrawingRow({ item }: Row) {
   const [broken, setBroken] = useState(0);
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
+  const src = `mockup://${session}/${drawing}/${rev}`;
+  const [wide, setWide] = useState(() => wideOf(src));
   const frame = useRef<HTMLIFrameElement>(null);
 
   const box = useRef<HTMLDivElement>(null);
@@ -85,13 +89,15 @@ export function DrawingRow({ item }: Row) {
   };
   const onSaid = (said: FromPage) => {
     if (said.type === "error") fail(said.message);
+    else if (said.type === "height") setWide(said.wide);
     else if (said.type === "values") {
       setFilled({ rev, values: said.values, valid: said.valid });
       if (said.valid) setMissing(false);
     } else if (said.type === "ask" && able) void pressedIn(frame.current).then((pressed) => pressed && void sendMessage(daemonRun, able, said.text));
+    else if (said.type === "picture") void pressedIn(frame.current).then((pressed) => pressed && viewImage(said.images, said.at));
   };
   const page = (
-    <DrawingFrame key={rev} ref={frame} src={`mockup://${session}/${drawing}/${rev}`} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
+    <DrawingFrame key={rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
   );
   if (!ask) {
     return (
@@ -128,7 +134,7 @@ export function DrawingRow({ item }: Row) {
     );
   } else if (!item.inherited) foot = <p className="text-sm text-muted-foreground">{D.reconnect}</p>;
   return (
-    <div ref={box} tabIndex={-1} role="group" aria-label={title} className="max-w-card-narrow min-w-0 outline-none">
+    <div ref={box} tabIndex={-1} role="group" aria-label={title} className={cx("min-w-0 outline-none", !wide && "max-w-card-narrow")}>
       <SettingsCard padded split={false}>
         <h4 className="text-base font-medium wrap-anywhere">{title}</h4>
         {page}
