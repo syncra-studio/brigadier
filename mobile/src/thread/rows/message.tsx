@@ -284,7 +284,7 @@ export function ThinkingLine({ heading, turn }: { heading?: string | null; turn:
   const words = heading || workingWord(turn);
   return (
     <View accessibilityLiveRegion="polite" style={s.line}>
-      <WorkingMark />
+      <Swap name="mark" live><WorkingMark /></Swap>
       <Swap name={words} live style={s.shrink}><Live>{words}</Live></Swap>
     </View>
   );
