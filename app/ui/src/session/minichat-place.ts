@@ -60,7 +60,8 @@ function follow(event: PointerEvent<HTMLElement>, { start, move, drop }: { start
   el.addEventListener("lostpointercapture", over);
 }
 
-export function useMinichatPlace(open: boolean) {
+/** `active`: its tab is the one shown. A hidden tab's chat catches up once shown: Chromium crashes when its thread restyles there. */
+export function useMinichatPlace(open: boolean, active: boolean) {
   const tab = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const ball = useRef<HTMLButtonElement>(null);
@@ -70,7 +71,9 @@ export function useMinichatPlace(open: boolean) {
   /** What had the keyboard as the chat was folded here. */
   const keyboard = useRef<HTMLElement | null>(null);
   const turned = useRef<"mouse" | "keys" | null>(null);
-  const folded = useSyncExternalStore(subscribe, () => place.folded);
+  const seen = useRef(place.folded);
+  const folded = useSyncExternalStore(subscribe, () => (active ? place.folded : seen.current));
+  seen.current = folded;
 
   /** How far the visible card stands in from its box's sides, past the margin it keeps. */
   const inset = () => {
@@ -99,7 +102,7 @@ export function useMinichatPlace(open: boolean) {
   /** Puts the card and the ball where they belong, wholly inside the tab. */
   const fit = () => {
     const el = card.current;
-    if (!el || !tab.current || dragging.current) return;
+    if (!active || !el || !tab.current || dragging.current) return;
     const { width, whole, height } = room();
     if (!width || !height) return;
     const spot = place.card;
@@ -137,7 +140,7 @@ export function useMinichatPlace(open: boolean) {
   useLayoutEffect(() => {
     latest.current();
     // Closed again, it may stand where the other side has more room.
-    if (wasOpen.current && !open && place.card && card.current) put({ card: spotAt(inTab(card.current)) });
+    if (active && wasOpen.current && !open && place.card && card.current) put({ card: spotAt(inTab(card.current)) });
     wasOpen.current = open;
   });
   useEffect(() => {
