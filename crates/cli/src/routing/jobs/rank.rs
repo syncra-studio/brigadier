@@ -53,14 +53,41 @@ fn best_access_tier(
         .min()
 }
 
+/// Whether another agent, the maker's own, has models here in access tier `tier`: its models are
+/// picked there, never through `a`.
+fn at_home_elsewhere(
+    rules: &[Value],
+    groups: &[Value],
+    a: &dyn adapters::Adapter,
+    id: &str,
+    tier: u8,
+    draw: bool,
+) -> bool {
+    let own = |x: &dyn adapters::Adapter| x.accounts().map(|acc| acc.vendor);
+    let Some(maker) = a.maker(id).filter(|mk| own(a) != Some(*mk)) else {
+        return false;
+    };
+    (adapters::all().into_iter())
+        .filter(|x| own(*x) == Some(maker))
+        .filter_map(|x| {
+            Some(allowed_models(
+                rules,
+                x.name(),
+                models_of(groups, x.name())?,
+            ))
+        })
+        .flatten()
+        .any(|m| access_tier(m) == tier && (!draw || makes_images(m)))
+}
+
 /// Whether `e` belongs to the best available plan access tier for `job_id` (static-seeded agents
-/// and empty catalogs pass), and for `quick` is one it compares.
+/// and empty catalogs pass) on its maker's own agent where there is one, and for `quick` is one it
+/// compares.
 pub(super) fn in_best_tier(rules: &[Value], groups: &[Value], job_id: &str, e: &Value) -> bool {
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
     let draw = job_id == IMAGES_ID;
-    if !draw
-        && adapters::get(agent).is_some_and(|a| a.seeds().iter().any(|(jid, ..)| *jid == job_id))
-    {
+    let a = adapters::get(agent);
+    if !draw && a.is_some_and(|a| a.seeds().iter().any(|(jid, ..)| *jid == job_id)) {
         return true;
     }
     let Some(tier) = best_access_tier(rules, groups, (!draw).then_some(job_id), draw) else {
@@ -68,6 +95,7 @@ pub(super) fn in_best_tier(rules: &[Value], groups: &[Value], job_id: &str, e: &
     };
     let same = |x: &Value| x["agent"] == e["agent"] && x["model"] == e["model"];
     model_of(groups, agent, id).is_some_and(|m| access_tier(m) == tier)
+        && !a.is_some_and(|a| at_home_elsewhere(rules, groups, a, id, tier, draw))
         && (job_id != QUICK_ID || rank_job(rules, groups, job_id).iter().any(same))
 }
 
@@ -156,9 +184,10 @@ fn cmp_opt_score(a: (Option<f64>, bool, usize), b: (Option<f64>, bool, usize)) -
 }
 
 /// Ranks default job entries from cached benchmark scores matched to each enabled agent's live
-/// catalog, skipping barred models. Static adapter seeds (the test agent) keep their explicit
-/// order; real agents without a comparable score fall back to their allowed CLI default. `quick`
-/// compares only each agent's small fast model, and the defaults only where no agent has one.
+/// catalog, skipping barred models and those their maker's own agent has here. Static adapter seeds
+/// (the test agent) keep their explicit order; real agents without a comparable score fall back to
+/// their allowed CLI default. `quick` compares only each agent's small fast model, and the defaults
+/// only where no agent has one.
 pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<Value> {
     let board = load(&active_dir());
     let mut static_entries: Vec<(u8, usize, Value)> = Vec::new();
@@ -204,7 +233,10 @@ pub(super) fn rank_job(rules: &[Value], groups: &[Value], job_id: &str) -> Vec<V
         };
         let mut allowed = allowed_models(rules, a.name(), ms);
         if let Some(tier) = best_tier {
-            allowed.retain(|m| access_tier(m) == tier);
+            allowed.retain(|m| {
+                access_tier(m) == tier
+                    && !at_home_elsewhere(rules, groups, a, str_of(m, "id"), tier, false)
+            });
         }
         if allowed.is_empty() {
             continue;

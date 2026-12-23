@@ -399,7 +399,7 @@ pub(in crate::routing) fn answer(
             }
             if !rank::in_best_tier(&rules, groups, job, &from) {
                 return Err(format!(
-                    "Brigadier tries plan models first, then paid, free and local ones. To keep {gone}, choose {name}'s models yourself."
+                    "Brigadier tries plan models first, then paid, free and local ones, each on its maker's own agent. To keep {gone}, choose {name}'s models yourself."
                 ));
             }
             add(&mut rec, "back", vec![key(groups, &to)]);

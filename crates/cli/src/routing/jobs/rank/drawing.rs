@@ -25,7 +25,13 @@ pub(in crate::routing::jobs) fn rank_drawing(
         };
         let all_draw: Vec<&Value> = allowed_models(rules, a.name(), ms)
             .into_iter()
-            .filter(|m| makes_images(m) && best_tier.is_none_or(|t| access_tier(m) == t))
+            .filter(|m| makes_images(m))
+            .filter(|m| {
+                best_tier.is_none_or(|t| {
+                    access_tier(m) == t
+                        && !at_home_elsewhere(rules, groups, a, str_of(m, "id"), t, true)
+                })
+            })
             .collect();
         if all_draw.is_empty() {
             continue;
