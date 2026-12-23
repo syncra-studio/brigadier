@@ -29,11 +29,13 @@ use windows as os;
 #[cfg(windows)]
 pub use windows::*;
 
+type ArgsAndEnv = (Vec<String>, Vec<String>);
+
 #[derive(Default)]
 struct Pass {
     exe: HashMap<i32, Option<PathBuf>>,
     argv: HashMap<i32, Option<Vec<String>>>,
-    args: HashMap<i32, Option<(Vec<String>, Vec<String>)>>,
+    args: HashMap<i32, Option<ArgsAndEnv>>,
     stdio: HashMap<i32, Option<[u64; 2]>>,
     canon: HashMap<PathBuf, PathBuf>,
     shared: HashMap<(PathBuf, i32, u64), bool>,
@@ -113,7 +115,7 @@ pub fn argv(pid: i32) -> Option<Vec<String>> {
 }
 
 /// A process's arguments and environment, cached within an active pass scope.
-pub fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
+pub fn args(pid: i32) -> Option<ArgsAndEnv> {
     if let Some(hit) = PASS.with(|c| c.borrow().as_ref().and_then(|p| p.args.get(&pid).cloned())) {
         return hit;
     }
