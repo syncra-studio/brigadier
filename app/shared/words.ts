@@ -264,7 +264,7 @@ function workWords(turn: Turn, work: Work | undefined, now: number, fold?: WorkF
   const kind = fold?.kind ?? foldKind(turn, work);
   // The actions turned down in it, beside the time (D487).
   const denied = fold ? fold.denied : (turn.denied ?? work?.denied);
-  return `${going ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
+  return `${going ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${fold?.silent ? " · no reply needed" : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
 }
 
 /** Held this long with no word from what holds it, its header says so; no Stop, no limit [D552]. */

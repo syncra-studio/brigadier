@@ -235,7 +235,14 @@ impl Thread {
         if let Some((status, ended)) = settled {
             let free: Vec<usize> = (0..body.len()).filter(|&i| vis[i] && !kept[i]).collect();
             let drawn = |i: usize| vis[i] && !matches!(kind(row(i)), "reasoning" | "group");
-            if (0..body.len()).any(drawn) {
+            // Another session's message its agent took and had nothing to say to: the header says so,
+            // over no work at all too, or the message looks ignored.
+            let silent = status == "done"
+                && kept_ns.is_empty()
+                && rows[..start]
+                    .iter()
+                    .any(|&at| items[at]["origin"] == "peer");
+            if silent || (0..body.len()).any(drawn) {
                 // The header it showed live stays, over an empty span when nothing folds.
                 let works = free.iter().any(|&i| real(row(i)));
                 let b = free.last().filter(|_| works).map_or(first - 1, |&i| n(i));
@@ -258,6 +265,9 @@ impl Thread {
                 }
                 if denied > 0 {
                     fold["denied"] = denied.into();
+                }
+                if silent {
+                    fold["silent"] = true.into();
                 }
                 if matches!(fold_kind, "stopped" | "failed") {
                     fold["openWhenLatest"] = true.into();

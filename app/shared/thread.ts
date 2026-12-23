@@ -110,7 +110,7 @@ export type Work = { turnId: string; ms: number; folded: [number, number]; kept?
 export type FoldKind = "work" | "continued" | "stopped" | "failed";
 
 /** One fold of a turn's work; `openWhenLatest`: opened while its turn is the newest (a stop or a failure). */
-export type WorkFold = { id: string; kind: FoldKind; ms: number; waitedMs?: number; folded: [number, number]; kept?: number[]; denied?: number; openWhenLatest?: boolean };
+export type WorkFold = { id: string; kind: FoldKind; ms: number; waitedMs?: number; folded: [number, number]; kept?: number[]; denied?: number; openWhenLatest?: boolean; /** Another session's message its agent had nothing to answer. */ silent?: boolean };
 
 /** How far an action has got. */
 export type Progress = "pending" | "running" | "done" | "failed" | "cancelled";
