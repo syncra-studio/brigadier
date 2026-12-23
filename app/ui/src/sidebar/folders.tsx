@@ -12,7 +12,7 @@ import { newSession } from "../home/start";
 import { ChatCompose, DotsHorizontal, FolderOpen, FolderPlus, Pencil, Pin, Search, Trash, Unpin } from "../icons";
 import { store } from "../onboarding/api";
 import { Count, Drawer, LiveIcon, useLive } from "./live";
-import { FolderShape, LivePeek, usePeek } from "./live-parts";
+import { FolderShape, InCard, LivePeek, usePeek } from "./live-parts";
 import { type DropZone, FOLDER_DRAG, heldFolder, litFolder } from "./drop";
 import { keepLast } from "./here";
 import { PinMenuItem } from "./pin-menu";
@@ -76,14 +76,16 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
   const lit = litFolder.use() === folder.id;
   const head = useRef<HTMLDivElement>(null);
   const { peek, onOpenChange, onPointerLeave, close, toggle } = usePeek(folder.open, () => openFolder(folder, !folder.open));
-  const live = useLive(folder, rows, props.row, depth + 1);
+  // A live one is a card, its steps its own.
+  const step = folder.live ? 0 : depth;
+  const live = useLive(folder, rows, props.row, step + 1);
   const hasCount = live?.count != null && live.count !== 0 && live.count !== "";
   const menu = <FolderMenuItems folder={folder} entry={entry} live={live} />;
   const icon = folder.live ? <LiveIcon live={folder.live} open={folder.open} /> : <FolderShape open={folder.open} />;
   // The open chat shows under its folder closed too.
   const kept = rows.find((each) => each.id === active);
   return (
-    <li data-folder-id={folder.id} data-live={live ? "" : undefined} className="flex flex-col">
+    <li data-folder-id={folder.id} data-live={live ? "" : undefined} className={cx("flex flex-col", live && "live-card")}>
       <Popover open={peek && (!live || live.items.length > 0)} onOpenChange={onOpenChange}>
         <ContextMenu>
           <ContextMenuTrigger
@@ -110,7 +112,7 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
             }
           >
             {naming ? (
-              <NameField folder={folder} depth={depth} />
+              <NameField folder={folder} depth={step} />
             ) : (
               <Tooltip disabled={!live?.tip || (peek && live.items.length > 0)}>
                 <TooltipTrigger
@@ -118,17 +120,17 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
                     <NavRow
                       aria-expanded={folder.open}
                       onClick={toggle}
-                      {...stepIn(depth)}
+                      {...stepIn(step)}
                       className={cx(folder.pinned ? "group-hover/row:pe-15 group-has-data-popup-open/row:pe-15" : "group-hover/row:pe-8 group-has-data-popup-open/row:pe-8", lit && "bg-fill-active")}
                     />
                   }
                 >
                   {icon}
-                  <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+                  <span className={cx("min-w-0 flex-1 truncate", live && "font-semibold")}>{folder.name}</span>
                   {(!folder.open || hasCount) && (
                     <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
-                      {hasCount && <Count>{live!.count!}</Count>}
                       {!folder.open && (live?.mark ?? <Rolled rows={rows} active={active} />)}
+                      {hasCount && <Count>{live!.count!}</Count>}
                     </span>
                   )}
                 </TooltipTrigger>
@@ -159,8 +161,8 @@ export function FolderItem({ entry, depth, ...props }: Omit<LevelProps, "project
           <Peek folder={folder} rows={rows} anchor={head} row={props.row} onOpen={close} />
         )}
       </Popover>
-      <Drawer open={folder.open} under rest={kept && { id: kept.id, list: <ul className="flex flex-col gap-px">{props.row(kept, folder.project === null, depth + 1)}</ul> }}>
-        {live ? <ul className="flex flex-col gap-px">{live.items}</ul> : <Level entries={entry.entries} parent={folder} depth={depth + 1} project={folder.project} zone={`f:${folder.id}`} {...props} />}
+      <Drawer open={folder.open} under rest={kept && { id: kept.id, list: <ul className="flex flex-col gap-px">{props.row(kept, folder.project === null, step + 1)}</ul> }}>
+        {live ? <ul className="flex flex-col"><InCard value>{live.items}</InCard></ul> : <Level entries={entry.entries} parent={folder} depth={depth + 1} project={folder.project} zone={`f:${folder.id}`} {...props} />}
       </Drawer>
     </li>
   );
