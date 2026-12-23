@@ -6,6 +6,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
+import { mathInText, mathOf } from "../../../app/shared/math";
 import { holdLink, openLink } from "../browser/links";
 import { color, fontWeight, leading, mono, radius, space, spacing, text as type } from "../theme";
 import { CodeBlock } from "./Code";
@@ -65,8 +66,10 @@ function InlineCode({ text }: { text: string }) {
       return chip ? <ChipWord key={at} chip={chip} /> : at % 2 || !piece ? null : <Fragment key={at}><Code text={piece} /></Fragment>;
     });
   }
-  const code = <Code text={text} />;
-  return inLink ? code : <RefWord word={codeWord(text)} plain={code} />;
+  // A formula shows as it was written: nothing here draws one.
+  const math = mathOf(text);
+  const code = <Code text={math?.source ?? text} />;
+  return math || inLink ? code : <RefWord word={codeWord(text)} plain={code} />;
 }
 
 /** A sent command or mention, in place as the desktop's ComposerChip: its kind's icon and its name, in its tone. */
@@ -328,8 +331,8 @@ function Pre({ node }: { node?: Node }) {
   }
   if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} base={base} keep={at} /> : <MessageFrame />;
   if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} base={base} keep={at} live={live} />;
-  if (fence.kind === "diagram") return <Diagram code={said} keep={at} />;
-  return <CodeBlock code={said} language={language} title={fence.title} keep={at} live={live} />;
+  if (fence.kind === "diagram") return <Diagram code={said} keep={at} live={live} />;
+  return <CodeBlock code={said} language={fence.kind === "math" ? "latex" : language} title={fence.kind === "code" ? fence.title : undefined} keep={at} live={live} />;
 }
 
 const components: Components = {
@@ -404,7 +407,7 @@ const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail
 /** `onLink`: where a web link opens, outside a thread (a PR's description); else Brigadier's browser over the thread. */
 export const Markdown = memo(function Markdown({ text, keep, style, bubble = false, streaming = false, onLink, chips }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void; /** The user's bubble's chips, its `chip:n` links. */ chips?: readonly Named[] }) {
   const base: TextStyle = useMemo(() => StyleSheet.flatten([st.text, style]) ?? st.text, [style]);
-  const source = useMemo(() => nestUnderItems(text), [text]);
+  const source = useMemo(() => nestUnderItems(bubble ? text : mathInText(text, streaming)), [text, bubble, streaming]);
   // Always split consistently so finishing a stream never unmounts/remounts code blocks, tables, diagrams, or inline images.
   // A block alone can't see the link definitions in the others, so each gets the ones it names; while the reply streams,
   // a fence still being written is left as it is (closing marks inside it would show as its text), else its last block settles.
