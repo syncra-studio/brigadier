@@ -25,8 +25,8 @@ export function TableView({ text, path, truncated }: { text: string; path: strin
     const columns = Array.from({ length: Math.min(all, COLUMNS) }, (_, at) => {
       const cells = sample.map((row) => row[at] ?? "");
       const longest = cells.reduce((most, cell) => Math.max(most, cell.length), (head[at] ?? "").length);
-      // In the theme's steps: about two a letter, and the cell's own padding.
-      return { width: Math.min(Math.max(longest, 5), 40) * 2 + 6, numeric: isNumeric(cells) };
+      // In the theme's steps: a digit's width a letter, and the cell's own padding.
+      return { width: Math.ceil(Math.min(Math.max(longest, 5), 40) * 2.25) + 6, numeric: isNumeric(cells) };
     });
     return { head, rows, columns, all };
   }, [text, path, truncated]);
