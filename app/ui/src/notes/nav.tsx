@@ -1,44 +1,24 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useDaemonStatus } from "../daemon";
-import { onNoteChange, useNoteChanges, useNoteRefresh } from "../note/run";
-import { useProjects } from "../projects/projects";
+import { showToast } from "../components/toast";
+import { onNoteChange, runNote, useNoteChanges, useNoteRefresh } from "../note/run";
 import { daemonRun, failure } from "../session/composer";
-import { HOME } from "../shell/tab-store";
-import { type Listed } from "../../../shared/notes";
-import { ALL, pickOf, setPick, subscribePick } from "./route";
+import { allTabs, closeTab, HOME } from "../shell/tab-store";
+import { dropNotePin, toggleNotePin } from "../sidebar/pins";
+import { type Listed, splitHead } from "../../../shared/notes";
+import { deletedNotes } from "./route";
 
 /* Shared per-project notes store and query hook, kept fresh as UI edits, tab focus, or agent turns land. */
 
 /** Projectless notes (`<data>/notes/`), matching mobile. */
 const NONE = "";
+/** How long a deleted note waits for Undo, as long as the list says it's gone. */
+const UNDO_MS = 12_000;
 /** Waits this long after typing before the search is asked, as the notes column does. */
 const SEARCH_AFTER_MS = 120;
 
 export type NoteRow = Listed & { project: string };
-
-function parseSavedPick(saved: string | null): string {
-  if (saved === null) return ALL;
-  try {
-    const parsed: unknown = JSON.parse(saved);
-    return typeof parsed === "string" ? parsed : ALL;
-  } catch {
-    return ALL;
-  }
-}
-
-/** The projects Notes shows, the kept pick (all when it's gone, the project removed), and their ids (including projectless `""`). */
-export function useNotesProjects() {
-  const projects = useProjects()?.filter((each) => !each.pending);
-  const saved = useSyncExternalStore(subscribePick, pickOf);
-  const pick = parseSavedPick(saved);
-  const project = pick === NONE || projects?.some((each) => each.id === pick) ? pick : ALL;
-  const ids = useMemo(
-    () => (projects ? (project === ALL ? [...projects.map((each) => each.id), NONE] : [project]) : []),
-    [projects, project],
-  );
-  return { projects, project, setPicked: setPick, ids };
-}
 
 const byNewest = (a: NoteRow, b: NoteRow) => Number(b.pinned) - Number(a.pinned) || b.at - a.at;
 
@@ -101,6 +81,35 @@ onNoteChange(({ note, project, owner, to }) => {
   }
 });
 
+// Notes on their way out: Rust deletes each once Undo is gone, or as the window closes.
+const leaving = new Map<string, () => void>();
+window.addEventListener("pagehide", () => leaving.forEach((now) => now()));
+
+/** Takes `note` out of every list and tab at once; what it returns brings it back, nothing of it lost. `pinned`: in the sidebar. */
+export function removeNote({ project, id, title, head }: NoteRow, pinned: boolean): () => void {
+  const back = () => {
+    window.clearTimeout(timer);
+    leaving.delete(id);
+    deletedNotes.delete(id);
+    if (pinned) toggleNotePin(project, id, title, splitHead(head).emoji);
+    notifyBuckets();
+  };
+  const now = () => {
+    window.clearTimeout(timer);
+    leaving.delete(id);
+    void runNote(HOME, project || null, ["delete", id], removeNote).then((reply) => reply.ok || (back(), showToast(failure(reply), { tone: "error" })));
+  };
+  const timer = window.setTimeout(now, UNDO_MS);
+  leaving.set(id, now);
+  deletedNotes.add(id);
+  dropNotePin(id);
+  for (const { owner, tab } of allTabs()) if (tab.kind === "note" && tab.target === id) closeTab(owner, tab.id);
+  notifyBuckets();
+  return back;
+}
+
+const kept = (row: NoteRow) => !deletedNotes.has(row.id);
+
 /** `projects`' notes, Rust's `note list` of each, matching `query`; refreshes on reconnect, tab focus, window focus and agent turns. */
 export function useNotes(projects: string[], query: string, active = true): { rows: NoteRow[] | null; error: string | null } {
   const words = query.trim();
@@ -150,12 +159,12 @@ export function useNotes(projects: string[], query: string, active = true): { ro
 
   return useMemo(() => {
     void tick;
-    if (words) return search.key === `${key}\0${words}` ? search : { rows: null, error: null };
+    if (words) return search.key === `${key}\0${words}` ? { ...search, rows: search.rows?.filter(kept) ?? null } : { rows: null, error: null };
     if (projects.length === 0) return { rows: null, error: null };
     const entries = projects.map((p) => buckets.get(p));
     if (entries.some((entry) => entry === undefined)) return { rows: null, error: null };
     const error = entries.find((entry) => entry?.error)?.error ?? null;
-    const rows = entries.flatMap((entry) => entry!.rows).toSorted(byNewest);
+    const rows = entries.flatMap((entry) => entry!.rows).filter(kept).toSorted(byNewest);
     return { rows, error };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, words, tick, search]);

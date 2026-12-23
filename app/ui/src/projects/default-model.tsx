@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 
 import { type ModelChoice, type ModelGroup, ModelPicker, type PickerProps } from "../components/composer/model-picker";
-import { TooltipIconButton } from "../components/icon-button";
 import { Select, SelectTrigger } from "../components/select";
 import { useAccounts } from "../accounts/api";
 import { useDaemon } from "../daemon";
-import { X } from "../icons";
 import { run } from "../onboarding/api";
 import { asGroups } from "../session/model";
 import { accountChoices, accountId } from "../../../shared/accounts";
@@ -14,8 +12,7 @@ import type { Project } from "./projects";
 
 /**
  * A project's default model, the composer's own picker in the row's Select look [D89]: a pick saves its agent, the account
- * it's on, its model and effort, which new chats here start on. With none saved it's Automatic, the project's last model;
- * the ✕ goes back to it.
+ * it's on, its model and effort, which new chats here start on. With none saved it's Automatic, the project's last model.
  */
 export function DefaultModel({ project, onSave }: { project: Project; onSave: (change: Partial<Project>, args: string[]) => void }) {
   const online = Boolean(useDaemon().daemon);
@@ -88,20 +85,15 @@ export function DefaultModel({ project, onSave }: { project: Project; onSave: (c
           accountPicker={accountPicker}
           align="end"
           trigger={({ children, ...props }) => (
-            <SelectTrigger {...props} label={label} className="flex-1">
+            <SelectTrigger {...props} label={label} className="max-w-44">
               {saved?.model ? children : unnamed}
             </SelectTrigger>
           )}
         />
       ) : (
-        <SelectTrigger label={label} disabled className="flex-1">
+        <SelectTrigger label={label} disabled className="max-w-44">
           {groups ? "No models yet" : "Reading models…"}
         </SelectTrigger>
-      )}
-      {saved && (
-        <TooltipIconButton tooltip={AUTOMATIC_AGENT.hint} size="icon-sm" onClick={() => onSave({ default_agent: null, default_account: null, default_model: null, default_effort: null }, ["--default-agent", "null"])}>
-          <X />
-        </TooltipIconButton>
       )}
     </>
   );

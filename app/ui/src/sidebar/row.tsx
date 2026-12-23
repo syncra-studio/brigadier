@@ -177,7 +177,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   project,
   active,
   badged = false,
-  canPin = true,
   indent = 0,
   offline = false,
   picked = false,
@@ -191,7 +190,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   project: Project | undefined;
   active: boolean;
   badged?: boolean;
-  canPin?: boolean;
   /** Steps in, under its group's name and its folders'. */
   indent?: number;
   /** The daemon is gone: the mark is its last known one, dimmed. */
@@ -275,7 +273,7 @@ export const SessionRowItem = memo(function SessionRowItem({
                 <DotsHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                <RowMenu row={row} project={project} canPin={canPin} menu={menu} onRename={onRename} />
+                <RowMenu row={row} project={project} menu={menu} onRename={onRename} />
               </DropdownMenuContent>
             </DropdownMenu>
             <ArchiveRowAction row={row} />
@@ -283,7 +281,7 @@ export const SessionRowItem = memo(function SessionRowItem({
         )}
       </ContextMenuTrigger>
       <ContextMenuContent>
-        <RowMenu row={row} project={project} canPin={canPin} menu={menu} onRename={onRename} />
+        <RowMenu row={row} project={project} menu={menu} onRename={onRename} />
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -321,6 +319,6 @@ function RowCard({ row, project, title, words }: { row: SessionRow; project: Pro
   );
 }
 
-function RowMenu({ row, project, canPin, menu, onRename }: { row: SessionRow; project: Project | undefined; canPin: boolean; menu?: ReactNode; onRename: (row: SessionRow) => void }) {
-  return menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} />;
+function RowMenu({ row, project, menu, onRename }: { row: SessionRow; project: Project | undefined; menu?: ReactNode; onRename: (row: SessionRow) => void }) {
+  return menu ?? <RowMenuItems row={row} project={project} onRename={() => onRename(row)} />;
 }

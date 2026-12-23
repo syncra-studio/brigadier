@@ -9,7 +9,7 @@ import { loaded, settled, wait } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentRun, agentShown } from "./hands";
 import { applyDevice, changeDev, clearDevice, customDevice, deviceByName, devOf, type DeviceSize, fitScale, hiddenDeviceBounds } from "./dev";
-import { agentPage, type BrowserBounds, focusPage, go, pageBounds } from "./layer";
+import { agentPage, type BrowserBounds, go, pageBounds } from "./layer";
 import { closeBrowserPage, loadStarts } from "./pages";
 import { askedOf, isPaused } from "./pause";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
@@ -167,7 +167,7 @@ export async function runFillSecret(
   }
   const { guest, element } = agentPage(tab);
   const started = Date.now();
-  const release = guardFocus(element, () => focusPage(null));
+  const release = guardFocus(element);
   let answer: unknown;
   try {
     answer = await window.brigadierShell.agent({

@@ -1,6 +1,6 @@
 import "../note/page.css";
 
-import { type ReactElement, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -8,7 +8,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { Segmented } from "../components/segmented";
 import { Slider } from "../components/slider";
-import { ChevronLeft, ChevronRight } from "../icons";
+import { ChevronLeft, ChevronRight, Pencil } from "../icons";
 import { ImageSquare } from "../icons/tab";
 import { Undo } from "../icons/thread";
 import { TAGS } from "./row";
@@ -136,6 +136,24 @@ export function IconPopover({ trigger, space, onIcon }: { trigger: ReactElement;
   );
 }
 
+/** The space's icon, large, opening its picker. */
+export function IconField({ space, onChange, children }: { space: Space; onChange: (part: Partial<Space>) => void; children: ReactNode }) {
+  return (
+    <IconPopover
+      space={space}
+      onIcon={(icon) => onChange({ icon })}
+      trigger={
+        <button type="button" aria-label="Choose icon" className="relative flex size-16 shrink-0 cursor-pointer items-center justify-center rounded-surface bg-fill-subtle hover:bg-fill focus-visible:focus-ring aria-expanded:bg-fill">
+          {children}
+          <span aria-hidden className="absolute -end-1 -bottom-1 flex size-5 items-center justify-center rounded-capsule border border-border bg-menu text-muted-foreground shadow-overlay">
+            <Pencil className="size-icon-xs" />
+          </span>
+        </button>
+      }
+    />
+  );
+}
+
 /** The pad: any hue across, deeper downwards; dragged, arrow keys too. Its ring shows a colour of your own. */
 function Pad({ look, onLook }: { look: Look; onLook: (part: Partial<Look>) => void }) {
   const pick = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -188,7 +206,7 @@ export function ThemePanel({ look, onLook }: { look: Look; onLook: (part: Partia
         <TooltipIconButton tooltip="Bright colours" size="icon-xs" disabled={page === 0} onClick={() => setPage(0)}>
           <ChevronLeft />
         </TooltipIconButton>
-        <div role="listbox" aria-label={page ? "Deep colours" : "Bright colours"} className="grid flex-1 grid-cols-10 justify-items-center">
+        <div role="radiogroup" aria-label={page ? "Deep colours" : "Bright colours"} className="grid flex-1 grid-cols-10 justify-items-center">
           {TAGS.map((_, index) => {
             const dot = { name: "", colour: index, depth: page ? DEEP : null };
             const chosen = preset === index && Boolean(look.depth) === Boolean(page);
@@ -196,9 +214,9 @@ export function ThemePanel({ look, onLook }: { look: Look; onLook: (part: Partia
               <button
                 key={index}
                 type="button"
-                role="option"
+                role="radio"
                 aria-label={lookName(dot)}
-                aria-selected={chosen}
+                aria-checked={chosen}
                 className="flex size-6 cursor-pointer items-center justify-center rounded-capsule hover:bg-fill focus-visible:focus-ring"
                 onClick={() => onLook({ colour: index, hue: null, depth: dot.depth })}
               >

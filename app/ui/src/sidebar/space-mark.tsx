@@ -37,9 +37,9 @@ const BADGE = "shrink-0 overflow-hidden rounded-badge";
 
 /**
  * A space's badge at `size`: its image, one of our icons on its tint, its emoji or initials (as a project's); not named
- * yet, its tint alone. `glyph`: our icon's size inside it.
+ * yet, its tint alone.
  */
-export function SpaceMark({ space, size = "size-4 text-badge", glyph = "size-3/4" }: { space: Pick<Space, "id" | "name" | "icon" | "colour">; size?: string; glyph?: string }) {
+export function SpaceMark({ space, size = "size-4 text-badge" }: { space: Pick<Space, "id" | "name" | "icon" | "colour">; size?: string }) {
   const [broken, setBroken] = useState<string>();
   const icon = space.icon === broken ? null : space.icon;
   const { kind, value } = iconOf(icon);
@@ -52,7 +52,7 @@ export function SpaceMark({ space, size = "size-4 text-badge", glyph = "size-3/4
   if (Glyph)
     return (
       <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center text-tile-ink", tint)}>
-        <Glyph className={glyph} />
+        <Glyph className="size-3/4" />
       </span>
     );
   if (!icon && !space.name.trim()) return <span aria-hidden className={cx(BADGE, size, tint)} />;

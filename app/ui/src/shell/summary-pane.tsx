@@ -90,6 +90,7 @@ function setCard(owner: string, change: Partial<Card>) {
   cards.set(owner, { ...cardOf(owner), ...change });
   for (const listener of listeners) listener();
 }
+export const closeFloating = (owner: string) => cardOf(owner).floating && setCard(owner, { floating: false });
 const useCard = (owner: string) => useSyncExternalStore(subscribe, () => cardOf(owner));
 const visible = (card: Card) => (card.layout === "float" ? card.floating : card.pinned);
 
@@ -122,8 +123,8 @@ export function toggleSummary() {
 }
 window.brigadier?.onMenu((command) => command === "toggle-summary" && toggleSummary());
 
-// Each card, pinned or floating: 300 wide, radius 16, its edge and faint shadow [D136].
-export const SURFACE = "pointer-events-auto flex w-75 max-w-full min-w-0 flex-col rounded-menu bg-popover p-3 shadow-summary";
+// Each card, pinned or floating: 300 wide, radius 16, the composer's fill, its own edge and faint shadow [D136].
+export const SURFACE = "pointer-events-auto flex w-75 max-w-full min-w-0 flex-col rounded-menu p-3 glass shadow-summary";
 
 /** The card's place, shrinking and fading in and out where it sits, inside the pane [D63, D67]; `shown` is all it's told. */
 function SummaryCard({ shown, settled = true, surface, children }: { shown: boolean; settled?: boolean; surface?: Ref<HTMLDivElement>; children?: ReactNode }) {

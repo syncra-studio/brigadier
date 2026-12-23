@@ -53,7 +53,9 @@ pub fn update<T>(
 ) -> Result<(Board, T), String> {
     let _lock = crate::projects::lock(&dir(session), "board.lock").map_err(|e| e.to_string())?;
     let mut board = read(session).ok_or("This chat has no Mockups board.")?;
+    let busy: Vec<u32> = (board.all().filter(|b| b.busy()).map(|b| b.id)).collect();
     let out = change(&mut board)?;
+    board.each(|b| b.unseen = !b.busy() && (b.unseen || busy.contains(&b.id)));
     write(session, &board).map_err(|e| format!("Could not save the Mockups board: {e}"))?;
     Ok((board, out))
 }

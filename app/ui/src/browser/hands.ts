@@ -2,7 +2,7 @@
 // goes in under the focus guard. The main process holds the debugger (main's browser/browserAgent.ts).
 import { devOf } from "./dev";
 import { guardFocus, userComposing } from "./focus-guard";
-import { agentPage, focusPage, loadPage, pageBounds, setPageAwake } from "./layer";
+import { agentPage, loadPage, pageBounds, setPageAwake } from "./layer";
 import { dropOverlay, glideTo, pressAt, raiseShield } from "./overlay";
 import { takeBackTab } from "./give";
 import { devToolsOpen, driverOf, isPaused, tellSeen, userUsed } from "./pause";
@@ -195,7 +195,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
 
   if (overtaken(id)) return { paused: "user" };
   if (userComposing()) return { error: COMPOSING };
-  const release = guardFocus(element, () => focusPage(null));
+  const release = guardFocus(element);
   try {
     const typed = await script(guest, { kind: "insert", target: op.target, text: op.text, page: wait.page, allowPassword: op.allowPassword });
     return typed && "error" in typed || op.submit !== true ? typed : await agent({ call: "enter", guest, frame: point.frame?.ref });
@@ -228,7 +228,7 @@ async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise
   const stop = stopOf(id, wait);
   if (stop) return stop;
   if (userComposing()) return { error: COMPOSING };
-  const release = guardFocus(element, () => focusPage(null));
+  const release = guardFocus(element);
   try {
     pressAt(id);
     return await agent({ call: "click", guest, x: at.x * input, y: at.y * input, look: at, confirm: op.confirm === true });
@@ -246,7 +246,7 @@ async function press(id: string, op: Answer, wait: Wait): Promise<unknown> {
   if (stop) return stop;
   if (userComposing()) return { error: "The user is typing with an input method in Brigadier, so no key was sent, to keep their unfinished text. Try again in a moment." };
   show(id, op, looked);
-  const release = guardFocus(element, () => focusPage(null));
+  const release = guardFocus(element);
   try {
     return await agent({ call: "key", guest, key: op.key, modifiers: op.modifiers, allowPassword: op.allowPassword === true, frame: looked.frame });
   } finally {

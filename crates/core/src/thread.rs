@@ -211,6 +211,8 @@ pub struct Thread {
     /// The thought still being written, by index, until its whole text comes [D6].
     #[serde(default)]
     thinking: Option<usize>,
+    #[serde(default)]
+    steps: changes::Steps,
 }
 
 impl Thread {

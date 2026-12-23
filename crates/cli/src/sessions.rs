@@ -349,7 +349,7 @@ pub(crate) fn working(data: &Path, id: &str, all: &[procs::Proc]) -> bool {
 const SIZE_FOR: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// Bytes a folder takes on disk, its links not followed, and whether `by` cut the count short.
-fn size(path: &Path, by: std::time::Instant) -> (u64, bool) {
+pub(crate) fn size(path: &Path, by: std::time::Instant) -> (u64, bool) {
     let mut stack = vec![path.to_path_buf()];
     let mut total = 0;
     while let Some(next) = stack.pop() {

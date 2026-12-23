@@ -21,6 +21,7 @@ import { SpacesIcon } from "../icons/sidebar";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { pinProject } from "../projects/projects";
+import { closePanel, openSpace } from "../settings-panel/store";
 import { keysOf } from "../shortcuts";
 import { pin } from "./actions";
 import { pinFolder } from "./folders";
@@ -29,7 +30,7 @@ import { ProjectBadge } from "./row";
 import type { Pinned } from "./slide";
 import { SpaceMark } from "./space-mark";
 import { SpaceContextMenu, SpaceMenuItems } from "./space-menu";
-import { addAllSpaces, draftSpace, editedSpace, orderSpaces, useSpaces } from "./spaces";
+import { addAllSpaces, draftSpace, orderSpaces, useSpaces } from "./spaces";
 import { useTileDrag } from "./tile-drag";
 import type { Project } from "../projects/projects";
 import type { SessionRow } from "./words";
@@ -128,7 +129,7 @@ export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace
                 type="button"
                 aria-expanded={settings}
                 aria-label={`${nameOf(current)} settings`}
-                onClick={() => editedSpace.set(settings ? null : look)}
+                onClick={() => (settings ? closePanel() : openSpace(look.id))}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-start text-foreground focus-visible:focus-ring"
               />
             }
@@ -136,7 +137,7 @@ export function TopPill({ spaces, current, active, settings, onSpace, onNewSpace
             {name}
           </TooltipTrigger>
           <TooltipContent side="bottom" align="start">
-            {settings ? "Back to chats" : "Space settings"}
+            Space settings
           </TooltipContent>
         </Tooltip>
       )}
@@ -221,7 +222,7 @@ export function useFold(key: string): [boolean, () => void] {
 export function SectionHead({ label, open, count, tall = false, end, menu, onFold }: { label: string; open: boolean; count?: number; tall?: boolean; end?: ReactNode; menu?: ReactNode; onFold: () => void }) {
   return (
     <ContextMenu disabled={!menu}>
-      <ContextMenuTrigger render={<div className={cx("group/row flex shrink-0 items-end", tall ? "h-8.5" : "h-7")} />}>
+      <ContextMenuTrigger render={<div data-flip={`s:${label}`} className={cx("group/row flex shrink-0 items-end", tall ? "h-8.5" : "h-7")} />}>
         <div className="relative flex h-5.5 flex-1 items-center">
           <button type="button" aria-expanded={open} onClick={onFold} className="flex h-full cursor-pointer items-center gap-1 rounded-row px-2 text-xs font-medium text-faint-foreground focus-visible:focus-ring">
             {label}
@@ -256,6 +257,6 @@ export function UnpinAll({ pinned }: { pinned: Pinned[] }) {
 }
 
 /** A section's name (fn0j4): Needs you, Working. */
-export function SectionLabel({ children }: { children: ReactNode }) {
-  return <p className="px-2.5 pt-1.5 pb-0.5 text-2xs font-semibold tracking-wide text-faint-foreground uppercase">{children}</p>;
+export function SectionLabel({ children }: { children: string }) {
+  return <p data-flip={`s:${children}`} className="px-2.5 pt-1.5 pb-0.5 text-2xs font-semibold tracking-wide text-faint-foreground uppercase">{children}</p>;
 }

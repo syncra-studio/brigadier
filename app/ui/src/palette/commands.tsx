@@ -64,7 +64,7 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   return [
     { id: "new-chat", title: "New chat", also: "start", icon: <ChatCompose />, keys: keysOf("new-session")[0], run: () => openHome(spaceProject()) },
     press("new-note", "New note", <TAB_KINDS.note.icon />, "write"),
-    press("new-schedule", "New schedule", <TAB_KINDS.schedule.icon />, "scheduled repeat every"),
+    press("new-schedule", "New schedule", <TAB_KINDS.scheduled.icon />, "scheduled repeat every"),
     ...(moveNote ? [{ id: "move-note", title: "Move note to project…", also: "change", icon: <Folder />, run: moveNote }] : []),
     ...(chat
       ? [

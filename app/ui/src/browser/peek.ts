@@ -7,10 +7,11 @@ import { spaceToAdd } from "../sidebar/here";
  * what is open, apart from the card so `openLink` can reach it. `among`: the links of the list it was opened from, in
  * their order, and `at` the one showing. `owner`: whose tabs it joins when it becomes one. `account`: the live folder's
  * chosen forge account, when opened from one. `profile`: a browser profile chosen to open this page on; else its link's
- * own, `found` by Rust from its site, `project` and `space`. `projectOf`: the project of each link of `among`.
+ * own, `found` by Rust from its site, `project` and `space`; `walked` when the page goes to it in its own history, so the
+ * card loads nothing. `projectOf`: the project of each link of `among`.
  * `origin`: where in the window it opens from and closes to. `closing`: on its way out, still drawn.
  */
-export type Peek = { id: string; owner: string; url: string; among: readonly string[]; at: number; origin: Point; closing?: true; found?: { url: string; profile: string } } & PeekPlace;
+export type Peek = { id: string; owner: string; url: string; among: readonly string[]; at: number; origin: Point; closing?: true; found?: { url: string; profile: string; walked?: boolean } } & PeekPlace;
 export type PeekPlace = { account?: string | null; profile?: string; space?: string | null; project?: string | null; projectOf?: (url: string) => string | null };
 export type Point = { x: number; y: number };
 

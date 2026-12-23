@@ -33,16 +33,18 @@ const changes = store<Change[]>([]);
 export const openLive = store<string[]>([]);
 export const foldLive = (key: string, open: boolean) => openLive.set([...openLive.get().filter((each) => each !== key), ...(open ? [key] : [])]);
 
-/** Sends `args`, showing `what` till Rust answers; a refusal says `failed` with Rust's words, once however often it repeats. */
-export function change(args: string[], what: Change, failed: string): Promise<boolean> {
+/** Sends `args`, showing `what` till Rust answers; a refusal throws Rust's words. */
+function send(args: string[], what: Change): Promise<unknown> {
   changes.set([...changes.get(), what]);
-  return run(args)
-    .then(
-      () => true,
-      (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error", id: failed }), false),
-    )
-    .finally(() => changes.set(changes.get().filter((each) => each !== what)));
+  return run(args).finally(() => changes.set(changes.get().filter((each) => each !== what)));
 }
+
+/** `send`, a refusal said as `failed` with Rust's words, once however often it repeats. */
+export const change = (args: string[], what: Change, failed: string): Promise<boolean> =>
+  send(args, what).then(
+    () => true,
+    (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error", id: failed }), false),
+  );
 
 /** A daemon from before spaces: everything in one Default. */
 const ONE: Space[] = [{ id: "main", name: "Default" }];
@@ -102,14 +104,12 @@ export function useSpaces(): Spaces {
   }, [spaces, inbox, folders, pullPrefs, projects, pending, opened]);
 }
 
-/** A new space on the Create page, before it's made: Create adds it with the projects picked; leaving it, it goes. */
+/** A new space in the settings panel, before it's made: Create adds it with the projects picked; leaving it, it goes. */
 export const draftSpace = store<Space | null>(null);
-/** The projects the Create page has picked to move in. */
+/** The projects picked to move into it. */
 export const draftPicks = store<string[]>([]);
-/** The space whose Space settings show, as it was when they opened: its id says which. */
-export const editedSpace = store<Space | null>(null);
 
-/** New space: the Create page in the next free colour, showing at once with its name to type; `picks` start picked. */
+/** New space: its page in the next free colour, showing at once with its name to type; `picks` start picked. */
 let cameFrom: string | null = null;
 export function newSpace(list: Space[], picks: string[] = []): Space {
   const space = { id: newSpaceId(), name: "", icon: null, colour: nextProjectTint(list) };
@@ -128,7 +128,7 @@ export function cancelDraft() {
   draftPicks.set([]);
 }
 
-/** The Create page's Create: the space made, its picked projects moved in with it. */
+/** Its Create: the space made, its picked projects moved in with it. */
 export function createSpace(): Promise<boolean> {
   const draft = draftSpace.get();
   if (!draft?.name.trim()) return Promise.resolve(false);
@@ -158,26 +158,29 @@ export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {
 }
 
 /** What Space settings changed while a space's last save was on its way: shown at once, sent next as one. */
-const waiting = new Map<string, { part: Partial<Space>; what: Change } | null>();
+const waiting = new Map<string, { part: Partial<Space>; what: Change; sent: PromiseWithResolvers<unknown> } | null>();
 
-/** Space settings' save as it's typed, picked or slid: one at a time for a space, so the last one made is the one kept. */
-export function saveSpace(id: string, part: Partial<Space>): void {
+/** Space settings' save as it's typed, picked or slid: one at a time for a space, so the last one made is the one kept. A refusal throws Rust's words. */
+export function saveSpace(id: string, part: Partial<Space>): Promise<unknown> {
   const was = waiting.get(id);
   if (was !== undefined) {
     const all = { ...was?.part, ...part };
-    const what = edited(id, all);
-    waiting.set(id, { part: all, what });
-    changes.set([...changes.get().filter((each) => each !== was?.what), what]);
-    return;
+    const next = { part: all, what: edited(id, all), sent: was?.sent ?? Promise.withResolvers<unknown>() };
+    waiting.set(id, next);
+    changes.set([...changes.get().filter((each) => each !== was?.what), next.what]);
+    return next.sent.promise;
   }
   waiting.set(id, null);
-  void editSpace(id, part).then(() => {
+  const sent = send(["space", "edit", id, JSON.stringify(part)], edited(id, part));
+  const then = () => {
     const next = waiting.get(id);
     waiting.delete(id);
     if (!next) return;
     changes.set(changes.get().filter((each) => each !== next.what));
-    saveSpace(id, next.part);
-  });
+    next.sent.resolve(saveSpace(id, next.part));
+  };
+  void sent.then(then, then);
+  return sent;
 }
 
 export const orderSpaces = (ids: string[]) =>
@@ -198,14 +201,17 @@ export function deleteSpace(id: string, list: Space[]) {
   void change(["space", "delete", id], { spaces: (all) => all.filter((each) => each.id !== id), moved: { [id]: to } }, "Couldn't delete the space");
 }
 
-export const putProject = (project: Pick<Project, "id" | "name">, space: string) => change(["space", "put", space, "project", project.id], { at: { [project.id]: space } }, `Couldn't move ${project.name}`);
+const put = (id: string, space: string): [string[], Change] => [["space", "put", space, "project", id], { at: { [id]: space } }];
+export const putProject = (project: Pick<Project, "id" | "name">, space: string) => change(...put(project.id, space), `Couldn't move ${project.name}`);
+/** Its settings' Space, which says a refusal itself. */
+export const moveProject = (id: string, space: string) => send(...put(id, space));
 
 /** A loose chat; one in a project goes with its project. */
 export const putChat = (row: Placed, space: string) => change(["space", "put", space, "chat", row.id], { at: { [row.id]: space } }, "Couldn't move the chat");
 
 export const foldProject = (project: Project, on: boolean) => change(["space", "fold", project.id, on ? "on" : "off"], { folded: { [project.id]: on } }, `Couldn't ${on ? "close" : "open"} ${project.name}`);
 
-/** The Create page's space made before Create, as something put in it asks (a project, a chat): one call, however many
+/** The new space made before Create, as something put in it asks (a project, a chat): one call, however many
  *  ask; still unnamed, it's Untitled. */
 let keeping: Promise<boolean> | null = null;
 export function keepDraft(): Promise<boolean> {

@@ -92,7 +92,11 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
         ]
     };
     let mut reply = ask(begin("--begin"));
-    while reply.as_ref().is_ok_and(|r| r["again"] == true) {
+    let mut cut = false;
+    while (reply.as_ref()).map_or_else(
+        |_| !std::mem::replace(&mut cut, true),
+        |r| r["again"] == true,
+    ) {
         reply = ask(begin("--begin"));
     }
     let reply = match reply {
@@ -137,12 +141,17 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
                 output.clone(),
                 log.clone(),
             ];
-            match ask(end) {
+            let mut ended = ask(end.clone());
+            // Restarted while it ran, Brigadier forgot this run: the same key means the same snapshot.
+            if ended.is_err() && ask(begin("--begin")).is_ok_and(|r| r["key"] == key) {
+                ended = ask(end);
+            }
+            match ended {
                 Ok(r) => r["said"]
                     .as_str()
                     .unwrap_or("Not credited: Brigadier didn't say.")
                     .to_string(),
-                Err(e) => format!("Not credited: Brigadier stopped answering: {e}"),
+                Err(e) => format!("Not credited: Brigadier went away while it ran ({e})."),
             }
         }
         None => reply["said"]
