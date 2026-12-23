@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
-import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
+import { Chat, Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
 import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { type ComposerRow, type Kept, type Pulled as Held, showing } from "../../../app/shared/session/queued";
@@ -255,8 +255,8 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
   }
   const words = agentChipWords(chip.chip);
   return (
-    <Card icon={chip.chip.kind === "resolve" ? <Sparkles width={20} height={20} color={color.foreground} /> : <XCircle width={20} height={20} color={color.destructive} />} {...words}>
-      <Remove label={`Remove ${words.title}`} onPress={onRemove} image={false} />
+    <Card icon={chip.chip.kind === "quote" ? <Chat width={20} height={20} color={color.foreground} /> : chip.chip.kind === "resolve" ? <Sparkles width={20} height={20} color={color.foreground} /> : <XCircle width={20} height={20} color={color.destructive} />} {...words}>
+      <Remove label={`Remove ${chip.chip.kind === "quote" ? "quote" : words.title}`} onPress={onRemove} image={false} />
     </Card>
   );
 }

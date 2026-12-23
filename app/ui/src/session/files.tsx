@@ -14,7 +14,7 @@ import { useFilesOver } from "../shell/folder-drop";
 import { openAttachment } from "../shell/tab-store";
 import { giveChipTabs } from "../browser/give";
 import type { SentFile } from "../thread/item";
-import type { Runner } from "./composer";
+import { daemonRun, type Runner } from "./composer";
 import { draftOf, HOME_DRAFT } from "./draft";
 import { inlineFiles } from "../../../shared/draft";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
@@ -73,6 +73,21 @@ export function saidDraft(owner: string, draft: Draft, from: number): { text: st
 
 /** The tiles above a message on its way, as its row will have them. */
 export const sentTiles = (owner: string, attachmentIds: string[] = []) => saidDraft(owner, { parts: [], attachmentIds }, 0).files.map((file) => ({ ...file, url: urlOf(owner, file.id) }));
+
+/** Asks Rust for `owner`'s files, adding those not known here. */
+const listFiles = (run: Runner, owner: string) =>
+  void run(["attach", owner, "list"]).then((reply) => {
+    for (const each of reply.files ?? []) if (!filesOf(owner).all.has(each.id)) set(owner, each.id, { id: each.id, name: each.name, mime: each.mime, state: "ready", url: urlOf(owner, each.id) });
+  });
+
+/** `sentTiles` of a message shown on its own; one attached on another device is asked for. */
+export function useSentTiles(owner: string, attachmentIds: string[]) {
+  const { all } = useSyncExternalStore(subscribe, () => filesOf(owner));
+  useEffect(() => {
+    if (attachmentIds.some((id) => !all.has(id))) listFiles(daemonRun, owner);
+  }, [owner]);
+  return sentTiles(owner, attachmentIds);
+}
 
 /** A file put in `owner`'s folder from elsewhere (a PR's Fix [D174]), known to its composer if that has listed them. */
 export const stored = (owner: string, id: string, name: string) => owners.has(owner) && set(owner, id, { id, name, mime: "text/plain", state: "ready", url: urlOf(owner, id) });
@@ -136,10 +151,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   const [results, setResults] = useState<Mentions["results"]>(null);
   const asked = useRef(0);
   // After a restart, the draft's files come back from Rust's folder, by their ids.
-  const load = () =>
-    void run(["attach", owner, "list"]).then((reply) => {
-      for (const each of reply.files ?? []) if (!filesOf(owner).all.has(each.id)) set(owner, each.id, { id: each.id, name: each.name, mime: each.mime, state: "ready", url: urlOf(owner, each.id) });
-    });
+  const load = () => listFiles(run, owner);
   useEffect(() => {
     if (!owners.has(owner)) load();
   }, [owner]);

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { Chat, ChevronDown, ChevronUp } from "../icons";
+import { EditInNotes } from "../note/save";
 import { useFindSearching } from "./find-text";
 import { useKept } from "./kept";
 import { type Message, peek, wroteWords } from "../../../shared/markdown";
@@ -24,7 +25,7 @@ const FRAME = "my-3 rounded-thread border border-code-card-edge bg-code-card fir
 
 /**
  * A draft folded to one row, so long ones don't flood the thread [D563, D564]: its kind and title, its first line,
- * Copy, a chevron; a click opens it in place. While find searches, its words are drawn cut to nothing, so find finds
+ * Edit in Notes and Copy, a chevron; a click opens it in place. While find searches, its words are drawn cut to nothing, so find finds
  * them and opens it (find-hits.ts reads the row's `data-kept` button).
  */
 export function Draft({ keep, icon, title, text, live = false, children }: { keep: string; icon?: ReactNode; title: ReactNode; text: string; live?: boolean; children: ReactNode }) {
@@ -42,12 +43,13 @@ export function Draft({ keep, icon, title, text, live = false, children }: { kee
         {icon}
         <span className="max-w-1/2 shrink-0 truncate font-medium text-foreground">{title}</span>
         {!open && <span className="ms-1 min-w-0 truncate">{peek(text)}</span>}
-        {/* Copy's place, which sits over the row: a button can't hold one. */}
-        <span className="ms-auto w-6 shrink-0" />
+        {/* Edit in Notes' and Copy's place, which sit over the row: a button can't hold one. */}
+        <span className="ms-auto w-12 shrink-0" />
         {open ? <ChevronUp className="size-icon-sm shrink-0" /> : <ChevronDown className="size-icon-sm shrink-0" />}
       </button>
       {!live && (
-        <div className="absolute end-7 top-0 flex h-control-md items-center">
+        <div className="absolute end-7 top-0 flex h-control-md items-center gap-0.5 text-muted-foreground">
+          <EditInNotes text={text} />
           <CopyButton text={text} tooltip={copyWords(false)} copiedTooltip={copyWords(true)} size="icon-xs" />
         </div>
       )}

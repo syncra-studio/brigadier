@@ -2,7 +2,8 @@
 // pick), for both apps [D58].
 
 import { store } from "./store";
-import { plural } from "./words";
+import { peek } from "./markdown";
+import { plural, sentAt } from "./words";
 
 /** `on`: the diff it was made on (the Review tab, or a commit's), which alone draws it. */
 /**
@@ -55,17 +56,28 @@ export type DiffComment = {
 };
 
 /**
- * What waits above the composer for the agent: a Resolve with agent or a failed run's Fix. Nothing is
+ * What waits above the composer for the agent: a Resolve with agent, a failed run's Fix or words picked in a reply. Nothing is
  * sent until the user sends [D1019, D1027, D1044]. The composer carries it as an `agent` chip (panel/chips.ts).
  */
 export type AgentChip =
   | { id: string; kind: "resolve"; conflicts: number; files: number; operation: "merging" | "rebasing" | "pulling"; onto: string }
-  | { id: string; kind: "run"; run: string; failed: string };
-
+  | { id: string; kind: "run"; run: string; failed: string }
+  | { id: string; kind: "quote"; words: string };
 
 /** An agent chip's tile words, for both apps. */
 export const agentChipWords = (chip: AgentChip): { title: string; detail: string } =>
-  chip.kind === "resolve" ? { title: `Resolve ${plural(chip.conflicts, "conflict")}`, detail: `${plural(chip.files, "file")} · ${chip.operation} ${chip.onto}` } : { title: `Fix ${chip.run}`, detail: chip.failed };
+  chip.kind === "quote" ? { title: chip.words, detail: "Quote from a reply" } : chip.kind === "resolve" ? { title: `Resolve ${plural(chip.conflicts, "conflict")}`, detail: `${plural(chip.files, "file")} · ${chip.operation} ${chip.onto}` } : { title: `Fix ${chip.run}`, detail: chip.failed };
+
+/** Words as a Markdown quote. */
+export const quoted = (text: string) => text.trim().split("\n").map((line) => `> ${line}`).join("\n");
+
+/** `text`, picked in the agent's reply `from`: the agent reads which reply it's from, then the words, quoted. */
+export function quoteChip(text: string, from: { id: string; text: string; sentAt?: number }): Chip {
+  const id = crypto.randomUUID();
+  const start = peek(from.text);
+  const which = `your reply${from.sentAt === undefined ? "" : ` at ${sentAt(from.sentAt)}`}${start && `, which starts “${start.length > 80 ? `${start.slice(0, 80).trimEnd()}…` : start}”`}`;
+  return { kind: "agent", id, key: `quote:${from.id}`, pr: null, chip: { id, kind: "quote", words: text.trim().replace(/\s+/g, " ").slice(0, 200) }, text: `From ${which}:\n\n${quoted(text)}` };
+}
 
 /** Where a diff comment is: "auth.ts:12" or "auth.ts:12–14". */
 export const commentAt = (comment: DiffComment) => `${comment.path.slice(comment.path.lastIndexOf("/") + 1)}:${comment.start === comment.end ? comment.start : `${comment.start}–${comment.end}`}`;

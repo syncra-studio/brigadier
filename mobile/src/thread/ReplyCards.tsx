@@ -1,15 +1,42 @@
 // A reply's cards, as the desktop's thread/reply-cards.tsx draws them: a draft folded to one row that opens in place,
-// a message for someone else, words to paste [D477, D520, D563], each with Copy.
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, type TextStyle, View } from "react-native";
+// a message for someone else, words to paste [D477, D520, D563], each with Edit in Notes and Copy.
+import { type ReactNode, useSyncExternalStore } from "react";
+import { Alert, Pressable, StyleSheet, Text, type TextStyle, View } from "react-native";
 import { type Message, peek, wroteWords } from "../../../app/shared/markdown";
 import { copyWords } from "../../../app/shared/code";
-import { CopyButton } from "../Button";
+import { draftNote, NOTE_WORDS } from "../../../app/shared/notes";
+import { failure } from "../../../app/shared/session/run";
+import { CopyButton, ToggleIconButton } from "../Button";
+import { forMac } from "../compose/state";
+import { lists } from "../mac/mac";
+import { sheet } from "../sheets/open";
 import { color, fontWeight, leading, space, text } from "../theme";
-import { Chat, ChevronDown, ChevronUp } from "../../../app/ui/src/icons";
+import { Chat, ChevronDown, ChevronUp, StickyNote } from "../../../app/ui/src/icons";
 import { RowIcon, useKept } from "./rows/parts";
+import { useThreadSession } from "./session-context";
 
-/** A draft folded to one row: its kind and title, its first line, Copy, a chevron; a press opens it in place, `keep` keeping it. */
+/** On a draft in a reply: opens it as a note, the same one each time, as it was left; the desktop's note/save.tsx. */
+function EditInNotes({ text: words }: { text: string }) {
+  const { id } = useThreadSession();
+  const chat = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.noteChat);
+  if (!id || chat) return null;
+  const edit = async () => {
+    const note = draftNote(id, words);
+    const { run } = forMac();
+    // One never written reads as empty; what's in one that was is never written over.
+    let reply = await run(["note", id, "read", note]);
+    if (reply.ok && !reply.head && !reply.body) reply = await run(["note", id, "write", note, "", words, "--base", String(reply.revision)]);
+    if (reply.ok) sheet.set({ id, kind: "notes", note });
+    else Alert.alert(failure(reply));
+  };
+  return (
+    <ToggleIconButton label={NOTE_WORDS.edit} on={false} size="xs" onPress={() => void edit()}>
+      <RowIcon icon={StickyNote} size={15} />
+    </ToggleIconButton>
+  );
+}
+
+/** A draft folded to one row: its kind and title, its first line, Edit in Notes, Copy, a chevron; a press opens it in place, `keep` keeping it. */
 export function Draft({ keep, icon, title, text: words, live = false, children }: { keep: string; icon?: ReactNode; title: string; text: string; live?: boolean; children: ReactNode }) {
   const [open, setOpen] = useKept(keep);
   return (
@@ -18,11 +45,11 @@ export function Draft({ keep, icon, title, text: words, live = false, children }
         {icon}
         <Text style={st.title} numberOfLines={1}>{title}</Text>
         {!open ? <Text style={st.peek} numberOfLines={1}>{peek(words)}</Text> : null}
-        {/* Copy's place, which sits over the row. */}
+        {/* Edit in Notes' and Copy's place, which sit over the row. */}
         <View style={st.copyPlace} />
         <RowIcon icon={open ? ChevronUp : ChevronDown} size={13} />
       </Pressable>
-      {!live ? <View style={st.copy}><CopyButton text={words} copied={copyWords(true)} size="xs" /></View> : null}
+      {!live ? <View style={st.copy}><EditInNotes text={words} /><CopyButton text={words} copied={copyWords(true)} size="xs" /></View> : null}
       {open ? children : null}
     </View>
   );
@@ -72,8 +99,8 @@ const st = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", height: 44, gap: space(2), paddingStart: space(4), paddingEnd: space(2) },
   title: { fontSize: 15, maxWidth: "50%", flexShrink: 0, fontWeight: fontWeight.semibold, color: color.foreground },
   peek: { fontSize: 15, flexShrink: 1, marginStart: space(1), color: color.mutedForeground },
-  copyPlace: { width: space(6), marginStart: "auto" },
-  copy: { position: "absolute", end: space(7), top: 0, height: 44, justifyContent: "center" },
+  copyPlace: { width: space(15), marginStart: "auto" },
+  copy: { position: "absolute", end: space(7), top: 0, height: 44, flexDirection: "row", alignItems: "center", gap: space(4) },
   said: { paddingHorizontal: space(4), paddingBottom: space(4) },
   quote: { marginHorizontal: space(4), marginBottom: space(2), paddingStart: space(3), borderStartWidth: 2, borderStartColor: color.quoteEdge },
   quoteText: { fontSize: 15, lineHeight: 20, color: color.mutedForeground },
