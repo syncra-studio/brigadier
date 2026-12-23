@@ -10,7 +10,8 @@ import { Button } from "../components/button";
 import { STEPS } from "../components/thread/activity-row";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Body } from "../components/thread/body";
-import { ImageRow } from "../components/thread/image";
+import { Files } from "../components/thread/files";
+import { Pictures } from "../components/thread/pictures";
 import { SetupRow } from "../components/thread/setup";
 import type { Item, Setup, Turn, Work } from "../thread/item";
 import { type Line, lineMaker } from "../thread/lines";
@@ -180,6 +181,7 @@ const NO_REVIEWS: readonly TimelineReview[] = [];
 /** One row of its thread: a group, a reply with no actions, a message it was sent as a bubble, or the thread's own row. */
 function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }) {
   if (line.type === "group") return <GroupLine {...line} onToggle={onToggle} />;
+  if (line.type === "files") return <Files {...line.made} />;
   const { item } = line;
   if (item.kind === "message" && item.origin !== "system") {
     // A reply still streaming shows from its first word.
@@ -198,21 +200,21 @@ function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }
       </div>
     );
   }
-  if (item.kind === "image") return <ImageRow item={item} />;
+  if (line.pictures) return <Pictures pictures={line.pictures} />;
   // Its widgets act as the worker's own: live.tsx gives its thread the worker's session.
   if (item.kind === "a2ui") return <A2uiRow item={item} />;
   return <Body item={item} turn={line.turn} step={false} />;
 }
 
-type Shown = Extract<Line, { type: "item" | "group" }>;
+type Shown = Extract<Line, { type: "item" | "group" | "files" }>;
 
 /**
  * What it does right now as the thread's last line, when its last row doesn't say it: the turn's latest run (its live
  * step or its own Thinking line), a running or waiting step, or thinking, does.
  */
 function thinking(rows: readonly Shown[]): boolean {
-  // A reply not yet begun draws nothing: the row above it says what it does.
-  const last = rows.findLast((line) => !(line.type === "item" && line.item.kind === "message" && line.item.streaming && !line.item.text.trim()));
+  // A reply not yet begun draws nothing: the row above it says what it does; and its pictures come under its latest step.
+  const last = rows.findLast((line) => !(line.type === "item" && (line.pictures || line.item.kind === "message" && line.item.streaming && !line.item.text.trim())));
   if (last?.type === "group") return !last.item.run;
   const item = last?.item;
   if ((item?.kind === "tool" || item?.kind === "fileChange" || item?.kind === "childAgent") && (item.progress === "running" || item.progress === "pending")) return false;
@@ -234,7 +236,7 @@ function useShown(items: readonly Item[], turns: readonly Turn[]) {
     });
   const lines = useMemo(lineMaker, []);
   const byId = useMemo(() => new Map(turns.map((turn) => [turn.id, turn])), [turns]);
-  const rows = useMemo(() => lines(items, byId, NO_WORK, opened).filter((line): line is Shown => line.type === "item" || line.type === "group"), [lines, items, byId, opened]);
+  const rows = useMemo(() => lines(items, byId, NO_WORK, opened).filter((line): line is Shown => line.type === "item" || line.type === "group" || line.type === "files"), [lines, items, byId, opened]);
   return { rows, toggle };
 }
 

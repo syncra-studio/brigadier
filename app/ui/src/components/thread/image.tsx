@@ -7,58 +7,19 @@ import type { Item } from "../../thread/item";
 import { imageWidthBucket, linkPath } from "../../../../shared/markdown";
 import { FileRef } from "../../thread/refs";
 import { cx } from "../cx";
-import { ErrorLine } from "../error-line";
 import { ImageContextMenu, ImagePreview } from "../image-viewer";
 import { showToast } from "../toast";
-import { A2UI_WORDS, IMAGE_WORDS } from "../../../../shared/words";
+import { A2UI_WORDS } from "../../../../shared/words";
 import { pathOf } from "../../../../shared/markdown";
 import { fileManager } from "../../../../shared/files";
 
-type Size = { width: number; height: number };
-type Made = Extract<Item, { kind: "image" }>;
+export type Size = { width: number; height: number };
 
 /** Its width class by its shape [D289]. */
-const widthOf = (size: Size | null) => ({ full: "max-w-full", wide: "max-w-120", narrow: "max-w-100" })[imageWidthBucket(size && size.width / size.height)];
+export const widthOf = (size: Size | null) => ({ full: "max-w-full", wide: "max-w-120", narrow: "max-w-100" })[imageWidthBucket(size && size.width / size.height)];
 
-const revealIn = (owner: string, file: string) =>
+export const revealIn = (owner: string, file: string) =>
   void daemonRun(["attach", owner, "reveal", file]).then((reply) => !reply.ok && showToast(String(reply.error ?? `Couldn't show the image in ${fileManager(window.brigadier?.platform)}`), { tone: "error" }));
-
-/**
- * An image the agent makes [D289, D299, D300]: while it's made, "Creating image" over a square
- * of faint breathing dots, no made-up progress; once made, the picture at its own shape in that place, opening the
- * viewer, its right-click Copy, Download and Show in Finder.
- */
-export function ImageRow({ item }: { item: Made }) {
-  const owner = useContext(SessionOfThread)?.id;
-  const [size, setSize] = useState<Size | null>(null);
-  if (item.progress === "failed") {
-    const limit = item.error === "usageLimitExceeded";
-    return <ErrorLine size="sm" error={limit ? IMAGE_WORDS.limit : IMAGE_WORDS.failed} />;
-  }
-  if (item.progress !== "done") {
-    return (
-      <div className="flex flex-col gap-2">
-        <span className="w-fit text-sm shimmer">{IMAGE_WORDS.making}</span>
-        <div role="img" aria-label={IMAGE_WORDS.making} className="aspect-square w-full max-w-100 rounded-image bg-fill">
-          <div className="size-full rounded-image image-making" />
-        </div>
-      </div>
-    );
-  }
-  if (!owner || !item.attachment || !item.name) return <p className="text-sm text-muted-foreground">{IMAGE_WORDS.missing}</p>;
-  const url = urlOf(owner, item.attachment);
-  const reveal = () => revealIn(owner, item.attachment!);
-  const image = { name: item.name, url, reveal };
-  return (
-    <ImagePreview url={url} name={item.name} reveal={reveal}>
-      <ImageContextMenu image={image}>
-        <button type="button" aria-label="Open image" className={cx("block w-full cursor-zoom-in overflow-hidden rounded-image focus-visible:focus-ring", widthOf(size))}>
-          <img src={url} alt={item.prompt ?? "Image"} onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="block h-auto w-full animate-fade-in" />
-        </button>
-      </ImageContextMenu>
-    </ImagePreview>
-  );
-}
 
 /** What the agent that used a night's result saw: up to three in a row, each with its line, the viewer stepping through them all. */
 export function SeenImages({ pictures }: { pictures: NonNullable<Extract<Item, { moment: "report" }>["pictures"]> }) {

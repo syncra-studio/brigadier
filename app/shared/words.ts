@@ -451,6 +451,8 @@ export const IMAGE_WORDS = {
   failed: "Couldn't create the image.",
   limit: "Couldn't create the image: its usage limit was reached.",
   missing: "The image isn't available.",
+  /** What Try again sends the agent. */
+  again: (prompt?: string | null) => (prompt ? `Try creating this image again: ${prompt}` : "Try creating the image again."),
 };
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil; whether a project is one of its spaces (never "pin": pins are the tiles and pinned sessions). */
 export const SIDEBAR_WORDS = { untitled: "New chat", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", needsYou: "Needs you", working: "Working", noChats: "No chats", noChatsYet: "No chats yet", attention: "A chat needs your attention", inSidebar: "In the sidebar", notInSidebar: "Everything else, newest first", addToSidebar: "Add to sidebar", removeFromSidebar: "Remove from sidebar" } as const;

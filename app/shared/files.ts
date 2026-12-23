@@ -29,6 +29,11 @@ export const macWord = (mac = true) => (mac ? "Mac" : "computer");
 /** The system's file manager by Node's `platform`, as "Reveal in …" names it. */
 export const fileManager = (platform?: string) => (platform === "win32" ? "File Explorer" : platform === "linux" ? "file manager" : "Finder");
 
+/** A file's size in a few letters, counted as Finder does: "48 KB", "18.4 MB". */
+export const sizeWords = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+/** A turn's line for a folder of what it made. */
+export const madeWords = ({ n, kind }: { n: number; kind: string }) => `${n.toLocaleString()} ${kind} in a folder`;
+
 /** A Windows path: a drive letter and a slash either way, or a share's "\\" (a slash either way after the first). */
 const windows = (path: string) => /^([A-Za-z]:[\\/]|\\[\\/])/.test(path);
 /** An absolute path as the computer takes one: "/" first, or a Windows one. */
