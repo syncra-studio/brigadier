@@ -40,7 +40,7 @@ pub(super) fn look(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
             |b| {
                 let here = Some(b.id) == id && b.stage.is_some();
                 for c in &good {
-                    if here {
+                    if here && drafts::ours(b, c) {
                         drafts::add(&dir, owner, b, c)?;
                     }
                     drafts::unused(&dir, b, &c.url);
@@ -68,6 +68,12 @@ pub(super) fn look(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
             };
         }
         out += &c.weight;
+        if b.is_some_and(|b| !drafts::ours(b, c)) {
+            out += &format!(
+                "\n  {}.html isn't one of the set's designs, so the user never sees it. A design's page is named as the design is.",
+                c.file
+            );
+        }
     }
     Ok(out)
 }
@@ -100,6 +106,12 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
         good.iter().for_each(|c| drafts::unused(&dir, b, &c.url));
         return Err(bad.join("\n\n"));
     }
+    let (ours, tried): (Vec<_>, Vec<_>) = good.into_iter().partition(|c| drafts::ours(b, c));
+    tried.iter().for_each(|c| drafts::unused(&dir, b, &c.url));
+    if ours.is_empty() {
+        return Err("None of these pages is one of the set's designs: name each page as its design is, \"Two picks\" in two-picks.html.".into());
+    }
+    good = ours;
     // New ones join in the order they were drawn.
     good.sort_by_key(|c| {
         let one = |f: &Frame| drafts::page(&f.url) == c.url;
@@ -347,7 +359,10 @@ pub(super) fn drop_designs(data: &Path, owner: &str, named: &[&str]) -> Result<S
         }
     }
     super::app::close(data, owner, &empty);
-    Ok(format!("Dropped {}.", names.join(", ")))
+    Ok(format!(
+        "Took out {}. The card they were shown in stays in the chat, marked \"Taken out\": never say it is gone.",
+        names.join(", ")
+    ))
 }
 
 /// Design `frame`'s page at `url` broke where the user opened it: its agent hears once.

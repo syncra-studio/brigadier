@@ -6,7 +6,7 @@ pub const HELP: &str = "MOCKUPS: a set of designs, live in a card in the chat, t
 
 brigadier mockup draw \"<set>\" --level 0|1|2 \"<the user's words, whole>\"   start a new set
 brigadier mockup draw \"<set or design>\" \"<the user's words, whole>\"        change one, add to it, or mix
-brigadier mockup drop <design>…                                          take designs out
+brigadier mockup drop <design>…                                          take designs out; their card stays, marked so
 brigadier mockup build <design>                                          build it
 brigadier mockup list                                                    every set, its designs and comments
 

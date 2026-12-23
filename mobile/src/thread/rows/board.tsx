@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { listNames } from "../../../../app/shared/accounts";
-import { featureId, features, PAST_CARD, statusWords, STOPPED_STAGE, titled } from "../../../../app/shared/board";
+import { boardOrEmpty, featureId, features, PAST_CARD, statusWords, STOPPED_STAGE, titled } from "../../../../app/shared/board";
 import { boardStatus, draftsOf, type Board } from "../../../../app/shared/mockup";
 import type { Item } from "../../../../app/shared/thread";
 import { asWorker } from "../../../../app/shared/workers";
@@ -71,6 +71,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const { id } = useThreadSession();
   const feature = item.feature ?? 0;
   const board = useFeature(id, feature);
+  const whole = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.board : undefined));
   if (item.card === "stage") {
     if (item.over) return item.stopped ? <View style={s.said}><Text style={s.line}>{STOPPED_STAGE}</Text></View> : null;
     const drafts = draftsOf(board);
@@ -78,9 +79,12 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     if (board && drafts.length) return <><Designs board={board} designs={drafts} screen={item.screen} set={setKey(id, feature, (board.version ?? 0) + 1)} draft /><StageLine item={item} board={board} /></>;
     return <Stage item={item} board={board} />;
   }
-  if (!board) return null;
   const onOpen = () => sheet.set({ id, kind: "board", feature });
-  if (item.card === "set") return item.designs.length ? <Designs board={board} designs={item.designs} screen={item.screen} set={setKey(id, feature, item.version)} onSide={onOpen} /> : null;
+  if (item.card === "set") {
+    const kept = boardOrEmpty(whole, feature);
+    return kept && item.designs.length ? <Designs board={kept} designs={item.designs} screen={item.screen} set={setKey(id, feature, item.version)} onSide={onOpen} /> : null;
+  }
+  if (!board) return null;
   // From before design cards, or changed again further down: its board is in its sheet, and this says where.
   return (
     <Pressable onPress={onOpen} accessibilityRole="button" style={s.said}>

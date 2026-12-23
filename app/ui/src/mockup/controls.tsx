@@ -1,7 +1,7 @@
 // The row of controls under a set of designs, in the chat and side by side: which one, build it, comment on it, copy it.
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 
-import { buildOf } from "../../../shared/board";
+import { buildOf, goneWords } from "../../../shared/board";
 import type { Board, BoardDesign } from "../../../shared/mockup";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
@@ -92,6 +92,7 @@ export function ControlRow({ session, board, designs, at, onAt, commenting, onCo
   const design = designs[at]!;
   // One drawn again since has its own card; one with nothing to see yet can't be judged.
   const off = offline || !isNewest(board, design) || !(design.url || design.shot);
+  const gone = side && goneWords(board, design);
   const step = (by: number) => onAt((at + by + designs.length) % designs.length);
   const several = designs.length > 1;
   const name = <span className="truncate font-medium">{design.name}</span>;
@@ -136,11 +137,12 @@ export function ControlRow({ session, board, designs, at, onAt, commenting, onCo
       {children}
       {side && (
         <>
-          <Quiet tooltip={commenting ? "Stop commenting" : "Comment"} pressed={commenting} disabled={off} onClick={() => onCommenting(!commenting)}><Comment /></Quiet>
+          {gone && <span className="shrink-0 px-2 text-sm text-muted-foreground">{gone}</span>}
+          {!gone && <Quiet tooltip={commenting ? "Stop commenting" : "Comment"} pressed={commenting} disabled={off} onClick={() => onCommenting(!commenting)}><Comment /></Quiet>}
           <CopyDesign key={`copy ${design.name}`} shot={design.shot} />
-          <Quiet tooltip={side.tooltip} onClick={side.onClick}>{side.icon}</Quiet>
-          <span className="w-1 shrink-0" />
-          <BuildButton key={design.name} session={session} board={board} design={design} disabled={off} />
+          {gone !== "Taken out" && <Quiet tooltip={side.tooltip} onClick={side.onClick}>{side.icon}</Quiet>}
+          {!gone && <span className="w-1 shrink-0" />}
+          {!gone && <BuildButton key={design.name} session={session} board={board} design={design} disabled={off} />}
         </>
       )}
     </div>

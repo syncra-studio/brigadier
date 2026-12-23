@@ -174,6 +174,18 @@ pub(super) fn add(dir: &Path, owner: &str, b: &mut Board, c: &Checked) -> Result
     Ok(())
 }
 
+/// Whether a page is the set's: it holds a design the set knows, or is named as its own design is.
+/// Any other is one its agent tries parts on, which the user never sees.
+pub(super) fn ours(b: &Board, c: &Checked) -> bool {
+    let plain = |s: &str| slug(s).replace('-', "");
+    let known = |name: &str| {
+        all(b).any(|f| alike(&f.name, name))
+            || (b.stage.iter().flat_map(|s| &s.names)).any(|n| alike(n, name))
+    };
+    alike(&c.file, "index")
+        || (c.designs.iter()).any(|d| known(&d.name) || plain(&d.name) == plain(&c.file))
+}
+
 fn alike(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }

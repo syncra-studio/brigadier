@@ -34,6 +34,8 @@ pub(super) struct Drawn {
 /// A page that works, and its designs. `kept`: the set has it already, so it wasn't checked again.
 pub(super) struct Checked {
     pub n: u32,
+    /// Its file's name, without the extension.
+    pub file: String,
     pub url: String,
     pub designs: Vec<Drawn>,
     pub kept: bool,
@@ -191,9 +193,12 @@ fn ready(data: &Path, owner: &str, page: &Path, b: Option<&Board>) -> Result<Che
         format!("It couldn't be packed: {e}\nFix that and run this again. If it can't be fixed, draw the same design as one plain HTML file in the project's colors and fonts, its styles and scripts written in it: that needs no build and always shows.")
     })?;
     let dir = core::session_dir(data, owner);
+    let file = (page.file_stem().unwrap_or_default())
+        .to_string_lossy()
+        .into_owned();
     if let Some(had) = b.and_then(|b| kept(&dir, b, &made)) {
         let _ = fs::remove_file(&made.file);
-        return Ok(had);
+        return Ok(Checked { file, ..had });
     }
     let phone = b.is_some_and(|b| b.screen == "phone");
     let looked = check(&made.url, phone).and_then(|designs| {
@@ -208,6 +213,7 @@ fn ready(data: &Path, owner: &str, page: &Path, b: Option<&Board>) -> Result<Che
     match looked {
         Ok(designs) => Ok(Checked {
             n: made.n,
+            file,
             url: made.url,
             designs,
             kept: false,
@@ -249,6 +255,7 @@ fn kept(dir: &Path, b: &Board, made: &Page) -> Option<Checked> {
     let whole = fs::read_dir(looks(dir, n)).ok()?.count() == designs.len();
     whole.then(|| Checked {
         n,
+        file: String::new(),
         url: url.into(),
         designs,
         kept: true,

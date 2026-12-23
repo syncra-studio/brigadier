@@ -4956,7 +4956,8 @@
     --wide: 393px;
   }
   --zoom: min(1, 100cqw / var(--wide), 60cqh / var(--screen));
-  max-height: calc(var(--screen) * var(--zoom));
+  /* One screen, whatever the page's own height: a longer one scrolls in it, a shorter one fills it. */
+  height: calc(var(--screen) * var(--zoom));
   max-width: calc(var(--wide) * var(--zoom));
 }
 .design-stack .design-box, .design-stage {
@@ -4964,15 +4965,13 @@
 }
 .design-stack .design-box {
   flex: none;
+  min-height: 100%;
 }
 .thread-edge-mask:has(.design-stack, .design-stage) {
   container-type: size;
 }
 :has(> .design-stage) {
   container-type: inline-size;
-}
-.design-stage {
-  height: calc(var(--screen) * var(--zoom));
 }
 /* A comment on a design, at its part of the way across and down: its tip is the spot. */
 .design-pin {
