@@ -29,6 +29,8 @@ const NAMES: Record<string, string> = {
   yml: "YAML",
   toml: "TOML",
   sql: "SQL",
+  svg: "SVG",
+  latex: "LaTeX",
 };
 export const languageName = (language: string) => NAMES[language.toLowerCase()] ?? (language ? language[0]!.toUpperCase() + language.slice(1) : "Text");
 
