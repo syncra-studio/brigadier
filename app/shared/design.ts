@@ -24,6 +24,8 @@ export type PageMessage =
   | { type: "at"; x: number; y: number; under: string }
   | { type: "wheel"; x: number; y: number; dx: number; dy: number; ctrl: boolean; meta: boolean }
   | { type: "focus" }
+  | { type: "hand"; down: boolean }
+  | { type: "pan"; dx: number; dy: number }
   /** What the user filled in and what the page keeps for itself, as text of the helper's own: the app gives it back as the
    *  frame's `name`, so a design that scrolled away, or opens side by side, is as they left it. */
   | { type: "state"; state: string }
@@ -34,7 +36,7 @@ export type PageMessage =
   | { type: "key"; key: "Escape" | "ArrowLeft" | "ArrowRight" };
 
 /** What the app says to a page, each `{ mockup: 1, … }`. */
-export type AppMessage = { type: "pins"; pins: DesignPin[] } | { type: "spot"; x: number; y: number };
+export type AppMessage = { type: "canvas" } | { type: "pins"; pins: DesignPin[] } | { type: "spot"; x: number; y: number };
 
 /** A design's address: its page, then in the hash its name and, for a picture, the user's pins. */
 export function designUrl(page: string, name: string, pins?: DesignPin[]): string {
@@ -61,6 +63,10 @@ export function pageMessage(raw: unknown): PageMessage | null {
       return num(m.x) && num(m.y) && text(m.under, LIMITS.text) ? { type: "at", x: m.x, y: m.y, under: m.under } : null;
     case "wheel":
       return num(m.x) && num(m.y) && num(m.dx) && num(m.dy) ? { type: "wheel", x: m.x, y: m.y, dx: m.dx, dy: m.dy, ctrl: m.ctrl === true, meta: m.meta === true } : null;
+    case "hand":
+      return typeof m.down === "boolean" ? { type: "hand", down: m.down } : null;
+    case "pan":
+      return num(m.dx) && num(m.dy) ? { type: "pan", dx: m.dx, dy: m.dy } : null;
     case "focus":
       return { type: "focus" };
     case "state":

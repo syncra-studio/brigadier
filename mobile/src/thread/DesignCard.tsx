@@ -309,7 +309,7 @@ const s = StyleSheet.create({
   fill: { flex: 1 },
   card: { marginTop: space(3), gap: space(3) },
   layer: { position: "absolute", left: 0, right: 0, top: 0, alignItems: "center" },
-  design: { overflow: "hidden" },
+  design: { overflow: "hidden", backgroundColor: color.background, boxShadow: shadow.raised },
   rounded: { borderRadius: radius.panel },
   stack: { overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2 * SLOP, width: "100%", maxWidth: 440, alignSelf: "center" },

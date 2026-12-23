@@ -235,9 +235,11 @@ const helper = (pin: string) => String.raw`(() => {
     return said.join(" in ").slice(0, 2000);
   };
 
+  let canvas = false;
   addEventListener("message", ({ data }) => {
     if (typeof data === "string") try { data = JSON.parse(data); } catch { return; }
     if (data?.mockup !== 1) return;
+    if (data.type === "canvas") canvas = true;
     if (data.type === "pins") pins(data.pins ?? []);
     else if (data.type === "spot") say({ type: "at", x: data.x, y: data.y, under: under(data.x, data.y) });
   });
@@ -258,9 +260,32 @@ const helper = (pin: string) => String.raw`(() => {
     if (event.defaultPrevented) return;
     if (zooms || !scrolls(elOf(event), dx, dy)) say({ type: "wheel", x: event.clientX, y: event.clientY, dx, dy, ctrl: event.ctrlKey, meta: event.metaKey });
   }, { passive: true });
-  addEventListener("pointerdown", () => say({ type: "focus" }), true);
+  // A press in a frame never reaches the canvas outside it.
+  let drag, hand = false;
+  const release = () => {
+    if (hand) say({ type: "hand", down: (hand = false) });
+  };
+  addEventListener("keyup", (event) => event.code === "Space" && release());
+  addEventListener("blur", release);
+  addEventListener("pointerdown", (event) => {
+    if (!canvas || event.button !== 1) return say({ type: "focus" });
+    event.preventDefault();
+    event.target.setPointerCapture(event.pointerId);
+    drag = event;
+  }, true);
+  addEventListener("pointermove", (event) => {
+    if (event.pointerId !== drag?.pointerId) return;
+    say({ type: "pan", dx: event.screenX - drag.screenX, dy: event.screenY - drag.screenY });
+    drag = event;
+  }, true);
+  addEventListener("lostpointercapture", () => { drag = null; }, true);
   addEventListener("keydown", (event) => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (canvas && event.code === "Space" && !elOf(event)?.closest("button, a, input, select, textarea, [contenteditable], [role=button]")) {
+      event.preventDefault();
+      if (!hand) say({ type: "hand", down: (hand = true) });
+      return;
+    }
     const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
     if (event.key !== "Escape" && !arrow) return;
     if (arrow && elOf(event)?.closest("input, textarea, select, video, audio, [contenteditable], [role=slider], [role=listbox], [role=menu]")) return;

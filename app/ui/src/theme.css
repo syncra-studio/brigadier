@@ -285,6 +285,7 @@
   --color-marker: color-mix(in oklab, var(--color-foreground) 20%, transparent);
   --color-marker-foreground: color-mix(in oklab, var(--color-foreground) 70%, transparent);
   /* A mockup's note pin (the old app's --marker, blue). */
+  --color-mockup-stage: color-mix(in oklab, var(--color-foreground) 3%, var(--color-background));
   --color-mockup-pin: oklch(0.63 0.18 259);
   /* A device view's hardware (device/frame.tsx, run 20261203-1558-simulator D71): bezel, rim, side buttons, an
      iPhone's earpiece and home button, and the black of an island or a camera's cut-out. */
@@ -4823,7 +4824,21 @@
 }
 /* Side by side (mockup/side-by-side.tsx): each page keeps its real size and is drawn at the zoom. */
 .design-side {
+  container-type: size;
   scrollbar-width: none;
+  overflow-anchor: none;
+  cursor: grab;
+  & > div {
+    /* Pan room around the row, outside what fits above the composer. */
+    flex: none;
+    margin: 100cqh 100cqw;
+  }
+  &[data-hand] .design-place {
+    pointer-events: none;
+  }
+  &:active {
+    cursor: grabbing;
+  }
   --zoom: attr(data-zoom type(<number>), 1);
 }
 .design-place {
@@ -4836,8 +4851,14 @@
   transform-origin: 0 0;
   &.rounded-panel { border-radius: calc(var(--radius-panel) / var(--zoom)); }
 }
-.design-side .design-box > img {
+.design-side .design-box, .design-stack > * {
   border-radius: var(--radius-panel);
+  background: var(--color-background);
+  box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
+  cursor: auto;
+}
+.design-side .design-box > img, .design-side .design-box > .overflow-clip {
+  border-radius: inherit;
 }
 /* In chat, only the page scales. Its pins and their fields scroll with it at reading size. */
 .design-stack {
@@ -4845,6 +4866,7 @@
   & > * {
     position: absolute;
     inset: 0;
+    margin-inline: auto;
     align-items: start;
     overflow: auto;
     scrollbar-width: none;
@@ -4867,6 +4889,7 @@
   }
   --zoom: min(1, 100cqw / var(--wide), 60cqh / var(--screen));
   max-height: calc(var(--screen) * var(--zoom));
+  max-width: calc(var(--wide) * var(--zoom));
 }
 .design-stack .design-box, .design-stage {
   width: calc(var(--wide) * var(--zoom));
