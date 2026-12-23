@@ -1,5 +1,5 @@
 // A set of designs, as the desktop's mockup/card.tsx: one live design and one row of controls under it. In the chat they
-// lie on one another and the arrows go between them; in the board's sheet (`swipe`) they lie side by side.
+// lie on one another and the arrows go between them; in the board's sheet (`swipe`) they lie side by side, the row over them.
 import { type ComponentType, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -229,8 +229,34 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
   const tight = row - (onSide ? 3 : 2) * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
   const tall = { height: Math.max(ROW, Math.ceil(20 * scale) + space(3)) };
   const side = onSide ? <Round icon={Grid} label="Open side by side" onPress={onSide} /> : null;
+  // Over the designs in the sheet, where a tall one would leave it below the fold.
+  const controls = (
+    <View style={[s.row, tight && s.wrap]}>
+      {tight ? null : side}
+      <View hitSlop={UPDOWN} style={[s.quiet, s.capsule, tall, tight && s.line1]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous design" disabled={count < 2} hitSlop={{ ...UPDOWN, left: SLOP }} onPress={() => (haptic.select(), go(at - 1))} style={({ pressed }) => [s.arrow, s.first, pressed && s.pressed, count < 2 && s.off]}><ChevronLeft width={15} height={15} color={color.mutedForeground} /></Pressable>
+        <Pressable ref={picker} accessibilityRole="button" accessibilityLabel="Choose a design" accessibilityValue={{ text: `${design.name}, ${at + 1} of ${count}` }} hitSlop={UPDOWN} onPress={() => (haptic.soft(), picker.current?.measureInWindow((x, y, w, h) => setMenu({ x, y, w, h })))} style={({ pressed }) => [s.picker, (pressed || menu) && s.pressed]}>
+          {/* Laid from the right, so the count is what goes to a second line, out of sight, when there's no room. */}
+          <View style={[s.words, { height: Math.ceil(20 * scale) }]}>
+            <View style={s.named}>
+              <Text style={[s.strong, s.name]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{design.name}</Text>
+              <ChevronDown width={11} height={11} color={color.mutedForeground} />
+            </View>
+            <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${at + 1} / ${count}`}</Text>
+          </View>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next design" disabled={count < 2} hitSlop={UPDOWN} onPress={() => (haptic.select(), go(at + 1))} style={({ pressed }) => [s.arrow, pressed && s.pressed, count < 2 && s.off]}><ChevronRight width={15} height={15} color={color.mutedForeground} /></Pressable>
+        <View style={s.line} />
+        <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />
+      </View>
+      {tight ? side : null}
+      <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />
+      <CopyDesign key={design.name} design={design} />
+    </View>
+  );
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={s.card}>
+      {swipe ? controls : null}
       {/* As tall as the design shown. */}
       <Animated.View style={[s.stack, { height: heightOf(design) }, !still && GROW]}>
         {swipe ? (
@@ -239,28 +265,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide }: 
           </ScrollView>
         ) : drawn}
       </Animated.View>
-      <View style={[s.row, tight && s.wrap]}>
-        {tight ? null : side}
-        <View hitSlop={UPDOWN} style={[s.quiet, s.capsule, tall, tight && s.line1]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous design" disabled={count < 2} hitSlop={{ ...UPDOWN, left: SLOP }} onPress={() => (haptic.select(), go(at - 1))} style={({ pressed }) => [s.arrow, s.first, pressed && s.pressed, count < 2 && s.off]}><ChevronLeft width={15} height={15} color={color.mutedForeground} /></Pressable>
-          <Pressable ref={picker} accessibilityRole="button" accessibilityLabel="Choose a design" accessibilityValue={{ text: `${design.name}, ${at + 1} of ${count}` }} hitSlop={UPDOWN} onPress={() => (haptic.soft(), picker.current?.measureInWindow((x, y, w, h) => setMenu({ x, y, w, h })))} style={({ pressed }) => [s.picker, (pressed || menu) && s.pressed]}>
-            {/* Laid from the right, so the count is what goes to a second line, out of sight, when there's no room. */}
-            <View style={[s.words, { height: Math.ceil(20 * scale) }]}>
-              <View style={s.named}>
-                <Text style={[s.strong, s.name]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{design.name}</Text>
-                <ChevronDown width={11} height={11} color={color.mutedForeground} />
-              </View>
-              <Text style={s.count} maxFontSizeMultiplier={ROW_TEXT}>{`${at + 1} / ${count}`}</Text>
-            </View>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next design" disabled={count < 2} hitSlop={UPDOWN} onPress={() => (haptic.select(), go(at + 1))} style={({ pressed }) => [s.arrow, pressed && s.pressed, count < 2 && s.off]}><ChevronRight width={15} height={15} color={color.mutedForeground} /></Pressable>
-          <View style={s.line} />
-          <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />
-        </View>
-        {tight ? side : null}
-        <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />
-        <CopyDesign key={design.name} design={design} />
-      </View>
+      {swipe ? null : controls}
       {menu ? (
         <Menu
           anchor={menu}

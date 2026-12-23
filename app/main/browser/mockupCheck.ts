@@ -21,12 +21,13 @@ const PIN = /--color-mockup-pin:\s*([^;]+);/.exec(readFileSync(path.join(__dirna
 const PARTITION = "mockup-check";
 const LOAD_MS = 10_000;
 
-type Viewport = "desktop" | "mobile";
+/** Or a width in CSS pixels: the one a comment was made at. */
+type Viewport = "desktop" | "mobile" | number;
 type Heard = { fatal: string[]; errors: string[] };
 /** `h` is the asked design's full height; `designs` is what a page offers when its address names none, in its order. */
 type Checked = Heard & { ok: boolean; blank: boolean; png: string | null; h?: number; designs?: { name: string; h: number }[] };
 
-const SIZES: Record<Viewport, { width: number; height: number }> = {
+const SIZES: Record<"desktop" | "mobile", { width: number; height: number }> = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 393, height: 852 },
 };
@@ -179,7 +180,7 @@ async function look(url: string, viewport: Viewport): Promise<{ checked: Checked
   if (!/^mockup:/i.test(url) && !loopback(url)) return { checked: { ok: false, blank: true, fatal: [`unsupported mockup address: ${url}`], errors: [], png: null } };
   made ??= checkSession();
   const design = /^mockup:\/\/[^/]+\/p\d+\//i.test(url);
-  const size = { ...SIZES[viewport], ...(design && viewport === "desktop" && { width: DESIGN_WIDTH }) };
+  const size = typeof viewport === "number" ? { ...SIZES.desktop, width: Math.min(Math.max(Math.round(viewport), 200), 4096) } : { ...SIZES[viewport], ...(design && viewport === "desktop" && { width: DESIGN_WIDTH }) };
   const page = new BrowserWindow({
     show: false,
     width: size.width,
@@ -249,7 +250,7 @@ async function look(url: string, viewport: Viewport): Promise<{ checked: Checked
 export function installMockupCheck(): void {
   handleFromApp("brigadier:presses", (event) => presses.get(event.sender) ?? 0);
   handleFromApp("brigadier:mockup-check", (_event, url: string, viewport?: Viewport) =>
-    check(String(url), viewport === "mobile" ? "mobile" : "desktop"),
+    check(String(url), viewport === "mobile" || Number.isFinite(viewport) ? viewport! : "desktop"),
   );
   handleFromApp(
     "brigadier:capture-rect",

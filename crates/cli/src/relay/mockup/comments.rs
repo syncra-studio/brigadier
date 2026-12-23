@@ -5,6 +5,7 @@ use super::{gate, talk};
 use brigadier_core::board::{self, Board, Frame, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -48,47 +49,42 @@ pub(crate) fn pin(dir: &Path, to: Option<&str>, parts: &Value, cid: &str) {
 }
 
 /// The open comments on set `b`'s designs, or on `only` one of them, as its worker reads them:
-/// each design's in one picture, marked by number.
+/// each design's in one picture, marked by number, or one for each width they were made at.
 pub(super) fn marked(dir: &Path, b: &Board, only: Option<&str>) -> String {
     let mut out = String::new();
     for f in (b.frames.iter()).filter(|f| f.kind == "direction" && only.is_none_or(|o| o == f.id)) {
-        let open = |p: &&Pin| p.frame == f.id && p.state == "open";
-        let pins: Vec<&Pin> = b.pins.iter().filter(open).collect();
-        if pins.is_empty() {
-            continue;
+        let wide = |p: &Pin| p.w.unwrap_or(f.w).round();
+        let mut widths: BTreeMap<u32, Vec<&Pin>> = BTreeMap::new();
+        for p in (b.pins.iter()).filter(|p| p.frame == f.id && p.state == "open") {
+            widths.entry(wide(p) as u32).or_default().push(p);
         }
-        out += &format!("\n\nOpen comments on {}", f.name);
-        out += &match picture(dir, f, &pins) {
-            (Some(p), true) => format!(", marked by number in {}:", p.display()),
-            (Some(p), false) => format!(", its picture without them in {}:", p.display()),
-            (None, _) => ":".into(),
-        };
-        for p in pins {
-            let (x, y) = (p.x.round(), p.y.round());
-            let on = (p.w.zip(p.h)).map_or(String::new(), |(w, h)| {
-                format!(" on {} by {}", w.round(), h.round())
-            });
-            out += &format!("\n- {}, at {x},{y}{on}: {}", p.n, p.text);
+        for (width, pins) in widths {
+            out += &format!("\n\nOpen comments on {}, {width} wide", f.name);
+            out += &match picture(dir, f, width, &pins) {
+                (Some(p), true) => format!(", marked by number in {}:", p.display()),
+                (Some(p), false) => format!(", its picture without them in {}:", p.display()),
+                (None, _) => ":".into(),
+            };
+            for p in pins {
+                out += &format!("\n- {}, at {},{}: {}", p.n, p.x.round(), p.y.round(), p.text);
+            }
         }
     }
     out
 }
 
-/// Design `f`'s picture, and whether `pins` are marked in it: else the one the board has.
-fn picture(dir: &Path, f: &Frame, pins: &[&Pin]) -> (Option<PathBuf>, bool) {
+/// Design `f`'s picture, and whether `pins` are marked in it: else the one the board has. It's taken
+/// at the width they were made at, as the page may put things elsewhere at another.
+fn picture(dir: &Path, f: &Frame, width: u32, pins: &[&Pin]) -> (Option<PathBuf>, bool) {
     let marked = || {
         let url = (f.url.starts_with("mockup://") && f.url.contains('#')).then_some(&f.url)?;
-        // Where the spot is at the size its picture is taken, which may not be the one it was made at.
-        let to = |at: f64, was: Option<f64>, now: f64| {
-            (at * was.filter(|_| now > 0.0).map_or(1.0, |was| now / was)).round()
-        };
         let pins: Vec<Value> = (pins.iter())
-            .map(|p| json!({"n": p.n, "x": to(p.x, p.w, f.w), "y": to(p.y, p.h, f.h)}))
+            .map(|p| json!({"n": p.n, "x": p.x.round(), "y": p.y.round()}))
             .collect();
         // `designUrl`'s hash in app/shared/design.ts.
         let pins = json!(pins).to_string().replace('"', "%22");
-        let (png, _) = gate::capture(&format!("{url}&pins={pins}"), f.w < 600.0).ok()?;
-        let file = (board::dir(dir).join("looks")).join(format!("comments-{}.png", f.id));
+        let png = gate::capture_at(&format!("{url}&pins={pins}"), width.into()).ok()?;
+        let file = (board::dir(dir).join("looks")).join(format!("comments-{}-{width}.png", f.id));
         fs::create_dir_all(file.parent()?).ok()?;
         core::write_atomic(&file, &png).ok()?;
         Some(file)

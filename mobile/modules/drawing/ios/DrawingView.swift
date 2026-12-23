@@ -230,7 +230,8 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         if let said = body["said"] as? String {
             if body["type"] as? String == "ready" {
                 silence?.invalidate()
-                web?.alpha = 1
+                // Once it has painted: shown sooner, it covers its picture with a blank page.
+                if let web, web.alpha == 0 { web.takeSnapshot(with: nil) { _, _ in web.alpha = 1 } }
             }
             if let state = body["state"] as? String, state.utf8.count <= (design.isEmpty ? 16 : 512) * 1024 { kept = state }
             onSaid(["said": said])

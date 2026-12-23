@@ -177,12 +177,12 @@ export const Remove = ({ label, onPress, image }: { label: string; onPress: () =
 );
 
 /** A card in the tiles row: an icon in its box, a title over a second line, and its ✕ where it has one. */
-export function Card({ icon, title, detail, label = detail, invalid, onPress, children }: { icon: React.ReactNode; title: string; detail: React.ReactNode; label?: React.ReactNode; invalid?: boolean; /** Opens it, as the desktop's attachment tab. */ onPress?: () => void; children?: React.ReactNode }) {
+export function Card({ icon, title, detail, label = detail, invalid, wide, onPress, children }: { icon: React.ReactNode; title: string; detail: React.ReactNode; label?: React.ReactNode; invalid?: boolean; /** As wide as its words, up to a point. */ wide?: boolean; /** Opens it, as the desktop's attachment tab. */ onPress?: () => void; children?: React.ReactNode }) {
   return (
     // Read as one, but for a card with its ✕, which VoiceOver must reach on its own.
-    <Pressable disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? "button" : undefined} accessible={!children} accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, invalid && { borderColor: color.invalid }]}>
+    <Pressable disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? "button" : undefined} accessible={!children} accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, wide && st.wideCard, invalid && { borderColor: color.invalid }]}>
       <View style={st.iconBox}>{icon}</View>
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={wide ? { flexShrink: 1, minWidth: 0 } : { flex: 1, minWidth: 0 }}>
         <Text style={st.cardTitle} numberOfLines={1}>{title}</Text>
         <Text style={st.cardDetail} numberOfLines={1}>{detail}</Text>
       </View>
@@ -249,7 +249,7 @@ function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void })
   }
   if (chip.kind === "design")
     return (
-      <Card icon={<Comment width={20} height={20} color={color.foreground} />} title={chip.comment.text} detail={designCommentAt(chip.comment)} label={designCommentWords(chip.comment)}>
+      <Card wide icon={<Comment width={20} height={20} color={color.foreground} />} title={chip.comment.text} detail={designCommentAt(chip.comment)} label={designCommentWords(chip.comment)}>
         <Remove label={COMMENT_WORDS.remove} onPress={onRemove} image={false} />
       </Card>
     );
@@ -348,6 +348,7 @@ export const st = StyleSheet.create({
   centred: { alignItems: "center", justifyContent: "center" },
   fileCard: { width: spacing.attachmentCard, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 8, padding: 6, paddingRight: 28, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   iconBox: { width: spacing.controlLg, height: spacing.controlLg, borderRadius: radius.iconButton, backgroundColor: color.background, alignItems: "center", justifyContent: "center" },
+  wideCard: { width: "auto", minWidth: spacing.attachmentCard, maxWidth: 1.4 * spacing.attachmentCard },
   cardTitle: { fontSize: 15, color: color.foreground },
   cardDetail: { fontSize: 13, color: color.mutedForeground },
   remove: { position: "absolute", top: 6, right: 6, width: spacing.iconMd, height: spacing.iconMd, borderRadius: spacing.iconMd / 2, backgroundColor: color.foreground, alignItems: "center", justifyContent: "center", zIndex: 1 },

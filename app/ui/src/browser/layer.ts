@@ -52,7 +52,7 @@ declare global {
       /** An agent's verbs on a guest (main's browser/browserAgent.ts). */
       agent(call: Record<string, unknown>): Promise<unknown>;
       /** Offscreen thumbnail capture for a lightweight HTML mockup (mockupCheck.ts). */
-      checkMockup(url: string, viewport?: "desktop" | "mobile"): Promise<{ ok: boolean; blank: boolean; fatal: string[]; errors: string[]; png: string | null }>;
+      checkMockup(url: string, viewport?: "desktop" | "mobile" | number): Promise<{ ok: boolean; blank: boolean; fatal: string[]; errors: string[]; png: string | null }>;
       auditPage(req: Record<string, unknown>): Promise<Record<string, unknown>>;
       captureRect?(rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }): Promise<string | null>;
       /** What a tab's page, or a window it opened, shows that only the user goes through (main's browser/browserSignIn.ts). */
