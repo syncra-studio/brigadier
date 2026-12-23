@@ -38,13 +38,15 @@ function BuildButton({ session, board, design, disabled }: { session: string; bo
   const [asked, setAsked] = useState(false);
   // Stop shows once the pointer or the keyboard comes to it, never under the click that chose Build.
   const [near, setNear] = useState(false);
+  const [opening, setOpening] = useState(false);
   const { says, frame, words } = asked ? { says: "Building" as const } : buildOf(board, design);
   const { name } = design;
   const works = says === "Building" || says === "Waiting";
   const stops = works && near && !!frame;
   const tip = stops ? `Stop building ${name}` : (words ?? (says === "Built" ? `Open ${name}` : says === "Try again" ? `Build ${name} again` : says === "Continue" ? `Go on building ${name}` : `${says} ${name}`));
   const click = () => {
-    if (says === "Built") return seeInApp(session, frame!);
+    if (opening) return;
+    if (says === "Built") return setOpening(true), void seeInApp(session, frame!).finally(() => setOpening(false));
     if (stops) return void stopBuilding(session, frame.id);
     if (works) return;
     setAsked(true);
@@ -70,7 +72,7 @@ function BuildButton({ session, board, design, disabled }: { session: string; bo
           />
         }
       >
-        {stops ? "Stop" : says === "Building" ? <span className="shimmer" data-shimmer="">Building</span> : says === "Built" ? <><Check className="size-icon-sm" />Built</> : says}
+        {stops ? "Stop" : opening ? <span className="shimmer">Opening</span> : says === "Building" ? <span className="shimmer" data-shimmer="">Building</span> : says === "Built" ? <><Check className="size-icon-sm" />Built</> : says}
       </TooltipTrigger>
       <TooltipContent side="top">{tip}</TooltipContent>
     </Tooltip>

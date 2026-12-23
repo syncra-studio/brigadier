@@ -60,6 +60,8 @@ export function statusWords(status: BoardStatus): string {
 
 /** Where a feature's card was before a change brought it further down its thread. */
 export const PAST_CARD = "changed again below";
+/** Where a set was being drawn when it was stopped, with nothing of it to show. */
+export const STOPPED_STAGE = "Drawing stopped";
 
 const TAGS = ["Your components", "Your components + new pieces", "New look"] as const;
 /** A frame's tag: how far it strays from the project's design. */

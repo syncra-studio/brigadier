@@ -1,7 +1,7 @@
 // The board outside its tab: the tab's working mark, and its card in the thread.
 import { useContext, useEffect, useState } from "react";
 
-import { featureId, PAST_CARD, statusWords, tabWords, titled } from "../../../shared/board";
+import { featureId, PAST_CARD, statusWords, STOPPED_STAGE, tabWords, titled } from "../../../shared/board";
 import { boardStatus, draftsOf } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
@@ -81,7 +81,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const fid = item.feature ?? 0;
   const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
   if (item.card === "stage") {
-    if (item.over) return null;
+    if (item.over) return item.stopped ? <p className="text-sm text-muted-foreground">{STOPPED_STAGE}</p> : null;
     const agent = board?.agents.find((each) => each.id === item.worker);
     const doing = { names: item.names, worker: item.worker, board, held: agent?.state === "waiting" ? agent.line : undefined };
     const drafts = draftsOf(board);

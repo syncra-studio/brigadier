@@ -234,7 +234,7 @@ function Built({ session, board, frame, design, active, offline }: { session: st
     <section aria-label={`${design.name}, built`} data-width={widthOf(board, frame)} className="design-place animate-fade-in">
       <Head name={design.name} says={!live && !shot ? null : frame.state === "ready" && !frameWork(board, frame) ? <span className="min-w-0 truncate text-muted-foreground">{asleep ? "Not running" : "Built"}</span> : <Words board={board} frame={frame} />}>
         {asleep && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start it again"}</Button>}
-        {frame.state === "ready" && !asleep && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" onClick={() => seeInApp(session, frame)}>See it in your app<ExternalLink className="size-icon-xs" /></Button>}
+        {frame.state === "ready" && !asleep && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" onClick={() => void seeInApp(session, frame)}>See it in your app<ExternalLink className="size-icon-xs" /></Button>}
         {failed && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" disabled={offline} onClick={() => void act(session, { verb: "build", frame: design.frame })}>Try again</Button>}
       </Head>
       {live || shot ? (

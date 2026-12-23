@@ -1,6 +1,6 @@
 // What the board's controls ask of Rust: `mockup <session> <verb> <json of the rest>`. Rust folds it and answers with
 // the board as saved, shown at once; the push brings the same board again.
-import { featureId } from "../../../shared/board";
+import { featureId, features } from "../../../shared/board";
 import type { Board, BoardAsk, BoardFrame } from "../../../shared/mockup";
 import { showToast } from "../components/toast";
 import { daemonRun } from "../session/composer";
@@ -64,8 +64,10 @@ export function seeBoard(session: string, feature: number): void {
 /** Whether a build's page answers: its server may have stopped since. A design from before packed pages gets one. */
 export const answers = (session: string, frame: BoardFrame): Promise<boolean> => daemonRun(["mockup", session, "wake", JSON.stringify({ frame: frame.id })]).then((said) => !!said?.ok);
 
-/** Opens the built app in a Browser tab for "See it in your app". */
-export function seeInApp(session: string, frame: BoardFrame): void {
-  if (/^https?:\/\//i.test(frame.url)) openTab(session, "browser", frame.url);
-  else showToast("Your app isn’t running at a web address yet.");
+/** Opens the built app in a Browser tab for "See it in your app": its server started again where it stopped since, maybe at another address. */
+export async function seeInApp(session: string, frame: BoardFrame): Promise<void> {
+  if (!/^https?:\/\//i.test(frame.url)) return void showToast("Your app isn’t running at a web address yet.");
+  if (!(await act(session, { verb: "wake", frame: frame.id, start: true }))) return;
+  const now = features(wholeBoard(session)).flatMap((each) => each.frames).find((each) => each.id === frame.id);
+  openTab(session, "browser", (now ?? frame).url);
 }

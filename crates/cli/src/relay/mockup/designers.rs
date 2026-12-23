@@ -449,11 +449,13 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
         return;
     };
     let last = last.unwrap_or("").trim();
+    // What worked before it ended is the user's to keep.
+    let kept = designs && super::pages::settle(data, parent, b.id);
     if designs {
         super::note(
             data,
             parent,
-            json!({"event": "board", "card": "stage", "feature": b.id, "over": true}),
+            json!({"event": "board", "card": "stage", "feature": b.id, "over": true, "stopped": how == "stopped"}),
         );
         drafts::end(data, parent, b.id);
     }
@@ -464,8 +466,12 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
             why += "…";
         }
         let ended = if how == "finished" { "ended" } else { "failed" };
+        let showed = match kept {
+            true => "before it was done; the designs that worked by then are in the chat",
+            false => "and showed nothing new",
+        };
         let text = format!(
-            "Mockups: the worker on \"{}\" {ended} and showed nothing new. Its last words: {why}",
+            "Mockups: the worker on \"{}\" {ended} {showed}. Its last words: {why}",
             b.title
         );
         tell_chat(

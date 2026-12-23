@@ -66,6 +66,8 @@ export function Pins({ session, board, design, live, commenting, active = true, 
         const box = event.currentTarget.getBoundingClientRect();
         const spot = { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
         setOpen(null);
+        // Words typed at another spot are a comment of their own.
+        add();
         fit(event.currentTarget, event.clientX);
         setDraft({ ...spot, place: placeOf(design, live(), spot, box) });
       }}
@@ -84,6 +86,7 @@ export function Pins({ session, board, design, live, commenting, active = true, 
       {draft && <span aria-hidden data-x={draft.x} data-y={draft.y} className={cx(PIN, WAITING, "pointer-events-none")}>{next}</span>}
       {draft && (
         <form
+          key={`${draft.x} ${draft.y}`}
           onSubmit={(event) => (event.preventDefault(), add())}
           onKeyDown={(event) => (event.stopPropagation(), event.key === "Escape" && (clear(), onDone()))}
           data-x={draft.x}

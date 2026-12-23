@@ -32,7 +32,7 @@ impl Thread {
                 row
             }
             Some("stage") => {
-                self.stage_over(|r| r["feature"] == *feature);
+                self.stage_over(|r| r["feature"] == *feature, item["stopped"] == true);
                 if item["over"] == true {
                     return;
                 }
@@ -54,14 +54,17 @@ impl Thread {
         self.kept_row(row);
     }
 
-    /// The sets still being drawn that `is` holds for aren't any more.
-    pub(super) fn stage_over(&mut self, is: impl Fn(&Value) -> bool) {
+    /// The sets still being drawn that `is` holds for aren't any more; `stopped`: by the user, which its place says.
+    pub(super) fn stage_over(&mut self, is: impl Fn(&Value) -> bool, stopped: bool) {
         loop {
             let at = (self.items.iter()).rposition(|r| drawing(r) && is(r));
             let Some(at) = at else { return };
             let r = &mut self.items[at];
             if r["card"] == "stage" {
                 r["over"] = true.into();
+                if stopped {
+                    r["stopped"] = true.into();
+                }
             } else if let Some(r) = r.as_object_mut() {
                 r.remove("open");
             }

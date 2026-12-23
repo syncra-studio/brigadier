@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { listNames } from "../../../../app/shared/accounts";
-import { featureId, features, PAST_CARD, statusWords, titled } from "../../../../app/shared/board";
+import { featureId, features, PAST_CARD, statusWords, STOPPED_STAGE, titled } from "../../../../app/shared/board";
 import { boardStatus, draftsOf, type Board } from "../../../../app/shared/mockup";
 import type { Item } from "../../../../app/shared/thread";
 import { asWorker } from "../../../../app/shared/workers";
@@ -72,7 +72,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const feature = item.feature ?? 0;
   const board = useFeature(id, feature);
   if (item.card === "stage") {
-    if (item.over) return null;
+    if (item.over) return item.stopped ? <View style={s.said}><Text style={s.line}>{STOPPED_STAGE}</Text></View> : null;
     const drafts = draftsOf(board);
     // Of the version the set to come will be: the design open in it stays so as that takes over.
     if (board && drafts.length) return <><Designs board={board} designs={drafts} screen={item.screen} set={setKey(id, feature, (board.version ?? 0) + 1)} draft /><StageLine item={item} board={board} /></>;

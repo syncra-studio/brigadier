@@ -180,6 +180,52 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
     Ok(format!("Shown in {what}. {count} design{s}.{weight}"))
 }
 
+/// Set `id`'s worker ended with designs never shown that work: they join the set, in the chat where
+/// they were tried. A change to one shown goes, and that stays as it was. False: there were none.
+pub(super) fn settle(data: &Path, owner: &str, id: u32) -> bool {
+    let dir = core::session_dir(data, owner);
+    let done = board::update_on(
+        &dir,
+        |b| b.id == id,
+        |b| {
+            let mut drafts = b.stage.as_ref().map_or(vec![], |s| s.drafts.clone());
+            drafts.retain(|d| named(b, &d.name).is_none());
+            if b.id != id || drafts.is_empty() {
+                return Err(String::new());
+            }
+            b.version += 1;
+            let src = keep(&dir, &[Path::new(&b.folder).join("index.html")]).ok();
+            for d in drafts {
+                let png = super::talk::shot(&dir, &d).and_then(|p| fs::read(p).ok());
+                let fid = b.add_design(&d.name, None);
+                let att = format!("board-{fid}-{}", b.version);
+                let shot = png
+                    .map(|png| super::cmd::keep_as(&dir, owner, &att, &fid, &png))
+                    .transpose()?
+                    .map(|(shot, _)| shot);
+                let f = b.frame_mut(&fid).ok_or("That design is gone.")?;
+                *f = Frame {
+                    id: fid,
+                    path: src.as_ref().map(|s| s.to_string_lossy().into_owned()),
+                    shot,
+                    good: true,
+                    drawn: 1,
+                    level: f.level,
+                    round: f.round,
+                    y: f.y,
+                    ..d
+                };
+            }
+            b.reflow();
+            Ok(())
+        },
+    );
+    if let Ok((b, ())) = &done {
+        card(data, owner, b, false);
+    }
+    done.is_ok()
+}
+
 /// The set as it is now, as a card in the chat: where it was drawn, or a new one with designs `dropped`.
 fn card(data: &Path, owner: &str, b: &Board, dropped: bool) {
     let designs: Vec<Value> = (b.frames.iter())
