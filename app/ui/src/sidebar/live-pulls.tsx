@@ -1,4 +1,4 @@
-import { type DragEvent, type ReactNode, useMemo } from "react";
+import { type DragEvent, type ReactNode, useEffect, useMemo } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -35,7 +35,7 @@ import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
  */
 
 const TONES: Record<PullTone, string> = { bad: "text-destructive", warn: "text-warning", good: "text-success", quiet: "text-faint-foreground" };
-/** The folders changed this run: one that shows by itself stays while it's empty, so its filter can be put back. */
+/** The folders you last changed: one that shows by itself stays while that left it empty, so it can be put back; one whose pull requests are all done goes. */
 const touched = store<string[]>([]);
 
 /** Visible count text for live folders and tiles: lower bound (`30+`) while incomplete, capped at `max` (`99+`), null at zero. */
@@ -279,6 +279,10 @@ export function SessionPullsFolder({ space, here }: { space: string; here: boole
   const on = Boolean(useSettings().value?.live_pr_folders) && !own?.hidden_live?.includes("pulls") && !folders.some((each) => each.live?.kind === "pulls" && each.space === space);
   const read = usePulls(space, space, on, here);
   const stays = touched.use().includes(space) || isPullsFiltered(read.prefs);
+  const some = read.pulls.length;
+  useEffect(() => {
+    if (some && touched.get().includes(space)) touched.set(touched.get().filter((each) => each !== space));
+  }, [some, space]);
   const onDragStart = (event: DragEvent) => {
     const id = newFolderId();
     event.dataTransfer.setData(FOLDER_DRAG, id);

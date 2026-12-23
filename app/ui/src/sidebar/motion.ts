@@ -234,11 +234,18 @@ export function glide(list: HTMLElement, id: string) {
   const hidden = list.closest("[inert]") !== null;
   const gone = was && !hidden ? [...seen!.heads].filter(([key, { box }]) => !tops.has(key) && (!box || (box.isConnected && !box.hasAttribute("data-shut")))) : [];
   if (made.length || gone.length) motion = gap();
-  for (const [, { el, at, scroll }] of gone) {
+  // One that shows by itself goes as it came, backwards: its name first, then its gap.
+  let delay = 0;
+  for (const [key, { el, at, scroll }] of gone) {
     const where = new DOMRect(at.x, at.y + scroll - list.scrollTop, at.width, at.height);
-    if (where.bottom > view.top && where.top < view.bottom) float(el, where, [{ opacity: 1 }, { opacity: 0 }], motion);
+    if (where.bottom <= view.top || where.top >= view.bottom) continue;
+    const auto = key.startsWith("auto:");
+    const over = float(el, where, auto ? [{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }], auto ? sweep() : motion);
+    if (!auto || !over) continue;
+    sparkle(over, true);
+    delay = sweep().duration - motion.duration;
   }
-  for (const [row, frames] of moves) row.animate(frames, motion);
+  for (const [row, frames] of moves) row.animate(frames, { ...motion, delay, fill: "backwards" });
   if (!hidden) for (const row of made) sparkle(row);
   shifts.clear();
   seen = { id, list, busy: Boolean(list.querySelector("[aria-busy]")), tops, heads };
@@ -247,10 +254,13 @@ export function glide(list: HTMLElement, id: string) {
 /** Measures text as `el` draws it. */
 const ruler = document.createElement("canvas").getContext("2d")!;
 
-/** A folder just made (Arc's live folder): its name shows left to right as a burst of sparkles trails off its end. */
-function sparkle(head: HTMLElement) {
+/** A new folder's name coming in, or one's that shows by itself going. */
+const sweep = () => curve(280, "cubic-bezier(0.3, 0, 0.4, 1)");
+
+/** A folder just made (Arc's live folder): its name shows left to right as a burst of sparkles trails off its end; `going`, it's wiped right to left as they drift off. */
+function sparkle(head: HTMLElement, going = false) {
   const text = head.querySelector<HTMLElement>("input, .truncate");
-  const motion = curve(280, "cubic-bezier(0.3, 0, 0.4, 1)");
+  const motion = sweep();
   if (!text || !motion.duration) return;
   const look = getComputedStyle(text);
   ruler.font = look.font;
@@ -260,21 +270,22 @@ function sparkle(head: HTMLElement) {
   // A soft edge 8px wide crosses the name, left to right.
   const pad = start - box.left;
   const mask = { maskImage: "linear-gradient(to right, var(--color-foreground) calc(100% - 8px), transparent)", maskRepeat: "no-repeat" };
-  text.animate([{ ...mask, maskSize: `${pad}px 100%` }, { ...mask, maskSize: `${pad + w + 8}px 100%` }], motion);
+  text.animate([{ ...mask, maskSize: `${pad}px 100%` }, { ...mask, maskSize: `${pad + w + 8}px 100%` }], { ...motion, direction: going ? "reverse" : "normal", fill: going ? "forwards" : "none" });
   const over = layer();
   if (!over) return;
   over.classList.replace("inset-auto", "inset-0");
   // Each from the edge as it passes, the last few from the end, flying past the name's end and off to the right.
   const dots = Array.from({ length: 18 }, (_, i) => {
-    const along = Math.min(i / 12, 1);
+    const when = Math.min(i / 12, 1);
+    const along = going ? 1 - when : when;
     const dot = document.createElement("span");
     const size = 1.5 + Math.random() * 1.5;
     dot.className = "absolute rounded-full bg-foreground";
     const place = { width: `${size}px`, height: `${size}px`, left: `${start + w * along}px`, top: `${box.top + box.height / 2 + (Math.random() - 0.5) * box.height * 0.6}px` };
     over.append(dot);
-    const dx = w * (1 - along) + 6 + Math.random() * 36;
+    const dx = (going ? 0 : w * (1 - along)) + 6 + Math.random() * 36;
     const dy = (Math.random() - 0.5) * 14;
-    return dot.animate([{ opacity: 0, translate: "0 0" }, { opacity: 1, offset: 0.15 }, { opacity: 0, translate: `${dx}px ${dy}px`, scale: 0.4 }].map((each) => ({ ...place, ...each })), { duration: 220 + Math.random() * 60, delay: motion.duration * along * 0.8 + (i > 12 ? Math.random() * 40 : 0), easing: "cubic-bezier(0.1, 0.7, 0.3, 1)", fill: "backwards" });
+    return dot.animate([{ opacity: 0, translate: "0 0" }, { opacity: 1, offset: 0.15 }, { opacity: 0, translate: `${dx}px ${dy}px`, scale: 0.4 }].map((each) => ({ ...place, ...each })), { duration: 220 + Math.random() * 60, delay: motion.duration * when * 0.8 + (i > 12 ? Math.random() * 40 : 0), easing: "cubic-bezier(0.1, 0.7, 0.3, 1)", fill: "backwards" });
   });
   void Promise.all(dots.map((each) => each.finished)).finally(() => over.remove());
 }
