@@ -31,8 +31,8 @@ const SIZES: Record<"desktop" | "mobile", { width: number; height: number }> = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 393, height: 852 },
 };
-/** As wide as a desktop design's card grows in the chat. */
-const DESIGN_WIDTH = 1024;
+/** The screen a desktop design starts on, before the chat scales it. */
+const DESIGN = { width: 1024, height: 640 };
 /** The most a picture can be tall (app/shared/design.ts's LIMITS). */
 const TALLEST = 20_000;
 /** Past any real page of designs: a broken one mustn't open windows for ever. */
@@ -180,7 +180,8 @@ async function look(url: string, viewport: Viewport): Promise<{ checked: Checked
   if (!/^mockup:/i.test(url) && !loopback(url)) return { checked: { ok: false, blank: true, fatal: [`unsupported mockup address: ${url}`], errors: [], png: null } };
   made ??= checkSession();
   const design = /^mockup:\/\/[^/]+\/p\d+\//i.test(url);
-  const size = typeof viewport === "number" ? { ...SIZES.desktop, width: Math.min(Math.max(Math.round(viewport), 200), 4096) } : { ...SIZES[viewport], ...(design && viewport === "desktop" && { width: DESIGN_WIDTH }) };
+  const screen = viewport === "mobile" || (design && viewport === SIZES.mobile.width) ? SIZES.mobile : design ? DESIGN : SIZES.desktop;
+  const size = typeof viewport === "number" ? { ...screen, width: Math.min(Math.max(Math.round(viewport), 200), 4096) } : screen;
   const page = new BrowserWindow({
     show: false,
     width: size.width,
@@ -323,19 +324,19 @@ export function guardMockupFrames(contents: Electron.WebContents): void {
   const pressed = () => void presses.set(contents, (presses.get(contents) ?? 0) + 1);
   contents.on("before-mouse-event", (_event, mouse) => mouse.type === "mouseDown" && pressed());
   contents.on("before-input-event", (_event, input) => input.type === "keyDown" && !input.isAutoRepeat && pressed());
-  contents.on("will-frame-navigate", (details) => {
-    const own = details.frame?.url ?? "";
+  // Chromium checks the parent's frame-src before this event. Keep the network and data URL
+  // restrictions here so a refused navigation leaves the document in place.
+  const guard = (details: Electron.Event<Electron.WebContentsWillFrameNavigateEventParams>) => {
     if (details.isMainFrame) return;
-    if (loopback(own)) {
-      if (URL.parse(details.url)?.origin !== URL.parse(own)?.origin) {
-        console.warn("A local preview frame's navigation refused:", own, "to", details.url);
-        details.preventDefault();
-      }
-      return;
-    }
-    if (!(details.url.startsWith("mockup:") || own.startsWith("mockup:"))) return;
-    if (details.initiator === contents.mainFrame || details.url === own) return;
-    console.warn("A mockup frame's navigation refused:", own, "to", details.url);
-    details.preventDefault();
-  });
+    const { frame, initiator, url } = details;
+    const own = frame?.url ?? "";
+    if (fromDesign(frame) || fromDesign(initiator)) return details.preventDefault();
+    if (url.startsWith("mockup:")) {
+      if (initiator !== contents.mainFrame) details.preventDefault();
+    } else if (loopback(own)) {
+      if (URL.parse(url)?.origin !== URL.parse(own)?.origin) details.preventDefault();
+    } else if (frame?.parent === contents.mainFrame && /^(https?|data):/i.test(url) && !loopback(url)) details.preventDefault();
+  };
+  contents.on("will-frame-navigate", guard);
+  contents.on("will-redirect", guard);
 }

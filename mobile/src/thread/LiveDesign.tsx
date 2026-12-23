@@ -37,7 +37,7 @@ function useHtml(url: string): string | null {
   return html;
 }
 
-type Props = { design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void };
+type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void };
 
 /** A design, live in the box it's given. `id`: `designKey`. `page` gets it, for `under`. */
 export function LiveDesign(props: Props) {
@@ -45,7 +45,7 @@ export function LiveDesign(props: Props) {
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ design, id, shown, page, onSide, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ width, zoom, design, id, shown, page, onSide, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
   const html = useHtml(url);
@@ -57,7 +57,7 @@ function DesignPage({ design, id, shown, page, onSide, onAgain }: Props & { onAg
   const view = useRef<DrawingHandle>(null);
   const box = useRef<ComponentRef<typeof View>>(null);
   const reveal = useContext(Reveal);
-  const [own] = useState<Page>(() => ({ key: id, address: url, view: () => view.current, second: 0, count: 0 }));
+  const [own] = useState<Page>(() => ({ key: id, address: `${width}:${url}`, view: () => view.current, second: 0, count: 0 }));
   useEffect(() => {
     page.current = own;
     return () => void (page.current === own && (page.current = null));
@@ -79,7 +79,7 @@ function DesignPage({ design, id, shown, page, onSide, onAgain }: Props & { onAg
   };
   // Where the field is, not the whole page: the thread brings that up over the keyboard.
   const onField = ({ top, height }: { top: number; height: number }) =>
-    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top, width, height)) });
+    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top * zoom, width, height * zoom)) });
   const picture = pictureOf(design);
   return (
     <View ref={box} collapsable={false} style={StyleSheet.absoluteFill}>
@@ -95,7 +95,7 @@ function DesignPage({ design, id, shown, page, onSide, onAgain }: Props & { onAg
           shown={shown}
           accessibilityLabel={name}
           pointerEvents={ready ? "auto" : "none"}
-          style={[s.page, broken && s.hidden]}
+          style={[s.page, !ready && { height: width === 393 ? 852 : 640 }, broken && s.hidden]}
           onSaid={(event) => onSaid(event.nativeEvent.said)}
           onField={(event) => onField(event.nativeEvent)}
           onSide={(event) => onSide(event.nativeEvent)}

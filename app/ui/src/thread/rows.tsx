@@ -36,10 +36,8 @@ export const LineRow = memo(function LineRow(props: LineProps) {
   const rewind = useContext(RewindContext);
   const gone = rewind?.gone("item" in props ? props.item.n : undefined, "turn" in props ? props.turn?.id : undefined);
   const fork = "turn" in props && props.turn && <ForkAction at={props.turn.id} />;
-  // Designs drawn for a desktop get more than the reading column, where there is more.
-  const wide = props.type === "item" && props.item.kind === "board" && "screen" in props.item && props.item.screen === "desktop";
   return (
-    <div className={`${wide ? "design-column" : COLUMN} ${GAPS[props.gap]} ${gone ? "opacity-row-disabled" : ""} empty:p-0`} data-item={props.id}>
+    <div className={`${COLUMN} ${GAPS[props.gap]} ${gone ? "opacity-row-disabled" : ""} empty:p-0`} data-item={props.id}>
       {/* A row that throws while it's drawn leaves the rest of the thread standing (D490). */}
       <DrawBoundary summary={props.type === "item" && props.item.kind === "message" ? "This message couldn’t be shown" : "This part couldn’t be shown"}>
       {props.type === "setup" ? (

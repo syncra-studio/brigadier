@@ -178,10 +178,12 @@ const helper = (pin: string) => String.raw`(() => {
       low = Math.max(low, box.top + Math.max(box.height, style.overflowY === "visible" ? each.scrollHeight : 0) + (parseFloat(style.marginBottom) || 0));
     }
     if (body.childNodes.length > body.children.length && flows.length === body.children.length) low = Math.max(low, range.getBoundingClientRect().bottom);
-    if (low + scrollY < 1) return innerHeight;
+    // A 100vh body can add padding on every resize. Only its content can ask for more than one screen.
+    const bodyHeight = Math.min(body.getBoundingClientRect().height, innerHeight);
+    if (low + scrollY < 1 && !bodyHeight) return innerHeight;
     const style = getComputedStyle(body);
     const around = (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.marginBottom) || 0);
-    return Math.ceil(Math.max(low + scrollY + around, style.minHeight.endsWith("px") ? parseFloat(style.minHeight) : 0));
+    return Math.ceil(Math.max(low + scrollY + around, bodyHeight));
   };
 
   let ready = false, told = 0;
@@ -193,7 +195,7 @@ const helper = (pin: string) => String.raw`(() => {
     if (Math.abs(h - told) >= 1) say({ type: "size", h: (told = h) });
   };
   const resized = () => {
-    if (!ready) return;
+    if (!ready || !innerWidth || !innerHeight) return;
     const h = height(), more = innerHeight - tall, own = innerWidth === wide && more > 0 && h - was >= more - 1;
     if (innerWidth !== wide || !more) owed = true;
     [wide, tall, was] = [innerWidth, innerHeight, h];
@@ -233,9 +235,11 @@ const helper = (pin: string) => String.raw`(() => {
     return said.join(" in ").slice(0, 2000);
   };
 
+  let canvas = false;
   addEventListener("message", ({ data }) => {
     if (typeof data === "string") try { data = JSON.parse(data); } catch { return; }
     if (data?.mockup !== 1) return;
+    if (data.type === "canvas") canvas = true;
     if (data.type === "pins") pins(data.pins ?? []);
     else if (data.type === "spot") say({ type: "at", x: data.x, y: data.y, under: under(data.x, data.y) });
   });
@@ -256,9 +260,36 @@ const helper = (pin: string) => String.raw`(() => {
     if (event.defaultPrevented) return;
     if (zooms || !scrolls(elOf(event), dx, dy)) say({ type: "wheel", x: event.clientX, y: event.clientY, dx, dy, ctrl: event.ctrlKey, meta: event.metaKey });
   }, { passive: true });
-  addEventListener("pointerdown", () => say({ type: "focus" }), true);
+  // A press in a frame never reaches the canvas outside it.
+  let drag, hand = false;
+  const release = () => {
+    if (hand) say({ type: "hand", down: (hand = false) });
+  };
+  addEventListener("keyup", (event) => event.code === "Space" && release());
+  addEventListener("blur", release);
+  addEventListener("pointerdown", (event) => {
+    if (!canvas || event.button !== 1) return say({ type: "focus" });
+    event.preventDefault();
+    event.target.setPointerCapture(event.pointerId);
+    drag = event;
+  }, true);
+  addEventListener("pointermove", (event) => {
+    if (event.pointerId !== drag?.pointerId || !(event.buttons & 4)) return;
+    // Keep the point pressed under the pointer as the frame itself moves.
+    say({ type: "pan", dx: event.clientX - drag.clientX, dy: event.clientY - drag.clientY });
+  }, true);
+  addEventListener("lostpointercapture", () => { drag = null; }, true);
   addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.shiftKey) {
+      if (canvas && event.code === "Digit1" && !elOf(event)?.closest("input, textarea, select, [contenteditable]")) say({ type: "fit" });
+      return;
+    }
+    if (canvas && event.code === "Space" && !elOf(event)?.closest("button, a, input, select, textarea, [contenteditable], [role=button]")) {
+      event.preventDefault();
+      if (!hand) say({ type: "hand", down: (hand = true) });
+      return;
+    }
     const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
     if (event.key !== "Escape" && !arrow) return;
     if (arrow && elOf(event)?.closest("input, textarea, select, video, audio, [contenteditable], [role=slider], [role=listbox], [role=menu]")) return;

@@ -285,6 +285,7 @@
   --color-marker: color-mix(in oklab, var(--color-foreground) 20%, transparent);
   --color-marker-foreground: color-mix(in oklab, var(--color-foreground) 70%, transparent);
   /* A mockup's note pin (the old app's --marker, blue). */
+  --color-mockup-stage: color-mix(in oklab, var(--color-foreground) 3%, var(--color-background));
   --color-mockup-pin: oklch(0.63 0.18 259);
   /* A device view's hardware (device/frame.tsx, run 20261203-1558-simulator D71): bezel, rim, side buttons, an
      iPhone's earpiece and home button, and the black of an island or a camera's cut-out. */
@@ -4797,15 +4798,6 @@
 .minichat-reply {
   max-height: min(28rem, 55vh);
 }
-/* A set of designs in the thread (mockup/card.tsx). A desktop set's row grows past the reading column where the pane
-   has room, beside the pinned card's room as the column is. */
-.design-column {
-  margin-inline: auto;
-  box-sizing: content-box;
-  max-width: min(64rem, 100% - var(--summary-room) * 2 - var(--spacing) * 8);
-  padding-inline: calc(var(--spacing) * 4);
-  translate: calc(var(--summary-room) * -1) 0;
-}
 .design-dots {
   background-image: radial-gradient(circle, var(--color-marker) 0.75px, transparent 1.25px);
   background-position: center;
@@ -4822,9 +4814,9 @@
       linear-gradient(to bottom, transparent, black 14%, black 80%, transparent);
   }
 }
-/* A design's own box: as wide as it's drawn for, or all there is; as tall as its page says, or as its picture till then. */
+/* One design, as tall as its page says or as its picture till then. */
 .design-box {
-  width: min(100%, attr(data-width px, 100%));
+  width: 100%;
   height: calc(attr(data-height px) * var(--zoom, 1));
   aspect-ratio: attr(data-ratio type(<number>), auto);
   /* Its page is as tall as it is, never the other way round. */
@@ -4832,41 +4824,87 @@
 }
 /* Side by side (mockup/side-by-side.tsx): each page keeps its real size and is drawn at the zoom. */
 .design-side {
+  container-type: size;
   scrollbar-width: none;
+  overflow-anchor: none;
+  cursor: grab;
+  & > div {
+    /* Pan room around the row, outside what fits above the composer. */
+    flex: none;
+    margin: 100cqh 100cqw;
+  }
+  &[data-hand] .design-place {
+    pointer-events: none;
+  }
+  &:active {
+    cursor: grabbing;
+  }
   --zoom: attr(data-zoom type(<number>), 1);
 }
 .design-place {
   width: calc(attr(data-width px) * var(--zoom));
 }
-.design-side .design-box {
-  width: 100%;
-}
-.design-side .design-page {
+.design-page {
   width: calc(100% / var(--zoom));
-  height: calc(100% / var(--zoom));
+  height: attr(data-start px, calc(100% / var(--zoom)));
   scale: var(--zoom);
   transform-origin: 0 0;
-  border-radius: calc(var(--radius-panel) / var(--zoom));
+  &.rounded-panel { border-radius: calc(var(--radius-panel) / var(--zoom)); }
 }
-.design-side .design-box > img {
+.design-side .design-box, .design-stack > * {
   border-radius: var(--radius-panel);
+  background: var(--color-background);
+  box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
+  cursor: auto;
 }
-/* Every design of a set in one place, as tall as the tallest: the next fades in over the last, which goes once covered. */
+.design-side .design-box > img, .design-side .design-box > .overflow-clip {
+  border-radius: inherit;
+}
+/* In chat, only the page scales. Its pins and their fields scroll with it at reading size. */
 .design-stack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
-  align-items: center;
+  container-type: inline-size;
   & > * {
-    grid-area: 1 / 1;
+    position: absolute;
+    inset: 0;
+    margin-inline: auto;
+    align-items: start;
+    overflow: auto;
+    scrollbar-width: none;
     opacity: 0;
     transition: opacity 0s 180ms;
   }
   & > [data-shown] {
+    position: relative;
     z-index: 1;
     opacity: 1;
     transition: opacity 180ms ease-out;
   }
+}
+.design-stack > *, .design-stage {
+  --screen: 640px;
+  --wide: 1024px;
+  &:is([data-width="393"], :has(> [data-width="393"])) {
+    --screen: 852px;
+    --wide: 393px;
+  }
+  --zoom: min(1, 100cqw / var(--wide), 60cqh / var(--screen));
+  max-height: calc(var(--screen) * var(--zoom));
+  max-width: calc(var(--wide) * var(--zoom));
+}
+.design-stack .design-box, .design-stage {
+  width: calc(var(--wide) * var(--zoom));
+}
+.design-stack .design-box {
+  flex: none;
+}
+.thread-edge-mask:has(.design-stack, .design-stage) {
+  container-type: size;
+}
+:has(> .design-stage) {
+  container-type: inline-size;
+}
+.design-stage {
+  height: calc(var(--screen) * var(--zoom));
 }
 /* A comment on a design, at its part of the way across and down: its tip is the spot. */
 .design-pin {
@@ -4877,7 +4915,8 @@
 .design-beside {
   left: calc(attr(data-x type(<number>), 0) * 100% + 32px);
   top: clamp(8px, attr(data-y type(<number>), 0) * 100% - 30px, 100% - 60px);
-  &[data-inside] {
+  &:is([data-inside], .design-stack *) {
+    max-width: 100%;
     left: clamp(0px, attr(data-x type(<number>), 0) * 100% - 128px, 100% - 256px);
     top: min(attr(data-y type(<number>), 0) * 100% + 8px, 100% - 52px);
   }

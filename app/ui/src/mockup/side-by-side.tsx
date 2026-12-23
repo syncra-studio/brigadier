@@ -59,7 +59,7 @@ function SideBySide({ session, feature, active }: Props) {
   // Nothing to see yet: the place they come to, as in the chat.
   const stage = !!drawer && !designs.some((each) => each.url || each.shot);
   const some = !!design && !stage;
-  const { stage: scroller, row, zoom, touched } = useZoom(active && some, `${set}:${drawn.length}:${built?.id}`);
+  const { stage: scroller, row, zoom, touched, hand, setHand, pan, all } = useZoom(active && some, `${set}:${drawn.length}:${built?.id}`);
 
   // Each old design gets its page as its set is opened, one at a time; its picture shows till then, and if it can't have one.
   const renew = useEffectEvent(async (over: () => boolean) => {
@@ -85,7 +85,7 @@ function SideBySide({ session, feature, active }: Props) {
     go(next);
   };
   useEffect(() => {
-    if (active && !pointed.current) row.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    if (active && !pointed.current) row.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
     pointed.current = false;
   }, [at, active, row]);
 
@@ -106,6 +106,9 @@ function SideBySide({ session, feature, active }: Props) {
   }, [active]);
 
   const hear = (index: number, message: PageMessage) => {
+    if (message.type === "hand") setHand(message.down);
+    if (message.type === "fit") all();
+    if (message.type === "pan") pan(message.dx * zoom, message.dy * zoom);
     if (message.type === "focus") {
       touched();
       point(index);
@@ -120,10 +123,10 @@ function SideBySide({ session, feature, active }: Props) {
 
   const toggle = { tooltip: open ? "Hide chat" : "Show chat", icon: <Chat />, onClick: () => setView(session, { chat: !open }) };
   return (
-    <div ref={root} data-room="" tabIndex={-1} data-slot="design-side" data-feature={fid} data-title={board?.title ?? ""} data-frame={design?.frame ?? ""} data-name={design?.name ?? ""} className="absolute inset-0 overflow-clip bg-background outline-none">
+    <div ref={root} data-room="" tabIndex={-1} data-slot="design-side" data-feature={fid} data-title={board?.title ?? ""} data-frame={design?.frame ?? ""} data-name={design?.name ?? ""} className="absolute inset-0 overflow-clip bg-mockup-stage outline-none">
       {board && some ? (
-        <div ref={scroller} data-zoom={zoom} className="design-side absolute inset-0 flex overflow-auto">
-          <div ref={row} className="m-auto flex w-max items-start gap-7 px-7 pt-10 pb-48">
+        <div ref={scroller} data-zoom={zoom} data-hand={hand || undefined} className="design-side absolute inset-0 flex items-start overflow-auto">
+          <div ref={row} className="flex w-max items-start gap-7 px-7 pt-10 pb-48">
             {designs.map((each, index) => {
               const frame = drawn[index]!;
               const on = index === at;
@@ -252,6 +255,7 @@ function useZoom(active: boolean, what: string) {
   const stage = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(1);
+  const [hand, setHand] = useState(false);
   const [own, setOwn] = useState<number | null>(null);
   const zoom = own ?? fit;
   const now = useRef(zoom);
@@ -262,13 +266,21 @@ function useZoom(active: boolean, what: string) {
   const used = useRef("");
   const size = () => `${stage.current?.clientWidth}:${stage.current?.clientHeight}`;
 
-  const refit = useEffectEvent(() => {
-    const boxes = [...(row.current?.querySelectorAll<HTMLElement>(".design-box") ?? [])];
-    if (!stage.current || !row.current || !boxes.length || used.current === size()) return;
-    const wide = boxes.reduce((sum, box) => sum + box.offsetWidth, 0), tall = Math.max(...boxes.map((box) => box.offsetHeight));
-    // The room the designs have beside what doesn't zoom: names, gaps, the composer's place.
-    const next = Math.min(1, ((stage.current.clientWidth - row.current.offsetWidth + wide) * zoom) / wide, ((stage.current.clientHeight - row.current.offsetHeight + tall) * zoom) / tall);
-    setFit((was) => (Math.abs(next - was) < 0.004 ? was : Math.max(LEAST, next)));
+  const touched = () => (used.current = size());
+  const pan = (dx: number, dy: number) => {
+    touched();
+    stage.current?.scrollBy({ left: -dx, top: -dy, behavior: "instant" });
+  };
+  const refit = useEffectEvent((reset = false) => {
+    const el = stage.current, line = row.current;
+    if (!active || document.hidden || !el?.clientWidth || !el.clientHeight || !line || (!reset && (own !== null || used.current === size()))) return;
+    const boxes = [...line.querySelectorAll(".design-box")].map((box) => box.getBoundingClientRect());
+    const wide = boxes.reduce((sum, box) => sum + box.width, 0), tall = Math.max(...boxes.map((box) => box.height));
+    if (!wide || tall <= 0) return;
+    const { width, height } = line.getBoundingClientRect();
+    const next = Math.min(1, ((el.clientWidth - width + wide) * zoom) / wide, ((el.clientHeight - height + tall) * zoom) / tall);
+    setFit((was) => Math.abs(next - was) < 0.0001 ? was : Math.max(LEAST, next));
+    el.scrollTo({ left: line.offsetLeft + (width - el.clientWidth) / 2, top: line.offsetTop + (height - el.clientHeight) / 2, behavior: "instant" });
   });
   const to = useEffectEvent((next: number, x?: number, y?: number) => {
     next = Math.min(MOST, Math.max(LEAST, next));
@@ -290,12 +302,13 @@ function useZoom(active: boolean, what: string) {
     used.current = "";
     held.current = null;
     setOwn(null);
-    refit();
+    refit(true);
   });
   const key = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || stage.current?.closest("[inert]")) return;
     const cmd = event.metaKey || event.ctrlKey;
-    if (cmd && event.code === "Digit0") to(1);
+    if (!cmd && event.code === "Space" && !inField(event.target) && !(event.target instanceof Element && event.target.closest("button"))) setHand(true);
+    else if (cmd && event.code === "Digit0") to(1);
     else if (cmd && (event.key === "=" || event.key === "+")) to(now.current * 1.25);
     else if (cmd && event.key === "-") to(now.current / 1.25);
     else if (!cmd && event.shiftKey && event.code === "Digit1" && !inField(event.target as Element)) {
@@ -312,27 +325,61 @@ function useZoom(active: boolean, what: string) {
     stage.current.scrollBy({ left: box.left + was.left * box.width - was.x, top: box.top + was.top * box.height - was.y, behavior: "instant" });
   }, [zoom]);
   // Another set, or a build beside it: all of it comes in view.
-  useEffect(() => all(), [what]);
+  useLayoutEffect(() => all(), [what]);
   useEffect(() => {
     const el = stage.current;
     if (!active || !el) return;
-    const sizes = new ResizeObserver(() => refit());
+    const measure = () => refit();
+    const sizes = new ResizeObserver(measure);
     sizes.observe(el);
     sizes.observe(row.current!);
     const wheel = (event: WheelEvent) => {
       // A pinch, as the browser tells it.
-      if (!event.ctrlKey) return;
+      if (!event.ctrlKey && !event.metaKey) return void touched();
       event.preventDefault();
       to(now.current * Math.exp(-event.deltaY / 100), event.clientX, event.clientY);
     };
     const press = (event: KeyboardEvent) => key(event);
+    const release = (event: KeyboardEvent) => event.code === "Space" && setHand(false);
+    const blur = () => setHand(false);
+    const down = (event: PointerEvent) => {
+      if (event.button !== 1 && (event.button !== 0 || (event.target as Element).closest(".design-box, button, input"))) return;
+      event.preventDefault();
+      el.setPointerCapture(event.pointerId);
+      el.focus({ preventScroll: true });
+    };
+    const move = (event: PointerEvent) => {
+      if (el.hasPointerCapture(event.pointerId)) pan(event.movementX, event.movementY);
+    };
+    // Keep part of a design in view, even at a corner where the last one is shorter.
+    const limit = () => {
+      if (!row.current || !el.clientWidth) return;
+      const pane = el.getBoundingClientRect();
+      const boxes = [...row.current.querySelectorAll(".design-box")].map((box) => box.getBoundingClientRect());
+      const dx = Math.min(0, boxes.at(-1)!.right - pane.left - 24) || Math.max(0, boxes[0]!.left - pane.right + 24);
+      const visible = boxes.filter((box) => box.right - dx > pane.left && box.left - dx < pane.right);
+      const dy = Math.min(0, Math.max(...visible.map((box) => box.bottom)) - pane.top - 24) || Math.max(0, boxes[0]!.top - pane.bottom + 24);
+      if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) el.scrollBy({ left: dx, top: dy, behavior: "instant" });
+    };
+    el.addEventListener("scroll", limit);
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    document.addEventListener("visibilitychange", measure);
+    addEventListener("keyup", release);
+    addEventListener("blur", blur);
     el.addEventListener("wheel", wheel, { passive: false });
     addEventListener("keydown", press);
     return () => {
       sizes.disconnect();
+      el.removeEventListener("scroll", limit);
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      document.removeEventListener("visibilitychange", measure);
+      removeEventListener("keyup", release);
+      removeEventListener("blur", blur);
       el.removeEventListener("wheel", wheel);
       removeEventListener("keydown", press);
     };
   }, [active]);
-  return { stage, row, zoom, touched: () => (used.current = size()) };
+  return { stage, row, zoom, touched, hand, setHand, pan, all };
 }
