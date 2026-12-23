@@ -16,7 +16,7 @@ export type FillSecretCall = {
   submit?: boolean;
 };
 
-function siteOfUrl(raw: string): string {
+export function siteOfUrl(raw: string): string {
   try {
     return new URL(raw).hostname.replace(/^www\./i, "").toLowerCase();
   } catch {
@@ -24,7 +24,7 @@ function siteOfUrl(raw: string): string {
   }
 }
 
-function sameSite(a: string, b: string): boolean {
+export function sameSite(a: string, b: string): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
   if (b.includes(".") && a.endsWith(`.${b}`)) return true;

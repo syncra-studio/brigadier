@@ -7,7 +7,7 @@ import { useKept } from "../thread/kept";
 import { Chat, PauseCircle, PlayCircle, Spinner, StopCircle } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Glyphs, type Worker, WorkerName, WorkersPanel } from "./chip";
-import { batchNames as said, batchSplit, batchWords, moreWords, nameJoin, outcomeWords as outcome, stillRunning, teamStepVerb } from "../../../shared/workers";
+import { batchNames, batchSplit, batchWords, moreWords, nameJoin, outcomeWords as outcome, stillRunning, teamStepVerb } from "../../../shared/workers";
 
 /*
  * How workers show in the thread: sentences in the row recipe of the work, never cards [D3010]. One row per batch
@@ -77,7 +77,7 @@ const Names: FC<{ workers: readonly Worker[]; glyph?: boolean }> = ({ workers, g
  * "… finished" once all are. Opened, a row each with how it went, which opens that one in its tab [D81, D175]. One
  * worker is that one row, opening it: nothing to sum up.
  */
-export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; endRows?: boolean }> = ({ keep, workers, endRows = false }) => {
+export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; words?: string }> = ({ keep, workers, words = `${batchNames(workers)} ${batchWords(workers)}` }) => {
   const [open, setOpen] = useKept(keep);
   const { open: show } = useContext(WorkersPanel);
   const [only] = workers;
@@ -85,18 +85,14 @@ export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; endRows?: 
     return (
       <button type="button" data-slot="task-row" title={`Open ${only!.name}`} onClick={() => show(only!.id)} className={cx(ROW, TOGGLE)}>
         <Glyphs workers={workers} />
-        <span className="min-w-0 truncate">
-          {said(workers)} {batchWords(workers, endRows)}
-        </span>
+        <span className="min-w-0 truncate">{words}</span>
       </button>
     );
   return (
     <div data-slot="task-row" className="flex min-w-0 flex-col">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cx(ROW, TOGGLE)}>
         <Glyphs workers={workers} />
-        <span className="min-w-0 truncate">
-          {said(workers)} {batchWords(workers, endRows)}
-        </span>
+        <span className="min-w-0 truncate">{words}</span>
         <Chevron />
       </button>
       {open && (

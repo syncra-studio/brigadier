@@ -4,6 +4,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { Switch } from "../components/switch";
+import { useOnline } from "../daemon";
 import { Globe, Shuffle } from "../icons";
 import { Sparkle } from "../icons/thread";
 import { ModMark } from "../settings/plugins-integrations";
@@ -21,6 +22,7 @@ const BUILT_IN = [
 
 /** Onboarding's final step: highlight Brigadier's standout features and let users toggle optional integrations. */
 export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack: () => void }) {
+  const daemon = useOnline();
   const [mods, setMods] = useState<ModsPageData | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
@@ -29,7 +31,7 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
   useEffect(() => {
     if (offline) return;
     void run(["mods"]).then((page) => setMods(page as ModsPageData), () => {});
-  }, [offline]);
+  }, [offline, daemon]);
 
   const downloading = mods?.catalog.some((each) => each.status === "downloading");
   useEffect(() => {

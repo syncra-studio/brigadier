@@ -6,8 +6,10 @@
 
 #[cfg(not(windows))]
 mod passkey_device;
+mod reach;
 
-use brigadier_frames::{procs, wire};
+use brigadier_frames::procs;
+use reach::{cut, reach};
 use serde_json::{Value, json};
 use std::fmt::Display;
 use std::io::Write;
@@ -165,8 +167,10 @@ fn main() {
     }
     // Claude's step ended: what waits in the strip goes in at its next one [D34, D49].
     if hook.is_some_and(|h| h == "step") {
-        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-        if let Some(dir) = env::var_os(brigadier_core::agent::SESSION) {
+        // A subagent's step names it: nothing goes in at one.
+        let input: Value = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
+        let dir = env::var_os(brigadier_core::agent::SESSION);
+        if let Some(dir) = dir.filter(|_| !input["agent_id"].is_string()) {
             let _ = brigadier::queue::step(std::path::Path::new(&dir));
         }
         return;
@@ -318,24 +322,9 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     if args.first().is_some_and(|a| a == "instructions") {
         return Some(brigadier::relay::instructions::run(&args[1..]));
     }
-    let ask = || -> std::io::Result<(wire::Conn, Value)> {
-        let mut conn = wire::connect_daemon(&data.join("daemon.sock"), Duration::from_secs(5))?;
-        let who = conn.call(&json!({"id": 1, "op": "who"}))?;
-        Ok((conn, who))
-    };
-    use std::io::ErrorKind::{ConnectionRefused, NotFound, PermissionDenied};
-    let (mut conn, who) = match ask() {
+    let (mut conn, who) = match reach(data) {
         Ok(asked) => asked,
-        // Only a daemon that isn't there at all lets this run here: one that refuses or doesn't
-        // answer holds the state, and a run here would read and change another.
-        Err(e) if matches!(e.kind(), NotFound | ConnectionRefused | PermissionDenied) => {
-            return no_daemon(data, e.kind() == PermissionDenied);
-        }
-        Err(e) => {
-            return Some(
-                json!({"ok": false, "error": format!("Brigadier is running but this shell can't reach it: {e}")}),
-            );
-        }
+        Err(refused) => return refused,
     };
     // A sign-in lives in the daemon, past this process [wave4 D2030].
     let signing = matches!(
@@ -396,43 +385,48 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     let _ = conn.set_timeout(Some(Duration::from_secs(660)));
     // Runs here, at the caller's level; the daemon holds its snapshot and results [D45].
     if args.first().is_some_and(|a| a == "check") {
-        let mut n = 1;
+        let mut held = Some(conn);
         let mut ask = |args: Vec<String>| {
-            n += 1;
-            conn.call(&json!({"id": n, "op": "agent", "args": args}))
+            // Cut by a restart while its command ran: the next daemon is asked.
+            if held.is_none() {
+                held = reach(data).ok().map(|(c, _)| c);
+            }
+            let conn = held.as_mut().ok_or(std::io::ErrorKind::NotConnected)?;
+            let _ = conn.set_timeout(Some(Duration::from_secs(660)));
+            let reply = conn.call(&json!({"id": 2, "op": "agent", "args": args}));
+            held.take_if(|_| reply.is_err());
+            reply
         };
         return Some(brigadier::check::run(args, &mut ask));
     }
-    let reply = conn.call(&json!({"id": 2, "op": "agent", "args": args}));
-    Some(reply.unwrap_or_else(|e| match args.first().map(String::as_str) {
+    let ask = json!({"id": 2, "op": "agent", "args": args});
+    let mut reply = conn.call(&ask);
+    let word = |i: usize| args.get(i).map(String::as_str);
+    // Commands that only read are asked again of the daemon that comes back.
+    let reads = match word(0) {
+        Some("sessions" | "read" | "wait" | "search" | "context" | "models" | "help") => true,
+        Some("notes") => word(1) != Some("add"),
+        Some("skill") => word(1) != Some("run"),
+        _ => false,
+    };
+    if reads
+        && reply.as_ref().is_err_and(cut)
+        && let Ok((mut conn, _)) = reach(data)
+    {
+        let _ = conn.set_timeout(Some(Duration::from_secs(660)));
+        reply = conn.call(&ask);
+    }
+    Some(reply.unwrap_or_else(|e| match word(0) {
         // Its record may be written: the daemon delivers it once when it's back [D2034].
         Some("send") => {
-            let to = args.get(1).map_or("it", String::as_str);
+            let to = word(1).unwrap_or("it");
             json!({"ok": false, "error": format!("Brigadier stopped while sending. Your message may already be on its way. Check with `brigadier read {to}` before sending it again.")})
+        }
+        _ if !reads && cut(&e) => {
+            json!({"ok": false, "error": "Brigadier restarted while this ran, so it may be done already. Look before running it again."})
         }
         _ => json!({"ok": false, "error": format!("Brigadier stopped answering: {e}")}),
     }))
-}
-
-/// With no daemon to ask, only a caller the kernel shows outside every session of this data
-/// folder runs here; a session's agent, or a walk that can't finish, is refused. Paths only: no
-/// session file is read. A sandbox that blocks the socket (Codex's) is named, so the agent asks
-/// to run it outside, and that one approval covers every `brigadier` call [D2026].
-fn no_daemon(data: &Path, blocked: bool) -> Option<Value> {
-    if blocked {
-        return Some(
-            json!({"ok": false, "error": "Your shell's sandbox blocks Brigadier's socket. Run this `brigadier` command outside the sandbox (ask for that if you must); one approval covers every `brigadier` command."}),
-        );
-    }
-    let sessions = data.join("sessions");
-    let ours = |dir: &str| Path::new(dir).parent().is_some_and(|p| p == sessions);
-    let marked = env::var(brigadier_core::agent::SESSION).is_ok_and(|m| ours(&m));
-    match procs::hosts_above(process::id() as i32) {
-        Some(hosts) if !marked && !hosts.iter().any(|h| ours(&h.2)) => None,
-        _ => Some(
-            json!({"ok": false, "error": "Brigadier isn't running, so `brigadier` can't answer now."}),
-        ),
-    }
 }
 
 /// Claude's shell prefix [D28] checks device commands on macOS and Linux, and Mac app commands on

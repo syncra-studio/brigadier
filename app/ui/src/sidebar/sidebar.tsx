@@ -12,7 +12,7 @@ import { blocked, tabsBlocked } from "../shell/titlebar";
 import { askFolder, askRename, pin, rename, useShown } from "./actions";
 import { activeSpace } from "./active";
 import { SidebarBottom } from "./bottom";
-import { useDropZones } from "./drop";
+import { type DropZone, useDropZones } from "./drop";
 import { useNewChatInFolder } from "./folders";
 import { expanded } from "./groups";
 import { HeldChip } from "./held";
@@ -22,15 +22,15 @@ import { useLanding } from "./landing";
 import { pinOut } from "./pin-drag";
 import { Pins, usePins } from "./pins";
 import { SessionRowItem } from "./row";
-import { lay, Slide } from "./slide";
+import { type Lay, lay, Slide } from "./slide";
 import { finished, type Space, TopPill } from "./space";
 import { spaceGround, SpaceMark } from "./space-mark";
 import { DeleteSpaceAsk, RemoveAllSpacesAsk } from "./space-menu";
-import { draftPicks, draftSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
+import { draftPicks, draftSpace, keepDraft, newFolder, newSpace, putChat, putProject, type Spaces, useSpaces } from "./spaces";
 import { glideSoon, press, SPRINGS } from "./motion";
 import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
-import type { SessionRow } from "./words";
+import { sameSidebarRow, type SessionRow } from "./words";
 import { panel } from "../settings-panel/store";
 import { useWarmProjects } from "../projects/adding";
 import { allSlide, nextProjectTint, spaceSlides } from "../../../shared/sidebar";
@@ -63,8 +63,24 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T)
 }
 
 const NO_ROWS: SessionRow[] = [];
-// The window's tint while a swipe goes by, worked out on this.
+const NO_KEYCAPS: ReadonlyMap<string, string> = new Map();
+const NO_PICKS: ReadonlySet<string> = new Set();
+const NO_DROP: DropZone = () => ({});
+// The window's tint while a swipe goes by, worked out on a hidden probe and cached by attribute set.
 let tintProbe: HTMLElement | undefined;
+const tintCache = new Map<string, string>();
+
+function cssTint(look: Parameters<typeof spaceGround>[0]) {
+  const entries = Object.entries(spaceGround(look));
+  const key = `${document.documentElement.className}\0${entries.map(([k, v]) => `${k}=${v ?? ""}`).join("\0")}`;
+  const hit = tintCache.get(key);
+  if (hit !== undefined) return hit;
+  const probe = (tintProbe ??= document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true })));
+  for (const [name, value] of entries) value === undefined ? probe.removeAttribute(name) : probe.setAttribute(name, String(value));
+  const tint = getComputedStyle(probe).getPropertyValue("--tint");
+  tintCache.set(key, tint);
+  return tint;
+}
 
 type SidebarProps = {
   /** undefined until the first list arrives. */
@@ -99,8 +115,17 @@ export function AppSidebar({ rows, onNewSession, ...props }: SidebarProps) {
   useLayoutEffect(() => void (latest.current = onNewSession));
   const newSession = useCallback(() => latest.current(), []);
   const shown = useRef(rows);
-  const next = rows?.filter((row) => !(row as { worker?: unknown }).worker);
-  if (!next || !shown.current || next.length !== shown.current.length || next.some((row, at) => row !== shown.current![at])) shown.current = next;
+  const byId = useRef(new Map<string, SessionRow>());
+  const next = rows?.reduce<SessionRow[]>((acc, row) => {
+    if ((row as { worker?: unknown }).worker) return acc;
+    const prev = byId.current.get(row.id);
+    acc.push(prev && sameSidebarRow(prev, row) ? prev : row);
+    return acc;
+  }, []);
+  if (!next || !shown.current || next.length !== shown.current.length || next.some((row, at) => row !== shown.current![at])) {
+    shown.current = next;
+    byId.current = new Map(next?.map((row) => [row.id, row]));
+  }
   return <SidebarBody {...props} rows={shown.current} onNewSession={newSession} />;
 }
 
@@ -124,7 +149,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   );
   const { live: shown } = useArchiveSplit(useShown(sessions));
   const pickedList = usePicked();
-  const picks = useMemo(() => new Set(pickedList.map((each) => each.id)), [pickedList]);
+  const picks = useMemo<ReadonlySet<string>>(() => (pickedList.length ? new Set(pickedList.map((each) => each.id)) : NO_PICKS), [pickedList]);
   const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const seen = useSpaces();
   const draft = draftSpace.use();
@@ -159,11 +184,27 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const spaceIds = useMemo(() => slides.map((each) => each.id), [slides]);
   // Each slide's sorted parts and keyboard-walk order, pre-built so every slide stays ready during a swipe.
   // A favorite live folder lives in the grid alone, leaving its space list, like a favorite chat.
-  const laid = useMemo(() => {
+  const listedSeen = useMemo(() => {
     const favoriteFolders = new Set(pins.flatMap((pin) => (pin.kind === "folder" ? [pin.folder] : [])));
-    const listedSeen = favoriteFolders.size ? { ...seen, folders: seen.folders.filter((folder) => !favoriteFolders.has(folder.id)) } : seen;
-    return slides.map((each) => lay(each, active, more, listedSeen));
-  }, [slides, active, more, seen, pins]);
+    return favoriteFolders.size ? { ...seen, folders: seen.folders.filter((folder) => !favoriteFolders.has(folder.id)) } : seen;
+  }, [seen, pins]);
+  const layCache = useRef(new Map<string, { each: Space; active: string | null; more: string[]; seen: Spaces; lay: Lay }>());
+  const { laid, slideActives } = useMemo(() => {
+    const prev = layCache.current;
+    const next = new Map<string, { each: Space; active: string | null; more: string[]; seen: Spaces; lay: Lay }>();
+    const actives: (string | null)[] = [];
+    const out = slides.map((each) => {
+      const slideActive = active && each.rows.some((r) => r.id === active) ? active : null;
+      actives.push(slideActive);
+      const hit = prev.get(each.id);
+      const value = hit && hit.each === each && hit.active === slideActive && hit.more === more && hit.seen === listedSeen ? hit.lay : lay(each, slideActive, more, listedSeen);
+      next.set(each.id, { each, active: slideActive, more, seen: listedSeen, lay: value });
+      return value;
+    });
+    layCache.current = next;
+    return { laid: out, slideActives: actives };
+  }, [slides, active, more, listedSeen]);
+  const only = slides.filter((slide) => slide.id !== ALL_SPACES).length === 1;
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
@@ -173,29 +214,17 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     },
     [slides, onSpace],
   );
-  // As theme.css's [data-tint] works out a space's look (spaceGround): read off a probe.
-  const cssTint = useCallback((look: Parameters<typeof spaceGround>[0]) => {
-    const probe = (tintProbe ??= document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true })));
-    for (const [name, value] of Object.entries(spaceGround(look))) {
-      if (value === undefined) probe.removeAttribute(name);
-      else probe.setAttribute(name, String(value));
-    }
-    return getComputedStyle(probe).getPropertyValue("--tint");
-  }, []);
   const tintAt = useCallback(
     (index: number) => {
       if (index === slides.length) return cssTint({ name: "", colour: nextProjectTint(seen.list) });
       const own = slides[index]?.space;
       return own ? cssTint(own) : getComputedStyle(document.documentElement).getPropertyValue("--color-ground-graphite");
     },
-    [slides, seen.list, cssTint],
+    [slides, seen.list],
   );
   const makeSpace = useCallback(() => newSpace(seen.list), [seen.list]);
   // Past the last space a swipe makes a new one; while one is new, it's the last slide.
-  const newStep = useMemo(
-    () => ({ open: Boolean(draft), tint: () => cssTint({ name: "", colour: nextProjectTint(seen.list) }), onOpen: makeSpace }),
-    [draft, cssTint, seen.list, makeSpace],
-  );
+  const newStep = useMemo(() => ({ open: Boolean(draft), tint: () => cssTint({ name: "", colour: nextProjectTint(seen.list) }), onOpen: makeSpace }), [draft, seen.list, makeSpace]);
   const { cancel: cancelSwipe } = useSpaceSwipe(column, viewport, track, band, edge, current.id, spaceAt, spaceIds, goSlide, tintAt, newStep);
   useLanding(space, viewport, track);
   const pickSpace = useCallback(
@@ -226,6 +255,10 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
 
   // Holding ⌘: the first nine rows' ⌘1–9.
   const commandHeld = useCommandHeld();
+  const keycaps = useMemo<ReadonlyMap<string, string>>(
+    () => (commandHeld ? new Map(order.slice(0, 9).map((each, i) => [each.id, pressOf(`CmdOrCtrl+${i + 1}`)])) : NO_KEYCAPS),
+    [commandHeld, order],
+  );
   const latestRef = useRef({ order, active, activeRow, onOpen, current, slides, pickedList });
   latestRef.current = { order, active, activeRow, onOpen, current, slides, pickedList };
   const reveal = useCallback((id: string) => requestAnimationFrame(() => viewport.current?.querySelector(`[data-space-active] [data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" })), []);
@@ -334,7 +367,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
       picked={picks.has(each.id)}
       onClick={handleRowClick}
       onRename={setRenaming}
-      keycap={commandHeld && order.indexOf(each) >= 0 && order.indexOf(each) < 9 ? pressOf(`CmdOrCtrl+${order.indexOf(each) + 1}`) : undefined}
+      keycap={keycaps.get(each.id)}
     />
   );
   const zone = useDropZones(current.rows);
@@ -372,11 +405,17 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
                       each={each}
                       laid={laid[index]!}
                       here={index === spaceAt}
-                      slides={slides}
-                      active={active}
+                      only={only}
+                      active={slideActives[index] ?? null}
                       loading={shown === undefined}
-                      row={row}
-                      zone={zone}
+                      projectOf={projectOf}
+                      offline={offline}
+                      picks={picks}
+                      keycaps={index === spaceAt ? keycaps : NO_KEYCAPS}
+                      onOpen={onOpen}
+                      onClick={handleRowClick}
+                      onRename={setRenaming}
+                      zone={index === spaceAt ? zone : NO_DROP}
                       onNewSpace={makeSpace}
                     />
                   ))}

@@ -6,14 +6,9 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// `send`: a message from the composer, at once or steered [D30, D54].
+/// `send`: a message from the composer, at once or steered [D30, D54]. It never answers a card: `answer` does, by its id.
 pub(crate) fn send(data: &Path, args: &[String]) -> io::Result<Value> {
-    message(data, args, true)
-}
-
-/// Sends an ordinary user message. A drawing's answer cannot answer an unrelated request card.
-pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<Value> {
-    let reply = go(data, args, answer);
+    let reply = go(data, args);
     // Its comments on designs go on the board with it, a lost reply's too; queued, the queue does it.
     if let Some(cid) = flag(args, "--cid") {
         let dir = core::session_dir(data, arg(args, 1)?);
@@ -22,7 +17,7 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     reply
 }
 
-fn go(data: &Path, args: &[String], answer: bool) -> io::Result<Value> {
+fn go(data: &Path, args: &[String]) -> io::Result<Value> {
     let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
     // An edited message sent from the field (`--edited <qid>`): its held copy leaves the queue in this command, so its
     // row never shows there again; one sent or deleted elsewhere meanwhile isn't sent again, but this one's retry is [D75 T2, D363].
@@ -41,6 +36,8 @@ fn go(data: &Path, args: &[String], answer: bool) -> io::Result<Value> {
             let dir = core::load(data, id).map_err(unsent)?.dir;
             core::message::take(data, &dir, &parts, Some(from)).map_err(unsent)?;
         }
+        let dir = core::session_dir(data, id);
+        let stops = queue::push::stops(&dir).map_err(unsent)?;
         let reply = control::steer_as(data, id, text, &parts, Some(&cid), "user", false)?;
         // A summary turn takes no steer: as a message, it waits in the queue [rev 3 §2.2]. A turn
         // whose host died takes none either: as a message, it starts the host again.
@@ -48,18 +45,17 @@ fn go(data: &Path, args: &[String], answer: bool) -> io::Result<Value> {
         // Nor does an agent that can't be steered: it waits there for the turn's end.
         let waits = matches!(reply["error"].as_str(), Some("busy" | "unsupported"));
         if !waits && !gone {
+            let kept = queue::push::steered(&dir, &cid, text, &parts, stops).unwrap_or(false);
             // Its agent's reply is waited for here, with no lock held [D66].
-            return Ok(core::applied(&core::session_dir(data, id), &cid, reply));
+            let reply = core::applied(&dir, &cid, reply);
+            // Refused unread: its row waits in the queue again.
+            let back = kept && reply["error"] == "agent";
+            let queued = || json!({"ok": true, "result": "queued", "cid": cid});
+            return Ok(if back { queued() } else { reply });
         }
     }
     let spec = core::load(data, id).map_err(unsent)?;
     core::message::take(data, &spec.dir, &parts, flag(args, "--from")).map_err(unsent)?;
-    if answer
-        && !has(args, "--retry-of")
-        && let Some(reply) = control::reply(data, id, text, &parts, flag(args, "--cid"), None)?
-    {
-        return Ok(reply);
-    }
     owner::ensure(data, &spec).map_err(unsent)?;
     let kept = (!parts.is_null()).then(|| parts.to_string());
     // A block only held open takes it at once, as the next turn in it, as the queue's drain would

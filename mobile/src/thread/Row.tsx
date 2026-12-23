@@ -13,7 +13,7 @@ import { SetupRow } from "./rows/setup";
 import { GroupLine } from "./rows/body";
 import { WorkHeader } from "./rows/work";
 
-// The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message.
+// The first row 32 under the top; then an even 12 between rows [D84], and 32 over the user's message, 24 over and under a steer.
 const GAPS: Record<Gap, number> = { first: space(8), input: space(8), steer: space(6), turn: space(3), part: space(3), step: space(1), stack: space(3) };
 
 /** A row a turn just added fades in as the rows above slide up (Thread.tsx) [D130]. */
@@ -31,13 +31,13 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         ) : line.type === "marks" ? (
           <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} />
         ) : line.type === "work" ? (
-          <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} open={line.open} onToggle={onToggle} />
+          <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} waiting={line.waiting} open={line.open} onToggle={onToggle} />
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />
         ) : line.item.kind === "drawing" ? (
           <DrawingRow item={line.item} session={session} mac={mac} />
         ) : (
-          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} pictures={line.pictures} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
+          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} results={line.results} pictures={line.pictures} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
         )}
       </DrawBoundary>
     </Reanimated.View>

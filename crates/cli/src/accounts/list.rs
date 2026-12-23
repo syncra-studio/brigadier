@@ -43,8 +43,8 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                 // Its limit mark until a reading since, of a window every model runs under, says
                                 // how full it is: then placement goes by the windows for any model too.
                                 let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
-                                // One for some models only is their window's to show.
-                                let read = v["limited_models"][&key].is_array() || windows.iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > marked);
+                                // One model's own mark is its window's to show.
+                                let read = windows.iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > marked);
                                 json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&windows),
                                     "limited_until": if read { &Value::Null } else { &v["limited"][&key] },
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
@@ -55,7 +55,7 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                         let login_off = !v["logins_off"][a.name()].is_null();
                         let login_key = format!("{}/", a.name());
                         let login_marked = v["limited_at"][&login_key].as_u64().unwrap_or(0);
-                        let login_until = (login_off && !v["limited_models"][&login_key].is_array()).then(|| v["limited"][&login_key].as_u64()).flatten();
+                        let login_until = login_off.then(|| v["limited"][&login_key].as_u64()).flatten();
                         let marks: Vec<Option<u64>> = ids
                             .iter()
                             .map(|x| {

@@ -24,6 +24,7 @@ import { duration, hhmm, useSecond } from "../thread/words";
 import { useProviderMark } from "../session/model";
 import { AgentKindTag, finished, onHand, waiting, type Worker } from "./chip";
 import { liveLine } from "../../../shared/session/turn";
+import { useWorkWord } from "../../../shared/thread-rows";
 import { reviewerModel, reviewTime, reviewWork } from "../../../shared/workers";
 
 /*
@@ -208,7 +209,7 @@ type Shown = Extract<Line, { type: "item" | "group" }>;
 
 /**
  * What it does right now as the thread's last line, when its last row doesn't say it: the turn's latest run (its live
- * step or its own Thinking line), a running or waiting step, or thinking, does.
+ * step or its own Thinking line), a running or waiting step, thinking, or a reply as it streams, does.
  */
 function thinking(rows: readonly Shown[]): boolean {
   // A reply not yet begun draws nothing: the row above it says what it does; and its pictures come under its latest step.
@@ -216,14 +217,17 @@ function thinking(rows: readonly Shown[]): boolean {
   if (last?.type === "group") return !last.item.run;
   const item = last?.item;
   if ((item?.kind === "tool" || item?.kind === "fileChange" || item?.kind === "childAgent") && (item.progress === "running" || item.progress === "pending")) return false;
-  return !(item?.kind === "reasoning" && item.streaming);
+  return !((item?.kind === "reasoning" || item?.kind === "message") && item.streaming);
 }
+
+/** Its live line while it's `on`, timed as the thread's own. */
+const useLiveLine = (on: boolean, worker: Worker, rows: readonly Shown[]) => useWorkWord(on && thinking(rows) ? liveLine(worker.state) : null, rows.at(-1));
 
 /**
  * Its thread, read only, as the old WorkerTranscript: the brief, the receipt, how long it worked, its earlier rows
  * folded once it's over ("4 previous messages"), its last three, the live line while it works, and what it waits for.
  */
-/** A thread's rows as the panel draws them: Rust's groups, without the thread's turn headers and answer actions, each group opening on its own. */
+/** A thread's rows as the panel draws them: Rust's groups, without the thread's turn headers (so nothing folds under one) and answer actions, each group opening on its own. */
 function useShown(items: readonly Item[], turns: readonly Turn[]) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) =>
@@ -233,7 +237,7 @@ function useShown(items: readonly Item[], turns: readonly Turn[]) {
       return next;
     });
   const lines = useMemo(lineMaker, []);
-  const byId = useMemo(() => new Map(turns.map((turn) => [turn.id, turn])), [turns]);
+  const byId = useMemo(() => new Map(turns.map((turn) => [turn.id, { ...turn, liveFolds: false }])), [turns]);
   const rows = useMemo(() => lines(items, byId, NO_WORK, opened).filter((line): line is Shown => line.type === "item" || line.type === "group"), [lines, items, byId, opened]);
   return { rows, toggle };
 }
@@ -259,6 +263,9 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
     return at < 0 ? rows.length : at;
   });
   const working = worker.kind === "working";
+  // Never while it waits on its lead or stalls: Rust's state says it isn't thinking [D170]. While its review runs, the
+  // review says what happens.
+  const word = useLiveLine(working && !reviews.some((review) => review.live), worker, rows);
   // Its history folded once it's over, as it was when its rows first came: one that ends while watched keeps its rows
   // where they are, so nothing moves into the fold or jumps.
   const [fold, setFold] = useState<number | null>(null);
@@ -326,9 +333,7 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
         </Virtualizer>
         <div className="flex flex-col gap-4 empty:hidden">
           {reviewsAt(rows.length)}
-          {/* Never while it waits on its lead or stalls: Rust's state says it isn't thinking [D170]. */}
-          {/* While its review runs, the review says what happens. */}
-          {working && !reviews.some((review) => review.live) && thinking(rows) && <LiveLine line={liveLine(worker.state)} turn={turns.at(-1)?.id} />}
+          {word && <LiveLine line={word} turn={turns.at(-1)?.id} />}
           {/* What it waits for: the user, or a limit's reset. */}
           {(worker.kind === "needsYou" || worker.kind === "limit") && <p data-slot="worker-waits" className="text-sm text-quiet-foreground">{worker.word}</p>}
           {footer}
@@ -350,6 +355,7 @@ export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worke
   const work = useMemo(() => reviewWork(items), [items]);
   const { rows, toggle } = useShown(work, turns);
   const live = onHand(reviewer);
+  const word = useLiveLine(reviewer.kind === "working", reviewer, rows);
   const now = useSecond(live);
   const model = reviewerModel(reviewer);
   return (
@@ -369,7 +375,7 @@ export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worke
       {(rows.length > 0 || live) && (
         <div className={STEPS}>
           {rows.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}
-          {reviewer.kind === "working" && thinking(rows) && <LiveLine line={liveLine(reviewer.state)} turn={turns.at(-1)?.id} />}
+          {word && <LiveLine line={word} turn={turns.at(-1)?.id} />}
         </div>
       )}
     </section>

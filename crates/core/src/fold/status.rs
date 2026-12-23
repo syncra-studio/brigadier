@@ -9,6 +9,7 @@ use std::borrow::Cow;
 
 mod carry;
 mod text;
+pub(super) use carry::unchosen;
 pub use carry::{RECONNECTS, host_died, reconnect};
 use text::{ask_text, first_question, reply_preview};
 
@@ -263,10 +264,13 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         // A summary turn's isn't the user's news: the new host ends it, its renewal goes ahead.
         "interrupted" if summarizing(fold) => return None,
         "interrupted" if turn.is_some() => ("failed", format!("end:{}", turn?.id), None),
-        // An approval card its ended turn left up: told once, as it was asked.
+        // A card its ended turn left up: told once, as it was asked.
         "idle" | "idle_jobs" if turn.is_none() && !fold.kept.is_empty() => {
             let (id, ask) = fold.kept.iter().next()?;
-            ("approval", format!("ask:{id}"), ask_text(ask))
+            match ask["items"].is_array() {
+                true => ("question", format!("ask:{id}"), first_question(ask)),
+                false => ("approval", format!("ask:{id}"), ask_text(ask)),
+            }
         }
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.
         _ if turn.is_some() || fold.finished == 0 || fold.last.is_none() => return None,
@@ -338,7 +342,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             ),
             _ if fold.refused.is_some() => ("unresumable", fold.refused.clone().into()),
             // A summary turn cut off isn't continued as work: its renewal goes at the next message.
-            _ if matches!(outcome, "interrupted" | "failed")
+            _ if matches!(outcome, "interrupted" | "failed" | "done")
                 && reconnect(fold, false).is_some() =>
             {
                 ("reconnecting", reconnect(fold, false).unwrap_or_default())
@@ -382,12 +386,18 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         // long that takes (its servers, a loaded Mac): one that acks settles it itself, not a clock.
         let up = hosted && live.child.as_ref().is_some_and(|c| !c.stopped);
         let waited = live.now.saturating_sub(turn.ts.max(woke_ms()));
+        let due = match live.owner {
+            Owner::Dead => host_died(fold),
+            _ => reconnect(fold, false),
+        };
         return match () {
             _ if hosted && waited < wait => ("logged", Value::Null),
             _ if (up || hosted && turn.spawning) && waited <= timing.no_start_ms => {
                 ("starting", waited.into())
             }
             _ if up && acks => ("no_turn_started", waited.into()),
+            // A crash nobody chose: it goes again by itself, once [D54].
+            _ if due.is_some() => ("reconnecting", due.unwrap_or_default()),
             // Written to an agent gone without its reply: it may have taken it [D82, D222].
             _ if acks && !never_ran => ("uncertain", turn.cid.clone().into()),
             _ => ("undelivered", turn.cid.clone().into()),

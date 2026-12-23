@@ -2,6 +2,7 @@
 import type { FileChange, FoldKind, Item, Progress, SetupStep, StepKind, Turn, Work, WorkFold } from "./thread";
 import type { DrawingStep, Reset, Row } from "./rows";
 import { maskEmails } from "./accounts";
+import { absolute, baseName } from "./files";
 import { effortLabel } from "./session/composer";
 
 /** A step's verb while it runs, once done and while it waits to start ("Reading", "Read", "read"), by kind. */
@@ -170,7 +171,7 @@ function connectorName(server: string): string {
 
 /** What a step acted on: a command, a path, a query; another tool's own name, an MCP tool's server ("Atlassian"). */
 export const toolObject = (kind: StepKind, name: string, input: string, server?: string | null) =>
-  kind === "skill" ? skillObject(name, input) : kind === "other" ? (server ? connectorName(server) : name) : input || name;
+  kind === "skill" ? skillObject(name, input) : kind === "other" ? (server ? connectorName(server) : name) : (kind === "read" && absolute(input) && baseName(input)) || input || name;
 
 /** A skill by its name and what it was given: "code-review on" a PR by its number or repo and number, read from short arguments [D211, D227]. */
 const skillObject = (name: string, input: string) => `${name || "a skill"}${input ? ` on ${target(input)}` : ""}`;
@@ -244,6 +245,10 @@ export function groupWords(steps: readonly Item[]): string {
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
+const COUNTED: Partial<Record<StepKind, string>> = { read: "files", edit: "files", list: "folders", search: "things", run: "commands", web: "things", other: "tools" };
+/** Steps of one kind as they run, counted: "Reading 4 files", "Using Linear 3 times"; none for a kind that says each. */
+export const countedWords = (kind: StepKind, count: number, server?: string | null) => (COUNTED[kind] ? { verb: VERBS[kind][0], what: server ? `${connectorName(server)} ${count} times` : `${count} ${COUNTED[kind]}`, counts: true } : null);
+
 const ENDED: Record<FoldKind, string> = { work: "Worked for", continued: "Continued for", stopped: "Stopped after", failed: "Failed after" };
 
 /** What a settled turn's header says when Rust named no fold kind: by how it ended. */
@@ -260,7 +265,7 @@ function workWords(turn: Turn, work: Work | undefined, now: number, fold?: WorkF
   const kind = fold?.kind ?? foldKind(turn, work);
   // The actions turned down in it, beside the time (D487).
   const denied = fold ? fold.denied : (turn.denied ?? work?.denied);
-  return `${going ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
+  return `${going ? "Working for" : ENDED[kind]} ${duration(ms)}${denied ? ` · ${denied} denied` : ""}${fold?.silent ? " · no reply needed" : ""}${turn.unchecked && kind !== "continued" ? " · safety check unavailable" : ""}`;
 }
 
 /** Held this long with no word from what holds it, its header says so; no Stop, no limit [D552]. */
@@ -272,19 +277,21 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /**
  * A turn's work header: workWords, with what it waits on, a count per kind ("· 2 workers · 1 subagent running",
  * "· 1 worker paused") [D67, D550, D553], "· waiting for you" [D551] or "· waited for 1m 2s", and "· no activity for
- * 30 min" once held that long with no word from any of them (`heard`: the latest word) [D552].
+ * 30 min" once held that long with no word from any of them (`heard`: the latest word) [D552]. Ended with no reply, it
+ * says why: "· waiting for 2 workers" while it is the latest (`waiting`), else "· no reply needed".
  */
-export function workHeaderWords(turn: Turn, work: Work | undefined, now: number, workers: number, paused: number, heard: number, fold?: WorkFold): string {
+export function workHeaderWords(turn: Turn, work: Work | undefined, now: number, workers: number, paused: number, heard: number, fold?: WorkFold, waiting = false): string {
   const live = turn.status === "running" || Boolean(turn.held);
   const subagents = turn.helpers ?? 0;
   const running = [workers && count(workers, "worker"), subagents && count(subagents, "subagent")].filter(Boolean).join(" · ");
-  const { waitingSince } = turn;
+  const { waitingSince, waitsOnLead } = turn;
   const waitedMs = fold ? fold.waitedMs : turn.waitedMs;
   return (
     workWords(turn, work, now, fold) +
+    (!fold?.waits ? "" : waiting && workers ? ` · waiting for ${count(workers, "worker")}` : " · no reply needed") +
     (live && running ? ` · ${running} running` : "") +
     (live && paused ? ` · ${count(paused, "worker")} paused` : "") +
-    (live && waitingSince != null ? " · waiting for you" : !live && waitedMs !== undefined && waitedMs >= 1000 ? ` · waited for ${duration(waitedMs)}` : "") +
+    (live && waitingSince != null ? ` · waiting for ${waitsOnLead ? "its lead" : "you"}` : !live && waitedMs !== undefined && waitedMs >= 1000 ? ` · waited for ${duration(waitedMs)}` : "") +
     (turn.held && waitingSince == null && now - heard >= QUIET_MS ? " · no activity for 30 min" : "")
   );
 }
@@ -326,11 +333,10 @@ type LineItem = Extract<Item, { kind: "line" }>;
 export function lineWords(item: LineItem, lead?: string | null): { words: string; tip?: string } {
   switch (item.reason) {
     case "limit-reset":
-      // Brigadier's own carry-on at the reset says so (proposed) [C34, C54].
       return { words: `Usage limit reset · ${item.carried ? `carried on at ${hhmm(item.carried)}` : hhmm(item.at)}` };
     case "model":
       return item.why === "changed"
-        ? { words: item.live ? `Model for next turn: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
+        ? { words: item.live ? `Model for next message: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
         : { words: `This request went to ${item.to}`, tip: item.from ? `The agent sent this request on from ${item.from}.` : "The agent sent this request on to another model." };
     case "stopped": {
       const who = item.by === "quit" ? "Brigadier quit" : item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New chat"} stopped it` : "Stopped";
@@ -421,8 +427,8 @@ function switchParts(change: Switch, state: Switch["state"], from: string, carri
       if (change.automatic) return { status: hit + back, words: to ? `· couldn’t switch to ${to}` : "· couldn’t switch automatically", tip: change.error ?? "" };
       return { words: `Couldn’t switch to ${to} · the thread is unchanged`, tip: change.error };
     case "over":
-      // History: no "try again", which a carry-on or a later message has settled (proposed) [C54].
-      return { status: hit };
+      // History: no "try again", which a carry-on or a later message has settled; Brigadier's own carry-on says when (proposed) [C34, C54].
+      return { status: change.carried ? `${hit} · carried on at ${hhmm(change.carried)}` : hit };
   }
 }
 

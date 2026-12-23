@@ -32,6 +32,8 @@ export type PendingApproval = {
   review?: { by: string; name: string; /** Its reviewer waits on the user (proposed, C71). */ waits?: boolean };
   /** A plan's review line: "Plan reviewed by ‹model›: 5 findings, 4 fixed, 1 rejected", or "Review didn't run: ‹why›". */
   reviewed?: string;
+  /** Brigadier allowed it itself: a delete inside the chat's own folders. */
+  by?: "brigadier";
   /** A plan sent back, kept while its agent revises it: its next plan takes this card (D401). */
   revising?: boolean;
   /** Brigadier's own browser or computer card: it waits past its turn till answered or withdrawn (D518). */
@@ -173,6 +175,9 @@ export function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"
 const WITHDRAWN = "withdrawn";
 /** Withdrawn because its agent stopped (its process gone), not by the agent: it may ask again. */
 const CUT = "withdrawn: its agent stopped";
+
+/** Inside the step it allowed: who said yes. */
+export const allowedBy = ({ by }: PendingApproval) => (by === "brigadier" ? "Allowed by Brigadier" : "Allowed by you");
 
 /** The session that started a worker, which a request it answers names [D131], until its title is known. */
 export const PARENT = "Its parent";

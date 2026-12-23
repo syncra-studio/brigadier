@@ -14,6 +14,7 @@ mod status;
 pub mod todo;
 mod turns;
 mod waiting;
+pub(crate) use asks::again;
 pub use asks::outlives;
 pub use cycle::Cycle;
 pub use input::Picked;
@@ -188,6 +189,9 @@ pub struct Fold {
     /// "Allow … for this session" answers logged and not yet delivered: command id → request.
     #[serde(default)]
     pub granting: BTreeMap<String, Value>,
+    /// The requests of the open turn those answers claimed, back in it if its agent refuses one.
+    #[serde(default)]
+    pub claimed: BTreeMap<String, Value>,
     /// The session's grants, as the requests they answered: held while its host lives, and given
     /// again to a child started anew, never written to a CLI's settings [D193].
     #[serde(default)]
@@ -417,7 +421,7 @@ impl Fold {
             }
             // The level the agent says it runs at is the one recorded, never the one asked [D175].
             "level" => self.took("level", &item["level"]),
-            "model" => self.took("real", &item["id"]),
+            "model" => self.runs_on(&item["id"]),
             "answer" => {
                 if let Some(t) = self.turn.as_mut() {
                     t.question = None;
@@ -475,6 +479,7 @@ impl Fold {
                 Some("confirmed") => self.confirmed(item),
                 Some("peer") if item["phase"] == "sent" => self.messaged(item),
                 Some("plan_review") => self.plan_review(item),
+                Some("removal") => self.hand_on(&str_of("id")),
                 // A limit that came with no time: its account's usage read then gives it [D182].
                 Some("limit_resets") if self.limit.is_some() && self.resets.is_none() => {
                     self.resets = item["resets"].as_u64()

@@ -30,7 +30,7 @@ impl Thread {
     /// started run on, it stays one open block. After a reply it folds at once. Independent
     /// background workers live in their own sessions, so the lead's block settles cleanly; a
     /// subagent still running stays shown, out of the fold.
-    pub(super) fn end_work(&mut self, mut o: Open, status: &str, ts: u64) {
+    pub(super) fn end_work(&mut self, o: Open, status: &str, ts: u64) {
         self.undrawn();
         if status != "done" && !o.cut() {
             self.end_turn_children(&o.id, o.at, status, ts);
@@ -45,6 +45,7 @@ impl Thread {
             self.held.insert(o.id.clone(), (o, Value::Null));
             self.worker_waits(ts);
         } else {
+            let mut o = o;
             self.project(&mut o, Some((status, ts)));
             self.ended = Some(o);
         }
@@ -106,6 +107,37 @@ impl Thread {
         let turn = self.items[row]["turnId"].as_str().unwrap_or("").to_string();
         self.count_helpers(&turn);
         self.held_left(&turn, ts);
+        self.fold_ended(&turn, row as u64 + 1);
+    }
+
+    /// Row `n`'s subagent ran on past its block's fold, shown out of it: ended, it folds in.
+    fn fold_ended(&mut self, turn: &str, n: u64) {
+        if self.held.contains_key(turn) || self.open.as_ref().is_some_and(|o| o.id == turn) {
+            return;
+        }
+        let (Some(mut work), Some(at)) = (
+            self.work.iter().find(|w| w["turnId"] == turn).cloned(),
+            self.turns.iter().rposition(|t| t["id"] == turn),
+        ) else {
+            return;
+        };
+        let Some(kept) = self.turns[at]["kept"].as_array_mut() else {
+            return;
+        };
+        kept.retain(|k| *k != n);
+        let kept = kept.clone();
+        let refold = |span: &mut Value| {
+            let end = span["folded"][1].as_u64().unwrap_or(0).max(n);
+            span["folded"][1] = end.into();
+            let within = kept.iter().filter(|k| k.as_u64() <= Some(end));
+            span["kept"] = within.cloned().collect();
+        };
+        refold(&mut work);
+        if let Some(fold) = work["folds"].as_array_mut().and_then(|f| f.last_mut()) {
+            refold(fold);
+        }
+        self.changed_turns.insert(at);
+        self.put_work(work);
     }
 
     fn held_left(&mut self, turn: &str, ts: u64) {
@@ -174,14 +206,12 @@ impl Thread {
             .to_string();
         self.project(&mut o, Some((&status, ended)));
         // Kept to carry on from, its waits while held are no worked time there either.
-        for e in self
-            .ended
-            .iter_mut()
-            .chain(&mut self.aside)
-            .filter(|e| e.id == o.id)
-        {
-            o.spoke |= e.spoke;
+        if let Some(e) = self.ended.as_mut().filter(|e| e.id == id) {
             *e = o.clone();
+        }
+        // A turn nobody sees may have come since: the next wake finds it aside.
+        if !o.quiet && !o.internal {
+            self.aside = Some(o);
         }
     }
 
@@ -236,13 +266,7 @@ impl Thread {
         turn["endedAt"] = Value::Null;
         turn["held"] = Value::Null;
         self.changed_turns.insert(o.at);
-        // The view keeps the work it has until this turn's new work replaces it by turn id.
-        if let Some(i) = self.work.iter().position(|w| w["turnId"] == o.id.as_str()) {
-            self.work.remove(i);
-            if i < self.sent_work {
-                self.sent_work -= 1;
-            }
-        }
+        self.drop_work(&o.id);
         self.open = Some(o);
     }
 
@@ -320,9 +344,12 @@ pub(super) fn counts<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Value> {
     let mut steps: Vec<(String, Value, u64)> = vec![];
     let (mut files, mut unnamed) = (BTreeSet::new(), 0u64);
     for row in rows {
-        // Thoughts are lines of the group, never counted as steps [D752].
+        // Thoughts and workers' lines are lines of the group, never counted as steps [D752].
         if row["hidden"] == true
-            || row["kind"] == "reasoning"
+            || matches!(
+                row["kind"].as_str(),
+                Some("reasoning" | "team" | "team_step")
+            )
             || matches!(row["progress"].as_str(), Some("running" | "pending"))
         {
             continue;

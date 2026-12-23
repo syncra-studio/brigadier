@@ -19,6 +19,8 @@ import { openChip } from "../../session/commands";
 import { urlOf } from "../../session/files";
 import { useSettings } from "../../settings/api";
 import { SaveAsNote } from "../../note/save";
+import { ROW, Words } from "./activity-row";
+import { LiveTurn, SwapIcon } from "./swap";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
 import { STILL_STARTING, workingWord } from "../../../../shared/session/turn";
@@ -54,6 +56,7 @@ export function UserBubble({
   dated = false,
   older = true,
   under = false,
+  steer = false,
   files,
   owner,
   parts,
@@ -84,6 +87,8 @@ export function UserBubble({
   older?: boolean;
   /** Another message right under it: its actions show beside it, taking no row, so the two stack [D193]. */
   under?: boolean;
+  /** Sent into a running turn: its actions take no row either, so the space over and under it is the same. */
+  steer?: boolean;
   /** Its files, above the bubble. */
   files?: ReactNode;
   /** The session (or Home's draft) its files are kept in. */
@@ -136,7 +141,7 @@ export function UserBubble({
   const collapsed = clipped && !more;
   const side = stacked ? "items-start" : "items-end";
   // Beside it only where there's room: the stacked layout's bubble takes the full column.
-  const beside = under && !stacked;
+  const beside = (under || steer) && !stacked;
   return (
     <div className={cx("group/user flex flex-col gap-y-1", side)}>
       {dated && time !== undefined && <TimeSeparator at={time} />}
@@ -182,11 +187,11 @@ export function UserBubble({
         )}
         {/* Hover-only, its space kept so nothing shifts; a failed or unconfirmed message's stay in view. 26 squares 2 apart,
             4 under the bubble and 4 over the next row's gap, so the next row sits 46 under it [D84]; with a message right
-            under it, beside the bubble, so that one sits 12 under it [D193, D194]. */}
+            under it, beside the bubble, so that one sits 12 under it [D193, D194]; a steer's beside it too, or in its gap. */}
         <div
           className={cx(
             "flex items-center gap-0.5 text-muted-foreground",
-            beside ? "absolute end-full bottom-0 me-1 whitespace-nowrap" : "mb-1",
+            beside ? "absolute end-full bottom-0 me-1 whitespace-nowrap" : steer && !under ? "absolute start-0 top-full" : "mb-1",
             older && !failed && !unconfirmed && "opacity-0 transition-opacity group-focus-within/user:opacity-100 group-hover/user:opacity-100",
           )}
         >
@@ -286,8 +291,8 @@ export function LiveLine({ line, heading, turn }: { line: "thinking" | "starting
   return line && <ThinkingLine heading={heading} turn={turn} />;
 }
 
-/** Brigadier's 14px spinning spectrum mark on a tiny canvas (zero SVG DOM mutations or layout invalidations) [D187]. */
-function WorkingMark() {
+/** Brigadier's 14px spinning spectrum mark, in a step icon's 16, on a tiny canvas (zero SVG DOM mutations or layout invalidations) [D187]. */
+export function WorkingMark() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -371,18 +376,20 @@ function WorkingMark() {
       stop();
     };
   }, []);
-  return <canvas ref={ref} width={28} height={28} aria-hidden className="size-3.5 shrink-0 contain-strict" />;
+  return <canvas ref={ref} width={28} height={28} aria-hidden className="mx-px size-3.5 shrink-0 contain-strict" />;
 }
 
 /** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
 export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
   const words = heading || workingWord(turn);
   return (
-    <p data-slot="working" className="flex w-fit max-w-full items-center gap-1.5 text-sm leading-5.25">
-      {/* Brigadier's colourful intro mark turning while the agent works [D187]. */}
-      <WorkingMark />
-      <span key={words} className="truncate shimmer">{words}</span>
-    </p>
+    <LiveTurn value={turn ?? ""}>
+      <p data-slot="working" className={ROW}>
+        {/* Brigadier's colourful intro mark turning while the agent works [D187]. */}
+        <SwapIcon name="mark" live><WorkingMark /></SwapIcon>
+        <Words verb={words} live />
+      </p>
+    </LiveTurn>
   );
 }
 

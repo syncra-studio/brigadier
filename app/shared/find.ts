@@ -129,7 +129,7 @@ export function covered(line: Line, items: readonly Item[]): Item[] {
     // Shut while it runs, its own turn's work: no thought, which a live thread never shows, nor the message that opened it [D172].
     if (shut && (item.turnId !== shut.id || item.kind === "reasoning" || (item.kind === "message" && item.role === "user" && !item.steer))) continue;
     // A group's own, as it opens: a thought it doesn't show there is no match [D172].
-    if (!item.hidden && !kept.includes(item.n!) && (line.type !== "group" || line.members.includes(item))) out.push(item);
+    if (!item.hidden && !kept.includes(item.n!) && !(line.type === "work" && line.drawn?.includes(item.n!)) && (line.type !== "group" || line.members.includes(item))) out.push(item);
   }
   coveredBy.set(line, out);
   return out;

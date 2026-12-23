@@ -6,8 +6,9 @@ import { liveLine, STILL_STARTING } from "../../../../app/shared/session/turn";
 import { lists } from "../../mac/mac";
 import type { Item, Turn } from "../../../../app/shared/thread";
 import { type Group, type Picture, running, type StepLine } from "../../../../app/shared/lines";
-import { groupRowMeta, handoffStatusWords } from "../../../../app/shared/thread-rows";
+import { useGroupRow, handoffStatusWords } from "../../../../app/shared/thread-rows";
 import { DialogButton } from "../../Button";
+import { Swap } from "../../lists/motion";
 import { sheet } from "../../sheets/open";
 import { StateDot } from "../../StateDot";
 import { color, space } from "../../theme";
@@ -15,7 +16,7 @@ import { useThreadSession } from "../session-context";
 import { ApprovalRow, QuestionRow } from "./asks";
 import { BoardLineRow, BoardRow } from "./board";
 import { FileChangeItem } from "./file-change";
-import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } from "./message";
+import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble, WorkingMark } from "./message";
 import { ForkedLine, OvernightRow, PeerRow, Pictures, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
 import { OLD_WIDGET, toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
@@ -28,13 +29,13 @@ import { ShellRow, ToolFixLine, ToolRow } from "./tool";
  * One item's row. `step` marks one of an opened group's steps, a command saying its line alone [D95]; `actions`
  * false keeps a final answer's marks off it, for the marks line under it to draw.
  */
-export function Body({ item, turn, step, actions = true, batch, pictures, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; pictures?: Picture[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
+export function Body({ item, turn, step, actions = true, batch, results, pictures, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: Extract<Item, { kind: "team" }>[]; pictures?: Picture[]; /** The user's message with another right under it [D193]. */ under?: boolean }) {
   switch (item.kind) {
     case "group":
       return null;
     case "message":
       if (item.origin === "peer" && item.from) return <PeerBubble from={item.from} text={item.text} at={item.sentAt ?? 0} />;
-      if (item.role === "user") return <UserBubble item={item} under={under} />;
+      if (item.role === "user") return <UserBubble item={item} under={under || item.steer} />;
       return <AssistantMessage item={item} final={actions && item.final === true} />;
     case "a2ui":
       return item.text ? <AssistantMessage item={{ id: item.id, turnId: item.turnId, text: item.text }} final={false} /> : <Text style={s.row}>{OLD_WIDGET}</Text>;
@@ -63,7 +64,7 @@ export function Body({ item, turn, step, actions = true, batch, pictures, under 
     case "team":
     case "team_step":
     case "team_still":
-      return <TeamRow item={item} />;
+      return <TeamRow item={item} results={results} />;
     case "board":
       return <BoardRow item={item} />;
     case "board_line":
@@ -129,37 +130,35 @@ function UnknownRow({ keep, raw }: { keep: string; raw: unknown }) {
 }
 
 /**
- * The group line for every run of steps [D697]. Once steps finish, its summary line stays visible (and
- * expandable) while the live step, thought, or working word draws under it [D755, D762].
+ * The group line for every run of steps [D697]. One row that changes in place: the running step while they go,
+ * what they did after [D755, D762].
  */
-export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
-  const going = turn?.status === "running" && !turn.quiet;
+export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step" | "results">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const { id } = useThreadSession();
   const line = liveLine(useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.state));
-  const said = (heading?: string | null) => (line === "starting" ? <Text style={s.row}>{STILL_STARTING}</Text> : <ThinkingLine heading={heading} turn={turn?.id} />);
-  const now = live?.kind === "reasoning" ? line && said(live.heading) : live ? <Body item={live} turn={turn} step={false} /> : item.run && going && line ? said() : null;
-  const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
-  const summary = ended.length > 0 && (!now || ended.some((member) => member.kind !== "reasoning"));
-  if (!now && !summary) return null;
-  const { words, kind, mcp } = groupRowMeta(ended);
+  const meta = useGroupRow({ item, turn, live, members, open, line });
+  if (!meta) return null;
+  if (meta.wait && line === "starting") return <Text style={s.row}>{STILL_STARTING}</Text>;
+  const { verb, what, kind, mcp, mark, counts, live: moving } = meta;
+  const icon = !kind ? Lightbulb : mcp ? Mcp : undefined;
+  // Opened, the running steps come last, whole: a skill's own steps, a command's output.
+  const shown: typeof steps = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
   return (
     <View>
-      {summary && (
-        <Toggle open={open} label={words} onPress={() => onToggle(item.id)}>
-          {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-          <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />
-          <Words verb={words} />
-        </Toggle>
-      )}
-      {open && steps.length > 0 && (
+      <Toggle open={open} label={what ? `${verb} ${what}` : verb} empty={meta.wait} onPress={() => onToggle(item.id)}>
+        {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
+        <Swap name={mark ? "mark" : mcp ? "mcp" : (kind ?? "thought")} live={!!moving}>{mark ? <WorkingMark /> : <StepIcon kind={kind} icon={icon} />}</Swap>
+        {/* A count going up changes in place. */}
+        <Swap name={`${counts || !what ? verb : `${verb} ${what}`}${moving ? "…" : ""}`} live={!!moving} style={s.shrink}><Words verb={verb} object={what} live={moving} /></Swap>
+      </Toggle>
+      {shown.length > 0 && (
         <View style={s.steps}>
-          {steps.map((step) => (
-            <Body key={step.id} item={step.item} turn={step.turn} step={step.step} />
+          {shown.map((step) => (
+            <Body key={step.id} item={step.item} turn={step.turn} step={step.step} results={step.results} />
           ))}
         </View>
       )}
-      {now && (summary ? <View style={{ paddingTop: 12 }}>{now}</View> : now)}
     </View>
   );
 }
@@ -183,7 +182,7 @@ export function ToolItem({ item, turn, bare }: { item: Tool; turn: Turn | undefi
       bare={bare}
       server={item.server}
       approval={item.approval}
-      steps={item.log?.length ? <SkillSteps id={item.id} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
+      steps={item.log?.length ? <SkillSteps id={item.id} run={running(item)} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
       description={item.description}
     />
   );
@@ -191,10 +190,10 @@ export function ToolItem({ item, turn, bare }: { item: Tool; turn: Turn | undefi
 }
 
 /** A skill's own steps under its row as one group: "Ran 16 commands", its running step in its place [D227]. */
-function SkillSteps({ id, log, counts, turn }: { id: string; log: Item[]; counts: Group["steps"]; turn: Turn | undefined }) {
+function SkillSteps({ id, run, log, counts, turn }: { id: string; run: boolean; log: Item[]; counts: Group["steps"]; turn: Turn | undefined }) {
   const key = `${id}:steps`;
   const [open, setOpen] = useKept(key);
-  const group: Group = { id: key, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0] };
+  const group: Group = { id: key, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0], run };
   const ended = log.filter((step) => !running(step)).map((step) => ({ id: step.id, item: step, turn, step: true }));
   return <GroupLine item={group} turn={turn} open={open} steps={ended} live={log.findLast(running)} members={log} onToggle={() => setOpen(!open)} />;
 }

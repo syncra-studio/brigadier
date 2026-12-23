@@ -198,7 +198,7 @@ fn change(
 /// Whether worker `wid` took `said`, as the user's own message: into the turn that runs, else a turn.
 fn heard(data: &Path, wid: &str, said: &str) -> bool {
     let args = ["send", wid, said, "--steer"].map(String::from);
-    match crate::send::message(data, &args, false) {
+    match crate::send::send(data, &args) {
         // Taken, or in its log or queue.
         Ok(v) => {
             let r = v["result"].as_str();

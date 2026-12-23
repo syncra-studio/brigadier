@@ -162,13 +162,6 @@ impl Adapter for Fake {
         log.is_ok_and(|l| l.lines().any(|l| l.strip_prefix("took ") == Some(cid)))
     }
 
-    /// That note's write failing stops it, so a record read without it proves it never took it; one
-    /// that can't be read proves nothing.
-    fn missed(&self, spec: &Spec, resume: &str, cid: &str) -> bool {
-        let log = std::fs::read_to_string(spec.dir.join("fake").join(format!("{resume}.log")));
-        log.is_ok_and(|l| !l.lines().any(|l| l.strip_prefix("took ") == Some(cid)))
-    }
-
     fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
         let exe = self.exe().unwrap_or_default();
         let mut argv = vec![

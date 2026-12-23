@@ -25,7 +25,8 @@ import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
-import { cameUnder, type Line, lineMaker, openedWith, threadSetup, withSetup } from "../../../app/shared/lines";
+import { cameUnder } from "../../../app/shared/arrivals";
+import { type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows } from "./Find";
 import { useSeen } from "./seen";
 import { SessionOfThread } from "./session-context";
@@ -155,7 +156,9 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const last = session.turns.at(-1);
   const cli = session.setup ? forMac(mac).models.last()?.find((group) => group.provider === last?.backend)?.label ?? null : null;
   const setup = useMemo(() => threadSetup(session.setup, session.items, last, cli), [session.setup, session.items, last, cli]);
-  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null), session.id, setup, opened), [make, session.items, turns, work, opened, session.after, setup, session.id]);
+  // Scrolled up from the newest row: nothing on screen folds till they are back.
+  const [reading, setReading] = useState(false);
+  const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null, reading), session.id, setup, opened), [make, session.items, turns, work, opened, session.after, reading, setup, session.id]);
   const anchored = back?.anchor ? lines.findIndex((line) => line.id === back.anchor?.id) : -1;
   const [start, setStart] = useState(() => lines[Math.max(0, anchored < 0 ? lines.length - PAGE : anchored - 5)]?.id);
   const found = lines.findIndex((line) => line.id === start);
@@ -272,17 +275,13 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   useFindGoTo(session.id, lines, hidden, reach, list, setOpened, leave);
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
   const toggle = useCallback(
-    (id: string) =>
-      setOpened((was) => {
-        const next = new Set(was);
-        next.has(id) ? next.delete(id) : next.add(id);
-        return next;
-      }),
+    (id: string) => setOpened((was) => toggleLine(was, id, current.current.lines)),
     [],
   );
   const newest = useCallback(() => {
     follow.current = atEnd.current = true;
     setAway(false);
+    setReading(false);
     // From far up, the list holds only the newest page again, instead of drawing its way down through the ones between;
     // `place` takes it to their end once laid out.
     const { lines, hidden, session } = current.current;
@@ -361,6 +360,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
           if (!placed || follow.current) return;
           // An island's end isn't the newest: the rows after it load in place.
           atEnd.current = session.after == null && left < 40;
+          setReading(!atEnd.current);
           setAway(left > AWAY);
         }}
         // The list taller or shorter keeps the newest row in sight (the keyboard insets it instead).

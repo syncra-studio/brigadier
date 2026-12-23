@@ -42,6 +42,7 @@ enum Pending {
     Start(String, String),
     /// A goal change that runs no turn (calls.rs).
     Goal(String),
+    Settings(String, Value),
 }
 const QUIET: Pending = Pending::Reply(String::new()); // A reply nobody waits on.
 
@@ -98,6 +99,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "-c",
             "suppress_unstable_features_warning=true",
         ])
+        .args(["-c", "features.step_model_switching=true"])
         .args(&args[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -261,15 +263,15 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
         );
     } else if c["answer"].is_object() {
         let (rid, result) = (c["answer"]["rid"].clone(), c["answer"]["result"].clone());
-        if c["grant"].is_object() {
-            st.grants.push(c["grant"].clone());
-        }
         if c["before"].is_string() {
             let params = json!({"threadId": c["thread"], "expectedTurnId": c["turn"], "input": input(&c["before"])});
             ask(st, "turn/steer", params, Pending::Deny(cid, rid, result));
         } else {
-            write(st, json!({"id": rid, "result": result}));
-            reply(&cid, None);
+            let wrote = sent(st, json!({"id": rid, "result": result}));
+            if wrote.is_ok() && c["grant"].is_object() {
+                st.grants.push(c["grant"].clone());
+            }
+            reply(&cid, wrote.err().map(|e| e.to_string()));
         }
     }
     Ok(())
@@ -304,8 +306,8 @@ fn settle(st: &mut State, then: Pending, result: Result<Value, String>) {
             if let Err(e) = result {
                 eprintln!("Codex took no deny reason: {e}");
             }
-            write(st, json!({"id": rid, "result": deny}));
-            reply(&cid, None);
+            let wrote = sent(st, json!({"id": rid, "result": deny}));
+            reply(&cid, wrote.err().map(|e| e.to_string()));
         }
         Pending::Limits => {
             limits::read(st, result);
@@ -314,6 +316,7 @@ fn settle(st: &mut State, then: Pending, result: Result<Value, String>) {
         Pending::Steer(cid) => steer::answered(st, &cid, result),
         Pending::Start(cid, by) => steer::started(st, &cid, &by, result),
         Pending::Goal(cid) => calls::goal(&cid, result),
+        Pending::Settings(cid, set) => calls::settings(st, &cid, set, result),
     }
 }
 

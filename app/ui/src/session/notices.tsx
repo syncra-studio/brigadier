@@ -2,7 +2,7 @@ import { type Key, useContext, useEffect, useRef, useState, useSyncExternalStore
 
 import { Button } from "../components/button";
 import { type Notice, Notices } from "../components/composer/rail";
-import { openThread, type Row, useDaemonStatus, useRows, useSteadyRow, useThreadStatus } from "../daemon";
+import { openThread, type Row, useDaemonStatus, useOnline, useRows, useSteadyRow, useThreadStatus } from "../daemon";
 import type { Item, SetupStep, Turn } from "../thread/item";
 import { Body } from "../components/thread/body";
 import { WorkingLine } from "../components/thread/work";
@@ -224,10 +224,11 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
   const notices: Notice[] = retiring ? [retiringNotice(retiring)] : [];
   // A retry under way (FailedActions) and its refusal; one left unconfirmed by a dropped link goes on once it's back.
   const retrying = useRetrying(id);
+  const daemon = useOnline();
   useEffect(() => {
     const entry = retries.get().get(id);
     if (!offline && entry?.unknown && !entry.asking) rewindRetry(run, id, entry);
-  }, [id, offline, run]);
+  }, [id, offline, daemon, run]);
   if (retrying) notices.push({
     // A refusal has its own id: ✕ on the retry under way never hides it, and ✕ on it clears the retry, so the next one shows again.
     id: retrying.error && !retrying.unknown ? "retry" : retrying.op,

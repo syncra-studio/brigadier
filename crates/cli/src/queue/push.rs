@@ -28,6 +28,50 @@ const WAIT: Duration = Duration::from_secs(28);
 /// A try's longest: one that starts a turn waits for its agent's start (`owner::call`'s spawn).
 const TRY: Duration = Duration::from_secs(20);
 
+/// The Stops session `dir` has had.
+pub(crate) fn stops(dir: &Path) -> io::Result<u64> {
+    Ok(read(dir)?.stops)
+}
+
+/// Whether steer `cid` is logged and its agent hasn't read it: its row is handed, till its receipt
+/// settles it (`step::settle`). One that became a turn of its own is that turn's to show.
+fn unsettled(dir: &Path, cid: &str) -> bool {
+    core::fold(dir, true).is_ok_and(|f| {
+        let f = f.fold;
+        let turn = f.turn.as_ref().and_then(|t| t.cid.as_deref());
+        let own = turn == Some(cid) || f.last.as_ref().is_some_and(|l| l["cid"] == cid);
+        !own && (f.acking.contains_key(cid) || f.unread(cid))
+    })
+}
+
+/// A message steered straight from the field: a handed row till its agent has read it, so one
+/// refused or stopped unread waits in the queue again, paused after a Stop since it was sent
+/// (`stops`, those counted before). Whether it was kept so.
+pub(crate) fn steered(
+    dir: &Path,
+    cid: &str,
+    text: &str,
+    parts: &Value,
+    stops: u64,
+) -> io::Result<bool> {
+    change(dir, |q| {
+        let keep = unsettled(dir, cid);
+        if keep && !q.items.iter().any(|i| i.id == cid) {
+            let now = brigadier_frames::log::now_ms();
+            q.items.push(Item {
+                id: cid.into(),
+                text: text.into(),
+                parts: parts.clone(),
+                at: now,
+                handed: Some(now),
+                ..Item::default()
+            });
+            q.paused |= q.stopping || q.stops != stops;
+        }
+        Ok(keep)
+    })
+}
+
 /// `queue <id> steer <qid>`, under its queued id: gone from the queue once the log has it. Between
 /// states nothing takes it yet: it's tried again a second apart, the lock let go between. A Stop since it was clicked (`--stops`, those its row showed) or its first try ends
 /// it, a Resume after it too; a queue paused before then doesn't (Send now on a paused row). Still
@@ -119,16 +163,7 @@ pub(super) fn steer(
                 }
             };
             let went = went(dir, &reply, &cid);
-            // Logged but its agent hasn't read it: handed, till its receipt settles the row.
-            let unread = went
-                && core::fold(dir, true).is_ok_and(|f| {
-                    let w = f
-                        .fold
-                        .waiting
-                        .iter()
-                        .any(|w| w.cid.as_deref() == Some(&cid));
-                    w && f.fold.acking.contains_key(&cid)
-                });
+            let unread = went && unsettled(dir, &cid);
             match q.items.iter_mut().find(|i| i.id == qid) {
                 Some(i) if unread => i.handed = Some(brigadier_frames::log::now_ms()),
                 _ if went => q.items.retain(|i| i.id != qid),
@@ -147,10 +182,33 @@ pub(super) fn steer(
 }
 
 /// Whether a message reached the log under `cid`: delivered, logged though not proven delivered
-/// (never sent again by itself), written to an agent whose reply is still to come, or found there.
+/// (the log's to settle from here), written to an agent whose reply is still to come, or found there.
 pub(super) fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
     matches!(
         reply["result"].as_str(),
         Some("delivered" | "logged" | "sent")
     ) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
+}
+
+/// What the id of an answer to a question a limit left up starts with (`control/given.rs`).
+pub(crate) const LATE: &str = "late";
+
+/// Such answers that wait in the queue, into the turn that carries the chat on: its agent needs
+/// them now, not once that turn ends. One it can't take so stays queued for then.
+pub(crate) fn late(data: &Path, id: &str) {
+    let dir = core::session_dir(data, id);
+    let q = read(&dir).unwrap_or_default();
+    let late = |i: Item| (i.id.starts_with(LATE) && i.handed.is_none()).then_some(i.id);
+    let ids: Vec<_> = q.items.into_iter().filter_map(late).collect();
+    if ids.is_empty() {
+        return;
+    }
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    thread::spawn(move || {
+        for qid in ids {
+            if let Err(e) = steer(&data, &id, &dir, &qid, &[]) {
+                eprintln!("brigadierd: queue {id}: {e}");
+            }
+        }
+    });
 }

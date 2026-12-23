@@ -44,7 +44,7 @@ It gets a free port of its own in $PORT, and its own BRIGADIER_DATA; quote the c
 $PORT is the preview's: brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its
 log. It stops when your task ends, and its BRIGADIER_DATA goes with it.
 A test copy of Brigadier stays behind your windows unless your shell sets BRIGADIER_BEHIND; --front
-shows it in front. --keychain gives it a throwaway keychain (BRIGADIER_KEYCHAIN) for its secrets.
+shows it in front. --keychain gives it a throwaway file (BRIGADIER_KEYCHAIN) for its secrets.
 Stop what you started by its pid, --restart or --stop, never pkill/killall by name: that hits the
 user's own Brigadier and apps too (macOS pkill reads options after the pattern as more patterns).
 Your session's ports are $BRIGADIER_PORT to +9, other sessions' others: use them for any you pin.";

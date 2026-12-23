@@ -1,9 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
-import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
-import { ArrowUpRight } from "../icons";
 import { run } from "../onboarding/api";
 import { canTabBack, canTabForward, stepTabHistory, useHistory } from "../shell/history";
 import { Path, PathBar } from "../shell/path-bar";
@@ -24,7 +22,7 @@ import { useDriverDone, useDriverName } from "./tab-icon";
 import { useNewTabKeyboard } from "./new-tab-keyboard";
 import { BrowserOptions } from "./options";
 import { PeekProfileButton, ProfileButton } from "./profile-button";
-import { AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing } from "./toolbar-parts";
+import { AddressLinks, AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing } from "./toolbar-parts";
 import { BrowserDevFrame } from "./devtools";
 import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
@@ -451,18 +449,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
                 )}
               />
               {made && <span className="relative z-10 flex shrink-0"><BrowserAutofillButton id={id} url={url} active={active} onBeforeSettings={peek?.onLeave} /></span>}
-              {outside && (url || typed !== null) && (
-                <TooltipIconButton
-                  tooltip="Open in external browser"
-                  size="icon-md"
-                  className={cx("relative z-10 shrink-0 rounded-capsule @max-lg/browser-toolbar:hidden", resting && "opacity-0 group-hover/address:opacity-100 focus-visible:opacity-100")}
-                  // Typing goes on after the click.
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => window.brigadier?.openLink(outside)}
-                >
-                  <ArrowUpRight />
-                </TooltipIconButton>
-              )}
+              <AddressLinks url={url} outside={outside} resting={resting} />
             </div>
             <AddressSuggestions
               anchor={address}

@@ -2,15 +2,17 @@ import { useThreadId } from "../../daemon";
 import { useFamilyRows } from "../../daemon-hooks";
 import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
-import { type Group, shutKey, workKey } from "../../thread/lines";
+import { type Group, isLive, workKey } from "../../thread/lines";
 import { workHeaderWords } from "../../../../shared/words";
-import { groupRowMeta, thoughtTitle } from "../../../../shared/thread-rows";
+import { type GroupMeta, thoughtTitle } from "../../../../shared/thread-rows";
 import { useSecond } from "../../thread/words";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
-import { workHeaderStats } from "../../../../shared/workers";
+import { waitsOnWorkers, workHeaderStats } from "../../../../shared/workers";
+import { WorkingMark } from "./message";
+import { LiveTurn, SwapIcon } from "./swap";
 
 const RULE = "flex w-fit max-w-full items-center";
 // One line at any width: a ticking label that wraps would change the row's height every second.
@@ -21,20 +23,21 @@ const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabul
  * waits on, a count per kind: "· 2 workers · 1 subagent running", "· 1 worker paused" [D67, D550, D553], and
  * "· waiting for you" while it waits on the user's answer, a worker's or subagent's too [D551]; held 30 minutes with no
  * word from any of them, "· no activity for 30 min" [D552]. Then "Worked for 3m 4s ›" (with "· waited for 1m 2s" when
- * it waited), which opens and shuts the turn's folded work; while it runs, a click shuts its work away till it ends [D93].
+ * it waited), which opens and shuts the turn's folded work, as it runs too [D93]. "· waiting for 2 workers" shimmers: not stopped.
  */
-export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
+export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; waiting?: boolean; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
-  // Only a live turn counts its workers: an earlier turn's header never hears their ticks.
+  // Only a live turn, or one waiting on them, counts its workers: an earlier turn's header never hears their ticks.
   const thread = useThreadId();
-  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live ? thread : undefined), thread ?? "");
+  const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live || waiting ? thread : undefined), thread ?? "");
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard);
-  const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold);
+  const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold, waiting);
+  const shimmer = waitsOnWorkers(fold, waiting, activeCount, pausedCount) && "shimmer";
   if (open === null) {
     return (
       <p className={RULE}>
-        <span className={LABEL}>{label}</span>
+        <span className={cx(LABEL, shimmer)}>{label}</span>
       </p>
     );
   }
@@ -42,10 +45,10 @@ export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { tu
     <button
       type="button"
       aria-expanded={open}
-      onClick={() => onToggle(toggleKey ?? (live ? shutKey(turn.id) : (fold?.id ?? workKey(turn.id))))}
+      onClick={() => onToggle(toggleKey ?? fold?.id ?? workKey(turn.id))}
       className={cx(RULE, "group cursor-pointer gap-1 rounded-control text-start focus-visible:focus-ring")}
     >
-      <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground")}>{label}</span>
+      <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground", shimmer)}>{label}</span>
       <span className="flex shrink-0 text-faint-foreground">
         <Chevron always small />
       </span>
@@ -58,17 +61,19 @@ export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ i
 
 /**
  * Steps that came one after another, as one row saying what they did: "Read Calculator's window and listed Brigadier
- * sessions", with the first kind's icon [D697, D755]. It says only steps that ended; a running one draws under it (GroupLine).
+ * sessions", with the first kind's icon [D697, D755]. While they go, the same row says the running one, or that the
+ * agent thinks (useGroupRow), each change in place. `wait`: no step yet, so nothing to open.
  */
-export function GroupRow({ item, members, open, onToggle }: { item: Group; members: readonly Item[]; open: boolean; onToggle: (id: string) => void }) {
-  const { words, kind, mcp } = groupRowMeta(members);
+export function GroupRow({ item, turn, meta: { verb, what, kind, mcp, mark, counts, live, wait }, open, onToggle }: { item: Group; turn: Turn | undefined; meta: GroupMeta; open: boolean; onToggle: (id: string) => void }) {
   return (
-    <button type="button" aria-expanded={open} onClick={() => onToggle(item.id)} className={cx(ROW, TOGGLE)}>
-      {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-      <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />
-      <Words verb={words} />
-      <Chevron />
-    </button>
+    <LiveTurn value={isLive(turn) ? item.turnId : undefined}>
+      <button type="button" disabled={wait} aria-expanded={wait ? undefined : open} onClick={() => onToggle(item.id)} className={cx(ROW, !wait && TOGGLE)}>
+        {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
+        {mark ? <SwapIcon name="mark" live={live} late={wait}><WorkingMark /></SwapIcon> : <StepIcon live={live} kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />}
+        <Words verb={verb} object={what} live={live} counts={counts} late={wait} />
+        {!wait && <Chevron />}
+      </button>
+    </LiveTurn>
   );
 }
 

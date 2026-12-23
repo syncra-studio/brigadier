@@ -6,7 +6,10 @@ import { liveLine } from "./session/turn";
 import type { Item, Session, Setup, Turn, Work, WorkFold } from "./thread";
 import { foldKind } from "./words";
 
+export { launching, pendingSetup, threadSetup } from "./session/setup";
+
 export type Group = Extract<Item, { kind: "group" }>;
+type TeamItem = Extract<Item, { kind: "team" }>;
 export type Picture = Extract<Item, { kind: "image" }>;
 
 /** Space above a row: the first row, the user's message, a steer into a running turn, a new turn, a new part of a turn,
@@ -17,16 +20,17 @@ export type Line =
   | { type: "setup"; id: string; gap: Gap; setup: NonNullable<Session["setup"]> }
   /** A finished answer's actions, after the turn's rows. */
   | { type: "marks"; id: string; gap: Gap; item: Extract<Item, { kind: "message" }>; turn: Turn | undefined }
-  /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first. */
-  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
+  /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first; `results`, how each of
+   * several workers ended, one after another, its item first. */
+  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: TeamItem[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
   /**
    * A group row. `steps`: what it shows opened, in one capped box; `live`: its running step or thinking, drawn under its line;
    * `members`: every step it holds, which its words say [D755].
    */
   | { type: "group"; id: string; gap: Gap; item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: Item[] }
   /** "Working for 12s" over a running turn's work, then each of its folds' ("Worked for 3m 4s"); `open` null: nothing to
-   * fold; `toggleKey`: what a click toggles in the opened set. */
-  | { type: "work"; id: string; gap: Gap; turn: Turn; work: Work | undefined; open: boolean | null; fold?: WorkFold; toggleKey?: string };
+   * fold; `toggleKey`: what a click toggles in the opened set; `drawn`: rows it folds that still show, by `n`; `waiting`: the latest, ended with no reply. */
+  | { type: "work"; id: string; gap: Gap; turn: Turn; work: Work | undefined; open: boolean | null; fold?: WorkFold; toggleKey?: string; drawn?: number[]; waiting?: boolean };
 
 type GroupLine = Extract<Line, { type: "group" }>;
 export type StepLine = Extract<Line, { type: "item" }>;
@@ -34,12 +38,31 @@ export type StepLine = Extract<Line, { type: "item" }>;
 /** The id of a turn's work header, which is also what it toggles. */
 export const workKey = (turnId: string) => `work:${turnId}`;
 
-/** What a running turn's header toggles: its work shut away till it ends, when it folds as any turn [D93]. */
+/** What a running turn's header toggles, and the latest stopped or failed one's: its work, open till shut. */
 export const shutKey = (turnId: string) => `shut:${turnId}`;
+
+export const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
+
+/** Set while a group opened as its turn ran is open: it shows in its shut block, after the turn too, till the block is clicked. */
+const insideKey = (turnId: string) => `inside:${workKey(turnId)}`;
+
+export function toggleLine(was: ReadonlySet<string>, key: string, lines: readonly Line[]): Set<string> {
+  const next = new Set(was);
+  const added = !next.delete(key) && Boolean(next.add(key));
+  const line = lines.find((line) => line.type === "work" ? line.toggleKey === key : line.id === key);
+  if (line?.type === "work") {
+    next.delete(insideKey(line.turn.id));
+    if (key.startsWith("shut:")) added ? next.delete(line.id) : next.add(line.id);
+  } else if (line?.type === "group" && isLive(line.turn)) {
+    if (added) next.add(insideKey(line.item.turnId));
+    else if (!lines.some((other) => other.type === "group" && other.item.turnId === line.item.turnId && next.has(other.id))) next.delete(insideKey(line.item.turnId));
+  }
+  return next;
+}
 
 /**
  * The opened set with these groups and work folds (`ids`, as `lines` has them) open: one shut away (a `shut:` toggle key,
- * a running turn's or a latest stopped one's) by dropping that key, any other by adding its key, as a click would.
+ * a latest stopped turn's) by dropping that key, any other by adding its key, as a click would.
  */
 export function openedWith(was: ReadonlySet<string>, ids: readonly string[], lines: readonly Line[]): Set<string> {
   const next = new Set(was);
@@ -70,24 +93,50 @@ const worked = (items: readonly Item[], at: number, turnId: string, kept: readon
 };
 
 /** A drawn row's number in the session: a header's is its first folded row's; a turn's pictures, out of their place, have none. */
-export const numberOf = (line: Line): number | undefined => (line.type === "work" ? line.fold?.folded[0] : "item" in line && !("pictures" in line) ? line.item.n : undefined);
+export const numberOf = (line: Line): number | undefined => (line.type === "work" ? (line.fold?.folded[0] ?? line.turn.workStart ?? undefined) : "item" in line && !("pictures" in line) ? line.item.n : undefined);
+
+/** How a worker's run ended. */
+const isResult = (item: Item): item is TeamItem => item.kind === "team" && item.word !== "started";
+
+/** Brigadier's own words to the agent (a Resume, a carry-on): no row, as the old app's, only the work they start shows. */
+const unsaid = (item: Item): item is Extract<Item, { kind: "message" }> & { origin: "system" } => item.kind === "message" && item.role === "user" && item.origin === "system";
 
 const within = (n: number | undefined, [first, last]: [number, number]) => n !== undefined && n >= first && n <= last;
 
+/** A row of a run that is a step itself: a thought or a worker's line only stands among them. */
+export const isStep = (item: Item) => item.kind !== "reasoning" && item.kind !== "team" && item.kind !== "team_step";
+
 export const running = (item: Item) => "progress" in item && (item.progress === "running" || item.progress === "pending");
+
+/** A group's steps that show, thoughts only where they do. */
+const stepsOf = (items: readonly Item[], at: number, span: [number, number], thoughts: boolean) => {
+  const steps: Item[] = [];
+  for (let next = at + 1; next < items.length && within(items[next]!.n, span); next++) if (!items[next]!.hidden && (thoughts || items[next]!.kind !== "reasoning")) steps.push(items[next]!);
+  return steps;
+};
+
+/** The workers' results from `at` on, nothing else shown between: one line. */
+function resultsFrom(items: readonly Item[], at: number): TeamItem[] {
+  const run: TeamItem[] = [];
+  for (const item of items.slice(at)) {
+    if (item.hidden || item.kind === "reasoning" || unsaid(item)) continue;
+    if (!isResult(item) || item.turnId !== items[at]!.turnId) break;
+    run.push(item);
+  }
+  return run;
+}
 
 /** Whether the thread's last row already draws a live working indicator, so Thread shouldn't draw a second one. */
 function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn: string | undefined): boolean {
   if (!tail) return false;
   if (tail.type === "setup") return tail.setup.state === "running";
-  if (tail.type === "work") return tail.open === false && tail.turn.id === last?.id;
-  if (tail.type === "marks") return false;
+  if (tail.type === "work" || tail.type === "marks") return false;
   if (tail.type === "group") return Boolean(tail.live || (tail.item.run && tail.turn?.status === "running" && !tail.turn.quiet));
   const { item } = tail;
   if (item.kind === "childAgent") return (tail.batch ?? [item]).some(running);
   if (tail.pictures) return tail.pictures.some(running) || tailLive(tail.over, last, reconnectTurn);
   if (running(item)) return true;
-  if (item.kind === "reasoning") return item.streaming;
+  if (item.kind === "reasoning" || (item.kind === "message" && item.role === "assistant")) return item.streaming === true;
   if (item.kind === "approval") return item.decision === null;
   if (item.kind === "question") return item.answer === null && !item.withdrawn;
   if (item.kind === "switch") return item.state === "switching";
@@ -98,7 +147,7 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   return false;
 }
 
-/** Show activity until a step or the session's own status takes over, under a streaming reply too, and while an answered turn is held open. */
+/** Show activity until a step, a streaming reply or the session's own status takes over, and while an answered turn is held open. */
 export function threadActivity(tail: Line | undefined, last: Turn | undefined, after: Session["after"], row?: { state?: string; holding?: boolean; reconnect?: { turn: string } | null }) {
   const working = last?.status === "running" || (last?.held === true && row?.holding === true);
   if (after != null || !working || last.quiet || tailLive(tail, last, row?.reconnect?.turn)) return null;
@@ -106,7 +155,13 @@ export function threadActivity(tail: Line | undefined, last: Turn | undefined, a
 }
 
 /** `seen`: each work row's id and where in `out` it first is. */
-type Walk = { items: readonly Item[]; out: Line[]; starts: number[]; counts: number[]; seen: Map<string, number> };
+type Walk = { items: readonly Item[]; out: Line[]; starts: number[]; counts: number[]; seen: Map<string, number>; held?: Held };
+
+/** The rows on screen, by `n`, that a fold leaves where they are while the reader is among them; `open`: the opened set then; `used`: it left some. */
+type Held = { rows: ReadonlySet<number | undefined>; open: ReadonlySet<string>; used: boolean };
+
+/** Every row a line draws, by `n`. */
+const rowsOf = (line: Line): (number | undefined)[] => (line.type === "item" ? [line.item, ...(line.batch ?? []), ...(line.results ?? [])].map((item) => item.n) : line.type === "group" ? [line.item.n] : []);
 
 /** The newest turn drawn: its stopped or failed work stays open till another starts. */
 function latestTurn(items: readonly Item[], turns: ReadonlyMap<string, Turn>): string | undefined {
@@ -122,13 +177,16 @@ function latestTurn(items: readonly Item[], turns: ReadonlyMap<string, Turn>): s
  * stays closed. It walks again only from the turn where the items first differ from last time, so a streaming
  * update costs the last turn plus one pass of reference checks; a change to turns, work or `open` walks it all.
  * `hasNewer`: an island far up, whose newest turn isn't the thread's, so nothing opens as the latest.
+ * `reading`: the reader has scrolled up, so no row of the newest turns leaves the screen till they are back at the end.
  */
 export function lineMaker() {
   let last: (Walk & { turns: ReadonlyMap<string, Turn>; work: ReadonlyMap<string, Work>; open: ReadonlySet<string>; latest: string | undefined }) | null = null;
-  return (items: readonly Item[], turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, hasNewer = false): Line[] => {
+  return (items: readonly Item[], turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, hasNewer = false, reading = false): Line[] => {
     const latest = hasNewer ? undefined : latestTurn(items, turns);
     let from = 0;
-    if (last && last.open === open) {
+    const held: Held | undefined = reading && last ? { rows: new Set(last.out.slice(last.counts.at(-2) ?? 0).flatMap(rowsOf)), open: last.open, used: last.held?.used ?? false } : undefined;
+    // Back at the end, what was held folds.
+    if (last && last.open === open && (reading || !last.held?.used)) {
       const was = last;
       const sameMaps = was.turns === turns && was.work === work;
       const shared = Math.min(items.length, was.items.length);
@@ -155,13 +213,13 @@ export function lineMaker() {
         }
       if (at > 0) from = at - 1;
     }
-    let walk: Walk = { items, out: [], starts: [], counts: [], seen: new Map() };
+    let walk: Walk = { items, out: [], starts: [], counts: [], seen: new Map(), held };
     if (last && from > 0) {
       const { out, starts, counts, seen } = last;
       const kept = counts[from]!;
       // Only the rows walked again are looked at, so a token never costs the whole thread.
       for (let at = kept; at < out.length; at++) if (seen.get(out[at]!.id) === at) seen.delete(out[at]!.id);
-      walk = { items, out: out.slice(0, kept), starts: starts.slice(0, from), counts: counts.slice(0, from), seen };
+      walk = { items, out: out.slice(0, kept), starts: starts.slice(0, from), counts: counts.slice(0, from), seen, held };
     }
     lines(walk, from > 0 ? last!.starts[from]! : 0, turns, work, open, latest, hasNewer);
     last = { ...walk, turns, work, open, latest };
@@ -170,7 +228,7 @@ export function lineMaker() {
 }
 
 /** What a header folds as the walk goes: its span, the rows in it that stay, and whether thoughts show (a settled fold opened). */
-type Fold = { span: [number, number]; kept: readonly number[]; open: boolean; thoughts: boolean };
+type Fold = { span: [number, number]; kept: readonly number[]; open: boolean; thoughts: boolean; drawn: number[] };
 
 /** A turn's work from a Rust that sends one fold, or a fake session's. */
 function oneFold(turn: Turn, work: Work): WorkFold {
@@ -178,9 +236,10 @@ function oneFold(turn: Turn, work: Work): WorkFold {
   return { id: workKey(turn.id), kind, ms: work.ms, waitedMs: turn.waitedMs, folded: work.folded, kept: work.kept, denied: turn.denied ?? work.denied, openWhenLatest: kind === "stopped" || kind === "failed" };
 }
 
-function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, latest: string | undefined, hasNewer: boolean): void {
+function lines({ items, out, starts, counts, seen, held }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, latest: string | undefined, hasNewer: boolean): void {
   let fold: Fold | null = null;
   let group: { span: [number, number]; line: GroupLine } | null = null;
+  let results: TeamItem[] = [];
   let before: Item | undefined;
   // A turn its agent woke for on its own, with no input: its header goes over its first step, reply or steer [D106, D118, D189].
   let woke: string | null = null;
@@ -194,7 +253,6 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
   // The turn's pictures, in one row right above its reply, wherever they were made [f5].
   let pictures: Picture[] = [];
   let gathered = false;
-  const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
   const end = () => {
     const last = out.at(-1);
     // Straight under its reply it's part of that row, so hovering the reply shows the time [D297].
@@ -210,11 +268,10 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
   const gap = (item: Item | null, step: boolean): Gap => {
     const last = out.at(-1);
     if (!last) return "first";
-    if (!item) return "turn";
-    const underInput = last.type === "item" && last.item.kind === "message" && last.item.role === "user";
-    // A message right under another stacks with it, as in the CLI; a steer under its own turn's header is that block's [D189, D193].
-    if (item.kind === "message" && item.role === "user") return underInput ? "stack" : !item.steer ? "input" : last.type === "work" && last.turn.id === item.turnId ? "part" : "steer";
-    if (underInput) return "turn";
+    const over = last.type === "item" && last.item.kind === "message" && last.item.role === "user" ? last.item : undefined;
+    // A message right under another stacks with it, as in the CLI; a steer has the same space over and under it [D189, D193].
+    if (item?.kind === "message" && item.role === "user") return over ? "stack" : item.steer ? "steer" : "input";
+    if (over || !item) return over?.steer ? "steer" : "turn";
     const was = last.type === "work" ? last.turn.id : last.type === "setup" ? undefined : last.item.turnId;
     if (was !== undefined && was !== item.turnId) return "turn";
     return step ? "step" : "part";
@@ -239,10 +296,10 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     push({ type: "item", id: `${pictures[0]!.turnId}:pictures`, gap: gap(pictures[0]!, false), item: pictures[0]!, turn, step: false, pictures, over: out.at(-1) });
   };
   const header = (turn: Turn, id: string, at: Item | undefined, rest: Partial<Extract<Line, { type: "work" }>>) => {
-    const line: Line = { type: "work", id: seen.has(id) ? `${id}:${at?.id ?? out.length}` : id, gap: gap(null, false), turn, work: undefined, open: null, ...rest };
-    push(line);
+    const drawn: number[] = [];
+    push({ type: "work", id: seen.has(id) ? `${id}:${at?.id ?? out.length}` : id, gap: gap(null, false), turn, work: undefined, open: null, drawn, ...rest });
     headed = true;
-    return line.id;
+    return drawn;
   };
   // A settled fold, nothing to open when it folds nothing (an empty span): shut unless opened, but a stopped or failed turn's open while it's the latest, shut by a click [D99].
   const place = (turn: Turn, done: Work, each: WorkFold, at?: Item) => {
@@ -250,8 +307,8 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     const shown = Boolean(each.openWhenLatest && turn.id === latest);
     const toggleKey = shown ? shutKey(turn.id) : id;
     const opened = shown ? !open.has(toggleKey) : open.has(toggleKey);
-    header(turn, id, at, { work: done, fold: each, open: each.folded[1] < each.folded[0] ? null : opened, toggleKey });
-    fold = { span: each.folded, kept: each.kept ?? [], open: opened, thoughts: opened };
+    const drawn = header(turn, id, at, { work: done, fold: each, open: each.folded[1] < each.folded[0] ? null : opened, toggleKey, waiting: each.waits && turn.id === latest });
+    fold = { span: each.folded, kept: each.kept ?? [], open: opened, thoughts: opened, drawn };
   };
   // The turn's end: a fold with no row of its own (an empty span) goes last, as a live turn's header till its first row;
   // a turn stopped or failed before any output, or with actions turned down and no fold, still says so under its input.
@@ -259,8 +316,7 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     const done = turn && !isLive(turn) ? work.get(turn.id) : undefined;
     together();
     if (turn && done) while (next < folds.length) place(turn, done, folds[next++]!);
-    else if (turn && isLive(turn) && !turn.quiet && turn.workStart != null && !headed && !seen.has(workKey(turn.id))) header(turn, workKey(turn.id), undefined, {});
-    else if (turn && !isLive(turn) && !headed && input >= 0 && out.length === input && (turn.status !== "done" || turn.denied)) header(turn, workKey(turn.id), undefined, {});
+    else if (turn && !headed && (isLive(turn) ? !turn.quiet && turn.workStart != null && !seen.has(workKey(turn.id)) : input >= 0 && out.length === input && (turn.status !== "done" || turn.denied))) header(turn, workKey(turn.id), undefined, {});
     end();
   };
 
@@ -272,6 +328,7 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       finish();
       fold = null;
       group = null;
+      results = [];
       starts.push(at);
       counts.push(out.length);
       turn = turns.get(item.turnId);
@@ -297,34 +354,39 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     } else if (turn && live && !turn.quiet && turn.workStart !== undefined) {
       // Rust says where the live header sits, after what woke the turn, so it never moves as work comes [D85, D93].
       if (!headed && turn.workStart !== null && n !== undefined && n >= turn.workStart) {
-        const opened = turn.liveFoldable ? !open.has(shutKey(turn.id)) : null;
-        header(turn, workKey(turn.id), item, { open: opened, toggleKey: shutKey(turn.id) });
-        // Shut while it runs: all it has done so far and does next, till the turn ends [D93].
-        fold = opened === false ? { span: [turn.workStart, Number.MAX_SAFE_INTEGER], kept: turn.kept ?? [], open: false, thoughts: false } : null;
+        // Open while it works, folding once it ends; shut by a click, only what Rust keeps shows [D93].
+        const opened = turn.liveFolds ? !open.has(shutKey(turn.id)) : null;
+        const drawn = header(turn, workKey(turn.id), item, { open: opened, toggleKey: shutKey(turn.id) });
+        fold = opened === false ? { span: [turn.workStart, Number.MAX_SAFE_INTEGER], kept: turn.kept ?? [], open: false, thoughts: false, drawn } : null;
       }
     } else if (turn?.stopping && turn.workStart !== undefined) {
       // The user's Stop drawn before Rust's folds come: the same header, stopped, opened.
       if (!headed && turn.workStart !== null && n !== undefined && n >= turn.workStart) header(turn, workKey(turn.id), item, {});
     } else if (turn && live && !turn.quiet) {
       // A Rust or fake session that doesn't say where: over the first row after the input once the turn did real work.
-      if ((wakes || (opens(before) && before!.turnId === item.turnId)) && worked(items, at, turn.id, turn.kept)) {
-        const opened = !open.has(shutKey(turn.id));
-        header(turn, workKey(turn.id), item, { open: opened, toggleKey: shutKey(turn.id) });
-        fold = opened ? null : { span: [n ?? 0, Number.MAX_SAFE_INTEGER], kept: turn.kept ?? [], open: false, thoughts: false };
-      }
+      if ((wakes || (opens(before) && before!.turnId === item.turnId)) && worked(items, at, turn.id, turn.kept)) header(turn, workKey(turn.id), item, {});
     } else if (turn && !live && !headed && input >= 0 && turn.denied) header(turn, workKey(turn.id), item, {});
     // Past its last row a fold holds nothing more; an empty span folds nothing [D85, D118].
     if (fold && !within(n, fold.span)) fold = null;
     before = item;
     // Thoughts show only in a settled fold opened, never in the live thread, as the CLIs keep thinking out of view [D172].
     const thoughts = fold?.thoughts === true;
-    // Brigadier's own words to the agent (a Resume, a carry-on) are no row, as the old app's: only the work they start shows.
-    if (item.kind === "message" && item.role === "user" && item.origin === "system") {
+    if (unsaid(item)) {
       if (!item.steer) input = out.length;
       continue;
     }
 
-    if (fold && !fold.open && !fold.kept.includes(n!)) continue;
+    // Shut, it still shows a group the user opened as it ran, and what the reader has on screen till they click its header.
+    let stays = false;
+    if (fold && !fold.open && !fold.kept.includes(n!)) {
+      const reads = held?.rows.has(n!) && [workKey(item.turnId), shutKey(item.turnId)].every((key) => held.open.has(key) === open.has(key));
+      if (held && reads) held.used = true;
+      stays = reads || (item.kind === "group" && open.has(item.id) && open.has(insideKey(item.turnId)));
+      if (!stays && !(group && within(n, group.span))) continue;
+      fold.drawn.push(n!);
+    }
+    // On the line of the first result of its run.
+    if (isResult(item) && results.includes(item)) continue;
     if (group && within(item.n, group.span)) {
       // A running step is its group's line until it ends, and the run's latest thought while nothing runs: it never
       // shows apart and moves [D173, D227, D230]. A thought once the run went on is one of its lines [D752].
@@ -334,7 +396,17 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       }
       if (group.line.live?.kind === "reasoning") group.line.live = undefined;
       if (item.kind === "reasoning" && !thoughts) continue;
-      if (group.line.open) group.line.steps.push({ type: "item", id: item.id, gap: "step", item, turn, step: true });
+      const { open: opened, steps } = group.line;
+      // A worker that waits on the user shows over its run's closed line, which stays last.
+      if (live && !opened && item.kind === "team" && turn?.kept?.includes(n!)) {
+        out.splice(out.indexOf(group.line), 0, { type: "item", id: item.id, gap: group.line.gap, item, turn, step: false });
+        group.line.gap = "part";
+        continue;
+      }
+      const last = steps.at(-1);
+      // Workers that ended one after another are one step, as they are one row.
+      if (opened && isResult(item) && last && isResult(last.item)) steps[steps.length - 1] = { ...last, results: [...(last.results ?? [last.item]), item] };
+      else if (opened) steps.push({ type: "item", id: item.id, gap: "step", item, turn, step: true });
       continue;
     }
     group = null;
@@ -343,22 +415,23 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       continue;
     }
     if (item.kind === "reasoning" && !thoughts) continue;
+    // What came after the reply follows it, so the reply's actions stay directly under it [D204].
+    if (item.after) end();
     if (item.kind === "group") {
       // Every run of steps between the agent's words, one step or many, is one group line, the same live,
       // ended, stopped, resumed or reloaded: one line saying what its steps did [D697, D755].
-      const members: Item[] = [];
-      for (let next = at + 1; next < items.length && within(items[next]!.n, item.span); next++) if (!items[next]!.hidden && (thoughts || items[next]!.kind !== "reasoning")) members.push(items[next]!);
-      // A run that ended with one step is that step's own row: nothing to sum up [D762]. Thoughts alone are each their
-      // own row, by their first words, never a bare "Thought" [D172].
-      const [only] = members;
-      if (!(live && item.run) && ((members.length === 1 && !running(only!)) || members.every((member) => member.kind === "reasoning"))) continue;
+      const members = stepsOf(items, at, item.span, thoughts);
+      // A run that ended with one step is that step's own row: nothing to sum up [D762]. Thoughts and workers' lines
+      // alone are each their own row, by their own words, never a bare "Thought" [D172]; so are workers' lines a live run starts with.
+      const bare = !members.some(isStep);
+      if (live && item.run ? bare && members.length > 0 : bare || (members.length === 1 && !running(members[0]!) && !stays)) continue;
       const line: GroupLine = { type: "group", id: item.id, gap: gap(item, false), item, turn, open: open.has(item.id), steps: [], members };
       push(line);
       group = { span: item.span, line };
       continue;
     }
     // A send-as-new line, a `!` command, Overnight's moment or a pick in a held block follows the reply, so the reply's actions stay directly under it [D204, D316, D76].
-    if (item.after || item.kind === "started" || item.kind === "forked" || item.kind === "shell" || item.kind === "overnight" || item.kind === "switch" || (item.kind === "line" && item.reason === "model")) end();
+    if (item.kind === "started" || item.kind === "forked" || item.kind === "shell" || item.kind === "overnight" || item.kind === "switch" || (item.kind === "line" && item.reason === "model")) end();
     // A turn's actions stay on its last reply, never under the divider that ended it; with no reply drawn, none [D171, D186].
     if (marks && item.kind === "line" && ["stopped", "interrupted", "paused", "review-ended", "stalled"].includes(item.reason)) {
       const reply = out.findLast((line) => line.type === "item" && line.item === marks!.item);
@@ -376,10 +449,11 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
       last.batch = [...(last.batch ?? [last.item]), item];
       continue;
     }
+    if (isResult(item)) results = resultsFrom(items, at);
     const space = gap(item, false);
     // A copy, not a change: an earlier walk's line may be kept as it was.
     if (space === "stack") out[out.length - 1] = { ...(out.at(-1) as StepLine), under: true };
-    push({ type: "item", id: item.id, gap: space, item, turn, step: false });
+    push({ type: "item", id: item.id, gap: space, item, turn, step: false, ...(isResult(item) && results.length > 1 ? { results } : {}) });
     if (opens(item)) input = out.length;
   }
   finish();
@@ -390,27 +464,6 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
     headed = false;
     finish();
   }
-}
-
-/**
- * While the session's agent is on its way and Rust has no word of its launch yet, its step shows starting under the
- * worktree, so the start reads in its order and its row runs on till the agent is up.
- */
-export function launching(setup: Setup, cli: string | null): Setup {
-  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || (step.kind !== "background" && !(step.kind === "build" && step.beside) && step.state !== "done"))) return setup;
-  return { ...setup, state: "running", steps: [...setup.steps, { kind: "cli", state: "running", cli, error: null }] };
-}
-
-/** Only its own turn can keep a setup open while the agent launches. */
-export function threadSetup(setup: Session["setup"], items: Session["items"] | undefined, last: Turn | undefined, cli: string | null) {
-  if (setup?.after == null || last?.status !== "running" || last.quiet) return setup;
-  const input = items?.findLast((item) => item.kind === "message" && item.role === "user");
-  return setup.after === input?.id ? launching(setup, cli) : setup;
-}
-
-/** The requested branch until Rust reports its first setup step. */
-export function pendingSetup(base: string): Setup {
-  return { state: "running", after: null, steps: [{ kind: "worktree", state: "running", branch: null, base, error: null }] };
 }
 
 /**
@@ -427,7 +480,7 @@ export function withSetup(rows: Line[], id: string, setup: Setup | null | undefi
     next = { ...next, open: key.startsWith("shut:") ? !open.has(key) : open.has(key) };
     rows = [...rows.slice(0, at + 1), next, ...rows.slice(at + 2)];
   }
-  if (next?.type === "work" && next.open === false) return rows;
+  if (next?.type === "work" && next.open === false && (next.fold || setup.state === "done")) return rows;
   const input = rows[at]!;
   const turn = input.type === "item" ? input.turn : undefined;
   const line: Line = { type: "setup", id: `${id}:setup`, gap: next?.type === "work" || turn ? "part" : "turn", setup };
@@ -437,35 +490,4 @@ export function withSetup(rows: Line[], id: string, setup: Setup | null | undefi
   // The header is there before the turn's first step, under the id that step's header has, so nothing moves when it comes [D85].
   const head: Line = { type: "work", id: workKey(turn.id), gap: "turn", turn, work: undefined, open: null };
   return [...rows.slice(0, at + 1), head, line, ...rows.slice(at + 1)];
-}
-
-const DRAWN_MAX = 64;
-/** Command ids already drawn as pending bubbles, so their real row takes their place without fading in again. */
-const drawnPending = new Set<string>();
-export function markSentDrawn(cid: string): void {
-  if (!cid || drawnPending.has(cid)) return;
-  drawnPending.add(cid);
-  if (drawnPending.size > DRAWN_MAX) drawnPending.delete(drawnPending.values().next().value!);
-}
-
-/** Where in `now` the last row `was` also had is, -1 with none: the ends are looked at first, so only rows that moved cost a whole pass. */
-export function lastHeld(was: readonly Line[], now: readonly Line[]): number {
-  const end = was.at(-1)?.id;
-  if (end === undefined) return -1;
-  if (now.at(-1)?.id === end) return now.length - 1;
-  if (now[was.length - 1]?.id === end) return was.length - 1;
-  const had = new Set(was.map((line) => line.id));
-  return now.findLastIndex((line) => had.has(line.id));
-}
-
-/** The rows that came under the rest since `was`, to fade in: none when none came, they took others' place (a group),
- * or they are a user message whose pending bubble was already on screen [D130]. */
-export function cameUnder(was: readonly Line[], now: readonly Line[]): string[] {
-  if (!was.length || now.length <= was.length) return [];
-  const last = lastHeld(was, now);
-  if (last < 0) return [];
-  return now
-    .slice(Math.max(last + 1, was.length))
-    .filter((line) => !(line.type === "item" && line.item.kind === "message" && line.item.role === "user" && line.item.cid && drawnPending.has(line.item.cid)))
-    .map((line) => line.id);
 }

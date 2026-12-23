@@ -7,7 +7,7 @@ import { Select, SelectTrigger } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Textarea } from "../components/textarea";
-import { useDaemon } from "../daemon";
+import { useOnline } from "../daemon";
 import { errorText, run, setProfile, useAgents, useProfile } from "../onboarding/api";
 import { asGroups } from "../session/model";
 import { setSetting, useSettings } from "./api";
@@ -161,7 +161,7 @@ function WriterRow() {
   const saved = profile?.git_writer ?? null;
   const [groups, setGroups] = useState<ModelGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const online = Boolean(useDaemon().daemon);
+  const online = useOnline();
   const agents = useAgents().list;
   useEffect(() => {
     if (!online) return;

@@ -1,11 +1,11 @@
 // Find in the conversation's matches [D470]: where a text is in the thread's rows, drawn or not, folded or not, and in
 // the rows not loaded (Rust's count), in the thread's order. find.tsx goes to them.
-import { countOf, covered, findInLines, keptAt, NOTHING, sameAway, unloadedAt, withOlder, type Away, type Found as Matches } from "../../../shared/find";
+import { countOf, findInLines, keptAt, NOTHING, sameAway, unloadedAt, withOlder, type Away, type Found as Matches } from "../../../shared/find";
 import { findIn } from "./find-text";
 import type { Item } from "./item";
 import type { Line } from "./lines";
 
-export { countOf, covered, keptAt, NOTHING, unloadedAt, withOlder, type Away };
+export { countOf, keptAt, NOTHING, unloadedAt, withOlder, type Away };
 
 /** A row the list draws. */
 export type Row = Line;

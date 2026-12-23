@@ -56,7 +56,7 @@ pub(super) fn steer_as(data: &Path, owner: Option<&str>, to: &[String], words: &
                     || matches!(r, Some("delivered" | "logged" | "sent" | "queued"));
                 ok.then_some(()).ok_or_else(|| v.to_string())
             };
-            let sent = crate::send::message(&data, &args, false);
+            let sent = crate::send::send(&data, &args);
             if let Err(e) = sent.map_err(|e| e.to_string()).and_then(heard) {
                 eprintln!("brigadierd: board message to {wid}: {e}");
                 if let Some(Err(e)) = word.map(|w| workers::board_unsent(&data, &wid, &w)) {

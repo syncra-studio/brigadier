@@ -31,6 +31,17 @@ pub(super) fn behind(data: &Path, from: &str, to: &str, at: u64, mid: &str) -> b
         .any(|o| earlier(&o))
 }
 
+/// Whether `to` was stopped, so `from`'s message waits for its next turn [D95]. Only what its own
+/// lead wrote it since starts it again.
+pub(super) fn stopped(data: &Path, from: &str, to: &str) -> io::Result<bool> {
+    let Some(at) = queue::stopped_at(data, to)? else {
+        return Ok(false);
+    };
+    let lead = workers::link(data, to).is_some_and(|l| l.parent == from);
+    let since = |o: &Out| o.to == to && o.at > at && matches!(o.state.as_str(), "written" | "sent");
+    Ok(!(lead && all::<Out>(data, from, "out").iter().any(since)))
+}
+
 /// Where `to`'s record of message `mid` stands.
 pub(super) fn state(data: &Path, to: &str, mid: &str) -> Option<String> {
     workers::read_json::<In>(&path(data, to, "in", mid)).map(|r| r.state)

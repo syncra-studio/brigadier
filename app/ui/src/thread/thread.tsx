@@ -2,7 +2,8 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { Virtualizer, type CacheSnapshot, type VirtualizerHandle } from "virtua";
 
 import type { Item, Session } from "./item";
-import { cameUnder, lastHeld, lineMaker, numberOf, openedWith, threadActivity, threadSetup, withSetup, type Line } from "./lines";
+import { cameUnder, lastHeld } from "../../../shared/arrivals";
+import { lineMaker, numberOf, openedWith, threadActivity, threadSetup, toggleLine, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
 import { useTouched } from "../mockup/bridge";
@@ -19,6 +20,7 @@ import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
 import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
+import { useWorkWord } from "../../../shared/thread-rows";
 
 /**
  * Where the session comes from: null while it loads. After find went to an island far up (`after` set), `newer` asks
@@ -126,7 +128,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     lastDated.current = { items: now, dated };
     return dated;
   }, [items]);
-  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null) : []), [lines, items, turns, work, open, after]);
+  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null, away) : []), [lines, items, turns, work, open, after, away]);
   const last = turnList?.at(-1);
   const running = (last?.status === "running" || Boolean(last?.held)) && !last?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
@@ -136,7 +138,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // its next scroll end it holds every resize to the list's end, so a row growing below would move the screen. So when
   // rows arrive above, everything stays as drawn for one painted frame, in which Virtua measures what was drawn before
   // they came; then they go in, and the rows from the old first on stay as drawn until Virtua's scroll end, the only
-  // place it leaves that mode. Virtua is pinned at 0.54.2: an upgrade must re-run the prepend and both-ends checks.
+  // place it leaves that mode. A Virtua upgrade must re-run the prepend and both-ends checks.
   const drawn = useRef<readonly Line[]>([]);
   const held = useRef<readonly Line[] | null>(null);
   // Older rows waiting for a painted frame: false while they wait, true once it has passed.
@@ -223,7 +225,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   // Thinking whenever a turn is actively running and the bottom row isn't already drawing a live indicator,
   // suppressed when Rust's state has its own card or status line [D170, D327].
   const row = useRow(session?.id ?? id);
-  const line = threadActivity(tail, last, after, row);
+  const line = useWorkWord(threadActivity(tail, last, after, row), tail);
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const space = useMemo(() => store(0), []);
@@ -241,8 +243,9 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         return n === undefined || lines.some((line) => line.id === row) ? row : lines.findLast((line) => (numberOf(line) ?? Infinity) <= n)?.id;
       },
       // From the list's own offsets, never stale as the rows drawn can be mid-scroll.
-      seen: (top) => {
-        const at = list.current?.findItemIndex(top);
+      seen: (top, whole) => {
+        let at = list.current?.findItemIndex(top);
+        if (whole && at !== undefined && list.current!.getItemOffset(at) < top && drawnData.current[at + 1]) at++;
         const line = at === undefined ? undefined : drawnData.current[at];
         const start = line ? list.current!.getItemOffset(at!) : 0;
         // Past the last row, in the footer: none, so it's kept by the distance from the end.
@@ -255,11 +258,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     (id: string) => {
       // What the user opens stays where it is instead of the list following the bottom.
       follow.peek();
-      setOpen((was) => {
-        const next = new Set(was);
-        if (!next.delete(id)) next.add(id);
-        return next;
-      });
+      setOpen((was) => toggleLine(was, id, drawnData.current));
     },
     [follow, setOpen],
   );
@@ -291,8 +290,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     sent: (cid) => {
       sourceRef.current.latest?.();
       follow.pending = cid;
-      // Once the bubble is drawn in the footer.
-      requestAnimationFrame(() => follow.place());
+      // Release the end snap before the pending bubble grows the footer.
+      follow.place();
     },
   }), [follow, running]);
 
@@ -328,7 +327,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     addEventListener("pointerup", follow.release);
     addEventListener("pointercancel", follow.release);
     const observer = new ResizeObserver(() => {
-      follow.resized();
+      follow.measured();
       fill();
     });
     observer.observe(el);
@@ -371,7 +370,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     const fresh = after === null ? cameUnder(drawnData.current, data) : [];
     drawnData.current = data;
     follow.redrawn();
-    follow.resized();
+    if (phase === "idle") follow.measured();
+    else follow.resized();
     if (fresh.length && follow.el) fadeIn(follow.el, fresh);
     fill();
   }, [follow, data]);
@@ -463,7 +463,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             {after !== null && <Newer after={after} newer={source.newer} />}
             {line && <div className="pt-3"><LiveLine line={line} turn={last?.status === "running" || last?.held ? last.id : undefined} /></div>}
             {/* With no rows yet, the footer is the first row, with a first row's gap (rows.tsx). */}
-            {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${rows.length > 0 ? "pt-3" : "pt-8"} empty:hidden`}>{footer}</div>}
+            {/* SentBubbles adds 20 above its first bubble. Match a steer's 24 or a new turn's 32. */}
+            {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${!rows.length ? "pt-8" : running && follow.pending ? "pt-1" : "pt-3"} empty:hidden`}>{footer}</div>}
             <Spacer space={space} />
           </div>
           <div data-end aria-hidden className="end-snap-target" />

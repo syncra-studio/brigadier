@@ -1,8 +1,11 @@
 //! What the daemon's passes do off its loop, one at a time each.
 
 use super::answer_as;
-use serde_json::Value;
+use crate::owner;
+use brigadier_core as core;
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
@@ -40,9 +43,32 @@ pub fn repeats(data: &Path, rows: &BTreeMap<String, Value>) {
         let data = data.to_path_buf();
         thread::spawn(move || {
             let (id, request) = &going.1;
-            let _ = answer_as(&data, id, request, "allow", None, "brigadier");
+            // Failed, the next pass tries again.
+            let _ = repeat(&data, id, request);
         });
     }
+}
+
+/// Or a line its CLI's own check for deletes asks about: a yes only where it names none, or all it
+/// deletes is proven inside the chat's own folders, else it goes on to its answerer.
+fn repeat(data: &Path, id: &str, request: &str) -> io::Result<()> {
+    let spec = core::load(data, id)?;
+    let fold = core::fold(&spec.dir, true)?.fold;
+    let asked = fold.turn.as_ref().and_then(|t| t.asks.get(request));
+    let Some(r) = asked.filter(|r| r["to"] == "brigadier") else {
+        return Ok(());
+    };
+    let line = r["command"].as_str().unwrap_or("");
+    let computer = r["whole"].as_str().is_some_and(core::agent::computer);
+    let cwd = r["cli"]["cwd"].as_str();
+    let whole = r["whole"].as_str().unwrap_or(line);
+    let unnamed = r["removal"] == true && core::removal::unnamed(whole);
+    let proven = computer || unnamed || core::removal::inside(&spec.dir, line, cwd);
+    if r["safety"] == true && !proven {
+        let note = json!({"event": "removal", "id": request});
+        return owner::call(data, id, json!({"op": "note", "data": note})).map(drop);
+    }
+    answer_as(data, id, request, "allow", None, "brigadier").map(drop)
 }
 
 /// A session the user stopped or paused that its CLI woke on its own (a background task ended):

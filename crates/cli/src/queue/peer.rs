@@ -3,7 +3,7 @@
 
 use super::{Item, change, cut, read};
 use crate::{owner, workers};
-use brigadier_core::{self as core, adapters};
+use brigadier_core::{self as core, adapters, fold};
 use brigadier_frames::take_lock;
 use serde_json::{Value, json};
 use std::io;
@@ -41,10 +41,45 @@ pub fn add_peer(
             origin: Some(origin.into()),
             ..Item::default()
         });
-        // A cut-off worker stopped since waits for Resume.
-        q.paused |= q.stopping || (cut::stopped(&f) && cut::parents(dir, Some(origin)));
+        // A cut-off worker stopped since waits for Resume, as Brigadier's own words to a stopped
+        // chat do [D95].
+        q.paused |= q.stopping
+            || (cut::stopped(&f) && cut::parents(dir, Some(origin)))
+            || (origin == "system" && fold::resumable(&f, "stopped"));
         Ok("queued")
     })
+}
+
+/// When chat `id` was stopped, while nothing began there since: what waits for its next turn
+/// doesn't start one itself [D95].
+pub(crate) fn stopped_at(data: &Path, id: &str) -> io::Result<Option<u64>> {
+    let (f, state) = cut::now(data, id)?;
+    let at = f.last.as_ref().and_then(|l| l["ts"].as_u64());
+    Ok(fold::resumable(&f, &state).then(|| at.unwrap_or(0)))
+}
+
+/// Whether what came of a wait of worker `id` is in its queue, about to go.
+pub(crate) fn answers(data: &Path, id: &str) -> bool {
+    read(&core::session_dir(data, id)).is_ok_and(|q| {
+        !q.paused && (q.items.iter()).any(|i| i.error.is_none() && answer(data, id, i))
+    })
+}
+
+/// Whether message `i` is what came of a wait of worker `id`: its lead's own isn't.
+fn answer(data: &Path, id: &str, i: &Item) -> bool {
+    !cut::parents(&core::session_dir(data, id), i.origin.as_deref())
+        && workers::link(data, id).is_some_and(|l| l.report.contains(&i.id))
+}
+
+/// Message `i` went to `id`: where it's what a worker ended its turn to wait for, its turn reports
+/// for that one too, one result. Before it leaves the queue, which holds that result (`answers`).
+pub(super) fn carry(data: &Path, id: &str, f: &fold::Fold, i: &Item) -> io::Result<()> {
+    if answer(data, id, i) {
+        for turn in workers::unreported(data, id, f) {
+            workers::carry_cut(data, id, f, &turn, &i.cid())?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether `mid` waits in the queue, or is being edited there.
@@ -73,6 +108,10 @@ pub fn waits_for(data: &Path, from: &str, id: &str, mid: &str, held: bool) -> St
     }
     let link = cut::link(&dir);
     let origin = format!("peer:{from}");
+    if held && fold::resumable(&f, &state) && !cut::parents(&dir, Some(&origin)) {
+        return "It's queued: it was stopped, so it waits for its user's next message or Resume."
+            .into();
+    }
     // Held behind its sender's earlier message that still waits [D67].
     let earlier = (q.items.iter()).find(|i| i.origin.as_deref() == Some(origin.as_str()));
     let on_way = crate::peers::written(data, from, id)

@@ -25,6 +25,7 @@ mod pairs;
 mod peer;
 mod pick;
 mod project;
+mod removal;
 mod rows;
 mod saved;
 mod setup;
@@ -32,6 +33,7 @@ mod steer;
 mod subagents;
 mod team;
 mod turn;
+mod waits;
 mod work;
 
 pub use saved::{Rows, Saved};
@@ -56,8 +58,6 @@ struct Open {
     /// The group row taking steps, by index; how many groups the turn has had.
     group: Option<usize>,
     groups: usize,
-    /// The newest question still unanswered, by index.
-    asked: Option<usize>,
     wait: Option<u64>,
     waited: u64,
     /// Its waits on the user, each from and till: a fold counts only its own.
@@ -96,6 +96,9 @@ struct Open {
     /// It replied, asked or showed a mockup: its agent waking on its own no longer carries it on.
     #[serde(default)]
     spoke: bool,
+    /// Its latest turn ended well on the no-reply marker alone, woken by no message of the user's.
+    #[serde(default)]
+    silent: bool,
 }
 
 impl Open {
@@ -181,8 +184,6 @@ pub struct Thread {
     reborn: Option<usize>,
     /// A switch's divider, live from the pick or its input till the new model's first output [D241].
     switching: Option<usize>,
-    /// When the last limit on this side resets (ms), as its CLI said: the next turn after it says so [D487].
-    reset_at: Option<u64>,
     /// The agent and model the last turn ran: the next turn on another model of the same agent says so [D487].
     ran: Option<(String, String)>,
     /// The turn whose terminal failure was already shown (some CLIs repeat it in their result).
@@ -233,12 +234,6 @@ impl Thread {
         let ts = item["ts"].as_u64().unwrap_or(0);
         let kind = item["kind"].as_str().unwrap_or("");
         let open_before = self.fold.turn.as_ref().map(|t| t.id.clone());
-        // An input while the agent waits on a question is its answer (the status fold's rule).
-        let answering = kind == "input"
-            && !item["control"].is_object()
-            && item["steer"] != true
-            && !crate::answer::is(&item["parts"])
-            && (self.fold.turn.as_ref()).is_some_and(|t| t.question.is_some() && !t.held);
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
         self.reborn_shown(item, kind);
@@ -250,8 +245,9 @@ impl Thread {
         if kind == "note" && item["event"] == "rewound" {
             self.settle_held(true); // no block is held past a rewind
         }
-        if let Some(before) = pick {
-            self.picked(item, before);
+        match pick {
+            Some(before) => self.picked(item, before),
+            None => self.pick_taken(kind),
         }
         // Show when revoked trust moves the session to Ask, unless it started there [D166].
         let setup = &item["setup"];
@@ -262,15 +258,7 @@ impl Thread {
                 self.add(json!({"kind": "notice", "reason": "untrusted"}));
             }
         }
-        if answering {
-            if let Some(at) = self.open.as_mut().and_then(|o| o.asked.take()) {
-                self.items[at]["answer"] = item["text"].clone();
-                self.items[at]["files"] = json!([item["parts"]["files"]]);
-                self.changed_items.insert(at);
-                self.unwait_row(at);
-            }
-            self.end_wait(ts);
-        } else if kind == "input" && item["control"].is_object() {
+        if kind == "input" && item["control"].is_object() {
             self.control(item, ts);
         } else if kind == "input" {
             self.submission(item);
@@ -320,6 +308,9 @@ impl Thread {
                 self.open_turn(&t, ts);
             }
             self.turn_ended(&t, item, &outcome, ts);
+            if outcome == "done" && t.tells() {
+                self.told();
+            }
             self.close_turn(&outcome, ts);
         }
         if let Some(t) = self

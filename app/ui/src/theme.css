@@ -19,7 +19,7 @@
   --color-ground-graphite: #838389;
   /* The pill the tabs sit in (uB9LC). */
   --color-tab-strip: rgb(0 0 0 / 25%);
-  /* Menus, popovers, tooltips and the summary card: opaque [D655]; the edge, the overlay ring. */
+  /* Menus, popovers and tooltips: opaque [D655]; the edge, the overlay ring. */
   --color-popover: #2d2d2d;
   --color-popover-edge: rgb(255 255 255 / 12%);
   /* The summary card's edge [D136]. */
@@ -601,7 +601,7 @@
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* One sweep in the first second of every four, triggered by daemon-hooks so Blink doesn't tick at 120Hz during the 3s rest. */
-  --animate-shimmer: shimmer 1s steps(30, end) 1 both;
+  --animate-shimmer: shimmer 1s steps(60, end) 1 both;
   @keyframes shimmer {
     0% {
       background-position: -100% 0;
@@ -877,6 +877,43 @@
   }
 }
 
+/* The live line changing in place: the old words fade out in 130ms as the new ones fade in, or the next
+   file's come in from their start under the shimmer's band. At once with less motion. */
+@utility swap-out {
+  pointer-events: none;
+  animation: fade-in 130ms ease-in reverse both;
+  @media (prefers-reduced-motion: reduce) {
+    display: none;
+  }
+}
+@utility swap-in {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fade-in 200ms ease-out 80ms both;
+  }
+}
+/* A thought right after the agent's words: seen only if it lasts, or its step comes in its place unannounced. */
+@utility swap-late {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fade-in 200ms ease-out 1s both;
+  }
+}
+@utility swap-wipe {
+  @media (prefers-reduced-motion: no-preference) {
+    mask-image: linear-gradient(to right, black 48.5%, transparent 51.5%);
+    mask-size: 400% 100%;
+    mask-repeat: no-repeat;
+    animation: swap-wipe 1s steps(60, end) both;
+  }
+}
+@keyframes swap-wipe {
+  from {
+    mask-position: 71.5% 0;
+  }
+  to {
+    mask-position: 13% 0;
+  }
+}
+
 /* An image being made: a field of faint dots 12 apart over the tile, its corners fading, breathing while it
    lasts; still with less motion [D289, D299]. */
 @utility image-making {
@@ -1061,6 +1098,11 @@
 [data-slot="devices-panel"][data-resting] * {
   animation: none !important;
 }
+/* Off-screen space slides stay mounted for swipes; pause their spinners and layers while not sliding. */
+.sidebar-slides:not([data-sliding]) [data-space-id]:not([data-space-active]) [data-space-list] * {
+  animation-play-state: paused !important;
+  will-change: auto !important;
+}
 /* Pause infinite CSS animations while the window is hidden or occluded so they don't tick unseen. */
 :root[data-hidden] *,
 :root[data-hidden] *::before,
@@ -1157,7 +1199,7 @@
 /* Recording with nothing typed: the card's other rows step aside for the mic's, one pill [D163]. */
 @custom-variant pill-only (&[data-pill] > :not(:has(> [data-slot="composer-footer"])), &[data-pill] > * > :not([data-slot="composer-footer"]));
 /* The composer rail, while a menu (`@`, `/`, +) covers it from the card below. */
-@custom-variant menu-over (:where([data-slot="composer"]:has([data-slot="composer-menu"][data-side="top"])) &);
+@custom-variant menu-over (:where([data-slot="composer"][data-menu-over]) &);
 
 /* The keyboard focus ring, inside the control's edge. */
 /* The ring's colour at rest too: a colour transition would otherwise fade a focus ring in from the text's near-white (D190). */
@@ -1430,15 +1472,18 @@
   --hole-left: calc(var(--hole-x) + var(--hole-w) - var(--hole-r));
   --hole-low: calc(var(--hole-y) + var(--hole-h) - var(--hole-r));
   --hole-curve: transparent max(0px, calc(var(--hole-r) - 1px)), var(--hole-colour) var(--hole-r);
+  /* Each piece laps the next by a pixel: edges that only met at a part of a pixel left a dark line between them. */
+  --hole-tall: calc(var(--hole-h) + 2px);
+  --hole-corner: calc(var(--hole-r) + 1px);
   --hole-bands:
     var(--hole-band) 0 0 / 100% max(0px, var(--hole-y)) no-repeat,
     var(--hole-band) 0 calc(var(--hole-y) + var(--hole-h)) / 100% 100% no-repeat,
-    var(--hole-band) 0 var(--hole-y) / max(0px, var(--hole-x)) var(--hole-h) no-repeat,
-    var(--hole-band) calc(var(--hole-x) + var(--hole-w)) var(--hole-y) / 100% var(--hole-h) no-repeat,
-    radial-gradient(circle at 100% 100%, var(--hole-curve)) var(--hole-x) var(--hole-y) / var(--hole-r) var(--hole-r) no-repeat,
-    radial-gradient(circle at 0 100%, var(--hole-curve)) var(--hole-left) var(--hole-y) / var(--hole-r) var(--hole-r) no-repeat,
-    radial-gradient(circle at 100% 0, var(--hole-curve)) var(--hole-x) var(--hole-low) / var(--hole-r) var(--hole-r) no-repeat,
-    radial-gradient(circle at 0 0, var(--hole-curve)) var(--hole-left) var(--hole-low) / var(--hole-r) var(--hole-r) no-repeat;
+    var(--hole-band) 0 calc(var(--hole-y) - 1px) / max(0px, var(--hole-x)) var(--hole-tall) no-repeat,
+    var(--hole-band) calc(var(--hole-x) + var(--hole-w)) calc(var(--hole-y) - 1px) / 100% var(--hole-tall) no-repeat,
+    radial-gradient(circle at 100% 100%, var(--hole-curve)) calc(var(--hole-x) - 1px) calc(var(--hole-y) - 1px) / var(--hole-corner) var(--hole-corner) no-repeat,
+    radial-gradient(circle at 0 100%, var(--hole-curve)) var(--hole-left) calc(var(--hole-y) - 1px) / var(--hole-corner) var(--hole-corner) no-repeat,
+    radial-gradient(circle at 100% 0, var(--hole-curve)) calc(var(--hole-x) - 1px) var(--hole-low) / var(--hole-corner) var(--hole-corner) no-repeat,
+    radial-gradient(circle at 0 0, var(--hole-curve)) var(--hole-left) var(--hole-low) / var(--hole-corner) var(--hole-corner) no-repeat;
 }
 [data-screen-hole] {
   --hole-colour: attr(data-hole-colour type(<color>), transparent);
@@ -2183,9 +2228,13 @@
   opacity: var(--sidebar-fold);
   overflow: clip;
 }
-/* The fold's own spring and sidebar resize move the room, tabs and nav: they don't ease meanwhile. */
+/* The fold and either pane's drag move the tabs and nav. Only check the two pane edges here:
+   a descendant :has() invalidates the entire window on changes deep inside a chat. */
 [data-paging] :is(.sidebar-room, .titlebar-clear, .titlebar-nav),
-[data-slot="sidebar-wrapper"]:has([data-resizing]) :is(.titlebar-nav, .session-tab-bar[data-slot]) {
+[data-slot="sidebar-wrapper"]:has(
+  > [data-slot="sidebar-panel"] > [data-resizing],
+  > .content-card > [data-slot="tabbed-main"] > [data-slot="side"] > [data-resizing]
+) > :is(.titlebar-nav, .session-tab-bar[data-slot]) {
   transition: none;
 }
 /* The sidebar's column (oRRjI): 6 in from its 10 to the window's edge and the content card, 10 between its parts.
@@ -4806,7 +4855,7 @@
       animation: none;
     }
     /* With no messages yet, a short card just over the composer: what's behind stays readable. */
-    &:is([data-slot="thread-empty"], :has([data-slot="thread-empty"])) {
+    &:is([data-slot="thread-empty"], :has(> [data-slot="thread-empty"])) {
       flex-grow: 0;
       flex-basis: auto;
       margin-top: auto;

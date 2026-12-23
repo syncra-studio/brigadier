@@ -7,6 +7,9 @@ const PROTOCOL_VERSION = 4;
 /** macOS caps `sun_path` at 104 bytes including NUL; Linux at 108. Match crates/frames/src/wire/unix.rs. */
 const UNIX_PATH_MAX = 103;
 const RETRY_MS = 250;
+/** A daemon that answered and went is most often restarting: tried this often for SOON_MS, so the new one is joined at once. */
+const SOON_RETRY_MS = 20;
+const SOON_MS = 2000;
 // A daemon that stops answering (paused, hung) keeps its socket open, so nothing closes. Every PROBE_MS a second
 // connection waits for the daemon's hello, which its accept thread sends whatever requests are running; none within
 // ANSWER_MS drops the link and the usual reconnect takes over. VS Code counts its extension host unresponsive after 3s [D557].
@@ -21,6 +24,11 @@ let socket: net.Socket | undefined;
 let retry: NodeJS.Timeout;
 /** The link is connected, its hello written. */
 let ready = false;
+/** This link had an answer: one a quitting daemon takes and drops has none, and is never retried fast. */
+let heard = false;
+/** Until when it's tried fast, and when the page and main were last told it's down. */
+let soon = 0;
+let told = 0;
 let lastData = 0;
 // A daemon that doesn't answer still holds its lock, and its socket queues the next link; the kernel resets that link only
 // when the daemon ends, so it waits there, and no probe adds to a queue nobody takes from. Only a link that ends on its
@@ -91,7 +99,7 @@ function dial(): net.Socket {
 function connect(): void {
   const current = dial();
   socket = current;
-  ready = false;
+  ready = heard = false;
   // Held until it connects, as is what the page sends meanwhile, which so never goes ahead of it.
   current.write(hello());
   current.on("connect", () => {
@@ -102,16 +110,22 @@ function connect(): void {
   current.on("data", (chunk) => {
     if (socket !== current) return;
     silent = false;
+    heard = true;
     lastData = Date.now();
     port.postMessage(chunk);
   });
   current.on("error", () => {}); // "close" always follows
   current.on("close", () => {
     if (socket !== current) return;
-    port.postMessage(null);
-    // Main starts a daemon, which stays only if none of this build or newer runs.
-    if (current !== dropped) process.parentPort.postMessage("down");
-    retry = setTimeout(connect, RETRY_MS);
+    const now = Date.now();
+    if (heard) soon = now + SOON_MS;
+    if (heard || now - told >= RETRY_MS) {
+      told = now;
+      port.postMessage(null);
+      // Main starts a daemon, which stays only if none of this build or newer runs.
+      if (current !== dropped) process.parentPort.postMessage("down");
+    }
+    retry = setTimeout(connect, now < soon ? SOON_RETRY_MS : RETRY_MS);
   });
 }
 

@@ -319,4 +319,4 @@ export async function pasteClipboard(owner: string, backend: string | undefined)
 
 /** Sends as new and model picks on their way: each a line under its thread till Rust's row takes its place, as the desktop's [D76, D204]. */
 export const sides = sideState();
-export const modelPicks = pickState({ subscribe: thread.subscribe, get: () => thread.get()?.session });
+export const modelPicks = pickState(() => ({ subscribe: thread.subscribe, get: () => thread.get()?.session }));

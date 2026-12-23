@@ -96,14 +96,17 @@ pub fn switch_session(
         Ok(v)
             if matches!(
                 v["error"].as_str(),
-                Some("off" | "not_limited" | "held" | "stopped while starting")
+                Some("off" | "not_limited" | "stopped while starting")
             ) =>
         {
             None
         }
         Ok(v) if v["error"] == "review" => None, // a reviewer's limit is its end [D3026]
-        // Set to wait: the limit's row says when it carries on [D182].
-        Ok(v) if v["error"] == "no_target" && v["wait"] == true => None,
+        // It waits for its reset, or the user's call, and says so; only a pick that couldn't run is
+        // told [D182].
+        Ok(v) if matches!(v["error"].as_str(), Some("no_target" | "held")) && v["to"].is_null() => {
+            None
+        }
         Ok(v) => Some((v["message"].as_str().or(v["error"].as_str()).unwrap_or("")).to_string()),
         Err(e) => Some(e.to_string()),
     };
@@ -186,15 +189,10 @@ fn attempt(
     let resuming = to
         .as_ref()
         .is_some_and(|(ta, acc, ..)| ta.name() == b.as_str() && acc == &cur);
-    let v = {
-        let _one = STORE.lock().unwrap();
-        let mut v = load(data);
-        // Skipped until its CLI, or its usage read, said it resets [D74].
-        if why == "limited" && !left && !resuming {
-            pick::mark(data, &mut v, &spec, &f, b, &cur);
-            save(data, &v)?;
-        }
-        v
+    // Skipped until its CLI, or its usage read, said it resets [D74].
+    let v = match why == "limited" && !left && !resuming {
+        true => pick::mark(data, &spec, &f, a, &cur)?,
+        false => load(data),
     };
     let from = label(data, &v, a, &cur);
     let mut target: Option<To>;
@@ -219,21 +217,36 @@ fn attempt(
         );
     }
     let worker = link.is_some();
-    if to.is_some() {
+    let own_way = auto && to.is_none() && pick.is_none() && why != "unresumable";
+    let ended_stop = link.as_ref().is_some_and(|l| {
+        l.last["how"] == "stopped" && l.last["at"].as_u64().is_some_and(|at| at >= f.finished)
+    });
+    if own_way && worker && (f.hold.is_some() || ended_stop) {
+        return Ok(
+            json!({"ok": false, "error": "held", "message": "It waits on the user's call."}),
+        );
+    }
+    let mut room = |a: &dyn Adapter, id: &str, m: &str| {
+        let r = crate::routing::room(data, &v, a.name(), id, m, 0);
+        if let Err(Some(at)) = r {
+            soonest = Some(soonest.map_or(at, |s: u64| s.min(at)));
+        }
+        r.is_ok()
+    };
+    // The user's own waiting pick goes first; one that can't run is named, and the settings decide.
+    let picked = (own_way.then(|| pick::picked(data, &v, &f, (b, &cur), &spec.cwd, &mut room)))
+        .flatten()
+        .transpose();
+    let couldnt = picked.as_ref().err().cloned();
+    if let Ok(Some(t)) = picked {
+        target = Some(t);
+    } else if to.is_some() {
         target = to;
     } else if why == "unresumable" && pick.is_none() {
         target = Some((a, cur.clone(), None, None));
     } else if worker && pick.is_none() && auto {
         // A worker moves within its own job respecting "At a usage limit"; out of allowed options,
         // it holds for the user's call [D2037, D2041, D2028].
-        let ended_stop = link.as_ref().is_some_and(|l| {
-            l.last["how"] == "stopped" && l.last["at"].as_u64().is_some_and(|at| at >= f.finished)
-        });
-        if f.hold.is_some() || ended_stop {
-            return Ok(
-                json!({"ok": false, "error": "held", "message": "It waits on the user's call."}),
-            );
-        }
         match crate::routing::next(data, id, &spec, &f, &skip, left)? {
             Ok((t, r)) => (target, ran, kind) = (Some(t), r, "job"),
             Err(hold) => {
@@ -251,7 +264,7 @@ fn attempt(
                     crate::relay::mockup::held(data, id, hold["resets"].as_u64());
                 }
                 return Ok(
-                    json!({"ok": false, "error": "held", "message": "Its job is out; the user decides."}),
+                    json!({"ok": false, "error": "held", "message": "Its job is out; the user decides.", "to": couldnt}),
                 );
             }
         }
@@ -263,7 +276,11 @@ fn attempt(
                 json!({"ok": false, "error": "bad_account", "message": "Pick another account of this agent."}),
             );
         }
-        target = Some((a, pick.to_string(), None, None));
+        // A model waiting for the next turn goes with them, unless it was picked on another login.
+        let model = (f.picked.as_ref())
+            .filter(|p| p.goes(b, pick, Some(&p.model)))
+            .map(|p| p.model.clone());
+        target = Some((a, pick.to_string(), model, None));
         // A worker's receipt and outcome name the account the user moved it to [D3018].
         if let Some(l) = link.as_ref().filter(|l| l.ran.is_object()) {
             ran = l.ran.clone();
@@ -279,26 +296,6 @@ fn attempt(
         return Ok(
             json!({"ok": false, "error": "pick", "message": "Pick an account to switch to."}),
         );
-    } else if let Some(p) = f.picked.as_ref().filter(|p| {
-        let acc = p.account.as_deref().unwrap_or("");
-        agent(&p.backend).is_ok()
-            && !core::gone(data, acc)
-            && accounts_of(&v, &p.backend).iter().any(|(x, _)| x == acc)
-            && (p.backend != *b || acc != cur)
-    }) {
-        // The user already picked another agent or login mid-turn before this turn hit its limit.
-        let pa = agent(&p.backend)?;
-        kind = if p.backend == *b {
-            "accounts"
-        } else {
-            "agents"
-        };
-        target = Some((
-            pa,
-            p.account.clone().unwrap_or_default(),
-            Some(p.model.clone()),
-            p.effort.clone(),
-        ));
     } else {
         let now = f
             .models
@@ -306,13 +303,6 @@ fn attempt(
             .cloned()
             .or(spec.model.clone())
             .unwrap_or_default();
-        let mut room = |a: &dyn Adapter, id: &str, m: &str| {
-            let r = crate::routing::room(data, &v, a.name(), id, m, 0);
-            if let Err(Some(at)) = r {
-                soonest = Some(soonest.map_or(at, |s: u64| s.min(at)));
-            }
-            r.is_ok()
-        };
         // The agent's other signed-in accounts go first, where the user turned that on; past a
         // removed account's limit, its login always [D182; session-design-research D100].
         target = (v["move_accounts"] == true || left)
@@ -331,9 +321,8 @@ fn attempt(
     ms["pick"] = lap().into();
     let Some((to, account, model, effort)) = target else {
         let message = why_none.unwrap_or_else(|| "No other account or agent has room.".into());
-        let wait = v["agents"] != true;
         return Ok(
-            json!({"ok": false, "error": "no_target", "message": message, "until": soonest, "wait": wait}),
+            json!({"ok": false, "error": "no_target", "message": message, "until": soonest, "to": couldnt}),
         );
     };
     let to_label = label(data, &v, to, &account);
@@ -364,6 +353,18 @@ fn attempt(
                 words.into_iter().flatten().collect::<Vec<_>>().join(" · ")
             )
         });
+    // Past a pick that couldn't run, the line names it first.
+    let moved = match couldnt {
+        Some(p) => Some(format!(
+            "Couldn't switch to {p}. {}",
+            moved.unwrap_or_else(|| {
+                let to = [Some(to_label.clone()), name.clone()];
+                let to: Vec<_> = to.into_iter().flatten().collect();
+                format!("Switched to {}", to.join(" · "))
+            })
+        )),
+        None => moved,
+    };
     // Asked again last: a setting turned off meanwhile stops an automatic switch [D51].
     let still = || {
         let v = load(data);
@@ -437,6 +438,7 @@ fn attempt(
     let mut reply = switch::switch(&told, &f, &again, &call, &target, auto, &still);
     if reply["ok"] == true {
         crate::routing::record_launch(data, id);
+        crate::queue::late(data, id);
     }
     // The turn it carries on reports in place of the one cut, by the log [D2041].
     if reply["ok"] == true && worker && !ran.is_null() {
@@ -479,7 +481,7 @@ pub(super) type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 /// setting or account change asks again about a session still at its limit [D51].
 pub fn switch_settings(data: &Path) -> Value {
     let mut v = load(data);
-    for k in ["limited", "limited_at", "limited_models"] {
+    for k in ["limited", "limited_at"] {
         v[k] = Value::Null;
     }
     v["routing"] = crate::routing::stamp(data).into();

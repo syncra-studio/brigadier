@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 /// An input written to an agent that acks is applied only once its reply names the command id
 /// [D222]: delivered on success, refused with the agent's reason on an error, and with its agent
-/// gone, or no reply in time from one not answering, logged, so uncertain and never sent again by
-/// itself. Any other reply is returned as is.
+/// gone, or no reply in time from one not answering, logged, so uncertain: sent again by itself
+/// only after a crash. Any other reply is returned as is.
 pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
     if reply["result"] != "sent" {
         return reply;

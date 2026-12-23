@@ -1,13 +1,15 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../components/button";
+import { CopyButton } from "../components/copy-button";
+import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { Kbd } from "../components/kbd";
 import { MAC } from "../device/menus";
 import { pressOf } from "../shortcuts";
-import { ArrowLeft, ArrowRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Sparkle, Spinner, X } from "../icons";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Sparkle, Spinner, X } from "../icons";
 import { HOME_DRAFT } from "../session/draft";
 import { findInPage, findLabel, useBrowserFind } from "./find";
 import { selectTab, type Tab } from "../shell/tab-store";
@@ -17,6 +19,26 @@ import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } f
 import { dismissBlocked, useBrowserPage } from "./pages";
 import { dismissSignInRejected, useSignInRejected } from "./sign-in";
 import { stopDriving, takeOver, useAgentLit, useAgentPillSlot } from "./overlay";
+
+/** The address bar's Copy link, for the page's `url`, and Open in external browser, for `outside`; at rest they show on hover. */
+export function AddressLinks({ url, outside, resting }: { url: string; outside: string | null; resting: boolean }) {
+  const button = {
+    size: "icon-md",
+    className: cx("relative z-10 shrink-0 rounded-capsule @max-lg/browser-toolbar:hidden", resting && "opacity-0 group-hover/address:opacity-100 focus-visible:opacity-100"),
+    // Typing goes on after the click.
+    onMouseDown: (event: MouseEvent) => event.preventDefault(),
+  } as const;
+  return (
+    <>
+      {url && <CopyButton {...button} text={url} tooltip="Copy link" />}
+      {outside && (
+        <TooltipIconButton {...button} tooltip="Open in external browser" onClick={() => window.brigadier?.openLink(outside)}>
+          <ArrowUpRight />
+        </TooltipIconButton>
+      )}
+    </>
+  );
+}
 
 /** Back, Forward and Reload: round, and faint while they can't act (the button's own disabled look). */
 const NAV_BUTTON = "rounded-capsule";

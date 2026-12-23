@@ -16,6 +16,7 @@ import { CopyButton, ToggleIconButton } from "../../Button";
 import { haptic } from "../../haptics";
 import { Card, type Named, named } from "../../compose/parts";
 import { forMac, newId } from "../../compose/state";
+import { Swap } from "../../lists/motion";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { ReplyImages } from "../../powers/View";
@@ -27,7 +28,7 @@ import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
-import { Line, Live, Opening, RowIcon, StepIcon, useKept, Words } from "./parts";
+import { Glyph, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 import { workingWord } from "../../../../app/shared/session/turn";
 import { BrigadierMark } from "../../BrandMark";
 import { useStill } from "../../Loader";
@@ -47,7 +48,7 @@ export function chipsOf(parts: Draft["parts"] | undefined) {
 }
 
 /** The user's message: its files over it, and over those "PR fix" when it asks to repair a PR [D171, D2107]. */
-export function UserBubble({ item, under = false }: { item: Message; /** Another message right under it [D193]. */ under?: boolean }) {
+export function UserBubble({ item, under = false }: { item: Message; /** Another message right under it [D193], or sent into a running turn: the same space over and under it. */ under?: boolean }) {
   // Its commands and mentions drawn in place as the desktop's UserBubble draws them [D2107, D140].
   const chips = useMemo(() => chipsOf(item.draft?.parts), [item.draft]);
   const words = item.draft?.shell ? userMessageText(item).shown : (chips?.markdown ?? item.text);
@@ -109,7 +110,7 @@ function Files({ files }: { files: readonly SentFile[] }) {
  * The user's bubble on the right, its Markdown with every line break kept [D85]: `files` over it, its time under it,
  * folding past 20 lines with Show more.
  */
-export function Bubble({ keep, text: words, chips, time, files, actions, under = false }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode; /** Another message right under it: its row shows on a tap, so the two stack [D193]. */ under?: boolean }) {
+export function Bubble({ keep, text: words, chips, time, files, actions, under = false }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode; /** Its row shows on a tap: another message right under it, so the two stack [D193], or a steer. */ under?: boolean }) {
   const stacked = useSyncExternalStore(settings.subscribe, () => settings.get()?.message_layout === "stacked");
   const [shown, setShown] = useState(false);
   const [more, setMore] = useKept(`${keep}:more`);
@@ -244,9 +245,8 @@ function SaveAsNote({ text: words }: { text: string }) {
   );
 }
 
-/** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
-export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
-  const words = heading || workingWord(turn);
+/** Brigadier's colourful intro mark, animating in a step icon's box while the agent works [D187]. */
+export function WorkingMark() {
   const still = useStill();
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -263,12 +263,21 @@ export function ThinkingLine({ heading, turn }: { heading?: string | null; turn:
   }, [still, pulse]);
   const motion = still ? undefined : { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.08] }) }], opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }) };
   return (
-    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      {/* Brigadier's colourful intro mark animating while the agent works [D187]. */}
+    <Glyph>
       <Animated.View style={motion}>
         <BrigadierMark spinning={!still} spectrum width={15} height={15} />
       </Animated.View>
-      <Live key={words} style={{ flexShrink: 1 }}>{words}</Live>
+    </Glyph>
+  );
+}
+
+/** The live line while the agent works: the thought's newest heading if there is one, else its turn's working word [D177]. */
+export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
+  const words = heading || workingWord(turn);
+  return (
+    <View accessibilityLiveRegion="polite" style={s.line}>
+      <Swap name="mark" live><WorkingMark /></Swap>
+      <Swap name={words} live style={s.shrink}><Live>{words}</Live></Swap>
     </View>
   );
 }

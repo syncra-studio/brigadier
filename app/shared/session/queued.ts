@@ -97,7 +97,8 @@ const held = new WeakMap<Session, ReadonlySet<string | undefined>>();
  */
 export function inThread(session: Session | null): ReadonlySet<string | undefined> {
   if (!session) return new Set();
-  const ids = held.get(session) ?? new Set([...session.turns.map((turn) => turn.id), ...session.items.map((item) => ("cid" in item ? item.cid : undefined))]);
+  // One that went back to the queue goes again as `<id>.<n>`: the same message.
+  const ids = held.get(session) ?? new Set([...session.turns.map((turn) => turn.id), ...session.items.map((item) => ("cid" in item ? item.cid : undefined))].flatMap((cid) => [cid, cid?.replace(/\.\d+$/, "")]));
   held.set(session, ids);
   return ids;
 }

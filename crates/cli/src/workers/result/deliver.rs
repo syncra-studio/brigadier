@@ -1,7 +1,7 @@
 //! A worker's result delivered into its parent: once, into its running turn (`into`) or between
 //! its turns, settled by the parent's log [D3006, D54, D82, D48].
 
-use super::take::said;
+use super::take::{back, carry, said, went, went_with};
 use super::{OPEN, Res, all, fresh, into, known, open_dir, told, unsent};
 use crate::workers::{closing, read_json, write_json};
 use crate::{owner, queue};
@@ -18,6 +18,20 @@ use std::thread;
 
 /// The states a parent takes a result in: between turns, as the queue's.
 const TAKES: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
+
+/// How long a finished result waits, from the first one, for the lead's other workers'.
+const GROUP_MS: u64 = 60_000;
+
+/// Whether what's due waits for more: only finished ones, the first under `GROUP_MS` old, and
+/// another worker of the parent's still working. `at` is on disk, so a restart keeps the minute.
+fn gathers<'a>(data: &Path, pid: &str, due: impl Iterator<Item = &'a Res>) -> bool {
+    let due: Vec<&Res> = due.collect();
+    let first = due.iter().map(|r| r.at).min().unwrap_or_default();
+    brigadier_frames::log::now_ms() < first.saturating_add(GROUP_MS)
+        && due.iter().all(|r| r.how == "finished")
+        && (crate::workers::records(data, pid).iter())
+            .any(|w| due.iter().all(|r| r.wid != w.wid) && crate::workers::owes(data, &w.wid))
+}
 
 /// Parents a delivery runs for now.
 static SENDING: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
@@ -87,24 +101,29 @@ pub fn will_deliver(data: &Path, pid: &str, state: &str, f: &fold::Fold) -> bool
     let due = |r: &Res| {
         r.how != "asks"
             && r.refused.is_empty()
-            && !f.cids.contains_key(&r.id)
+            && !went(f, r)
             && (r.state == "written" || (r.state == "held" && !r.ended && r.at < f.finished))
             && fresh(data, r)
     };
-    TAKES.contains(&state)
+    let results = all(data, pid);
+    let due: Vec<&Res> = (results.iter().map(|(_, r)| r))
+        .filter(|r| due(r))
+        .collect();
+    !due.is_empty()
+        && TAKES.contains(&state)
         && !fold::resumable(f, state)
         && !closing(data, pid)
         // The user's queued messages that can go now go first, as `settle` yields to them.
         && (!queue::takes(&core::session_dir(data, pid), None)
             || crate::workers::holds(data, pid, f, crate::child(data, pid).is_some()))
-        && all(data, pid).iter().any(|(_, r)| due(r))
+        && !gathers(data, pid, due.into_iter())
 }
 
 /// Whether a result's carrier reached the parent, as the hand-off reads it too.
 pub(crate) use brigadier_core::handoff::settled;
 
-/// Moves a parent's results on: a sent one settles by the parent's log, then the oldest written
-/// one is sent. A parent with none left open leaves the set.
+/// Moves a parent's results on: a sent one settles by the parent's log, then the written ones are
+/// sent as one message, under the oldest's id. A parent with none left open leaves the set.
 fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io::Result<()> {
     let mut results = all(data, pid);
     // A stopped worker's result goes once a turn of the parent's ends after it [D314].
@@ -118,7 +137,9 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     let held = any("held");
     // One that waited and went, its delivery still to say, is settled below too.
     let to_say = |all: &[(PathBuf, Res)]| (all.iter()).any(|(_, r)| unsent::to_say(r));
-    if held && !any("written") && !any("sent") && !any("sending") && !to_say(&results) {
+    let marked = |r: &Res| matches!(r.state.as_str(), "written" | "held") && !r.going.is_empty();
+    let went_on = results.iter().any(|(_, r)| marked(r));
+    if held && !went_on && !any("written") && !any("sent") && !any("sending") && !to_say(&results) {
         return Ok(());
     }
     let dir = core::session_dir(data, pid);
@@ -137,8 +158,10 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         let Some(mut r) = read_json::<Res>(path).filter(going) else {
             continue;
         };
+        let id = r.id.clone();
         if into::unread(&f, &mut r) {
             write_json(path, &r)?;
+            back(data, pid, &id, false)?;
             continue;
         }
         // Never logged (a send cut off on its way): it goes again, its id still unused.
@@ -156,7 +179,8 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
                     && went_to.is_none_or(|w| w.is_null() || w == c.start_us)
                     && procs::same(c.pid, c.start_us).is_some_and(|p| Some(p.ppid) == host)
             });
-            if alive {
+            // Or while it goes again by itself: its resend settles it.
+            if alive || fold::reconnect(&f, false).is_some() {
                 r.state = "sent".into();
                 write_json(path, &r)?;
                 continue;
@@ -171,6 +195,7 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
                 r.state = "uncertain".into();
             }
             write_json(path, &r)?;
+            back(data, pid, &id, true)?;
             continue;
         }
         if r.state == "sending" {
@@ -184,6 +209,19 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         r.state = state.into();
         write_json(path, &r)?;
     }
+    // Sent with another input and cut off before it was marked: taken once the log has that input.
+    if all(data, pid).iter().any(|(_, r)| marked(r)) {
+        let _lock = queue::hold(&dir)?;
+        let f = core::fold(&dir, true)?.fold;
+        let (took, not): (Vec<_>, Vec<_>) = (all(data, pid).into_iter())
+            .filter(|(_, r)| marked(r))
+            .partition(|(_, r)| went(&f, r));
+        went_with(data, pid, took.into_iter().map(|(path, _)| path).collect());
+        for (path, mut r) in not {
+            r.going.clear();
+            write_json(&path, &r)?;
+        }
+    }
     let proving = unsent::proved(data, pid, &f, state)?;
     // A worker's ask or rewound result answered or gone before it went isn't sent [D131].
     for (path, mut r) in all(data, pid)
@@ -193,10 +231,12 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         r.state = "dropped".into();
         write_json(&path, &r)?;
     }
-    let next = all(data, pid)
-        .into_iter()
-        .find(|(_, r)| r.state == "written");
-    let Some((path, mut r)) = next else {
+    let due: Vec<_> = (all(data, pid).into_iter())
+        .filter(|(_, r)| r.state == "written")
+        .collect();
+    // An ask rides on a result, never one on it: an ask's own turn is quiet.
+    let next = (due.iter().find(|(_, r)| r.how != "asks")).or(due.first());
+    let Some((path, mut r)) = next.cloned() else {
         let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
         // Read again under `OPEN`: a message may have taken one that waited (`went_with`), or
         // another process/thread may have written a new result or wake marker meanwhile.
@@ -216,7 +256,7 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     if !TAKES.contains(&state) {
         return into::give(data, pid);
     }
-    if defer {
+    if defer || gathers(data, pid, due.iter().map(|(_, r)| r)) {
         return Ok(());
     }
     // Under the parent's queue lock: the user's queued messages go first, but one that can't go now
@@ -262,14 +302,23 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
         owner::call(data, pid, req)
     };
     let origin = format!("result:{}", said(data, pid, &r));
+    let rest = carry(data, pid, &r.id)?;
     // What the user told its workers meanwhile goes first, as it came first [D303].
     let mut notes = String::new();
     told::with(data, pid, &r.id, &mut notes);
-    let text = match notes.is_empty() {
-        true => format!("{}\n\n{}", r.text, fold::WAKE),
-        false => format!("{}\n\n{}\n\n{}", notes.trim_start(), r.text, fold::WAKE),
-    };
+    let texts = [notes.trim_start(), &r.text].into_iter();
+    let texts = texts.chain(rest.iter().map(|(_, r)| r.text.as_str()));
+    let texts: Vec<&str> = texts
+        .chain([fold::WAKE])
+        .filter(|t| !t.is_empty())
+        .collect();
+    let text = texts.join("\n\n");
     let reply =
         crate::workers::brief::say_result(&spec, &f.fold, child, &call, &r.id, &origin, &text);
-    unsent::after(data, pid, &spec, &path, r, &reply)
+    let id = r.id.clone();
+    unsent::after(data, pid, &spec, &path, r, &reply)?;
+    if core::fold(&dir, true)?.fold.cids.contains_key(&id) {
+        went_with(data, pid, rest.into_iter().map(|(path, _)| path).collect());
+    }
+    Ok(())
 }

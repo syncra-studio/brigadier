@@ -5,7 +5,7 @@ import { SessionOfThread } from "../accounts/limit";
 import { ChipContext, ComposerChip, type OpenKind } from "../components/composer/chip";
 import type { Chip } from "../components/composer/draft";
 import { openLink, swapped } from "../browser/links";
-import { ask, useFolderChat, useRow } from "../daemon";
+import { ask, useFolderChat, useOnline, useRow } from "../daemon";
 import { STATE_WORDS } from "../landing/pr-words";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import type { Pr } from "../panel/types";
@@ -96,6 +96,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
   const session = useContext(SessionOfThread);
   const owner = session?.id;
   const offline = session?.offline ?? false;
+  const daemon = useOnline();
   const ownerRow = useRow(owner);
   const listed = useListedCommands(owner);
   const found = useSyncExternalStore(subscribePaths, () => pathsSeen<Hit>(owner));
@@ -120,7 +121,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
       const paths = refPaths(now.text);
       if (paths.length) requestPaths(now.owner, paths, false);
     }, 150);
-  }, [owner, offline, text, done]);
+  }, [owner, offline, daemon, text, done]);
   useEffect(() => () => {
     window.clearTimeout(timer.current);
     timer.current = undefined;

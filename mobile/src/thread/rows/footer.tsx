@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import { type Draft, plainText } from "../../../../app/shared/draft";
-import { launching, type Line as ThreadLine, markSentDrawn, pendingSetup, threadActivity } from "../../../../app/shared/lines";
+import { markSentDrawn } from "../../../../app/shared/arrivals";
+import { launching, type Line as ThreadLine, pendingSetup, threadActivity } from "../../../../app/shared/lines";
 import { type ComposerRow, inThread } from "../../../../app/shared/session/queued";
 import { sends } from "../../../../app/shared/session/sent";
 import { pickRow } from "../../../../app/shared/session/picks";
@@ -12,7 +13,7 @@ import { sideLines } from "../../../../app/shared/session/side";
 import { liveLine, STARTING_CONVERSATION, STILL_STARTING } from "../../../../app/shared/session/turn";
 import { flagOf } from "../../../../app/shared/session/uncertain";
 import type { Session } from "../../../../app/shared/thread";
-import { statusLineOf } from "../../../../app/shared/thread-rows";
+import { statusLineOf, useWorkWord } from "../../../../app/shared/thread-rows";
 import { datedAfter, datedWords } from "../../../../app/shared/words";
 import { CopyButton } from "../../Button";
 import { Link, OnItsWay, st as cs } from "../../compose/parts";
@@ -65,7 +66,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   const setup = told ? (waiting ? launching(told, waiting.worktree?.cli ?? null) : told) : waiting?.worktree ? pendingSetup(waiting.worktree.base) : null;
   const last = session?.turns.at(-1);
   // The running turn's own line, the desktop's in its rows: over what's sent since.
-  const line = threadActivity(tail, last, session?.after, row);
+  const line = useWorkWord(threadActivity(tail, last, session?.after, row), tail);
   const status = statusLineOf(row);
   let progress: ReactNode;
   if (setup) {
@@ -83,7 +84,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
         <Live>{STARTING_CONVERSATION}</Live>
       </View>
     );
-  } else if (line) progress = <LiveLine line={line} turn={last?.id} />;
+  } else if (line) progress = <LiveLine key="line" line={line} turn={last?.id} />;
   const activity = (progress || blocked) && (
     <View key="progress" style={{ paddingTop: space(3), gap: space(3) }}>
       {progress}
@@ -99,23 +100,25 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
     const words = (each.op[0] === "send" ? each.op[2] : undefined) ?? plainText(each.draft.parts);
     const parts = flagOf(each.op, "--parts");
     const chips = chipsOf(parts ? (JSON.parse(parts) as Draft).parts : each.draft.parts);
+    const steer = last?.status === "running" && !each.stuck && !each.offline;
     // Match UserBubble's gap and Copy row height so the real row takes its place without shifting.
-    const padTop = !dated && (index > 0 || afterUser) ? space(3) : space(8);
+    const padTop = !dated && (index > 0 || afterUser) ? space(3) : steer ? space(6) : space(8);
     const actions = each.stuck || each.offline ? <OnItsWay id={id} entry={each} /> : <CopyButton text={words} copied="Message copied" size="xs" tint={color.mutedForeground} />;
     return (
       <View key={each.cid} style={{ paddingTop: padTop }}>
         {dated && <Text style={[s.row, s.label, { textAlign: "center", paddingBottom: space(3) }]}>{datedWords(each.at!)}</Text>}
-        <Bubble keep={each.cid} text={chips?.markdown ?? words} chips={chips?.list} time={each.at} actions={actions} />
+        <Bubble keep={each.cid} text={chips?.markdown ?? words} chips={chips?.list} time={each.at} actions={actions} under={steer} />
       </View>
     );
   });
   // Its own Thinking under a new message when the thread draws none: a running or held turn's line is the thread's [D170].
   const newest = shown.at(-1);
   const own = newest && newest.stuck === undefined && !(last?.status === "running" || (last?.held && row?.holding)) ? liveLine(row?.state) : null;
+  // The turn's own line then takes this one's place under the same keys, so it doesn't fade in twice.
   const under = own && (
-    <View key="live" style={{ paddingTop: space(3), gap: space(3) }}>
+    <View key={activity ? "live" : "progress"} style={{ paddingTop: space(3), gap: space(3) }}>
       <PendingHeader cid={newest!.cid} />
-      <LiveLine line={own} turn={newest!.cid} />
+      <LiveLine key="line" line={own} turn={newest!.cid} />
     </View>
   );
   // Other sessions' messages its agent hasn't got yet, less those its thread or queue shows.

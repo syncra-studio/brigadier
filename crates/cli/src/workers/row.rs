@@ -167,19 +167,36 @@ pub fn holding(data: &Path, id: &str) -> bool {
         .is_ok_and(|f| holds(data, id, &f.fold, crate::child(data, id).is_some()))
 }
 
-/// A worker done but not merged is looked at again now and then, so once its parent merges it
-/// with git, its row says Done [D3003]; and its merge queue's wait or conflict goes on (`merge`).
-pub(super) fn merged(data: &Path, wid: &str) {
+/// Workers done but not merged are looked at again now and then, so once a parent merges one with
+/// git, its row says Done [D3003]; and its merge queue's wait or conflict goes on (`merge`). Off the
+/// loop, one after another: git over many takes seconds, and no row goes out meanwhile.
+pub(super) fn merged(data: &Path, wids: Vec<String>) {
     static CHECKED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
-    {
+    static LOOKING: Mutex<()> = Mutex::new(());
+    const AGAIN: Duration = Duration::from_secs(10);
+    let due = |wid: &String| {
         let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
-        let at = checked.get_or_insert_with(HashMap::new).entry(wid.into());
-        let at = at.or_insert_with(|| Instant::now() - Duration::from_secs(10));
-        if at.elapsed() < Duration::from_secs(10) {
-            return;
-        }
-        *at = Instant::now();
+        let at = checked.get_or_insert_with(HashMap::new).get(wid);
+        at.is_none_or(|at| at.elapsed() >= AGAIN)
+    };
+    if !wids.iter().any(due) {
+        return;
     }
+    let data = data.to_path_buf();
+    std::thread::spawn(move || {
+        // One look at a time: the next pass asks again for what this one leaves.
+        let Ok(_looking) = LOOKING.try_lock() else {
+            return;
+        };
+        for wid in wids.iter().filter(|w| due(w)) {
+            look(&data, wid);
+            let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+            (checked.get_or_insert_with(HashMap::new)).insert(wid.clone(), Instant::now());
+        }
+    });
+}
+
+fn look(data: &Path, wid: &str) {
     let dir = core::session_dir(data, wid);
     if core::worktrees::merged(&dir).unwrap_or(false) {
         // Under its queue lock, as every change to its link, so none is lost.
@@ -188,6 +205,7 @@ pub(super) fn merged(data: &Path, wid: &str) {
         {
             l.last["landed"] = true.into();
             let _ = write_json(&dir.join("worker.json"), &l);
+            crate::queue::wake::now();
         }
     } else {
         super::merge::pass(data, wid);

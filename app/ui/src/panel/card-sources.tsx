@@ -64,7 +64,7 @@ export function SourcesCard({ owner }: { owner: string }) {
   );
   return (
     <>
-      <CardSection title="Sources" fold="sources" count={sources.length} foldedSummary={foldedSummary} end={add}>
+      <CardSection title="Sources" fold="sources" startsFolded count={sources.length} foldedSummary={foldedSummary} end={add}>
         <Rows items={sources} fold={3}>
           {(source) =>
             source.kind === "link" ? (

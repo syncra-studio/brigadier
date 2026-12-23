@@ -206,6 +206,8 @@ fn main() -> io::Result<()> {
         use std::os::unix::fs::MetadataExt;
         _lock.metadata().ok().map(|m| (m.dev(), m.ino()))
     };
+    // Bound before the sweeps below, whose time it saves: a window's link waits here, answered once they're done.
+    let listener = wire::bind(&data.join("daemon.sock"))?;
     brigadier_core::os::set_daemon_mode(true);
     #[cfg(unix)]
     let mut stderr = fs::File::from(std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?);
@@ -241,8 +243,6 @@ fn main() -> io::Result<()> {
     git::auto_fetch(data.clone());
     brigadier::clean::startup(data.clone());
     brigadier_core::agent::budget::spawn_daemon(&SHUTDOWN);
-    let mut index = Index::open(&data, false)?;
-    let listener = wire::bind(&data.join("daemon.sock"))?;
     let state = Shared::default();
     let store = Arc::new(store::Store::default());
     prs::watch(data.clone(), state.clone());
@@ -260,6 +260,8 @@ fn main() -> io::Result<()> {
             }
         });
     }
+    // After the accept thread: the open thread and what the user asks don't wait for it, only the list does.
+    let mut index = Index::open(&data, false)?;
     {
         let (state, data, store) = (state.clone(), data.clone(), store.clone());
         let (rows, projects) = (state.clone(), state.clone());

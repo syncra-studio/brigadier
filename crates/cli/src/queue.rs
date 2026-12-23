@@ -21,7 +21,7 @@ mod cut;
 mod drain;
 mod inbox;
 mod peer;
-mod push;
+pub(crate) mod push;
 mod step;
 mod stop;
 mod to;
@@ -31,8 +31,9 @@ pub use add::claim;
 use add::restore;
 pub use cut::{goes_on, off as cut_off, recover};
 pub use drain::{drain, takes, will_go};
-pub(crate) use peer::own;
 pub use peer::{UNSURE, add_peer, pending, waits_for};
+pub(crate) use peer::{answers, own, stopped_at};
+pub(crate) use push::{LATE, late};
 use push::{gone, passing, went};
 pub use step::{later, settle, step};
 pub use stop::{started, stop, stopping};
@@ -186,8 +187,7 @@ fn read(dir: &Path) -> io::Result<Queue> {
 
 /// The queued answer to the drawing `target`, by its command id, that may still go.
 pub(crate) fn answering(dir: &Path, target: &str) -> io::Result<Option<String>> {
-    let items = read(dir)?.items.into_iter();
-    let mut answers = items.filter(|i| {
+    let mut answers = read(dir)?.items.into_iter().filter(|i| {
         i.error.is_none() && core::answer::target(&i.parts).is_some_and(|t| t == target)
     });
     Ok(answers.next().map(|i| i.id))

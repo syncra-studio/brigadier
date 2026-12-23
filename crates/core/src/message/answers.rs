@@ -24,13 +24,19 @@ pub struct Answers {
     through: Vec<usize>,
 }
 
-/// `given` as they go, their files taken into `spec`'s session. One whose file isn't there is refused.
-pub fn answers(data: &Path, spec: &Spec, given: &[Value]) -> io::Result<Answers> {
+/// `given` as they go, their files taken into `spec`'s session, `from`'s copied as `take` has it.
+/// One whose file isn't there is refused.
+pub fn answers(
+    data: &Path,
+    spec: &Spec,
+    given: &[Value],
+    from: Option<&str>,
+) -> io::Result<Answers> {
     let mut out = Answers::default();
     let drafts: Vec<&Value> = given.iter().filter(|g| g.is_object()).collect();
     if !drafts.is_empty() {
         let all = joined(drafts.into_iter());
-        take(data, &spec.dir, &all, None)?;
+        take(data, &spec.dir, &all, from)?;
         saved(&spec.dir, &all)?;
     }
     let placed: Vec<Value> = (given.iter())

@@ -415,15 +415,18 @@ function Keys({
     if (size !== "composer") return;
     const onKeyDown = (event: KeyboardEvent) => {
       const root = editor.getRootElement();
+      const active = document.activeElement;
+      if (!root || root.contains(active) || event.defaultPrevented || event.isComposing) return;
       const paste = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "v";
-      const char = event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey && !(matches(event, "answer") && document.activeElement?.closest("[data-action=question]"));
-      if (!(char || paste) || event.defaultPrevented || event.isComposing || !root?.checkVisibility() || root.closest("[inert]")) return;
-      // On the Mockups canvas, single-letter tools (H/P) stay the canvas's unless focus is inside the minichat.
-      if (root.closest("[data-minichat]") && !document.activeElement?.closest("[data-minichat]")) return;
-      // A focused sidebar row's E is its triage key.
-      if (document.activeElement?.closest("[data-row-id]") && matches(event, "archive-next")) return;
+      const char = event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey && !(matches(event, "answer") && active?.closest("[data-action=question]"));
+      if (!(char || paste)) return;
       // The model picker takes the letters typed in it [D92]; a Device screen sends its keys to the device.
-      if (document.activeElement?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [data-slot=model-picker]:has(input), [data-own-keys]") || document.querySelector(OVERLAYS)) return;
+      if (active?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [data-slot=model-picker]:has(input), [data-own-keys]")) return;
+      // On the Mockups canvas, single-letter tools (H/P) stay the canvas's unless focus is inside the minichat.
+      if (root.closest("[data-minichat]") && !active?.closest("[data-minichat]")) return;
+      // A focused sidebar row's E is its triage key.
+      if (active?.closest("[data-row-id]") && matches(event, "archive-next")) return;
+      if (!root.checkVisibility() || root.closest("[inert]") || document.querySelector(OVERLAYS)) return;
       // At the draft's end, wherever the caret was left; focus() alone keeps the old selection.
       editor.update(() => $getRoot().selectEnd());
       editor.focus();

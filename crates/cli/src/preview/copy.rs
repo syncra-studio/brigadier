@@ -1,5 +1,5 @@
 //! A test copy of Brigadier a preview runs: its socket path, where its window opens, its own
-//! keychain, and its daemon, which it starts detached.
+//! secrets, and its daemon, which it starts detached.
 
 use super::{GRACE, read, stop};
 use brigadier_core as core;
@@ -57,9 +57,10 @@ pub(super) fn env(
         cmd.env("BRIGADIER_BEHIND", "1");
     }
     if own_keychain {
-        let file = at.join(format!("{name}.keychain-db"));
-        keychain(&file)?;
-        cmd.env("BRIGADIER_KEYCHAIN", file);
+        cmd.env(
+            "BRIGADIER_KEYCHAIN",
+            at.join(format!("{name}.data/copy.secrets")),
+        );
     }
     Ok(())
 }
@@ -173,36 +174,4 @@ pub(crate) fn end_all(dir: &Path, closed: bool) {
         // Data that stays waits for the archive, not for each look at a finished worker.
         let _ = fs::remove_file(&path);
     }
-}
-
-/// `--keychain`'s throwaway file. The Keychain opens only one made by `security`, and asks for the
-/// password of a locked one: made once, unlocked at each start, never locking itself. Elsewhere
-/// the first secret makes the file.
-#[cfg(target_os = "macos")]
-fn keychain(file: &Path) -> io::Result<()> {
-    use std::process::Stdio;
-    let security = |args: &[&str]| -> io::Result<()> {
-        let out = (Command::new("/usr/bin/security").args(args).arg(file))
-            .stdin(Stdio::null())
-            .output()?;
-        match out.status.success() {
-            true => Ok(()),
-            false => Err(io::Error::other(format!(
-                "`security {}` for {}: {}",
-                args[0],
-                file.display(),
-                String::from_utf8_lossy(&out.stderr).trim()
-            ))),
-        }
-    };
-    if !file.exists() {
-        security(&["create-keychain", "-p", ""])?;
-    }
-    security(&["unlock-keychain", "-p", ""])?;
-    security(&["set-keychain-settings"])
-}
-
-#[cfg(not(target_os = "macos"))]
-fn keychain(_: &Path) -> io::Result<()> {
-    Ok(())
 }

@@ -29,7 +29,7 @@ export function useOpenSession() {
   };
 }
 
-/** Live words, as the desktop's `shimmer`: the live text's colour, pulsing. */
+/** Live words, as the desktop's `shimmer`: the live text's colour, a band of light crossing it. */
 export const Live = ({ children, style, label }: { children: ReactNode; style?: StyleProp<TextStyle>; label?: string }) => <Shimmer label={label} style={[s.row, style, { color: color.liveText }]}>{children}</Shimmer>;
 
 /** "Read" in the row's colour, then its object ("blocks.ts") quieter; one line, cut at the column's edge; a live one shimmers. */
@@ -86,12 +86,12 @@ export const Chevron = ({ open, faint = false }: { open: boolean; faint?: boolea
   </View>
 );
 
-/** A row that opens and shuts, its chevron after its words, then `trail`. */
-export function Toggle({ open, label, onPress, children, trail }: { open: boolean; label: string; onPress: () => void; children: ReactNode; trail?: ReactNode }) {
+/** A row that opens and shuts, its chevron after its words, then `trail`; `empty` while it has nothing to open to. */
+export function Toggle({ open, label, onPress, children, trail, empty = false }: { open: boolean; label: string; onPress: () => void; children: ReactNode; trail?: ReactNode; empty?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onPress())} hitSlop={6} style={({ pressed }) => [s.line, pressed && { opacity: 0.6 }]}>
+    <Pressable accessibilityRole="button" disabled={empty} accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onPress())} hitSlop={6} style={({ pressed }) => [s.line, pressed && { opacity: 0.6 }]}>
       {children}
-      <Chevron open={open} />
+      {!empty && <Chevron open={open} />}
       {trail ? <View style={s.trail}>{trail}</View> : null}
     </Pressable>
   );

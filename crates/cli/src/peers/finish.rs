@@ -153,8 +153,14 @@ pub(super) fn finish(
         };
         if cut {
             open = true;
-            recheck = true;
             reply::again(data, from, &mut out, rec.is_none())?;
+            // Held for a chat that was stopped: only that chat's next turn moves it on.
+            let state = states.get(&to).map_or("", String::as_str);
+            match rec.is_some_and(|r| r.state == "held") && matches!(state, "stopped" | "idle_jobs")
+            {
+                true => _ = waiting.insert(to),
+                false => recheck = true,
+            }
             continue;
         }
         let Some(mut rec) = rec else { continue };

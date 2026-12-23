@@ -46,17 +46,20 @@ export function CardSection({
   count,
   foldedSummary,
   attention,
+  startsFolded = false,
   children,
 }: {
   title: ReactNode;
   fold: string;
+  /** Folded until the user opens it once. */
+  startsFolded?: boolean;
   end?: ReactNode | ((folded: boolean) => ReactNode);
   count?: number;
   foldedSummary?: ReactNode;
   attention?: string;
   children?: ReactNode;
 }) {
-  const [folded, setFolded] = useState(() => readFolds()[fold] ?? false);
+  const [folded, setFolded] = useState(() => readFolds()[fold] ?? startsFolded);
   // Another window's folds since, kept: it writes the same key whole.
   const onOpenChange = (open: boolean) => {
     const next = !open;
@@ -399,7 +402,7 @@ export function AttachmentsCard({ files, onOpen }: { files: readonly CardFile[];
     .filter(Boolean)
     .join(", ");
   return (
-    <CardSection title="Attachments" fold="attachments" count={files.length} foldedSummary={foldedSummary}>
+    <CardSection title="Attachments" fold="attachments" startsFolded count={files.length} foldedSummary={foldedSummary}>
       <Rows items={files} fold={3}>
         {(file) => (
           <Line

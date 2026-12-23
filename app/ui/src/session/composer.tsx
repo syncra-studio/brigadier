@@ -1,9 +1,11 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SharedComposer } from "../components/composer/composer";
-import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
+import { body, type Draft, isEmpty, plainText, swapWords } from "../components/composer/draft";
 import { asWords, commandOf, isShell } from "../../../shared/shell";
-import { picksCommand } from "../../../shared/draft";
+import { picksCommand, withSent } from "../../../shared/draft";
+import { sendMode, sendWay } from "../../../shared/session/send";
+import type { PendingQuestion } from "../../../shared/cards";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import { PausedSendDialog } from "../components/composer/rail";
 import { openWorker, SessionWorkersStrip } from "../workers/live";
@@ -11,7 +13,7 @@ import { ToWorkerChip } from "../workers/to-chip";
 import { type CardEsc, SendButton } from "../components/composer/send-button";
 import { ask, showStop, useDaemonStatus, useSteadyRow, view } from "../daemon";
 import { sessionId } from "../home/start";
-import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
+import { type Chip, chipsWritten, dropChips, handOff, leaveChips, useChips, withChips } from "../panel/chips";
 import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
@@ -65,6 +67,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // An approval takes the composer's place [D199, D317].
   const waiting = useDecisions(id, source);
   const approval = waiting.approvals.length > 0;
+  const card$ = useRef<PendingQuestion>(null);
   const cardEsc = useRef<CardEsc>(null);
   const [initial] = useState(() => draftOf(id));
   const [empty, setEmpty] = useState(() => blank(initial?.parts ?? []));
@@ -319,10 +322,16 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     }
     // The chips go after the words, and leave once it's sent or queued; a failed send keeps them in its message.
     const message = withChips(plainText(parts), chips);
-    if (!editing.current && chips.length === 0 && answerWith(run, id, { parts, attachmentIds: tiles }, (error) => givenRef.current({ parts, attachmentIds: tiles, error }))) return void (files.sent(parts), take()); // into a card with answers given, keeping them; refused, it comes back
-    const answering = ownQuestion && !editing.current && !picksCommand(parts);
-    const mode = worker && row?.worker?.kind === "paused" ? "queue" : answering ? "now" : sendMode(turning || commands, other, canSteer && turning && !picksCommand(parts)); // Held till Resume [D3041]; a block only held open takes it now [D521].
-    if (mode === "now" && !answering && paused && items.length > 0) {
+    // A block only held open takes it now [D521].
+    const mode = sendWay({ card: card$.current !== null, editing: editing.current !== null, command: picksCommand(parts), other, canSteer: canSteer && turning, running: turning || commands, held: worker && row?.worker?.kind === "paused" });
+    if (mode === "answer") {
+      const back = (error?: string) => takeBack(run, id, { cid: newId(), parts, attachmentIds: tiles, chips, error });
+      answerWith(run, id, card$.current!, { parts: withSent(parts, chips), attachmentIds: tiles }, () => chips.length > 0 && dropChips(id, chips.map((chip) => chip.id)), back);
+      files.sent(parts);
+      take();
+      return leaveChips(id, chips);
+    }
+    if (mode === "now" && paused && items.length > 0) {
       askingChips.current = chips;
       return setAsking(message);
     }
@@ -365,7 +374,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           {!worker && <OvernightStrip id={id} now={night} />}
           <SessionNotices id={id} offline={offline} source={source} run={run} onResume={worker || resuming || stopping ? undefined : resume} />
           <NamedQueue {...card} canEdit={isBlank} onEdit={edit} />
-          <SessionQuestions id={id} run={run} waiting={waiting} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
+          <SessionQuestions id={id} run={run} waiting={waiting} open={card$} backend={row?.backend} images={takesImages(row?.backend, row?.model, modelScope(id, row))} night={night?.state === "asking"} />
         </>
       }
       above={<SessionApprovals id={id} run={run} waiting={waiting} onEsc={(arms) => cardEsc.current?.(arms) ?? false} />}

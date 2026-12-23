@@ -1,25 +1,29 @@
-//! Messages between sessions [D2034, D2035, D3014]: `brigadier send <id> "…" [--wait]` steers the
+//! Messages between sessions [D2034, D2035, D3014]: `brigadier send <id> "…"` steers the
 //! message into the receiver's running turn, never its user's queue, or starts its next turn. It
-//! goes as `peer:<sender>`, never as the user, so it answers and approves nothing.
+//! goes as `peer:<sender>`, never as the user, so it answers and approves nothing. One a session
+//! waits on the answer to is in `waits`.
 //!
 //! Delivered once across restarts, on the delivery rules [D54, D82, D237]: the message's id is its
 //! queue item's id and its steer's command id all the way through. The sender's record
 //! (`peers/out/<id>.json`) is written first; the receiver's (`peers/in/<id>.json`) under the
 //! receiver's queue lock, which drops a repeat. The daemon's pass finishes any message a restart
-//! cut short and settles each by the receiver's log; one never proven taken is uncertain and never
-//! sent again by itself. A chain stops at 8 hops and a sender at 20 a minute; only the user's
+//! cut short and settles each by the receiver's log; one never proven taken is uncertain, and
+//! goes again by itself only after a crash. A chain stops at 8 hops and a sender at 20 a minute; only the user's
 //! Send anyway lets that message through.
 
 mod finish;
 mod first;
 pub mod held;
+mod hops;
 mod reply;
+pub(crate) mod waits;
 
 use crate::{control, owner, queue, workers};
 use brigadier_core::{self as core, adapters};
 use brigadier_frames::log;
 pub(crate) use first::begin;
 pub(crate) use held::{hand_all, written, wrote};
+pub(crate) use hops::hop_of;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,8 +35,6 @@ use std::thread;
 
 /// The most hops a chain between sessions takes; the 9th stops [D2034].
 const HOPS: u64 = 8;
-/// Older hops than this aren't part of a tight autonomous loop: normal multi-hour work resets.
-const HOP_WINDOW_MS: u64 = 15 * 60_000;
 /// Proposed: the most messages a session sends in a minute (the old plan's 20).
 const RATE: usize = 20;
 /// Proposed: the longest message, as the longest reply.
@@ -47,6 +49,9 @@ struct Out {
     at: u64,
     #[serde(default)]
     wait: bool,
+    /// The receiver's message this one answers.
+    #[serde(default)]
+    re: Option<String>,
     /// written | sent (in its queue or turn) | delivered | uncertain | dropped | stopped; a worker's
     /// question to its parent: asking (its send waits) | asked (it stopped waiting) | answered
     state: String,
@@ -111,30 +116,11 @@ fn note(data: &Path, id: &str, mut v: Value) {
     }
 }
 
-/// The hop a session's turn carries: the most of what started or joined it, from another session
-/// or a worker's result; a turn the user started, spoke into, or answered since is 0, and messages
-/// older than `HOP_WINDOW_MS` don't carry an old chain across hours of normal work.
-pub(crate) fn hop_of(data: &Path, id: &str, turn: &str) -> u64 {
-    let heard = core::fold(&core::session_dir(data, id), true).map_or(0, |f| f.fold.heard);
-    hop_of_at(data, id, turn, heard)
-}
-
-fn hop_of_at(data: &Path, id: &str, turn: &str, heard: u64) -> u64 {
-    let now = log::now_ms();
-    let live = |at: u64| at >= heard && now.saturating_sub(at) <= HOP_WINDOW_MS;
-    let ins = all::<In>(data, id, "in").into_iter();
-    let joined = ins.filter(|i| (i.mid == turn || i.turn.as_deref() == Some(turn)) && live(i.at));
-    let result = workers::result_hop(data, id, turn)
-        .filter(|&(_, at)| live(at))
-        .map_or(0, |(h, _)| h);
-    joined.map(|i| i.hop).max().unwrap_or(0).max(result)
-}
-
 fn refuse(error: &str) -> Value {
     json!({"ok": false, "error": error})
 }
 
-/// The agent's `send` [D2026, D2034]. `row` is the receiver's; `wait` its timeout, in seconds.
+/// Brigadier's own `send` for session `me`.
 pub fn send(
     data: &Path,
     me: &str,
@@ -143,13 +129,24 @@ pub fn send(
     wait: Option<u64>,
     here: &dyn Fn() -> bool,
 ) -> Value {
+    send_as(data, me, row, text, wait, None, here)
+}
+
+/// The agent's `send` [D2026, D2034]. `row` is the receiver's; `wait`: it waits for the answer,
+/// its shell that many seconds of it; `re`: the receiver's message it answers.
+pub(crate) fn send_as(
+    data: &Path,
+    me: &str,
+    row: &Value,
+    text: &str,
+    wait: Option<u64>,
+    re: Option<&str>,
+    here: &dyn Fn() -> bool,
+) -> Value {
     let to = row["id"].as_str().unwrap_or("");
     let refused = |why: &str| {
-        note(
-            data,
-            me,
-            json!({"phase": "refused", "to": to, "text": text, "why": why}),
-        );
+        let row = json!({"phase": "refused", "to": to, "text": text, "why": why});
+        note(data, me, row);
         refuse(why)
     };
     // Proposed: neither yourself nor an archived session.
@@ -167,13 +164,19 @@ pub fn send(
     if text.len() > MOST {
         return refuse("Keep a message under 16 KB. Point to a file for more.");
     }
+    if let Some(re) = re.filter(|re| !waits::asked(data, to, me, re)) {
+        return refuse(&format!("{to} sent you no message {re:?} to answer."));
+    }
+    // A worker's message to its own lead is a note for it, never in its user's queue [D131]: it
+    // waits for nothing.
+    let asks = workers::link(data, me).is_some_and(|l| l.parent == to);
     // One send at a time is counted and recorded, so parallel ones can't pass the rate together.
     let one = COUNTING.lock().unwrap_or_else(|e| e.into_inner());
     let now = log::now_ms();
     let folded = core::fold(&core::session_dir(data, me), true).ok();
     let heard = folded.as_ref().map_or(0, |f| f.fold.heard);
     let turn = folded.and_then(|f| f.fold.turn.as_ref().map(|t| t.id.clone()));
-    let hop = turn.map_or(0, |t| hop_of_at(data, me, &t, heard)) + 1;
+    let hop = turn.map_or(0, |t| hops::hop_of_at(data, me, &t, heard)) + 1;
     let recent = (all::<Out>(data, me, "out").iter())
         .filter(|o| o.state != "stopped" && o.at + 60_000 > now)
         .count();
@@ -188,7 +191,8 @@ pub fn send(
         text: text.into(),
         hop,
         at: now,
-        wait: wait.is_some(),
+        wait: wait.is_some() && !asks,
+        re: re.map(String::from),
         state: if why.is_some() { "stopped" } else { "written" }.into(),
         why: why.map(String::from),
         reply: None,
@@ -197,12 +201,14 @@ pub fn send(
     if let Err(e) = save(data, me, "out", &out.mid, &out) {
         return refuse(&e.to_string());
     }
+    // Saved before it goes, so no answer or end can come before its wait.
+    if out.wait && why.is_none() {
+        waits::sent(data, me, &out);
+    }
     drop(one);
     let phase = if why.is_some() { "stopped" } else { "sent" };
     // To its own worker: the old lead's "Messaged ‹worker›" row, not a peer's [D3010, D3044].
     let worker = workers::link(data, to).is_some_and(|l| l.parent == me);
-    // A worker's message to its own lead is a note for it, never in its user's queue [D131].
-    let asks = workers::link(data, me).is_some_and(|l| l.parent == to);
     note(
         data,
         me,
@@ -221,8 +227,12 @@ pub fn send(
                 "Stopped: you sent 20 messages in the last minute. It waits for the user, who can send it anyway. Put the rest in one message.",
             );
         }
-        None if let Some(answered) = reply::answered(data, me, &mut out) => return answered,
         None => {}
+    }
+    if re.is_some_and(|re| waits::answered(data, me, &out, re)) {
+        settle_out(data, me, &mut out, "delivered", None);
+        let text = format!("Sent to {to}, which was waiting for your answer: it has it now.");
+        return json!({"ok": true, "mid": out.mid, "how": "answered", "text": text});
     }
     if asks {
         return reply::to_lead(data, me, &mut out);
@@ -240,16 +250,19 @@ pub fn send(
             Some("steering") => "It went into the turn it's working on. Its agent hasn't confirmed it yet: don't send it again.".into(),
             _ => "It went into the turn it's working on.".into(),
         },
-        "dropped" => return refuse(&format!("{to} was deleted.")),
+        "dropped" => {
+            waits::close(data, &out.mid, "");
+            return refuse(&format!("{to} was deleted."));
+        }
         _ => queue::waits_for(data, me, to, &out.mid, how == "held"),
     };
     let Some(secs) = wait else {
         let text = format!(
-            "Sent to {to}. {said} Its answer comes only if it sends you one; add --wait to wait for it."
+            "Sent to {to}. {said} Its answer comes only if it sends you one; add --wait to hear also if it ends without one."
         );
         return json!({"ok": true, "mid": out.mid, "how": how, "text": text});
     };
-    reply::waited(data, me, &out, secs, here)
+    waits::reply(data, &out, secs, &said, here)
 }
 
 /// Hands a message to its receiver: recorded and judged under its queue lock, a repeat dropped;
@@ -285,8 +298,9 @@ fn hand(data: &Path, from: &str, out: &mut Out) -> io::Result<&'static str> {
         let f = core::fold(&dir, true)?.fold;
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().steer);
         // Mid-turn it goes into that turn, past the user's queue and whatever Follow-up says: that
-        // queue is the user's own [D118], unless one of its sender's waits there [D67]. A turn that can't take it yet (not begun, waiting on the
-        // user, an agent with no steer) holds it for the next pass; a dead host's turn doesn't.
+        // queue is the user's own [D118], unless one of its sender's waits there [D67]. A turn that
+        // can't take it yet (not begun, waiting on the user, an agent with no steer) holds it for
+        // the next pass; a dead host's turn doesn't.
         let alive = owner::state(data, &to) == core::fold::Owner::Alive;
         if let Some(t) = f.turn.as_ref().filter(|_| alive && steer) {
             if queued
@@ -318,18 +332,23 @@ fn hand(data: &Path, from: &str, out: &mut Out) -> io::Result<&'static str> {
             // Its turn ended meanwhile: it starts the next one.
             (rec.how, rec.turn) = ("queue".into(), None);
         }
-        // Proposed: a parent's message to its own worker reports back as its brief does.
-        if let Some(mut l) = workers::link(data, &to).filter(|l| l.parent == from)
-            && !l.report.contains(&mid)
-        {
-            l.report.push(mid.clone());
-            workers::write_json(&dir.join("worker.json"), &l)?;
+        // A chat that was stopped isn't started by it: it goes with that chat's next turn.
+        if f.turn.is_none() && held::stopped(data, from, &to)? {
+            return held::hold(data, &to, &mut rec);
+        }
+        // Proposed: a parent's message to its own worker reports back as its brief does, and so
+        // does the answer a worker waited for.
+        if out.re.is_some() || workers::link(data, &to).is_some_and(|l| l.parent == from) {
+            waits::reports(data, &to, &mid)?;
         }
         rec.state = "adding".into();
         save(data, &to, "in", &mid, &rec).map(|()| None)
     })?;
     if how == "held" {
         return Ok(how);
+    }
+    if let Some(re) = &out.re {
+        waits::close(data, re, "replied");
     }
     if how == "queued" {
         rec.state = "queued".into();
@@ -392,6 +411,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     };
     (out.hop, out.state, out.why, out.at) = (1, "written".into(), None, log::now_ms());
     save(data, id, "out", mid, &out)?;
+    if out.wait {
+        waits::sent(data, id, &out);
+    }
     note(data, id, json!({"phase": "sent", "mid": mid}));
     open(data, id);
     let how = held::hand(data, id, &mut out)?;
@@ -424,6 +446,7 @@ const DONE: [&str; 5] = ["delivered", "uncertain", "dropped", "stopped", "refuse
 
 /// The daemon's pass: each sender with an open message, off the loop and one at a time.
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
+    waits::pass(data, rows);
     let senders: Vec<String> = {
         let mut open = OPEN.lock().unwrap();
         let open = open.get_or_insert_with(|| known(data));

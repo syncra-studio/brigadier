@@ -7,7 +7,7 @@ use crate::{Spec, adapters, as_run};
 use serde_json::{Value, json};
 
 /// Steers a child that's gone never confirmed [D66], each settled by its agent's own record: taken,
-/// proven never taken (its words go with the recovery, once), or not known either way.
+/// or with no proof it was, its words going with the recovery, once.
 #[derive(Default)]
 pub(super) struct Back {
     pub(super) words: Vec<String>,
@@ -15,7 +15,6 @@ pub(super) struct Back {
     /// Each one's images, by path, which go with its words.
     pub(super) images: Vec<Value>,
     pub(super) taken: Vec<String>,
-    pub(super) unknown: Vec<String>,
 }
 
 impl Back {
@@ -37,10 +36,6 @@ impl Back {
         }
         if !self.taken.is_empty() {
             reply["taken"] = json!(self.taken);
-        }
-        if !self.unknown.is_empty() {
-            reply["unconfirmed"] = json!(self.unknown);
-            reply["message"] = "Some messages went into its last turn and its agent never confirmed them, and nothing proves it didn't get them, so they weren't sent again. They're in the conversation above: send any it's missing again.".into();
         }
     }
 }
@@ -73,30 +68,33 @@ pub(super) fn unconfirmed(
         let run = as_run(spec, f, backend, None);
         let resume = f.resume.get(backend);
         let took = resume.is_some_and(|id| a.accepted(&run, id, cid));
-        if !took && resume.is_some_and(|id| a.missed(&run, id, cid)) {
-            let sent = crate::message::sent(&spec.dir);
-            let images = (crate::message::ids(&input["parts"]).into_iter())
-                .filter_map(|id| crate::message::file_in(&sent, &id))
-                .filter(|p| crate::message::is_image(p))
-                .map(|p| p.display().to_string());
-            back.images.push(images.collect());
-            let text = input["text"].as_str().unwrap_or("");
-            // A drawing's answer goes in the words its agent reads, never its button's alone.
-            back.words.push(match crate::answer::is(&input["parts"]) {
-                true => crate::message::again(spec, text, &input["parts"]).agent,
-                false => text.into(),
-            });
-            back.ids.push(cid.clone());
+        // A worker's question goes again from its own record, once this one is settled as unread.
+        let asks = (input["origin"].as_str()).is_some_and(|o| o.starts_with("result:asks:"));
+        if took || asks {
+            let note = match took {
+                true => json!({"event": "confirmed", "cid": cid, "how": "accepted"}),
+                false => json!({"event": "confirmed", "cid": cid, "error": "unconfirmed"}),
+            };
+            call(json!({"op": "note", "data": note}))
+                .map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
+            if took {
+                back.taken.push(cid.clone());
+            }
             continue;
         }
-        let how = if took { "accepted" } else { "unknown" };
-        let note = json!({"event": "confirmed", "cid": cid, "how": how, "error": (!took).then_some("unconfirmed")});
-        call(json!({"op": "note", "data": note}))
-            .map_err(|e| json!({"ok": false, "error": e.to_string()}))?;
-        match took {
-            true => back.taken.push(cid.clone()),
-            false => back.unknown.push(cid.clone()),
-        }
+        let sent = crate::message::sent(&spec.dir);
+        let images = (crate::message::ids(&input["parts"]).into_iter())
+            .filter_map(|id| crate::message::file_in(&sent, &id))
+            .filter(|p| crate::message::is_image(p))
+            .map(|p| p.display().to_string());
+        back.images.push(images.collect());
+        let text = input["text"].as_str().unwrap_or("");
+        // A drawing's answer goes in the words its agent reads, never its button's alone.
+        back.words.push(match crate::answer::is(&input["parts"]) {
+            true => crate::message::again(spec, text, &input["parts"]).agent,
+            false => text.into(),
+        });
+        back.ids.push(cid.clone());
     }
     Ok(back)
 }

@@ -1,23 +1,17 @@
 //! Linux: the item is in the Secret Service's default collection (GNOME Keyring, KWallet), found by
 //! its service and account (the data folder), with no plaintext fallback; a hidden instance's
-//! BRIGADIER_KEYCHAIN names a throwaway file instead, mode 0600 (proposed).
+//! BRIGADIER_KEYCHAIN names a throwaway file instead, mode 0600.
 
 use secret_service::EncryptionType;
 use secret_service::blocking::SecretService;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io;
 use std::path::Path;
 
-use super::{LOCK, walled};
+use super::{LOCK, read_file, throwaway, walled, write_file};
 
 const SERVICE: &str = "Brigadier";
-
-/// A hidden instance's throwaway store, never on the default data folder [D416].
-fn throwaway() -> Option<std::ffi::OsString> {
-    std::env::var_os("BRIGADIER_DATA").and(std::env::var_os("BRIGADIER_KEYCHAIN"))
-}
 
 /// The whole payload; empty when there is no item, or none can be read here.
 pub fn read(data: &Path) -> io::Result<Map<String, Value>> {
@@ -77,10 +71,7 @@ fn attrs(account: &str) -> HashMap<&str, &str> {
 
 fn get(account: &str) -> io::Result<Option<Vec<u8>>> {
     if let Some(file) = throwaway() {
-        return match std::fs::read(file) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            read => read.map(Some),
-        };
+        return read_file(&file);
     }
     let ss = service()?;
     let found = ss.search_items(attrs(account)).map_err(fail("read"))?;
@@ -94,19 +85,7 @@ fn get(account: &str) -> io::Result<Option<Vec<u8>>> {
 /// None deletes the item.
 fn put(account: &str, bytes: Option<&[u8]>) -> io::Result<()> {
     if let Some(file) = throwaway() {
-        return match bytes {
-            None => std::fs::remove_file(file).or_else(|e| match e.kind() {
-                io::ErrorKind::NotFound => Ok(()),
-                _ => Err(e),
-            }),
-            Some(b) => (std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true))
-            .mode(0o600)
-            .open(file)
-            .and_then(|mut f| f.write_all(b)),
-        };
+        return write_file(&file, bytes);
     }
     let ss = service()?;
     let Some(b) = bytes else {
