@@ -1,5 +1,8 @@
 // How the composer's `/` and `@` menus match what is typed, for both apps [D58].
 
+import { ago } from "./prs";
+import { tookWords } from "./scheduled";
+
 /**
  * A row of the `@` menu: what a mention names. `label` is what its chip keeps (a path, a chat's title, a worker's
  * name). A `direct` row is no mention: picking it sends the next message to that worker alone. PROPOSED.
@@ -13,17 +16,22 @@ export type Mention = {
   /** Grey text after the name (a file's folder). */
   detail?: string;
   /** Grey text at the row's end. */
-  hint?: string;
+  hint?: string | null;
+  /** When it was last touched, a worker's when it started or ended. */
+  at?: number | null;
+  /** Its heading inside its own section: "Working", "Finished". */
+  part?: string;
+  /** How well it matches what's typed: -1 the whole name, 0 its start, 1 inside it, 2 letters only in order. */
+  rank?: number;
 };
 
-/** One of a menu's sections, on the strip by the field: ← → or a press shows it alone. The first is always All. */
-export type MenuSection = { id: string; title: string };
-export const ALL: MenuSection = { id: "all", title: "All" };
-/** The rows a section shows under All before anything is typed. */
-const ALL_ROWS = 5;
+/** A part of the `@` list as the + menu and the phone ask for it: its heading, rows and a grey note under them. PROPOSED. */
+export type MentionGroup = { title: string | null; items: Mention[]; note?: string };
 
-/** A part of the `@` menu: its heading, rows and a grey note under them. `total` rows in all are in `section`, when it shows fewer. PROPOSED. */
-export type MentionGroup = { title: string | null; items: Mention[]; note?: string; section?: string; total?: number };
+/** A section of Rust's parted `mention` reply: its best rows, how many match (`total`) and how many it holds (`of`). */
+export type MentionSection = { id: string; title: string; items: Mention[]; total: number; of: number };
+/** Rust's reply to `mention` with `part`; `likely`, with nothing typed: rows, and commands by their id alone. */
+export type MentionAnswer = { query: string; groups: MentionSection[]; likely?: (Mention | { id: string; type: "command" })[] };
 
 /** A `/` command's kind, the order the menu lists them in. */
 export type CommandKind = "command" | "tool" | "skill" | "mcp" | "prompt";
@@ -61,8 +69,8 @@ export function uniqueById<T extends { id: string }>(list: readonly T[]): T[] {
   return list.filter((each) => !seen.has(each.id) && !!seen.add(each.id));
 }
 
-/** Commands matching `query`: a name typed whole first, then best first within each kind, the library's before the agent's own, the kinds in order so no heading repeats; another agent's last, by agent [D54]. */
-export function commandMatches<T extends Ranked>(all: readonly T[], query: string): T[] {
+/** Commands matching `query`, as `commandMatches` lists them, each with its `rank`: -1 a name typed whole, 0 a name's start, 1 inside it, 1.5 another name's start, 2 letters only in order. */
+function rankedCommands<T extends Ranked>(all: readonly T[], query: string): { command: T; rank: number }[] {
   const commands = uniqueById(all);
   const order = { command: 0, tool: 1, skill: 2, mcp: 3, prompt: 4 };
   const group = (command: T) => (command.from ? `5 ${command.from}` : `${order[command.kind]}`);
@@ -72,45 +80,162 @@ export function commandMatches<T extends Ranked>(all: readonly T[], query: strin
   const names = (command: T) => [command.label, command.title ?? command.label, ...(command.aliases ?? [])].map(bare);
   // Its other names aren't on its row, so their start counts only while no row's own name holds the query: `/co` never lists `/usage` for its `/cost`.
   const rank = (command: T) => {
-    const own = Math.min(...[command.label, command.title ?? command.label].map((name) => fuzzyMatch(bare(name), want)?.rank ?? 4));
+    const own = Math.min(...[command.label, command.title ?? command.label].map((name) => fuzzyMatch(bare(name), want)?.rank ?? 9));
     if (own < 2) return own;
-    return names(command).some((name) => name.startsWith(want)) ? 2 : own + 1;
+    return names(command).some((name) => name.startsWith(want)) ? 1.5 : own;
   };
   // A name typed whole comes first, its group with it so no heading repeats: `/review` never picks `/ultrareview`.
-  const exact = (command: T) => (names(command).includes(want) ? 0 : 1);
-  const found = commands.filter((command) => exact(command) === 0).map(group);
+  const exact = (command: T) => names(command).includes(want);
+  const found = commands.filter(exact).map(group);
   const first = (command: T) => (found.includes(group(command)) ? 0 : 1);
-  const ranked = commands.map((command) => ({ command, rank: rank(command), exact: exact(command) }));
+  const ranked = commands.map((command) => ({ command, rank: rank(command) }));
   // Letters only in order are no match while a name holds the query as typed, as in the `@` menu. A name typed whole always is.
-  const worst = Math.max(1, Math.min(3, ...ranked.map(({ rank }) => rank)));
+  const worst = Math.max(1, Math.min(2, ...ranked.map((each) => each.rank)));
   return ranked
-    .filter(({ rank, exact }) => rank <= worst || exact === 0)
-    .sort((a, b) => first(a.command) - first(b.command) || group(a.command).localeCompare(group(b.command)) || a.exact - b.exact || a.rank - b.rank || Number(!a.command.library) - Number(!b.command.library))
-    .map(({ command }) => command);
+    .map((each) => (exact(each.command) ? { ...each, rank: -1 } : each))
+    .filter((each) => each.rank <= worst)
+    .sort((a, b) => first(a.command) - first(b.command) || group(a.command).localeCompare(group(b.command)) || a.rank - b.rank || Number(!a.command.library) - Number(!b.command.library));
 }
 
-/** A `/` row's section: its kind's, or another agent's that runs there [D54]. */
-const sectionOf = (command: Ranked): MenuSection => (command.from ? { id: `from:${command.from}`, title: command.from } : { id: command.kind, title: KIND_HEADINGS[command.kind] });
+/** Commands matching `query`: a name typed whole first, then best first within each kind, the library's before the agent's own, the kinds in order so no heading repeats; another agent's last, by agent [D54]. */
+export const commandMatches = <T extends Ranked>(all: readonly T[], query: string): T[] => rankedCommands(all, query).map(({ command }) => command);
 
-/** The sections a `/` list has rows for, after All, in the list's order. */
-export const commandSections = (all: readonly Ranked[]): MenuSection[] => [ALL, ...uniqueById(commandMatches(all, "").map(sectionOf))];
+/** What a `/` or `@` menu's row is: a pick, a section to step into (`named`: found by its own name, so what's typed goes), or the way back out to every section. */
+export type MenuRow<C> = { key: string } & ({ type: "mention"; item: Mention } | { type: "command"; command: C } | { type: "section"; id: string; label: string; count?: number; more?: boolean; named?: boolean } | { type: "everywhere"; count: number });
+/** Rows under one heading, `note` in grey before them. */
+export type MenuBlock<C> = { title?: string; note?: string; rows: MenuRow<C>[] };
+/** What a menu draws: `section`, the one stepped into, with how many of its rows match; `waiting`, nothing to show until the files come. */
+export type MenuView<C> = { blocks: MenuBlock<C>[]; section?: { title: string; count: string }; waiting: boolean };
+
+/** A section's matches: `of` null, not known yet. */
+type Section<C> = { id: string; title: string; found: { row: MenuRow<C>; rank: number; part?: string }[]; total: number; of: number | null };
+
+const LIKELY = 5;
+const SHOWN = 5;
+/** Files and folders are the last thing looked for by a plain word: few rows, after every other section. */
+const SHOWN_PATHS = 3;
+const PATHS = ["file", "folder"];
+const FINISHED = "Finished";
+/** What's typed looks like a path: it holds a `/`, or ends as a file's name does (`menus.tsx`). */
+export const pathLike = (query: string) => /\/|\.[a-z]\w*$/i.test(query);
+
+const commandRow = <C extends Ranked>(command: C): MenuRow<C> => ({ key: command.id, type: "command", command });
+const mentionRow = <C>(item: Mention): MenuRow<C> => ({ key: `${item.type}:${item.id}`, type: "mention", item });
+/** A row's name as the menus write it, without its `/`. */
+export const commandName = (command: { label: string; title?: string; name?: string }) => command.name ?? (command.title ?? command.label).replace(/^\//, "");
+
+const COMMAND_SECTIONS: readonly CommandKind[] = ["command", "skill", "tool", "mcp", "prompt"];
+function commandSections<C extends Ranked>(all: readonly C[], query: string, kinds: readonly CommandKind[] = COMMAND_SECTIONS): Section<C>[] {
+  const own = all.filter((command) => !command.from);
+  const agents = [...new Set(all.flatMap((command) => command.from ?? []))];
+  const matches = rankedCommands(kinds === COMMAND_SECTIONS ? all : own.filter((command) => kinds.includes(command.kind)), query);
+  const section = (id: string, title: string, holds: (command: C) => boolean): Section<C> => {
+    const found = matches.filter(({ command }) => holds(command)).map(({ command, rank }) => ({ row: commandRow(command), rank }));
+    return { id, title, found, total: found.length, of: all.filter(holds).length };
+  };
+  return [
+    ...kinds.map((kind) => section(kind, KIND_HEADINGS[kind], (command) => !command.from && command.kind === kind)),
+    ...(kinds === COMMAND_SECTIONS ? agents.map((from) => section(`from:${from}`, `${from} · runs there`, (command) => command.from === from)) : []),
+  ];
+}
+
+/** The `/` menu for what's typed, `at` the section stepped into. `picks`: the user's latest, newest first (Rust's `commands` reply). */
+export function slashView<C extends Ranked>(all: readonly C[], picks: readonly string[], at: string | null, query: string): MenuView<C> {
+  const commands = uniqueById(all);
+  const picked = picks.flatMap((id) => commands.find((command) => command.id === id) ?? []);
+  const likely = (picked.length ? picked : commandMatches(commands, "")).slice(0, LIKELY).map(commandRow);
+  return menuView(commandSections(commands, query), likely, at, query, false);
+}
 
 /**
- * The `/` menu's rows for what's typed, under their headings. In All with nothing typed, each section's first few (`total`
- * says how many it has) and no other agent's; in a section, all of its own.
+ * The `@` menu: Rust's `rest` (notes, chats, workers, tabs) and `files` (null: still listing) with the `/` list's own
+ * skills, servers and tools (null: not listed yet), in one fixed order.
  */
-export function commandGroups<T extends Ranked>(all: readonly T[], section: string, query: string) {
-  const groups = new Map<string, { section: string; title: string; rows: T[]; total: number }>();
-  for (const command of commandMatches(section === ALL.id ? all : all.filter((each) => sectionOf(each).id === section), query)) {
-    if (section === ALL.id && !query && command.from) continue;
-    const { id, title } = sectionOf(command);
-    const group = groups.get(id) ?? { section: id, title: command.from ? `${title} · runs there` : title, rows: [], total: 0 };
-    groups.set(id, group);
-    group.total += 1;
-    if (section !== ALL.id || query || group.rows.length < ALL_ROWS) group.rows.push(command);
-  }
-  return [...groups.values()];
+export function mentionView<C extends Ranked>(rest: MentionAnswer, files: MentionAnswer | null, commands: readonly C[] | null, at: string | null, query: string): MenuView<C> {
+  const found = (group: MentionSection): Section<C> => ({ ...group, found: group.items.map((item) => ({ row: mentionRow(item), rank: item.rank ?? 0, part: item.part })) });
+  const own = commandSections(commands ?? [], query, ["skill", "mcp", "tool"]);
+  const [ahead, after] = [["note", "chat"], ["worker", "direct", "tab"]].map((ids) => ids.flatMap((id) => rest.groups.filter((group) => group.id === id).map(found)));
+  const paths = files ? files.groups.map(found) : [{ id: "file", title: "Files" }, { id: "folder", title: "Folders" }].map((each) => ({ ...each, found: [], total: 0, of: null }));
+  let sections = [...ahead!, ...own, ...after!, ...paths];
+  // Each of the sources left out its own loose matches; here, those of one while another holds the words as typed.
+  const holds = sections.some((section) => section.found.some(({ rank }) => rank < 2));
+  // While the files are still coming they may hold them, so loose ones wait.
+  if (query && (!files || holds)) sections = sections.map((section) => (section.found.some(({ rank }) => rank < 2) ? section : { ...section, found: [], total: 0 }));
+  const likely = (rest.likely ?? []).flatMap((pick) => {
+    if (pick.type !== "command") return mentionRow<C>(pick);
+    const command = commands?.find((each) => each.id === pick.id && !each.from && ["skill", "mcp", "tool"].includes(each.kind));
+    return command ? commandRow(command) : [];
+  });
+  const once = likely.filter((row, index) => likely.findIndex((each) => each.key === row.key) === index);
+  return menuView(sections, once.slice(0, LIKELY), at, query, files === null);
 }
+
+function menuView<C>(all: Section<C>[], likely: MenuRow<C>[], at: string | null, query: string, pending: boolean): MenuView<C> {
+  const sections = all.filter((section) => section.of !== 0);
+  const section = sections.find((each) => each.id === at);
+  const open = (each: Section<C>): MenuRow<C> => ({ key: `in:${each.id}`, type: "section", id: each.id, label: each.title, count: each.of ?? undefined });
+  const listing = (each: Section<C>) => pending && PATHS.includes(each.id);
+  if (!section && !query) {
+    const blocks = [
+      { title: "Likely picks", rows: likely },
+      { title: "Browse", rows: sections.map(open) },
+    ].filter((block) => block.rows.length);
+    return { blocks, waiting: false };
+  }
+  // Message directly lists the live workers again: a typed name finds each only once, under Workers.
+  const everywhere = sections.filter((each) => each.id !== "direct");
+  if (section) {
+    // Under their own headings (Working, Finished) in the order they first come, Finished last.
+    const parts = new Map<string, MenuBlock<C>>();
+    for (const { row, part = "" } of [...section.found.filter((each) => each.part !== FINISHED), ...section.found.filter((each) => each.part === FINISHED)]) {
+      const block = parts.get(part) ?? { title: part || undefined, rows: [] };
+      parts.set(part, block);
+      block.rows.push(row);
+    }
+    const blocks = [...parts.values()];
+    const elsewhere = query ? everywhere.reduce((sum, each) => sum + (each === section ? 0 : each.total), 0) : 0;
+    const waiting = listing(section);
+    if (!section.found.length && !waiting) blocks.push({ rows: [], note: elsewhere ? `No results in ${section.title}` : "No results" });
+    if (section.found.length < section.total) blocks.push({ rows: [], note: "Type to find the rest" });
+    if (elsewhere) blocks.push({ rows: [{ key: "everywhere", type: "everywhere", count: elsewhere }] });
+    const count = section.of === null ? "" : query ? `${section.total} of ${section.of}` : `${section.of}`;
+    return { blocks, section: { title: section.title, count }, waiting: waiting && !blocks.length };
+  }
+  const path = pathLike(query);
+  const tier = (each: Section<C>) => (PATHS.includes(each.id) ? (path ? 0 : 2) : 1);
+  const best = (each: Section<C>) => Math.min(...each.found.map(({ rank }) => rank));
+  const blocks: MenuBlock<C>[] = [];
+  const add = (each: Section<C>, title: string, found: Section<C>["found"], total: number) => {
+    if (!found.length) return;
+    // One row more is shown rather than hidden behind a row of its own; never of files.
+    const most = PATHS.includes(each.id) ? SHOWN_PATHS : total > SHOWN + 1 ? SHOWN : total;
+    const rows = found.slice(0, most).map(({ row }) => row);
+    if (rows.length < total) rows.push({ key: `more:${title}`, type: "section", id: each.id, label: `All matches in ${each.title}`, count: each.total, more: true });
+    blocks.push({ title, rows });
+  };
+  const groups = everywhere
+    .map((each) => ({ ...each, found: each.found.filter(({ part }) => part !== FINISHED) }))
+    .sort((a, b) => tier(a) - tier(b) || (tier(a) === 1 ? best(a) - best(b) || 0 : 0));
+  if (path && pending) blocks.push({ title: "Files", rows: [], note: "Searching…" });
+  const list = (last: boolean) => groups.filter((each) => (tier(each) === 2) === last).forEach((each) => add(each, each.title, each.found, each.id === "worker" ? each.found.length : each.total));
+  list(false);
+  // A section by its own name: "message" steps into Message directly.
+  const named = query.length > 1 ? sections.filter((each) => each.title.toLowerCase().split(" ").some((word) => word.startsWith(query.toLowerCase()))) : [];
+  if (named.length) blocks.push({ title: "Sections", rows: named.map((each) => ({ ...open(each), named: true })) });
+  list(true);
+  const workers = everywhere.find((each) => each.id === "worker");
+  const finished = workers?.found.filter(({ part }) => part === FINISHED) ?? [];
+  if (workers) add(workers, "Finished workers", finished, finished.length);
+  const waiting = pending && !blocks.some((block) => block.rows.length);
+  if (!blocks.length && !waiting) blocks.push({ rows: [], note: "No results" });
+  return { blocks, waiting };
+}
+
+/** What a row of the `@` menu says at its end: how a worker stands or how long it has worked, else when it was last touched. */
+export const mentionHint = (item: Mention, now: number): string | undefined => item.hint || (!item.at ? undefined : item.part && item.part !== FINISHED ? tookWords(now - item.at) : ago(item.at, now));
+
+/** What Rust keeps of a pick for the likely ones (`commands <owner> picked <pick>`); none of a file, or of who a message goes to. */
+export const pickOf = (row: MenuRow<Ranked>): string | null => (row.type === "command" ? row.command.id : row.type === "mention" && row.item.type !== "direct" && !PATHS.includes(row.item.type) ? row.key : null);
 
 /** A listed command typed whole as the message's first word and sent without picking it: its chip, so it runs and
  * never goes as dead text [D54]. A row that runs at once (Brigadier's own) is `ownTyped`'s. */
@@ -138,5 +263,5 @@ export function listedCommand(each: ListedCommand) {
   const chip = server ? `Use ${each.title || each.name}` : undefined;
   // A plugin's (`figma:figma-use`) by its own name, the plugin at the row's end; one named only by an id says none.
   const [, plugin, own] = (kind === "command" || kind === "skill") ? (/^([^:]+):(.+)$/.exec(each.name) ?? []) : [];
-  return { id, kind, label: `/${each.name}`, title: own && `/${own}`, plugin: plugin && !/^app-[0-9a-f]{16,}$/.test(plugin) ? plugin : undefined, description: each.description || undefined, hint, aliases: each.aliases ?? undefined, from: each.from, instant: each.instant, library: each.library, chip };
+  return { id, kind, label: `/${each.name}`, name: server ? each.title || each.name : undefined, title: own && `/${own}`, plugin: plugin && !/^app-(\d|[a-f]){16,}$/.test(plugin) ? plugin : undefined, description: each.description || undefined, hint, aliases: each.aliases ?? undefined, from: each.from, instant: each.instant, library: each.library, chip };
 }

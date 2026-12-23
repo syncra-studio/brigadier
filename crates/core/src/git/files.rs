@@ -174,25 +174,27 @@ pub fn entries(checkout: &Checkout, stop: &AtomicBool) -> io::Result<Vec<(u8, St
         .collect())
 }
 
-/// The `@` menu's search: every listed file and every folder holding one, from the full listing
-/// before any cap, as (rank, path, a folder), best first, then shortest [D2010, D2018].
+/// `matching` over the checkout's listing as it is now.
 pub fn mention(
     checkout: &Checkout,
     query: &str,
     stop: &AtomicBool,
 ) -> io::Result<Vec<(u8, String, bool)>> {
-    let query = query.to_lowercase();
-    let all = entries(checkout, stop)?;
+    Ok(matching(&entries(checkout, stop)?, &query.to_lowercase()))
+}
+
+/// The `@` menu's search over a listing (`entries`), as (rank, path, a folder), best first, then
+/// shortest [D2010, D2018]. `query` is in lower case.
+pub fn matching(all: &[(u8, String, bool)], query: &str) -> Vec<(u8, String, bool)> {
     let ranked = |path: &str| {
         let name = path.rsplit('/').next().unwrap_or(path);
-        rank(name, &query).or_else(|| rank(path, &query).map(|r| r + 3))
+        rank(name, query).or_else(|| rank(path, query).map(|r| r + 3))
     };
-    let mut found: Vec<(u8, String, bool)> = all
-        .into_iter()
-        .filter_map(|(_, p, folder)| Some((ranked(&p)?, p, folder)))
+    let mut found: Vec<(u8, String, bool)> = (all.iter())
+        .filter_map(|(_, p, folder)| Some((ranked(p)?, p.clone(), *folder)))
         .collect();
     found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len())));
-    Ok(found)
+    found
 }
 
 /// The filename search over every listed file, not only the tree's first ones: those whose name
