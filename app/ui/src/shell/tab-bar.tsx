@@ -1,5 +1,5 @@
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
-import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ungroup } from "../browser/give";
 import { useTabGroup } from "../browser/tab-icon";
@@ -168,7 +168,7 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 
 /** The one bar atop every page but Settings and a project's [D360 D854 D179]: the Chat tab, the tabs it opened, "+", the
  *  toolbar. Click shows, drag reorders, middle-click or Delete closes; the title, rename and ⋯ live on the Chat tab. */
-export function TabBar({ owner, row, offline }: { owner: string; row?: SessionRow | undefined; offline: boolean }): ReactNode {
+export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: string; row?: SessionRow | undefined; offline: boolean }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
   // Terminals show in their panel, not here.
@@ -389,7 +389,7 @@ export function TabBar({ owner, row, offline }: { owner: string; row?: SessionRo
       <CloseAllDialog />
     </>
   );
-}
+});
 
 /** The tab strip's `+` menu: New tab, New note and New schedule in one step, even with the sidebar folded. */
 function NewTabMenu({ owner, onPick }: { owner: string; onPick: () => void }) {

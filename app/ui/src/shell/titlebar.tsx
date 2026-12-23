@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { guestPage } from "../browser/layer";
@@ -68,7 +68,7 @@ const LIGHTS_X = 16;
  * toggle, on every page with the sidebar shown or hidden, and Search after them while it's hidden; the pair walks the
  * one trail of all the app shows (history.ts) [D926 D265 D297]. The toggle shows or hides the sidebar [D67].
  */
-export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] | undefined }) {
+export const TitlebarNav = memo(function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] | undefined }) {
   const { open, toggleSidebar } = useSidebar();
   useEffect(() => window.brigadier?.trafficLights?.(LIGHTS_X), []);
   useTrail(hash, rows);
@@ -241,7 +241,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       </div>
     </>
   );
-}
+});
 
 /**
  * Dev only: the Windows or Linux layout drawn on a Mac (BRIGADIER_FAKE_PLATFORM=win32 or linux) gets stand-ins for the caption buttons

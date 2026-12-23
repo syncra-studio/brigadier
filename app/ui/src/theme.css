@@ -1061,6 +1061,11 @@
 [data-slot="devices-panel"][data-resting] * {
   animation: none !important;
 }
+/* Off-screen space slides stay mounted for swipes; pause their spinners and layers while not sliding. */
+.sidebar-slides:not([data-sliding]) [data-space-id]:not([data-space-active]) [data-space-list] * {
+  animation-play-state: paused !important;
+  will-change: auto !important;
+}
 /* Pause infinite CSS animations while the window is hidden or occluded so they don't tick unseen. */
 :root[data-hidden] *,
 :root[data-hidden] *::before,

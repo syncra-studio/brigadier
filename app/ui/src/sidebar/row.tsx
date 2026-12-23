@@ -215,7 +215,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   const title = row.title || SIDEBAR_WORDS.untitled;
   // Archived rows bring their own menu (Restore, Delete), and no menu button or Archive.
   const live = !menu && !row.archived;
-  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)}/>;
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -266,33 +265,7 @@ export const SessionRowItem = memo(function SessionRowItem({
             </span>
           </TooltipTrigger>
           <BaseTooltip.Portal>
-            {/* Past the row's own inset, clear of the sidebar's edge. */}
-            <BaseTooltip.Positioner
-              side="right"
-              align="start"
-              sideOffset={() => spacingPx() * 4}
-              className="z-popup"
-            >
-              <BaseTooltip.Popup className="pointer-events-none flex w-65 flex-col gap-2.5 rounded-surface border border-popover-edge bg-popover px-3.5 py-3 text-start text-sm text-foreground shadow-overlay backdrop-blur-popover popup-motion">
-                <p className="line-clamp-3 font-semibold wrap-anywhere">{title}</p>
-                {words && (
-                  <div className={cx(CARD_LINE, row.mark && "-ms-0.5")}>
-                    <RowMark mark={row.mark} label={words} row={row} />
-                    <span className={cx(row.mark && "-ms-0.5")}>{words}</span>
-                  </div>
-                )}
-                <ModelLine row={row} className={cx(CARD_LINE, "text-sm")} />
-                {project && (
-                  <>
-                    <div className="border-t border-border" />
-                    <div className={cx(CARD_LINE, "text-sm")}>
-                      <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />
-                      <span className="min-w-0 wrap-anywhere">{project.name}</span>
-                    </div>
-                  </>
-                )}
-              </BaseTooltip.Popup>
-            </BaseTooltip.Positioner>
+            <RowCard row={row} project={project} title={title} words={words} />
           </BaseTooltip.Portal>
         </Tooltip>
         {live && (
@@ -301,13 +274,53 @@ export const SessionRowItem = memo(function SessionRowItem({
               <DropdownMenuTrigger render={<RowAction thread aria-label={`${title} actions`} />}>
                 <DotsHorizontal />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">{items}</DropdownMenuContent>
+              <DropdownMenuContent align="start">
+                <RowMenu row={row} project={project} canPin={canPin} menu={menu} onRename={onRename} />
+              </DropdownMenuContent>
             </DropdownMenu>
             <ArchiveRowAction row={row} />
           </RowActionsSlot>
         )}
       </ContextMenuTrigger>
-      <ContextMenuContent>{items}</ContextMenuContent>
+      <ContextMenuContent>
+        <RowMenu row={row} project={project} canPin={canPin} menu={menu} onRename={onRename} />
+      </ContextMenuContent>
     </ContextMenu>
   );
 });
+
+function RowCard({ row, project, title, words }: { row: SessionRow; project: Project | undefined; title: string; words: string | null }) {
+  return (
+    /* Past the row's own inset, clear of the sidebar's edge. */
+    <BaseTooltip.Positioner
+      side="right"
+      align="start"
+      sideOffset={() => spacingPx() * 4}
+      className="z-popup"
+    >
+      <BaseTooltip.Popup className="pointer-events-none flex w-65 flex-col gap-2.5 rounded-surface border border-popover-edge bg-popover px-3.5 py-3 text-start text-sm text-foreground shadow-overlay backdrop-blur-popover popup-motion">
+        <p className="line-clamp-3 font-semibold wrap-anywhere">{title}</p>
+        {words && (
+          <div className={cx(CARD_LINE, row.mark && "-ms-0.5")}>
+            <RowMark mark={row.mark} label={words} row={row} />
+            <span className={cx(row.mark && "-ms-0.5")}>{words}</span>
+          </div>
+        )}
+        <ModelLine row={row} className={cx(CARD_LINE, "text-sm")} />
+        {project && (
+          <>
+            <div className="border-t border-border" />
+            <div className={cx(CARD_LINE, "text-sm")}>
+              <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} />
+              <span className="min-w-0 wrap-anywhere">{project.name}</span>
+            </div>
+          </>
+        )}
+      </BaseTooltip.Popup>
+    </BaseTooltip.Positioner>
+  );
+}
+
+function RowMenu({ row, project, canPin, menu, onRename }: { row: SessionRow; project: Project | undefined; canPin: boolean; menu?: ReactNode; onRename: (row: SessionRow) => void }) {
+  return menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)} />;
+}
