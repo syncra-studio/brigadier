@@ -35,7 +35,7 @@ export type StepLine = Extract<Line, { type: "item" }>;
 /** The id of a turn's work header, which is also what it toggles. */
 export const workKey = (turnId: string) => `work:${turnId}`;
 
-/** What the latest stopped or failed turn's header toggles: its work, open till shut. */
+/** What a running turn's header toggles, and the latest stopped or failed one's: its work, open till shut. */
 export const shutKey = (turnId: string) => `shut:${turnId}`;
 
 const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
@@ -324,9 +324,9 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
     } else if (turn && live && !turn.quiet && turn.workStart !== undefined) {
       // Rust says where the live header sits, after what woke the turn, so it never moves as work comes [D85, D93].
       if (!headed && turn.workStart !== null && n !== undefined && n >= turn.workStart) {
-        // Shut from the start, but for what Rust keeps: opened by a click, it stays so once the turn ends [D93].
-        const opened = turn.liveFolds ? open.has(workKey(turn.id)) : null;
-        const drawn = header(turn, workKey(turn.id), item, { open: opened, toggleKey: workKey(turn.id) });
+        // Open while it works, folding once it ends; shut by a click, only what Rust keeps shows [D93].
+        const opened = turn.liveFolds ? !open.has(shutKey(turn.id)) : null;
+        const drawn = header(turn, workKey(turn.id), item, { open: opened, toggleKey: shutKey(turn.id) });
         fold = opened === false ? { span: [turn.workStart, Number.MAX_SAFE_INTEGER], kept: turn.kept ?? [], open: false, thoughts: false, drawn } : null;
       }
     } else if (turn?.stopping && turn.workStart !== undefined) {
