@@ -104,8 +104,8 @@ pub(super) fn stop_line(by: Option<&str>) -> Option<&'static str> {
         Some("rebirth" | "summary") => None,
         Some("pause") => Some("paused"),
         Some("stall") => Some("stalled"),
-        // Nobody's Stop: a night's, of a turn that hung.
-        Some("overnight") => Some("interrupted"),
+        // Nobody's Stop: of a turn that hung, or a scheduled run's nobody answered.
+        Some("overnight" | "unanswered") => Some("interrupted"),
         _ => Some("stopped"),
     }
 }
