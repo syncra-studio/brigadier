@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { AppState, Linking, Pressable, Text, View } from "react-native";
 import { byUrgency, dismissArgs, inTrouble, LOOK_MS, type LivePull, livePulls, mergePullUnits, parsePullRead, PULL_FILTERS, PULL_PREFS, pullBadge, pullReadKey, pullReads, pullsQuery, type PullTone, staleWords } from "../../../app/shared/live-folders";
-import { pickedScope, pullChats, pullRepos, type RepoScope } from "../../../app/shared/live-pulls";
+import { ownPulls, pickedScope, pullChats, pullRepos, type RepoScope } from "../../../app/shared/live-pulls";
 import type { Live, PullFolderPrefs } from "../../../app/shared/spaces";
 import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
 import { store } from "../../../app/shared/store";
@@ -31,7 +31,7 @@ const ALL = "all";
 const readers = new Map<string, ReturnType<typeof pullReads>>();
 const readerOf = (mac: string) => readers.get(mac) ?? readers.set(mac, pullReads(forMac(mac).run)).get(mac)!;
 /** Each computer's repositories by project and accounts signed in, and whether its folders show by themselves (its own setting). */
-type About = { projects: RepoScope[]; accounts: string[]; auto: boolean };
+type About = { projects: RepoScope[]; accountKeys?: string[]; auto: boolean };
 const about = store<Record<string, About>>({});
 const asked = new Map<string, { ids: string; at: number }>();
 /** The folders changed this run: one that shows by itself stays while it's empty, so its filter can be put back. */
@@ -46,8 +46,8 @@ async function learn(mac: string, ids: string) {
   const [scopes, settings] = await Promise.all([run(["host", "@", "scopes"]), run(["settings"])]);
   if (!settings.ok) return void asked.delete(mac);
   // With no repositories read, the folder has its chats' pull requests alone.
-  const { projects, accounts } = (scopes.ok ? scopes : (about.get()[mac] ?? { projects: [], accounts: [] })) as About;
-  about.set({ ...about.get(), [mac]: { projects, accounts, auto: Boolean(settings.live_pr_folders) } });
+  const { projects, accountKeys } = (scopes.ok ? scopes : (about.get()[mac] ?? { projects: [] })) as About;
+  about.set({ ...about.get(), [mac]: { projects, accountKeys, auto: Boolean(settings.live_pr_folders) } });
 }
 
 /** When each of a search's rows was read, so a chat's newer read of one wins. */
@@ -102,7 +102,7 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
           const found = query ? readerOf(at.mac).all.get()[query] : undefined;
           const prefs = prefsOf(at), its = about.get()[at.mac];
           const chats = pullChats(rows.filter((row) => row.mac === at.mac), prefs, pickedScope(prefs, its?.projects), (row) => inside(at, spaceKeyOfRow(row)));
-          for (const pull of livePulls(chats, found?.prs ?? [], prefs, { rowAt: query ? rowAtOf(at.mac, query) : undefined, mine: { logins: its?.accounts ?? [], repos: reposOf(at) } })) {
+          for (const pull of livePulls(chats, found?.prs ?? [], prefs, { rowAt: query ? rowAtOf(at.mac, query) : undefined, own: ownPulls(prefs, reposOf(at), its?.accountKeys), wholeAt: found?.next ? null : found?.okAt })) {
             const key = pull.ref.toLowerCase();
             // One on two computers is shown once, from the first with a chat of it.
             if (!by.has(key) || (pull.session && !by.get(key)!.session)) by.set(key, { ...pull, at, project: projectOf(at.mac, pull.ref), chat: pull.session ? chats.find((row) => row.id === pull.session) : undefined });

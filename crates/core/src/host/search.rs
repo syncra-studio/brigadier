@@ -3,11 +3,14 @@
 //! `pr/search.json` in the session's folder so the tab paints it at once [D207].
 
 mod coord;
+mod folders;
+
+pub use folders::{search_cheap, search_waits};
 
 use super::query::merge;
 use super::sources::{ResolvedSource, resolve_search};
 use super::view::read_kept;
-use super::{Gh, Kind, Pr, Repo, accounts, err, gh, graphql};
+use super::{Gh, Kind, Pr, Repo, err, gh, graphql};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -62,56 +65,9 @@ pub fn pulls_written(data: &Path) -> u64 {
     coord::current_write_seq(data)
 }
 
-/// Whether `query` costs each host it reads about one request, so it can be asked often; the others
-/// are searched a repository at a time.
-pub fn search_cheap(data: &Path, query: &str, account: Option<&str>) -> bool {
-    use super::query::{RepoFilter, parse, repo_filters_for_host};
-    let repos = parse(query).repos;
-    let picked = account.and_then(|raw| raw.rsplit(':').next());
-    !super::sources::list(data).iter().any(|src| {
-        !matches!(src.kind, super::sources::SourceKind::GitHub { .. })
-            && picked.is_none_or(|login| src.login.eq_ignore_ascii_case(login))
-            && repo_filters_for_host(&repos, &src.host) != RepoFilter::NoneMatch
-    })
-}
-
 /// Records a completed PR mutation so later searches don't coalesce onto pre-write reads.
 pub(super) fn note_write(data: &Path) {
     coord::note_write(data);
-}
-
-/// Apply background limits only to sources this folder would read.
-pub fn search_waits(
-    query: &str,
-    account: Option<&str>,
-    limited: &std::collections::HashSet<String>,
-) -> bool {
-    use super::query::{RepoFilter, parse, repo_filters_for_host};
-    let repos = parse(query).repos;
-    let needs = |host: &str| repo_filters_for_host(&repos, host) != RepoFilter::NoneMatch;
-    if limited.iter().any(|host| needs(host)) {
-        return true;
-    }
-    let host = super::github::HOST;
-    if !needs(host) {
-        return false;
-    }
-    let selected = match account {
-        Some(raw) => match super::sources::github_login_for(raw, host) {
-            Some(login) => Some(login),
-            None => return false,
-        },
-        None => None,
-    };
-    let home = Repo {
-        kind: Kind::GitHub,
-        host: host.into(),
-        path: String::new(),
-    };
-    accounts::logins(&accounts::GH, host)
-        .iter()
-        .filter(|login| selected.is_none_or(|pick| pick.eq_ignore_ascii_case(login)))
-        .any(|login| super::cache::waits(&home, Some(login)))
 }
 
 impl Pr {
@@ -119,19 +75,8 @@ impl Pr {
     /// changed first unless it sorts, all in one read [D207]; each kept, with why when the read
     /// failed. With `after` (one query's last `next`), the next page joins the rows kept [D613].
     pub fn search(&self, queries: &[&str], after: Option<&str>) -> io::Result<Vec<Value>> {
-        // The Code Review page's: no repository, every row named whole [D159].
-        let page = Repo {
-            kind: Kind::GitHub,
-            host: String::new(),
-            path: String::new(),
-        };
         if self.id == super::REVIEW {
-            let target = coord::Target {
-                review: true,
-                home: &page,
-                scope: &[],
-            };
-            return coord::run(self, &target, queries, after, |batch, only| {
+            return self.search_page(queries, after, |batch, only| {
                 self.search_accounts(batch, after, only)
             });
         }
@@ -152,6 +97,25 @@ impl Pr {
         coord::run(self, &target, queries, after, |batch, _| {
             self.search_hosts(repo, batch, after)
         })
+    }
+
+    /// The Code Review page's: no repository, every row named whole [D159].
+    fn search_page(
+        &self,
+        queries: &[&str],
+        after: Option<&str>,
+        fetch: impl Fn(&[&str], &mut String) -> Result<(Value, Option<String>), String> + Sync,
+    ) -> io::Result<Vec<Value>> {
+        let target = coord::Target {
+            review: true,
+            home: &Repo {
+                kind: Kind::GitHub,
+                host: String::new(),
+                path: String::new(),
+            },
+            scope: &[],
+        };
+        coord::run(self, &target, queries, after, fetch)
     }
 
     /// Single-server search, dispatched by host kind [D631, D792, D1030].

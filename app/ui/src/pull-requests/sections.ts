@@ -173,7 +173,8 @@ export function useLiveSearch(query: string | null, on: boolean, account?: strin
   return { ...snap, online, again, more };
 }
 
-export type Scopes = { accounts: string[]; githubAccounts?: string[]; projects: { id: string; name: string; repos: string[]; hosts?: PullHostKind[] }[] };
+/** `accountKeys`: each account whole, `forge:host:login`. */
+export type Scopes = { accounts: string[]; githubAccounts?: string[]; accountKeys?: string[]; projects: { id: string; name: string; repos: string[]; hosts?: PullHostKind[] }[] };
 export const SCOPES_TTL_MS = 60_000;
 export let scopesCache: { value: Scopes; at: number } | null = null;
 let scopesPending: Promise<Scopes | null> | null = null;
@@ -189,6 +190,7 @@ export function fetchScopes(fresh = false): Promise<Scopes | null> {
           const next: Scopes = {
             accounts: reply.accounts,
             ...(Array.isArray(reply.githubAccounts) ? { githubAccounts: reply.githubAccounts } : {}),
+            accountKeys: reply.accountKeys,
             projects: reply.projects,
           };
           scopesCache = { value: next, at: Date.now() };

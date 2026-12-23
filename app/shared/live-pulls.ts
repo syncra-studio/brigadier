@@ -1,4 +1,4 @@
-import { inPullRepos } from "./live-folders";
+import { inPullRepos, type LivePull, normPullRef } from "./live-folders";
 import { pastedRef } from "./prs";
 import type { Row } from "./rows";
 import type { PullFolderPrefs } from "./spaces";
@@ -16,6 +16,25 @@ export const pickedScope = <T extends RepoScope>(prefs: PullFolderPrefs, project
 export function pullRepos(prefs: PullFolderPrefs, projects: readonly RepoScope[], inside: (project: string) => boolean): string[] {
   if (prefs.project === "all") return prefs.filter !== "all" || prefs.query?.trim() ? [] : projects.flatMap((each) => each.repos);
   return pickedScope(prefs, projects)?.repos ?? projects.filter((each) => inside(each.id)).flatMap((each) => each.repos);
+}
+
+/**
+ * Whether a folder's search of `repos` is sure to list a chat's pull request, as its account's own: it shows before the
+ * host's index has it. `accounts`: those signed in, each `forge:host:login`, as Rust's `host @ scopes` gives them.
+ */
+export function ownPulls(prefs: PullFolderPrefs, repos: readonly string[], accounts: readonly string[] = []): (pull: LivePull) => boolean {
+  const pick = prefs.account?.trim().toLowerCase();
+  const all = accounts.map((each) => {
+    const key = each.toLowerCase(), from = key.indexOf(":"), to = key.lastIndexOf(":");
+    return { key, forge: key.slice(0, from), host: key.slice(from + 1, to), login: key.slice(to + 1) };
+  });
+  const mine = pick ? all.filter(({ key, forge, login }) => [key, `${forge}:${login}`, login].includes(pick)) : all;
+  // Where a pick names several, only Rust can tell which it searches as.
+  if (prefs.query?.trim() || prefs.filter === "review" || (pick && mine.length > 1)) return () => false;
+  return ({ ref, url, author }) => {
+    const host = normPullRef(ref, url).split("/")[0];
+    return mine.some((each) => each.host === host && each.login === author?.toLowerCase()) && (!repos.length || inPullRepos(ref, repos));
+  };
 }
 
 /** The chats whose pull requests a folder can list, `picked` its one project; a worker's go where its lead is, after the leads' own. */

@@ -7,7 +7,7 @@ use super::super::query::search_row;
 use super::super::repo::{hosted_slug, split_pr_url};
 use super::super::view::{keep, read_kept};
 use super::super::{Pr, Repo};
-use super::{KEPT, kept_key, path};
+use super::{KEPT, folders::pages_in, kept_key, path};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -352,12 +352,13 @@ fn merge_query(
                 );
             }
             let page = page_rows(list, ctx.home);
+            let pages = (ctx.after.and(was.as_ref())).map_or(pages_in(data), |w| pages_in(w) + 1);
             let prs = match ctx.after {
                 Some(_) => dedup_rows(kept_rows(&was).chain(page), ctx.home),
                 None => dedup_rows(page, ctx.home),
             };
             (
-                json!({"query": query, "okAt": ctx.started_at, "error": null, "authIssue": null, "prs": prs, "next": next_cursor(list)}),
+                json!({"query": query, "okAt": ctx.started_at, "error": null, "authIssue": null, "prs": prs, "next": next_cursor(list), "pages": pages}),
                 true,
             )
         }
@@ -392,7 +393,7 @@ fn cursor_matches(was: Option<&Value>, cursor: &str) -> bool {
     !cursor.is_empty() && was.and_then(|w| w["next"].as_str()) == Some(cursor)
 }
 
-fn next_cursor(list: &Value) -> Option<&str> {
+pub(super) fn next_cursor(list: &Value) -> Option<&str> {
     let info = &list["pageInfo"];
     (info["hasNextPage"] == true)
         .then(|| info["endCursor"].as_str().filter(|s| !s.is_empty()))

@@ -24,7 +24,7 @@ import { pinPlace } from "./pin-store";
 import { stepIn } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
 import { inPullRepos, inTrouble, livePulls, type LivePull, normPullRef, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
-import { pickedScope, pullChats, pullRepos } from "../../../shared/live-pulls";
+import { ownPulls, pickedScope, pullChats, pullRepos } from "../../../shared/live-pulls";
 import { pastedRef } from "../../../shared/prs";
 import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
 
@@ -73,8 +73,8 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
   }, [on, accountScoped, search.found?.prs, chats]);
   const seen = useSeenPrs(candidateRefs, on && !accountScoped);
   const pulls = useMemo(
-    () => livePulls(chats, search.found?.prs ?? [], prefs, { rowAt: search.rowAt, seen, mine: { logins: scopes?.accounts ?? [], repos } }),
-    [chats, search.found?.prs, prefs, search.rowAt, seen, scopes, repos],
+    () => livePulls(chats, search.found?.prs ?? [], prefs, { rowAt: search.rowAt, seen, own: ownPulls(prefs, repos, scopes?.accountKeys), wholeAt: search.hasMore ? null : search.found?.okAt }),
+    [chats, search.found, search.hasMore, prefs, search.rowAt, seen, scopes, repos],
   );
   const stale = staleWords(search.found?.authIssue, search.found?.error);
   const read = Boolean(scopes && (!query || search.loaded));

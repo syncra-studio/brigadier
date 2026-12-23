@@ -422,22 +422,14 @@ export const dismissArgs = (pull: LivePull): string[] => [
 
 /** Fresh PR detail read from hover/page (`sawPr`), applied to matching rows in live folders when newer. */
 export type SeenPull = { row: PrRow; at: number; sha?: string; failed: number; failedCheckItems?: { name: string; url?: string | null }[]; asked?: boolean };
-/** `mine`: the accounts signed in, as Rust's `host @ scopes` names them, and the repositories the folder searches. */
-export type LivePullExtra = { rowAt?: Readonly<Record<string, number>>; seen?: ReadonlyMap<string, SeenPull>; mine?: { logins: readonly string[]; repos: readonly string[] } };
+/** `own`: whether the search is sure to list a chat's pull request (`ownPulls`); `wholeAt`: when it last listed all it finds, null while it hasn't. */
+export type LivePullExtra = { rowAt?: Readonly<Record<string, number>>; seen?: ReadonlyMap<string, SeenPull>; own?: (pull: LivePull) => boolean; wholeAt?: number | null };
 
-/** Whether the folder's search is sure to list a chat's pull request, as its account's own: it shows before the host's index has it. */
-function isOwn(pull: LivePull, prefs: PullFolderPrefs, mine: LivePullExtra["mine"]): boolean {
-  if (!mine || !pull.author || prefs.query?.trim() || prefs.filter === "review" || (mine.repos.length && !inPullRepos(pull.ref, mine.repos))) return false;
-  const author = pull.author.toLowerCase(), host = normPullRef(pull.ref, pull.url).split("/")[0];
-  // `login`, or `forge:host:login` where two hosts share one.
-  return (prefs.account?.trim() ? [prefs.account.trim()] : mine.logins).some((each) => {
-    const parts = each.toLowerCase().split(":");
-    return parts.at(-1) === author && (parts.length < 3 || parts.slice(1, -1).join(":") === host);
-  });
-}
+/** Proposed: how long a host's search may take to list a pull request just made, merged or closed. */
+const INDEX_MS = 3 * 60_000;
 
 /** A folder's pull requests: its search's rows enriched with chats and fresh hover reads (unscoped folders only), less dismissed, most urgent first. */
-export function livePulls(chats: Pick<Row, "id" | "prs">[], found: PrRow[], prefs: PullFolderPrefs, extra?: LivePullExtra): LivePull[] {
+export function livePulls(chats: Pick<Row, "id" | "prs" | "worker">[], found: PrRow[], prefs: PullFolderPrefs, extra?: LivePullExtra): LivePull[] {
   const states = normalizePullStates(prefs.states);
   const accountScoped = Boolean(prefs.account?.trim());
   const narrowed = Boolean(prefs.query?.trim() || accountScoped) || !states.includes("open") || prefs.filter === "review" || prefs.filter === "authored";
@@ -453,9 +445,11 @@ export function livePulls(chats: Pick<Row, "id" | "prs">[], found: PrRow[], pref
   for (const pr of found) { const p = ofSearch(pr, prefs.filter === "review"); const k = normPullRef(p.ref, p.url); put(k, p, extra?.rowAt?.[k] ?? 0, true); }
   for (const row of chats)
     for (const p of (row.prs?.prs ?? []).flatMap((pr) => ofChat(pr, row.id))) {
-      const own = isOwn(p, prefs, extra?.mine);
-      // One account's folder takes no other account's.
-      if (own || !accountScoped) put(normPullRef(p.ref, p.url), p, row.prs?.okAt ?? 0, own || !narrowed);
+      const own = extra?.own?.(p) ?? false, at = row.prs?.okAt ?? 0, wholeAt = extra?.wholeAt ?? 0;
+      // Its own, missing from a whole search newer than the chat's read, no longer matches: only one just made, merged or closed may still be on its way there.
+      const gone = at < wholeAt && ((p.state === "open" ? p.createdAtMs : p.updatedAtMs) ?? 0) + INDEX_MS < wholeAt;
+      // One account's folder takes no other account's, and a worker adds only its account's own.
+      if (own || !accountScoped) put(normPullRef(p.ref, p.url), p, at, own ? !gone : !narrowed && !row.worker);
     }
   if (!accountScoped) {
     for (const [key, pull] of by) {

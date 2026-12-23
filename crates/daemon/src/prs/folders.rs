@@ -76,7 +76,7 @@ pub(super) fn poll(data: &Path, state: &Shared) {
         if let Ok(Err(e)) = &read {
             eprintln!("brigadierd: pull requests folders: {e}");
         }
-        let searches = read.ok().and_then(Result::ok).unwrap_or(0);
+        let requests = read.ok().and_then(Result::ok).unwrap_or(0);
         if wrote {
             // Writes close together share the next pass, which also finds what the host's search had
             // yet to list.
@@ -86,7 +86,7 @@ pub(super) fn poll(data: &Path, state: &Shared) {
         let mut passes = lock(&PASSES);
         passes.running = false;
         passes.ended = Some(Instant::now());
-        passes.wait = SHOWN.max(EACH * searches);
+        passes.wait = SHOWN.max(EACH * requests);
         drop(passes);
         // One written meanwhile is read now.
         super::poke();
@@ -120,7 +120,8 @@ fn is_rate_limited(kept: &serde_json::Value, now: u64) -> bool {
             .is_some_and(|until| until > now)
 }
 
-/// Reads the active folders' searches that are due, all of them once a PR was `wrote`; how many are active.
+/// Reads the active folders' searches that are due, all of them once a PR was `wrote`; how many requests they take
+/// at least.
 fn refresh(data: &Path, state: &Shared, wrote: bool) -> std::io::Result<u32> {
     if !has_subs(state) {
         return Ok(0);
@@ -208,6 +209,7 @@ fn refresh(data: &Path, state: &Shared, wrote: bool) -> std::io::Result<u32> {
     let review_dir = host::dir(data, host::REVIEW);
     let now = now_ms();
     let mut seen: HashSet<String> = HashSet::new();
+    let mut pages = 0u32;
     let mut by_account: Vec<(Option<String>, Vec<String>)> = Vec::new();
     for (space, prefs) in &folder_prefs {
         let here = by_space.get(*space).map_or(&[][..], Vec::as_slice);
@@ -238,6 +240,7 @@ fn refresh(data: &Path, state: &Shared, wrote: bool) -> std::io::Result<u32> {
                 continue;
             }
             let kept = host::kept_search(&review_dir, &key);
+            pages += kept["pages"].as_u64().unwrap_or(1) as u32;
             if is_rate_limited(&kept, now) {
                 continue;
             }
@@ -269,13 +272,13 @@ fn refresh(data: &Path, state: &Shared, wrote: bool) -> std::io::Result<u32> {
             if !has_subs(state) {
                 return Ok(0);
             }
-            if host::search_waits(&query, pr.account.as_deref(), &limited_hosts) {
+            if host::search_waits(data, &query, pr.account.as_deref(), &limited_hosts) {
                 continue;
             }
             let key = host::kept_key(&query, pr.account.as_deref());
             lock(&PASSES).tried.insert(key, Instant::now());
             // Search one query at a time so one query's partial error never attaches to another folder.
-            let found = pr.search(&[query.as_str()], None)?;
+            let found = pr.search_again(&query)?;
             if let Some(entry) = found.first()
                 && entry["authIssue"]["kind"] == "rate_limited"
                 && let Some(host) = entry["authIssue"]["host"]
@@ -286,5 +289,5 @@ fn refresh(data: &Path, state: &Shared, wrote: bool) -> std::io::Result<u32> {
             }
         }
     }
-    Ok(seen.len() as u32)
+    Ok(pages)
 }
