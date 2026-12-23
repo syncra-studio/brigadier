@@ -1,10 +1,10 @@
 // The composer's kind icons, as the desktop's composer/kind-icons.tsx, tools.tsx and model-picker.tsx ProviderMark draw
 // them, from the desktop's own icon files [D98, D99].
 import { SvgXml } from "react-native-svg";
-import { Chat, CodeSquareSlash, Desktop, File, Folder, Globe, Mcp, StickyNote, ToolsSkills } from "../../../app/ui/src/icons";
+import { ArrowCurvedRight, Chat, CodeSquareSlash, Desktop, File, Folder, Globe, Mcp, StickyNote, ToolsSkills } from "../../../app/ui/src/icons";
 import { Plugin } from "../../../app/ui/src/icons/settings";
 import { Grid, ImageSquare, Search } from "../../../app/ui/src/icons/tab";
-import { Terminal } from "../../../app/ui/src/icons/thread";
+import { RobotHead, Terminal, Tools } from "../../../app/ui/src/icons/thread";
 import { TeamGlyph, WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { color, colorOf, spacing } from "../theme";
 import type { Command, Mention } from "./Menus";
@@ -41,6 +41,14 @@ export function CommandSymbol({ command }: { command: Command }) {
   if (command.icon?.startsWith("<svg")) return <ProviderMark mark={command.icon} size={20} />;
   const Icon = command.kind === "tool" ? (TOOL_ICONS[command.id] ?? ToolsSkills) : command.kind === "skill" ? ToolsSkills : command.kind === "command" ? CodeSquareSlash : Mcp;
   return <Icon width={20} height={20} color={COMMAND_TONES[command.kind]} />;
+}
+
+const SECTION_ICONS: Record<string, typeof File> = { command: CodeSquareSlash, skill: ToolsSkills, tool: Tools, mcp: Mcp, prompt: Mcp, note: StickyNote, direct: ArrowCurvedRight, chat: Chat, tab: Globe };
+/** A menu section's icon, as its rows' where they share one; `from:`, another agent's. */
+export function SectionSymbol({ id }: { id: string }) {
+  if (id === "worker") return <TeamGlyph />;
+  const Icon = SECTION_ICONS[id] ?? (id.startsWith("from:") ? RobotHead : Folder);
+  return <Icon width={20} height={20} color={id === "note" ? color.warning : (COMMAND_TONES[id as Command["kind"]] ?? color.mutedForeground)} />;
 }
 
 const MENTION_ICONS: Partial<Record<Mention["type"], typeof File>> = { chat: Chat, tab: Globe, plugin: Plugin, folder: Folder, note: StickyNote };

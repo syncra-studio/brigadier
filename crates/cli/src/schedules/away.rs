@@ -1,10 +1,11 @@
-//! A scheduled run's asks, with nobody at the computer to answer them.
+//! A scheduled run with nobody at the computer: its asks, and its one chat stuck on the last run.
 
 use super::{MIN, Schedule, read, runs::Run};
-use crate::control;
+use crate::overnight::{BEGIN_MS, JOBS_MS, SILENT_MS, halt};
+use crate::{control, owner, sessions};
 use brigadier_core as core;
-use brigadier_frames::log;
-use serde_json::Value;
+use brigadier_frames::{log, procs};
+use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
@@ -59,4 +60,78 @@ fn on_run(data: &Path, id: &str) -> Option<Schedule> {
     let ran = |r: &Run| r.session.as_deref() == Some(&chat) && r.turn.as_deref() == Some(turn);
     let saved = read(data).ok()?;
     saved.schedules.into_iter().find(|s| s.runs.iter().any(ran))
+}
+
+/// Whether chat `sid` is still on its last run. A schedule's `one` chat that's stuck isn't: its next
+/// run goes on in it.
+pub(super) fn busy(data: &Path, sid: &str, one: bool, all: &[procs::Proc]) -> bool {
+    sessions::working(data, sid, all) && !(one && stuck(data, sid, all).is_some())
+}
+
+/// Why a busy chat won't get on by itself, as its turn's stop is logged `by`: "unanswered" (it waits
+/// on a user who isn't there), "overnight" (it hung), or "" for no turn, only background jobs left
+/// running. By Overnight's own waits.
+fn stuck(data: &Path, sid: &str, all: &[procs::Proc]) -> Option<&'static str> {
+    let dir = core::session_dir(data, sid);
+    let f = core::fold(&dir, true).ok()?.fold;
+    let live = core::fold::live(&f, owner::state(data, sid), &dir, all);
+    if live.owner == core::fold::Owner::Frozen {
+        return None;
+    }
+    let waited = |since: u64| log::now_ms().saturating_sub(since.max(log::woke_ms()));
+    let Some(turn) = f.turn.as_ref() else {
+        let ended = f.last.as_ref().and_then(|l| l["ts"].as_u64())?;
+        return (waited(ended) >= JOBS_MS).then_some("");
+    };
+    let row = core::fold::status(&f, &live);
+    let asked = match turn.asks.is_empty() {
+        true => f.last_out,
+        false => turn.asked_at,
+    };
+    let silent = row["reason"]["silent_ms"].as_u64().unwrap_or(SILENT_MS);
+    match row["state"].as_str()? {
+        "waiting_answer" if waited(asked) >= SILENT_MS => Some("unanswered"),
+        "stalled" if silent >= SILENT_MS => Some("overnight"),
+        "no_turn_started" if row["reason"].as_u64()? >= BEGIN_MS => Some("overnight"),
+        _ => None,
+    }
+}
+
+/// Readies a schedule's one chat for its next run: a stuck turn is stopped, never answered, and a
+/// worktree removed by hand is put back.
+pub(super) fn make_ready(data: &Path, sid: &str) -> io::Result<()> {
+    let dir = core::session_dir(data, sid);
+    let all = procs::all();
+    if sessions::working(data, sid, &all) {
+        let by = stuck(data, sid, &all);
+        if let Some(by) = by.filter(|by| !by.is_empty()) {
+            halt(data, sid, by)?;
+        }
+        // Sent to an open turn, the message would answer its question.
+        if by.is_none() || !core::fold(&dir, true)?.fold.turn.is_none() {
+            return Err(io::Error::other(
+                "Its chat is still working on the last run.",
+            ));
+        }
+        // What came of the last run, while its turn is still its chat's last.
+        super::settle(data)?;
+    }
+    if gone(&dir) {
+        // What's left of its agent runs in the folder that's gone.
+        let _ = owner::call(data, sid, json!({"op": "stop", "by": "idle"}));
+        let all = procs::all();
+        core::worktrees::restore_missing(data, sid, &|s| sessions::working(data, &s.id, &all))?;
+    }
+    Ok(())
+}
+
+/// Whether the worktree its chat has isn't there.
+fn gone(dir: &Path) -> bool {
+    core::worktrees::folder(dir).is_some_and(|p| !p.exists())
+}
+
+/// Whether chat `sid`'s worktree is gone and all its work with it, so no run can go on there.
+pub(super) fn lost(data: &Path, sid: &str) -> bool {
+    let dir = core::session_dir(data, sid);
+    gone(&dir) && matches!(core::worktrees::unrestorable(&dir), Ok(true))
 }

@@ -3,7 +3,7 @@
 // on the computer; no live canvas, cursors or element picking here.
 import { useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { agentState, featureId, features, FRAME_STATE, frameName, frameTag, pinState, statusWords } from "../../../app/shared/board";
+import { agentState, featureId, features, FRAME_STATE, frameName, frameTag, frameWork, frameWords, pinState, statusWords } from "../../../app/shared/board";
 import { boardStatus, type Board } from "../../../app/shared/mockup";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import { Check } from "../../../app/ui/src/icons";
@@ -32,17 +32,18 @@ function Frames({ board }: { board: Board }) {
         <ScrollView horizontal pagingEnabled contentOffset={{ x: at * width, y: 0 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}>
           {board.frames.map((f, i) => {
             const picture = pictures[i];
-            const step = f.state === "drawing" ? [f.step, f.of ? `${f.drawn} of ${f.of}` : ""].filter(Boolean).join(", ") : "";
+            const count = f.state === "drawing" && f.of ? `${f.drawn} of ${f.of}` : "";
+            const words = frameWords(board, f) || FRAME_STATE[f.state];
             return (
               <View key={f.id} style={{ width, gap: space(2) }}>
                 {picture ? (
-                  <ThreadImage {...picture} set={set} style={s.shot} />
+                  <ThreadImage {...picture} set={set} style={[s.shot, f.state === "drawing" && s.changing]} />
                 ) : (
-                  <View style={[s.shot, s.stage]}>{f.state === "drawing" ? <Spinning words={`Drawing ${f.name}`} /> : <Text style={st.note}>{FRAME_STATE[f.state]}</Text>}</View>
+                  <View style={[s.shot, s.stage]}>{frameWork(board, f) === "working" ? <Spinning words={words} /> : <Text style={st.note}>{words}</Text>}</View>
                 )}
                 <View style={s.meta}>
                   <Text style={st.heading} numberOfLines={1}>{f.name}</Text>
-                  <Text style={st.note} numberOfLines={2}>{[frameTag(f), FRAME_STATE[f.state], step].filter(Boolean).join(" · ")}</Text>
+                  <Text style={st.note} numberOfLines={2}>{[frameTag(f), words, count].filter(Boolean).join(" · ")}</Text>
                 </View>
               </View>
             );
@@ -131,6 +132,7 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
 
 const s = StyleSheet.create({
   shot: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.control },
+  changing: { opacity: 0.45 },
   stage: { alignItems: "center", justifyContent: "center", backgroundColor: color.mockupStage },
   meta: { paddingHorizontal: space(1), gap: 2 },
   page: { textAlign: "center", marginTop: space(2) },

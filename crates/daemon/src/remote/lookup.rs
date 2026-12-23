@@ -12,6 +12,30 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+/// The `@` menu: chats, workers, tabs, notes, plugins, and the checkout's files and folders
+/// as git lists them; any other path is taken out of the reply (`bridge`).
+pub(super) fn mention(
+    cx: &Ctx,
+    req: &Value,
+    out: &mut Map<String, Value>,
+) -> Result<&'static [&'static str], Fail> {
+    for key in ["q", "part"] {
+        match &req[key] {
+            Value::Null => {}
+            Value::String(v) => drop(out.insert(key.into(), v.clone().into())),
+            _ => return Err(REFUSED),
+        }
+    }
+    // Home's draft's project, as `commands @home --project` takes it; a session's is its own.
+    if let Some(p) = req.get("project") {
+        (req["owner"] == "@home").then_some(()).ok_or(REFUSED)?;
+        cx.project(p.as_str().ok_or(REFUSED)?)?;
+        out.insert("project".into(), p.clone());
+    }
+    out.insert("phone".into(), true.into());
+    Ok(&["q", "part", "owner", "project"])
+}
+
 /// `paths {owner, paths}` (D81): which of an answer's words are the session's files and folders, for
 /// the desktop's chips [D251], a path outside its checkout (whole, `~`, or one leading out of it)
 /// too: power (e), every paired phone's [D55]. Each asked once, no git here: this runs

@@ -214,6 +214,8 @@ pub struct Thread {
     streaming: Option<usize>,
     /// The thought still being written, by index, until its whole text comes [D6].
     thinking: Option<usize>,
+    #[serde(default)]
+    steps: changes::Steps,
 }
 
 impl Thread {

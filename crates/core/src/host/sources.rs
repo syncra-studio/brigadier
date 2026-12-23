@@ -33,6 +33,35 @@ impl AccountSource {
     pub(super) fn key(&self) -> String {
         format!("{}:{}:{}", self.forge.as_str(), self.host, self.login)
     }
+
+    /// Its host, with no repository named.
+    pub(super) fn home(&self) -> Repo {
+        let kind = match self.forge {
+            Forge::GitHub => Kind::GitHub,
+            Forge::GitLab => Kind::GitLab,
+            Forge::Bitbucket => Kind::Bitbucket,
+        };
+        Repo {
+            kind,
+            host: self.host.clone(),
+            path: String::new(),
+        }
+    }
+
+    fn is_picked(&self, pick: Selector<'_>) -> bool {
+        match pick {
+            Selector::Exact { forge, host, login } => {
+                self.forge == forge
+                    && self.host.eq_ignore_ascii_case(host)
+                    && self.login.eq_ignore_ascii_case(login)
+            }
+            Selector::ForgeLogin { forge, login } => {
+                self.forge == forge && self.login.eq_ignore_ascii_case(login)
+            }
+            Selector::Bare(login) => self.login.eq_ignore_ascii_case(login),
+            Selector::Invalid => false,
+        }
+    }
 }
 
 pub(super) enum ResolvedSource {
@@ -195,9 +224,21 @@ pub(super) fn list(data: &Path) -> Vec<AccountSource> {
     out
 }
 
+/// The signed-in accounts a search of `repos` as `account` reads, all of them for none.
+pub(super) fn searched(data: &Path, account: Option<&str>, repos: &[String]) -> Vec<AccountSource> {
+    let pick = account.map(parse_selector);
+    let mut out = list(data);
+    out.retain(|src| {
+        pick.is_none_or(|pick| src.is_picked(pick)) && host_matches_repos(repos, &src.host)
+    });
+    out
+}
+
 /// Build both menus from one scan. Each menu qualifies duplicate logins within its own list.
-pub(super) fn scope_accounts(data: &Path) -> (Vec<String>, Vec<String>) {
+/// Then each account whole (`forge:host:login`), as the first menu orders them.
+pub(super) fn scope_accounts(data: &Path) -> (Vec<String>, Vec<String>, Vec<String>) {
     let all = list(data);
+    let keys = all.iter().map(AccountSource::key).collect();
     let mut counts = HashMap::<String, (usize, usize)>::new();
     for src in &all {
         let (total, github) = counts.entry(src.login.to_ascii_lowercase()).or_default();
@@ -221,7 +262,7 @@ pub(super) fn scope_accounts(data: &Path) -> (Vec<String>, Vec<String>) {
         }
         accounts.push(if total > 1 { src.key() } else { src.login });
     }
-    (accounts, github)
+    (accounts, github, keys)
 }
 
 fn has_github_com_env() -> bool {
@@ -259,18 +300,7 @@ pub(super) fn resolve_search(
             }
             let mut matched: Vec<AccountSource> = candidates
                 .into_iter()
-                .filter(|src| match sel {
-                    Selector::Exact { forge, host, login } => {
-                        src.forge == forge
-                            && src.host.eq_ignore_ascii_case(host)
-                            && src.login.eq_ignore_ascii_case(login)
-                    }
-                    Selector::ForgeLogin { forge, login } => {
-                        src.forge == forge && src.login.eq_ignore_ascii_case(login)
-                    }
-                    Selector::Bare(login) => src.login.eq_ignore_ascii_case(login),
-                    Selector::Invalid => false,
-                })
+                .filter(|src| src.is_picked(sel))
                 .collect();
             if matched.is_empty() {
                 if let Selector::Exact { host, .. } = sel {

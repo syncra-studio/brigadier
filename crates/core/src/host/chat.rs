@@ -211,7 +211,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
             repo: Some(repo.clone()),
             ..super::write::page(data)
         };
-        match pr.read_for(&repo, found) {
+        match pr.without_gone(&repo, pr.read_for(&repo, found)) {
             Ok((got, partial)) => {
                 any_ok = true;
                 rows.extend(got.into_iter().map(|r| (r, read_at)));

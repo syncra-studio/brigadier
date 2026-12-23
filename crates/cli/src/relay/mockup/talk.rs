@@ -46,6 +46,13 @@ pub(super) fn redraw(b: &mut Board, frame: &str) -> bool {
     true
 }
 
+/// Whether a change to `frame` now draws a new version of it, which the thread shows where it was
+/// asked; one already being drawn takes the change in.
+pub(super) fn renews(b: &Board, frame: &str) -> bool {
+    b.frame(frame)
+        .is_some_and(|f| f.kind == "direction" && f.good && f.state != "drawing")
+}
+
 /// The lead's `tell <frame|drawing|latest|all> "<words>"`: to that frame's live agent, to those of
 /// the feature's directions being drawn now or of its newest round, or to its every live designer.
 /// A direction whose designer is gone gets a new one with it, but for `drawing` and `all`.
@@ -84,8 +91,10 @@ pub(super) fn tell(
         }
         let (mut ids, mut names) = (Vec::new(), Vec::new());
         let (mut fresh, mut held) = (Vec::new(), Vec::new());
+        let mut renewed = None;
         for frame in frames {
             let name = b.frame(&frame).map_or(frame.clone(), |f| f.name.clone());
+            let renews = renews(b, &frame);
             match live_on(b, &frame).filter(|a| a != owner) {
                 Some(id) => {
                     // One held at its limit takes nothing till the user answers its card.
@@ -106,10 +115,13 @@ pub(super) fn tell(
                 None if to != "drawing" && redraw(b, &frame) => fresh.push(frame),
                 None => continue,
             }
+            if renews {
+                renewed = Some(b.id);
+            }
             names.push(name);
         }
         if !names.is_empty() {
-            return Ok((ids, names, fresh, held));
+            return Ok((ids, names, fresh, held, renewed));
         }
         Err(if !held.is_empty() {
             "Held at its usage limit: it waits till the user answers its card.".into()
@@ -121,7 +133,7 @@ pub(super) fn tell(
             )
         })
     };
-    let (_, (ids, names, fresh, held)) = board::update(&dir, |b| {
+    let (_, (ids, names, fresh, held, renewed)) = board::update(&dir, |b| {
         if matches!(to, "all" | "drawing" | "latest") {
             let id = super::lead::feature(b, a)?.unwrap_or(b.id);
             return b.with(|b| b.id == id, |b| change(b, to));
@@ -129,6 +141,9 @@ pub(super) fn tell(
         let id = super::cmd::frame_id(b, to)?;
         b.with(|b| b.has(&id), |b| change(b, &id))
     })?;
+    if let Some(feature) = renewed {
+        super::card(data, owner, feature);
+    }
     steer_as(data, Some(owner), &ids, &words, None);
     for frame in &fresh {
         super::designers::again(data, owner, frame, &words);

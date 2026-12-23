@@ -12,21 +12,23 @@ import { SourcesCard } from "../panel/card-sources";
 import { isWorking, pickRepo, useRepoPick } from "../panel/git";
 import { daemonRun } from "../session/composer";
 import { useMark } from "../session/turn";
+import { showRow } from "../thread/place";
 import { Plan } from "../panel/plan";
 import { openPr, openReview } from "../panel/open";
 import { useSource } from "../panel/source/view";
 import { AgentsCard } from "../workers/live";
-import { SummaryPane, SURFACE, useHasSummary } from "./summary-pane";
+import { closeFloating, SummaryPane, SURFACE, useHasSummary } from "./summary-pane";
 import { openAttachment } from "./tab-store";
 
 /** Renders the plan card once the session has steps, matching the sidebar and Chat tab's working mark. */
 function PlanBody({ owner, row }: { owner: string; row: Row }) {
   const working = useMark(row, true) === "working";
-  return (
-    <section aria-label="Plan" className={cx(SURFACE, "min-h-13")}>
-      <Plan owner={owner} plan={row.plan!} working={working} />
-    </section>
-  );
+  const places = useSyncExternalStore(threadSource.subscribe, () => {
+    const session = threadSource.get();
+    return session?.id === owner ? session.steps : undefined;
+  });
+  // Floating, the summary would cover the place a step leads to.
+  return <Plan owner={owner} plan={row.plan!} working={working} places={places} surface={SURFACE} onJump={(n) => (closeFloating(owner), showRow(owner, n))} />;
 }
 
 /** The plan's own card under the summary; nothing while the session has no plan. Short of room, the summary scrolls

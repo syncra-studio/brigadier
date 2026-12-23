@@ -20,9 +20,9 @@ import { applySide, followSide, isSide, send, side, sideMacNow } from "./side";
 
 export { followSide, side, sideOlder } from "./side";
 
-/** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]; `picks`: what a new chat starts on, Rust's. */
+/** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]; `pulls`: its pull requests folders' kept searches, the same; `picks`: what a new chat starts on, Rust's. */
 /** `indexing`: while Rust rebuilds its list, the partial rows it has so far, the sidebar's alone; `rows` stays the last whole list. */
-type Lists = { rows: Row[]; indexing?: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number; picks?: ModelPicks };
+type Lists = { rows: Row[]; indexing?: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number; pulls?: number; picks?: ModelPicks };
 /** Each computer's lists by its key: `ready` while its stream is signed in; once it ends, what was shown stays, not live. */
 export const computers = store<Record<string, Lists>>({});
 const EMPTY = { rows: [], projects: [], spaces: [], folders: [], ready: false, mac: "" };
@@ -308,7 +308,7 @@ function subscribe(pk: string, partial = true) {
     sub.n = reply.n;
     // An older daemon sends none: the phone's own kept ones stand.
     if (reply.picks) rustPicks.set(pk, reply.picks as ModelPicks);
-    putList(pk, sub, Boolean(reply.indexing), { ready: true, usage: reply.usage as number | undefined, ...(reply.picks ? { picks: reply.picks as ModelPicks } : {}) });
+    putList(pk, sub, Boolean(reply.indexing), { ready: true, usage: reply.usage as number | undefined, pulls: reply.pulls as number | undefined, ...(reply.picks ? { picks: reply.picks as ModelPicks } : {}) });
   });
   sub.re = re;
 }
@@ -436,7 +436,7 @@ function onFrame(pk: string, frame: Frame) {
   sub.pullPrefs = sf.pullPrefs;
   sub.n = frame.n;
   if (frame.picks) rustPicks.set(pk, frame.picks as ModelPicks);
-  putList(pk, sub, Boolean(frame.indexing), { ready: true, usage: frame.usage, ...(frame.picks ? { picks: frame.picks as ModelPicks } : {}) });
+  putList(pk, sub, Boolean(frame.indexing), { ready: true, usage: frame.usage, pulls: frame.pulls, ...(frame.picks ? { picks: frame.picks as ModelPicks } : {}) });
 }
 
 /**

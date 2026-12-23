@@ -48,6 +48,9 @@ pub(super) static CLOSING: Mutex<()> = Mutex::new(());
 /// Throttles `end` retries while a worker still has live waking tasks.
 static END_TRY: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 const END_GAP: Duration = Duration::from_secs(10);
+/// When a worktree whose agent is gone was last looked at: one kept for its work may land later.
+static KEPT: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+const KEPT_GAP: Duration = Duration::from_secs(5 * 60);
 
 /// Ends what its finished worker left running, then, idle, its agent.
 pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
@@ -119,13 +122,24 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     if finished && !running && !retried && row["archived"].is_null() && !next {
         unbuild(data, wid, &row["items"], quiet < IDLE.as_millis() as u64);
     }
-    let idle = finished && row["child"] == true && !running && row["queue"].is_null();
-    if idle && quiet >= IDLE.as_millis() as u64 {
+    let idle = finished && !running && row["queue"].is_null();
+    let looked = || {
+        let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        (kept.as_ref().and_then(|m| m.get(wid))).is_some_and(|at| at.elapsed() < KEPT_GAP)
+    };
+    // Its agent may have ended before this, and left its worktree.
+    let holds = || {
+        row["child"] == true || !looked() && core::worktrees::present(&core::session_dir(data, wid))
+    };
+    if idle && quiet >= IDLE.as_millis() as u64 && holds() {
         let (data, wid) = (data.to_path_buf(), wid.to_string());
         std::thread::spawn(move || {
             let Ok(_one) = CLOSING.try_lock() else {
                 return;
             };
+            (KEPT.lock().unwrap_or_else(|e| e.into_inner()))
+                .get_or_insert_default()
+                .insert(wid.clone(), Instant::now());
             if let Err(e) = close(&data, &wid) {
                 eprintln!("brigadierd: closing worker {wid}'s agent: {e}");
             }
@@ -324,7 +338,8 @@ fn still(data: &Path, wid: &str) -> io::Result<bool> {
 }
 
 /// Closes a finished worker's idle agent, its host kept: nothing runs in it or will wake it. Its
-/// worktree goes with it when that loses nothing, and no worker of its own needs its folder.
+/// worktree goes with it, or after an agent already gone, when that loses nothing and no worker of
+/// its own needs its folder.
 fn close(data: &Path, wid: &str) -> io::Result<()> {
     let Some(_held) = over(data, wid)? else {
         return Ok(());
@@ -334,7 +349,7 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     let live = core::fold::live(&f, owner::state(data, wid), &dir, &procs::all());
     let quiet = fs::metadata(dir.join("log"))?.modified()?.elapsed();
     let wakes = f.pending.wakes() || !f.agents.is_empty();
-    if live.child.is_none()
+    if live.owner == core::fold::Owner::Frozen
         || (live.jobs, live.left.len()) != (0, 0)
         || !f.turn.is_none()
         || wakes
@@ -343,7 +358,9 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     {
         return Ok(());
     }
-    owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
+    if live.child.is_some() {
+        owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
+    }
     // A tab opens under the lock held here; its terminal starts after, bringing the folder back.
     let unused =
         crate::workers::records(data, wid).is_empty() && terminal::terminals(data, wid).is_empty();

@@ -1,23 +1,14 @@
-import { useState } from "react";
-
-import { Button } from "../components/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
-import { ErrorLine } from "../components/error-line";
-import { Input } from "../components/input";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { showToast } from "../components/toast";
 import { Archive, FolderOpen, Pencil, Pin, Settings, Unpin, X } from "../icons";
-import { errorText, run, store } from "../onboarding/api";
-import { openProject } from "../projects/store";
-import { pinProject, setProject, type Project } from "../projects/projects";
+import { errorText, run } from "../onboarding/api";
+import { pinProject, type Project } from "../projects/projects";
 import { openRemoveProject } from "../projects/remove";
+import { openProject } from "../settings-panel/store";
 import { MoveToSpaceItems } from "./space-menu";
 import { archiveRows } from "../sessions/archive";
 import type { SessionRow } from "./words";
 import { fileManager } from "../../../shared/files";
-
-/** The project a rename asks about. */
-const asking = store<{ project: Project } | null>(null);
 
 /** A project's actions, in this order [D29 D30]. */
 export function ProjectMenuItems({ project, chats }: { project: Project; chats: SessionRow[] }) {
@@ -33,7 +24,7 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
         {project.pinned ? <Unpin /> : <Pin />}
         {project.pinned ? "Unpin" : "Pin"}
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => asking.set({ project })}>
+      <DropdownMenuItem onClick={() => openProject(project.id, "name")}>
         <Pencil />
         Rename
       </DropdownMenuItem>
@@ -54,49 +45,5 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
         Remove
       </DropdownMenuItem>
     </>
-  );
-}
-
-/** Rename's form, mounted once by the sidebar. */
-export function ProjectAsk() {
-  const now = asking.use();
-  const close = () => asking.set(null);
-  return (
-    <Dialog open={now !== null} onOpenChange={(open) => !open && close()}>
-      <DialogContent showCloseButton={false}>{now && <RenameForm key={now.project.id} project={now.project} onClose={close} />}</DialogContent>
-    </Dialog>
-  );
-}
-
-/** The project's name, as its Settings' Name saves it. */
-function RenameForm({ project, onClose }: { project: Project; onClose: () => void }) {
-  const [value, setValue] = useState(project.name);
-  const [error, setError] = useState<string | null>(null);
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
-    const name = value.trim();
-    if (!name) return setError("Name can't be empty.");
-    if (name !== project.name) void setProject(project, { name }, ["--name", name]).catch((cause) => showToast(`Couldn't rename ${project.name}: ${errorText(cause)}`, { tone: "error" }));
-    onClose();
-  };
-  return (
-    <form onSubmit={submit} className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle>Rename project</DialogTitle>
-      </DialogHeader>
-      <div className="grid gap-1.5">
-        <label htmlFor="rename-project" className="text-xs text-muted-foreground">
-          Name
-        </label>
-        <Input id="rename-project" value={value} autoFocus aria-invalid={error !== null} onChange={(event) => setValue(event.target.value)} />
-        <ErrorLine error={error} />
-      </div>
-      <DialogFooter>
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit">Rename</Button>
-      </DialogFooter>
-    </form>
   );
 }

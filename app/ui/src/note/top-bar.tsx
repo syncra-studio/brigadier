@@ -6,7 +6,7 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
-import { ChevronDown, Copy, Folder } from "../icons";
+import { Chats, ChevronDown, Copy, Folder } from "../icons";
 import { SimpleSmile, SquarePlus } from "../icons/note";
 import { Download, Pin, Unpin } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
@@ -180,8 +180,9 @@ export function NoteFileItems({ item, pinned, sidebarPinned, project, onMove, on
 }
 
 /** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. In a tab `path` is
- *  centred over the note, its tools at the end after `saved`, up once an edit is kept. */
-export function NoteTopBar({ path, saved, content, getContent, name, listing, editor, sidebarPinned, project, active, onMove, onSidebarPin, onList, onRename, onDelete }: { path?: ReactNode; saved?: boolean; content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; project: string; active: boolean; onMove?: (to: string) => void; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
+ *  centred over the note, its tools at the end after `saved`, up once an edit is kept. `page`: on the Notes page,
+ *  whose list has Undo, so Delete doesn't ask. */
+export function NoteTopBar({ path, saved, content, getContent, name, listing, editor, sidebarPinned, project, active, page, onMove, onSidebarPin, onList, onRename, onDelete }: { path?: ReactNode; saved?: boolean; content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; sidebarPinned?: boolean; project: string; active: boolean; page?: { back: ReactNode; pinned: boolean; onPin?: () => void; onBeside?: () => void }; onMove?: (to: string) => void; onSidebarPin?: () => void; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const renaming = useRef(false);
@@ -213,8 +214,19 @@ export function NoteTopBar({ path, saved, content, getContent, name, listing, ed
               <DropdownMenuSeparator />
             </>
           )}
+          {page?.onBeside && (
+            <>
+              <DropdownMenuItem className={item} onClick={page.onBeside}>
+                <Chats aria-hidden />
+                Open beside the chat
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <NoteFileItems
             item={item}
+            pinned={page?.pinned}
+            onPin={page?.onPin}
             sidebarPinned={sidebarPinned}
             onSidebarPin={onSidebarPin}
             project={project}
@@ -222,7 +234,7 @@ export function NoteTopBar({ path, saved, content, getContent, name, listing, ed
             onRename={onRename && (() => (renaming.current = true))}
             onCopy={() => void copyNote(getContent ? getContent() : content).then(setNotice)}
             onDownload={() => downloadNote(getContent ? getContent() : content, name)}
-            onDelete={() => setDeleting(true)}
+            onDelete={() => (page ? void onDelete() : setDeleting(true))}
           />
         </DropdownMenuContent>
       </DropdownMenu>
@@ -260,7 +272,7 @@ export function NoteTopBar({ path, saved, content, getContent, name, listing, ed
   if (!path) return <div data-slot="note-top-bar" className="note-top-bar">{tools}</div>;
   const said = notice ?? (saved && "Saved in Notes");
   return (
-    <PathBar slot="note-top-bar" end={<>{said && <span role="status" className="min-w-0 truncate px-1.5 text-xs text-muted-foreground">{said}</span>}{tools}</>}>
+    <PathBar slot="note-top-bar" start={page?.back} end={<>{said && <span role="status" className="min-w-0 truncate px-1.5 text-xs text-muted-foreground">{said}</span>}{tools}</>}>
       {path}
     </PathBar>
   );

@@ -3,7 +3,7 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 
 import { featureId, features } from "../../../shared/board";
-import { boardStatus, statusWaits, type Board, type BoardEl, type BoardFrame } from "../../../shared/mockup";
+import type { Board, BoardEl, BoardFrame } from "../../../shared/mockup";
 
 /** A picked thing of a frame's page; an empty selector is the whole frame. */
 export type Chip = BoardEl;
@@ -21,8 +21,6 @@ export type View = {
   full: Record<number, string | null>;
   /** Last interacted/focused frame id per app area (feature id), for focus_set and Esc. */
   focused: Record<number, string | null>;
-  /** Per-feature unread dot: lit when that area came to wait on the user while not in front. */
-  unseen: Record<number, boolean>;
   /** Pending "More ideas" request per app area. */
   ideasPending: Record<number, boolean>;
   /** The whole chat is open over the canvas, not its composer alone. */
@@ -46,7 +44,6 @@ const fresh = (): View => ({
   hover: null,
   full: {},
   focused: {},
-  unseen: {},
   ideasPending: {},
   chat: false,
   reading: null,
@@ -87,37 +84,9 @@ const pushed = new Map<string, Board | null>();
 /** Rust's push: a board, or null once there's none. Undefined is a frame that didn't carry one. */
 export function setBoard(session: string, board: Board | null | undefined): void {
   if (board === undefined || pushed.get(session) === board) return;
-  const was = boards.get(session);
   pushed.set(session, board);
-  const now = board && dressed(board);
-  boards.set(session, now);
-  if (!was) return notify();
-  const before = new Map(features(was).map((each) => [featureId(each), boardStatus(each).phase]));
-  const after = features(now);
-  const unseen = { ...viewOf(session).unseen };
-  let unseenChanged = false;
-  for (const each of after) {
-    const fid = featureId(each);
-    const prev = before.get(fid);
-    const next = boardStatus(each).phase;
-    if (next !== prev) {
-      if (statusWaits(boardStatus(each))) {
-        unseen[fid] = true;
-        unseenChanged = true;
-      } else if (unseen[fid]) {
-        unseen[fid] = false;
-        unseenChanged = true;
-      }
-    }
-  }
-  for (const fid of before.keys()) {
-    if (!after.some((each) => featureId(each) === fid) && unseen[fid]) {
-      delete unseen[fid];
-      unseenChanged = true;
-    }
-  }
-  if (unseenChanged) setView(session, { unseen });
-  else notify();
+  boards.set(session, board && dressed(board));
+  notify();
 }
 
 /** Every feature of the session's board, whichever is shown; a stable value while nothing changed. */

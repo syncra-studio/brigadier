@@ -130,19 +130,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("query", &text)?;
             &["before", "after", "n", "limit", "query"]
         }
-        // The `@` menu: chats, workers, tabs, notes, plugins, and the checkout's files and folders
-        // as git lists them; any other path is taken out of the reply (`bridge`).
-        "mention" => {
-            copy("q", &text)?;
-            // Home's draft's project, as `commands @home --project` takes it; a session's is its own.
-            if let Some(p) = req.get("project") {
-                (req["owner"] == "@home").then_some(()).ok_or(REFUSED)?;
-                cx.project(p.as_str().ok_or(REFUSED)?)?;
-                out.insert("project".into(), p.clone());
-            }
-            out.insert("phone".into(), true.into());
-            &["q", "owner", "project"]
-        }
+        "mention" => super::lookup::mention(cx, req, &mut out)?,
         "paths" => super::lookup::paths(cx, req, &mut out)?,
         // The sidebar's search over message text, read only: what its hits name, the phone lists.
         "search" => {
@@ -403,6 +391,13 @@ fn run(
             f.get("--effort").map(plain).transpose()?;
         }
         "commands" => match a(1)? {
+            // A pick of its `/` or `@` menu, for the likely picks: only an id, never a path.
+            id if n == 4 && a(2)? == "picked" => {
+                if id != "@home" {
+                    cx.visible(id)?;
+                }
+                words(a(3)?)?;
+            }
             "@home" => {
                 let f = Flags::parse(rest(2), &[("--backend", true), ("--project", true)])?;
                 plain(f.get("--backend").ok_or(REFUSED)?)?;

@@ -8,6 +8,7 @@
 //! one) [D256, D426], and those its own commands looked at in detail, in any repository on its
 //! server [D213]; open ones first, then by recency. A folder chat's own are only those it looked at (`chat`).
 
+mod gone;
 mod keep;
 mod state;
 
@@ -73,7 +74,7 @@ impl Pr {
         if let Ok((ref rows, None)) = read {
             self.note_unresolved(repo, &found, &attached, rows);
         }
-        Some(self.keep_at(read, started, false))
+        Some(self.keep_at(self.without_gone(repo, read), started, false))
     }
 
     pub(super) fn read_for(&self, repo: &Repo, found: Vec<Key>) -> Read {
@@ -374,7 +375,7 @@ impl Pr {
             let _ = super::create::resolved_attached(&self.dir, &kept(&self.dir));
         }
         let listed = read.is_ok();
-        let kept = self.keep_at(read, started, false);
+        let kept = self.keep_at(self.without_gone(repo, read), started, false);
         listed.then(|| kept["prs"].clone())
     }
 

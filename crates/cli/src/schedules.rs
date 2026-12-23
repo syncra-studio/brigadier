@@ -1,4 +1,5 @@
-//! `schedule [list | add <json> | edit <id> <json> | on|off|archive|unarchive|run|delete <id>]`:
+//! `schedule [list | add <json> [--after <id>] | edit <id> <json> | on|off|archive|unarchive|run <id>
+//! | holds <id> | delete <id> [--chats [--unmerged <chat>]…]]`:
 //! scheduled chats, each a saved New chat and a time, kept in `schedules.json` in the data folder
 //! across every project. The daemon's pass starts each one due as an ordinary new session, or as
 //! the next message of the one chat its runs share, so every agent works. Times are the computer's local time. Every change
@@ -18,13 +19,16 @@ use std::{fs, io};
 
 pub(crate) mod agent;
 mod away;
+mod holds;
 mod runs;
 mod tidy;
 pub mod wake;
+mod when;
 pub use away::{decide, unattended};
 use runs::{Run, launch, launch_all, settle};
 pub use runs::{limits, runs_of};
 pub use tidy::tidy;
+use when::{When, check_when, local, newest, next_after};
 
 pub(crate) const MIN: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MIN;
@@ -35,20 +39,6 @@ const LATE: u64 = 2 * MIN;
 /// How often the daemon's pass reads the list.
 const EVERY: Duration = Duration::from_secs(5);
 const GONE: &str = "Its project is gone, so it was turned off.";
-
-/// When it runs, in local time: `time` "HH:MM", `days` 0 (Sunday) to 6, `at` unix ms; `every`
-/// each `hours` hours from midnight, `monthly` on `day` 1 to 28.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-enum When {
-    Once { at: u64 },
-    Hourly { minute: u32 },
-    Every { hours: u32, minute: u32 },
-    Daily { time: String },
-    Weekdays { time: String },
-    Weekly { days: Vec<u8>, time: String },
-    Monthly { day: u32, time: String },
-}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Schedule {
@@ -105,6 +95,9 @@ struct Saved {
 /// `add`'s and `edit`'s JSON: what's given changes.
 #[derive(Deserialize)]
 struct Given {
+    /// `add`'s, made by the app, so what it shows at once is the one saved; the same again adds nothing.
+    id: Option<String>,
+    on: Option<bool>,
     name: Option<String>,
     when: Option<When>,
     start: Option<Vec<String>>,
@@ -121,110 +114,6 @@ fn minutes_of(n: u64) -> io::Result<Option<u64>> {
         1..=1440 => Ok(Some(n)),
         _ => Err(io::Error::other("Pick minutes from 1 to 1440.")),
     }
-}
-
-fn local(ms: u64) -> libc::tm {
-    core::os::local_time((ms / 1000) as i64)
-}
-
-/// "HH:MM" as minutes into the day.
-fn minutes(time: &str) -> Option<u32> {
-    let (h, m) = time.split_once(':')?;
-    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
-    (h < 24 && m < 60).then_some(h * 60 + m)
-}
-
-/// The first due time after `from` (ms). A day's time the clocks skip runs at the first minute
-/// after it; one they pass twice runs the first time only.
-fn next_after(when: &When, from: u64) -> Option<u64> {
-    let first = from / MIN * MIN + MIN;
-    let all = [true; 7];
-    let (targets, days, month, look) = match when {
-        When::Once { at } => return (*at > from).then_some(*at),
-        When::Hourly { minute } => {
-            return (0..3 * 60)
-                .map(|i| first + i * MIN)
-                .find(|m| local(*m).tm_min as u32 == *minute);
-        }
-        When::Every { hours, minute } => {
-            let each = (0..24).step_by((*hours).max(1) as usize);
-            (each.map(|h| h * 60 + minute).collect(), all, None, 2)
-        }
-        When::Daily { time } => (vec![minutes(time)?], all, None, 9),
-        When::Weekdays { time } => {
-            let on = [false, true, true, true, true, true, false];
-            (vec![minutes(time)?], on, None, 9)
-        }
-        When::Weekly { days, time } => {
-            let mut on = [false; 7];
-            days.iter().for_each(|d| on[*d as usize % 7] = true);
-            (vec![minutes(time)?], on, None, 9)
-        }
-        When::Monthly { day, time } => (vec![minutes(time)?], all, Some(*day as i32), 32),
-    };
-    let hm = |t: &libc::tm| (t.tm_hour * 60 + t.tm_min) as u32;
-    let day = |t: &libc::tm| (t.tm_year, t.tm_yday);
-    let start = local(from);
-    let mut prev = local(first - MIN);
-    for i in 0..look * 24 * 60 {
-        let m = first + i * MIN;
-        let now = local(m);
-        let reached = |t: u32| hm(&now) >= t && (day(&prev) != day(&now) || hm(&prev) < t);
-        let had = |t: u32| day(&now) == day(&start) && hm(&start) >= t;
-        let on = days[now.tm_wday as usize % 7] && month.is_none_or(|d| d == now.tm_mday);
-        if on && targets.iter().any(|t| reached(*t) && !had(*t)) {
-            return Some(m);
-        }
-        prev = now;
-    }
-    None
-}
-
-/// The newest due time at or before `now`, from `next`, the first one missed.
-fn newest(when: &When, next: u64, now: u64) -> u64 {
-    let mut due = next;
-    if now.saturating_sub(due) > 8 * DAY {
-        due = next_after(when, now - 8 * DAY)
-            .filter(|d| *d <= now)
-            .unwrap_or(due);
-    }
-    while let Some(n) = next_after(when, due).filter(|n| *n <= now) {
-        due = n;
-    }
-    due
-}
-
-fn check_when(when: When) -> io::Result<When> {
-    let bad = |what: &str| io::Error::other(format!("Pick a {what}."));
-    let time = |t: &String| minutes(t).map(|_| ()).ok_or_else(|| bad("time as HH:MM"));
-    match when {
-        When::Once { at } if at <= log::now_ms() => {
-            return Err(io::Error::other("Pick a time that's still to come."));
-        }
-        When::Hourly { minute } | When::Every { minute, .. } if minute >= 60 => {
-            return Err(bad("minute from 0 to 59"));
-        }
-        When::Every { hours, .. } if !(2..=12).contains(&hours) => {
-            return Err(bad("number of hours from 2 to 12"));
-        }
-        When::Monthly { day, .. } if !(1..=28).contains(&day) => {
-            return Err(bad("day of the month from 1 to 28"));
-        }
-        When::Daily { time: ref t }
-        | When::Weekdays { time: ref t }
-        | When::Monthly { time: ref t, .. } => time(t)?,
-        When::Weekly { mut days, time: t } => {
-            time(&t)?;
-            days.sort_unstable();
-            days.dedup();
-            if days.is_empty() || days.iter().any(|d| *d > 6) {
-                return Err(bad("day or more"));
-            }
-            return Ok(When::Weekly { days, time: t });
-        }
-        _ => {}
-    }
-    Ok(when)
 }
 
 /// `start`'s options as Home sends them, without its session's own; a run gets a fresh id and
@@ -258,15 +147,6 @@ fn check_start(start: Vec<String>) -> io::Result<Vec<String>> {
         }
     }
     Ok(out)
-}
-
-/// `start`'s options without what each run is told: the chat they make.
-fn setup(start: &[String]) -> Vec<&String> {
-    let told = |a: &String| a == "--text" || a == "--parts";
-    (start.iter().enumerate())
-        .filter(|(i, a)| !told(a) && (*i == 0 || !told(&start[i - 1])))
-        .map(|(_, a)| a)
-        .collect()
 }
 
 fn named(name: Option<String>, start: &[String]) -> String {
@@ -361,9 +241,11 @@ pub fn pass(data: &Path) {
                 });
                 continue;
             }
-            let last = s.runs.iter().find_map(Run::chat);
+            let one = s.chat.clone().filter(|_| s.same);
+            let same = one.is_some();
+            let last = one.or_else(|| s.runs.iter().find_map(Run::chat));
             let all = all.get_or_insert_with(procs::all);
-            if last.is_some_and(|sid| crate::sessions::working(data, &sid, all)) {
+            if last.is_some_and(|sid| away::busy(data, &sid, same, all)) {
                 s.record(Run {
                     due,
                     note: Some("working".into()),
@@ -399,7 +281,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 });
                 return Ok((true, None));
             }
-            let busy = |sid: &String| crate::sessions::working(data, sid, &procs::all());
+            let busy = |sid: &String| away::busy(data, sid, true, &procs::all());
             if s.same && s.chat.as_ref().is_some_and(busy) {
                 return Err(io::Error::other(
                     "Its chat is still working on the last run.",
@@ -416,6 +298,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         settle(data)?;
         return Ok(reply(&read(data)?));
     }
+    if cmd == "holds" {
+        let s = read(data)?
+            .schedules
+            .into_iter()
+            .find(|s| args.get(2) == Some(&s.id));
+        return Ok(json!({"ok": true, "chats": s.map_or(vec![], |s| holds::holds(data, &s))}));
+    }
+    let (mut repick, mut gone) = (None, None);
     change(data, |saved| {
         match cmd {
             "add" => {
@@ -423,11 +313,19 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     .map_err(|e| io::Error::other(format!("bad schedule: {e}")))?;
                 let when = check_when(given.when.ok_or_else(|| io::Error::other("Pick when."))?)?;
                 let start = check_start(given.start.unwrap_or_default())?;
-                saved.schedules.push(Schedule {
-                    id: format!("sch-{}", &adapters::uuid()[..8]),
+                let id = (given.id).unwrap_or_else(|| format!("sch-{}", &adapters::uuid()[..8]));
+                core::check_id(&id)?;
+                if saved.schedules.iter().any(|s| s.id == id) {
+                    return Ok((false, ()));
+                }
+                let after = crate::flag(args, "--after");
+                let at = saved.schedules.iter().position(|s| Some(&*s.id) == after);
+                let on = given.on.unwrap_or(true);
+                let new = Schedule {
+                    id,
                     name: named(given.name, &start),
-                    on: true,
-                    next: next_after(&when, now),
+                    on,
+                    next: next_after(&when, now).filter(|_| on),
                     when,
                     start,
                     same: given.same.unwrap_or_default(),
@@ -436,7 +334,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     decide: given.decide.map_or(Ok(None), minutes_of)?,
                     runs: vec![],
                     archived: false,
-                });
+                };
+                saved.schedules.insert(at.map_or(0, |i| i + 1), new);
             }
             "edit" => {
                 let given: Given = serde_json::from_str(arg(args, 3)?)
@@ -444,11 +343,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let s = find(saved, arg(args, 2)?)?;
                 if let Some(start) = given.start {
                     let start = check_start(start)?;
-                    // Its one chat was made with the old setup: the next run makes another.
-                    if setup(&start) != setup(&s.start) {
+                    // Its one chat stays where it was made: elsewhere, the next run makes another.
+                    if runs::place(&start) != runs::place(&s.start) {
                         s.chat = None;
                     }
-                    s.start = start;
+                    let was = std::mem::replace(&mut s.start, start.clone());
+                    repick = s.chat.clone().map(|chat| (chat, was, start));
                 }
                 if let Some(when) = given.when {
                     s.when = check_when(when)?;
@@ -477,10 +377,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             "off" => find(saved, arg(args, 2)?)?.turn_off(),
             "archive" | "unarchive" => find(saved, arg(args, 2)?)?.archive(cmd == "archive", now),
-            // Its chats stay.
+            // Its chats stay, but with `--chats`.
             "delete" => {
                 let id = arg(args, 2)?;
-                saved.schedules.retain(|s| s.id != id);
+                let at = saved.schedules.iter().position(|s| s.id == id);
+                gone = at.map(|i| saved.schedules.remove(i));
             }
             other => {
                 return Err(io::Error::other(format!(
@@ -490,6 +391,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         Ok((true, ()))
     })?;
+    if let Some((chat, was, start)) = repick {
+        runs::repick(data, &chat, &was, &start)?;
+    }
+    // Off the list first: no run starts in a chat on its way out.
+    if let Some(s) = gone.filter(|_| crate::has(args, "--chats")) {
+        holds::delete_chats(data, &s, args)?;
+    }
     Ok(reply(&read(data)?))
 }
 

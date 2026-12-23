@@ -8,9 +8,12 @@ import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
 import { openSearch } from "../palette/palette";
+import { isOpen, panel, stepBack } from "../settings-panel/store";
 import { keysOf, matches } from "../shortcuts";
+import { draftSpace } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
-import { canStep, stepHistory, trailBlocked, useTrail } from "./history";
+import { trailBlocked } from "./close-sheets";
+import { canStep, stepHistory, useTrail } from "./history";
 
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;
@@ -60,6 +63,12 @@ function scrollsSideways(from: Element, dx: number): boolean {
   return false;
 }
 
+/** Back and Forward by a button or key: the settings panel's own while it's open, which has no forward. */
+function step(side: -1 | 1): void {
+  if (!isOpen()) stepHistory(side);
+  else if (side < 0) stepBack();
+}
+
 /** The traffic lights' x on the titlebar row, the same in every sidebar mode [D34 D48]. */
 const LIGHTS_X = 16;
 
@@ -72,10 +81,11 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const { open, toggleSidebar } = useSidebar();
   useEffect(() => window.brigadier?.trafficLights?.(LIGHTS_X), []);
   useTrail(hash, rows);
+  const settings = panel.use().views.length + Number(draftSpace.use() !== null) > 0;
   const press = (from: "mouse" | "app", side: -1 | 1) => {
     const twin = lastPress && lastPress.from !== from && lastPress.side === side && performance.now() - lastPress.at < TWIN_MS;
     lastPress = twin ? null : { from, side, at: performance.now() };
-    if (!twin) stepHistory(side);
+    if (!twin) step(side);
   };
   // Swiping's arrow at the chat's edge, driven from here, not React state, so it tracks the fingers 1:1.
   const arrow = useRef<HTMLDivElement>(null);
@@ -122,7 +132,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       const delta = matches(event, "back") ? -1 : matches(event, "forward") ? 1 : 0;
       if (event.defaultPrevented || delta === 0) return;
       event.preventDefault();
-      stepHistory(delta);
+      step(delta);
     };
     const onMouse = (event: MouseEvent) => {
       if (event.button !== MOUSE_BACK && event.button !== MOUSE_FORWARD) return;
@@ -132,8 +142,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     const offMenu = window.brigadier?.onMenu((command) => {
       if (command === "toggle-sidebar") latest.current.toggleSidebar();
       // Peek hears its own (peek-view.tsx).
-      if (command === "back" && !peek.get()) stepHistory(-1);
-      if (command === "forward" && !peek.get()) stepHistory(1);
+      if (command === "back" && !peek.get()) step(-1);
+      if (command === "forward" && !peek.get()) step(1);
       if (command === "browser-backward") press("app", -1);
       if (command === "browser-forward") press("app", 1);
     });
@@ -226,10 +236,10 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
           <TooltipIconButton look="strip" tip={false} tooltip={open ? "Hide sidebar" : "Show sidebar"} data-slot="sidebar-toggle" className="app-no-drag" onClick={toggleSidebar}>
             {open ? <Sidebar /> : <SidebarFloatingLeft />}
           </TooltipIconButton>
-          <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} className="app-no-drag ms-auto" disabled={!canStep(-1)} onClick={() => stepHistory(-1)}>
+          <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} className="app-no-drag ms-auto" disabled={!settings && !canStep(-1)} onClick={() => step(-1)}>
             <ArrowLeft />
           </TooltipIconButton>
-          <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} className="app-no-drag" disabled={!canStep(1)} onClick={() => stepHistory(1)}>
+          <TooltipIconButton look="strip" tooltip="Forward" shortcut={keysOf("forward")[0]} className="app-no-drag" disabled={settings || !canStep(1)} onClick={() => step(1)}>
             <ArrowRight />
           </TooltipIconButton>
           <span inert={open} className="titlebar-search app-no-drag flex shrink-0">

@@ -43,6 +43,9 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
+        if kind == "plan" {
+            self.steps.wrote(&self.fold.plan.shown(), self.items.len());
+        }
         // The agent's next output ends a wait on the user [D77]; an open turn's own output settles any open limit row.
         if matches!(
             kind,
@@ -265,7 +268,7 @@ impl Thread {
                 // Brigadier's own stop for a hand-off leaves a cut waiting on its carry-on.
                 self.settle_held(item["by"] != "handoff");
                 #[rustfmt::skip] // one line: the 500-line limit
-                let stops = ["user", "pause", "lead", "rebirth", "stall", "overnight", "summary", "limit"];
+                let stops = ["user", "pause", "lead", "rebirth", "stall", "overnight", "summary", "limit", "unanswered"];
                 if let Some(by) = item["by"].as_str().filter(|b| stops.contains(b)) {
                     match self.open.as_mut() {
                         Some(o) => o.stopped_by(by, item["from"].as_str()),

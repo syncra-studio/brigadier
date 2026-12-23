@@ -145,9 +145,9 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
         Ok(_) if verb == "delete" => json!({"ok": true, "text": format!("Deleted {}.", words[1])}),
         Ok(r) => {
             let mut all = r["schedules"].as_array().into_iter().flatten();
-            // A new one is the list's last.
+            // A new one is the list's first.
             let s: Option<Schedule> = match verb {
-                "add" => all.last(),
+                "add" => all.next(),
                 _ => all.find(|s| s["id"] == words[1].as_str()),
             }
             .and_then(|s| serde_json::from_value(s.clone()).ok());
@@ -232,11 +232,13 @@ fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::Result<Vec<S
 }
 
 /// The chat that set schedule `id` up is its first run from here on: it did the task once, and it
-/// leaves its space for Scheduled as every run does.
+/// leaves its space for Scheduled as every run does. With one chat for all runs, it's that chat.
 fn adopt(data: &Path, me: &str, id: &str) -> io::Result<()> {
     super::change(data, |saved| {
         let now = log::now_ms();
-        super::find(saved, id)?.record(Run {
+        let s = super::find(saved, id)?;
+        s.chat = s.same.then(|| me.into());
+        s.record(Run {
             due: now,
             ran: Some(now),
             session: Some(me.into()),

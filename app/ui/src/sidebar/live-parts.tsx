@@ -1,4 +1,4 @@
-import { type DragEvent, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type DragEvent, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
@@ -73,19 +73,24 @@ export function Count({ children }: { children: number | string }) {
 }
 
 /** A folder's icon, its closed and open shapes one over the other: opening, its flap tips open and pops; closing, it tucks back. */
-export const FolderShape = ({ open, className }: { open: boolean; className?: string }) => (
-  <span data-open={open || undefined} className={cx("folder-flap shrink-0 text-muted-foreground", className)}>
+export const FolderShape = ({ open }: { open: boolean }) => (
+  <span data-open={open || undefined} className="folder-flap shrink-0 text-muted-foreground">
     <FolderIcon />
     <FolderOpen />
   </span>
 );
 
-/** A live folder's icon: the folder with its corner cut away for a small mark of what fills it. */
-export function LiveIcon({ live, open }: { live: Pick<Live, "kind">; open: boolean }) {
+/** Whether a live folder's rows are drawn in its card, not in a peek. */
+export const InCard = createContext(false);
+
+/** A live folder's icon, the same open and closed: the folder with its corner cut away for a small mark of what fills it. */
+export function LiveIcon({ live }: { live: Pick<Live, "kind"> }) {
   const Mark = live.kind === "runs" ? Clock : PullRequestOpen;
   return (
     <span className="relative flex shrink-0 text-muted-foreground">
-      <FolderShape open={open} className="live-cut" />
+      <span className="live-cut flex">
+        <FolderIcon />
+      </span>
       <span className="absolute -end-0.5 -bottom-0.5 flex">
         <Mark className="size-2.5" />
       </span>
@@ -96,7 +101,8 @@ export function LiveIcon({ live, open }: { live: Pick<Live, "kind">; open: boole
 /** A quiet line among a folder's rows, a step in as they are: a run that started no chat, none waiting, load more, or a read that failed (`onClick`: try again). */
 export function QuietLine({ id, depth, title, onClick, children }: { id: string; depth: number; title?: string; onClick?: () => void; children: string }) {
   return (
-    <li data-flip={`q:${id}`} data-keep-peek={onClick ? "" : undefined} title={title}>
+    // It has no menu, and a right-click on it isn't on the space behind it.
+    <li data-flip={`q:${id}`} data-keep-peek={onClick ? "" : undefined} title={title} onContextMenu={(event) => (event.preventDefault(), event.stopPropagation())}>
       {onClick ? (
         <NavRow {...stepIn(depth)} onClick={onClick}>
           <span className="truncate text-xs text-faint-foreground">{children}</span>
@@ -192,7 +198,7 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
   }, [shown, key]);
   return (
     shown && (
-      <section aria-label={title} data-live={onDragStart ? "" : undefined} className="flex flex-col">
+      <section aria-label={title} data-live={onDragStart ? "" : undefined} className="live-card flex flex-col">
         <Popover open={peek} onOpenChange={onOpenChange}>
           <ContextMenu>
             <ContextMenuTrigger
@@ -218,11 +224,11 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
               }
             >
               <NavRow aria-expanded={open} onClick={toggle} className="group-hover/row:pe-8 group-has-data-popup-open/row:pe-8">
-                <LiveIcon live={{ kind }} open={open} />
-                <span className="min-w-0 flex-1 truncate">{title}</span>
+                <LiveIcon live={{ kind }} />
+                <span className="min-w-0 flex-1 truncate font-semibold">{title}</span>
                 <span className={cx("me-0.5 flex shrink-0 items-center gap-1 empty:hidden", HIDE_ON_HOVER)}>
-                  {count != null && <Count>{count}</Count>}
                   {!open && mark}
+                  {count != null && <Count>{count}</Count>}
                 </span>
               </NavRow>
               <RowActionsSlot thread className="end-1">
@@ -241,7 +247,9 @@ export function AutoFolder({ kind, space, title, shown, ready, count, mark, menu
           </LivePeek>
         </Popover>
         <Drawer open={open} under>
-          <ul className="flex flex-col gap-px">{children}</ul>
+          <ul className="flex flex-col">
+            <InCard value>{children}</InCard>
+          </ul>
         </Drawer>
       </section>
     )

@@ -177,7 +177,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   project,
   active,
   badged = false,
-  canPin = true,
   indent = 0,
   offline = false,
   picked = false,
@@ -191,7 +190,6 @@ export const SessionRowItem = memo(function SessionRowItem({
   project: Project | undefined;
   active: boolean;
   badged?: boolean;
-  canPin?: boolean;
   /** Steps in, under its group's name and its folders'. */
   indent?: number;
   /** The daemon is gone: the mark is its last known one, dimmed. */
@@ -215,7 +213,7 @@ export const SessionRowItem = memo(function SessionRowItem({
   const title = row.title || SIDEBAR_WORDS.untitled;
   // Archived rows bring their own menu (Restore, Delete), and no menu button or Archive.
   const live = !menu && !row.archived;
-  const items = menu ?? <RowMenuItems row={row} project={canPin ? project : undefined} canPin={canPin} onRename={() => onRename(row)}/>;
+  const items = menu ?? <RowMenuItems row={row} project={project} onRename={() => onRename(row)} />;
   return (
     <ContextMenu>
       <ContextMenuTrigger

@@ -27,7 +27,7 @@ import { FeedbackBar } from "./feedback/bar";
 import { FolderDrop } from "./shell/folder-drop";
 import { keepInSidebar, useLeaving, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
-import { ProjectSettingsHost } from "./projects/settings";
+import { SettingsPanel } from "./settings-panel/panel";
 import { ImageViewerHost } from "./components/image-viewer";
 import { RowsHere, SessionThread } from "./session/thread";
 import { TabBar } from "./shell/tab-bar";
@@ -75,7 +75,7 @@ if (linked !== null) {
   history.replaceState(null, "", location.pathname + location.search);
   openSettingsRoute(linked);
 }
-// A project's settings were a page; they're a dialog now.
+// A project's settings were a page; they're a panel now.
 if (window.location.hash.startsWith("#project/")) window.location.hash = "";
 
 /** Old `#notes`, `#notes/<project>/<note>`, `#scheduled`, and `#scheduled/<id>` addresses open as tabs where the user is. */
@@ -310,13 +310,13 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
           offline={offline}
           onOpen={openSession}
         />
+        <SettingsPanel />
         <div className="content-card flex min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
         <Bars hash={hash} active={active} offline={offline} space={space} kept={kept} settled={Boolean(listed && projects)} seen={seen} name={here?.name ?? ""} />
         <FakeCaption />
         {/* In the sidebar's reach: the tour shows it. */}
         <TourHost home={home} />
       </SidebarProvider>
-      <ProjectSettingsHost />
       <RemoveProjectHost />
       <FeedbackBar />
       {/* A device's ✕ asks here, from the panel or a PiP, whatever the right panel shows. */}

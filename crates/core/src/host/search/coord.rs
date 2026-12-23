@@ -7,7 +7,7 @@ use super::super::query::search_row;
 use super::super::repo::{hosted_slug, split_pr_url};
 use super::super::view::{keep, read_kept};
 use super::super::{Pr, Repo};
-use super::{KEPT, kept_key, path};
+use super::{KEPT, folders::pages_in, kept_key, path};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -91,7 +91,7 @@ fn read_write_seq_file(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-fn current_write_seq(data: &Path) -> u64 {
+pub(super) fn current_write_seq(data: &Path) -> u64 {
     let dir = write_seq_dir(data);
     let file_seq = read_write_seq_file(&dir);
     let mut map = WRITE_SEQS.lock().unwrap_or_else(|e| e.into_inner());
@@ -292,7 +292,7 @@ fn fetch_and_commit(
         .ok();
     let all = read_kept(search_path.clone());
     let was = cached_entry(&all, &kept);
-    let (entry, persist) = merge_query(&kept, was, &read, &ctx);
+    let (entry, persist) = merge_query(&kept, was.clone(), &read, &ctx);
     if persist {
         let older = (all["queries"].as_array().into_iter().flatten())
             .filter(|q| q["query"].as_str() != Some(kept.as_str()))
@@ -302,6 +302,10 @@ fn fetch_and_commit(
             .take(KEPT)
             .collect();
         keep(&search_path, &json!({"queries": kept_all}));
+        let moved = |old: Value| ["prs", "error", "next"].iter().any(|k| old[k] != entry[k]);
+        if pr.id == super::super::REVIEW && was.is_none_or(moved) {
+            super::pulls_moved();
+        }
     }
     Ok(entry)
 }
@@ -348,12 +352,13 @@ fn merge_query(
                 );
             }
             let page = page_rows(list, ctx.home);
+            let pages = (ctx.after.and(was.as_ref())).map_or(pages_in(data), |w| pages_in(w) + 1);
             let prs = match ctx.after {
                 Some(_) => dedup_rows(kept_rows(&was).chain(page), ctx.home),
                 None => dedup_rows(page, ctx.home),
             };
             (
-                json!({"query": query, "okAt": ctx.started_at, "error": null, "authIssue": null, "prs": prs, "next": next_cursor(list)}),
+                json!({"query": query, "okAt": ctx.started_at, "error": null, "authIssue": null, "prs": prs, "next": next_cursor(list), "pages": pages}),
                 true,
             )
         }
@@ -388,7 +393,7 @@ fn cursor_matches(was: Option<&Value>, cursor: &str) -> bool {
     !cursor.is_empty() && was.and_then(|w| w["next"].as_str()) == Some(cursor)
 }
 
-fn next_cursor(list: &Value) -> Option<&str> {
+pub(super) fn next_cursor(list: &Value) -> Option<&str> {
     let info = &list["pageInfo"];
     (info["hasNextPage"] == true)
         .then(|| info["endCursor"].as_str().filter(|s| !s.is_empty()))
