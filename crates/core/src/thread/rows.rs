@@ -238,9 +238,10 @@ impl Thread {
             "browser_handoff" | "browser_handoff_done" => self.handoff(item),
             "delivered" if !self.acking.contains(&str_of("cid")) => self.delivered(&str_of("cid")),
             // An input the agent acks is applied by its reply, not by being written [D222].
-            "reply" if self.acking.remove(&str_of("id")) && item["error"].is_null() => {
-                self.delivered(&str_of("id"))
-            }
+            "reply" if self.acking.remove(&str_of("id")) => match item["error"].is_null() {
+                true => self.delivered(&str_of("id")),
+                false => self.a2ui_withdraw(&str_of("id")),
+            },
             "answer" => {
                 if let Some(&at) = self.keys.get(&key(str_of("id"))) {
                     self.items[at]["answer"] = item["text"].clone();

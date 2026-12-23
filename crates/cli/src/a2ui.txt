@@ -3,7 +3,8 @@ Pass compact single-line JSON in single quotes as one plain command (needs no ap
 
 Quick builders (preferred — auto-wire bindings, IDs, and fallbacks):
   brigadier a2ui form '{"title":"Deploy","submit":"Run","action":"deploy","fields":[{"name":"env","type":"select","label":"Environment","value":"staging","options":["staging","prod"]},{"name":"replicas","type":"slider","label":"Replicas","value":2,"min":1,"max":10},{"name":"dryRun","type":"switch","label":"Dry run","value":true},{"name":"note","type":"text","label":"Note","placeholder":"Optional"}]}'
-  Field types: text, textarea, select, radio, segmented, checkbox, switch, slider.
+  Field types: text, textarea, number, date ("YYYY-MM-DD"), time ("HH:MM"), datetime ("YYYY-MM-DDTHH:MM"), select, radio, segmented, checkbox, switch, slider. Dates and times take min and max; a number with both is a slider.
+  Every form gets a Skip button by itself: never add one.
   Options: ["a","b"] or [{"label":"A","value":"a"}]. Optional: id, description, required (true or msg), fallback.
 
   brigadier a2ui table '{"title":"Packages","searchable":true,"sortable":["Size (KB)"],"columns":["Package","Size (KB)","Status"],"rows":[["app",412,"ok"],["core",128,"ok"]]}'
@@ -19,6 +20,7 @@ Custom layouts & in-place updates:
 
   brigadier a2ui update <surfaceId> '{"data":{"status":"done"}}'
   brigadier a2ui update <surfaceId> '{"root":{...}}'   (or '{"delete":true}' to remove)
+  The user's answer (a press, a sent form or a skip) reaches you at once, even mid-turn: keep working while a widget is open. It is final, and the widget locks and shows it: don't repeat it back as a list or redraw the widget.
   A widget's "data" comes back to you with the user's next message when it changed (16 KiB at most, as untrusted data); data under its top-level "privateContent" key stays in the app, never sent.
   brigadier a2ui list | images | catalog [Component]
 
@@ -26,5 +28,5 @@ Components (for show/update):
   Layout: Column, Row, Grid, Card(title), Section(title), Tabs(tabs:[{title,child}]), Accordion(items:[{title,text?,child?}]), Divider
   Display: Title(text), Text(text,variant:body|caption|h1|h2|h3), Badge(text,tone:secondary|success|warning|destructive), Kbd(text), Link(text,href), Stat(label,value,delta?), KeyValueList(title?,items:[{label,value}]), Progress(label?,value:0-100), Timeline(items:[{title,time?,description?,status:done|current|upcoming}]), Alert(title?,message,tone:info|success|warning|error), Callout(title?,text,tone,actionLabel?,onAction?), EmptyState(title,description?), Skeleton(rows,label?), Image(attachmentId,description?)
   Data: Table(title?,searchable?,columns:[{key,label,sortable?}],rows), BarChart/LineChart(title?,subtitle?,data:[{x,y,series?}]), Sparkline(label?,value?,values:[...])
-  Inputs & Actions: Form(label?,submitLabel?,onSubmit,required?,children), Button(label,variant?:primary|secondary,onClick), TextField, TextArea, CheckBox, Switch, Select, RadioGroup, SegmentedControl, Slider(min,max,step?,unit?)
+  Inputs & Actions: Form(label?,submitLabel?,onSubmit,required?,children), Button(label,variant?:primary|secondary,onClick), TextField(variant?:number), TextArea, DateTimeInput(enableDate?,enableTime?,min?,max?), CheckBox, Switch, Select, RadioGroup, SegmentedControl, Slider(min,max,step?,unit?)
   Action shape: {"event":{"name":"save","context":{"k":{"@path":"/k"}}}} (or shorthand {"name":"save","context":{...}}).

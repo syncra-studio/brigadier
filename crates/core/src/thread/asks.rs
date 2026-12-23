@@ -250,7 +250,7 @@ impl Thread {
             return;
         };
         if self.items[at]["kind"] == "a2ui" {
-            return self.a2ui_delivered(&c);
+            return self.a2ui_delivered(at);
         }
         let row = &mut self.items[at];
         if row["kind"] == "approval" {

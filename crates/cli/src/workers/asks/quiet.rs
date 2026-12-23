@@ -46,7 +46,8 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
         && row["resumable"] != true
         && row["holding"] != true
         && row["computer"] != true
-        && !matches!(row["mark"].as_str(), Some("needs" | "working"))
+        && row["mark"] != "working"
+        && row["workerNeeds"] != true
         && row["queue"].is_null()
         && empty("background")
         && empty("arriving");
@@ -93,6 +94,7 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
     let coming = |r: &result::Res| matches!(r.state.as_str(), "written" | "sent" | "sending");
     let held = !CALM.contains(&state.as_str().unwrap_or(""))
         || !f.turn.is_none()
+        || !f.kept.is_empty()
         || f.pending.wakes()
         || !f.agents.is_empty()
         || f.workers.iter().any(|w| busy(data, w))

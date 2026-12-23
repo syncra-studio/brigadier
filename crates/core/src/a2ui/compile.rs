@@ -146,7 +146,8 @@ pub fn form(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
             .or_else(|| obj.get("kind"))
             .and_then(Value::as_str)
             .unwrap_or("text");
-        let component = match kind_raw.to_ascii_lowercase().as_str() {
+        let kind = kind_raw.to_ascii_lowercase();
+        let component = match kind.as_str() {
             "text" | "textfield" | "input" | "string" => "TextField",
             "textarea" | "multiline" => "TextArea",
             "select" | "dropdown" => "Select",
@@ -154,10 +155,13 @@ pub fn form(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
             "segmented" | "segmentedcontrol" => "SegmentedControl",
             "checkbox" | "check" => "CheckBox",
             "switch" | "toggle" | "bool" | "boolean" => "Switch",
-            "slider" | "range" | "number" => "Slider",
+            "slider" | "range" => "Slider",
+            "number" if obj.contains_key("min") && obj.contains_key("max") => "Slider",
+            "number" => "TextField",
+            "time" | "date" | "datetime" | "datetimeinput" => "DateTimeInput",
             other => {
                 return Err(err(format!(
-                    "Field \"{name}\": unknown type \"{other}\". Use text, textarea, select, radio, segmented, checkbox, switch, or slider."
+                    "Field \"{name}\": unknown type \"{other}\". Use text, textarea, select, radio, segmented, checkbox, switch, slider, number, time, date, or datetime."
                 )));
             }
         };
@@ -184,8 +188,28 @@ pub fn form(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
                 if let Some(ph) = obj.get("placeholder").and_then(Value::as_str) {
                     node.insert("placeholder".into(), ph.into());
                 }
-                let val = initial.and_then(Value::as_str).unwrap_or("");
+                if kind == "number" {
+                    node.insert("variant".into(), "number".into());
+                }
+                let val = match initial {
+                    Some(Value::Number(n)) if kind == "number" => n.to_string(),
+                    other => other.and_then(Value::as_str).unwrap_or("").into(),
+                };
                 model.insert(name.into(), val.into());
+            }
+            "DateTimeInput" => {
+                for (key, other) in [("enableDate", "time"), ("enableTime", "date")] {
+                    if kind != other {
+                        node.insert(key.into(), true.into());
+                    }
+                }
+                for key in ["min", "max"] {
+                    if let Some(limit) = obj.get(key).filter(|v| !v.is_null()) {
+                        node.insert(key.into(), limit.clone());
+                    }
+                }
+                let val = initial.filter(|v| !v.is_null()).cloned();
+                model.insert(name.into(), val.unwrap_or_else(|| "".into()));
             }
             "CheckBox" | "Switch" => {
                 let val = initial.and_then(Value::as_bool).unwrap_or(false);
@@ -232,7 +256,12 @@ pub fn form(raw: &str) -> io::Result<(Vec<Value>, Option<String>)> {
 
         if matches!(
             component,
-            "TextField" | "TextArea" | "Select" | "RadioGroup" | "SegmentedControl"
+            "TextField"
+                | "TextArea"
+                | "DateTimeInput"
+                | "Select"
+                | "RadioGroup"
+                | "SegmentedControl"
         ) {
             match obj.get("required") {
                 Some(Value::Bool(true)) => {

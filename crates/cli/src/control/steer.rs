@@ -42,7 +42,9 @@ pub fn steer_as(
         unanswered = reply["answered"] == false;
     }
     // The user's own goes in now, ⌘Enter's "send now"; another session's at the next step [D34].
-    let priority = if origin == "user" { "now" } else { "next" };
+    // So does the user's answer to a widget: the agent works on meanwhile, nothing it runs is cut.
+    let now = origin == "user" && !parts["a2ui"].is_object();
+    let priority = if now { "now" } else { "next" };
     let mut reply = steer_turn(data, &spec, text, parts, &cid, origin, priority)?;
     // A send before it that got no answer may still be logged: this refusal proves nothing [D54].
     if unanswered && reply["ok"] != true {

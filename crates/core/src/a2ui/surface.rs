@@ -1,6 +1,6 @@
 //! The current widget and its reachable controls, as the clients render them.
 
-use super::{operation, path};
+use super::{answer, operation, path};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io;
@@ -10,7 +10,7 @@ pub(crate) struct Surface<'a> {
     nodes: HashMap<&'a str, &'a Value>,
 }
 
-fn binding(value: &Value) -> Option<&str> {
+pub(super) fn binding(value: &Value) -> Option<&str> {
     value["@path"].as_str().filter(|p| path(p))
 }
 
@@ -60,9 +60,10 @@ impl<'a> Surface<'a> {
             let id = node["id"].as_str().unwrap_or("");
             let kind = node["component"].as_str().unwrap_or("");
             let disabled = self.value(&node["disabled"]) == true;
+            answer::check_formats(self, node)?;
             match kind {
                 "TextField" | "TextArea" | "CheckBox" | "Switch" | "Select" | "RadioGroup"
-                | "SegmentedControl" | "Slider"
+                | "SegmentedControl" | "Slider" | "DateTimeInput"
                     if !disabled =>
                 {
                     if binding(&node["value"]).is_none_or(|p| p.len() <= 1) {
@@ -355,7 +356,15 @@ impl<'a> Surface<'a> {
 fn valid(model: &Value, node: &Value, value: &Value) -> Option<bool> {
     let bound = |key: &str| resolve(model, &node[key]);
     Some(match node["component"].as_str()? {
+        "TextField" if node["variant"] == "number" => value.as_str().is_some_and(answer::number),
         "TextField" | "TextArea" => value.is_string(),
+        "DateTimeInput" => value.as_str().is_some_and(|text| {
+            let limit = |key: &str| bound(key).as_str().filter(|limit| !limit.is_empty());
+            text.is_empty()
+                || answer::moment(node, text)
+                    && limit("min").is_none_or(|min| text >= min)
+                    && limit("max").is_none_or(|max| text <= max)
+        }),
         "CheckBox" | "Switch" => value.is_boolean(),
         "Slider" => value.as_f64().is_some_and(|value| {
             let min = bound("min").as_f64().unwrap_or(0.0);
@@ -426,11 +435,11 @@ fn whole(n: &serde_json::Number) -> Option<i128> {
         })
 }
 
-fn entries(value: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn entries(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
-fn parts(path: &str) -> Vec<String> {
+pub(super) fn parts(path: &str) -> Vec<String> {
     if path.is_empty() || path == "/" {
         return vec![];
     }
