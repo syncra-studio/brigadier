@@ -1,0 +1,822 @@
+/* The look of a page an agent draws in the chat. Plain elements look right by themselves; the few classes are the
+   ones guide.txt names. Every value is a token of theme.css, which the app serves beside this file; a length no
+   token holds is a multiple of --spacing. The app draws the page's title, Send and Skip. */
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+/* The app gives the page its height, so only what is too wide ever scrolls. */
+html {
+  overflow: auto hidden;
+  overscroll-behavior: none auto;
+  background: transparent;
+  -webkit-text-size-adjust: none;
+}
+body {
+  margin: 0;
+  color: var(--color-chat-foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+body,
+form,
+section,
+.stack {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 4);
+}
+/* Buttons keep their own width in a column. */
+:is(body, form, section, .stack) > :is(button, output, .segmented) {
+  align-self: start;
+}
+/* A page wrapped in one plain div keeps the same room between its parts. */
+body > div:not([class]) > :not(style, script, [hidden]) ~ :is(div, p, h2, h3, table, svg, form, section, fieldset, ul, ol, figure, .field) {
+  margin-block-start: calc(var(--spacing) * 4);
+}
+
+/* Words. */
+:is(h1, h2, h3, h4, p, ul, ol, dl, dd, figure) {
+  margin: 0;
+}
+:is(h1, h2) {
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--text-lg--line-height);
+}
+:is(h3, h4) {
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--text-base--line-height);
+}
+:is(ul, ol) {
+  padding-inline-start: calc(var(--spacing) * 5);
+}
+:is(b, strong) {
+  font-weight: var(--font-weight-medium);
+}
+small,
+.note,
+figcaption {
+  color: var(--color-muted-foreground);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--text-xs--line-height);
+}
+.muted {
+  color: var(--color-muted-foreground);
+}
+.good {
+  color: var(--color-success);
+}
+.bad {
+  color: var(--color-destructive);
+}
+.num,
+output {
+  font-variant-numeric: tabular-nums;
+}
+code {
+  border-radius: var(--radius-badge);
+  background: var(--color-fill);
+  padding-inline: var(--spacing);
+  font-family: var(--font-mono);
+  font-size: var(--text-code-inline);
+}
+a {
+  color: var(--color-link);
+}
+hr {
+  inline-size: -webkit-fill-available;
+  inline-size: stretch;
+  margin: 0;
+  border: 0;
+  border-block-start: thin solid var(--color-divider);
+}
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+/* Laying out. kit.js sets data-narrow on the root when the page is narrow. */
+.row {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+}
+.end {
+  margin-inline-start: auto;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(var(--spacing) * 40), 1fr));
+  gap: calc(var(--spacing) * 2);
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(var(--spacing) * 70), 1fr));
+  gap: calc(var(--spacing) * 5) calc(var(--spacing) * 10);
+}
+:is(.grid, .columns) > * {
+  min-inline-size: 0;
+}
+.scroll {
+  overflow-x: auto;
+}
+:root[data-narrow] .wide {
+  display: none;
+}
+.box {
+  border-radius: var(--radius-row);
+  background: var(--color-fill-subtle);
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+}
+.box > :is(p, div) + :is(button, .row) {
+  margin-block-start: calc(var(--spacing) * 2);
+}
+
+/* Buttons. */
+button {
+  display: inline-flex;
+  min-block-size: var(--spacing-control-sm);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing);
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: var(--color-muted);
+  padding: 0 calc(var(--spacing) * 2.5);
+  color: var(--color-foreground);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color var(--default-transition-duration) var(--ease-standard);
+}
+button:where(:not([class*="bg-"])):hover {
+  background: var(--color-popover);
+}
+button.quiet {
+  background: transparent;
+  color: var(--color-muted-foreground);
+}
+button.quiet:hover {
+  background: var(--color-fill);
+  color: var(--color-foreground);
+}
+button[aria-pressed="true"]:not(.choice, [class*="bg-"]) {
+  background: var(--color-fill-active);
+}
+/* A bar to press keeps its colour. */
+button[class*="bg-"] {
+  overflow: hidden;
+  border-radius: var(--radius-badge);
+  padding-inline: calc(var(--spacing) * 1.5);
+  white-space: nowrap;
+}
+button[class*="bg-"][aria-pressed="true"] {
+  outline: var(--focus-ring-width) solid var(--color-foreground);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+button svg {
+  inline-size: var(--spacing-icon-sm);
+  block-size: var(--spacing-icon-sm);
+}
+:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+/* Fields: a plain label has its words above; .field has them on the left while both fit. */
+input,
+select,
+textarea {
+  min-inline-size: 0;
+  max-inline-size: -webkit-fill-available;
+  max-inline-size: stretch;
+  block-size: var(--spacing-control-md);
+  margin: 0;
+  border: thin solid transparent;
+  border-radius: var(--radius-capsule);
+  background: var(--color-fill);
+  padding: 0 calc(var(--spacing) * 3.5);
+  color: var(--color-foreground);
+  font: inherit;
+}
+::placeholder {
+  color: var(--color-muted-foreground);
+  opacity: 1;
+}
+textarea {
+  block-size: auto;
+  min-block-size: calc(var(--spacing) * 16);
+  border-radius: var(--radius-surface);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+  field-sizing: content;
+  resize: none;
+}
+/* The clear border keeps the browser's own arrow off the edge. */
+select {
+  border-inline-end-width: calc(var(--spacing) * 2.5);
+  padding-inline: calc(var(--spacing) * 2.75) 0;
+  cursor: pointer;
+}
+select[multiple] {
+  block-size: auto;
+  border-width: thin;
+  border-radius: var(--radius-surface);
+  padding: calc(var(--spacing) * 1.5);
+}
+input[type="number"] {
+  inline-size: calc(var(--spacing) * 24);
+}
+input[type="color"] {
+  inline-size: calc(var(--spacing) * 12);
+  padding: var(--spacing);
+}
+:is(input, textarea)[aria-invalid="true"] {
+  border-color: var(--color-invalid);
+}
+select[aria-invalid="true"]:not(:focus-visible) {
+  outline: thin solid var(--color-invalid);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+label {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  gap: var(--spacing);
+}
+label:has(> :is([type="checkbox"], [type="radio"])) {
+  flex-direction: row;
+  align-items: start;
+  gap: calc(var(--spacing) * 2);
+  cursor: pointer;
+}
+label small {
+  display: block;
+}
+fieldset {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+/* Floated, a legend is laid out as any other part of its fieldset. */
+legend {
+  float: inline-start;
+  padding: 0;
+}
+.field {
+  display: flex;
+  max-inline-size: var(--container-card-narrow);
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--spacing) calc(var(--spacing) * 4);
+}
+label.field:has(> *) {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--spacing) calc(var(--spacing) * 4);
+}
+.field > :is(span, label, legend):first-child {
+  min-inline-size: 0;
+  flex: 1 1 calc(var(--spacing) * 24);
+}
+.field > :is(select, input:not([type="checkbox"], [type="radio"], [type="number"], [type="color"])) {
+  inline-size: calc(var(--spacing) * 48);
+}
+.field > input[type="range"] {
+  inline-size: calc(var(--spacing) * 36);
+}
+.field > output {
+  min-inline-size: calc(var(--spacing) * 5);
+  text-align: end;
+}
+.field > .error {
+  flex: 1 1 var(--container-card-narrow);
+}
+label + .error {
+  margin-block-start: calc(var(--spacing) * -2.5);
+}
+.error {
+  color: var(--color-destructive);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+/* Ticks, dots and switches. */
+input:is([type="checkbox"], [type="radio"]) {
+  display: inline-grid;
+  inline-size: var(--spacing-icon-md);
+  block-size: var(--spacing-icon-md);
+  flex-shrink: 0;
+  place-content: center;
+  margin-block-start: calc(var(--spacing) * 0.5);
+  border-color: var(--color-input);
+  border-radius: var(--radius-checkbox);
+  background: transparent;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+input[type="radio"] {
+  border-radius: var(--radius-capsule);
+}
+input:is([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--color-toggle-on);
+  background: var(--color-toggle-on);
+}
+input[type="radio"]:checked::before {
+  inline-size: calc(var(--spacing) * 1.5);
+  block-size: calc(var(--spacing) * 1.5);
+  border-radius: var(--radius-capsule);
+  background: var(--color-foreground);
+  content: "";
+}
+input[type="checkbox"]:not([role="switch"]):checked::before {
+  inline-size: calc(var(--spacing) * 1.25);
+  block-size: calc(var(--spacing) * 2.25);
+  translate: 0 calc(var(--spacing) * -0.25);
+  rotate: 45deg;
+  border: solid var(--color-foreground);
+  border-width: 0 calc(var(--spacing) * 0.4) calc(var(--spacing) * 0.4) 0;
+  content: "";
+}
+input[role="switch"][type="checkbox"] {
+  inline-size: calc(var(--spacing) * 8);
+  block-size: calc(var(--spacing) * 5);
+  place-content: center start;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: var(--color-fill-hover);
+  padding: calc(var(--spacing) * 0.5);
+  transition: background-color var(--default-transition-duration) var(--ease-out);
+}
+input[role="switch"][type="checkbox"]::before {
+  inline-size: calc(var(--spacing) * 4);
+  block-size: calc(var(--spacing) * 4);
+  border-radius: var(--radius-capsule);
+  background: var(--color-foreground);
+  box-shadow: var(--shadow-thumb);
+  content: "";
+  transition: translate var(--default-transition-duration) var(--ease-out);
+}
+input[role="switch"][type="checkbox"]:checked {
+  background: var(--color-toggle-on);
+}
+input[role="switch"][type="checkbox"]:checked::before {
+  translate: calc(var(--spacing) * 3) 0;
+}
+
+/* A slider, its track blue up to the thumb: the thumb's border image paints both sides, cut off by the input. */
+input[type="range"] {
+  inline-size: -webkit-fill-available;
+  inline-size: stretch;
+  block-size: calc(var(--spacing) * 4);
+  margin-block: calc(var(--spacing) * 2);
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  inline-size: calc(var(--spacing) * 4);
+  block-size: calc(var(--spacing) * 4);
+  border-radius: var(--radius-capsule);
+  border-image: linear-gradient(to right, var(--color-toggle-on), var(--color-fill-hover)) 0 1 / calc(var(--spacing) * 1.25)
+    var(--container-reading) / 0 var(--container-reading);
+  background: var(--color-toggle-on);
+  appearance: none;
+  -webkit-appearance: none;
+}
+.slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 0 calc(var(--spacing) * 2);
+  color: var(--color-muted-foreground);
+}
+/* The input comes first in the page, or the label would name the output. */
+.slider > output {
+  grid-area: 1 / 2;
+  color: var(--color-chat-foreground);
+  font-weight: var(--font-weight-medium);
+}
+.slider > input {
+  grid-area: 2 / 1 / auto / -1;
+}
+.slider > .error {
+  grid-column: 1 / -1;
+}
+progress {
+  inline-size: -webkit-fill-available;
+  inline-size: stretch;
+  block-size: calc(var(--spacing) * 1.5);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: var(--color-fill-hover);
+  appearance: none;
+  -webkit-appearance: none;
+}
+progress::-webkit-progress-bar {
+  background: transparent;
+}
+progress::-webkit-progress-value {
+  border-radius: var(--radius-capsule);
+  background: var(--color-toggle-on);
+}
+
+/* One of a few short choices, side by side: radios in labels, or buttons with aria-pressed. */
+.segmented {
+  display: flex;
+  min-inline-size: 0;
+  flex-flow: row wrap;
+  gap: calc(var(--spacing) * 0.5);
+  border-radius: var(--radius-content-card);
+  background: var(--color-fill-subtle);
+  padding: calc(var(--spacing) * 0.5);
+}
+.segmented > * {
+  position: relative;
+  display: flex;
+  min-block-size: var(--spacing-control-xs);
+  flex: 1 1 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-capsule);
+  background: transparent;
+  padding: 0 calc(var(--spacing) * 2);
+  color: var(--color-faint-foreground);
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--text-label--line-height);
+  white-space: nowrap;
+  cursor: pointer;
+}
+label:is(.segmented > *) {
+  align-items: center;
+  gap: 0;
+}
+.segmented > :hover {
+  background: transparent;
+  color: var(--color-foreground);
+}
+.segmented > :is([aria-pressed="true"], :has(:checked)):is(button, label) {
+  background: var(--color-fill-hover);
+  color: var(--color-foreground);
+}
+.segmented input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  inline-size: auto;
+  block-size: auto;
+  margin: 0;
+  opacity: 0;
+}
+:is(.segmented > label, .choice):has(:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+/* A choice with a line about it: a label around a radio or checkbox, or a button. */
+.choice,
+label.choice:has(> *) {
+  display: flex;
+  min-block-size: 0;
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: start;
+  justify-content: start;
+  gap: calc(var(--spacing) * 2.5);
+  border: thin solid transparent;
+  border-radius: var(--radius-row);
+  background: var(--color-fill-subtle);
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+  color: var(--color-chat-foreground);
+  font-weight: var(--font-weight-normal);
+  text-align: start;
+  cursor: pointer;
+}
+.choice:hover {
+  background: var(--color-fill);
+}
+.choice:is([aria-pressed="true"], :has(:checked)) {
+  border-color: var(--color-timeline-past);
+}
+.choice > span {
+  min-inline-size: 0;
+}
+.choice small {
+  display: block;
+}
+
+/* Figures. */
+.stat {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  color: var(--color-muted-foreground);
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+}
+.stat > :is(b, output) {
+  color: var(--color-chat-foreground);
+  font-size: var(--text-2xl);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--text-2xl--line-height);
+}
+.stat.big > :is(b, output) {
+  font-size: var(--text-hero);
+  line-height: var(--text-hero--line-height);
+}
+.stat > .good {
+  color: var(--color-success);
+}
+.stat > .bad {
+  color: var(--color-destructive);
+}
+
+/* Tables. */
+table {
+  inline-size: -webkit-fill-available;
+  inline-size: stretch;
+  border-collapse: collapse;
+}
+th {
+  border-block-end: thin solid var(--color-border);
+  padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 2);
+  color: var(--color-muted-foreground);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--text-xs--line-height);
+  text-align: start;
+  vertical-align: bottom;
+}
+td,
+tbody th {
+  border-block-end: thin solid var(--color-table-rule);
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 2);
+  text-align: start;
+  vertical-align: top;
+}
+tbody th {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+tbody > tr:last-child > * {
+  border-block-end: 0;
+}
+:is(th, td):first-child {
+  padding-inline-start: 0;
+}
+:is(th, td):last-child,
+:root[data-narrow] :is(th, td):nth-last-child(1 of :not(.wide)) {
+  padding-inline-end: 0;
+}
+:is(th, td).num {
+  text-align: end;
+}
+:is(th, td) small {
+  display: block;
+}
+th button {
+  min-block-size: 0;
+  border-radius: var(--radius-badge);
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+th button:hover {
+  background: transparent;
+  color: var(--color-foreground);
+}
+th button::after {
+  inline-size: var(--spacing-icon-xs);
+  color: var(--color-row-chevron);
+  content: "↕";
+}
+th[aria-sort] button,
+th[aria-sort] button::after {
+  color: var(--color-foreground);
+}
+th[aria-sort="ascending"] button::after {
+  content: "↑";
+}
+th[aria-sort="descending"] button::after {
+  content: "↓";
+}
+
+/* Drawing. The four chart colours in the app's order, and the quiet one for what isn't the point. */
+svg {
+  display: block;
+  max-inline-size: -webkit-fill-available;
+  max-inline-size: stretch;
+  overflow: visible;
+}
+svg text {
+  fill: var(--color-muted-foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+svg text.strong {
+  fill: var(--color-chat-foreground);
+  font-weight: var(--font-weight-medium);
+}
+.on-color,
+svg text.on-color {
+  color: var(--color-tile-ink);
+  fill: var(--color-tile-ink);
+  font-weight: var(--font-weight-medium);
+}
+.rule {
+  fill: none;
+  stroke: var(--color-input);
+  stroke-dasharray: 1 2;
+}
+.link {
+  fill: none;
+  stroke: var(--color-timeline-past);
+  stroke-width: 1.5;
+}
+.fill-1 { fill: var(--color-toggle-on); }
+.fill-2 { fill: var(--color-group-grey); }
+.fill-3 { fill: var(--color-group-pink); }
+.fill-4 { fill: var(--color-group-orange); }
+.fill-rest { fill: var(--color-timeline-past); }
+.line-1 { stroke: var(--color-toggle-on); }
+.line-2 { stroke: var(--color-group-grey); }
+.line-3 { stroke: var(--color-group-pink); }
+.line-4 { stroke: var(--color-group-orange); }
+.line-rest { stroke: var(--color-timeline-past); }
+:is(.line-1, .line-2, .line-3, .line-4, .line-rest) {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bg-1 { background: var(--color-toggle-on); }
+.bg-2 { background: var(--color-group-grey); }
+.bg-3 { background: var(--color-group-pink); }
+.bg-4 { background: var(--color-group-orange); }
+.bg-rest { background: var(--color-timeline-past); }
+i[class*="bg-"] {
+  display: block;
+  block-size: calc(var(--spacing) * 4);
+  border-radius: var(--radius-xs);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing) calc(var(--spacing) * 4);
+  padding: 0;
+  color: var(--color-muted-foreground);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  list-style: none;
+}
+.legend > * {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+}
+.legend i {
+  inline-size: calc(var(--spacing) * 3);
+  block-size: calc(var(--spacing) * 2);
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+}
+.legend b {
+  color: var(--color-foreground);
+}
+
+/* Boxes joined by arrows, side by side, one under the other when narrow. */
+.flow {
+  display: flex;
+  gap: calc(var(--spacing) * 7);
+  padding: 0;
+  list-style: none;
+}
+.flow > * {
+  position: relative;
+  min-inline-size: 0;
+  flex: 1 1 0;
+  border: thin solid transparent;
+  border-radius: var(--radius-row);
+  background: var(--color-fill-subtle);
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+}
+.flow > [aria-current] {
+  border-color: var(--color-toggle-on);
+}
+.flow small {
+  display: block;
+}
+.flow > * + *::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--spacing) * -7);
+  display: grid;
+  inline-size: calc(var(--spacing) * 7);
+  place-items: center;
+  color: var(--color-faint-foreground);
+  content: "→";
+}
+:root[data-narrow] .flow {
+  flex-direction: column;
+}
+:root[data-narrow] .flow > * + *::before {
+  inset: calc(var(--spacing) * -7) 0 auto;
+  inline-size: auto;
+  block-size: calc(var(--spacing) * 7);
+  content: "↓";
+}
+
+/* Steps down the page, each with its dot on one line. */
+.steps {
+  padding: 0;
+  list-style: none;
+}
+.steps > li {
+  position: relative;
+  padding: 0 0 calc(var(--spacing) * 4) calc(var(--spacing) * 7);
+}
+.steps > li:last-child {
+  padding-block-end: 0;
+}
+.steps small {
+  display: block;
+}
+.steps > li::before {
+  position: absolute;
+  inset-block-start: calc(var(--spacing) * 1.25);
+  inset-inline-start: calc(var(--spacing) * 0.75);
+  inline-size: calc(var(--spacing) * 2.5);
+  block-size: calc(var(--spacing) * 2.5);
+  border: thin solid var(--color-timeline-past);
+  border-radius: var(--radius-capsule);
+  content: "";
+}
+.steps > li[aria-current]::before {
+  border-color: var(--color-toggle-on);
+  background: var(--color-toggle-on);
+}
+.steps > li:not(:last-child)::after {
+  position: absolute;
+  inset-block: calc(var(--spacing) * 5) 0;
+  inset-inline-start: calc(var(--spacing) * 2);
+  border-inline-start: thin solid var(--color-divider);
+  content: "";
+}
+
+/* A finger needs more room, and iOS zooms into a field with smaller type. */
+@media (pointer: coarse) {
+  button:not(.segmented > *, th > *),
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select {
+    min-block-size: var(--spacing-control-lg);
+  }
+  .segmented > * {
+    min-block-size: var(--spacing-control-md);
+  }
+  input,
+  select,
+  textarea {
+    font-size: calc(var(--spacing) * 4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+  }
+}
