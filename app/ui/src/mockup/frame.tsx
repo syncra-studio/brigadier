@@ -1,16 +1,102 @@
 // A frame on the board: its live interactive page (or its picture once the page's server is gone) and its header.
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, type Ref, useContext, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
 import { agentOf, dimmed, directions, featureId } from "../../../shared/board";
-import { hasPage, nextVersion, type Board, type BoardFrame } from "../../../shared/mockup";
+import { designUrl, type PageMessage } from "../../../shared/design";
+import { hasPage, nextVersion, type Board, type BoardDesign, type BoardFrame, type BoardScreen } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { showToast } from "../components/toast";
 import { Expand, Reload, Sparkle, Warning } from "../icons";
+import { daemonRun } from "../session/composer";
+import { KeptHold } from "../thread/kept";
 import { act, moreIdeas, stepVersion, wakePage } from "./acts";
 import { setView, useBoard, useFeature, useSession, useView } from "./board";
+import { connect, heightOf, pressed, stateOf } from "./bridge";
 import { BuildControls, FrameStatus, VersionControls } from "./controls";
 import { alreadyUpdated, leavePage, loadedPage, onPageLeft, onReload, pageName, refreshPage, resetPage, touchPage, useBlankPage } from "./page";
+
+type LiveDesignProps = {
+  session: string;
+  /** `designKey`: what's kept of it. */
+  id: string;
+  design: BoardDesign;
+  screen: BoardScreen;
+  /** The Mac it's on is away: its picture. */
+  offline?: boolean;
+  /** What its page says, once the frame has done its own part. */
+  onMessage?: (message: PageMessage) => void;
+  /** Its live frame, for `under`. */
+  ref?: Ref<HTMLIFrameElement | null>;
+  /** Drawn over the page, in its box. */
+  children?: ReactNode;
+};
+
+/** A design, live at the width it gets and as tall as its page says; its picture till then, and when it won't start. */
+export function LiveDesign(props: LiveDesignProps) {
+  const [tries, setTries] = useState(0);
+  return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
+}
+
+/** How long a page has to say it's ready. */
+const START_MS = 10_000;
+function DesignPage({ session, id, design: { name, frame, url, shot, w, h }, screen, offline = false, onMessage, ref, children, onAgain }: LiveDesignProps & { onAgain: () => void }) {
+  const address = designUrl(url, name);
+  const [ready, setReady] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const [height, setHeight] = useState(() => heightOf(address));
+  // Read once: a frame's name set again would be what the page started from no more.
+  const [state] = useState(() => stateOf(id));
+  const hold = useContext(KeptHold);
+  const el = useRef<HTMLIFrameElement>(null);
+  useImperativeHandle(ref, () => el.current!, [offline]);
+  const phone = screen === "phone";
+
+  const fail = useEffectEvent((error: string) => {
+    if (broken || ready) return;
+    setBroken(true);
+    // Rust tells its agent, once for a page.
+    void daemonRun(["mockup", session, "failed", JSON.stringify({ frame, url, error })]);
+  });
+  const hear = useEffectEvent((message: PageMessage) => {
+    if (message.type === "ready") {
+      setReady(true);
+      setBroken(false);
+    }
+    if (message.type === "error") fail(message.message);
+    if (message.type === "ready" || message.type === "size") {
+      // Grown by a click in it: the thread stays where it is.
+      if (message.h !== height && document.activeElement === el.current) hold();
+      setHeight(message.h);
+    }
+    // The browser scrolls the thread itself; this tells the thread it was the user.
+    if (message.type === "wheel") el.current?.dispatchEvent(new WheelEvent("wheel", { deltaX: message.dx, deltaY: message.dy, ctrlKey: message.ctrl, metaKey: message.meta, bubbles: true }));
+    if (message.type === "link") return void pressed().then((real) => real && onMessage?.(message));
+    onMessage?.(message);
+  });
+  useEffect(() => {
+    if (offline || !el.current) return;
+    const stop = connect(id, address, el.current, (message) => hear(message));
+    const late = setTimeout(() => fail("The page never started."), START_MS);
+    return () => (clearTimeout(late), stop());
+  }, [id, address, offline]);
+
+  return (
+    <div className="design-box relative" data-width={phone ? Math.min(w || 393, 393) : undefined} data-height={height} data-ratio={w && h ? w / h : phone ? 0.65 : 1.6}>
+      {(!ready || offline) && shot && <img src={shot} alt={name} className="absolute inset-0 size-full object-cover object-top" />}
+      {!offline && (
+        <iframe ref={el} name={state} src={address} title={name} sandbox="allow-scripts allow-forms" className={cx("design-page relative block size-full", !phone && "rounded-panel", !ready && "opacity-0")} />
+      )}
+      {children}
+      {broken && !offline && (
+        <p role="status" className="absolute inset-x-0 bottom-4 z-20 mx-auto flex h-8.5 w-max items-center gap-2 rounded-capsule border border-border bg-card px-3.5 text-label text-muted-foreground shadow-raised">
+          This design didn’t open
+          <Button variant="link-blue" size="inline" onClick={onAgain}>Try again</Button>
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** Whether a frame's saved page error still has a live agent fixing it. */
 const fixing = (board: Board | null, frame: BoardFrame) =>
