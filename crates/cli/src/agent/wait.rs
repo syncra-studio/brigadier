@@ -1,11 +1,14 @@
 //! `brigadier wait`: until a session stops working or needs its user, or its worker asks.
 
 use super::{refuse, str_of};
-use crate::workers;
+use crate::{peers::waits, workers};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// How long a wait on a skill's run holds with no `--timeout`, in seconds.
+const SKILL: u64 = 60;
 
 /// Waits for the first of `ids` to stop working or need its user; what waits of the user's
 /// terminals goes first, taken once [D316].
@@ -13,7 +16,7 @@ pub(crate) fn wait(
     data: &Path,
     me: &str,
     ids: &[String],
-    secs: u64,
+    secs: Option<u64>,
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
@@ -55,15 +58,16 @@ fn until(
     data: &Path,
     me: &str,
     ids: &[String],
-    secs: u64,
+    secs: Option<u64>,
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Value {
     let started = Instant::now();
+    let records: Vec<_> = ids.iter().map(|w| workers::record(data, me, w)).collect();
     // A skill run is waited on for real: its caller wants its result now [D60].
-    let mine = ids
-        .iter()
-        .all(|w| workers::record(data, me, w).is_some_and(|r| r.asked["skill"].is_null()));
+    let skill = |r: &workers::Record| !r.asked["skill"].is_null();
+    let runs = records.iter().flatten().any(skill);
+    let mine = !runs && records.iter().all(Option::is_some);
     let mut state = String::new();
     loop {
         let rows = rows();
@@ -85,16 +89,10 @@ fn until(
                 let ask = led(data, me, &ask);
                 return json!({"ok": true, "done": true, "id": id, "state": "asking", "result": ask, "text": ask});
             }
-            let cut = state == "interrupted" && !crate::queue::goes_on(data, id);
-            let idle = row["running"] != true
-                && (cut || !workers::owes(data, id))
-                && !crate::queue::will_go(data, id, row);
-            if idle || state == "waiting_answer" || state == "asking" {
-                let last = crate::relay::archive(data, id, false)
-                    .into_iter()
-                    .rev()
-                    .find(|e| e.from == "agent");
-                let last = last.map(|e| e.text).unwrap_or_default();
+            if state == "waiting_answer" || state == "asking" || waits::rests(data, id, row) {
+                // Told now, so no message says it again.
+                waits::seen(data, me, id);
+                let last = waits::last(data, id);
                 // Its parent's own wait takes the worker's result, which then isn't sent again.
                 if let Some(result) = workers::take(data, me, id, None, state == "interrupted") {
                     let result = led(data, me, &result);
@@ -126,6 +124,24 @@ fn until(
             );
             return json!({"ok": true, "done": false, "state": state, "text": text});
         }
+        // Another session's end comes as a message [D333]; the shell holds a short while at most.
+        if !runs && let [id] = ids {
+            let mid = match waits::end_of(data, me, id) {
+                Ok(mid) => mid,
+                Err(e) => return refuse(&e.to_string()),
+            };
+            let secs = secs.unwrap_or(0);
+            if secs > 0
+                && let Some(text) = waits::hold(data, &mid, secs, here)
+            {
+                return json!({"ok": true, "done": true, "id": id, "text": text});
+            }
+            let text = format!(
+                "Still working: {id}. You get a message when it stops or needs its user, so end your turn."
+            );
+            return json!({"ok": true, "done": false, "state": state, "text": text});
+        }
+        let secs = secs.unwrap_or(SKILL);
         if started.elapsed() >= Duration::from_secs(secs) || !here() {
             let text = format!(
                 "Still working after {secs}s: {}. Wait again, or end your turn and check later.",

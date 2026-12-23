@@ -199,6 +199,7 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
         }
         let cid = item.cid();
         if f.cids.contains_key(&cid) {
+            peer::carry(data, id, &f, &item)?;
             q.items.remove(at);
             return Ok(false);
         }
@@ -301,6 +302,7 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
         );
         if went(&dir, &reply, &cid) {
             crate::workers::went_with(data, id, held);
+            peer::carry(data, id, &f.fold, &item)?;
             q.items.remove(at);
         } else if unanswered.get() && !last {
             return Ok(true);

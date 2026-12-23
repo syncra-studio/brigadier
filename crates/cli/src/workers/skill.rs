@@ -305,7 +305,7 @@ pub(super) fn after(
     rows: Rows,
     here: Here,
 ) -> Value {
-    let reply = crate::agent::wait::wait(data, me, &[wid.to_string()], secs, rows, here);
+    let reply = crate::agent::wait::wait(data, me, &[wid.to_string()], Some(secs), rows, here);
     // A caller whose shell call ended (its timeout) gets the result later like any worker's; the
     // user's Stop and the session's end still stop the run (`still`, the family delete).
     let text = reply["text"].as_str().unwrap_or("").to_string();

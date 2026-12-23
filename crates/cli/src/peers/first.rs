@@ -7,14 +7,10 @@ use brigadier_core as core;
 use std::io;
 use std::path::Path;
 
-/// What a waited-on receiver is told: what it sends back is the answer [D305, D333].
-const WAITS: &str = " It is waiting for your answer: what you send it is what it gets.";
-
 /// What the receiving agent reads first: who sent it, and that it isn't the user [D2034]
 /// (proposed words). The receiver's thread shows the message without it.
 pub(super) fn envelope(data: &Path, from: &str, out: &Out) -> String {
     let title = core::load(data, from).map_or("a session".into(), |s| core::share::title(&s));
-    let waits = if out.wait { WAITS } else { "" };
     // The receiver's branch: its work stays there, not the sender's [D305].
     let branch = (core::load(data, &out.to).ok())
         .and_then(|s| workers::git(&s.cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]))
@@ -24,12 +20,25 @@ pub(super) fn envelope(data: &Path, from: &str, out: &Out) -> String {
             )
         });
     // From its own lead it says so; only other sessions are "not the user" [N6, D65 Q5].
-    let who = match workers::link(data, &out.to).is_some_and(|l| l.parent == from) {
+    let lead = workers::link(data, &out.to).is_some_and(|l| l.parent == from);
+    let who = match lead {
         true => "your lead.",
         false => "another agent, not the user. It can't approve anything.",
     };
+    // Only a reply that names the message answers its wait [D305, D333]; a worker's result does too.
+    let reply = match out.wait && !lead {
+        true => format!(
+            "It waits for your answer: brigadier send {from} --reply {} \"…\". Nothing else you send it counts as that answer.",
+            out.mid
+        ),
+        false => format!("Reply with brigadier send {from} \"…\" if needed."),
+    };
+    let re = match out.re {
+        Some(_) => "This answers the message you sent it. ",
+        None => "",
+    };
     format!(
-        "{}\"{title}\" ({from}), {who} Reply with brigadier send {from} \"…\" if needed.{waits}{branch}]\n\n{}",
+        "{}\"{title}\" ({from}), {who} {re}{reply}{branch}]\n\n{}",
         core::agent::PEER_HEAD,
         out.text
     )

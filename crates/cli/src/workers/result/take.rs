@@ -31,7 +31,7 @@ fn take_if(data: &Path, me: &str, wid: &str, pick: impl Fn(&Res) -> bool) -> Opt
     let results = all(data, &l.parent);
     // One its parent's log already took went another way: never twice [D3034].
     let f = core::fold(&core::session_dir(data, me), true).ok()?.fold;
-    let due = |r: &Res| r.wid == wid && r.state == "written" && !f.cids.contains_key(&r.id);
+    let due = |r: &Res| r.wid == wid && r.state == "written" && !went(&f, r);
     let at = (results.iter()).rposition(|(_, r)| due(r) && pick(r) && fresh(data, r))?;
     let (path, mut res) = results[at].clone();
     res.state = "taken".into();
@@ -82,7 +82,7 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
     }
     // One its parent's log already took is on its way by its own id: never twice.
     let f = core::fold(&core::session_dir(data, pid), true).map(|f| f.fold);
-    let logged = |r: &Res| f.as_ref().is_ok_and(|f| f.cids.contains_key(&r.id));
+    let logged = |r: &Res| f.as_ref().is_ok_and(|f| went(f, r));
     let mut due: Vec<(PathBuf, Res)> = (all(data, pid).into_iter())
         .filter(|(_, r)| {
             matches!(r.state.as_str(), "held" | "written") && r.how != "asks" && fresh(data, r)
@@ -90,8 +90,9 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
         .filter(|(_, r)| !logged(r))
         .collect();
     due.sort_by_key(|(_, r)| r.ended);
-    // One that waited on a refusal: its row says delivered once this message is proven taken.
-    for (path, r) in due.iter_mut().filter(|(_, r)| !r.refused.is_empty()) {
+    // Marked first: a crash mid-send neither loses nor repeats one [D54], and one that waited on a
+    // refusal says delivered once this message is proven taken.
+    for (path, r) in due.iter_mut() {
         r.going = cid.unwrap_or_default().into();
         let _ = write_json(path, r);
     }
@@ -106,6 +107,40 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
         }
     }
     due.into_iter().map(|(path, _)| path).collect()
+}
+
+/// Whether the parent's log already took `r`: by its own id, or with the input it was marked with.
+pub(super) fn went(f: &Fold, r: &Res) -> bool {
+    let unread = |id: &str| {
+        (f.replies.get(id)).is_some_and(|x| x["error"].is_string() && x["how"].is_null())
+    };
+    f.cids.contains_key(&r.id) || (f.cids.contains_key(&r.going) && !unread(&r.going))
+}
+
+/// The other results due, which go in result `id`'s message, asks last: marked with it first.
+/// Call under the parent's queue lock; `went_with` once it's in.
+pub(super) fn carry(data: &Path, pid: &str, id: &str) -> std::io::Result<Vec<(PathBuf, Res)>> {
+    let mut rest = all(data, pid);
+    rest.retain(|(_, r)| r.state == "written" && r.id != id && fresh(data, r));
+    rest.sort_by_key(|(_, r)| r.how == "asks");
+    for (path, r) in rest.iter_mut() {
+        r.going = id.into();
+        write_json(path, r)?;
+    }
+    Ok(rest)
+}
+
+/// What went in result `id`'s message, which its agent never read, waits again. `asks`: that isn't
+/// sure, so only the asks do, as no worker may hang on one.
+pub(super) fn back(data: &Path, pid: &str, id: &str, asks: bool) -> std::io::Result<()> {
+    for (path, mut r) in all(data, pid) {
+        if r.state == "taken" && r.going == id && (!asks || r.how == "asks") {
+            r.state = "written".into();
+            r.going.clear();
+            write_json(&path, &r)?;
+        }
+    }
+    Ok(())
 }
 
 /// The message they went with is in: taken, each with its sentence but one the user ended,
@@ -129,7 +164,8 @@ pub fn went_with(data: &Path, pid: &str, taken: Vec<PathBuf>) {
         let _ = write_json(&path, &r);
         results.push(r);
     }
-    for r in results.iter().filter(|r| !r.ended && r.how != "board") {
+    let row = |r: &&Res| !r.ended && !matches!(r.how.as_str(), "board" | "asks");
+    for r in results.iter().filter(row) {
         let note = json!({"event": "worker", "phase": "result", "result": said(data, pid, r)});
         let _ = owner::call(data, pid, json!({"op": "note", "data": note}));
     }
@@ -231,9 +267,25 @@ pub fn cut_short(data: &Path, wid: &str, f: &Fold) -> Option<String> {
     (!path_of(data, &l.parent, wid, turn).exists()).then(|| turn.to_string())
 }
 
-/// The message `cid` goes after `turn`'s limit reset, to finish it too: its own turn reports for
-/// both, one result, as a rebirth's fresh turn reports for the one it cut. Moved before it's sent,
-/// as a rebirth's is, so the message never goes with the report left behind.
+/// The turns of `wid` it reports that ended done with no result written yet.
+pub fn unreported(data: &Path, wid: &str, f: &Fold) -> Vec<String> {
+    let Some(l) = link(data, wid) else {
+        return vec![];
+    };
+    let mut turns = reported(&l, f);
+    turns.retain(|t| {
+        f.cids.contains_key(t)
+            && !f.turns().any(|o| &o.id == t)
+            && f.end(t).is_none_or(|e| e.how == "done")
+            && !path_of(data, &l.parent, wid, t).exists()
+    });
+    turns
+}
+
+/// The message `cid` goes after `turn`'s limit reset, or its wait, to finish it too: its own turn
+/// reports for both, one result, as a rebirth's fresh turn reports for the one it cut. At a limit
+/// it's moved before it's sent, as a rebirth's is, so the message never goes with the report left
+/// behind.
 pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std::io::Result<()> {
     let Some(mut l) = link(data, wid) else {
         return Ok(());

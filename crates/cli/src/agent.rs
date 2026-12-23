@@ -18,8 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Proposed: the most any reply prints.
 pub(crate) const CAP: usize = 16 << 10;
-/// Proposed: `wait`'s default and longest timeout, in seconds.
-pub(crate) const WAIT: u64 = 60;
+/// Proposed: the longest `--timeout`, in seconds.
 const WAIT_MAX: u64 = 600;
 /// The most `read --last`/`--around` and `sessions --limit` take.
 pub(crate) const LAST_MOST: u64 = 1000;
@@ -41,29 +40,24 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
             &["--user", "--raw", "--note"],
         ),
         "send" => (
-            "brigadier send <id> \"<message>\" [--wait] [--timeout S] [--json]
-brigadier send <worker> --allow | --deny \"<reason>\" [--user] | --user \"<the user's answer>\"
-
-Sends another session a message. It shows in both threads as from you, never as its user, and can't
-approve anything there. A busy session gets it after its turn, or in it where its user lets messages
-steer. --wait waits for the end of the turn that takes it and prints that turn's last message, giving
-up after S seconds (60 by default, at most 600). Without --wait, its answer comes only if it sends one.
-A back-and-forth between sessions stops after 8 hops, and a session after 20 messages a minute; only
-the user can let a stopped message through. Batch what you have to say into one message.
-Your worker's prompt or question waits on you alone: --allow or --deny answers the prompt, a message
-the question as yours, --user as the user's, once they gave it to you after your worker asked. With
---allow or --deny, --user passes the user's own yes or no to its card, also one that waits on them.",
-            &["--timeout", "--deny"],
+            include_str!("agent/send.txt"),
+            &["--timeout", "--deny", "--reply"],
             &["--wait", "--allow", "--user"],
         ),
-        "wait" => (
-            "brigadier wait [<id>] [--timeout S] [--json]\n\nWaits until the session stops working or needs its user, then prints its state and last message; with no id, the first of your workers to. Gives up after S seconds (60 by default, at most 600) and says it is still working. On your own workers it looks once and returns, since their results and questions come to you by themselves. Keep S under your own shell tool's time limit.",
-            &["--timeout"],
-            &[],
-        ),
+        "wait" => (include_str!("agent/wait.txt"), &["--timeout"], &[]),
         "start" => (
             include_str!("agent/start.txt"),
-            &["--job", "--agent", "--model", "--effort", "--title", "--retry", "--reviewing", "--brief", "--asked"],
+            &[
+                "--job",
+                "--agent",
+                "--model",
+                "--effort",
+                "--title",
+                "--retry",
+                "--reviewing",
+                "--brief",
+                "--asked",
+            ],
             &["--images", "--again"],
         ),
         "new" => (
@@ -309,9 +303,9 @@ pub fn run(
         }
         (_, id) => id.unwrap_or(""),
     };
-    // `read` opens a reference: `<id>#<at>`.
+    // `read` opens a reference: `<id>#<at>`; `send` answers a worker's request: `<id>#<request>`.
     let (id, at) = match id.split_once('#') {
-        Some((id, at)) if call.cmd == "read" => (id, Some(at)),
+        Some((id, at)) if matches!(call.cmd, "read" | "send") => (id, Some(at)),
         _ => (id, None),
     };
     if !id.is_empty()
@@ -327,6 +321,11 @@ pub fn run(
             "No session {id:?}. `brigadier sessions` lists them."
         ));
     }
+    let (text, user) = (call.text.unwrap_or(""), call.has("--user"));
+    // None given: as long as each kind of wait holds by itself.
+    let secs = (call.value("--timeout"))
+        .map(|_| call.number("--timeout", 0, WAIT_MAX))
+        .transpose();
     let reply = match call.cmd {
         "sessions" => call
             .number("--limit", 20, LIMIT_MOST)
@@ -336,29 +335,20 @@ pub fn run(
             read::run(data, me, id, at, &call, &row.unwrap_or_default())
         }
         "wait" if id == me => Err(refuse("You can't wait for yourself.")),
-        "wait" => workers::waited(data, me, id).and_then(|ids| {
-            call.number("--timeout", WAIT, WAIT_MAX)
-                .map(|s| wait::wait(data, me, &ids, s, rows, here))
-        }),
+        "wait" => workers::waited(data, me, id)
+            .and_then(|ids| secs.map(|s| wait::wait(data, me, &ids, s, rows, here))),
         "stop" => Ok(workers::stop(data, me, id)),
         "send" if crate::routing::held(data, id) => {
             Err(refuse(&workers::for_user(data, me, id).unwrap_or_default()))
         }
         "send"
-            if call.has("--allow")
+            if at.is_some()
+                || call.has("--allow")
                 || call.value("--deny").is_some()
-                || workers::asks_parent(data, me, id, call.has("--user")) =>
+                || workers::asks_parent(data, me, id, user) =>
         {
-            let text = call.text.unwrap_or("");
-            Ok(workers::answer(
-                data,
-                me,
-                id,
-                call.has("--allow"),
-                call.value("--deny"),
-                text,
-                call.has("--user"),
-            ))
+            let (allow, deny) = (call.has("--allow"), call.value("--deny"));
+            Ok(workers::answer(data, me, id, at, allow, deny, text, user))
         }
         // A worker talks only within its own family [D65 Q6].
         "send" if let Some(no) = workers::outside(data, me, id) => Err(no),
@@ -367,14 +357,12 @@ pub fn run(
                 .into_iter()
                 .find(|r| r["id"] == id)
                 .unwrap_or_default();
-            let wait = call
-                .has("--wait")
-                .then(|| call.number("--timeout", WAIT, WAIT_MAX));
-            let text = workers::relay(data, me, id, call.text.unwrap_or(""), call.has("--user"));
-            match (wait.transpose(), text) {
-                (Ok(wait), Ok(text)) => Ok(peers::send(data, me, &row, &text, wait, here)),
-                (Err(e), _) | (_, Err(e)) => Err(e),
-            }
+            let re = call.value("--reply");
+            let text = workers::relay(data, me, id, None, text, user);
+            text.and_then(|text| {
+                let wait = secs?.or(Some(0)).filter(|_| call.has("--wait"));
+                Ok(peers::send_as(data, me, &row, &text, wait, re, here))
+            })
         }
         _ => Ok(self::models(data, me)),
     };

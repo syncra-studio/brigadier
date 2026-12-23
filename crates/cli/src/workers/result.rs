@@ -32,8 +32,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 pub use take::{
-    carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unrun, went_with,
-    with_next,
+    carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unreported, unrun,
+    went_with, with_next,
 };
 pub(super) use take::{finishing, step};
 pub use told::{shell as told_shell, take as told_take, take_shell};
@@ -230,6 +230,8 @@ pub(crate) fn writing(wid: &str) -> bool {
 /// died, so a turn it left open ended too, failed. Says whether one waits on its background work.
 pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool> {
     let _writing = Writing::enter(wid);
+    // Asked before its link is read: an answer moves the report on there before it leaves the queue.
+    let asks = crate::peers::waits::holds(data, wid);
     let Some(mut l) = link(data, wid) else {
         return Ok(false);
     };
@@ -303,7 +305,9 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             };
             // A late wake's end reports at once, whatever else still runs. A host gone (its lock
             // free) with no exit in the log wakes nothing.
-            if !cut && !late && newest && holds(&f, turn) && !gone(data, wid) {
+            // Nor is one that ended its turn to wait for another session's answer done yet.
+            let works = || holds(&f, turn) && !gone(data, wid);
+            if !cut && !late && newest && (works() || asks && end.how == "done") {
                 waits = true;
                 break;
             }

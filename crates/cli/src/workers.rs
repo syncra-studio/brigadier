@@ -30,8 +30,8 @@ pub use family::{below_ids, delete, outside, tree};
 pub(crate) use make::{begin, ours};
 pub(crate) use result::reported;
 pub use result::{
-    carry_cut, cut_short, deliver, handing, take, take_ask, told_take, went_with, will_deliver,
-    with_next,
+    carry_cut, cut_short, deliver, handing, take, take_ask, told_take, unreported, went_with,
+    will_deliver, with_next,
 };
 pub(crate) use result::{
     hop as result_hop, now, settled, standing, take_shell, told_shell, unrun, write_ended,
