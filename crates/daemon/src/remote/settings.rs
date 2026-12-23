@@ -158,7 +158,7 @@ fn plugin(key: &str, sets: bool) -> Result<(), Fail> {
         .ok_or(REFUSED)
 }
 
-/// `routing set`'s table: `jobs` + `review`, plus optional `picks` and legacy `rules` / `images`; Rust checks the rest.
+/// `routing set`'s table: `jobs` + `review`, plus optional `rules` and legacy `picks` / `images`; Rust checks the rest.
 fn table(raw: &str) -> Result<(), Fail> {
     let t = json_of(raw)?;
     let Some(o) = t.as_object() else {

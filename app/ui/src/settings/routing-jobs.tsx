@@ -8,9 +8,8 @@ import { RowText } from "../components/settings-card";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
 import { iconOf } from "./routing-job";
-import { markOf, nameOf, pickable, type Row } from "./routing-now";
+import { keyOf, markOf, nameOf, pickable, type Row } from "./routing-now";
 import { OrderList } from "./routing-order";
-import { settingOf } from "./routing-picture";
 
 type Does = {
   entries: (row: Row, entries: Entry[]) => void;
@@ -19,6 +18,9 @@ type Does = {
   words: (job: Job) => void;
   review: (on: boolean) => void;
 };
+
+/** The label Settings search and a tool's chip bring a job into view by. */
+const settingOf = (job: Job) => (job.id === REVIEW_ID ? ROUTING_ROWS.review.label : job.id === IMAGES_ID ? ROUTING_ROWS.images.label : undefined);
 
 /** Under this many pixels the open job's order goes under its row, not beside the list. */
 const SIDE_BY_SIDE = 620;
@@ -135,6 +137,7 @@ function Order({ row, groups, rules, does }: { row: Row; groups: ModelGroup[]; r
                       : "Add another to step in when this one runs out."}
                 </p>
               )}
+              {!shown.yours && entries.length > 0 && <Why row={row} />}
             </>
           )}
           <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-divider pt-3">
@@ -166,5 +169,29 @@ function Order({ row, groups, rules, does }: { row: Row; groups: ModelGroup[]; r
         </>
       )}
     </section>
+  );
+}
+
+/** What Brigadier's order for the job goes by. */
+function Why({ row: { job, shown } }: { row: Row }) {
+  const scored = shown.entries.some((entry) => shown.states[keyOf(entry)]?.points != null);
+  return (
+    <p className="text-xs text-pretty text-quiet-foreground">
+      {!scored ? (
+        "No benchmark scores for these yet."
+      ) : job.id === "quick" ? (
+        <>
+          Compares each agent's fast model by computer use. Scores come from{" "}
+          <a href="https://llm-stats.com" target="_blank" rel="noreferrer" className="text-link hover:underline">
+            LLM Stats
+          </a>
+          , or are estimated from general benchmarks where it has none.
+        </>
+      ) : job.on ? (
+        `Ranked on benchmarks for ${job.on}.`
+      ) : (
+        "Ranked on overall benchmarks."
+      )}
+    </p>
   );
 }

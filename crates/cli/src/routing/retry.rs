@@ -165,8 +165,8 @@ pub(crate) fn plan(
             None => ran["job"].as_str().and_then(|j| jobs::named(&all, j)),
         },
     };
-    let order = (head.ran["default_order"].as_array())
-        .filter(|_| job.is_some_and(|j| jobs::held::acts_auto(&t, j)));
+    let order =
+        (head.ran["default_order"].as_array()).filter(|_| job.is_some_and(|j| j["mode"] == "auto"));
     let entries = (order.cloned())
         .or_else(|| job?["entries"].as_array().cloned())
         .unwrap_or_default();

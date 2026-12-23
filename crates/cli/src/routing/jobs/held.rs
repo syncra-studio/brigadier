@@ -11,7 +11,6 @@ const CLEAR: f64 = 20.0;
 
 /// The table as it stands: each job's own `mode` and `own` order, and in `entries` what it tries now.
 pub(in crate::routing) struct Settled {
-    pub picks: &'static str,
     pub jobs: Vec<Value>,
     pub held: Map<String, Value>,
     pub news: Value,
@@ -30,11 +29,6 @@ fn judged(id: &str) -> Option<&'static str> {
         IMAGES_ID => Some("pictures"),
         _ => None,
     }
-}
-
-/// Whether Brigadier picks this job's models.
-pub(in crate::routing) fn acts_auto(t: &Value, job: &Value) -> bool {
-    t["picks"] == "brigadier" || job["mode"] == "auto"
 }
 
 fn same(a: &Value, b: &Value) -> bool {
@@ -153,13 +147,11 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
         } else if j.get("own").is_none() {
             j["own"] = Value::Null;
         }
+        // From when one switch let Brigadier pick for every job: each is on its pick, the order kept.
+        if saved["picks"] == "brigadier" {
+            j["mode"] = "auto".into();
+        }
     }
-    let picks = match saved["picks"].as_str() {
-        Some("brigadier") => "brigadier",
-        Some(_) => "me",
-        None if jobs.iter().any(|j| j["mode"] == "yours") => "me",
-        None => "brigadier",
-    };
     let (mut held, mut moved, mut offers) = (Map::new(), vec![], vec![]);
     for j in &mut jobs {
         let id = str_of(j, "id").to_string();
@@ -168,13 +160,8 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
         if !rec.is_object() {
             rec = json!({});
         }
-        if picks == "brigadier" || j["mode"] == "auto" {
+        if j["mode"] == "auto" {
             j["entries"] = pick(saved, &rules, groups, &id, &mut rec, ready(&id)).into();
-            // The user switched back to it over a better pick, so nobody calls it the best.
-            let best = ranked(&rules, groups, &id, &[]);
-            j["kept"] = (best.first())
-                .is_some_and(|b| clear(groups, &id, &j["entries"][0], b))
-                .into();
             if rec["from"].is_object() && same(&rec["first"], &j["entries"][0]) {
                 moved.push(
                     json!({"job": id, "from": rec["from"], "to": rec["first"], "on": judged(&id),
@@ -209,7 +196,6 @@ pub(in crate::routing) fn settle(saved: &Value, groups: &[Value]) -> Settled {
     }
     let news = json!({"moved": moved, "offers": offers});
     Settled {
-        picks,
         jobs,
         held,
         news,
@@ -323,20 +309,11 @@ pub(super) fn sent(j: &Value, old: Option<&Value>) -> (Value, Value) {
     ("yours".into(), own.unwrap_or_else(|| json!([])))
 }
 
-/// Whether an older app, which sends no modes, sent a job in another order than it tries now.
-pub(in crate::routing) fn reordered(sent: &[Value], list: &[Value], was: &[Value]) -> bool {
-    sent.iter().zip(list).any(|(s, l)| {
-        let old = by_id(was, str_of(l, "id"));
-        !s["mode"].is_string() && old.is_none_or(|o| !same_order(&o["entries"], &s["entries"]))
-    })
-}
-
 /// After the user saved the table: what was clearly better than a new first model of their own when
 /// they chose it isn't offered, and a job they changed can't be undone past that.
 pub(in crate::routing) fn after_set(out: &mut Value, groups: &[Value], now: &Value) {
     let rules = rules_of(out);
     let new = settle(out, groups);
-    let picks = json!({"picks": new.picks});
     for j in &new.jobs {
         let id = str_of(j, "id");
         let old =
@@ -350,8 +327,7 @@ pub(in crate::routing) fn after_set(out: &mut Value, groups: &[Value], now: &Val
         }
         let changed = ["name", "for", "instructions", "mode", "own"]
             .iter()
-            .any(|k| j[k] != old[k])
-            || acts_auto(&picks, j) != acts_auto(now, old);
+            .any(|k| j[k] != old[k]);
         if changed && out["held"][id]["undo"].is_object() {
             out["held"][id]["undo"] = json!({"changed": true});
         }
@@ -456,7 +432,7 @@ pub(in crate::routing) fn keep(saved: &mut Value, now: &Settled) {
     }
     for j in jobs.iter_mut().filter_map(Value::as_object_mut) {
         j.remove("on");
-        j.remove("kept");
     }
-    (saved["picks"], saved["jobs"]) = (now.picks.into(), jobs.into());
+    saved["jobs"] = jobs.into();
+    saved.as_object_mut().map(|o| o.remove("picks")); // each job's own `mode` says it now
 }

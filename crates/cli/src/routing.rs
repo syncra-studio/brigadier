@@ -222,7 +222,7 @@ fn table(data: &Path, groups: &[Value]) -> Value {
     jobs::scores::use_dir(data);
     let saved = renamed::settled(data, groups);
     let now = jobs::held::settle(&saved, groups);
-    json!({"picks": now.picks, "jobs": now.jobs, "news": now.news, "rules": rules_of(&saved),
+    json!({"jobs": now.jobs, "news": now.news, "rules": rules_of(&saved),
         "review": saved["reviews"] != false})
 }
 
@@ -299,18 +299,9 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         _ => json!({}),
     };
     let rules = rules::checked(groups, v, now)?;
-    out["picks"] = match v["picks"].as_str() {
-        Some("brigadier" | "me") => v["picks"].clone(),
-        None if v["picks"].is_null() => now["picks"].clone(),
-        _ => return Err("Who picks is \"brigadier\" or \"me\".".into()),
-    };
     if let Some(sent) = v["jobs"].as_array() {
         let was = now["jobs"].as_array().map_or(&[][..], Vec::as_slice);
         let list = jobs::limits(sent, was)?;
-        // An older app's new order counts, even where Brigadier picked for every job.
-        if v["picks"].is_null() && jobs::held::reordered(sent, &list, was) {
-            out["picks"] = "me".into();
-        }
         if let Some(why) = (list.iter())
             .flat_map(|j| j["own"].as_array().cloned().unwrap_or_default())
             .filter(|e| !kept(e))
@@ -336,6 +327,7 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         if let Some(o) = out.as_object_mut() {
             o.remove("rows");
             o.remove("images"); // the old Images pick, now Images' first [D298]
+            o.remove("picks"); // the old switch for every job, now each job's `mode`
         }
     }
     // Left out, the switch stays as it is.
