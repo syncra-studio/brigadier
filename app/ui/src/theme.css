@@ -1468,15 +1468,18 @@
   --hole-left: calc(var(--hole-x) + var(--hole-w) - var(--hole-r));
   --hole-low: calc(var(--hole-y) + var(--hole-h) - var(--hole-r));
   --hole-curve: transparent max(0px, calc(var(--hole-r) - 1px)), var(--hole-colour) var(--hole-r);
+  /* Each piece laps the next by a pixel: edges that only met at a part of a pixel left a dark line between them. */
+  --hole-tall: calc(var(--hole-h) + 2px);
+  --hole-corner: calc(var(--hole-r) + 1px);
   --hole-bands:
     var(--hole-band) 0 0 / 100% max(0px, var(--hole-y)) no-repeat,
     var(--hole-band) 0 calc(var(--hole-y) + var(--hole-h)) / 100% 100% no-repeat,
-    var(--hole-band) 0 var(--hole-y) / max(0px, var(--hole-x)) var(--hole-h) no-repeat,
-    var(--hole-band) calc(var(--hole-x) + var(--hole-w)) var(--hole-y) / 100% var(--hole-h) no-repeat,
-    radial-gradient(circle at 100% 100%, var(--hole-curve)) var(--hole-x) var(--hole-y) / var(--hole-r) var(--hole-r) no-repeat,
-    radial-gradient(circle at 0 100%, var(--hole-curve)) var(--hole-left) var(--hole-y) / var(--hole-r) var(--hole-r) no-repeat,
-    radial-gradient(circle at 100% 0, var(--hole-curve)) var(--hole-x) var(--hole-low) / var(--hole-r) var(--hole-r) no-repeat,
-    radial-gradient(circle at 0 0, var(--hole-curve)) var(--hole-left) var(--hole-low) / var(--hole-r) var(--hole-r) no-repeat;
+    var(--hole-band) 0 calc(var(--hole-y) - 1px) / max(0px, var(--hole-x)) var(--hole-tall) no-repeat,
+    var(--hole-band) calc(var(--hole-x) + var(--hole-w)) calc(var(--hole-y) - 1px) / 100% var(--hole-tall) no-repeat,
+    radial-gradient(circle at 100% 100%, var(--hole-curve)) calc(var(--hole-x) - 1px) calc(var(--hole-y) - 1px) / var(--hole-corner) var(--hole-corner) no-repeat,
+    radial-gradient(circle at 0 100%, var(--hole-curve)) var(--hole-left) calc(var(--hole-y) - 1px) / var(--hole-corner) var(--hole-corner) no-repeat,
+    radial-gradient(circle at 100% 0, var(--hole-curve)) calc(var(--hole-x) - 1px) var(--hole-low) / var(--hole-corner) var(--hole-corner) no-repeat,
+    radial-gradient(circle at 0 0, var(--hole-curve)) var(--hole-left) var(--hole-low) / var(--hole-corner) var(--hole-corner) no-repeat;
 }
 [data-screen-hole] {
   --hole-colour: attr(data-hole-colour type(<color>), transparent);
