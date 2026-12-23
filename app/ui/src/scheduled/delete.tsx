@@ -23,7 +23,7 @@ export function DeleteAsk({ schedule, name, ran, held, onCancel, onDelete }: { s
   const stays = kept.length - too.length;
   const said = `${name} deleted${goes.length ? `, ${size} freed` : ""}.${stays ? ` Its unmerged work is in Recents.` : ""}`;
   return (
-    <div role="group" aria-label={`Delete ${name}?`} onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), onCancel())} className="mt-4 flex shrink-0 flex-col gap-3 rounded-settings border border-divider bg-destructive-wash p-4 text-label">
+    <div role="group" aria-label={`Delete ${name}?`} onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), onCancel())} className="mt-2 mb-6 flex shrink-0 flex-col gap-3 rounded-settings border border-divider bg-destructive-wash p-4 text-label">
       <h2 className="text-sm font-semibold">Delete {name}?</h2>
       <ul className="flex list-disc flex-col gap-1 ps-4.5 marker:text-faint-foreground">
         <li>

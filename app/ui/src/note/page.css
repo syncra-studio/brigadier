@@ -7,8 +7,9 @@
 .note-scroll {
   @apply min-h-0 flex-1 overflow-y-auto px-5 pt-15 pb-60 scroll-pb-60;
 }
-/* A tab's note is on dotted paper, which scrolls with it. */
-.note-scroll[data-dotted] {
+/* A tab's note is on dotted paper, which scrolls with it; so is a schedule's run, on its thread's own scroller. */
+.note-scroll[data-dotted],
+.note-tab[data-dotted] .end-snap {
   background: radial-gradient(circle, var(--color-border) calc(var(--spacing) * 0.25), transparent calc(var(--spacing) * 0.3)) local;
   background-size: calc(var(--spacing) * 4.5) calc(var(--spacing) * 4.5);
 }

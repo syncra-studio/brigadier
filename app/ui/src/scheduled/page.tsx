@@ -4,9 +4,11 @@ import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
 import { Dialog, DialogContent } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
+import { TooltipIconButton } from "../components/icon-button";
 import { Skeleton } from "../components/skeleton";
-import { type Gone, ListColumn, ListHead, ListRow, ToList, TwoUp, useGone } from "../components/two-up";
+import { type Gone, ListColumn, ListHead, ListRow, TwoUp, useGone } from "../components/two-up";
 import { useDaemon } from "../daemon";
+import { ArrowLeft } from "../icons";
 import { RowsHere } from "../session/thread";
 import { useArchiveSplit } from "../sessions/archive";
 import { DeleteForm } from "../sessions/archived";
@@ -165,9 +167,22 @@ function Item({ each, fresh, run, onGone }: { each: Schedule; fresh: boolean; ru
       />
     );
   return (
-    <>
-      <ToList name={W.schedules} onClick={() => schedulePlace.set({ item: each.id, turn: "list" })} />
-      <Editor saved={each} fresh={fresh} ran={ran} held={held} enter={enter} left={left} onRun={(run) => go(runKey(run))} onGone={onGone} />
-    </>
+    <Editor
+      saved={each}
+      fresh={fresh}
+      ran={ran}
+      held={held}
+      enter={enter}
+      left={left}
+      back={
+        <span className="hidden @max-card-one-row/two-up:flex">
+          <TooltipIconButton tooltip={W.schedules} size="icon-md" onClick={() => schedulePlace.set({ item: each.id, turn: "list" })}>
+            <ArrowLeft />
+          </TooltipIconButton>
+        </span>
+      }
+      onRun={(run) => go(runKey(run))}
+      onGone={onGone}
+    />
   );
 }
