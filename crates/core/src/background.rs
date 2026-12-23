@@ -24,7 +24,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long one read of every process's mark serves the index's pass over all sessions.
 const MARKS_FOR: Duration = Duration::from_millis(900);
@@ -81,6 +81,7 @@ struct Marks {
     at: Option<(Instant, PathBuf)>,
     of: HashMap<(i32, u64), Option<String>>,
     owner: HashMap<(i32, u64), String>,
+    sightings: HashMap<String, ((SystemTime, u64), Vec<(i32, u64)>)>,
 }
 
 static MARKS: Mutex<Option<Marks>> = Mutex::new(None);
@@ -124,9 +125,10 @@ impl Marks {
     fn own(&mut self, dir: &Path, all: &[Proc]) {
         let at: HashMap<i32, &Proc> = all.iter().map(|p| (p.pid, p)).collect();
         let root = sessions(dir);
-        let real = brigadier_frames::canonical(&root).unwrap_or_else(|_| root.clone());
+        let real = procs::canonical(&root);
+        let of = &self.of;
         let marked = |key: &(i32, u64)| {
-            let mark = Path::new(self.of.get(key)?.as_ref()?);
+            let mark = Path::new(of.get(key)?.as_ref()?);
             let here = mark.parent().is_some_and(|d| d == root || d == real);
             let id = mark.file_name()?.to_str()?;
             (here && mark.join("session.json").exists()).then(|| id.to_string())
@@ -136,8 +138,28 @@ impl Marks {
             .filter_map(|e| e.file_name().into_string().ok())
             .collect();
         ids.sort();
+        self.sightings.retain(|id, _| ids.binary_search(id).is_ok());
         for id in &ids {
-            for key in forks::read(&root.join(id)) {
+            let sdir = root.join(id);
+            let Ok(meta) = fs::metadata(sdir.join("sightings")) else {
+                self.sightings.remove(id);
+                continue;
+            };
+            let fresh;
+            let list: &[(i32, u64)] = match meta.modified().ok().map(|t| (t, meta.len())) {
+                Some(stamp) => {
+                    if self.sightings.get(id).is_none_or(|(s, _)| *s != stamp) {
+                        self.sightings
+                            .insert(id.clone(), (stamp, forks::read(&sdir)));
+                    }
+                    &self.sightings[id].1
+                }
+                None => {
+                    fresh = forks::read(&sdir);
+                    &fresh
+                }
+            };
+            for &key in list {
                 if at.get(&key.0).is_none_or(|p| p.start_us != key.1) {
                     continue;
                 }
@@ -148,7 +170,7 @@ impl Marks {
             }
         }
         self.owner = seen.clone();
-        for key in self.of.keys().filter(|k| !seen.contains_key(k)) {
+        for key in of.keys().filter(|k| !seen.contains_key(k)) {
             if let Some(id) = marked(key) {
                 let above = (at.get(&key.0)).and_then(|p| seen_above(dir, p, &at, &seen));
                 self.owner.insert(*key, above.unwrap_or(id));
@@ -194,19 +216,22 @@ fn of(dir: &Path, fold: &Fold, all: &[Proc], fresh: Duration, links: &mut Links)
         return vec![];
     }
     // Only spawned for this folder: a copied log names another's [D220].
-    let here = brigadier_frames::canonical(dir).unwrap_or_else(|_| dir.into());
+    let here = procs::canonical(dir);
     let own = |g: &&(i32, u64, String)| here.to_str() == Some(&brigadier_frames::plain(&g.2));
     let Some(first) = fold.groups.iter().filter(own).map(|g| g.1).min() else {
         return vec![];
     };
-    let at: HashMap<i32, &Proc> = all.iter().map(|p| (p.pid, p)).collect();
     let mut seeds = forks::read(dir);
     seeds.extend(
         (fold.child.iter())
             .filter(|c| !c.exited)
             .map(|c| (c.pid, c.start_us)),
     );
-    let (all, owned) = ours(dir, all, fresh);
+    let owned = owned_in(dir, all, fresh);
+    if seeds.is_empty() && owned.is_empty() && links.is_empty() {
+        return vec![];
+    }
+    let at: HashMap<i32, &Proc> = all.iter().map(|p| (p.pid, p)).collect();
     // What launchd started only inherited its mark; under a shared server it's the server's.
     // Windows has no sessions: there a mark is what a tool started that left its jobs (proposed).
     let own = (owned.iter())
@@ -215,25 +240,58 @@ fn of(dir: &Path, fold: &Fold, all: &[Proc], fresh: Duration, links: &mut Links)
         .map(|p| (p.pid, p.start_us));
     seeds.extend(own);
     seeds.retain(|(pid, start)| at.get(pid).is_some_and(|p| p.start_us == *start));
+    if seeds.is_empty() && links.is_empty() {
+        return vec![];
+    }
+    let all = not_others(dir, all, None);
     grow(dir, &all, &seeds, links)
 }
 
-/// Every process but another session's, whoever started it, and those known to be this one's.
-fn ours(dir: &Path, all: &[Proc], fresh: Duration) -> (Vec<Proc>, Vec<Proc>) {
+fn with_marks<T>(
+    dir: &Path,
+    all: &[Proc],
+    fresh: Option<Duration>,
+    f: impl FnOnce(&Marks) -> T,
+) -> T {
     let mut marks = MARKS.lock().unwrap_or_else(|e| e.into_inner());
     let marks = marks.get_or_insert_default();
-    let stale = |(t, root): &(Instant, PathBuf)| t.elapsed() >= fresh || *root != sessions(dir);
-    if marks.at.as_ref().is_none_or(stale) {
-        marks.read(dir, all);
+    if let Some(fresh) = fresh {
+        let stale = |(t, root): &(Instant, PathBuf)| t.elapsed() >= fresh || *root != sessions(dir);
+        if marks.at.as_ref().is_none_or(stale) {
+            marks.read(dir, all);
+        }
     }
+    f(marks)
+}
+
+/// Processes in `all` known to belong to this session.
+fn owned_in(dir: &Path, all: &[Proc], fresh: Duration) -> Vec<Proc> {
     let me = dir.file_name().and_then(|n| n.to_str());
-    let owner = |p: &Proc| marks.owner.get(&(p.pid, p.start_us)).map(String::as_str);
-    let all: Vec<Proc> = (all.iter())
-        .filter(|p| owner(p).is_none_or(|id| Some(id) == me))
-        .copied()
-        .collect();
-    let owned = all.iter().filter(|p| owner(p).is_some()).copied().collect();
-    (all, owned)
+    with_marks(dir, all, Some(fresh), |marks| {
+        all.iter()
+            .filter(|p| {
+                marks.owner.get(&(p.pid, p.start_us)).map(String::as_str) == me && me.is_some()
+            })
+            .copied()
+            .collect()
+    })
+}
+
+/// Every process in `all` except those known to belong to another session.
+fn not_others(dir: &Path, all: &[Proc], fresh: Option<Duration>) -> Vec<Proc> {
+    let me = dir.file_name().and_then(|n| n.to_str());
+    with_marks(dir, all, fresh, |marks| {
+        all.iter()
+            .filter(|p| {
+                marks
+                    .owner
+                    .get(&(p.pid, p.start_us))
+                    .map(String::as_str)
+                    .is_none_or(|id| Some(id) == me)
+            })
+            .copied()
+            .collect()
+    })
 }
 
 fn under_shared(dir: &Path, p: &Proc, at: &HashMap<i32, &Proc>) -> bool {
@@ -290,7 +348,7 @@ pub fn end(
             links.prune(&all);
             of(dir, fold, &all, Duration::ZERO, &mut links)
         } else {
-            let all = ours(dir, &all, Duration::ZERO).0;
+            let all = not_others(dir, &all, Some(Duration::ZERO));
             (alive(&tree).iter())
                 .flat_map(|p| procs::descendants(&all, p.pid))
                 .filter(|p| !shared(dir, p))
