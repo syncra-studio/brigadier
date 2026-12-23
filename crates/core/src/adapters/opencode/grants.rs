@@ -261,7 +261,7 @@ pub(super) fn inside(rules: &Value, dir: &str, writes: &[String], ask: &Value) -
 }
 
 /// The words of a command the path rules judge. Pure daemon IPC calls (`a2ui` without `--file`,
-/// `schedule`, `keep`, `search`) take JSON or text rather than paths; the brief or message of a
+/// `draw`, `schedule`, `keep`, `search`) take JSON or text rather than paths; the brief or message of a
 /// plain `brigadier start` or `send` (no `cd`, no shell around it) is prose, not a path.
 fn words(r: &str) -> Vec<String> {
     let split = || match cfg!(windows) {
@@ -281,7 +281,7 @@ fn words(r: &str) -> Vec<String> {
     };
     match w.get(1).map(String::as_str) {
         Some("a2ui") if !w.iter().any(|x| x == "--file") => vec![],
-        Some("schedule" | "keep" | "search") => vec![],
+        Some("draw" | "schedule" | "keep" | "search") => vec![],
         // The board's briefs, directions and changes are words too; a designer's `page` is a path.
         Some("mockup")
             if w.get(2)

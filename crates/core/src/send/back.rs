@@ -81,8 +81,8 @@ pub(super) fn unconfirmed(
                 .map(|p| p.display().to_string());
             back.images.push(images.collect());
             let text = input["text"].as_str().unwrap_or("");
-            // A widget's answer goes in the words its agent reads, never its button's alone.
-            back.words.push(match input["parts"]["a2ui"].is_object() {
+            // A widget's or drawing's answer goes in the words its agent reads, never its button's alone.
+            back.words.push(match crate::answer::is(&input["parts"]) {
                 true => crate::message::again(spec, text, &input["parts"]).agent,
                 false => text.into(),
             });

@@ -173,7 +173,8 @@ pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
             }
             Err(e) => return Err(silent(e, "Try again in a moment.")),
         };
-        if matches!(req["op"].as_str(), Some("input" | "spawn")) && !req["parts"]["a2ui"].is_null()
+        if matches!(req["op"].as_str(), Some("input" | "spawn"))
+            && brigadier_core::answer::is(&req["parts"])
         {
             let ping = match conn.call(&json!({"op": "ping"})) {
                 Ok(ping) => ping,
@@ -187,7 +188,7 @@ pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
                 }
                 Err(e) => return Err(silent(e, "Try again in a moment.")),
             };
-            if let Err(why) = crate::a2ui::guard(&dir, &mut req, &ping) {
+            if let Err(why) = crate::answers::guard(&dir, &mut req, &ping) {
                 return Ok(
                     json!({"ok": false, "result": "refused", "error": "widget_action",
                                  "message": why.to_string(), "logged": false}),

@@ -56,9 +56,9 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
     for item in &rows {
         let cid = item.cid();
         let (text, parts) = (&item.text, &item.parts);
-        // A widget's answer never waits in an inbox for the turn's end: the agent reads it at its
-        // next step, checked against the widget as it goes.
-        let priority = match parts["a2ui"].is_object() {
+        // An answer to a widget or drawing never waits in an inbox for the turn's end: the agent reads it at its
+        // next step, checked against it as it goes.
+        let priority = match core::answer::is(parts) {
             true => "next",
             false => priority,
         };

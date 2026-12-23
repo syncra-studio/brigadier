@@ -1,0 +1,1 @@
+Write a fragment of HTML to the file `brigadier draw start` gives, then `brigadier draw show <id>`.

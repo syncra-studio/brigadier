@@ -56,10 +56,10 @@ impl Pool {
 
 /// What the user waits on in a chat: never behind a search, a git read or a delete.
 /// `workers`: a worker's Stop, Pause, Land or Retry, which the user waits on as a session's own.
-const URGENT: [&str; 22] = [
+const URGENT: [&str; 23] = [
     "stop", "answer", "queue", "level", "seen", "draft", "rename", "pin", "snooze", "place",
     "join", "label", "a2ui", "command", "tabs", "panel", "side", "chips", "note", "remote", "pick",
-    "workers",
+    "workers", "draw",
 ];
 
 /// What reaches or starts an agent, which can take seconds: never ahead of a Stop or an answer.

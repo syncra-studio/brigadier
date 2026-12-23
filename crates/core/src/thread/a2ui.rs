@@ -5,11 +5,6 @@ use crate::a2ui::{self, answer, surface::Surface};
 use serde_json::{Value, json};
 use std::io;
 
-/// The notes a widget row folds: its agent's widget messages, and a Recover's word on an action.
-pub(super) fn noted(item: &Value) -> bool {
-    matches!(item["event"].as_str(), Some("a2ui" | "confirmed"))
-}
-
 impl Thread {
     fn a2ui_row(&self, surface: &str) -> Option<&Value> {
         let at = self.named.get(&format!("a2ui:{surface}"))?;
@@ -42,24 +37,8 @@ impl Thread {
         a2ui::verify(previous, messages)
     }
 
-    /// Whether `submitted` may still answer its widget: one answer each, and a skip only of a form.
-    /// `retry_of` names the answer already recorded when its own message goes again.
-    pub fn a2ui_answer(
-        &self,
-        surface: &str,
-        submitted: &Value,
-        retry_of: Option<&str>,
-    ) -> io::Result<Option<String>> {
-        let row = self
-            .a2ui_row(surface)
-            .filter(|row| row["hidden"] != true)
-            .ok_or_else(|| io::Error::other("This widget is unavailable."))?;
-        if row["answer"].is_object() {
-            return match retry_of.is_some_and(|cid| row["answer"]["cid"] == cid) {
-                true => Ok(None),
-                false => Err(io::Error::other(a2ui::ANSWERED)),
-            };
-        }
+    /// Whether `submitted` may answer the widget `row`, and its button's words: a skip only of a form.
+    pub(super) fn a2ui_answer(&self, row: &Value, submitted: &Value) -> io::Result<Option<String>> {
         if submitted["skip"].is_object() {
             let messages = row["messages"].as_array().map_or(&[][..], Vec::as_slice);
             return match answer::has_form(messages) {
@@ -67,6 +46,7 @@ impl Thread {
                 false => Err(io::Error::other("This widget has no form to skip.")),
             };
         }
+        let surface = row["surfaceId"].as_str().unwrap_or("");
         self.a2ui_action(surface, submitted).map(|(_, label)| label)
     }
 
@@ -160,21 +140,7 @@ impl Thread {
     }
 
     pub(super) fn a2ui_note(&mut self, item: &Value) {
-        // A Recover's word on a widget's answer: its agent took it, or it went inside another input.
-        if item["event"] == "confirmed" {
-            let cid = item["cid"].as_str().unwrap_or("");
-            if self.a2ui_claim(cid).is_some() && (item["as"].is_string() || item["error"].is_null())
-            {
-                self.delivered(cid);
-            }
-            return;
-        }
-        if !self
-            .fold
-            .turn
-            .as_ref()
-            .is_some_and(|turn| item["turn"] == turn.id.as_str() && !turn.held && !turn.stopping)
-        {
+        if !self.showing(item) {
             return;
         }
         let Some(messages) = item["messages"].as_array() else {
@@ -206,91 +172,35 @@ impl Thread {
         }
     }
 
-    /// The row an answer not yet delivered is on.
-    fn a2ui_claim(&self, cid: &str) -> Option<usize> {
-        let at = self.claims.get(cid)?.0;
-        (self.items[at]["kind"] == "a2ui").then_some(at)
-    }
-
-    /// The user's answer is on its widget once logged, its edits with it, till its agent refuses it
-    /// (`a2ui_withdraw`).
-    pub(super) fn a2ui_submission(&mut self, item: &Value) {
+    /// Puts the answer's edits on its widget and says them in `answer`; gives what undoes them.
+    pub(super) fn a2ui_answered(&mut self, at: usize, item: &Value, answer: &mut Value) -> Value {
         let submitted = &item["parts"]["a2ui"];
-        let Some(&at) = a2ui::target(submitted)
-            .filter(|_| item["origin"] == "user")
-            .and_then(|surface| self.named.get(&format!("a2ui:{surface}")))
-        else {
-            return;
-        };
-        let cid = item["cid"].as_str().unwrap_or("").to_string();
-        if item["ack"] == true {
-            self.acking.insert(cid.clone());
-        }
-        // The same answer sent again takes the place of the one its agent never took.
-        let old = (self.claims.iter()).find(|(_, (row, _))| *row == at);
-        if let Some(old) = old.map(|(cid, _)| cid.clone()) {
-            self.a2ui_withdraw(&old);
-        }
-        // Sent again, it keeps the id it was first answered under: the lock knows its retry by it.
-        let first = item["retry_of"].as_str().unwrap_or(&cid);
-        let mut answer =
-            json!({"cid": first, "kind": "skipped", "at": item["ts"], "delivered": false});
         let from = self.items[at]["messages"].as_array().map_or(0, Vec::len);
-        let mut edits = 0;
-        if let Some(action) = submitted.get("action") {
-            let surface = action["surfaceId"].as_str().unwrap_or("");
-            let (updates, label) = self.a2ui_action(surface, submitted).unwrap_or_default();
-            if !updates.is_empty() {
-                self.a2ui_update(at, &updates);
-            }
-            edits = updates.len();
-            answer["kind"] = "answered".into();
-            answer["source"] = action["sourceComponentId"].clone();
-            answer["label"] = label.map_or(item["text"].clone(), Value::from);
-        }
-        self.items[at]["answer"] = answer;
-        self.changed_items.insert(at);
-        let claim = json!({"from": from, "edits": edits});
-        self.claims.insert(cid, (at, claim));
-    }
-
-    pub(super) fn a2ui_delivered(&mut self, at: usize) {
-        self.items[at]["answer"]["delivered"] = true.into();
-        self.changed_items.insert(at);
-    }
-
-    /// An answer its agent never took (refused, or stopped before it ran) leaves its widget open
-    /// again, as it was.
-    pub(super) fn a2ui_withdraw(&mut self, cid: &str) {
-        let Some(at) = self.a2ui_claim(cid) else {
-            return;
+        let Some(action) = submitted.get("action") else {
+            return Value::Null;
         };
-        let claim = self.claims.remove(cid).map(|(_, c)| c).unwrap_or_default();
+        let surface = action["surfaceId"].as_str().unwrap_or("");
+        let (updates, label) = self.a2ui_action(surface, submitted).unwrap_or_default();
+        if !updates.is_empty() {
+            self.a2ui_update(at, &updates);
+        }
+        answer["kind"] = "answered".into();
+        answer["source"] = action["sourceComponentId"].clone();
+        answer["label"] = label.map_or(item["text"].clone(), Value::from);
+        json!({"from": from, "edits": updates.len()})
+    }
+
+    /// Takes an answer's edits off its widget again.
+    pub(super) fn a2ui_undo(&mut self, at: usize, claim: &Value) {
         let n = |k: &str| claim[k].as_u64().unwrap_or(0) as usize;
         let edits = n("from")..n("from") + n("edits");
-        if let Some(row) = self.items[at].as_object_mut() {
-            row.remove("answer");
-            // A deleted widget keeps only its delete.
-            if let Some(Value::Array(messages)) = row.get_mut("messages")
-                && edits.end <= messages.len()
-            {
-                messages.drain(edits);
-            }
-        }
-        self.changed_items.insert(at);
-    }
-
-    /// Takes back each answer the status fold says its agent never confirmed: refused, its agent
-    /// gone before it read it, or a Recover that couldn't tell. One sent again inside another input
-    /// (`as`) stays.
-    pub(super) fn a2ui_refused(&mut self) {
-        let refused = |cid: &&String| {
-            (self.fold.replies.get(*cid))
-                .is_some_and(|r| !r["error"].is_null() && !r["as"].is_string())
-        };
-        let gone: Vec<_> = self.claims.keys().filter(refused).cloned().collect();
-        for cid in gone {
-            self.a2ui_withdraw(&cid);
+        // A deleted widget keeps only its delete.
+        if let Some(messages) = self.items[at]
+            .get_mut("messages")
+            .and_then(Value::as_array_mut)
+            && edits.end <= messages.len()
+        {
+            messages.drain(edits);
         }
     }
 

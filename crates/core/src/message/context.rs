@@ -269,7 +269,9 @@ pub fn tail(spec: &Spec, f: &Fold, origin: &str) -> Option<String> {
     let mut focus = focus(&spec.dir);
     device(spec, &mut focus);
     let focus = lines(&focus);
-    let widgets = widgets(&spec.dir);
+    // Off, no word of widgets at all; on again, the next message tells them as new.
+    let off = !crate::answer::enabled(&crate::data_of(spec));
+    let widgets = if off { vec![] } else { widgets(&spec.dir) };
     let parts = [
         (
             "focus_hash",
@@ -294,7 +296,7 @@ pub fn tail(spec: &Spec, f: &Fold, origin: &str) -> Option<String> {
         };
         let before = was[key].as_str().unwrap_or("");
         now[key] = h.clone().into();
-        if h == before {
+        if h == before || (off && key == "widget_hash") {
             continue;
         }
         let body = match lines.is_empty() {

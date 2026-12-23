@@ -81,6 +81,7 @@ impl Active {
                     | "left"
                     | "worker"
                     | "a2ui"
+                    | "draw"
                     | "made"
             )
         );

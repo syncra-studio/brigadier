@@ -12,7 +12,7 @@ pub const SESSION: &str = "BRIGADIER_SESSION";
 pub const GRANT: &str = "BRIGADIER_GRANT";
 
 /// The commands an agent may run [D2026]; the daemon refuses every other.
-pub const COMMANDS: [&str; 27] = [
+pub const COMMANDS: [&str; 28] = [
     "sessions",
     "read",
     "send",
@@ -38,6 +38,7 @@ pub const COMMANDS: [&str; 27] = [
     "keep",
     "instructions",
     "a2ui",
+    "draw",
     "spaces",
     "schedule",
 ];

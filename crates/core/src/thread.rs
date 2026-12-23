@@ -14,7 +14,9 @@ mod a2ui;
 mod answers;
 mod asks;
 mod changes;
+mod claims;
 mod drafts;
+mod draw;
 mod find;
 mod groups;
 mod live;
@@ -211,7 +213,6 @@ pub struct Thread {
     /// The reply row still being written, by index, until its whole text comes [D147].
     streaming: Option<usize>,
     /// The thought still being written, by index, until its whole text comes [D6].
-    #[serde(default)]
     thinking: Option<usize>,
 }
 
@@ -234,7 +235,7 @@ impl Thread {
         let answering = kind == "input"
             && !item["control"].is_object()
             && item["steer"] != true
-            && item["parts"]["a2ui"].is_null()
+            && !crate::answer::is(&item["parts"])
             && (self.fold.turn.as_ref()).is_some_and(|t| t.question.is_some() && !t.held);
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
@@ -243,7 +244,7 @@ impl Thread {
         // Streamed text never changes a turn's shape, so it never projects it again.
         self.dirty_proj |= !matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
         self.fold.push(item);
-        self.a2ui_refused();
+        self.answers_refused();
         if kind == "note" && item["event"] == "rewound" {
             self.settle_held(true); // no block is held past a rewind
         }
@@ -270,7 +271,7 @@ impl Thread {
         } else if kind == "input" && item["control"].is_object() {
             self.control(item, ts);
         } else if kind == "input" {
-            self.a2ui_submission(item);
+            self.submission(item);
             // A steer adds a bubble to the running turn, without ending it or creating a queued turn [D171].
             let cid = item["cid"].as_str();
             let joined = (self.fold.turn.as_ref())

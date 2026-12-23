@@ -100,6 +100,7 @@ impl Fold {
         {
             self.heard = ts;
             self.widgets.clear();
+            self.drawing = None;
             if let Some(t) = self.turn.as_mut().filter(|_| !control.is_null()) {
                 t.users = true;
             }
@@ -240,7 +241,7 @@ impl Fold {
         }
         // An input while the agent waits on a question is its answer, not a new turn.
         if let Some(t) = self.turn.as_mut().filter(|t| {
-            t.question.is_some() && item["steer"] != true && item["parts"]["a2ui"].is_null()
+            t.question.is_some() && item["steer"] != true && !crate::answer::is(&item["parts"])
         }) {
             t.question = None;
             let asked = t.asks.iter().filter(|(_, r)| r["items"].is_array());
