@@ -57,7 +57,10 @@ pub(super) fn env(
         cmd.env("BRIGADIER_BEHIND", "1");
     }
     if own_keychain {
-        cmd.env("BRIGADIER_KEYCHAIN", at.join(format!("{name}.data/copy.secrets")));
+        cmd.env(
+            "BRIGADIER_KEYCHAIN",
+            at.join(format!("{name}.data/copy.secrets")),
+        );
     }
     Ok(())
 }

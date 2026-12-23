@@ -149,7 +149,8 @@ impl Marks {
             let list: &[(i32, u64)] = match meta.modified().ok().map(|t| (t, meta.len())) {
                 Some(stamp) => {
                     if self.sightings.get(id).is_none_or(|(s, _)| *s != stamp) {
-                        self.sightings.insert(id.clone(), (stamp, forks::read(&sdir)));
+                        self.sightings
+                            .insert(id.clone(), (stamp, forks::read(&sdir)));
                     }
                     &self.sightings[id].1
                 }
@@ -246,7 +247,12 @@ fn of(dir: &Path, fold: &Fold, all: &[Proc], fresh: Duration, links: &mut Links)
     grow(dir, &all, &seeds, links)
 }
 
-fn with_marks<T>(dir: &Path, all: &[Proc], fresh: Option<Duration>, f: impl FnOnce(&Marks) -> T) -> T {
+fn with_marks<T>(
+    dir: &Path,
+    all: &[Proc],
+    fresh: Option<Duration>,
+    f: impl FnOnce(&Marks) -> T,
+) -> T {
     let mut marks = MARKS.lock().unwrap_or_else(|e| e.into_inner());
     let marks = marks.get_or_insert_default();
     if let Some(fresh) = fresh {
@@ -263,7 +269,9 @@ fn owned_in(dir: &Path, all: &[Proc], fresh: Duration) -> Vec<Proc> {
     let me = dir.file_name().and_then(|n| n.to_str());
     with_marks(dir, all, Some(fresh), |marks| {
         all.iter()
-            .filter(|p| marks.owner.get(&(p.pid, p.start_us)).map(String::as_str) == me && me.is_some())
+            .filter(|p| {
+                marks.owner.get(&(p.pid, p.start_us)).map(String::as_str) == me && me.is_some()
+            })
             .copied()
             .collect()
     })

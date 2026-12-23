@@ -412,7 +412,12 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
     });
     let members: usize = (fold.groups.iter())
         .filter(|&&(g, _, _)| procs::has_pgid(all, g))
-        .map(|&(g, s, _)| procs::group(all, g, s).iter().filter(|p| !console(p)).count())
+        .map(|&(g, s, _)| {
+            procs::group(all, g, s)
+                .iter()
+                .filter(|p| !console(p))
+                .count()
+        })
         .sum();
     let mine = crate::background::proven(dir, fold, all);
     let left = left_running(fold, all, child.map(|c| c.pid), &mine, dir);

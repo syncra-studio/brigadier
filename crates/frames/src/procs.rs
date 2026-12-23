@@ -156,7 +156,11 @@ pub fn canonical(path: &Path) -> PathBuf {
 
 pub(crate) fn shared_cached(data: &Path, p: &Proc, compute: impl FnOnce() -> bool) -> bool {
     let key = (canonical(data), p.pid, p.start_us);
-    if let Some(hit) = PASS.with(|c| c.borrow().as_ref().and_then(|pass| pass.shared.get(&key).copied())) {
+    if let Some(hit) = PASS.with(|c| {
+        c.borrow()
+            .as_ref()
+            .and_then(|pass| pass.shared.get(&key).copied())
+    }) {
         return hit;
     }
     let val = compute();
