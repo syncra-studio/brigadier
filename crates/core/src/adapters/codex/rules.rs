@@ -22,7 +22,7 @@ pub fn install(config: &Value) -> io::Result<()> {
     );
     let dir = home.join("rules");
     fs::create_dir_all(&dir)?;
-    let path = dir.join("brigadier.rules");
+    let path = dir.join(format!("{}.rules", name(&crate::data_dir())));
     // Record the exact external path before writing, so uninstall also finds custom homes.
     let paths = crate::data_dir().join("codex-rules");
     fs::create_dir_all(&paths)?;
@@ -48,10 +48,16 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
+    let rule = format!("rules/{}.rules", name(data));
     for entry in paths.into_iter().flatten() {
         let entry = entry?;
         let path: PathBuf = serde_json::from_slice(&fs::read(entry.path())?)?;
-        if !path.is_absolute() || !path.ends_with("rules/brigadier.rules") {
+        if !path.is_absolute() || !path.ends_with(&rule) {
+            // Older copies recorded the installed app's rule too. Leave it alone.
+            if path.ends_with("rules/brigadier.rules") {
+                fs::remove_file(entry.path())?;
+                continue;
+            }
             return Err(io::Error::other("Invalid Brigadier rule path."));
         }
         match fs::remove_file(path) {
@@ -67,8 +73,8 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    if !link.is_absolute() || !link.ends_with(LINK) {
-        return Err(io::Error::other("Invalid Brigadier link path."));
+    if !link.is_absolute() || link_path(data).as_ref() != Some(&link) {
+        return fs::remove_file(record);
     }
     // Only a link still to its build: never a file someone else put there, nor the link another
     // Brigadier under this home retargeted to its own build and still uses. Not this binary's
@@ -87,10 +93,21 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
 /// Codex matches a rule only on a bare word as the command's name, never a quoted one (codex-rs
 /// shell-command bash.rs `parse_plain_command_from_node`), and the packaged macOS build lives under
 /// `Application Support`: so agents run Brigadier by a link with no space (archived-bench D73).
-const LINK: &str = ".brigadier/bin/brigadier";
+/// Copies sharing a Codex home need separate rules as well as separate links. Keep the
+/// allowed executable under the user's home even when a temporary data folder disappears.
+fn name(data: &Path) -> String {
+    if data == crate::default_data_dir() {
+        "brigadier".into()
+    } else {
+        format!(
+            "brigadier-{}",
+            crate::adapters::sha1(data.as_os_str().as_encoded_bytes())
+        )
+    }
+}
 
-fn link() -> Option<PathBuf> {
-    Some(std::env::home_dir()?.join(LINK))
+fn link_path(data: &Path) -> Option<PathBuf> {
+    Some(std::env::home_dir()?.join(format!(".{}/bin/brigadier", name(data))))
 }
 
 /// The path Codex agents run Brigadier by, and its rule allows: the link while it leads to a build
@@ -99,10 +116,12 @@ fn link() -> Option<PathBuf> {
 pub fn exe() -> io::Result<PathBuf> {
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
     let linked = |l: &PathBuf| fs::symlink_metadata(l).is_ok_and(|m| m.is_symlink()) && l.exists();
-    Ok(link().filter(|l| linked(l) && plain(l)).unwrap_or(me))
+    Ok(link_path(&crate::data_dir())
+        .filter(|l| linked(l) && plain(l))
+        .unwrap_or(me))
 }
 
-/// A path Codex's rule can match as the command's name: plain characters only (LINK).
+/// A path Codex's rule can match as the command's name: plain characters only.
 fn plain(path: &Path) -> bool {
     let ok = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
     path.to_str().is_some_and(|p| p.chars().all(ok))
@@ -111,11 +130,10 @@ fn plain(path: &Path) -> bool {
 /// Points the link at this build at every Codex start, recorded first so uninstall removes it.
 pub(super) fn relink() -> io::Result<()> {
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
-    let link = link().ok_or_else(|| io::Error::other("No home folder."))?;
+    let link = link_path(&crate::data_dir()).ok_or_else(|| io::Error::other("No home folder."))?;
     if fs::symlink_metadata(&link).is_ok_and(|m| !m.is_symlink()) {
         return Err(io::Error::other("Not Brigadier's link."));
     }
-    // Each data folder records it, even one that finds it made: its uninstall removes it too.
     fs::write(
         crate::data_dir().join("codex-link"),
         serde_json::to_vec(&(&link, &me))?,
