@@ -116,8 +116,7 @@ export class Follow {
     this.snap();
     if (slides && !this.intent && this.el && this.phase !== "idle" && performance.now() - this.opened > OPEN_MS) slide(this.el.firstElementChild?.firstElementChild, this.el.scrollTop - from, this.el.clientHeight);
   }
-  private ceiling() {
-    const view = this.el?.clientHeight ?? 0;
+  private ceiling(view: number) {
     return Math.round(Math.max(0, Math.min(view * (2 / 3), view - 240)));
   }
   private spacer() {
@@ -153,7 +152,7 @@ export class Follow {
     this.mode = "watch";
     this.decay = 0;
     this.reserve = -1;
-    this.space.set(this.ceiling());
+    this.space.set(this.ceiling(this.el.clientHeight));
     if (glide) this.glide();
   }
   private glide() {
@@ -417,7 +416,7 @@ export class Follow {
     if (viewChanged) {
       // The space fits the new view; a glide under way starts again from where it is.
       const gliding = this.placing !== null;
-      this.trim(this.ceiling());
+      this.trim(this.ceiling(view));
       if (gliding) this.glide();
       // The view shrank under rows that were in it (an approval card, a taller composer): they stay in it, with the
       // footer's padding under them, so it doesn't stop short of the end and show the jump button.
@@ -427,7 +426,8 @@ export class Follow {
       const top = el.getBoundingClientRect().top;
       if (!gliding && end !== undefined && end <= top + was && end + pad > top + el.clientHeight) el.scrollTop += end + pad - top - el.clientHeight;
     }
-    this.grew(view >= was);
+    // A send empties the composer after place(). Reserve against the taller view.
+    this.grew(view >= was, view > was && this.placing !== null);
     this.bring();
     // Snapped at the end, the browser keeps it there; a snap that missed is put right here.
     if (this.snapping() && this.distance() <= 1) return this.hooks.changed();
@@ -463,16 +463,17 @@ export class Follow {
   drawn = () => void (this.restore !== null && this.resized());
 
   /** The rows grew: followed (no slide for a view resized), or taken from the space; the work that outgrows the view starts being followed. */
-  private grew(slides = true) {
+  private grew(slides: boolean, refit: boolean) {
     const el = this.el;
     const spacer = this.spacer();
     const rows = el?.firstElementChild as HTMLElement | null | undefined;
     const footer = spacer?.closest<HTMLElement>("[data-footer]");
     if (!el || !spacer || !rows || !footer) return void (this.content = null);
     const content = rows.offsetHeight + footer.offsetHeight - Number(spacer.getAttribute("height"));
-    const grown = this.content === null ? 0 : content - this.content;
+    const grown = refit || this.content === null ? 0 : content - this.content;
     this.content = content;
-    if (this.reserve < 0) this.reserve = content + this.space.get();
+    if (refit) this.space.set(this.ceiling(this.height));
+    if (refit || this.reserve < 0) this.reserve = content + this.space.get();
     // Growth comes out of the space and shrinking gives it back up to what the send reserved (a fold, a stop, a sent
     // message's row taking its bubble's place before Virtua has measured it), so the view a send placed never moves.
     // Written now, not on the spacer's render, so a view the browser clamped as rows shrank goes back unpainted [D45].

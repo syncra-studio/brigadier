@@ -36,18 +36,25 @@ export const workKey = (turnId: string) => `work:${turnId}`;
 /** What a running turn's header toggles: its work shut away till it ends, when it folds as any turn [D93]. */
 export const shutKey = (turnId: string) => `shut:${turnId}`;
 
-/** A live block is open by default. Remember an explicit reopen (or a group opened inside it)
- * under the settled header's id too, so finishing the turn doesn't undo the click. */
+const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
+
+/** A live block stays open after finishing if explicitly reopened, or while a group inside it is open. */
 export function toggleLine(was: ReadonlySet<string>, key: string, lines: readonly Line[]): Set<string> {
   const next = new Set(was);
   const added = !next.delete(key);
   if (added) next.add(key);
   const line = lines.find((line) => line.type === "work" ? line.toggleKey === key : line.id === key);
-  if (line?.type === "work" && key !== line.id) {
-    if (added) next.delete(line.id);
-    else next.add(line.id);
-  } else if (added && line?.type === "group" && line.turn) {
-    next.add(workKey(line.turn.id));
+  if (line?.type === "work") {
+    next.delete(`inside:${line.id}`);
+    if (key !== line.id) added ? next.delete(line.id) : next.add(line.id);
+  } else if (line?.type === "group" && isLive(line.turn)) {
+    const id = workKey(line.item.turnId);
+    const inside = `inside:${id}`;
+    if (added && !was.has(id)) next.add(id).add(inside);
+    else if (!added && next.has(inside) && !lines.some((other) => other.type === "group" && other.item.turnId === line.item.turnId && next.has(other.id))) {
+      next.delete(id);
+      next.delete(inside);
+    }
   }
   return next;
 }
@@ -238,7 +245,6 @@ function lines({ items, out, starts, counts, seen }: Walk, from: number, turns: 
   let next = 0;
   let headed = false;
   let input = -1;
-  const isLive = (turn: Turn | undefined) => turn?.status === "running" || turn?.held === true;
   const end = () => {
     const last = out.at(-1);
     // Straight under its reply it's part of that row, so hovering the reply shows the time [D297].
