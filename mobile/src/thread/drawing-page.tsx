@@ -1,7 +1,7 @@
 // A drawing's page, as the desktop's thread/drawing-frame.tsx: put together here, shown sealed by modules/drawing, and
 // what it says checked (shared/draw.ts).
-import { type RefObject, useContext, useEffect, useState } from "react";
-import { useWindowDimensions } from "react-native";
+import { type ComponentRef, type RefObject, useContext, useEffect, useRef, useState } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { type DrawTheme, fromPage, type FromPage, type ToPage } from "../../../app/shared/draw";
 import { type DrawingHandle, DrawingView } from "../../modules/drawing";
 import { Reveal } from "../kit";
@@ -13,6 +13,9 @@ const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsaf
 const PHONE = "html{overflow:hidden}body{overflow:auto hidden}input,select,textarea{font-size:max(calc(var(--spacing) * 4),var(--text-sm))}";
 /** iOS before 17.4 doesn't have what the kit asks an element. */
 const OLDER = "Element.prototype.checkVisibility??=function(){return this.getClientRects().length>0};";
+
+/** The app's largest text (modules/link/ios/TextCap.swift): React Native names a size past it when it changes live. */
+const LARGEST = 1.353;
 
 /** The text's sizes at the phone's own text size. */
 const varsAt = (scale: number) => Object.fromEntries(Object.entries(draw.text).map(([name, size]) => [name, `calc(${size} * ${scale})`]));
@@ -45,8 +48,9 @@ export function DrawingPage({ ref, fragment, revision, keptBy, locked, onSaid, o
   onSaid: (said: FromPage) => void;
   onSilent: () => void;
 }) {
-  const scale = useWindowDimensions().fontScale;
+  const scale = Math.min(useWindowDimensions().fontScale, LARGEST);
   const reveal = useContext(Reveal);
+  const box = useRef<ComponentRef<typeof View>>(null);
   const [height, setHeight] = useState(() => heightOf(revision));
   const [page] = useState(() => pageOf(fragment, scale));
   const [kept] = useState(() => states.get(keptBy) ?? "");
@@ -69,6 +73,10 @@ export function DrawingPage({ ref, fragment, revision, keptBy, locked, onSaid, o
   };
   // Where the field is, not the whole page: the thread brings that up over the keyboard.
   const field = ({ top, height: high }: { top: number; height: number }) =>
-    reveal?.({ measureInWindow: (done) => ref.current?.measureInWindow((x, y, width) => done(x, y + top, width, high)) });
-  return <DrawingView ref={ref} page={page} kept={kept} style={{ width: "100%", height }} onSaid={(event) => hear(event.nativeEvent.said)} onField={(event) => field(event.nativeEvent)} onSilent={onSilent} />;
+    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top, width, high)) });
+  return (
+    <View ref={box} collapsable={false} style={{ width: "100%", height }}>
+      <DrawingView ref={ref} page={page} kept={kept} style={StyleSheet.absoluteFill} onSaid={(event) => hear(event.nativeEvent.said)} onField={(event) => field(event.nativeEvent)} onSilent={onSilent} />
+    </View>
+  );
 }

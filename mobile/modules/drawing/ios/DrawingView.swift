@@ -10,6 +10,7 @@ enum Pages {
 
     static func add(_ view: DrawingView) {
         views.add(view)
+        DrawingView.build()
         guard timer == nil else { return }
         let next = Timer(timeInterval: 0.2, repeats: true) { _ in settle() }
         // Also while the thread scrolls.
@@ -52,6 +53,14 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     private static let world = WKContentWorld.world(name: "brigadier")
     private static let store = WKWebsiteDataStore.nonPersistent()
+    /// Stops every address on a network: a hint such as `preconnect` reaches one past any content policy.
+    private static var wall: WKContentRuleList?
+
+    static func build() {
+        guard wall == nil else { return }
+        let rules = ["http", "ws", "ftp"].map { "{\"trigger\":{\"url-filter\":\"^\($0)s?:\"},\"action\":{\"type\":\"block\"}}" }
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "drawing", encodedContentRuleList: "[\(rules.joined(separator: ","))]") { list, _ in wall = list }
+    }
 
     var alive: Bool { web != nil }
 
@@ -90,7 +99,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     }
 
     func load() {
-        guard web == nil, !page.isEmpty, bounds.width > 0 else { return }
+        guard web == nil, let wall = Self.wall, !page.isEmpty, bounds.width > 0 else { return }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = Self.store
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -99,6 +108,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         // Takes away WebRTC, which no content policy stops from reaching the network.
         config.defaultWebpagePreferences.isLockdownModeEnabled = true
         let scripts = config.userContentController
+        scripts.add(wall)
         scripts.addScriptMessageHandler(self, contentWorld: Self.world, name: "app")
         scripts.addUserScript(WKUserScript(source: Self.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         // The kit reads its state from the window's name as it starts.
@@ -121,7 +131,8 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         self.web = web
         opening = true
         listen()
-        web.loadHTMLString(page, baseURL: nil)
+        // An address of its own that leads nowhere: with none, WebKit hides what the page's errors say.
+        web.loadHTMLString(page, baseURL: URL(string: "drawing://\(UUID().uuidString)"))
     }
 
     /// The page has 10 seconds to say it started; an app that isn't in front gives it them again.

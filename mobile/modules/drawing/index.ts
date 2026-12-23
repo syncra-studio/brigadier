@@ -2,8 +2,8 @@ import { requireNativeViewManager } from "expo-modules-core";
 import type { ComponentType, Ref } from "react";
 import type { ViewProps } from "react-native";
 
-/** `measureInWindow` is React Native's own; `tell` hands the page one message, as JSON. */
-export type DrawingHandle = { tell(message: string): Promise<void>; measureInWindow(done: (x: number, y: number, width: number, height: number) => void): void };
+/** Hands the page one message, as JSON. */
+export type DrawingHandle = { tell(message: string): Promise<void> };
 
 /** One drawing's page, sealed (ios/DrawingView.swift). Alive only near the screen: each time it's back it says `ready` again. */
 export const DrawingView = requireNativeViewManager("Drawing") as ComponentType<
