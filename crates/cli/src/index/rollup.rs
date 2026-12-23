@@ -213,8 +213,10 @@ impl Rollup {
         changed: &mut Vec<Value>,
     ) {
         let mut affected = BTreeSet::new();
+        let mut worker_changed = BTreeSet::new();
         for id in gone {
             if let Some(root) = self.worker_roots.remove(id) {
+                worker_changed.insert(root.clone());
                 affected.insert(root);
             }
         }
@@ -224,8 +226,10 @@ impl Rollup {
                 if let Some(prev) = self.worker_roots.insert(id.clone(), root.into())
                     && prev != root
                 {
+                    worker_changed.insert(prev.clone());
                     affected.insert(prev);
                 }
+                worker_changed.insert(root.to_string());
                 affected.insert(root.to_string());
                 if rows.get(&id) != Some(&row) {
                     rows.insert(id, row.clone());
@@ -233,6 +237,7 @@ impl Rollup {
                 }
             } else {
                 if let Some(prev) = self.worker_roots.remove(&id) {
+                    worker_changed.insert(prev.clone());
                     affected.insert(prev);
                 }
                 affected.insert(id.clone());
@@ -279,10 +284,9 @@ impl Rollup {
         }
         let mockups = crate::mods::mockups_on(data);
         for root in affected {
-            let Some(mut row) = pending_roots
-                .remove(&root)
-                .or_else(|| rows.get(&root).cloned())
-            else {
+            let from_pending = pending_roots.remove(&root);
+            let was_pending = from_pending.is_some();
+            let Some(mut row) = from_pending.or_else(|| rows.get(&root).cloned()) else {
                 continue;
             };
             let (needs, mut busy, bg) = flags.get(root.as_str()).copied().unwrap_or_default();
@@ -300,10 +304,17 @@ impl Rollup {
             if let Some(e) = entry.filter(|e| e.marks.archived.is_none())
                 && !busy
                 && !matches!(own, Some("working" | "needs"))
+                && (!was_pending || worker_changed.contains(&root))
             {
                 let f = &e.ahead.as_ref().unwrap_or(&e.done).fold;
                 let state = row["state"].as_str().unwrap_or("");
-                busy = crate::workers::will_deliver(data, &root, state, f);
+                let between = matches!(state, "idle" | "idle_jobs" | "stopped" | "failed");
+                if between
+                    && !fold::resumable(f, state)
+                    && core::session_dir(data, &root).join("results").is_dir()
+                {
+                    busy = crate::workers::will_deliver(data, &root, state, f);
+                }
             }
             let board_at =
                 (mockups && !busy && !needs && entry.is_none_or(|e| e.marks.archived.is_none()))
