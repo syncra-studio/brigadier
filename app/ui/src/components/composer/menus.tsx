@@ -148,6 +148,12 @@ function usePlace(host: HTMLElement) {
  */
 export function ComposerMenu({ column, children, top, footer, list }: { column: HTMLElement; children: ReactNode; top?: ReactNode; footer?: ReactNode; list?: ComponentProps<"div"> }) {
   const place = usePlace(column);
+  const over = (place?.["data-side"] ?? "top") === "top";
+  useLayoutEffect(() => {
+    if (over) column.setAttribute("data-menu-over", "");
+    else column.toggleAttribute("data-menu-over", Boolean(column.querySelector('[data-slot="composer-menu"][data-side="top"]')));
+    return () => void column.toggleAttribute("data-menu-over", Boolean(column.querySelector('[data-slot="composer-menu"][data-side="top"]')));
+  }, [column, over]);
   return (
     <div
       data-slot="composer-menu"
