@@ -10,7 +10,7 @@ import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
-import { workHeaderStats } from "../../../../shared/workers";
+import { waitsOnWorkers, workHeaderStats } from "../../../../shared/workers";
 import { WorkingMark } from "./message";
 import { LiveTurn, SwapIcon } from "./swap";
 
@@ -23,7 +23,7 @@ const LABEL = "min-w-0 truncate text-sm leading-5.25 text-faint-foreground tabul
  * waits on, a count per kind: "· 2 workers · 1 subagent running", "· 1 worker paused" [D67, D550, D553], and
  * "· waiting for you" while it waits on the user's answer, a worker's or subagent's too [D551]; held 30 minutes with no
  * word from any of them, "· no activity for 30 min" [D552]. Then "Worked for 3m 4s ›" (with "· waited for 1m 2s" when
- * it waited), which opens and shuts the turn's folded work, as it runs too [D93].
+ * it waited), which opens and shuts the turn's folded work, as it runs too [D93]. "· waiting for 2 workers" shimmers: not stopped.
  */
 export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; waiting?: boolean; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
@@ -33,10 +33,11 @@ export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggl
   const { activeCount, pausedCount, lastHeard } = workHeaderStats(useFamilyRows(live || waiting ? thread : undefined), thread ?? "");
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, lastHeard);
   const label = workHeaderWords(turn, work, now, activeCount, pausedCount, heard, fold, waiting);
+  const shimmer = waitsOnWorkers(fold, waiting, activeCount, pausedCount) && "shimmer";
   if (open === null) {
     return (
       <p className={RULE}>
-        <span className={LABEL}>{label}</span>
+        <span className={cx(LABEL, shimmer)}>{label}</span>
       </p>
     );
   }
@@ -47,7 +48,7 @@ export function WorkHeader({ turn, work, fold, toggleKey, waiting, open, onToggl
       onClick={() => onToggle(toggleKey ?? fold?.id ?? workKey(turn.id))}
       className={cx(RULE, "group cursor-pointer gap-1 rounded-control text-start focus-visible:focus-ring")}
     >
-      <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground")}>{label}</span>
+      <span className={cx(LABEL, "transition-colors group-hover:text-foreground group-focus-visible:text-foreground", shimmer)}>{label}</span>
       <span className="flex shrink-0 text-faint-foreground">
         <Chevron always small />
       </span>

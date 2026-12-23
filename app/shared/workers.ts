@@ -35,6 +35,9 @@ export function workHeaderStats(rows: readonly { updated?: number; worker?: { pa
   return { activeCount, pausedCount, lastHeard };
 }
 
+/** Whether an ended turn's header shimmers: it is the latest, and waits on a worker that isn't paused. */
+export const waitsOnWorkers = (fold: { waits?: unknown } | undefined, waiting: boolean | undefined, active: number, paused: number) => Boolean(fold?.waits && waiting && active > paused);
+
 /** A reviewer's model as its review names it: "GPT-6.3 Astra", without its effort. */
 export const reviewerModel = (worker: { model?: string }) => worker.model?.split(" · ")[0] || "another model";
 
