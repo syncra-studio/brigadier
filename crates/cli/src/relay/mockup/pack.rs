@@ -74,6 +74,20 @@ pub(super) fn pack(data: &Path, root: &Path, page: &Path, out: &Path) -> Result<
 /// Whether a page loads anything but from the web or itself.
 fn needs_files(html: &str) -> bool {
     let html = html.to_ascii_lowercase();
+    // A plain script's own words are no links: only a module's imports are.
+    let (mut markup, mut modules, mut rest) = (String::new(), String::new(), html.as_str());
+    while let Some(at) = rest.find("<script") {
+        let open = rest[at..].find('>').map_or(rest.len(), |e| at + e + 1);
+        let end = rest[open..]
+            .find("</script")
+            .map_or(rest.len(), |e| open + e);
+        markup.push_str(&rest[..open]);
+        if rest[at..open].contains("module") {
+            modules.push_str(&rest[open..end]);
+        }
+        rest = &rest[end..];
+    }
+    markup.push_str(rest);
     let local = |at: &str| {
         let at = at.trim_start_matches(|c: char| c.is_whitespace() || "=(\"'".contains(c));
         let web = [
@@ -82,8 +96,9 @@ fn needs_files(html: &str) -> bool {
         !web.iter().any(|w| at.starts_with(w))
             && at.starts_with(|c: char| c.is_alphanumeric() || "./@_~".contains(c))
     };
-    let after =
-        |mark: &str| (html.match_indices(mark)).any(|(i, _)| local(&html[i + mark.len()..]));
+    let after = |text: &str, mark: &str| {
+        (text.match_indices(mark)).any(|(i, _)| local(&text[i + mark.len()..]))
+    };
     let attr = |text: &str, name: &str| {
         text.match_indices(name).any(|(i, _)| {
             text[..i].ends_with(char::is_whitespace)
@@ -93,15 +108,23 @@ fn needs_files(html: &str) -> bool {
                     .is_some_and(local)
         })
     };
-    let link = html
+    let link = markup
         .split("<link")
         .skip(1)
         .any(|s| attr(s.split('>').next().unwrap_or(""), "href"));
-    let imports = html.contains("type=\"module\"") || html.contains("type='module'");
-    link || ["src", "srcset", "poster"].iter().any(|k| attr(&html, k))
-        || ["url(", "@import \"", "@import '"].iter().any(|m| after(m))
-        || imports
-            && [" from \"", " from '", "import \"", "import '"]
-                .iter()
-                .any(|m| after(m))
+    let imports = [
+        " from \"",
+        " from '",
+        "import \"",
+        "import '",
+        "import(\"",
+        "import('",
+        "new url(\"",
+        "new url('",
+    ];
+    link || ["src", "srcset", "poster"].iter().any(|k| attr(&markup, k))
+        || ["url(", "@import \"", "@import '"]
+            .iter()
+            .any(|m| after(&markup, m))
+        || imports.iter().any(|m| after(&modules, m))
 }

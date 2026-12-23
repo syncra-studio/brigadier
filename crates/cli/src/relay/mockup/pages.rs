@@ -162,7 +162,7 @@ fn check(url: &str, phone: bool) -> Result<Vec<Drawn>, String> {
 /// Packs and checks the page at `what`. Err: what is wrong and how to go on; nothing is kept.
 fn ready(data: &Path, owner: &str, page: &Path, phone: bool) -> Result<(Page, Vec<Drawn>), String> {
     let made = make(data, owner, page).map_err(|e| {
-        format!("It couldn't be packed: {e}\nFix that and run this again. If it can't be fixed, draw the same designs as one plain HTML file in the project's colors and fonts: that needs no build and always shows.")
+        format!("It couldn't be packed: {e}\nFix that and run this again. If it can't be fixed, draw the same designs as one plain HTML file in the project's colors and fonts, its styles and scripts written in it: that needs no build and always shows.")
     })?;
     match check(&made.url, phone) {
         Ok(designs) => Ok((made, designs)),

@@ -595,13 +595,6 @@ function biggest(outputs) {
 
 async function pack() {
   if (!existsSync(entry)) throw new Plain(`There is no page at ${entry}.`);
-  const html = readFileSync(entry, "utf8");
-  // A page that needs nothing beside it is one file already.
-  if (!/\b(src|href|srcset|poster)\s*=\s*(?:"|')?(?!https?:|\/\/|data:|#|mailto:|tel:|["'\s>])|\bimport\b|url\(\s*(?:"|')?(?!https?:|\/\/|data:|#|"|')|type\s*=\s*(?:"|')?module/i.test(html)) {
-    fs.mkdirSync(dirname(out), { recursive: true });
-    fs.copyFileSync(entry, out);
-    return { biggest: [] };
-  }
   if (existsSync(join(home, ".pnp.cjs"))) throw new Plain("This project keeps its packages in Yarn's Plug'n'Play files, which a mockup cannot read.");
   const names = Object.keys(deps);
   if (names.length && !names.some((d) => dirOf(d))) throw new Plain("This project's packages are not installed. Install them, then try again.");
