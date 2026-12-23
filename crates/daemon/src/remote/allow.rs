@@ -234,13 +234,6 @@ fn run(
         "title" if n == 2 => words(a(1)?)?,
         "reconnect" if n == 3 && a(2)? == "--now" => drop(cx.visible(a(1)?)?),
         "rebirth" if n == 3 && a(2)? == "--go-on" => drop(cx.visible(a(1)?)?),
-        "a2ui" if a(1)? == "action" && (n == 5 || n == 7 && a(5)? == "--cid") => {
-            cx.visible(a(2)?)?;
-            brigadier_core::a2ui::action(a(3)?, a(4)?).map_err(|_| REFUSED)?;
-            if n == 7 {
-                plain(a(6)?)?;
-            }
-        }
         "send" => {
             let id = a(1)?;
             cx.visible(id)?;
@@ -465,7 +458,7 @@ fn run(
         // Update [D6]: the user's tap, as on the desktop's card; a session's own checkout only.
         "source" if n == 3 && a(2)? == "update" => drop(cx.visible(a(1)?)?),
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
-        | "archive" | "rename" | "delete" | "chips" | "note" | "recover" => {
+        | "draw" | "archive" | "rename" | "delete" | "chips" | "note" | "recover" => {
             super::rows::row(cx, &mut args, need, &mut slot)?
         }
         "jobs" => {

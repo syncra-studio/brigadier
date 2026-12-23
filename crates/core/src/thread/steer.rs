@@ -17,6 +17,11 @@ impl Thread {
             self.result_row(rest, cid.as_str().unwrap_or(""), ts, ts);
             return;
         }
+        // A drawing's answer shows on its row alone, under its message's id.
+        if crate::answer::is(parts) {
+            self.cids.insert(cid.as_str().unwrap_or("").into());
+            return;
+        }
         let peer = origin.strip_prefix("peer:");
         if (origin != "user" && peer.is_none()) || parts["handoff"] == true {
             return;

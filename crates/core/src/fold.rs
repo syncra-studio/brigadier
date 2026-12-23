@@ -4,6 +4,7 @@
 
 mod asks;
 mod cycle;
+mod draw;
 mod input;
 mod live;
 pub mod plan;
@@ -224,7 +225,6 @@ pub struct Fold {
     pub runs: runs::Runs,
     /// How full the conversation's window is, `{used, window}`, as its CLI last said; none since
     /// a new conversation began [D88].
-    #[serde(default)]
     pub context: Option<Value>,
     /// Its compaction cycle, since this conversation began [D11, D31].
     #[serde(default)]
@@ -256,11 +256,12 @@ pub struct Fold {
     #[serde(default)]
     pub outcomes: Vec<Value>,
     /// What its CLIs reported it cost (USD), added up; None where none reported one [D74].
-    #[serde(default)]
     pub cost_usd: Option<f64>,
     /// The last running total a CLI reported: a process's cost carries on across its turns.
     #[serde(default)]
     pub cost_last: f64,
+    /// The newest drawing that asks, and the message that answered it, if any (`fold/draw`).
+    pub drawing: Option<(String, String)>,
 }
 
 impl Fold {
@@ -485,6 +486,7 @@ impl Fold {
                 }
                 Some("worker") => self.worker(item),
                 Some("outcome") => self.outcomes.push(item.clone()),
+                Some("draw") => self.drew(item),
                 _ => {}
             },
             _ => {}

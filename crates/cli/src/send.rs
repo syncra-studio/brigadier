@@ -11,7 +11,7 @@ pub(crate) fn send(data: &Path, args: &[String]) -> io::Result<Value> {
     message(data, args, true)
 }
 
-/// Sends an ordinary user message. A widget action cannot answer an unrelated request card.
+/// Sends an ordinary user message. A drawing's answer cannot answer an unrelated request card.
 pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<Value> {
     let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
     // An edited message sent from the field (`--edited <qid>`): its held copy leaves the queue in this command, so its
@@ -35,7 +35,9 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
         // A summary turn takes no steer: as a message, it waits in the queue [rev 3 §2.2]. A turn
         // whose host died takes none either: as a message, it starts the host again.
         let gone = reply["error"] == "not_running" && reply["answered"] != false;
-        if reply["error"] != "busy" && !gone {
+        // Nor does an agent that can't be steered: it waits there for the turn's end.
+        let waits = matches!(reply["error"].as_str(), Some("busy" | "unsupported"));
+        if !waits && !gone {
             // Its agent's reply is waited for here, with no lock held [D66].
             return Ok(core::applied(&core::session_dir(data, id), &cid, reply));
         }

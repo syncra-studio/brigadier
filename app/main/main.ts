@@ -7,7 +7,7 @@ import { copyFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { attachmentFile, noteImage, PLAIN, projectLogo, sentRaster } from "./assets";
+import { attachmentFile, noteImage, PLAIN, projectLogo } from "./assets";
 
 import { refuseUnsafeSwitches } from "./browser/appPage";
 import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
@@ -115,11 +115,6 @@ function serveUi(): void {
       if (/\.(mp4|mov|webm)$/i.test(file)) return ranged(file, request);
       const fetched = await net.fetch(pathToFileURL(file).toString());
       return /\.svg$/i.test(file) ? locked(fetched) : fetched;
-    }
-    if (url.host === APP_ID && url.pathname.startsWith("/a2ui-image/")) {
-      const file = await sentRaster(dataDir, url.pathname);
-      const missing = () => new Response(null, { status: 404 });
-      return locked(file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing());
     }
     if (url.host === APP_ID && url.pathname.startsWith("/capture/")) {
       // A device's screenshot or recording (captures.ts); serve ranges so <video> thumbnails seek cleanly.
@@ -311,7 +306,7 @@ function openLink(url: string): void {
 ipcMain.on("open-link", (_event, url: string) => openLink(url));
 // Saves a copy of a sent file where the user picks, starting in Downloads, as the old image viewer's Download [D2098].
 ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
-  const file = (await attachmentFile(dataDir, at)) ?? (await sentRaster(dataDir, at)) ?? (await noteImage(dataDir, at)) ?? captureFile(at);
+  const file = (await attachmentFile(dataDir, at)) ?? (await noteImage(dataDir, at)) ?? captureFile(at);
   if (!file) throw new Error("This file is no longer here");
   const window = BrowserWindow.fromWebContents(event.sender);
   // A shown name ("Image #1", "photo.png (2)") keeps the file's own extension.
@@ -486,7 +481,7 @@ void app.whenReady().then(async () => {
   serveCaptures(dataDir);
   serveUpdates(dataDir);
   serveUi();
-  serveMockupPages(dataDir);
+  serveMockupPages(dataDir, uiDist, theme);
   installBrowserHost(ORIGIN);
   openWindow();
 });

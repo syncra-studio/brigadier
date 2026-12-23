@@ -1568,6 +1568,12 @@
 [data-image-morph] {
   view-transition-name: image-viewer-image;
 }
+/* The picture moves without the button that rounds it, so it takes that rounding; one with its own keeps it. */
+@layer base {
+  [data-image-morph] {
+    border-radius: inherit;
+  }
+}
 ::view-transition-group(image-viewer-image) {
   animation-duration: 200ms;
   animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);

@@ -12,7 +12,6 @@ use brigadier_core::check_id;
 use brigadier_frames::wire;
 use serde_json::{Value, json};
 use std::io;
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
@@ -48,7 +47,7 @@ const ROUTED: [&str; 68] = [
     "join",
     "label",
     "send",
-    "a2ui",
+    "draw",
     "stop",
     "answer",
     "level",

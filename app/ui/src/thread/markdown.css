@@ -10,15 +10,19 @@
   & :is(h1, h2, h3, h4, h5, h6) {
     @apply first:mt-0 last:mb-0;
   }
-  /* Headings: the text's own face, 1.5, 1.25 and 1.125 of its size, a paragraph's gap above [D88]. */
+  /* Headings and bold words stand out in white from a reply's softer text. */
+  & :is(h1, h2, h3, h4, h5, h6, strong) {
+    @apply text-chat-foreground;
+  }
+  /* Headings: the text's own face [D88], a section's (##) 1.125 of its size and a sub-heading's (###) that size. */
   & h1 {
     @apply mt-3.5 mb-2 text-chat-h1 font-semibold;
   }
   & h2 {
-    @apply mt-3.5 mb-2 text-chat-h2 font-semibold;
+    @apply mt-6 mb-1.5 text-chat-h3 font-semibold;
   }
   & h3 {
-    @apply mt-3.5 mb-2 text-chat-h3 font-semibold;
+    @apply mt-5 mb-1 font-semibold;
   }
   & h4 {
     @apply mt-3.5 mb-1 leading-normal font-semibold;
@@ -36,7 +40,7 @@
   & p {
     @apply leading-relaxed;
   }
-  /* What follows a heading sits its 8 under it. */
+  /* What follows a heading sits that heading's own gap under it. */
   & :is(h1, h2, h3, h4) + * {
     @apply mt-0;
   }
@@ -47,9 +51,9 @@
   & p + :is(ul, ol) {
     @apply mt-1;
   }
-  /* Indented a line's height, its items' words a little past that [D89]. */
+  /* Indented 20, its items' words a little past that [D89]. */
   & :is(ul, ol) {
-    @apply ms-6 marker:text-current;
+    @apply ms-5 marker:text-current;
   }
   & ul {
     @apply list-disc;
@@ -60,6 +64,13 @@
   & li {
     @apply ps-1 leading-relaxed;
   }
+  & li + li {
+    @apply mt-1;
+  }
+  /* A check list's item: its box (markdown.tsx) where the bullet was, its words in line with a plain item's. */
+  & .task-list-item {
+    @apply relative -ms-5 list-none ps-6;
+  }
   & ul ul {
     list-style-type: circle;
   }
@@ -69,7 +80,7 @@
   }
   /* A child list sits as close to its item as the next item does, not a paragraph's gap away. */
   & li > :is(ul, ol) {
-    @apply my-0.5;
+    @apply my-1 first:mt-1;
   }
   /* Someone's words, set off by a rounded bar [D477, D520]. */
   & blockquote,
@@ -102,20 +113,24 @@
   & strong {
     @apply font-semibold;
   }
+  /* Bold words in a link keep the link's colour. */
+  & a strong {
+    @apply text-inherit;
+  }
   & sup > a {
     @apply text-xs no-underline;
   }
   /* A plain blue link, never underlined [D91]. */
   & a {
-    @apply text-chat-link;
+    @apply text-link hover:text-link-hover;
   }
   /* Inline code [D90]. */
   & :not(pre) > code {
     @apply rounded-sm bg-code-card px-1.5 py-px font-mono text-code-inline;
   }
-  /* The thread's answer and bubble: regular weight [D87]. */
+  /* The thread's answer: regular weight [D87], a softer white than its headings and bold. */
   [data-chat] > & {
-    @apply font-normal;
+    @apply font-normal text-foreground;
   }
   /* On the user's bubble: any unbroken run (a long path) breaks anywhere, and on its muted fill inline code takes
      a light wash. */

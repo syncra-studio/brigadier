@@ -458,6 +458,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             pause(arg(2), p == "pause");
             Ok(json!({"ok": true}))
         }
+        // The chat's card of its live work. Windows has no picture of a window behind others.
+        "picture" if !cfg!(windows) && on(data) => {
+            Ok(json!({"ok": true, "picture": verbs::shot::live(data, arg(2))}))
+        }
         "grant" if cfg!(windows) => Err(io::Error::other(NO_GRANTS)),
         "grant" => {
             let ask = match arg(2) {

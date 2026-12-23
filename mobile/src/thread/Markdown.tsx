@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
+import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
 import { holdLink, openLink } from "../browser/links";
 import { color, fontWeight, leading, mono, radius, space, spacing, text as type } from "../theme";
 import { CodeBlock } from "./Code";
@@ -17,11 +17,13 @@ import { chipTone, type Command } from "../compose/Menus";
 import type { Named } from "../compose/parts";
 import type { Mention } from "../../../app/shared/menus";
 import { RefWord } from "./Refs";
-import { InlineImage } from "../powers/View";
+import { Inline, InlineImage, InlineImages } from "../powers/View";
+import { pictureRows, rowPictures } from "../../../app/shared/picture-rows";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
 import { ViewImage } from "./view-image";
+import { box, boxOf, collapse, splitBlocks } from "./markdown-tree";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** The text a block's words take and whether they sit on the user's bubble. */
 const Look = createContext<{ base: TextStyle; bubble: boolean; keep: string; onLink?: (url: string) => void; chips?: readonly Named[] }>({ base: {}, bubble: false, keep: "" });
@@ -105,7 +107,6 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
     </Text>
   );
 }
-export { Link as MarkdownLink };
 
 type Tagged = ReactElement<{ node?: Node; className?: string; children?: ReactNode; style?: TextStyle }>;
 const tagOf = (child: ReactNode) => (isValidElement(child) ? ((child as Tagged).props.node?.tagName ?? (typeof child.type === "string" ? child.type : undefined)) : undefined);
@@ -129,6 +130,7 @@ const MARGINS: Record<string, [number, number]> = {
   h5: [space(3), space(1)],
   h6: [space(3), space(1)],
   table: [space(3), space(3)],
+  figure: [space(3), space(3)],
   pre: [space(4.5), space(4.5)],
   // A reply's card, the code card's frame (reply-cards.tsx FRAME).
   card: [space(3), space(3)],
@@ -204,19 +206,31 @@ function List({ ordered, start, children }: { ordered: boolean; start?: number; 
   );
 }
 
-function Item({ children }: { children: ReactNode }) {
+/** A check list item's words, without the box GFM puts before them: Item draws it where the dot was. */
+const unboxed = (children: ReactNode): ReactNode => {
+  const all = Children.toArray(children);
+  return tagOf(all[0]) === "input" ? all.slice(all[1] === " " ? 2 : 1) : children;
+};
+
+function Item({ node, children }: { node?: Node; children: ReactNode }) {
   const { base } = useContext(Look);
   const marker = useContext(Marker);
+  const task = boxOf(node);
+  const done = Boolean(task?.properties?.checked);
   return (
     <View style={st.item}>
-      {marker === "disc" || marker === "circle" ? (
+      {task ? (
+        <View accessible accessibilityRole="image" accessibilityLabel={done ? "Done" : "Not done"} style={[st.marker, st.dotBox, { height: base.lineHeight }]}>
+          <View style={[st.check, done && st.checked]}>{done ? <RowIcon icon={Check} size={10} tint={color.background} /> : null}</View>
+        </View>
+      ) : marker === "disc" || marker === "circle" ? (
         <View style={[st.marker, st.dotBox, { height: base.lineHeight }]}>
           <View style={[st.dot, marker === "circle" ? st.circle : { backgroundColor: base.color }]} />
         </View>
       ) : (
         <Text style={[base, st.marker, st.strong]}>{marker} </Text>
       )}
-      <Flow inItem>{children}</Flow>
+      <Flow inItem>{unboxed(children)}</Flow>
     </View>
   );
 }
@@ -327,9 +341,11 @@ const components: Components = {
     const image = parts.length === 1 && parts[0]!.tagName === "img" ? (parts[0]!.properties as { src?: unknown; alt?: unknown }) : undefined;
     // A web image stays a link to the browser: only a path is the Mac's to read.
     const local = image && !/^([a-z][a-z0-9+.-]+:(?!\/\/\/)|\/\/)/i.test(String(image.src ?? "")) && IMAGE.test(pathOf(String(image.src ?? "")));
-    const words = <Words>{children}</Words>;
+    const words = <Words>{unboxed(children)}</Words>;
     return local ? <InlineImage src={String(image!.src ?? "")} alt={String(image!.alt ?? "")} fallback={words} /> : words;
   },
+  // Only a row of pictures (pictureRows).
+  figure: ({ node }) => <InlineImages pictures={rowPictures(node as Node | undefined)} />,
   h1: ({ children }) => <Heading level={1}>{children}</Heading>,
   h2: ({ children }) => <Heading level={2}>{children}</Heading>,
   h3: ({ children }) => <Heading level={3}>{children}</Heading>,
@@ -338,7 +354,7 @@ const components: Components = {
   h6: ({ children }) => <Heading level={6}>{children}</Heading>,
   ul: ({ children }) => <List ordered={false}>{children}</List>,
   ol: ({ children, start }) => <List ordered start={start}>{children}</List>,
-  li: ({ children }) => <Item>{children}</Item>,
+  li: ({ node, children }) => <Item node={node as Node | undefined}>{children}</Item>,
   blockquote: ({ node, children }) => <Quote node={node as Node | undefined}>{children}</Quote>,
   hr: () => <View style={st.rule} />,
   table: ({ children }) => <Table>{children}</Table>,
@@ -360,62 +376,23 @@ const components: Components = {
   del: ({ children }) => <Text style={st.del}>{children}</Text>,
   sup: ({ children }) => <Text style={st.sup}>{children}</Text>,
   br: () => "\n",
-  input: ({ checked }) => <View style={[st.check, checked && st.checked]}>{checked ? <RowIcon icon={Check} size={10} tint={color.background} /> : null}</View>,
+  // Item draws the box; it stays allowed so its item can find it.
+  input: () => null,
 };
 const allowed = [...Object.keys(components), "thead", "tbody", "tr", "th", "td"];
-/** One box for the reply's blocks, so the words between them never land outside a text. */
-const box = () => (tree: Node) => {
-  tree.children = [{ type: "element", tagName: "div", properties: {}, children: tree.children ?? [] }];
-};
-const BLOCK = /^(div|section|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|pre|hr)$/;
-/** Whitespace as a browser lays it out: a run is one space, none at a block's edge or around a line break; code keeps its own. */
-const collapse = () => (tree: Node) => {
-  const walk = (node: Node) => {
-    if (node.tagName === "pre" || node.tagName === "code") return;
-    const kids = node.children ?? [];
-    const edge = (at: number) => at < 0 || at >= kids.length || kids[at]!.tagName === "br" || BLOCK.test(kids[at]!.tagName ?? "");
-    const block = node.type === "root" || BLOCK.test(node.tagName ?? "");
-    kids.forEach((child, at) => {
-      if (child.type !== "text") return walk(child);
-      let value = child.value!.replace(/[ \t\n\r\f]+/g, " ");
-      if ((at === 0 && block) || (at > 0 && edge(at - 1))) value = value.replace(/^ /, "");
-      if ((at === kids.length - 1 && block) || (at < kids.length - 1 && edge(at + 1))) value = value.replace(/ $/, "");
-      child.value = value;
-    });
-    node.children = kids.filter((child) => child.type !== "text" || child.value);
-  };
-  walk(tree);
-};
 // Links keep any target: Link opens only web ones and shows a Mac path's image.
 const keepUrl = (url: string) => url;
 const REMARK_PLUGINS = [remarkGfm, remarkBreaks, remarkRefs];
 const REHYPE_PLUGINS = [callouts, collapse, box];
+/** A reply's: its pictures that follow each other in a row; `true`, its end while it's written. */
+const [ROWS, OPEN_ROWS] = [false, true].map((open) => [callouts, collapse, pictureRows(open), box]);
 
-/** Splits streaming markdown into fence-safe top-level blocks so finished paragraphs skip AST re-parsing on each token. */
-function splitBlocks(source: string): string[] {
-  const lines = source.split("\n");
-  const walk = fenceWalk();
-  const blocks: string[] = [];
-  let start = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const inFence = walk(lines[i]!) !== null;
-    if (!inFence && lines[i] === "" && i > start && i + 1 < lines.length) {
-      const next = lines[i + 1]!;
-      if (next !== "" && !/^[ \t>*+\-|]|^\d+\./.test(next)) {
-        blocks.push(lines.slice(start, i).join("\n"));
-        start = i + 1;
-      }
-    }
-  }
-  blocks.push(lines.slice(start).join("\n"));
-  return blocks;
-}
-
-const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd }: { source: string; index: number; openEnd: number }) {
+const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail }: { source: string; index: number; openEnd: number; tail: boolean }) {
+  const rows = useContext(Inline) && (tail ? OPEN_ROWS : ROWS);
   return (
     <ChunkIndex.Provider value={index}>
       <OpenEnd.Provider value={openEnd}>
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rows ?? REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
           {source}
         </ReactMarkdown>
       </OpenEnd.Provider>
@@ -448,11 +425,11 @@ export const Markdown = memo(function Markdown({ text, keep, style, bubble = fal
       {blocks.length > 1 ? (
         <View style={{ gap: space(3.5) }}>
           {blocks.map((block, i) => (
-            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} />
+            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} tail={streaming && i === blocks.length - 1} />
           ))}
         </View>
       ) : (
-        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} />
+        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} tail={streaming} />
       )}
     </Look.Provider>
   );
@@ -485,7 +462,7 @@ const st = StyleSheet.create({
   row: { flexDirection: "row" },
   cellText: { fontSize: 15, lineHeight: 20 },
   cell: { minWidth: space(24), maxWidth: space(72), paddingHorizontal: space(3), paddingVertical: space(2) },
-  check: { width: space(3.5), height: space(3.5), marginEnd: space(1), borderRadius: radius.xs, borderWidth: 1, borderColor: color.border, alignItems: "center", justifyContent: "center" },
+  check: { width: space(3.5), height: space(3.5), borderRadius: radius.xs, borderWidth: 1, borderColor: color.border, alignItems: "center", justifyContent: "center" },
   checked: { backgroundColor: color.foreground, borderColor: color.foreground },
   grow: { flex: 1 },
   preview: { paddingHorizontal: space(4), paddingTop: space(1), paddingBottom: space(3) },

@@ -5,12 +5,13 @@
 //! capped with a hint to read less.
 
 mod keep;
+mod list;
 pub(crate) mod new;
 pub(crate) mod read;
 mod sessions;
 mod spaces;
 pub(crate) mod wait;
-use crate::{models, mods, peers, relay::mockup, workers};
+use crate::{models, peers, relay::mockup, workers};
 use brigadier_core::{self as core, agent::COMMANDS};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -187,7 +188,7 @@ pub fn run(
     }
     match args.first().map(String::as_str) {
         Some("mockup") if !help => return mockup::agent(data, me, args),
-        Some("a2ui") => return crate::a2ui::agent(data, me, &args[1..]),
+        Some("a2ui" | "draw") => return crate::answers::agent(data, me, args),
         Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
             return workers::skill::run(data, me, &args[2..], rows, here);
         }
@@ -237,12 +238,9 @@ pub fn run(
         let mod_help = call
             .id
             .and_then(|c| crate::mods::exec::help_for(data, me, c));
-        let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none()).then(|| {
-            // The board's line only while Mockups is on.
-            let on = |l: &&str| mods::mockups_on(data) || !l.starts_with("  brigadier mockup ");
-            let help: String = HELP.split_inclusive('\n').filter(on).collect();
-            help + &crate::mods::exec::help_footer(data, me)
-        });
+        let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none())
+            .then(|| list::text(data, me));
+        let schedule = (call.id == Some("schedule")).then(|| crate::schedules::agent::help(data));
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),
             Some("commits" | "commit") => &commits,
@@ -252,10 +250,12 @@ pub fn run(
             Some("repos") => repos.as_deref().unwrap_or(""),
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,
-            Some("schedule") => crate::schedules::agent::HELP,
+            Some("schedule") => schedule.as_deref().unwrap_or(""),
             Some("computer") => crate::computer::HELP,
             Some("sim") => crate::sim::HELP,
-            Some("a2ui") => crate::a2ui::HELP,
+            Some("a2ui" | "draw") if !core::answer::enabled(data) => core::answer::OFF,
+            Some("a2ui") => crate::answers::GONE,
+            Some("draw") => crate::draw::GUIDE,
             Some(c) => match spec(c) {
                 Some((h, ..)) => h,
                 None if mod_help.is_some() => mod_help.as_deref().unwrap_or(""),

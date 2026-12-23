@@ -8,13 +8,7 @@ The user's scheduled chats: each sends a saved message at its time, in the compu
 a question waits; this chat's is marked. Change one only when the user asks ("make this weekly",
 "pause this"): `off` pauses it, `on` resumes it, `run` runs it now, `delete` removes it.
 `add` (leads only) saves a new one when the user asks: each run runs in this chat's place, model and
-effort. A run spends the user's plan unattended, so first show a confirmation card as one plain inline
-command (never write a script or file; escape ' in single-quoted JSON as \u0027 or '\''):
-  brigadier a2ui show '{"id":"schedule","root":{"component":"Card","title":"Morning check-in","children":[{"component":"KeyValueList","items":[{"label":"When","value":"Weekdays at 09:00"},{"label":"Task","value":"Summarize today\u0027s inbox"}]},{"component":"Button","label":"Schedule","onClick":{"name":"schedule"}}]}}'
-Call `add` as one plain command only after they press Schedule, and do not redraw the card unless with
-one plain `brigadier a2ui update schedule '<json>'` command:
-  brigadier schedule add '{"name":"Morning check-in","when":{"kind":"weekdays","time":"09:00"}}'
-Its JSON takes "name", "when", and "message" (what each run sends; optional in a New schedule chat,
+effort. {confirm}Its JSON takes "name", "when", and "message" (what each run sends; optional in a New schedule chat,
 which defaults to its first message), and may take "same": true (every run goes on in one chat),
 "limit" and "decide", as below.
 `edit` takes what changes, as JSON:

@@ -11,14 +11,13 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-g
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { imageWidthBucket } from "../../../app/shared/markdown";
-import { A2UI_WORDS } from "../../../app/shared/words";
 import { ArrowUpRight as ShareIcon, Copy, Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass, ToastLayer } from "../Glass";
 import { macNow } from "../link";
 import { lists } from "../mac/mac";
 import { useThreadSession } from "./session-context";
 import { useSheetHold } from "../sheets/hold";
-import { color, fontWeight, radius, space, text, touch } from "../theme";
+import { color, fontWeight, radius, space, touch } from "../theme";
 import { asFile, forgetImage, imageBase64, imageUri, keepImage, peekImageUri } from "./image-cache";
 
 export { asFile, forgetImage, imageUri, keepImage };
@@ -61,15 +60,15 @@ const offer = (uri: string) => {
 };
 
 /** One image a viewer shows: whose it is, its attachment id, and its label. */
-export type Picture = { owner?: string | null; attachment: string; mime?: string; rev?: string; sentRaster?: boolean; label: string };
+export type Picture = { owner?: string | null; attachment: string; mime?: string; rev?: string; label: string };
 
 /** Loads a picture from the disk cache or Mac, tracking loading/failed states and supporting tap-to-retry. */
-function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: Picture) {
+export function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
   const open = useThreadSession().id || undefined;
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const from = owner ?? open;
-  const key = `${macNow()}\n${from ?? ""}\n${attachment}\n${rev}\n${sentRaster}`;
-  const syncUri = from ? peekImageUri(from, attachment, mime, rev, sentRaster) : null;
+  const key = `${macNow()}\n${from ?? ""}\n${attachment}\n${rev}`;
+  const syncUri = from ? peekImageUri(from, attachment, mime, rev) : null;
   const [got, setGot] = useState<{ key: string; uri: string | null; done: boolean }>(() =>
     syncUri ? { key, uri: syncUri, done: true } : { key: "", uri: null, done: false },
   );
@@ -80,7 +79,7 @@ function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: P
   useEffect(() => {
     let live = true;
     if (from && (ready || tries > 0) && !uri) {
-      void imageUri(from, attachment, mime, rev, sentRaster).then((read) => {
+      void imageUri(from, attachment, mime, rev).then((read) => {
         if (live) setGot({ key, uri: read, done: true });
       });
     }
@@ -91,10 +90,10 @@ function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: P
 
   const retry = useCallback(() => {
     if (!from) return;
-    forgetImage(from, attachment, rev, sentRaster);
+    forgetImage(from, attachment, rev);
     setGot({ key: "", uri: null, done: false });
     setTries((n) => n + 1);
-  }, [from, attachment, rev, sentRaster]);
+  }, [from, attachment, rev]);
 
   return { uri, from, failed, retry };
 }
@@ -115,7 +114,6 @@ export const ThreadImage = memo(function ThreadImage({
   const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: { full: "100%" as const, wide: space(120), narrow: space(100) }[imageWidthBucket(shape)] }] : style;
 
   if (failed || broken) {
-    if (picture.sentRaster) return <Text style={[text.sm, { color: color.mutedForeground }]}>{A2UI_WORDS.unavailableImage(picture.label)}</Text>;
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={`Retry loading ${picture.label}`} onPress={() => (setBroken(false), retry())} style={[style as object, vs.placeholder]}>
         <Text style={vs.retryText}>Couldn’t load</Text>
@@ -295,6 +293,8 @@ function ZoomPage({
   onClose: () => void;
 }) {
   const { uri, failed, retry } = usePicture(picture);
+  const [zoomed, setZoomed] = useState(false);
+  const zoom = (on: boolean) => (setZoomed(on), onZoomChange(on));
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const tx = useSharedValue(0);
@@ -305,6 +305,7 @@ function ZoomPage({
   // Reset zoom cleanly whenever swiping away from this page.
   useEffect(() => {
     if (!active) {
+      setZoomed(false);
       scale.value = 1;
       savedScale.value = 1;
       tx.value = 0;
@@ -332,10 +333,10 @@ function ZoomPage({
         savedScale.value = 1;
         savedTx.value = 0;
         savedTy.value = 0;
-        runOnJS(onZoomChange)(false);
+        runOnJS(zoom)(false);
       } else {
         savedScale.value = scale.value;
-        runOnJS(onZoomChange)(true);
+        runOnJS(zoom)(true);
       }
     });
 
@@ -366,6 +367,8 @@ function ZoomPage({
         dragY.value = withSpring(0);
       }
     });
+  // Unzoomed, only a downward drag is this page's (it closes the viewer): a sideways one is the list's, to the next picture.
+  if (!zoomed) pan.activeOffsetY(12).failOffsetX([-12, 12]);
 
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
@@ -378,7 +381,7 @@ function ZoomPage({
         savedScale.value = 1;
         savedTx.value = 0;
         savedTy.value = 0;
-        runOnJS(onZoomChange)(false);
+        runOnJS(zoom)(false);
       } else {
         const target = 2.5;
         const maxX = ((target - 1) * width) / 2;
@@ -391,12 +394,13 @@ function ZoomPage({
         savedScale.value = target;
         savedTx.value = nextX;
         savedTy.value = nextY;
-        runOnJS(onZoomChange)(true);
+        runOnJS(zoom)(true);
       }
     });
 
   const singleTap = Gesture.Tap()
     .numberOfTaps(1)
+    .maxDistance(10)
     .requireExternalGestureToFail(doubleTap)
     .onEnd(() => runOnJS(onToggleChrome)());
 

@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld("brigadier", {
     ipcRenderer.on("scroll-wheel", heard);
     return () => void ipcRenderer.off("scroll-wheel", heard);
   },
+  presses: (): Promise<number> => ipcRenderer.invoke("brigadier:presses"),
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
   ignoreMenuKeys: (on: boolean | "device") => ipcRenderer.send("ignore-menu-keys", on),
   openLink: (url: string) => ipcRenderer.send("open-link", url),

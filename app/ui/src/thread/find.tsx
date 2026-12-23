@@ -192,7 +192,7 @@ export function Find(props: FindProps) {
   };
 
   /** The row drawing `item`: its own line, a batch of subagents holding it, or the opened group holding it as a step. */
-  const holder = (item: string) => rowsNow().findIndex((row) => row.id === item || (row.type === "item" && Boolean(row.batch?.some((each) => each.id === item))) || (row.type === "group" && row.steps.some((step) => step.id === item)));
+  const holder = (item: string) => rowsNow().findIndex((row) => row.id === item || (row.type === "item" && Boolean((row.batch ?? row.pictures)?.some((each) => each.id === item))) || (row.type === "group" && row.steps.some((step) => step.id === item)));
 
   /** Goes to `hit` in a row not drawn or a closed fold: opened (a step only), drawn, still, then found there again. */
   const bring = async (hit: Away, opens: boolean) => {

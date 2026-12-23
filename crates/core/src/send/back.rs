@@ -80,7 +80,12 @@ pub(super) fn unconfirmed(
                 .filter(|p| crate::message::is_image(p))
                 .map(|p| p.display().to_string());
             back.images.push(images.collect());
-            back.words.push(input["text"].as_str().unwrap_or("").into());
+            let text = input["text"].as_str().unwrap_or("");
+            // A drawing's answer goes in the words its agent reads, never its button's alone.
+            back.words.push(match crate::answer::is(&input["parts"]) {
+                true => crate::message::again(spec, text, &input["parts"]).agent,
+                false => text.into(),
+            });
             back.ids.push(cid.clone());
             continue;
         }

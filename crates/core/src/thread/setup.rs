@@ -4,6 +4,11 @@ use super::Thread;
 use serde_json::{Value, json};
 
 impl Thread {
+    /// Only unfinished script or CLI startup needs the host's live state.
+    pub fn setup_running(&self, setup: &Value) -> bool {
+        self.startup.running(setup)
+    }
+
     /// Setup sits under its launch's input, first in its turn [D70].
     pub fn sync_setup(&mut self, setup: Value, alive: bool) {
         let (mut setup, cid) = self.startup.sync(setup, alive);

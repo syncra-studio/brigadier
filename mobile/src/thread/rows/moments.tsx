@@ -17,6 +17,7 @@ import { forMac, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
+import { PictureGrid } from "../PictureGrid";
 import { BranchAlt, Chat, Check, Clock, Moon, Shuffle, Sun } from "../../../../app/ui/src/icons";
 import { AssistantMessage } from "./message";
 import { Divider, ErrorLine, Glyph, Line, Live, Opening, RowIcon, s, Toggle, useKept, useOpenSession } from "./parts";
@@ -96,6 +97,21 @@ export function ImageRow({ item }: { item: Extract<Item, { kind: "image" }> }) {
   return <ThreadImage attachment={item.attachment} label={item.prompt ?? "Image"} fit whole style={st.picture} />;
 }
 
+/** Every picture a turn made, in one place: one alone large, several as the grid. */
+export function Pictures({ pictures }: { pictures: readonly Extract<Item, { kind: "image" }>[] }) {
+  if (pictures.length === 1) return <ImageRow item={pictures[0]!} />;
+  return (
+    <PictureGrid
+      pictures={pictures.map(({ progress, attachment, name, prompt }) => (progress === "done" && attachment && name ? { attachment, label: prompt ?? "Image" } : null))}
+      other={(at) => {
+        const { progress, error } = pictures[at]!;
+        if (progress === "running" || progress === "pending") return <Live style={text.xs}>{IMAGE_WORDS.making}</Live>;
+        const failed = progress === "failed";
+        return <Text style={[text.xs, { textAlign: "center", color: failed ? color.destructive : color.mutedForeground }]}>{!failed ? IMAGE_WORDS.missing : error === "usageLimitExceeded" ? IMAGE_WORDS.limit : IMAGE_WORDS.failed}</Text>;
+      }}
+    />
+  );
+}
 
 type Overnight = Extract<Item, { kind: "overnight" }>;
 type Report = Extract<Overnight, { moment: "report" }>;

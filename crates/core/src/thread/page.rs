@@ -10,6 +10,17 @@ use std::collections::HashSet;
 const PAGE: usize = 2000;
 
 impl Thread {
+    /// The messages a rewind can go back to, when they changed [D384].
+    pub(super) fn send_points(&mut self, out: &mut Value) -> bool {
+        let points = self.fold.points();
+        let changed = points != self.points;
+        if changed {
+            out["rewind"] = points.clone().into();
+            self.points = points;
+        }
+        changed
+    }
+
     /// The view's Session with only its newest page of rows, and every subagent's row, a page's or
     /// not, for the list of them; what changed so far counts as sent.
     /// Given `from` and `to` (`n`s), it reaches back to row `from`'s turn and ends before row `to`:
