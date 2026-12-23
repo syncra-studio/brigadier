@@ -84,6 +84,8 @@ pub struct Store {
     cwd: PathBuf,
     extra_exclude: Option<PathBuf>,
     pub(super) folds_cache: OnceLock<bool>,
+    /// No git: its captures only list what `made` shows, so no rewind may read them.
+    pub(super) lists: bool,
 }
 
 pub(super) fn done(command: Command, what: &str) -> io::Result<Vec<u8>> {
@@ -120,6 +122,7 @@ impl Store {
             cwd,
             extra_exclude: None,
             folds_cache: OnceLock::new(),
+            lists: false,
         }
     }
 
@@ -139,6 +142,15 @@ impl Store {
         let cwd = brigadier_frames::canonical(crate::worktrees::folder(rec)?).ok()?;
         let dir = brigadier_frames::canonical(rec).ok()?;
         Some(Store::new(dir, cwd))
+    }
+
+    /// A chat in its own scratch folder: its listings, in `sessions/<id>/made`, for `made` alone.
+    pub(super) fn scratch(spec: &Spec) -> Option<Store> {
+        (Path::new(&spec.cwd) == spec.dir.join("scratch")).then_some(())?;
+        let cwd = brigadier_frames::canonical(&spec.cwd).ok()?;
+        let mut store = Store::new(brigadier_frames::canonical(&spec.dir).ok()?, cwd);
+        (store.git, store.lists) = (store.dir.join("made"), true);
+        Some(store)
     }
 
     /// The same store over another folder, a fork's new worktree, to write a snapshot there [D1068].
@@ -274,7 +286,10 @@ impl Store {
 
     /// The folder now. Fails where the folder isn't a git repository: that range offers keep only.
     pub fn capture(&self) -> io::Result<Shot> {
-        self.capture_in(false)
+        match self.lists {
+            true => Ok(self.listing()),
+            false => self.capture_in(false),
+        }
     }
 
     /// Like `capture`, but uses a temporary index and exclude file inside `rewind.git` (cleaned up
@@ -341,6 +356,7 @@ impl Store {
                 cwd: self.cwd.clone(),
                 extra_exclude: Some(exc),
                 folds_cache: OnceLock::new(),
+                lists: false,
             })
         } else {
             let exclude_path = self.git.join("info/exclude");

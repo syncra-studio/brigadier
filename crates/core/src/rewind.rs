@@ -84,6 +84,13 @@ fn refused(error: &str, message: impl Into<String>) -> Value {
     json!({"ok": false, "error": error, "message": message.into()})
 }
 
+/// The stores a turn's two edges are kept in.
+fn edges(spec: &Spec) -> impl Iterator<Item = Store> {
+    (Store::of(spec).into_iter())
+        .chain(Store::scratch(spec))
+        .chain(repos::stores(spec))
+}
+
 /// Takes the folder as a new turn starts, once the last one's end is settled. Called only where
 /// no turn is open; a snapshot that fails leaves that turn keep-only and the message still goes.
 pub fn before(spec: &Spec, f: &Fold, cid: &str) {
@@ -91,7 +98,7 @@ pub fn before(spec: &Spec, f: &Fold, cid: &str) {
         return;
     }
     let at = now_ms();
-    for store in Store::of(spec).into_iter().chain(repos::stores(spec)) {
+    for store in edges(spec) {
         let end = store.ended(f, at);
         if store.load(cid).is_none()
             && let Ok(before) = end.map_or_else(|| store.capture(), Ok)
@@ -104,7 +111,7 @@ pub fn before(spec: &Spec, f: &Fold, cid: &str) {
 /// Takes the folder as the last turn ended, each store judged from when this pass began.
 pub fn ends(spec: &Spec, f: &Fold) {
     let at = now_ms();
-    for store in Store::of(spec).into_iter().chain(repos::stores(spec)) {
+    for store in edges(spec) {
         store.ended(f, at);
     }
 }

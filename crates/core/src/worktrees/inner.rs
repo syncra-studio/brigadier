@@ -27,7 +27,7 @@ const NON_REPO_DIRS: &[&str] = &[
     ".ruff_cache",
 ];
 
-fn is_non_repo_dir(name: &std::ffi::OsStr) -> bool {
+pub(crate) fn is_non_repo_dir(name: &std::ffi::OsStr) -> bool {
     name.to_str().is_some_and(|n| NON_REPO_DIRS.contains(&n))
 }
 

@@ -6,6 +6,9 @@ use super::snap::{CHUNK, Record, Shot, Store, split};
 use super::{read_active, repos};
 use crate::Spec;
 use crate::fold::Fold;
+use crate::message::sent;
+use crate::worktrees::inner;
+use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -43,18 +46,64 @@ fn shows(path: &str) -> bool {
 }
 
 impl Store {
+    /// The files to show in a folder with no git, past what tools install and repositories in it.
+    pub(super) fn listing(&self) -> Shot {
+        let (at, mut out) = (Some(now_ms()), BTreeMap::new());
+        let mut dirs = vec![self.cwd().to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let (path, name) = (e.path(), e.file_name());
+                let Ok(m) = e.metadata() else {
+                    continue;
+                };
+                if m.is_dir() {
+                    let hidden = name.to_string_lossy().starts_with('.');
+                    if !hidden && !inner::is_non_repo_dir(&name) && !path.join(".git").exists() {
+                        dirs.push(path);
+                    }
+                } else if m.is_file()
+                    && let Some(rel) = path.strip_prefix(self.cwd()).ok().and_then(Path::to_str)
+                    && shows(&rel.replace('\\', "/"))
+                {
+                    out.insert(rel.replace('\\', "/"), crate::os::stamp(&m));
+                }
+            }
+        }
+        Shot {
+            out,
+            at,
+            ..Shot::default()
+        }
+    }
+
+    /// Whether it's only a copy of a file the user sent.
+    fn attached(&self, path: &str) -> bool {
+        let file = self.cwd().join(path);
+        let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
+        let sent = fs::read_dir(sent(&self.dir)).into_iter().flatten().flatten();
+        (sent.flat_map(|e| fs::read_dir(e.path())).flatten().flatten())
+            .map(|e| e.path())
+            .filter(|theirs| size(theirs) == size(&file))
+            .any(|theirs| matches!((fs::read(theirs), fs::read(&file)), (Ok(a), Ok(b)) if a == b))
+    }
+
     /// The files to show that are new at `end`, not one moved there.
     fn new_files(&self, before: &Shot, end: &Shot) -> io::Result<BTreeSet<String>> {
-        let args = ["diff-tree", "-r", "-z", "-M", "--diff-filter=A"];
-        let args = [&args[..], &["--name-only", &before.tree, &end.tree]].concat();
-        let mut new: BTreeSet<String> = split(self.read(&args)?)?.into_iter().collect();
-        new.retain(|p| shows(p) && !before.out.contains_key(p));
-        // Those too big for the tree; one that only grew was in it before.
+        // Those too big for the tree, or all of a listing.
         let big: Vec<&str> = (end.out.iter())
             .filter(|(p, stamp)| shows(p) && !before.out.contains_key(*p) && !stamp.is_empty())
             .filter(|(_, stamp)| !before.out.values().any(|old| old == *stamp))
             .map(|(p, _)| p.as_str())
             .collect();
+        if self.lists {
+            let own = big.iter().filter(|p| !self.attached(p));
+            return Ok(own.map(|p| p.to_string()).collect());
+        }
+        let args = ["diff-tree", "-r", "-z", "-M", "--diff-filter=A"];
+        let args = [&args[..], &["--name-only", &before.tree, &end.tree]].concat();
+        let mut new: BTreeSet<String> = split(self.read(&args)?)?.into_iter().collect();
+        new.retain(|p| shows(p) && !before.out.contains_key(p));
+        // One that only grew past the size was in the tree before.
         for some in big.chunks(CHUNK) {
             let args = ["ls-tree", "-z", "--name-only", &before.tree, "--"];
             let had = split(self.read(&[&args[..], some].concat())?)?;
@@ -158,7 +207,8 @@ fn note(cid: &str, files: Vec<Made>) -> Value {
 
 /// Notes each ended turn's files through `log`, once: a note that fails goes with the next pass.
 pub fn made(data: &Path, spec: &Spec, f: &Fold, live: Lives, log: &dyn Fn(Value) -> bool) {
-    let stores: Vec<(Store, Spec)> = (Store::of(spec).map(|s| (s, spec.clone())).into_iter())
+    let stores: Vec<(Store, Spec)> = (Store::of(spec).into_iter().chain(Store::scratch(spec)))
+        .map(|s| (s, spec.clone()))
         .chain(repos::copies(spec))
         .collect();
     for turn in f.boundaries.iter().rev().take(BACK) {
