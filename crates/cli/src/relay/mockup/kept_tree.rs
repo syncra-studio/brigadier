@@ -2,7 +2,7 @@
 //! Never reads or writes in the user's repository or the lead's worktree, and never restores while
 //! the designer is drawing.
 
-use brigadier_core::board::{Board, Frame};
+use brigadier_core::board::Board;
 use brigadier_core::{self as core};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -410,27 +410,5 @@ fn prune_empty_parents(root: &Path, file: &Path) {
             break;
         }
         cur = dir.parent();
-    }
-}
-
-/// Source description for `build::order`: names saved version files on disk when `f.path` is None.
-pub(super) fn build_source(version_dir: &Path, f: &Frame) -> Option<String> {
-    let files_dir = version_dir.join("files");
-    if !files_dir.is_dir() {
-        return None;
-    }
-    let mut saved = BTreeSet::new();
-    collect_rel(&files_dir, &files_dir, &mut saved);
-    match saved.len() {
-        0 => None,
-        1 => {
-            let only = files_dir.join(saved.iter().next()?);
-            Some(format!("{} (saved file: {})", f.url, only.display()))
-        }
-        _ => Some(format!(
-            "{} (saved files in {})",
-            f.url,
-            files_dir.display()
-        )),
     }
 }

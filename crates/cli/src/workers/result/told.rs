@@ -36,8 +36,8 @@ pub(super) fn scan(data: &Path, wid: &str, row: &Value) {
     {
         return;
     }
-    // A board agent's are the board's: neither in its parent's thread nor with its next input.
-    let Some(l) = link(data, wid).filter(|l| !l.asked["board"].is_string()) else {
+    // A mockup designer's are the board's: neither in its parent's thread nor with its next input.
+    let Some(l) = link(data, wid).filter(|l| l.asked["board"] != "designer") else {
         return;
     };
     let Ok(f) = core::fold(&core::session_dir(data, wid), true) else {

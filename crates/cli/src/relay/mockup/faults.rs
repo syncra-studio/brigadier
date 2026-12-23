@@ -1,7 +1,7 @@
 //! A direction's page that broke: the shared server's log watched for build errors, the frame kept
 //! at its last good picture, and its designer told once. The same watch lets that server go.
 
-use super::{live, setup, talk};
+use super::{live, plain, setup, talk};
 use brigadier_core::board::{self, Board};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -16,7 +16,7 @@ static WATCHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// While the shared server is up, a build error it logs for a direction's page goes to its frame and
 /// its designer at once: directions are drawn and changed during a build, and after it, too. Once
-/// every feature is built and nothing has been at work for `live::AWAKE`, nor played, it ends the
+/// every feature is built and nothing has been at work for `plain::AWAKE`, nor played, it ends the
 /// server. One watch a session: a direction or feature added later is watched already.
 pub(super) fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
     let watched = || WATCHED.lock().unwrap_or_else(|e| e.into_inner());
@@ -33,7 +33,7 @@ pub(super) fn watch(data: &Path, dir: &Path, owner: &str, log: &Path) {
         if b.as_ref().is_some_and(|b| !live::done(b)) {
             busy = Instant::now();
         }
-        let over = busy.elapsed() >= live::AWAKE && !live::woken(owner);
+        let over = busy.elapsed() >= plain::AWAKE && !plain::woken(owner);
         if b.is_none() || over {
             dirs.remove(dir);
             drop(dirs);

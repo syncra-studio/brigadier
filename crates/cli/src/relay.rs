@@ -144,7 +144,7 @@ pub fn mockup_paths(mut args: Vec<String>) -> Vec<String> {
     let Ok(here) = std::env::current_dir() else {
         return args;
     };
-    let page = args.get(1).is_some_and(|a| a == "page");
+    let page = (args.get(1)).is_some_and(|a| matches!(a.as_str(), "page" | "building" | "built"));
     for i in 2..args.len() {
         let found = here.join(&args[i]);
         let ours =

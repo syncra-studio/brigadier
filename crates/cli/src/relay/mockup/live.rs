@@ -4,18 +4,17 @@
 
 mod wake;
 
-pub(crate) use wake::{AWAKE, woken};
-pub(super) use wake::{done, end, wake};
+pub(super) use wake::{done, end};
 
 use super::faults::{broken, flag, page_fault, watch};
+use super::plain::answered;
 use super::{cmd, files, gate, setup};
 use brigadier_core::board::{self, Board};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
-use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The shared server's preview name, on the lead's session.
 pub(super) const SERVER: &str = "mockups";
@@ -207,65 +206,6 @@ fn up(
     let url = answered(dir, name, &reply)?;
     let log = reply["log"].as_str().map(PathBuf::from);
     Ok((url.trim_end_matches('/').to_string(), log))
-}
-
-/// The address of session `dir`'s preview `name`, started with `reply`, once it answers.
-pub(super) fn answered(dir: &Path, name: &str, reply: &Value) -> Result<String, String> {
-    let until = Instant::now() + Duration::from_secs(60);
-    let mut url = reply["url"].as_str().map(String::from);
-    while url.is_none() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(300));
-        let Ok(v) = crate::preview::hold_on(dir, &[name.into()], None) else {
-            break;
-        };
-        if v["state"] == "not running" {
-            return Err("its server exited before answering".into());
-        }
-        url = v["url"].as_str().map(String::from);
-    }
-    url.ok_or_else(|| "it didn't answer within a minute".into())
-}
-
-/// The builder's dev server, where Vite serves its app, started as its preview `web`: its fixtures
-/// folder, out of git, else None. The Built frame shows only what the builder gives it, never the
-/// server's root (an app that needs its shell draws a splash there); until then its line says
-/// how far the build is. `feature`: the one it builds.
-pub(super) fn build(data: &Path, owner: &str, me: &str, feature: u32) -> Option<PathBuf> {
-    let spec = core::load(data, me).ok()?;
-    let cwd = PathBuf::from(&spec.cwd);
-    let app = setup::app(&spec.dir, &cwd).filter(|a| a.kit.split(", ").any(|k| k == "vite"))?;
-    let made = setup::make(&cwd, &app.root, Some(&app)).ok()?;
-    let fixtures = PathBuf::from(made["fixtures"].as_str()?);
-    let (dir, mine, me) = (
-        core::session_dir(data, owner),
-        core::session_dir(data, me),
-        me.to_string(),
-    );
-    let step = move |line: &str| {
-        let _ = board::update_on(
-            &dir,
-            |b| b.id == feature,
-            |b| {
-                let f = (b.frames.iter_mut().rev())
-                    // None once its feature was replaced while the server started.
-                    .find(|f| b.id == feature && f.kind == "built" && f.url.is_empty())
-                    .ok_or("")?;
-                f.step = Some(line.into());
-                if let Some(a) = b.agent_mut(&me) {
-                    a.line = line.into();
-                }
-                Ok(())
-            },
-        );
-    };
-    step("Starting the app's dev server");
-    std::thread::spawn(
-        move || match up(&mine, "web", (&cwd, &app.root, &app.root)) {
-            Ok(_) => step("Waiting for the screen it builds"),
-            Err(_) => step("The app's dev server didn't start"),
-        },
-    );
-    Some(fixtures)
 }
 
 /// Starts the shared server and, once it answers, points each frame still on its starter at its

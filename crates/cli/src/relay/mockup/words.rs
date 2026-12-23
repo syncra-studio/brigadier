@@ -11,7 +11,7 @@ brigadier mockup drop <frame…|stopped> [--feature \"<title>\"]
 brigadier mockup stop [--feature \"<title>\"]
 brigadier mockup build <frame>
 Designers: brigadier mockup done | page <url|.html> | setup | resolve <n> \"<what>\"
-Builders: brigadier mockup building [<url>] | built <url>
+Builders: brigadier mockup building <address or PNG file> | built <address or PNG file>
 
 <frame> is a frame id (f1, f2…) or name.
 
@@ -21,7 +21,7 @@ How Mockups works:
 - More ideas: draw more directions only when asked (`add` for one, `round` for a new set; when the user clicks More ideas, two pending frames wait for two `add` calls).
 - Every user message comes to you, including ones pointing at elements `[name `selector` in frame]`. For a change, pass it on with `brigadier mockup tell <frame> \"<concrete fix>\"` (keeping any named elements). For a question, answer it yourself (using `list` or `look`) without calling `tell` — a question changes no drawing.
 - Notifications: you get a one-line notice when each drawing is ready or fails. End your turn without waiting or polling.
-- Build: when the user clicks Build this or picks a direction in words, run `brigadier mockup build <frame>` and start the builder worker it prints. Never build it yourself.
+- Build: when the user says to build one, run `brigadier mockup build <frame>`. It starts the builder; start none and never build it yourself. A click on Build already did it.
 - Inspect with `brigadier mockup look <frame>`; never open mockup pages with `brigadier browser` or `brigadier show`.
 - Name the screen's key files and theme CSS in your brief so the designer matches the app's style fast. `--level`: 0 app's style (default), 1 app's style plus new pieces, 2 new look. `--replace` discards one feature and starts over only when asked.";
 

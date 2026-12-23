@@ -51,20 +51,6 @@ pub(super) fn gone_mask(data: &Path, b: &Board) -> Vec<(String, bool)> {
     kept_tree::gone_mask(data, b)
 }
 
-/// Source path/URL for a builder worker to read the currently selected version of `f`.
-pub(super) fn build_source(dir: &Path, f: &Frame) -> String {
-    if let Some(p) = f.path.as_deref() {
-        return p.to_string();
-    }
-    let ver = if f.version > 0 { f.version } else { f.versions };
-    if ver >= 1
-        && let Some(src) = kept_tree::build_source(&version_dir(dir, &f.id, ver), f)
-    {
-        return src;
-    }
-    f.url.clone()
-}
-
 /// A new version's number, the oldest dropped to make room past the cap.
 fn next_slot(dir: &Path, frame: &str) -> u32 {
     let count = latest_on_disk(dir, frame);
@@ -277,7 +263,7 @@ pub(super) fn put_back(data: &Path, owner: &str, frames: &[String]) {
 pub(super) fn check(data: &Path, owner: &str, frame: &str, by_user: bool) {
     let (data, owner, frame) = (data.to_path_buf(), owner.to_string(), frame.to_string());
     std::thread::spawn(move || {
-        let asleep = super::live::wake(&data, &owner, &frame, by_user).is_err();
+        let asleep = super::plain::wake(&data, &owner, &frame, by_user).is_err();
         let dir = core::session_dir(&data, &owner);
         let on = |b: &board::Board| b.has(&frame);
         let Some(f) = board::read_on(&dir, on).and_then(|b| b.frame(&frame).cloned()) else {

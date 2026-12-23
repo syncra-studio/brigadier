@@ -1,58 +1,185 @@
-//! Build: the picked direction, an empty Built frame beside it, and the build in it.
+//! Build: one path, for the app's Build and the chat's `brigadier mockup build` alike. The design is
+//! marked and its Built frame put beside it under the board's lock, then its builder starts here:
+//! the chat's agent starts none, and its frame says why when it didn't start.
 
-use super::lines::BOARD;
-use super::{cmd, gate, live};
+use super::{cmd, designers, gate, plain, stop, talk};
 use brigadier_core::board::{self, Board, Frame, GAP};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
+use std::fs;
 use std::path::Path;
 
-/// Picks `frame` to build, or switches the build to it: a Built frame goes right beside it at once,
-/// showing its picture dimmed until the builder gives it the screen, and the frames after it move
-/// along. A switch takes the earlier build off the board first. The other directions and their
-/// designers go on as they were. Returns the lead's build request, as the owner's message, and the
-/// agents to stop: on a switch, the earlier build's.
-pub(super) fn pick(
-    b: &mut Board,
-    frame: &str,
-    cid: Option<String>,
-    at: u64,
-    dir: &Path,
-) -> Result<(String, Vec<String>, Option<String>), String> {
-    let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
-    if f.kind != "direction" {
-        return Err("Pick a direction to build.".into());
+/// How long a Built frame waits for its builder to join: past it, the start was lost with the
+/// daemon that made it.
+const JOINS_MS: u64 = 60_000;
+const GONE: &str = "That design is gone.";
+const OVER: &str = "The user switched this build to another mockup: yours is over. Change nothing more and end your turn.";
+const STOPPED: &str =
+    "The user stopped the build. End your turn now: the board starts it again when they continue.";
+
+/// Who asked for the build.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum By {
+    Click,
+    Chat,
+}
+
+/// What a build of a design comes to, decided under the board's lock.
+enum Next {
+    /// It's built or being built: nothing changes. Why, for whoever asked.
+    Same(String),
+    /// Its builder goes on, its Built frame having been in `state`.
+    GoOn { wid: String, state: String },
+    /// A new builder for `built`; the design built before, on a change of mind, and its builders.
+    Begin {
+        built: String,
+        was: Option<String>,
+        undo: Vec<String>,
+    },
+}
+
+/// Builds `design`, a frame's id or name: marks it and starts its builder, or has the one it had go
+/// on where it stopped, failed or the design changed since. Again while it builds changes nothing.
+/// Gives what the chat reads.
+pub(super) fn start(data: &Path, owner: &str, design: &str, by: By) -> Result<String, String> {
+    let dir = core::session_dir(data, owner);
+    let (b, (id, next)) = board::update(&dir, |b| {
+        let mut id = cmd::frame_id(b, design)?;
+        // The feature worked on from now.
+        b.bring(|b| b.has(&id));
+        if b.frame(&id).is_some_and(|f| f.kind == "built") {
+            id = b.picked.clone().ok_or(GONE)?;
+        }
+        let next = mark(data, b, &id, now_ms())?;
+        Ok((id, next))
+    })?;
+    let f = b.frame(&id).ok_or(GONE)?.clone();
+    let (data, owner, name) = (data.to_path_buf(), owner.to_string(), f.name.clone());
+    let go = move || match next {
+        Next::Same(said) => Ok(said),
+        Next::GoOn { wid, state } => {
+            let now = sources(&dir, &f);
+            let words = format!("{}\nThe design now: {now}", talk::go_on("builder", &state));
+            talk::steer_as(&data, Some(&owner), &[wid], &words, None);
+            Ok(format!(
+                "The builder of \"{name}\" goes on with it. Start none yourself."
+            ))
+        }
+        Next::Begin { built, was, undo } => {
+            if by == By::Click {
+                answer(&data, &owner, &b, &name);
+            }
+            if !undo.is_empty() {
+                let (data, owner) = (data.clone(), owner.clone());
+                std::thread::spawn(move || {
+                    if let Err(e) = stop::undo(&data, &owner, &undo) {
+                        eprintln!("brigadierd: the earlier build in {owner}: {e}");
+                    }
+                });
+            }
+            let brief = order(&dir, &f, was);
+            let wid = begin(&data, &owner, &name, &built, &brief).inspect_err(|e| {
+                designers::unstarted(&data, &owner, &built, e);
+            })?;
+            let said = format!(
+                "\"{name}\" is being built: Brigadier started its builder, {wid}. Start none yourself and don't ask which design."
+            );
+            if by == By::Click {
+                let text = format!("Mockups: the user chose Build. {said}");
+                let key = format!("build-{built}-{wid}");
+                if let Err(e) = crate::workers::board_notice(&data, &owner, &built, &key, text) {
+                    eprintln!("brigadierd: board notice in {owner}: {e}");
+                }
+            }
+            Ok(said)
+        }
+    };
+    // A click never waits on the start: its frame says how it went.
+    if by == By::Chat {
+        return go();
     }
-    // A stopped one builds as far as it was drawn.
-    if !(f.state == "ready" || (f.state == "stopped" && f.drawn > 0)) {
-        return Err("That direction isn't drawn yet.".into());
+    std::thread::spawn(go);
+    Ok(String::new())
+}
+
+/// Marks `design` as the one being built, its Built frame beside it, showing its picture until the
+/// builder gives it the screen, and says what is left to do. Another design's build in the set
+/// leaves the board first.
+fn mark(data: &Path, b: &mut Board, design: &str, at: u64) -> Result<Next, String> {
+    let f = b.frame(design).ok_or(GONE)?.clone();
+    let old = b.frames.iter().rev().find(|f| f.kind == "built").cloned();
+    if let Some(old) = old.as_ref().filter(|_| b.picked.as_deref() == Some(design)) {
+        let who = b.on(&old.id, "builder").cloned();
+        let on_it = match &who {
+            Some(a) => talk::live(&a.state),
+            None => at.saturating_sub(old.at) < JOINS_MS,
+        };
+        if old.state == "drawing" && on_it {
+            return Ok(Next::Same(format!(
+                "\"{}\" is already being built. Start no builder yourself.",
+                f.name
+            )));
+        }
+        if old.state == "ready" && f.at <= old.at {
+            return Ok(Next::Same(format!(
+                "\"{}\" is already built. For a change to it, tell its builder.",
+                f.name
+            )));
+        }
+        // One that ended before its first turn never had its brief: a new one starts.
+        let ran = who.map(|a| a.id).filter(|w| {
+            *w != b.session
+                && crate::workers::record(data, &b.session, w).is_some()
+                && core::fold(&core::session_dir(data, w), true)
+                    .is_ok_and(|f| !f.fold.cids.is_empty())
+        });
+        if ran.as_deref().is_some_and(stop::stopping) {
+            return Err("It's still stopping: continue in a moment.".into());
+        }
+        let built = b.frame_mut(&old.id).ok_or(GONE)?;
+        (built.state, built.step, built.error, built.at) = ("drawing".into(), None, None, at);
+        b.phase = "building".into();
+        let Some(wid) = ran else {
+            (b.agents).retain(|a| !(a.role == "builder" && a.frame == old.id));
+            return Ok(Next::Begin {
+                built: old.id.clone(),
+                was: None,
+                undo: vec![],
+            });
+        };
+        if let Some(a) = b.agent_mut(&wid) {
+            (a.state, a.line) = ("working".into(), "Building".into());
+        }
+        return Ok(Next::GoOn {
+            wid,
+            state: old.state.clone(),
+        });
     }
-    if b.picked.as_deref() == Some(frame) {
-        return Err(format!("{} is already the one being built.", f.name));
+    let drawn = f.drawn > 0 || f.good || f.shot.is_some() || f.path.is_some();
+    if f.state != "ready" && (f.state == "drawing" || !drawn) {
+        return Err(format!("\"{}\" isn't drawn yet.", f.name));
     }
-    b.split(frame);
     // A new id, never the earlier build's: the app keeps a frame's view by its id.
     let id = b.next_frame();
-    let old_cid = b.build_cid.take();
     let was = (b.picked.take())
         .and_then(|p| b.frame(&p))
         .map(|p| p.name.clone());
-    let mut stop: Vec<String> = Vec::new();
-    let old: Vec<String> = (b.frames.iter())
-        .filter(|o| o.kind == "built")
-        .map(|o| o.id.clone())
-        .collect();
-    for oid in &old {
-        stop.extend((b.agents.iter().filter(|a| a.frame == *oid)).map(|a| a.id.clone()));
-        b.remove_frame(oid);
+    let built = b.frames.iter().filter(|o| o.kind == "built").cloned();
+    let mut undo = Vec::new();
+    for old in built.collect::<Vec<_>>() {
+        // A finished build is kept, for the chat to land or drop.
+        if old.state != "ready" {
+            undo.extend((b.agents.iter().filter(|a| a.frame == old.id)).map(|a| a.id.clone()));
+        }
+        b.remove_frame(&old.id);
     }
-    let f = b.frame(frame).ok_or("That frame is gone.")?.clone();
+    let f = b.frame(design).ok_or(GONE)?.clone();
     let x = f.x + f.w + GAP;
     for o in b.frames.iter_mut().filter(|o| o.y == f.y && o.x >= x) {
         o.x += f.w + GAP;
     }
     b.frames.push(Frame {
-        id,
+        id: id.clone(),
         name: format!("Built: {}", f.name),
         kind: "built".into(),
         x,
@@ -63,19 +190,117 @@ pub(super) fn pick(
         state: "drawing".into(),
         level: f.level,
         round: f.round,
-        step: None,
         at,
         ..Frame::default()
     });
-    (b.picked, b.build_cid, b.phase) = (Some(frame.into()), cid, "building".into());
-    Ok((order(&f, was, dir), stop, old_cid))
+    (b.picked, b.phase) = (Some(design.into()), "building".into());
+    Ok(Next::Begin {
+        built: id,
+        was,
+        undo,
+    })
 }
 
-/// The lead's order to build direction `f`: its builder's start, with its brief. `was`: the
-/// direction built before, on a change of mind.
-pub(super) fn order(f: &Frame, was: Option<String>, dir: &Path) -> String {
-    let page = super::kept::build_source(dir, f);
-    let picture = dir.join(format!("attachments/board-{0}/{0}.png", f.id));
+/// Starts the builder of Built frame `built` and puts it on the board: its worker id, else why it
+/// didn't start.
+fn begin(data: &Path, owner: &str, name: &str, built: &str, brief: &str) -> Result<String, String> {
+    let flags = |k: &str| match k {
+        "--title" => Some(format!("Build {name}")),
+        "--job" => Some("Write code".into()),
+        "board" => Some("builder".into()),
+        _ => None,
+    };
+    let reply = crate::workers::ours(data, owner, brief, &flags);
+    let Some(wid) = reply["id"].as_str().filter(|_| reply["ok"] == true) else {
+        return Err(reply["error"]
+            .as_str()
+            .unwrap_or("no reason given")
+            .to_string());
+    };
+    let held = designers::held_at_start(data, owner, wid, &reply);
+    let joined = board::update_on(
+        &core::session_dir(data, owner),
+        |b| b.has(built),
+        |b| {
+            if !b.frame(built).is_some_and(|f| f.state == "drawing")
+                || talk::live_on(b, built).is_some()
+            {
+                return Err("the build was stopped or switched meanwhile".into());
+            }
+            b.add_agent(wid, "builder", built, "Builder", "");
+            if let (Some(line), Some(a)) = (held, b.agent_mut(wid)) {
+                (a.state, a.line) = ("waiting".into(), line);
+            }
+            Ok(())
+        },
+    );
+    if let Err(e) = joined {
+        if let Err(kept) = stop::undo(data, owner, &[wid.to_string()]) {
+            eprintln!("brigadierd: board build stop: {kept}");
+        }
+        return Err(e);
+    }
+    // It failed before it was on the board, so nothing there heard of it.
+    if let Some(r) = crate::workers::record(data, owner, wid).filter(|r| r.state == "failed") {
+        let why = r.error.unwrap_or_else(|| "no reason given".into());
+        designers::ended(data, owner, wid, "failed", Some(&why));
+        return Err(why);
+    }
+    Ok(wid.to_string())
+}
+
+/// Answers the chat's open question for the user, whose Build says it already: only one that asks
+/// them alone which of this set's designs to take.
+fn answer(data: &Path, owner: &str, b: &Board, name: &str) {
+    let Ok(f) = core::fold(&core::session_dir(data, owner), true) else {
+        return;
+    };
+    let plain = |s: &str| {
+        let s = s.trim().to_lowercase();
+        s.strip_suffix("(recommended)")
+            .unwrap_or(&s)
+            .trim()
+            .to_string()
+    };
+    let names: Vec<String> = (b.frames.iter().filter(|f| f.kind == "direction"))
+        .map(|f| plain(&f.name))
+        .collect();
+    let open = f.fold.turn.iter().flat_map(|t| &t.asks).chain(&f.fold.kept);
+    for (request, r) in open.filter(|(_, r)| r["to"].is_null()) {
+        let Some([item]) = r["items"].as_array().map(Vec::as_slice) else {
+            continue;
+        };
+        let labels: Vec<&str> = (item["options"].as_array().into_iter().flatten())
+            .filter_map(|o| o["label"].as_str())
+            .collect();
+        let Some(label) = labels.iter().find(|l| plain(l) == plain(name)) else {
+            continue;
+        };
+        if !labels.iter().all(|l| names.contains(&plain(l))) {
+            continue;
+        }
+        let said = serde_json::json!([label]).to_string();
+        let args = ["answer", owner, request, "--answers", &said].map(String::from);
+        if let Err(e) = crate::control::answer(data, &args) {
+            eprintln!("brigadierd: board answer in {owner}: {e}");
+        }
+    }
+}
+
+/// Where the builder reads design `f`: its source while it's on disk, and the picture it has.
+fn sources(dir: &Path, f: &Frame) -> String {
+    let picture = talk::shot(dir, f);
+    let source = f.path.as_deref().filter(|p| Path::new(p).exists());
+    match (source, picture) {
+        (Some(s), Some(p)) => format!("its source is {s} and its picture {}.", p.display()),
+        (Some(s), None) => format!("its source is {s}."),
+        (None, Some(p)) => format!("its picture is {}.", p.display()),
+        (None, None) => format!("`brigadier mockup look {}` gives you its picture.", f.id),
+    }
+}
+
+/// The builder's brief for design `f`. `was`: the one built before, on a change of mind.
+fn order(dir: &Path, f: &Frame, was: Option<String>) -> String {
     let level = match f.level {
         0 => {
             "It uses the project's own components when the project has them, or simple pieces in its style if it has none."
@@ -83,189 +308,130 @@ pub(super) fn order(f: &Frame, was: Option<String>, dir: &Path) -> String {
         1 => "It uses the project's components plus a few new pieces in their style.",
         _ => "It is a new look.",
     };
-    let instead = was.map_or(String::new(), |w| format!(" The user chose this one instead of \"{w}\": that earlier build may already be in the code, so replace it with this one, keeping nothing of it this mockup doesn't have."));
+    let instead = was.map_or(String::new(), |w| format!(" The user chose this one instead of \"{w}\": that earlier build may already be in the code, so replace it with this one, keeping nothing of it this design doesn't have."));
     format!(
-        "Build the \"{0}\" mockup (frame {2}) from the Mockups board. Start its builder now, before anything else: one worker, `--title \"Build {0}\"`, with this brief as it stands:\n\nBuild the \"{0}\" mockup (frame {2}) from the Mockups board for real in the app. Its page is {page} and its picture {1}: read them for the layout, the words and the styles. {level}{instead} Change the app's real screen; the mockup's page is only its picture.\n1. First, run `brigadier mockup building`: you join the board as its builder, and it names your dev server.\n2. Before you change any code, give the board's Built frame the screen you will change, as it runs now: `brigadier mockup building <its localhost address>`. Brigadier opens it first and refuses a page that is broken or blank; until one passes, the frame shows the mockup's picture, dimmed. Give it the screen itself, never a splash or a loading page. Where the app's own page doesn't run in a plain browser (it needs its desktop shell, a backend or a sign-in), make a page in your fixtures folder that mounts the real screen's own component with made-up data, as the mockup's page does, but with nothing of the mockup drawn over it, and give that.\n3. Then change the real screen in small edits that each leave it working: the user watches the frame follow them.\n4. The screen fills its window edge to edge and resizes with it, as in the app: no wrapper that centres it, insets it, caps its width or draws a window, sidebar or tab bar around it.\n5. To see it as the user does: `brigadier mockup look`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.\n6. Once the built screen runs, compare it with the mockup before you finish: `brigadier mockup look`, then read its picture beside the mockup's own, {1}. Fix everything that differs in layout, words, components, colours and spacing, and look again until only what you mean to differ does.\n7. Then `brigadier mockup built <its address>`: Brigadier checks it once more and the board shows it. End your turn by naming, in plain words, only what you left different from the mockup on purpose; if nothing, just say it's built. No review follows and nothing is listed for the user.",
+        "Build the \"{0}\" mockup ({1}) for real in this project. The design: {2} Read it for the layout, the words and the styles. {level}{instead} Change the project's real screen: the design only shows how it should look.
+
+1. Run the project its own way. When it answers at a local address, run it as `brigadier preview web -- '<its command>'` and show the screen you will change as it runs now: `brigadier mockup building <its local address>`. The user then watches it change. Show the screen itself, never a splash, a loading page or a sign-in. When it needs more than a plain browser gives it (a desktop shell, a backend, an account), make a page kept out of git that mounts the real screen with made-up data, and show that.
+2. When it has no local address, as a phone, desktop or terminal app, run it and take a picture of the screen instead, a PNG file: `brigadier mockup building <file>`.
+3. Change the real screen in small edits that each leave it working. It fills its window edge to edge and resizes with it: no wrapper that centres it, caps its width or draws a window around it.
+4. Look at it with `brigadier mockup look <its local address>`, then read the picture it names. Never `brigadier browser` or `brigadier show`: they open tabs in front of the user.
+5. Compare it with the design's picture. Fix everything that differs in layout, words, components, colours and spacing, and look again until only what you mean to differ does.
+6. Then `brigadier mockup built <its local address or picture file>`. End your turn by naming, in plain words, only what you left different from the design on purpose; if nothing, just say it's built.",
         f.name,
-        picture.display(),
-        f.id
+        f.id,
+        sources(dir, f)
     )
 }
 
-/// The lead's `build <frame>`: the same act as the board's Build this and Build this instead, for
-/// a choice or a change of mind said in the chat. Its feature is the one worked on from then. Returns the
-/// builder's start, for the lead to run.
-pub(super) fn chosen(data: &Path, owner: &str, frame: Option<&str>) -> Result<String, String> {
-    let frame = (frame.map(str::trim)).filter(|f| !f.is_empty()).ok_or(
-        "Name the direction: `brigadier mockup build <frame>`; `brigadier mockup list` has them.",
-    )?;
+/// Built frames no builder joined, their start lost with the daemon that made it: failed, with Try
+/// again. A no-op off a board.
+pub(super) fn lost(data: &Path, owner: &str) {
     let dir = core::session_dir(data, owner);
-    let (_, (line, stop, old_cid)) = board::update(&dir, |b| {
-        let id = cmd::frame_id(b, frame)?;
-        b.bring(|b| b.has(&id));
-        pick(b, &id, None, now_ms(), &dir)
-    })?;
-    if let Some(old) = old_cid {
-        unqueue(data, owner, &old);
+    let late = |f: &Frame| {
+        f.kind == "built" && f.state == "drawing" && now_ms().saturating_sub(f.at) >= JOINS_MS
+    };
+    let Some(b) = board::read(&dir) else {
+        return;
+    };
+    for b in b.all() {
+        for f in (b.frames.iter()).filter(|f| late(f) && talk::live_on(b, &f.id).is_none()) {
+            designers::unstarted(data, owner, &f.id, "its builder never came up");
+        }
     }
-    super::stop::stop(data, owner, &stop, Vec::new());
-    Ok(line)
 }
 
-/// The builder's `building [<address>]`: on the board as its builder at once, and the screen it
-/// gives live in the Built frame once its picture shows it drew.
-pub(super) fn building(
+/// The Built frame `me` builds in, as long as the build is still its own.
+fn mine(b: &Board, owner: &str, me: &str) -> Result<String, String> {
+    let frame = (b.having(me))
+        .and_then(|b| b.frame(&b.agent(me).filter(|a| a.role == "builder")?.frame))
+        .filter(|f| f.kind == "built")
+        .ok_or(match me == owner {
+            true => "You build nothing here: `brigadier mockup build <design>` starts its builder.",
+            false => OVER,
+        })?;
+    match frame.state.as_str() {
+        "stopped" => Err(STOPPED.into()),
+        _ => Ok(frame.id.clone()),
+    }
+}
+
+/// The builder's `building` and, with `done`, `built`: its screen in the Built frame, live at a
+/// local address, else as the picture file it took of an app that has none.
+pub(super) fn shown(
     data: &Path,
     owner: &str,
     me: &str,
-    url: Option<&str>,
+    what: Option<&str>,
+    done: bool,
 ) -> Result<String, String> {
-    let url = url.map(str::trim).filter(|u| !u.is_empty());
-    if url.is_some_and(|u| !gate::loopback(u)) {
-        return Err(
-            "Pass its local address: `brigadier mockup building http://localhost:<port>/<page>`."
-                .into(),
-        );
-    }
+    let verb = if done { "built" } else { "building" };
+    let what = what.map(str::trim).filter(|w| !w.is_empty()).ok_or_else(|| format!("Pass the screen: `brigadier mockup {verb} <its local address, or a PNG file of an app that has none>`."))?;
     let dir = core::session_dir(data, owner);
-    let b = board::read(&dir).ok_or(cmd::NONE)?;
-    let id = feature(data, me, &b)?;
-    // The screen the frame shows, checked first: a splash, a broken page or a mockup never shows.
-    let shot = match url {
-        Some(u) if mockup_page(&b, u) => {
+    let b = board::read_on(&dir, |b| b.agent(me).is_some()).ok_or(cmd::NONE)?;
+    let fid = mine(&b, owner, me)?;
+    let live = gate::loopback(what);
+    // Checked before it shows: a splash, a broken page or a mockup never does.
+    let png = if live {
+        if mockup_page(&b, what) {
             return Err(format!(
-                "{u} is a mockup's page. Give the Built frame the app's real screen, as step 2 of your brief says."
+                "{what} is a mockup's page. Show the project's real screen."
             ));
         }
-        Some(u) => {
-            let mobile = (b.all().find(|b| b.id == id))
-                .and_then(picked)
-                .is_some_and(|f| f.w < 600.0);
-            Some(screen(u, mobile).map_err(|e| format!("{u} isn't the screen yet: {e}. The Built frame doesn't show it. Fix it, or show the real screen as step 2 of your brief says, and run `brigadier mockup building <its address>` again."))?)
-        }
-        None => None,
-    };
-    let server = url.and_then(|u| super::plain::remember(data, owner, me, u));
-    let (b, first) = board::update_on(
+        screen(what, b.frame(&fid).is_some_and(|f| f.w < 600.0))
+    } else if what.contains("://") {
+        return Err(format!("{what} isn't an address on this computer."));
+    } else {
+        let cwd = core::load(data, me)
+            .map_err(|_| "Could not load your session.")?
+            .cwd;
+        (fs::read(Path::new(&cwd).join(what)).map_err(|e| e.to_string()))
+            .and_then(|png| gate::drawn(&png).map(|()| png))
+    }
+    .map_err(|e| {
+        format!("{what} was refused: {e}. Fix it and run `brigadier mockup {verb}` again.")
+    })?;
+    let server = (live.then(|| plain::remember(data, owner, me, what))).flatten();
+    board::update_on(
         &dir,
-        |b| b.id == id,
+        |b| b.has(&fid),
         |b| {
-            // Again here: the build may have switched while its screen was taken.
-            feature(data, me, b)?;
-            let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
-            let fid = fid
-                .ok_or("Nothing on the board is being built: the user picks a direction first.")?;
-            // Stopped before it joined: the user's Continue starts it again.
-            if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
-                return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
-            }
-            let first = b.agent(me).is_none() || b.frame(&fid).is_some_and(|f| f.url.is_empty());
-            if b.agent(me).is_none() {
-                b.add_agent(me, "builder", &fid, "Builder", "");
+            // Again here: the build may have switched or stopped while its screen was taken.
+            mine(b, owner, me)?;
+            let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
+            let f = b.frame_mut(&fid).ok_or(OVER)?;
+            (f.shot, f.step, f.error, f.at) = (Some(shot), None, None, now_ms());
+            f.url = if live { what.into() } else { String::new() };
+            f.server = if live {
+                server.or(f.server.take())
+            } else {
+                None
+            };
+            // Back at work after it failed: building again. One built stays so while it's changed.
+            if done || f.state == "failed" {
+                f.state = if done { "ready" } else { "drawing" }.into();
             }
             if let Some(a) = b.agent_mut(me) {
-                (a.state, a.line) = ("working".into(), "Building".into());
+                (a.state, a.line) = match done {
+                    true => ("idle".into(), "Built".into()),
+                    false => ("working".into(), "Building".into()),
+                };
             }
-            let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
-            // Its builder back at work after it ended: building again.
-            if matches!(f.state.as_str(), "failed" | "stopped") {
-                f.state = "drawing".into();
+            if done {
+                (b.pins.iter_mut().filter(|p| p.frame == fid))
+                    .for_each(|p| p.state = "done".into());
+                b.phase = "built".into();
             }
-            if let Some(u) = url {
-                (f.url, f.at, f.step) = (u.into(), now_ms(), None);
-                f.server = server.clone();
-            }
-            if let Some(png) = &shot {
-                f.shot = cmd::keep(&dir, owner, &fid, png)
-                    .ok()
-                    .map(|(s, _)| s)
-                    .or(f.shot.take());
-            }
-            Ok(first)
+            Ok(())
         },
     )?;
-    let fixtures = if first && url.is_none() {
-        live::build(data, owner, me, b.id)
+    Ok(if done {
+        "The build shows beside its design. End your turn by naming, in plain words, only what you left different from it on purpose.".into()
     } else {
-        None
-    };
-    Ok(match (url, fixtures) {
-        (Some(u), _) => format!("The Built frame shows {u} live. Change the real screen in small edits; once it runs, `brigadier mockup built <its address>`."),
-        (None, Some(f)) => format!("You're on the board as its builder. Brigadier is starting your app's dev server as your preview `web`, so start none of your own: `brigadier preview web` has its address once it answers. Your fixtures folder, kept out of git, is {}. The Built frame shows the mockup's picture, dimmed, until you give it the screen: `brigadier mockup building <its address>`.", f.display()),
-        (None, None) => "You're on the board as its builder. As soon as your dev server answers, give the Built frame the screen: `brigadier mockup building <its address>`.".into(),
+        format!(
+            "The user sees {what} now. Change the real screen in small edits; once it's done, `brigadier mockup built <its local address or picture file>`."
+        )
     })
-}
-
-/// The direction feature `b` builds.
-pub(super) fn picked(b: &Board) -> Option<&Frame> {
-    b.frame(b.picked.as_deref()?)
-}
-
-/// Whether `brief` is a builder's brief for direction `f`: by its id, else, as briefs were before
-/// ids, by its name.
-pub(super) fn brief_for(brief: &str, f: &Frame) -> bool {
-    let named = format!("\"{}\" mockup", f.name);
-    brief.contains(&format!("{named} (frame {}) {BOARD}", f.id))
-        || brief.contains(&format!("{named} {BOARD}"))
-}
-
-/// The Built frame feature `b` waits with for the builder `brief` started, which joins the board
-/// only at its `brigadier mockup building`; None once a builder is there.
-pub(crate) fn awaits(b: &Board, brief: &str) -> Option<String> {
-    if b.phase != "building" || !brief_for(brief, picked(b)?) {
-        return None;
-    }
-    let built = (b.frames.iter().rev()).find(|f| f.kind == "built" && f.state == "drawing")?;
-    let joined = (b.agents.iter()).any(|a| {
-        a.frame == built.id
-            && a.role == "builder"
-            && matches!(a.state.as_str(), "working" | "idle" | "waiting")
-    });
-    (!joined).then(|| built.id.clone())
-}
-
-/// Takes back a waiting `Build` message if it still sits untouched in `session`'s queue.
-pub(super) fn unqueue(data: &Path, session: &str, cid: &str) {
-    let args = ["queue", session, "remove", cid, "--untouched"].map(String::from);
-    let _ = crate::queue::run(data, &args);
-}
-
-/// Refuses a lead's `brigadier start` of a mockup builder whose direction is no longer picked
-/// (when a queued Build message was delivered at the same moment the user stopped or switched it).
-pub(crate) fn unpicked_build(data: &Path, owner: &str, brief: &str) -> Option<String> {
-    if !super::builds(brief) {
-        return None;
-    }
-    let b = board::read(&core::session_dir(data, owner))?;
-    let active = b
-        .all()
-        .any(|b| b.phase == "building" && picked(b).is_some_and(|p| brief_for(brief, p)));
-    (!active).then(|| {
-        "That mockup is no longer picked to build (the user stopped or switched the build). Start no builder for it and end your turn.".into()
-    })
-}
-
-/// The number of the feature `me` builds: the one whose pick its brief names. Refused once the user
-/// has switched that build to another direction: it never takes the new build's frame. The lead,
-/// building itself, has no brief to check: the one it's building, else the one being built last,
-/// else the one it's on.
-fn feature(data: &Path, me: &str, b: &Board) -> Result<u32, String> {
-    let brief = crate::workers::link(data, me)
-        .map(|l| l.brief)
-        .unwrap_or_default();
-    if super::builds(&brief) {
-        return (b.all().find(|b| picked(b).is_some_and(|p| brief_for(&brief, p))))
-            .map(|b| b.id)
-            .ok_or_else(|| "The user switched this build to another mockup: yours is over. Change nothing more and end your turn.".into());
-    }
-    // Its own build first: a pick in another feature since must not take its screen.
-    let on = b.having(me);
-    let building = |b: &&Board| b.phase == "building";
-    Ok((on.filter(building))
-        .or(Some(b).filter(building))
-        .or(on)
-        .unwrap_or(b)
-        .id)
 }
 
 /// Whether `url` is a direction's own page: the Built frame never shows another direction.
@@ -292,208 +458,4 @@ fn screen(url: &str, mobile: bool) -> Result<Vec<u8>, String> {
         )),
         None => Ok(png),
     }
-}
-
-/// The builder's `built <address>`: the built screen, live in its frame, and the feature built.
-pub(super) fn built(
-    data: &Path,
-    owner: &str,
-    me: &str,
-    url: Option<&str>,
-) -> Result<String, String> {
-    let url = (url.map(str::trim)).filter(|u| gate::loopback(u)).ok_or(
-        "Pass the built screen's local address: `brigadier mockup built http://localhost:<port>/<page>`.",
-    )?;
-    let dir = core::session_dir(data, owner);
-    let mut b = board::read(&dir).ok_or(cmd::NONE)?;
-    let id = feature(data, me, &b)?;
-    b.bring(|b| b.id == id);
-    let fid = (b.frames.iter().rev().find(|f| f.kind == "built")).map(|f| f.id.clone());
-    let fid =
-        fid.ok_or("Nothing on the board is being built: the user picks a direction first.")?;
-    if b.frame(&fid).is_some_and(|f| f.state == "stopped") {
-        return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
-    }
-    let picked = picked(&b).ok_or("The picked direction is gone.")?;
-    if mockup_page(&b, url) {
-        return Err(format!(
-            "{url} is a mockup's page. Pass the app's real screen, as built."
-        ));
-    }
-    let png = screen(url, picked.w < 600.0).map_err(|e| {
-        format!("{url} was refused: {e}. Fix it and run `brigadier mockup built` again.")
-    })?;
-    let server = super::plain::remember(data, owner, me, url);
-    board::update_on(
-        &dir,
-        |b| b.id == id,
-        |b| {
-            // Again here: the build may have switched or stopped while its screen was taken.
-            feature(data, me, b)?;
-            let f = b.frame(&fid).ok_or("The Built frame is gone.")?;
-            if f.state == "stopped" {
-                return Err("The user stopped the build. End your turn now: the board starts it again when they continue.".into());
-            }
-            let (shot, _) = cmd::keep(&dir, owner, &fid, &png)?;
-            let f = b.frame_mut(&fid).ok_or("The Built frame is gone.")?;
-            (f.url, f.shot, f.state, f.step, f.at) =
-                (url.into(), Some(shot), "ready".into(), None, now_ms());
-            f.server = server.clone().or(f.server.take());
-            if b.agent(me).is_none() {
-                b.add_agent(me, "builder", &fid, "Builder", "");
-            }
-            if let Some(a) = b.agent_mut(me) {
-                (a.state, a.line) = ("idle".into(), "Built".into());
-            }
-            b.phase = "built".into();
-            Ok(())
-        },
-    )?;
-    Ok("The build is on the board beside its mockup. End your turn by naming, in plain words, only what you left different from it on purpose.".into())
-}
-
-/// Whether builder worker `wid` already merged commits into its base branch.
-fn already_merged(data: &Path, wid: &str) -> bool {
-    let dir = core::session_dir(data, wid);
-    if crate::workers::link(data, wid).is_some_and(|l| l.last["merged"] == true) {
-        return true;
-    }
-    if crate::workers::read_json::<serde_json::Value>(&dir.join("merge.json"))
-        .is_some_and(|m| m["state"] == "merged")
-    {
-        return true;
-    }
-    let merged_rec = |rec: &Path| {
-        let Some(lands) = core::worktrees::lands(rec).ok().flatten() else {
-            return false;
-        };
-        let Some(branch) = lands.branch.as_deref() else {
-            return false;
-        };
-        let ahead = crate::workers::git(
-            &lands.repo.to_string_lossy(),
-            &[
-                "rev-list",
-                "--count",
-                &format!("{}..{branch}", lands.base_commit),
-            ],
-        )
-        .and_then(|n| n.trim().parse::<u64>().ok())
-        .unwrap_or(0);
-        ahead > 0 && core::worktrees::merged(rec).unwrap_or(false)
-    };
-    merged_rec(&dir)
-        || core::folder::claims(&dir)
-            .iter()
-            .any(|(_, r)| merged_rec(r))
-}
-
-/// Stops building `frame` (the picked direction or its Built frame): ends its builder, drops its
-/// unmerged work, clears the pick and removes the Built frame so the board is as before Build this.
-/// Refuses without undoing if the builder already merged or didn't stop.
-pub(super) fn cancel(data: &Path, session: &str, frame: &str) -> Result<Board, String> {
-    let dir = core::session_dir(data, session);
-    let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
-    let fid = b.id;
-    let is_building =
-        b.picked.as_deref() == Some(frame) || b.frame(frame).is_some_and(|f| f.kind == "built");
-    if !is_building {
-        return Err("That frame isn't being built.".into());
-    }
-    let mut builders: Vec<String> = (b.agents.iter())
-        .filter(|a| a.role == "builder" && a.id != session)
-        .map(|a| a.id.clone())
-        .collect();
-    for r in crate::workers::records(data, session) {
-        if awaits(&b, &r.brief).is_some() && !builders.contains(&r.wid) {
-            builders.push(r.wid);
-        }
-    }
-    if builders.iter().any(|w| already_merged(data, w))
-        || (b.phase == "built" && builders.is_empty())
-    {
-        return Err("This build already merged, so stopping it won't undo those changes.".into());
-    }
-    // One whose worker was deleted has nothing left to stop.
-    builders.retain(|w| crate::workers::record(data, session, w).is_some());
-    let before = b.clone();
-    let build = |b: &Board| {
-        let built = b.frames.iter().filter(|f| f.kind == "built");
-        let built: Vec<String> = built.map(|f| f.id.clone()).collect();
-        (b.id, b.picked.clone(), b.build_cid.clone(), built)
-    };
-    let stop_builders = |ids: &[String]| -> Result<(), String> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let mut args = vec!["workers".into(), session.into(), "stop".into()];
-        args.extend(ids.iter().cloned());
-        let kept = |e: String| format!("The builder didn't stop, so its work was kept: {e}");
-        crate::workers::run(data, &args).map_err(|e| kept(e.to_string()))?;
-        for w in ids {
-            let _ = crate::workers::write_ended(data, w, false);
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while crate::workers::result_writing(w) && std::time::Instant::now() < until {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            if crate::workers::result_writing(w) {
-                return Err(kept("it's still finishing. Try again in a moment.".into()));
-            }
-        }
-        if ids.iter().any(|w| already_merged(data, w)) {
-            return Err(
-                "This build already merged before it stopped, so its changes weren't undone."
-                    .into(),
-            );
-        }
-        for w in ids {
-            super::stop::drop_unmerged(data, w);
-        }
-        Ok(())
-    };
-    stop_builders(&builders)?;
-    let (board, (cid, same)) = board::update(&dir, |b| {
-        let at = b.bring(|b| b.id == fid);
-        // Another build was picked while this one's builder stopped: that one goes on.
-        if build(b) != build(&before) {
-            if let Some(i) = at {
-                b.swap(i);
-            }
-            return Ok((None, false));
-        }
-        let old: Vec<String> = (b.frames.iter())
-            .filter(|o| o.kind == "built")
-            .map(|o| o.id.clone())
-            .collect();
-        for oid in &old {
-            b.remove_frame(oid);
-        }
-        b.agents.retain(|a| a.role != "builder");
-        b.picked = None;
-        let cid = b.build_cid.take();
-        let drawing = b
-            .frames
-            .iter()
-            .any(|f| f.kind == "direction" && f.state == "drawing");
-        b.phase = if drawing { "designing" } else { "designed" }.into();
-        if let Some(i) = at {
-            b.swap(i);
-        }
-        Ok((cid, true))
-    })?;
-    if !same {
-        return Ok(board);
-    }
-    if let Some(cid) = cid {
-        unqueue(data, session, &cid);
-    }
-    let raced: Vec<String> = crate::workers::records(data, session)
-        .into_iter()
-        .filter(|r| !builders.contains(&r.wid) && awaits(&before, &r.brief).is_some())
-        .map(|r| r.wid)
-        .collect();
-    if let Err(e) = stop_builders(&raced) {
-        eprintln!("brigadierd: board build stop: {e}");
-    }
-    Ok(board)
 }
