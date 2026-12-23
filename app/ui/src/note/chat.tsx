@@ -193,6 +193,8 @@ export function NoteWithChat({
       {children((draft) => open(undefined, (chatId) => putBack(chatId, "", true, draft)))}
       <MiniChatContext.Provider value={miniState}>
         <MiniChat
+          session={id ?? undefined}
+          attached
           active={active}
           open={chatOpen}
           onOpenChange={setChatOpen}

@@ -4843,7 +4843,7 @@
     box-sizing: border-box;
     width: min(var(--container-card-one-row), 100% - (var(--spacing-scrollbar) + 1rem) * 2);
     min-height: min(12rem, 30%);
-    margin: calc(var(--spacing) * 3) auto calc(var(--spacing) * 2);
+    margin: 0 auto calc(var(--spacing) * 2);
     overflow: clip;
     pointer-events: auto;
     border: 1px solid var(--color-border);
@@ -4858,12 +4858,124 @@
     &:is([data-slot="thread-empty"], :has(> [data-slot="thread-empty"])) {
       flex-grow: 0;
       flex-basis: auto;
-      margin-top: auto;
-      & + div {
-        margin-top: 0;
-      }
+      height: min(12rem, 30vh);
     }
   }
+}
+/* The whole chat, moved and folded as one (session/minichat-place.ts): at the tab's foot, or where its data says. Around
+   what shows it keeps the margin it has to the tab's edges. */
+.minichat-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  width: min(100%, var(--container-card-one-row) + var(--spacing) * 8 + var(--spacing-scrollbar) * 2);
+  min-height: 0;
+  max-height: 100%;
+  padding-top: calc(var(--spacing) * 3);
+  &[data-open]:not(:has([data-slot="thread-empty"])) {
+    flex: 1 1 0;
+    height: attr(data-tall px, auto);
+  }
+  &[data-left] {
+    position: absolute;
+    top: attr(data-top px, auto);
+    bottom: attr(data-bottom px, auto);
+    left: attr(data-left px, 0px);
+  }
+  &[data-folded] {
+    visibility: hidden;
+    /* Gone at once: a button's easing would keep it shown a moment more. */
+    & * {
+      transition: none;
+    }
+  }
+  /* Near the tab's top, the composer first and the thread under it. */
+  &[data-down] {
+    & div:has(> [data-slot="composer"]),
+    & > [data-minichat-bar] {
+      order: -1;
+      margin-top: 0;
+    }
+    &[data-open] :is([data-drop="attach"], div:has(+ div > [data-slot="composer"])) {
+      margin-bottom: calc(var(--spacing) * 3);
+    }
+  }
+}
+/* On the card's top edge, there once the chat is hovered, dragged or reached by keyboard. */
+.minichat-grip {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  height: calc(var(--spacing) * 6);
+  padding-inline: calc(var(--spacing) * 0.5);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-mockup-control);
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 150ms;
+  .minichat-card:is(:hover, [data-dragging], :has(:focus-visible:not([contenteditable]))) & {
+    opacity: 1;
+  }
+}
+.minichat-handle {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  padding-inline: calc(var(--spacing) * 2);
+  cursor: grab;
+  &::before {
+    content: "";
+    width: calc(var(--spacing) * 6);
+    height: calc(var(--spacing) * 1);
+    border-radius: 999px;
+    background: var(--color-faint-foreground);
+  }
+  [data-dragging] & {
+    cursor: grabbing;
+  }
+}
+.minichat-ball {
+  position: absolute;
+  z-index: 30;
+  top: attr(data-top px, 0px);
+  left: attr(data-left px, 0px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--spacing) * 12);
+  height: calc(var(--spacing) * 12);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-foreground);
+  background: var(--color-card);
+  box-shadow: var(--shadow-mockup-control);
+  pointer-events: auto;
+  cursor: pointer;
+  /* A button's own easing and press would trail the pointer. */
+  transition: none;
+  scale: none;
+  & svg {
+    width: calc(var(--spacing) * 5);
+    height: calc(var(--spacing) * 5);
+  }
+  &:not([data-folded]) {
+    visibility: hidden;
+  }
+  &[data-dragging] {
+    cursor: grabbing;
+  }
+}
+/* A live design never takes the pointer from what's dragged over it. */
+[role="tabpanel"]:has(.minichat-card[data-dragging], .minichat-ball[data-dragging]) iframe {
+  pointer-events: none;
 }
 /* The latest reply opened whole over the field. */
 .minichat-reply {

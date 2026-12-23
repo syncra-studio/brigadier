@@ -32,28 +32,31 @@ export const useNoteEmoji = (note: string) => useSyncExternalStore(subscribe, ()
 export const noteProject = (note: string) => noteProjects.get(note);
 export const useNoteProject = (note: string) => useSyncExternalStore(subscribe, () => (note ? noteProject(note) : undefined));
 
-/** Scrolls `scroller` just enough so the active caret in `root` sits clear above the floating minichat. */
+/** Scrolls `scroller` just enough so the active caret in `root` sits clear of the floating minichat, wherever that stands. */
 export function keepCaretClear(scroller: HTMLElement | null, root: HTMLElement | null): void {
   if (!scroller || !root) return;
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0 || !sel.focusNode || !root.contains(sel.focusNode)) return;
   const range = sel.getRangeAt(0).cloneRange();
   range.collapse(false);
-  let caretBottom = range.getBoundingClientRect().bottom;
-  if (!caretBottom) {
+  let caret = range.getBoundingClientRect();
+  if (!caret.bottom) {
     const el = sel.focusNode instanceof Element ? sel.focusNode : sel.focusNode.parentElement;
-    caretBottom = el?.getBoundingClientRect().bottom ?? 0;
+    if (!el) return;
+    caret = el.getBoundingClientRect();
   }
-  if (!caretBottom) return;
-  const host = scroller.closest("[data-slot=note-with-chat]");
-  const composer = host?.querySelector<HTMLElement>("[data-slot=composer]");
-  const bar = host?.querySelector<HTMLElement>("[data-minichat-bar]");
-  const scrollerBottom = scroller.getBoundingClientRect().bottom;
-  const obstacleTop = Math.min(
-    scrollerBottom,
-    composer?.getBoundingClientRect().top ?? scrollerBottom,
-    bar?.getBoundingClientRect().top ?? scrollerBottom,
-  );
-  const limit = obstacleTop - CARET_CLEARANCE_PX;
-  if (caretBottom > limit) scroller.scrollTop += caretBottom - limit;
+  if (!caret.bottom) return;
+  const view = scroller.getBoundingClientRect();
+  let move = Math.max(0, caret.bottom + CARET_CLEARANCE_PX - view.bottom);
+  // The chat, or the ball it's folded into. Its box keeps a margin of its own around what shows.
+  const chat = scroller.closest("[data-slot=note-with-chat]")?.querySelector("[data-minichat]:not([data-folded]), .minichat-ball[data-folded]")?.getBoundingClientRect();
+  // The line being typed runs from the page's left to the caret.
+  if (chat?.height && chat.left < caret.left + CARET_CLEARANCE_PX && chat.right > root.getBoundingClientRect().left) {
+    const [top, bottom] = [chat.top - CARET_CLEARANCE_PX / 2, chat.bottom + CARET_CLEARANCE_PX / 2];
+    if (caret.bottom - move > top && caret.top - move < bottom) {
+      if (top - caret.height > view.top) move = caret.bottom - top;
+      else if (bottom + caret.height < view.bottom) move = caret.top - bottom;
+    }
+  }
+  if (move) scroller.scrollTop += move;
 }
