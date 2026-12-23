@@ -193,7 +193,14 @@ fn receipt(spec: &Spec, e: &Entry) -> String {
                     head(first, 400),
                     " [an image: out of context now, re-read it to see it]",
                 ),
-                false => (head(first, 80), ""),
+                // A shell edit's file, then what it ran.
+                false => match e.text.split_once('\n') {
+                    Some((file, ran)) if !file.contains(' ') => (
+                        format!("{}: {}", head(first, 80), head(&clean(ran), 80)),
+                        "",
+                    ),
+                    _ => (head(first, 80), ""),
+                },
             };
             return format!(
                 "- {} {what}{changed}{out}{seen} [ref: {id}#{}]\n",
