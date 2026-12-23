@@ -57,11 +57,11 @@ export function Slider({ label, unit, range, disabled, onChange }: {
 type Option<V> = { value: V; label: string; hint?: string };
 
 /** select.tsx: a capsule trigger (the value and a ⌄) opening menu.tsx's surface under it, the picked row checked. */
-export function Select<V extends string>({ label, value, options, disabled, onChange }: { label: string; value: V; options: readonly Option<V>[]; disabled?: boolean; onChange: (value: V) => void }) {
+export function Select<V extends string>({ label, value, options, disabled, placeholder, onChange }: { label: string; value: V; options: readonly Option<V>[]; disabled?: boolean; /** Shown while nothing is picked. */ placeholder?: string; onChange: (value: V) => void }) {
   const trigger = useRef<React.ComponentRef<typeof View>>(null);
   const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const open = () => (haptic.soft(), trigger.current?.measureInWindow((x, y, w, h) => setAt({ x, y, w, h })));
-  const shown = options.find((each) => each.value === value)?.label ?? value;
+  const shown = options.find((each) => each.value === value)?.label ?? placeholder ?? value;
   return (
     <>
       <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: shown }} disabled={disabled} onPress={open} style={({ pressed }) => [k.trigger, (pressed || at) && k.triggerOpen, disabled && { opacity: opacity.disabled }]}>
@@ -147,13 +147,13 @@ export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean,
  * Card's row, the row itself is the field, as iOS's grouped lists have it. `label` names it, and is its placeholder
  * when it has none. `secure` hides what's typed. `textStyle`: the words' own look (mono, bold, a taller box).
  */
-export function Input({ label, value, onChange, error, secure, bare, multiline, placeholder, icon, ref, style, textStyle, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; /** Left out, the field keeps its own text from `defaultValue`. */ value?: string; onChange: (text: string) => void; error?: string | null; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle; textStyle?: TextStyle }) {
+export function Input({ label, value, onChange, error, invalid, secure, bare, multiline, placeholder, icon, ref, style, textStyle, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; /** Left out, the field keeps its own text from `defaultValue`. */ value?: string; onChange: (text: string) => void; error?: string | null; /** Drawn as wrong, its words said elsewhere. */ invalid?: boolean; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle; textStyle?: TextStyle }) {
   const [focused, setFocused] = useState(false);
   const reveal = useContext(Reveal);
   const box = useRef<Field>(null);
   return (
     <View ref={box} style={[{ gap: space(1.5) }, style]}>
-      <View style={[k.field, multiline && (bare ? { alignItems: "flex-start" } : k.fieldTall), bare ? null : [k.box, multiline && { borderRadius: 16 }, focused && { borderColor: color.ring }, error ? { borderColor: color.invalid } : null], rest.editable === false && { opacity: opacity.disabled }]}>
+      <View style={[k.field, multiline && (bare ? { alignItems: "flex-start" } : k.fieldTall), bare ? null : [k.box, multiline && { borderRadius: 16 }, focused && { borderColor: color.ring }, error || invalid ? { borderColor: color.invalid } : null], rest.editable === false && { opacity: opacity.disabled }]}>
         {icon}
         <TextInput
           ref={ref}

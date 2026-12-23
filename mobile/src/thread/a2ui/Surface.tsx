@@ -1,13 +1,16 @@
 import { startTransition, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { PixelRatio, StyleSheet, Text, View } from "react-native";
 
 import type { A2uiAction } from "../../../../app/shared/a2ui";
 import { A2UI_WORDS } from "../../../../app/shared/words";
 import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, string, type Fields, type WidgetNode } from "../../../../app/shared/a2ui/surface";
+import { compact } from "../../../../app/shared/a2ui/record";
+import { dateTime } from "../../../../app/shared/a2ui/date-time";
 import { sliderValues } from "../../../../app/shared/a2ui/slider";
 import { fieldKey, FormFields, useWidgetForm } from "../../../../app/shared/a2ui/form";
 import { table } from "../../../../app/shared/a2ui/table";
 import { percent, skeletonRows, sparkData } from "../../../../app/shared/a2ui/chart";
+import type { WidgetAnswer } from "../../../../app/shared/a2ui/use-answer";
 import { useSurface, type WidgetView } from "../../../../app/shared/a2ui/use-surface";
 import { MarkdownLink } from "../Markdown";
 import { NoticeRow } from "../rows/notices";
@@ -15,24 +18,49 @@ import { Chart } from "../../Chart";
 import { Skeleton } from "../../Loader";
 import { DialogButton } from "../../Button";
 import { Badge, Card, Choice, EmptyState, Grid, Heading, Input, Kbd, KeyValueList, Progress, Segmented, Select, Slider, Stat, Switch, Table, Timeline } from "../../kit";
-import { color, radius, space, text } from "../../theme";
+import { color, container, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { ErrorLine, Opening, Words } from "../rows/parts";
+import { DateTime } from "./DateTime";
+import { AnswerRecord } from "./record";
 
-export function A2uiSurface({ surfaceId, messages, draftKey, session, fallback, pending, onAction }: {
+export function A2uiSurface({ surfaceId, messages, draftKey, session, fallback, answer, onAction, onSkip, onRetry, onEdit }: {
   surfaceId: string;
   messages: readonly unknown[];
   draftKey: string;
   session?: string;
   fallback?: string;
-  pending: boolean;
+  answer?: WidgetAnswer;
   onAction?: (action: A2uiAction) => void;
+  onSkip?: () => void;
+  onRetry?: () => void;
+  onEdit?: () => void;
 }) {
-  const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
-  return view ? <Widget id="root" scope={draftKey} view={view} session={session} /> : (
-    <Text accessibilityLiveRegion="polite" style={styles.quiet}>{fallback || A2UI_WORDS.waiting}</Text>
+  const view = useSurface({ surfaceId, messages, draftKey, onAction, onSkip, record: answer?.id });
+  if (!view) return <Text accessibilityLiveRegion="polite" style={styles.quiet}>{fallback || A2UI_WORDS.waiting}</Text>;
+  const render = (id: string) => <Widget id={id} scope={draftKey} view={view} session={session} />;
+  if (answer) return <AnswerRecord view={view} answer={answer} render={render} onRetry={onRetry} onEdit={onEdit} />;
+  return <View style={compact(view) && styles.narrow}>{render("root")}</View>;
+}
+
+/** An input as a Settings row is: its label, then a small control at the end, under the label where both don't fit. */
+function Field({ label, error, above, children }: { label: string; error?: string; above?: boolean; children: ReactNode }) {
+  return (
+    <View style={[styles.field, styles.narrow]}>
+      {above ? <>{label ? <Text style={styles.body}>{label}</Text> : null}{children}</> : (
+        <View style={styles.pair}>
+          <Text style={[styles.body, styles.label]}>{label}</Text>
+          <View style={styles.control}>{children}</View>
+        </View>
+      )}
+      <ErrorLine xs error={error} />
+    </View>
   );
 }
+
+/** As wide as its equal segments need for the longest label, so it sits beside its label when it fits. */
+const segmentsWidth = (labels: string[]) =>
+  labels.length * (Math.max(0, ...labels.map(each => each.length)) * 8.5 * PixelRatio.getFontScale() + space(5) + 2) + 4;
 
 function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: (id: unknown) => ReactNode }) {
   const [selected, setSelected] = useState("0");
@@ -53,8 +81,9 @@ function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetVi
       <View style={styles.stack}>
         {children}
         <ErrorLine error={invalid ? A2UI_WORDS.required : null} />
-        <View style={styles.button}>
-          <DialogButton title={string(view.value(node.submitLabel)) || "Submit"} disabled={disabled} onPress={scope.submit} />
+        <View style={[styles.row, { gap: space(1) }]}>
+          <DialogButton title={string(view.value(node.submitLabel)) || A2UI_WORDS.submit} disabled={disabled} onPress={scope.submit} />
+          <DialogButton title={A2UI_WORDS.skip} variant="ghost" disabled={view.disabled || !view.skip} onPress={view.skip} />
         </View>
       </View>
     </FormFields>
@@ -66,9 +95,10 @@ function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetVi
  * could get back an older one as the widget redraws (a dropped key, a jumping caret). The widget's data follows as a
  * transition; a blur or Return hands it over at once, before a submit reads it. Not typed in, a new value (a reset, the
  * agent's update) starts the field over. Typed in is known at once, from its focus or a key, not from a redraw: one
- * coming between the first key and the focus's own would start the field over under the next key.
+ * coming between the first key and the focus's own would start the field over under the next key. `digits`: it takes
+ * nothing else, so it's handed back what it kept, without what a paste brought in.
  */
-function WidgetText({ value, onChange, onSubmitEditing, ...props }: ComponentProps<typeof Input> & { value: string }) {
+function WidgetText({ value, digits, onChange, onSubmitEditing, ...props }: ComponentProps<typeof Input> & { value: string; digits?: boolean }) {
   const typed = useRef(value);
   const typing = useRef(false);
   const [field, setField] = useState({ value, key: 0 });
@@ -79,10 +109,16 @@ function WidgetText({ value, onChange, onSubmitEditing, ...props }: ComponentPro
   const submit = useRef(onSubmitEditing);
   useLayoutEffect(() => { submit.current = onSubmitEditing; });
   return (
-    <Input key={field.key} {...props} defaultValue={field.value}
-      onChange={next => { typing.current = true; typed.current = next; startTransition(() => onChange(next)); }}
+    <Input key={field.key} {...props} {...(digits ? { value: field.value } : { defaultValue: field.value })}
+      onChange={text => {
+        const next = digits ? text.replace(/\D/g, "") : text;
+        typing.current = true;
+        typed.current = next;
+        if (digits) setField({ value: next, key: field.key });
+        startTransition(() => onChange(next));
+      }}
       onFocus={event => { typing.current = true; props.onFocus?.(event); }}
-      onBlur={event => { typing.current = false; onChange(typed.current); props.onBlur?.(event); }}
+      onBlur={event => { typing.current = false; if (typed.current !== value) onChange(typed.current); props.onBlur?.(event); }}
       onSubmitEditing={onSubmitEditing && (event => { onChange(typed.current); requestAnimationFrame(() => submit.current?.(event)); })} />
   );
 }
@@ -90,6 +126,8 @@ function WidgetText({ value, onChange, onSubmitEditing, ...props }: ComponentPro
 function Widget({ id, scope, view, session }: { id: string; scope: string; view: WidgetView; session?: string }) {
   const form = useContext(FormFields);
   const node = view.nodes.get(id);
+  // Longer than a row's field shows: it gets the whole width. As it came, so typing doesn't move it.
+  const [long] = useState(() => [node?.value, node?.placeholder].some(each => string(view.value(each)).length > 16));
   if (!node) return null;
   const value = (name: string) => view.value(node[name]);
   const words = (name: string) => string(value(name));
@@ -99,6 +137,8 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
   const disabled = view.disabled || value("disabled") === true;
   const locked = disabled || !binding(node.value)?.length;
   const change = (next: unknown) => view.change(node.value, next);
+  const key = fieldKey(node.value);
+  const required = key === undefined ? undefined : form?.errors.get(key);
 
   switch (node.component) {
     case "Form": return <WidgetForm node={node} view={view}>{children()}</WidgetForm>;
@@ -110,7 +150,7 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
         <View style={styles.field}>
           <NoticeRow text={[words("title"), words(alert ? "message" : "text")].filter(Boolean).join(" · ")}
             level={calloutTone(value("tone"))} announce={alert} />
-          {!alert && action && string(eventOf(node).name) ? (
+          {!alert && !view.record && action && string(eventOf(node).name) ? (
             <View style={styles.button}>
               <DialogButton title={action} variant="secondary" disabled={disabled} onPress={() => view.submit(node)} />
             </View>
@@ -149,21 +189,25 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
       </View>
     );
     case "CheckBox": return <Choice label={label} checked={value("value") === true} disabled={locked} onPress={() => change(value("value") !== true)} />;
-    case "Switch": return <View style={styles.row}><Switch label={label} on={value("value") === true} disabled={locked} onChange={change} /><Text style={styles.body}>{label}</Text></View>;
+    case "Switch": return <Field label={label}><Switch label={label} on={value("value") === true} disabled={locked} onChange={change} /></Field>;
     case "TextField":
     case "TextArea": {
-      const key = fieldKey(node.value);
-      const required = key !== undefined && form?.required.has(key);
-      const error = key === undefined ? undefined : form?.errors.get(key);
       const multiline = node.component === "TextArea";
+      const number = !multiline && words("variant") === "number";
+      const above = multiline || (long && !number);
       return (
-        <View style={styles.field}>
-          <Text style={styles.body}>{label}</Text>
-          <WidgetText label={label} accessibilityHint={error || (required ? "Required" : undefined)} error={error}
+        <Field above={above} label={label} error={required}>
+          <WidgetText label={label} accessibilityHint={required || (key !== undefined && form?.required.has(key) ? "Required" : undefined)} invalid={required !== undefined}
             value={words("value")} placeholder={words("placeholder")} editable={!locked} multiline={multiline} onChange={change}
+            {...(number && { digits: true, keyboardType: "number-pad", clearButtonMode: "never" })}
+            style={above ? undefined : { width: number ? space(24) : space(44) }}
             returnKeyType={form && !multiline ? "done" : undefined} onSubmitEditing={!multiline ? form?.submit : undefined} />
-        </View>
+        </Field>
       );
+    }
+    case "DateTimeInput": {
+      const field = dateTime(node, view.value);
+      return <Field label={label} error={field.error ?? required}><DateTime label={label} field={field} disabled={locked} onChange={change} /></Field>;
     }
     case "RadioGroup": return (
       <View accessibilityRole="radiogroup" accessibilityLabel={label}>
@@ -171,13 +215,21 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
         {options(value("options")).map(option => <Choice key={option.value} label={option.label} radio checked={option.value === words("value")} disabled={locked} onPress={() => change(option.value)} />)}
       </View>
     );
-    case "Select": return <View style={styles.field}><Text style={styles.body}>{label}</Text><Select label={label} value={words("value")} options={options(value("options"))} disabled={locked} onChange={change} /></View>;
-    case "SegmentedControl": return (
-      <View style={styles.field}>
-        {label ? <Text style={styles.body}>{label}</Text> : null}
-        <Segmented label={label} value={words("value")} options={options(value("options"))} disabled={locked} onChange={change} />
-      </View>
+    case "Select": return (
+      <Field label={label} error={required}>
+        <Select label={label} value={words("value")} options={options(value("options"))} disabled={locked} onChange={change} placeholder={A2UI_WORDS.choose} />
+      </Field>
     );
+    case "SegmentedControl": {
+      const choices = options(value("options"));
+      return (
+        <Field label={label} error={required}>
+          <View style={{ width: segmentsWidth(choices.map(each => each.label)), maxWidth: "100%" }}>
+            <Segmented label={label} value={words("value")} options={choices} disabled={locked} onChange={change} />
+          </View>
+        </Field>
+      );
+    }
     case "Tabs": return <Tabs label={label} tabs={records(value("tabs"))} render={render} />;
     case "Accordion": return (
       <View style={styles.stack}>
@@ -224,6 +276,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(3) },
   card: { padding: space(4), gap: space(3) },
   field: { gap: space(1) },
+  narrow: { width: "100%", maxWidth: container.cardNarrow },
+  pair: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space(4), rowGap: space(1), minHeight: spacing.controlMd },
+  label: { flexGrow: 1, flexBasis: space(24) },
+  control: { maxWidth: "100%" },
   body: { ...text.sm, color: color.foreground, flexShrink: 1 },
   quiet: { ...text.xs, color: color.mutedForeground },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
