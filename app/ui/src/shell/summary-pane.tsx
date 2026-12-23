@@ -90,6 +90,7 @@ function setCard(owner: string, change: Partial<Card>) {
   cards.set(owner, { ...cardOf(owner), ...change });
   for (const listener of listeners) listener();
 }
+export const closeFloating = (owner: string) => cardOf(owner).floating && setCard(owner, { floating: false });
 const useCard = (owner: string) => useSyncExternalStore(subscribe, () => cardOf(owner));
 const visible = (card: Card) => (card.layout === "float" ? card.floating : card.pinned);
 

@@ -33,11 +33,23 @@ pub(crate) use live::{AWAKE, woken};
 pub(crate) use stop::ending;
 pub use words::HELP;
 
-/// A feature's one card in the owner's thread, from its start: its directions, then its build.
+/// A feature's card in the owner's thread, from its start: its directions, then its build. Again
+/// where the user asks a whole drawing changed: its earlier place then only points down.
 fn card(data: &std::path::Path, owner: &str, feature: u32) {
-    let note = serde_json::json!({"op": "note",
-        "data": {"event": "board", "card": "live", "feature": (feature > 0).then_some(feature)}});
-    let _ = crate::owner::call(data, owner, note);
+    note(
+        data,
+        owner,
+        serde_json::json!({"event": "board", "card": "live", "feature": (feature > 0).then_some(feature)}),
+    );
+}
+
+fn note(data: &std::path::Path, owner: &str, said: serde_json::Value) {
+    // The lead's host may not be up: nothing it does brought this.
+    let up = brigadier_core::load(data, owner).and_then(|s| crate::owner::ensure(data, &s));
+    let note = serde_json::json!({"op": "note", "data": said});
+    if let Err(e) = up.and_then(|()| crate::owner::call(data, owner, note)) {
+        eprintln!("brigadierd: board line in {owner}: {e}");
+    }
 }
 
 /// One of the board's agents that failed, and why: a quiet line in the owner's thread that wakes
@@ -52,13 +64,12 @@ fn line(data: &std::path::Path, owner: &str, a: &Agent, text: &str) {
         said.truncate(said.floor_char_boundary(600));
         said += "…";
     }
-    // The lead's host may not be up: nothing it does brought this.
-    let up = brigadier_core::load(data, owner).and_then(|s| crate::owner::ensure(data, &s));
-    let note = serde_json::json!({"op": "note", "data": {"event": "board", "card": "said",
-        "name": a.name, "color": a.color, "frame": a.frame, "text": said, "error": true}});
-    if let Err(e) = up.and_then(|()| crate::owner::call(data, owner, note)) {
-        eprintln!("brigadierd: board line in {owner}: {e}");
-    }
+    note(
+        data,
+        owner,
+        serde_json::json!({"event": "board", "card": "said", "name": a.name, "color": a.color,
+            "frame": a.frame, "text": said, "error": true}),
+    );
 }
 
 /// Tells the lead once, in one line, that a drawing is ready.

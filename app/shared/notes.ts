@@ -164,10 +164,13 @@ export const NOTE_WORDS = {
   both: "Keep both",
   unsaved: (error: string) => `Your last changes aren't saved yet: ${error}. They're kept here and saved with your next edit.`,
   kinds: "Notes take PNG, JPEG, GIF and WebP images.",
-  // The Notes page's (app/ui/src/notes).
+  // The Notes page's, on both apps.
   all: "All projects",
   newIn: "New note in",
+  /** Under a new note's name in the list. */
+  asYouType: "Saved as you type",
   pinned: "Pinned",
+  recent: "Recent",
   recents: "Recents",
   noProjects: "Add a project to keep notes.",
   first: "Start your first note",

@@ -88,10 +88,13 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         return Ok(json!({"ok": true, "board": out}));
     }
     // Stopping a building frame stops its builder and drops unmerged work outside the board lock.
+    // A change to one already built stops alone, below: the build stays.
     if verb == "stop"
         && let Some(fid) = v["frame"].as_str().filter(|f| !f.is_empty())
         && board::read_on(&dir, |b| b.has(fid)).is_some_and(|b| {
-            b.picked.as_deref() == Some(fid) || b.frame(fid).is_some_and(|f| f.kind == "built")
+            b.picked.as_deref() == Some(fid)
+                || b.frame(fid)
+                    .is_some_and(|f| f.kind == "built" && f.state != "ready")
         })
     {
         let b = super::build::cancel(data, session, fid).map_err(io::Error::other)?;
@@ -101,6 +104,8 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
     let gone = || "That frame is gone.".to_string();
     // What to tell whom once the board is saved: (agent ids, words).
     let mut tell: Vec<(Vec<String>, String)> = Vec::new();
+    // The feature a comment draws a new version in: its card comes again in the thread.
+    let mut renewed = None;
     let focused =
         (verb == "stop" && v["all"] != true && feature_of(v).is_none() && v["frame"].is_null())
             .then(|| focused_feature(&dir))
@@ -135,6 +140,7 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     state: "open".into(),
                 };
                 let words = talk::comment(&pin);
+                renewed = talk::renews(b, &frame).then_some(b.id);
                 match talk::live_on(b, &frame) {
                     Some(a) if a != b.session => {
                         if b.agent(&a).is_some_and(|a| a.state == "waiting") {
@@ -216,6 +222,11 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
                     b.each(|b| stop::mark(b, None, &mut live, &mut back));
                 }
                 return Ok(Then::Stop(live, back));
+            }
+            // Its tab came in front.
+            "seen" => {
+                b.unseen &= feature_of(v) != Some(u64::from(b.id));
+                return Ok(Then::Nothing);
             }
             // Step to a kept version (1..=versions) and put its files back so the page reloads.
             "version" => {
@@ -376,6 +387,10 @@ pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Resu
         Ok(then)
     });
     let (mut b, then) = changed.map_err(io::Error::other)?;
+    if let Some(feature) = renewed {
+        let (data, session) = (data.to_path_buf(), session.to_string());
+        std::thread::spawn(move || super::card(&data, &session, feature));
+    }
     for (to, words) in tell {
         talk::steer_as(data, Some(session), &to, &words, None);
     }

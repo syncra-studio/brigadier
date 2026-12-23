@@ -1,13 +1,15 @@
-import { type DragEvent, type ReactNode, useMemo } from "react";
+import { type DragEvent, type ReactNode, use, useEffect, useMemo, useState } from "react";
 
 import { Button } from "../components/button";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
+import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
-import { DropdownMenuItem } from "../components/menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { NavRow } from "../components/nav";
 import { openLink, swapped } from "../browser/links";
-import type { PeekPlace } from "../browser/peek";
+import { peek, type PeekPlace } from "../browser/peek";
 import { useDaemonProjects, useRow, useRows } from "../daemon";
-import { Branch, Chat, Check, Comment, Eye, EyeOff, Filter, Reload, SidebarSpinner, Warning, XCircleFilled } from "../icons";
+import { Branch, Chat, ChatCompose, Check, Comment, Copy, Eye, EyeOff, Filter, Globe, PullRequestOpen, Reload, SidebarSpinner, Warning, X, XCircleFilled } from "../icons";
 import { Star } from "../icons/composer";
 import { StateIcon } from "../landing/pr-parts";
 import type { PullRequest } from "../landing/pull-requests";
@@ -18,12 +20,13 @@ import { useLiveSearch, useSeenPrs } from "../pull-requests/sections";
 import { useUpdateBranch, useWatch } from "../pull-requests/watch";
 import { useSettings } from "../settings/api";
 import { FOLDER_DRAG, heldFolder } from "./drop";
-import { AutoFolder, openChat, QuietLine } from "./live-parts";
+import { AutoFolder, InCard, openChat, QuietLine } from "./live-parts";
 import { isPullsFiltered, openPrInPeek, openPullsFilter, projectOfPr, useLiveScopes } from "./live-pulls-filter";
 import { pinPlace } from "./pin-store";
-import { stepIn } from "./row";
+import { ROW_SLOT } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
 import { inPullRepos, inTrouble, livePulls, type LivePull, normPullRef, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
+import { ownPulls, pickedScope, pullChats, pullRepos } from "../../../shared/live-pulls";
 import { pastedRef } from "../../../shared/prs";
 import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
 
@@ -34,7 +37,7 @@ import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
  */
 
 const TONES: Record<PullTone, string> = { bad: "text-destructive", warn: "text-warning", good: "text-success", quiet: "text-faint-foreground" };
-/** The folders changed this run: one that shows by itself stays while it's empty, so its filter can be put back. */
+/** The folders you last changed: one that shows by itself stays while that left it empty, so it can be put back; one whose pull requests are all done goes. */
 const touched = store<string[]>([]);
 
 /** Visible count text for live folders and tiles: lower bound (`30+`) while incomplete, capped at `max` (`99+`), null at zero. */
@@ -49,34 +52,16 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
   const prefs = pullPrefs[id] ?? PULL_PREFS;
   const scopes = useLiveScopes(on);
   const inside = useMemo(() => new Set(projects?.filter((each) => ofProject(each) === space).map((each) => each.id)), [projects, ofProject, space]);
-  const pickedProject = prefs.project && prefs.project !== "all" ? scopes?.projects.find((each) => each.id === prefs.project) : undefined;
+  const pickedProject = pickedScope(prefs, scopes?.projects);
   const scoped = !pickedProject || pickedProject.repos.length > 0;
-  const repos = useMemo(() => {
-    if (!scopes) return [];
-    if (prefs.project === "all") return prefs.filter !== "all" || Boolean(prefs.query?.trim()) ? [] : scopes.projects.flatMap((each) => each.repos);
-    if (pickedProject) return pickedProject.repos;
-    return scopes.projects.filter((each) => inside.has(each.id)).flatMap((each) => each.repos);
-  }, [scopes, prefs.project, prefs.filter, prefs.query, pickedProject, inside]);
+  const repos = useMemo(() => (scopes ? pullRepos(prefs, scopes.projects, (id) => inside.has(id)) : []), [scopes, prefs, inside]);
   const query = on && scopes && scoped ? pullsQuery(prefs, repos, prefs.project === "all") : null;
   const search = useLiveSearch(query, here);
   const accountScoped = Boolean(prefs.account?.trim());
   const chats = useMemo(() => {
-    // Explicitly account-filtered folders rely on their own `--as` search rows so other-account chats never leak in.
-    if (!on || accountScoped) return [];
-    return (rows ?? []).flatMap((row) => {
-      if (!row.prs?.prs.length || row.archived || row.worker) return [];
-      if (pickedProject) {
-        const prs = row.prs.prs.filter((pr) => {
-          const ref = pr.url && pastedRef(pr.url);
-          return Boolean(ref && inPullRepos(ref, pickedProject.repos));
-        });
-        return prs.length ? [{ ...row, prs: { ...row.prs, prs } }] : [];
-      }
-      if (prefs.project && prefs.project !== "all" && !scopes) return [];
-      if (prefs.project !== "all" && ofRow(row) !== space) return [];
-      return [row];
-    });
-  }, [on, accountScoped, rows, pickedProject, prefs.project, scopes, ofRow, space]);
+    if (!on || (prefs.project && prefs.project !== "all" && !scopes)) return [];
+    return pullChats(rows ?? [], prefs, pickedProject, (row) => ofRow(row) === space);
+  }, [on, rows, prefs, pickedProject, scopes, ofRow, space]);
   const candidateRefs = useMemo(() => {
     if (!on || accountScoped) return [];
     const refs = new Set<string>();
@@ -90,8 +75,8 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
   }, [on, accountScoped, search.found?.prs, chats]);
   const seen = useSeenPrs(candidateRefs, on && !accountScoped);
   const pulls = useMemo(
-    () => livePulls(chats, search.found?.prs ?? [], prefs, { rowAt: search.rowAt, seen }),
-    [chats, search.found?.prs, prefs, search.rowAt, seen],
+    () => livePulls(chats, search.found?.prs ?? [], prefs, { rowAt: search.rowAt, seen, own: ownPulls(prefs, repos, scopes?.accountKeys), wholeAt: search.hasMore ? null : search.found?.okAt }),
+    [chats, search.found, search.hasMore, prefs, search.rowAt, seen, scopes, repos],
   );
   const stale = staleWords(search.found?.authIssue, search.found?.error);
   const read = Boolean(scopes && (!query || search.loaded));
@@ -137,7 +122,7 @@ export function pullRows(id: string, depth: number, { pulls, space, projectOf, p
   const urls = pulls.map((pull) => pull.url);
   const place = { account: prefs.account, space, projectOf };
   const empty = isPullsFiltered(prefs) ? "None match these filters" : "No pull requests";
-  const rows: ReactNode[] = pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} place={place} depth={depth} again={again} onPicked={onPicked} />);
+  const rows: ReactNode[] = pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} place={place} again={again} onPicked={onPicked} />);
   if (hasMore) {
     rows.push(
       <QuietLine key="more" id={`more:${id}`} depth={depth} onClick={loadingMore || !online ? undefined : more}>
@@ -155,33 +140,100 @@ export function pullRows(id: string, depth: number, { pulls, space, projectOf, p
   return rows;
 }
 
-/** One: its state mark, title and what's most urgent about it; a click opens its page in Peek, which steps through the folder's (`urls`); resting on it, its card. */
-function PullRow({ id, pull, urls, place, depth, again, onPicked }: { id: string; pull: LivePull; urls: string[]; place: PeekPlace; depth: number; again: () => void; onPicked?: () => void }) {
+/** One: its state mark, title and what's most urgent about it, in its folder's card a mark for failing or approved; a click opens its page in Peek, which steps through the folder's (`urls`) and lights the row it's on; resting on it, its card, and a right-click, its menu. */
+function PullRow({ id, pull, urls, place, again, onPicked }: { id: string; pull: LivePull; urls: string[]; place: PeekPlace; again: () => void; onPicked?: () => void }) {
   const badge = pullBadge(pull);
+  const [menu, setMenu] = useState(false);
+  const card = use(InCard);
+  const shown = peek.use();
+  const on = card && shown?.url === pull.url && !shown.closing;
+  const says = card && (badge.label === "Failing" ? "Checks failed" : badge.label === "Approved" ? "Approved" : null);
   return (
-    <li data-flip={`p:${id}:${pull.ref}`}>
-      <PrHoverCard refName={pull.ref} row={pull} account={place.account} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} place={place} again={again} close={close} onPicked={onPicked} />}>
-        <NavRow
-          {...stepIn(depth)}
-          onClick={(event) => {
-            onPicked?.();
-            if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
-            else openPrInPeek(pull.url, urls, place);
-          }}
-        >
-          <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} />
-          <span className="min-w-0 flex-1 truncate">{pull.title}</span>
-          <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
-            {pull.running && badge.label === "Running" && (
-              <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
-                <SidebarSpinner className="size-icon-sm" />
+    <ContextMenu onOpenChange={setMenu}>
+      <ContextMenuTrigger render={<li data-flip={`p:${id}:${pull.ref}`} />}>
+        <PrHoverCard off={menu} refName={pull.ref} row={pull} account={place.account} more={(pr, close) => <PullFacts id={id} pull={pull} pr={pr} urls={urls} place={place} again={again} close={close} onPicked={onPicked} />}>
+          <NavRow
+            aria-current={on ? "page" : undefined}
+            onClick={(event) => {
+              onPicked?.();
+              if (swapped(event)) openLink(pull.url, { swap: true, among: urls, inApp: true });
+              else openPrInPeek(pull.url, urls, place);
+            }}
+          >
+            <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} className={cx(card && "svg:size-icon-md!", card && (on ? "svg:text-foreground" : "svg:text-muted-foreground"))} />
+            <span className={cx("min-w-0 flex-1 truncate", card && !on && badge.tone !== "bad" && "text-muted-foreground")}>{pull.title}</span>
+            {says ? (
+              <span role="img" aria-label={says} title={says} className={cx(ROW_SLOT, "svg:size-icon-sm", TONES[badge.tone])}>
+                {badge.tone === "bad" ? <XCircleFilled /> : <Check />}
+              </span>
+            ) : (
+              <span className={cx("flex shrink-0 items-center gap-1 text-xs tabular-nums", TONES[badge.tone])}>
+                {pull.running && badge.label === "Running" && (
+                  <span className="inline-flex motion-safe:animate-row-spin will-change-transform">
+                    <SidebarSpinner className="size-icon-sm" />
+                  </span>
+                )}
+                {badge.label}
               </span>
             )}
-            {badge.label}
-          </span>
-        </NavRow>
-      </PrHoverCard>
-    </li>
+          </NavRow>
+        </PrHoverCard>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <PullMenuItems id={id} pull={pull} urls={urls} place={place} again={again} onPicked={onPicked} />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** One's right-click menu: where it opens, then what its card can do. */
+function PullMenuItems({ id, pull, urls, place, again, onPicked }: { id: string; pull: LivePull; urls: string[]; place: PeekPlace; again: () => void; onPicked?: () => void }) {
+  const chat = useRow(pull.session);
+  const { update } = useUpdateBranch(pull.session, pull.ref, pull.sha, again);
+  const { on: watching, toggle } = useWatch(pull.session, pull.ref);
+  return (
+    <>
+      <DropdownMenuItem onClick={() => (onPicked?.(), openPrInPeek(pull.url, urls, place))}>
+        <PullRequestOpen />
+        Open
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => openLink(pull.url, { swap: true, among: urls, inApp: true })}>
+        <Globe />
+        Open in default browser
+      </DropdownMenuItem>
+      {chat && (
+        <DropdownMenuItem onClick={() => openChat(chat.id)}>
+          <Chat />
+          Go to its chat
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => openReview(pull)}>
+        <ChatCompose />
+        Ask in chat
+      </DropdownMenuItem>
+      {pull.behind && (
+        <DropdownMenuItem onClick={update}>
+          <Branch />
+          Update branch
+        </DropdownMenuItem>
+      )}
+      {chat && (
+        <DropdownMenuItem onClick={toggle}>
+          {watching ? <EyeOff /> : <Eye />}
+          {watching ? "Stop watching" : "Watch"}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onClick={() => copyWithToast(pull.url, "link")}>
+        <Copy />
+        Copy link
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => (touch(id), void dismissPull(id, pull))}>
+        <X />
+        Dismiss
+      </DropdownMenuItem>
+    </>
   );
 }
 
@@ -296,6 +348,10 @@ export function SessionPullsFolder({ space, here }: { space: string; here: boole
   const on = Boolean(useSettings().value?.live_pr_folders) && !own?.hidden_live?.includes("pulls") && !folders.some((each) => each.live?.kind === "pulls" && each.space === space);
   const read = usePulls(space, space, on, here);
   const stays = touched.use().includes(space) || isPullsFiltered(read.prefs);
+  const some = read.pulls.length;
+  useEffect(() => {
+    if (some && touched.get().includes(space)) touched.set(touched.get().filter((each) => each !== space));
+  }, [some, space]);
   const onDragStart = (event: DragEvent) => {
     const id = newFolderId();
     event.dataTransfer.setData(FOLDER_DRAG, id);

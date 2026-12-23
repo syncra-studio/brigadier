@@ -109,6 +109,61 @@ fn new_session(data: &Path) -> String {
     }
 }
 
+/// The options that only pick who works in a chat, what it's told, or its space, which a run's chat
+/// leaves for Scheduled; the rest say where it is.
+const TOLD: [&str; 8] = [
+    "--text",
+    "--parts",
+    "--backend",
+    "--model",
+    "--effort",
+    "--account",
+    "--level",
+    "--space",
+];
+
+/// `start`'s options that say where its chat works.
+pub(super) fn place(start: &[String]) -> Vec<&String> {
+    let told = |a: &String| TOLD.contains(&a.as_str());
+    (start.iter().enumerate())
+        .filter(|(i, a)| !told(a) && *a != "--fast" && (*i == 0 || !told(&start[i - 1])))
+        .map(|(_, a)| a)
+        .collect()
+}
+
+/// Moves a schedule's one chat to the model and level an edit picked, as their pickers do. One that
+/// can't take them is let go: the next run makes another.
+pub(super) fn repick(data: &Path, chat: &str, was: &[String], now: &[String]) -> io::Result<()> {
+    let differ = |keys: &[&str]| keys.iter().any(|k| opt(was, k) != opt(now, k));
+    let fast = |a: &[String]| a.iter().any(|a| a == "--fast");
+    let op = crate::control::new_cid();
+    let took = |args: Vec<&str>| {
+        let args: Vec<String> = args.into_iter().map(String::from).collect();
+        crate::run(data, &args).is_ok_and(|r| r["ok"] == true)
+    };
+    let model = || {
+        let (Some(b), Some(m)) = (opt(now, "--backend"), opt(now, "--model")) else {
+            return false;
+        };
+        let mut args = vec!["set", chat, "--agent", b, "--model", m, "--op", &op];
+        for k in ["--effort", "--account"] {
+            args.extend(opt(now, k).into_iter().flat_map(|v| [k, v]));
+        }
+        args.extend(fast(now).then_some("--fast"));
+        took(args)
+    };
+    let level = || opt(now, "--level").is_some_and(|l| took(vec!["level", chat, l, "--op", &op]));
+    let picked =
+        differ(&["--backend", "--model", "--effort", "--account"]) || fast(was) != fast(now);
+    if (!picked || model()) && (!differ(&["--level"]) || level()) {
+        return Ok(());
+    }
+    change(data, |saved| {
+        let mut on = (saved.schedules.iter_mut()).filter(|s| s.chat.as_deref() == Some(chat));
+        Ok((on.next().map(|s| s.chat = None).is_some(), ()))
+    })
+}
+
 /// Starts a run through `start`'s own path, or `send`'s in its schedule's one chat, and records on
 /// it why it couldn't.
 pub(super) fn launch(data: &Path, run: &Ready) {
@@ -128,7 +183,11 @@ pub(super) fn launch(data: &Path, run: &Ready) {
         .chain(run.start.iter().cloned())
         .collect()
     };
-    let error = match crate::run(data, &args) {
+    let ready = match run.again {
+        true => super::away::make_ready(data, sid),
+        false => Ok(()),
+    };
+    let error = match ready.and_then(|()| crate::run(data, &args)) {
         Ok(r) if r["ok"] == false => Some(
             (r["message"].as_str().or(r["error"].as_str()))
                 .unwrap_or("It couldn't start.")
@@ -145,11 +204,12 @@ pub(super) fn launch(data: &Path, run: &Ready) {
         return;
     };
     let made = core::session_dir(data, sid).join("session.json").exists();
+    let lost = run.again && super::away::lost(data, sid);
     let _ = change(data, |saved| {
         let Some(s) = saved.schedules.iter_mut().find(|s| s.id == *id) else {
             return Ok((false, ()));
         };
-        if !made && s.chat.as_ref() == Some(sid) {
+        if (!made || lost) && s.chat.as_ref() == Some(sid) {
             s.chat = None;
         }
         if let Some(r) = (s.runs.iter_mut()).find(|r| r.turn.as_ref() == Some(turn)) {
@@ -195,7 +255,10 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
         let (Some(sid), Some(turn)) = (&run.session, &run.turn) else {
             continue;
         };
-        if matches!(run.how.as_deref(), Some("done" | "limit")) {
+        if matches!(
+            run.how.as_deref(),
+            Some("done" | "limit" | "unanswered" | "hung")
+        ) {
             continue;
         }
         let Ok(f) = core::fold(&core::session_dir(data, sid), true) else {
@@ -206,7 +269,7 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
         let Some(end) = f.end(last) else {
             continue;
         };
-        if crate::sessions::working(data, sid, all.get_or_insert_with(procs::all)) {
+        if super::away::busy(data, sid, true, all.get_or_insert_with(procs::all)) {
             continue;
         }
         let own = f.last.as_ref().filter(|l| l["id"] == end.id.as_str());
@@ -229,24 +292,35 @@ pub(super) fn settle(data: &Path) -> io::Result<()> {
             "stopped" => None,
             _ => own.and_then(|l| l["reason"].as_str().map(String::from)),
         };
-        // Stopped at its time limit, as `limits` stops one.
-        let limited = end.how == "stopped" && end.by.as_deref() == Some("limit");
-        let said = match (limited, limit) {
-            (true, Some(1)) => {
-                Some("It worked 1 minute, its time limit, so it was stopped.".into())
-            }
-            (true, Some(n)) => Some(format!(
-                "It worked {n} minutes, its time limit, so it was stopped."
-            )),
-            (true, None) => Some("It reached its time limit, so it was stopped.".into()),
-            (false, _) => said,
+        // Stopped by Brigadier: at its time limit (`limits`), or to let the next run go on (`away::stuck`).
+        let by = end.by.as_deref().filter(|_| end.how == "stopped");
+        let (how, said) = match (by, limit) {
+            (Some("limit"), Some(1)) => (
+                "limit",
+                Some("It worked 1 minute, its time limit, so it was stopped.".into()),
+            ),
+            (Some("limit"), Some(n)) => (
+                "limit",
+                Some(format!(
+                    "It worked {n} minutes, its time limit, so it was stopped."
+                )),
+            ),
+            (Some("limit"), None) => (
+                "limit",
+                Some("It reached its time limit, so it was stopped.".into()),
+            ),
+            (Some("unanswered"), _) => (
+                "unanswered",
+                Some("Nobody answered it, so it was stopped when the next run was due.".into()),
+            ),
+            (Some("overnight"), _) => (
+                "hung",
+                Some("It stopped responding, so it was stopped.".into()),
+            ),
+            _ => (end.how.as_str(), said),
         };
         let now = Run {
-            how: Some(if limited {
-                "limit".into()
-            } else {
-                end.how.clone()
-            }),
+            how: Some(how.into()),
             said: said
                 .map(|s| s.trim().chars().take(SAID).collect::<String>())
                 .filter(|s| !s.is_empty()),

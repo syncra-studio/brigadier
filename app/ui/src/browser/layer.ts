@@ -13,7 +13,7 @@
 import { readFavicon } from "./favicon";
 import { clearPageHadKey, installKeyboardHandover, keyboardInPage, takeKeyboard } from "./keyboard-handover";
 import { pressGuestKey, ZOOM_LEAST, ZOOM_MOST } from "./keys";
-import { watchUserComposition } from "./focus-guard";
+import { watchUserFocus } from "./focus-guard";
 import { agentShields, dropOverlay, installAgentOverlays, placeOverlay } from "./overlay";
 import { askedOf, devToolsChanged, pageUsed, userUsed } from "./pause";
 import { type SignInSeen, signInSeen } from "./sign-in";
@@ -148,7 +148,7 @@ export function installTabLayer(): void {
 
   installKeyboardHandover();
   installAgentOverlays();
-  watchUserComposition();
+  watchUserFocus((page) => agentShields(page.dataset.tab ?? ""));
 
   // A drag anywhere in the app must not fall into a page it crosses: the divider's or a text
   // selection's pointer stays with the app until it's let go.
@@ -276,7 +276,7 @@ function listen(page: Page): void {
     });
   };
   // Each document, whatever Chromium says: it sent nothing for the second page of a site with the same icon.
-  on("dom-ready", favicon);
+  on("dom-ready", () => { page.ready = true; history(); favicon(); });
   // And a page that changes its icon later.
   on("page-favicon-updated", favicon);
   // A web page that can't load gets its own page (main's browser/guestFailedLoad.ts); any other scheme can't open here.

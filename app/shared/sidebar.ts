@@ -212,7 +212,7 @@ export function deleteSpaceWords(name: string, projects: number, chats: number, 
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   return {
     title: `Delete ${name}?`,
-    description: projects + chats === 0 ? "It holds nothing." : `Its ${[projects && plural(projects, "project"), chats && plural(chats, "chat")].filter(Boolean).join(" and ")} move to ${to}.`,
+    description: projects + chats === 0 ? "It holds nothing." : `Its ${[projects && plural(projects, "project"), chats && plural(chats, "chat")].filter(Boolean).join(" and ")} ${projects + chats === 1 ? "moves" : "move"} to ${to}.`,
     confirm: "Delete space",
   };
 }

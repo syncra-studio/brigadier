@@ -1,149 +1,180 @@
-import { Progress } from "@base-ui/react/progress";
-import { useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
 import { ROW_FILL } from "../components/nav";
 import { CheckCircle, ChevronDown, PauseCircle, Spinner, Warning, X } from "../icons";
-import { PLAN_DONE, PLAN_ENDED, PLAN_TITLE, planSaid } from "../../../shared/rows";
+import { PLAN_ENDED, PLAN_TITLE, planSaid } from "../../../shared/rows";
 
 type Step = { text: string; status: string };
 
-/** A step's mark: done a green check, under way a spinner (paused once its agent stops), failed a warning, skipped an X, else an empty ring. */
-function Mark({ status, working }: { status: string; working: boolean }) {
-  if (status === "completed") return <CheckCircle className="text-success" />;
-  if (status === "in_progress") return working ? <Spinner className="animate-spin motion-reduce:animate-none" /> : <PauseCircle className="text-muted-foreground" />;
-  if (status === "failed") return <Warning className="text-warning" />;
-  if (status === "cancelled") return <X />;
+/** How much is done, as an arc; in its middle whether the agent is on it (a soft dot) or stopped (two bars). Over, a check or a warning. */
+function Ring({ done, of, working, over }: { done: number; of: number; working: boolean; over?: "done" | "failed" }) {
+  if (over === "done") return <CheckCircle className="size-5 text-success motion-safe:animate-glyph-in" />;
+  if (over === "failed") return <Warning className="size-5 text-warning motion-safe:animate-glyph-in" />;
+  const share = of ? done / of : 0;
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
-      <circle cx={12} cy={12} r={9} />
+    <svg viewBox="0 0 20 20" fill="none" className="size-5">
+      <circle cx={10} cy={10} r={8} strokeWidth={2.5} className="stroke-fill-active" />
+      <circle cx={10} cy={10} r={8} strokeWidth={2.5} pathLength={1} strokeDasharray={`${share} 1`} transform="rotate(-90 10 10)" className="stroke-progress motion-safe:transition-all motion-safe:duration-300" />
+      {working ? <circle cx={10} cy={10} r={2.5} className="fill-foreground motion-safe:animate-pulse" /> : <path d="M8.25 7.5v5M11.75 7.5v5" strokeWidth={1.75} strokeLinecap="round" className="stroke-muted-foreground" />}
     </svg>
   );
 }
 
-/** One highlighted step of the plan: its label, mark, and words wrapping up to `lines`. */
-function Line({ label, step, working, lines, strong = false }: { label: string; step: Step; working: boolean; lines?: number; strong?: boolean }) {
-  return (
-    <div className="flex min-w-0 shrink-0 flex-col gap-0.5">
-      <span className="text-2xs font-medium text-faint-foreground">{label}</span>
-      <span className="flex min-w-0 items-start gap-2 text-label">
-        <span aria-hidden className="flex h-4.5 w-4 shrink-0 items-center justify-center svg:size-4">
-          <Mark status={step.status} working={working} />
-        </span>
-        <span
-          title={step.text}
-          className={cx(
-            "min-w-0 flex-1 wrap-anywhere",
-            strong ? "font-medium text-foreground" : "text-muted-foreground",
-            lines === 3 && "line-clamp-3",
-            lines === 2 && "line-clamp-2",
-          )}
-        >
-          <span className="sr-only">{planSaid(step.status)}</span>
-          {step.text}
-        </span>
-      </span>
-    </div>
-  );
+function Mark({ status, working }: { status: string; working: boolean }) {
+  if (status === "completed") return <CheckCircle className="text-success" />;
+  if (status === "in_progress") return working ? <Spinner className="text-foreground motion-safe:animate-spin" /> : <PauseCircle className="text-foreground" />;
+  if (status === "failed") return <Warning className="text-warning" />;
+  if (status === "cancelled") return <X />;
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><circle cx={12} cy={12} r={9} /></svg>;
 }
 
-/** Every step in order, scrolling in its own space once opened. */
-function Steps({ plan, working }: { plan: readonly Step[]; working: boolean }) {
+/** Every step once, in the agent's order. One whose start in the chat is known (`places`, by its words) leads there. */
+function Steps({ plan, working, isNew, places, onJump }: { plan: readonly Step[]; working: boolean; isNew: (step: Step) => boolean; places: Places; onJump: (n: number) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  const at = plan.findIndex((step) => step.status === "in_progress");
+  // The step under way in view, two finished ones above it; left alone while someone is reading the list.
+  useLayoutEffect(() => {
+    const box = list.current!;
+    const row = box.children[Math.max(0, at - 2)] as HTMLElement | undefined;
+    if (at >= 0 && row && !box.matches(":hover, :focus-within")) box.scrollTop = row.offsetTop - box.offsetTop;
+  }, [at]);
   return (
-    <ul aria-label="Steps" className="hide-scrollbar flex max-h-64 min-h-0 flex-col gap-0.5 overflow-y-auto pe-1">
-      {plan.map((step, index) => (
-        <li
-          key={index}
-          className={cx(
-            "flex min-w-0 shrink-0 items-start gap-2 rounded-row px-1.5 py-1 text-label",
-            step.status === "in_progress" ? "font-medium text-foreground" : step.status === "completed" ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          <span aria-hidden className="flex h-4.5 w-4 shrink-0 items-center justify-center svg:size-4">
-            <Mark status={step.status} working={working} />
-          </span>
-          <span className="min-w-0 flex-1 wrap-anywhere">
-            <span className="sr-only">{planSaid(step.status)}</span>
-            {step.text}
-            {(step.status === "failed" || step.status === "cancelled") && (
-              <span aria-hidden className="text-faint-foreground">
-                {" "}
-                · {step.status === "failed" ? "didn’t work" : "skipped"}
-              </span>
+    <ul ref={list} aria-label="Steps" className="scroll-edge-fade edge-fade-group hide-scrollbar flex max-h-80 min-h-0 flex-col gap-px overflow-y-auto overscroll-contain pt-0.5">
+      {plan.map((step, index) => {
+        const under = step.status === "in_progress";
+        const n = places?.[step.text];
+        const words = (
+          <>
+            <span aria-hidden className="flex h-4.5 w-5 shrink-0 items-center justify-center svg:size-4"><Mark status={step.status} working={working} /></span>
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="sr-only">{under && !working ? "Stopped here: " : step.status === "cancelled" ? "Skipped: " : planSaid(step.status)}</span>
+              {step.text}
+              {step.status === "failed" && <span aria-hidden className="font-normal text-warning"> · didn’t work</span>}
+              {step.status === "cancelled" && <span aria-hidden className="text-faint-foreground"> · skipped</span>}
+              {under && !working && <span aria-hidden className="font-normal text-muted-foreground"> · stopped here</span>}
+              {isNew(step) && <span className="font-normal text-link whitespace-nowrap"> ·&nbsp;new</span>}
+            </span>
+          </>
+        );
+        const look = cx("flex w-full min-w-0 items-start gap-2 rounded-row px-2 py-1.25 text-start text-label", under ? "font-medium text-foreground" : "text-muted-foreground");
+        return (
+          <li key={index} aria-current={under ? "step" : undefined} className="shrink-0">
+            {n !== undefined ? (
+              <button type="button" title="Show in chat" onClick={() => onJump(n)} className={cx("cursor-pointer hover:bg-fill hover:text-foreground focus-visible:focus-ring", look)}>
+                {words}
+              </button>
+            ) : (
+              <div className={look}>{words}</div>
             )}
-          </span>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-/** Plans and their step lists folded by hand, by session: hiding the summary unmounts them, and they come back as left. */
-const planFolds = new Map<string, boolean>();
-const listFolds = new Map<string, boolean>();
+const some = (count: number, words: string) => count > 0 && `${count} ${words}`;
+const joined = (...parts: (string | false)[]) => parts.filter(Boolean).join(", ");
+
+/** Each step's first row in the chat, by the step's words. */
+type Places = Readonly<Record<string, number>> | undefined;
+
+/** Lists opened by hand, by session: hiding the summary unmounts them, and they come back as left. */
+const opened = new Map<string, boolean>();
+
+/** Each session's plan as last drawn, and as it was before its steps changed, until the list is opened and closed. */
+const drawn = new Map<string, { plan: readonly Step[]; before: readonly Step[] | null }>();
+
+const lacks = (plan: readonly Step[], other: readonly Step[]) => plan.filter((step) => !other.some((each) => each.text === step.text)).length;
+
+/** What to compare `plan` with: the steps before the agent changed a list it had started on; never another plan's. */
+function changedFrom(owner: string, plan: readonly Step[]): readonly Step[] | null {
+  const was = drawn.get(owner);
+  if (was?.plan === plan) return was.before;
+  let before = was?.before ?? null;
+  if (was && (lacks(plan, was.plan) || lacks(was.plan, plan))) {
+    const same = lacks(was.plan, plan) < was.plan.length && was.plan.some((step) => step.status !== "pending") && !was.plan.every((step) => PLAN_ENDED.has(step.status));
+    before = same ? (before ?? was.plan) : null;
+  }
+  drawn.set(owner, { plan, before });
+  return before;
+}
 
 /**
- * The agent's own to-do list as its CLI last wrote it (Claude Code's TodoWrite, OpenCode's todowrite, Codex's
- * update_plan), its own card under the summary: the step under way, the next one under it, a progress bar of how many
- * non-cancelled steps are done, and the whole list one press away.
+ * The agent's list as one line: how far it is, and what it does now. Pressed, the line becomes the list's title and
+ * the steps open under it, so no step ever shows twice. Over, it is a quieter line.
  */
-export function Plan({ owner, plan, working }: { owner: string; plan: readonly Step[]; working: boolean }) {
-  const [open, setOpen] = useState(() => planFolds.get(owner) ?? true);
-  const [listOpen, setListOpen] = useState(() => listFolds.get(owner) ?? false);
-  if (!plan.length) return null;
-  const counted = plan.filter((step) => step.status !== "cancelled");
-  const done = plan.filter((step) => step.status === "completed").length;
-  const finished = plan.every((step) => PLAN_ENDED.has(step.status));
-  const under = plan.findIndex((step) => step.status === "in_progress");
-  const failed = plan.find((step) => step.status === "failed");
-  const nextIndex = plan.findIndex((step, index) => step.status === "pending" && (under < 0 || index > under));
-  const next = nextIndex >= 0 ? plan[nextIndex] : undefined;
-  const now = under >= 0 ? plan[under] : failed;
-  const nowLabel = under >= 0 ? (working ? "Now" : "Stopped on") : "Failed";
-  const doneStep = failed ?? plan.findLast((step) => step.status === "completed") ?? plan[plan.length - 1]!;
-  const doneLabel = failed ? "Failed" : PLAN_DONE;
-  const many = plan.length > 1;
+export function Plan({ owner, plan, working, places, surface, onJump }: { owner: string; plan: readonly Step[]; working: boolean; places: Places; surface: string; onJump: (n: number) => void }) {
+  const [open, setOpen] = useState(() => opened.get(owner) ?? false);
+  const show = (next: boolean) => {
+    opened.set(owner, next);
+    if (!next) drawn.set(owner, { plan, before: null });
+    setOpen(next);
+  };
+  const before = changedFrom(owner, plan);
+  const card = useRef<HTMLElement>(null);
+  const count = (status: string) => plan.filter((step) => step.status === status).length;
+  const done = count("completed");
+  const failed = count("failed");
+  const skipped = count("cancelled");
+  const of = plan.length - skipped;
+  const over = plan.every((step) => PLAN_ENDED.has(step.status));
+  const under = plan.filter((step) => step.status === "in_progress");
+  const now = under[0] ?? plan.find((step) => step.status === "pending");
+  const single = plan.length === 1;
+  const isNew = (step: Step) => Boolean(before && !before.some((old) => old.text === step.text));
+  const changed = before && joined(some(lacks(plan, before), "added"), some(lacks(before, plan), "removed"));
+  const at = places?.[plan[0]!.text];
+
+  // As it ends it shrinks to its line, unless someone is in it.
+  const wasOver = useRef(over);
+  useEffect(() => {
+    if (over && !wasOver.current && !card.current?.matches(":hover, :focus-within")) show(false);
+    wasOver.current = over;
+  }, [over]);
+
+  let lead = "";
+  let words = PLAN_TITLE as string;
+  if (single) words = plan[0]!.text;
+  else if (!open && over) words = failed || skipped ? joined(some(done, "done"), some(failed, "didn’t work"), some(skipped, "skipped")) : `All ${plan.length} steps done`;
+  else if (!open && now) words = now.text;
+  if (!open && !over) lead = under.length ? "" : "Next: ";
+
+  const line: ReactNode = (
+    <>
+      <span aria-hidden className="flex size-5 shrink-0"><Ring done={done} of={of} working={working} over={over ? (failed ? "failed" : "done") : undefined} /></span>
+      <span key={`${open}${words}`} title={!open && now && !over ? under.map((step) => step.text).join("\n") || now.text : undefined} className={cx("line-clamp-2 min-w-0 flex-1 wrap-anywhere motion-safe:animate-fade-in", over ? "text-muted-foreground" : "font-medium text-foreground")}>
+        {(single || !open) && <span className="sr-only">{single ? planSaid(plan[0]!.status) : over ? "Plan: " : !working ? "Plan, stopped at: " : under.length ? "Plan, now: " : "Plan. "}</span>}
+        {lead && <span className="font-normal text-muted-foreground">{lead}</span>}
+        {words}
+      </span>
+      {!open && !over && under.length > 1 && <span className="shrink-0 rounded-capsule bg-fill px-1.5 text-xs text-muted-foreground"><span aria-hidden>+{under.length - 1}</span><span className="sr-only">and {under.length - 1} more at once</span></span>}
+      {!open && !over && failed > 0 && <span role="img" aria-label={`${failed} didn’t work`} title={`${failed} didn’t work`} className="flex h-5 shrink-0 items-center"><Warning className="size-icon-sm text-warning" /></span>}
+    </>
+  );
+  const row = cx("flex w-full shrink-0 items-start gap-2 px-2 text-start text-label leading-5", over && !open ? "py-1" : "py-1.5", (!single || at !== undefined) && cx("cursor-pointer", ROW_FILL));
+
   return (
-    <Collapsible open={open} onOpenChange={(nextOpen) => (planFolds.set(owner, nextOpen), setOpen(nextOpen))} className="flex min-h-0 flex-col">
-      <CollapsibleTrigger className={cx("group/row flex w-full shrink-0 cursor-pointer flex-col gap-1.5 rounded-row px-1 py-0.5 text-start", ROW_FILL)}>
-        <span className="flex h-6 w-full items-center gap-2 text-label">
-          <ChevronDown aria-hidden className={cx("size-icon-xs shrink-0 text-muted-foreground transition motion-reduce:transition-none", !open && "-rotate-90")} />
-          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{PLAN_TITLE}</span>
-          <span className="shrink-0 text-muted-foreground tabular-nums">{`${done} of ${counted.length}`}</span>
-        </span>
-        <Progress.Root value={counted.length ? done : 0} max={counted.length || 1} aria-hidden render={<span />} className="block w-full">
-          <Progress.Track render={<span />} className="block h-0.75 w-full overflow-hidden rounded-capsule bg-fill-hover">
-            {/* Base UI sets the bar's width. */}
-            <Progress.Indicator render={<span />} className="block h-full rounded-capsule bg-progress motion-safe:transition-width" />
-          </Progress.Track>
-        </Progress.Root>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex min-h-0 flex-col data-starting-style:*:shrink-0">
-        <div className="flex min-h-0 flex-col gap-3 pt-3 ps-1">
-          {finished ? (
-            <Line label={doneLabel} step={doneStep} working={working} lines={many ? 2 : undefined} />
-          ) : (
-            now && <Line key={now.text} label={nowLabel} step={now} working={working} lines={many ? 3 : undefined} strong={under >= 0} />
-          )}
-          {failed && failed !== now && !finished && <Line label="Failed" step={failed} working={working} lines={2} />}
-          {next && !finished && <Line label="Next" step={next} working={working} lines={2} />}
-          {many && (
-            <>
-              <button
-                type="button"
-                aria-expanded={listOpen}
-                onClick={() => (listFolds.set(owner, !listOpen), setListOpen(!listOpen))}
-                className="flex h-7 shrink-0 cursor-pointer items-center gap-2 self-start rounded-row px-1.5 text-label text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring"
-              >
-                <ChevronDown aria-hidden className={cx("size-icon-xs shrink-0 transition motion-reduce:transition-none", !listOpen && "-rotate-90")} />
-                {listOpen ? "Hide steps" : `All ${plan.length} steps`}
-              </button>
-              {listOpen && <Steps plan={plan} working={working} />}
-            </>
-          )}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+    <section ref={card} aria-label="Plan" className={cx(surface, "min-h-9 shrink p-1.5!")}>
+      {single ? (
+        at !== undefined ? <button type="button" title="Show in chat" onClick={() => onJump(at)} className={row}>{line}</button> : <div className={row}>{line}</div>
+      ) : (
+        <Collapsible open={open} onOpenChange={show} className="flex min-h-0 flex-col">
+          <CollapsibleTrigger className={row}>
+            {line}
+            {!(over && !open) && <span className="shrink-0 text-muted-foreground tabular-nums">{!open && !working && <>Stopped<span className="sr-only">, </span></>}<span className={cx(!open && !working && "sr-only")}>{done} of {of}</span></span>}
+            <span aria-hidden className="flex h-5 shrink-0 items-center"><ChevronDown className={cx("size-icon-xs text-muted-foreground transition motion-reduce:transition-none", !open && "-rotate-90")} /></span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex min-h-0 flex-col data-starting-style:*:shrink-0">
+            <Steps plan={plan} working={working} isNew={isNew} places={places} onJump={onJump} />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+      <div role="status" className="shrink-0">
+        {changed && !open && !over && <p className="ps-9 pe-2 pb-1 text-xs text-muted-foreground motion-safe:animate-fade-in">Plan changed: {changed}</p>}
+      </div>
+    </section>
   );
 }

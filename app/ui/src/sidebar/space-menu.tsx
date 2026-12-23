@@ -10,12 +10,13 @@ import { newSession } from "../home/start";
 import { store } from "../onboarding/api";
 import { openAddProject } from "../projects/store";
 import type { Project } from "../projects/projects";
+import { closePanel, openSpace } from "../settings-panel/store";
 import { NewFolderItem } from "./folders";
 import { goSpace, keepLeft, setSpaceHere, spaceHere } from "./here";
 import { activeSpace, shownSpace, spaceProject } from "./active";
 import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
-import { deleteSpace, editedSpace, editSpace, newFolder, newSpace, putProject, removeAllSpaces, removingAll, spaceStep, useSpaces } from "./spaces";
+import { deleteSpace, editSpace, newFolder, newSpace, putProject, removeAllSpaces, removingAll, spaceStep, useSpaces } from "./spaces";
 import { deleteSpaceWords, deleteTarget } from "../../../shared/sidebar";
 import { ALL_SPACES, type Space } from "../../../shared/spaces";
 
@@ -46,7 +47,7 @@ export function SpaceMenuItems({ space, only }: { space: Space; only: boolean })
         <FolderPlus />
         Add a project…
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => (setSpaceHere(space.id), editedSpace.set(space))}>
+      <DropdownMenuItem onClick={() => openSpace(space.id)}>
         <SettingsSlider />
         Space settings…
       </DropdownMenuItem>
@@ -172,6 +173,7 @@ export function RemoveAllSpacesAsk() {
       confirm="Remove"
       onConfirm={() => {
         removingAll.set(false);
+        closePanel();
         // Showing it, the window goes to its last space first.
         if (shownSpace() === ALL_SPACES) goSpace(activeSpace());
         removeAllSpaces();

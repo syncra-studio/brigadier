@@ -110,6 +110,8 @@ struct State {
     usage: u64,
     /// When `routing.json` last changed (`routing::stamp`).
     routing: u64,
+    /// When a kept pull requests search last changed (`host::pulls_stamp`).
+    pulls: u64,
     /// Each new chat's model and effort as last sent, by project id, "" for no project's.
     picks: brigadier_core::picks::Picks,
     subs: HashMap<u64, Sub>,

@@ -4,6 +4,14 @@ use super::Thread;
 use serde_json::{Value, json};
 
 impl Thread {
+    /// A step's row changed: its group counts it again.
+    pub(super) fn step_changed(&mut self, at: usize) {
+        self.changed_items.insert(at);
+        if let Some(&g) = self.member.get(&at) {
+            self.recount(g);
+        }
+    }
+
     /// Adds a step's row under the open group, starting one when none is open.
     pub(super) fn step(&mut self, row: Value) -> usize {
         // A subagent is its own row, never a step under a group's header [D115].

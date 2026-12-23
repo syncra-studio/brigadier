@@ -1,6 +1,6 @@
 // The phone's checked browser verbs reach the same guest as the agent's hands.
 import { tabsOf, tabsRead } from "../shell/tab-store";
-import { agentPage, focusPage, setPageAwake } from "./layer";
+import { agentPage, setPageAwake } from "./layer";
 import { guardFocus, userComposing } from "./focus-guard";
 import { browserPage, openPage, pageReady } from "./pages";
 import { muteTabAudio, pollTabAudio, startTabAudio, stopTabAudio } from "./tabAudio";
@@ -55,7 +55,7 @@ export async function screenCall(owner: string, op: Record<string, any>, take: (
     if (op.op === "screen_input") {
       if (tab.driver) throw new Error("Take over this tab first.");
       if (userComposing()) throw new Error("The computer’s keyboard is composing text. Try again in a moment.");
-      const restore = guardFocus(element, () => focusPage(null));
+      const restore = guardFocus(element);
       try { return await window.brigadierShell.agent({ call: "screenInput", guest, op }) as object; }
       finally { restore(); }
     }

@@ -94,6 +94,7 @@ export function withAnswers(from: Source): Source & { raw(): Session | null } {
       return memo.out;
     },
     raw: () => from.get(),
+    older: from.older,
   };
 }
 
