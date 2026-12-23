@@ -343,7 +343,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     if (isEmpty({ parts, attachmentIds: tiles }) && chips.length === 0) {
       // ⌘⏎ with nothing typed steers the first queued message [D183].
       const first = items[0];
-      if (!to && other && running && canSteer && !commands && !ownQuestion && first?.state === "queued" && !first.shell && !first.note && !first.widget && !first.to?.ended && !first.to?.paused) steerQueued(first.id);
+      if (!to && other && running && canSteer && !commands && !ownQuestion && first?.state === "queued" && !first.shell && !first.note && !first.answer && !first.to?.ended && !first.to?.paused) steerQueued(first.id);
       return;
     }
     // The chips go after the words, and leave once it's sent or queued; a failed send keeps them in its message.
@@ -470,7 +470,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
         onPullQueued={() => {
           // None is pulled into a non-empty composer or one whose next message goes to a worker.
           if (toWorker || !isBlank) return false;
-          const last = items.findLast((each) => each.state === "queued" && !each.peer && !each.note && !each.widget);
+          const last = items.findLast((each) => each.state === "queued" && !each.peer && !each.note && !each.answer);
           if (!last) return false;
           edit(last.id);
           return true;

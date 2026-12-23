@@ -19,7 +19,6 @@ import { OvernightRow } from "../sessions/overnight-row";
 import { TeamRow } from "../workers/live";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
-import { A2uiRow } from "./a2ui";
 import { DrawingRow } from "./drawing";
 import type { Gap, Line } from "./lines";
 import "./markdown.css";
@@ -74,8 +73,6 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <ForkedLine item={props.item} />
       ) : props.pictures ? (
         <Pictures pictures={props.pictures} retry />
-      ) : props.item.kind === "a2ui" ? (
-        <A2uiRow item={props.item} />
       ) : props.item.kind === "drawing" ? (
         <DrawingRow item={props.item} />
       ) : props.item.kind === "notice" && "why" in props.item ? (

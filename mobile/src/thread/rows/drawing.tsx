@@ -3,25 +3,41 @@
 import { File } from "expo-file-system";
 import { type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { useAnswering } from "../../../../app/shared/a2ui/use-answer";
 import { DRAW_WORDS as D, drawAnswerArgs, drawFailedArgs, type Drawing, drawSkipArgs, type DrawValue, type FromPage } from "../../../../app/shared/draw";
+import { useAnswering } from "../../../../app/shared/draw-answer";
 import { sends } from "../../../../app/shared/session/sent";
 import { liveLine } from "../../../../app/shared/session/turn";
 import type { Item } from "../../../../app/shared/thread";
-import { A2UI_WORDS as W } from "../../../../app/shared/words";
 import type { DrawingHandle } from "../../../modules/drawing";
 import { DialogButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
 import { Card } from "../../kit";
+import { macNow } from "../../link";
 import { lists } from "../../mac/mac";
+import { refusal } from "../../powers/powers";
 import { settings } from "../../settings/state";
-import { color, container, space } from "../../theme";
-import { Block, Heading, Place } from "../a2ui/block";
-import { AnsweredCard } from "../a2ui/record";
+import { color, container, fontWeight, space, text } from "../../theme";
 import { DrawingPage, heightOf, tell } from "../drawing-page";
 import { usePicture } from "../Image";
-import { useWidgetRun } from "./a2ui";
+import { useThreadSession } from "../session-context";
+import { AnsweredCard } from "./drawing-answer";
 import { ErrorLine, Live, s } from "./parts";
+
+const LOST = "Your answer may not have reached your computer";
+
+/** Sends an answer and gives back what went wrong; none while this thread isn't live. */
+function useAnswerRun(session?: string, mac?: string) {
+  const open = useThreadSession();
+  // Live only in its own loaded thread.
+  const live = open.id === session && open.session !== null;
+  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready && lists.get().mac === mac);
+  if (!mac || !ready || !live) return undefined;
+  return async (args: string[]) => {
+    if (macNow() !== mac) return D.couldntSend;
+    const reply = await forMac(mac).run(args).catch(() => null);
+    return reply?.ok ? null : !reply || reply.error === "closed" ? LOST : refusal(reply);
+  };
+}
 
 /** Revisions the user asked for again, till a new one takes their place. */
 const asked = new Set<string>();
@@ -41,7 +57,7 @@ function Failed({ item, session, mac, able }: { item: Drawing; session?: string;
   return (
     <View accessibilityLiveRegion="polite" style={d.failed}>
       <Text style={s.row}>{D.failed}</Text>
-      {able && <DialogButton title={W.retry} variant="link-blue" size="inline" onPress={redraw} />}
+      {able && <DialogButton title={D.retry} variant="link-blue" size="inline" onPress={redraw} />}
     </View>
   );
 }
@@ -63,14 +79,14 @@ function Fetched({ session, item, ...page }: Shown & { session: string; item: Dr
   return (
     <View style={d.failed}>
       <Text style={s.row}>Couldn’t load</Text>
-      <DialogButton title={W.retry} variant="link-blue" size="inline" onPress={retry} />
+      <DialogButton title={D.retry} variant="link-blue" size="inline" onPress={retry} />
     </View>
   );
 }
 
 export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind: "drawing" }>; session?: string; mac?: string }) {
   const off = useSyncExternalStore(settings.subscribe, () => settings.get()?.a2ui) === false;
-  const run = useWidgetRun(session, mac);
+  const run = useAnswerRun(session, mac);
   const { drawing, rev, title, ask } = item;
   // Where it can be answered from: not a fork's copy, nor with no connection.
   const able = run && !item.inherited ? session : undefined;
@@ -82,8 +98,8 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   const page = useRef<DrawingHandle>(null);
 
   if (answer) {
-    const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || W.blank }));
-    return <AnsweredCard title={title} parts={rows.length ? [{ rows }] : []} narrow answer={answer} onRetry={retry} onEdit={edit} />;
+    const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || D.blank }));
+    return <AnsweredCard title={title} rows={rows} answer={answer} onRetry={retry} onEdit={edit} />;
   }
   if (item.failed || (rev > 0 && broken === rev)) return off && rev === 0 ? null : <Failed item={item} session={session} mac={mac} able={able !== undefined} />;
   // Turned off while one was being drawn: nothing new shows.
@@ -105,7 +121,14 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
     }
   };
   const shown = <Fetched key={rev} ref={page} session={session} item={item} revision={JSON.stringify([key, rev])} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />;
-  if (!ask) return <View style={{ paddingVertical: space(1.5) }}><Block title={title}>{shown}</Block></View>;
+  if (!ask) {
+    return (
+      <View style={d.reply}>
+        <Text accessibilityRole="header" style={d.title}>{title}</Text>
+        {shown}
+      </View>
+    );
+  }
 
   const now = filled?.rev === rev ? filled : undefined;
   const submit = () => {
@@ -126,16 +149,16 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
     foot = (
       <View style={d.foot}>
         <DialogButton title={ask} disabled={!now} onPress={submit} />
-        <DialogButton title={W.skip} variant="ghost" onPress={skip} />
+        <DialogButton title={D.skip} variant="ghost" onPress={skip} />
       </View>
     );
   } else if (!item.inherited) foot = <Text style={s.small}>{D.reconnect}</Text>;
   return (
     <Card style={{ width: "100%", maxWidth: container.cardNarrow }}>
       <View style={d.box}>
-        <Place value="box"><Heading title={title} /></Place>
+        <Text accessibilityRole="header" style={d.boxTitle}>{title}</Text>
         {shown}
-        <ErrorLine error={missing ? W.required : null} />
+        <ErrorLine error={missing ? D.required : null} />
         {foot}
       </View>
     </Card>
@@ -143,6 +166,10 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
 }
 
 const d = StyleSheet.create({
+  reply: { paddingVertical: space(1.5), gap: space(4) },
+  // As a reply's own third heading (Markdown.tsx).
+  title: { fontSize: 17 * 1.125, lineHeight: 17 * 1.125 * 1.5556, fontWeight: fontWeight.semibold, color: color.chatForeground },
+  boxTitle: { ...text.base, fontWeight: fontWeight.medium, color: color.foreground },
   failed: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(2) },
   loading: { alignItems: "center", justifyContent: "center" },
   box: { padding: space(4), gap: space(3) },

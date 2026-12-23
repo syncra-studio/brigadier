@@ -490,8 +490,5 @@ export const NO_TURN_WORDS = {
 /** What the Review tab says of a scope with nothing in it, and of one file's diff. */
 export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "Binary file not shown", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
 export const couldntReadDiff = (error: string) => `Couldn't read this diff: ${error}`;
-export const A2UI_WORDS = { waiting: "Waiting for the interactive reply…", reconnect: "Reconnect to use this widget.", required: "Fill in the required fields before submitting.",
-  skip: "Skip", submit: "Submit", choose: "Choose", sending: "Sending…", notSent: "Not sent", failed: "Your answer couldn’t be sent.", retry: "Try again", edit: "Edit",
-  answered: (time: string) => `Answered ${time.replace(/^Y/, "y")}`, skipped: "Skipped", yes: "Yes", no: "No", blank: "Left blank", answer: "Answer", group: "Interactive reply",
-  unavailableImage: (description?: string) => ["Image unavailable", description].filter(Boolean).join(" · ") };
-export const TABLE_WORDS = { search: "Search table", empty: "No matching rows" };
+/** A row from a computer yet to update, which sends no words for it. */
+export const OLD_WIDGET = "An old widget was here.";

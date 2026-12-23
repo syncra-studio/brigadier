@@ -17,7 +17,6 @@ import type { Item, Setup, Turn, Work } from "../thread/item";
 import { type Line, lineMaker } from "../thread/lines";
 import { Markdown } from "../thread/markdown";
 import { AnswerRefs } from "../thread/refs";
-import { A2uiRow } from "../thread/a2ui";
 import { DrawingRow } from "../thread/drawing";
 import { GroupLine } from "../components/thread/body";
 import { LiveLine } from "../components/thread/message";
@@ -203,8 +202,7 @@ function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }
     );
   }
   if (line.pictures) return <Pictures pictures={line.pictures} />;
-  // Its widgets act as the worker's own: live.tsx gives its thread the worker's session.
-  if (item.kind === "a2ui") return <A2uiRow item={item} />;
+  // Its drawings act as the worker's own: live.tsx gives its thread the worker's session.
   if (item.kind === "drawing") return <DrawingRow item={item} />;
   return <Body item={item} turn={line.turn} step={false} />;
 }

@@ -18,7 +18,7 @@ export function hhmmOf(text: string): string | undefined {
 }
 
 /** A time from a list, or any other one typed over it. ↑/↓ move over the list, Enter picks. */
-export function TimeSelect({ label, value, slots, none, typed, onChange, placeholder, ...trigger }: {
+export function TimeSelect({ label, value, slots, none, typed, onChange }: {
   label: string;
   value: string;
   slots: string[];
@@ -26,11 +26,6 @@ export function TimeSelect({ label, value, slots, none, typed, onChange, placeho
   none: string;
   typed: (text: string) => string | undefined;
   onChange: (time: string) => void;
-  /** What the pill says, grey, with no time yet. */
-  placeholder?: string;
-  id?: string;
-  disabled?: boolean;
-  "aria-describedby"?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -55,7 +50,7 @@ export function TimeSelect({ label, value, slots, none, typed, onChange, placeho
         setAt(Math.max(0, slots.indexOf(value)));
       }}
     >
-      <PopoverTrigger disabled={trigger.disabled} render={<SelectTrigger {...trigger} label={label} placeholder={!value}>{value || placeholder}</SelectTrigger>} />
+      <PopoverTrigger render={<SelectTrigger label={label}>{value}</SelectTrigger>} />
       <PopoverContent side="bottom" align="end" className="w-48">
         <PickerSearch list={list} label={W.typeTime} value={query} onChange={(next) => (setQuery(next), setAt(0))} onKeyDown={onKeyDown} />
         <div id={list} role="listbox" aria-label={label} className="max-h-command-list overflow-y-auto">

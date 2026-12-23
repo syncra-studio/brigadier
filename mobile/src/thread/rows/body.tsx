@@ -18,7 +18,7 @@ import { FileChangeItem } from "./file-change";
 import { AssistantMessage, PeerBubble, ThinkingLine, ThoughtRow, UserBubble } from "./message";
 import { ForkedLine, OvernightRow, PeerRow, Pictures, StartedLine } from "./moments";
 import { ChangeLine, Compaction, NoticeItem, SwitchRow } from "./notices";
-import { toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
+import { OLD_WIDGET, toolFix, UNKNOWN_STEP } from "../../../../app/shared/words";
 import { Globe, Info, Lightbulb, Mcp } from "../../../../app/ui/src/icons";
 import { Box, Capped, Line, Opening, s, StepIcon, Toggle, useKept, Words } from "./parts";
 import { SubagentRow, TeamRow } from "./team";
@@ -36,6 +36,8 @@ export function Body({ item, turn, step, actions = true, batch, pictures, under 
       if (item.origin === "peer" && item.from) return <PeerBubble from={item.from} text={item.text} at={item.sentAt ?? 0} />;
       if (item.role === "user") return <UserBubble item={item} under={under} />;
       return <AssistantMessage item={item} final={actions && item.final === true} />;
+    case "a2ui":
+      return item.text ? <AssistantMessage item={{ id: item.id, turnId: item.turnId, text: item.text }} final={false} /> : <Text style={s.row}>{OLD_WIDGET}</Text>;
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
       return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;

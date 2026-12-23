@@ -33,15 +33,15 @@ export type QueuedMessage = {
   note?: "handed" | "command";
   /** Waiting in its agent's own queue, which keeps its own order: editable there, never moved [D65 Q19]. */
   fixed?: boolean;
-  /** A widget's response: changed in its widget, never edited or pushed here, only deleted. */
-  widget?: boolean;
+  /** A drawing's answer: changed on its drawing, never edited or pushed here, only deleted. */
+  answer?: boolean;
 };
 
 /** A message in Rust's queue: `origin` names another session's; `to` the user's for one of this session's workers. */
 export type RustQueued = { id: string; text: string; parts?: Draft; error?: string; origin?: string; to?: string; /** The user's `!` command: waiting to run, or ended and its report waiting to go. */ shell?: "wait" | "ended"; /** When a step's end handed it to the agent. */ handed?: number; /** Handed into the agent's own queue: still the user's there. */ inbox?: boolean; /** One of the agent's own commands, run at the turn's end. */ command?: string };
 
 const asDraft = (parts: Draft | undefined, text: string): Draft =>
-  parts ? (Array.isArray(parts.attachmentIds) ? parts : { ...parts, attachmentIds: [] }) : { parts: [text], attachmentIds: [] };
+  Array.isArray(parts?.parts) ? (Array.isArray(parts.attachmentIds) ? parts : { ...parts, attachmentIds: [] }) : { parts: [text], attachmentIds: [] };
 
 /**
  * Rust's queue as the card's rows: another session's message without the envelope's first line, with who sent it
@@ -67,10 +67,10 @@ function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): QueuedMes
     if (each.command) return { id: each.id, draft: { parts: [each.text], attachmentIds: [] }, state: "queued", note: "command" };
     const peer = each.origin?.startsWith("peer:") && each.origin.slice(5);
     if (!peer) {
-      // A widget's response shows as its one line, not the words the agent reads with it.
-      const widget = each.parts?.a2ui !== undefined || each.parts?.drawing !== undefined;
-      const draft = !widget ? asDraft(each.parts, each.text) : { parts: [each.text], attachmentIds: [] };
-      return { id: each.id, draft, state: "queued", ...to, ...(each.inbox && { fixed: true }), ...(widget && { widget }) };
+      // A drawing's answer shows as its one line, not the words the agent reads with it.
+      const answer = each.parts?.drawing !== undefined;
+      const draft = !answer ? asDraft(each.parts, each.text) : { parts: [each.text], attachmentIds: [] };
+      return { id: each.id, draft, state: "queued", ...to, ...(each.inbox && { fixed: true }), ...(answer && { answer }) };
     }
     const at = each.text.indexOf("]\n\n");
     const words = at < 0 ? each.text : each.text.slice(at + 3);
@@ -164,7 +164,7 @@ export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: num
  * runs, whose report goes to the agent first, or a turn runs that the agent can't steer: the button is never one that
  * can only fail. */
 export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
-  item.shell || item.note || item.widget || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
+  item.shell || item.note || item.answer || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
 
 /** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
  * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command
