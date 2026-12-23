@@ -4,7 +4,7 @@ import type { A2uiAction } from "../../../shared/a2ui";
 import { SCHEDULE_WORDS } from "../../../shared/scheduled";
 import { A2UI_WORDS } from "../../../shared/words";
 import { attachmentId, binding, calloutTone, eventOf, httpsHref, ids, options, records, scalar, string, type Fields, type WidgetNode } from "../../../shared/a2ui/surface";
-import { compact } from "../../../shared/a2ui/record";
+import { asks, compact } from "../../../shared/a2ui/record";
 import { dateTime } from "../../../shared/a2ui/date-time";
 import { sliderValues } from "../../../shared/a2ui/slider";
 import { fieldKey, FormFields, useWidgetForm } from "../../../shared/a2ui/form";
@@ -15,17 +15,15 @@ import { useSurface, type WidgetView } from "../../../shared/a2ui/use-surface";
 import { SessionOfThread } from "../accounts/limit";
 import { ChevronRightAlt } from "../icons";
 import { Badge } from "../components/badge";
-import { NoticeRow } from "../components/thread/cards";
 import { Slider } from "../components/slider";
 import { ErrorLine } from "../components/error-line";
 import { SentWidgetImage } from "../components/thread/image";
-import { Chart } from "../components/chart";
+import { Chart, Sparkline } from "../components/chart";
 import { EmptyState } from "../components/empty-state";
 import { Kbd } from "../components/kbd";
 import { ProgressLine } from "../components/progress-line";
 import { Skeleton } from "../components/skeleton";
-import { KeyValueList, Stat } from "../components/stat";
-import { Timeline } from "../components/timeline";
+import { type Figure, Stats } from "../components/stat";
 import { Button } from "../components/button";
 import { CheckboxRow } from "../components/checkbox-row";
 import { cx } from "../components/cx";
@@ -42,6 +40,8 @@ import { Table } from "../components/table";
 import { Textarea } from "../components/textarea";
 import { HALF_HOURS, hhmmOf, TimeSelect } from "../components/time-select";
 import { Anchor } from "../thread/markdown";
+import { Block, Heading, Place } from "./block";
+import { AlertLine, Facts, type Moment, Moments, Steps } from "./pieces";
 import { AnswerRecord } from "./record";
 
 export function A2uiSurface({ surfaceId, messages, draftKey, fallback, answer, onAction, onSkip, onRetry, onEdit }: {
@@ -65,8 +65,13 @@ export function A2uiSurface({ surfaceId, messages, draftKey, fallback, answer, o
     was.current = state;
   }, [state]);
   if (!view) return <p role="status" className="text-sm text-muted-foreground">{fallback || A2UI_WORDS.waiting}</p>;
-  if (answer) return <AnswerRecord ref={box} view={view} answer={answer} render={id => <Widget id={id} view={view} />} onRetry={onRetry} onEdit={onEdit} />;
-  return <div ref={box} tabIndex={-1} role="group" aria-label={A2UI_WORDS.group} className={cx("min-w-0 outline-none", compact(view) && "max-w-card-narrow")}><Widget id="root" view={view} /></div>;
+  if (answer) return <AnswerRecord ref={box} view={view} answer={answer} render={id => <Place value="box"><Widget id={id} view={view} /></Place>} onRetry={onRetry} onEdit={onEdit} />;
+  const narrow = compact(view);
+  return (
+    <div ref={box} tabIndex={-1} role="group" aria-label={A2UI_WORDS.group} className={cx("@container min-w-0 outline-none", narrow ? "max-w-card-narrow" : !asks(view) && "py-1.5")}>
+      <Place value={narrow ? "box" : "reply"}><Widget id="root" view={view} /></Place>
+    </div>
+  );
 }
 
 /** An input as a Settings row is: its label, then a small control at the end, under the label where both don't fit. */
@@ -115,10 +120,21 @@ function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetVi
   );
 }
 
-function Widget({ id, view }: { id: string; view: WidgetView }) {
+const figureOf = (node: WidgetNode, view: WidgetView): Figure => {
+  const get = (name: string) => view.value(node[name]);
+  const [trend, tone] = [get("trend"), get("tone")];
+  return {
+    label: string(get("label")), value: scalar(get("value")), delta: string(get("delta")),
+    trend: trend === "up" || trend === "down" ? trend : undefined, tone: tone === "success" || tone === "destructive" ? tone : undefined,
+  };
+};
+
+/** `quiet`: the lesser of two buttons side by side. */
+function Widget({ id, view, quiet }: { id: string; view: WidgetView; quiet?: boolean }) {
   const htmlId = useId();
   const form = useContext(FormFields);
   const owner = useContext(SessionOfThread)?.id;
+  const place = useContext(Place);
   const node = view.nodes.get(id);
   // Longer than a row's field shows: it gets the whole width. As it came, so typing doesn't move it.
   const [long] = useState(() => [node?.value, node?.placeholder].some(each => string(view.value(each)).length > 22));
@@ -127,6 +143,9 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
   const text = (name: string) => string(get(name));
   const render = (child: unknown) => typeof child === "string" ? <Widget key={child} id={child} view={view} /> : null;
   const children = () => ids(get("children")).map(render);
+  const held = () => ids(get("children")).flatMap(child => view.nodes.get(child) ?? []);
+  const figures = () => { const nodes = held(); return nodes.length > 0 && nodes.every(each => each.component === "Stat") && <Stats figures={nodes.map(each => figureOf(each, view))} />; };
+  const block = (content: ReactNode) => <Block title={text("title")} subtitle={text("subtitle")} live={binding(node.subtitle) !== undefined}>{content}</Block>;
   const label = text("label");
   const disabled = view.disabled || get("disabled") === true;
   const locked = disabled || !binding(node.value)?.length;
@@ -141,7 +160,7 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
       const alert = node.component === "Alert";
       const action = text("actionLabel");
       return (
-        <NoticeRow text={[text("title"), text(alert ? "message" : "text")].filter(Boolean).join(" · ")}
+        <AlertLine title={text("title")} text={text(alert ? "message" : "text")}
           level={calloutTone(get("tone"))} announce={alert} link={
             !alert && !view.record && action && string(eventOf(node).name) ? (
               <Button variant="link-blue" size="inline" className="ms-2" disabled={disabled} onClick={() => view.submit(node)}>{action}</Button>
@@ -155,21 +174,50 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
     }
     case "Image": {
       const attachment = attachmentId(get("attachmentId"));
-      return <SentWidgetImage key={JSON.stringify([owner, attachment])} owner={owner} attachment={attachment} description={text("description")} />;
+      const image = <SentWidgetImage key={JSON.stringify([owner, attachment])} owner={owner} attachment={attachment} description={text("description")} />;
+      const caption = text("caption");
+      return caption ? <figure className="flex w-full max-w-card-one-row flex-col gap-2">{image}<figcaption className="text-xs wrap-anywhere text-muted-foreground">{caption}</figcaption></figure> : image;
     }
     case "Column": return <div className="flex min-w-0 flex-col gap-3">{children()}</div>;
-    case "Row": return <div className="flex min-w-0 flex-wrap items-start gap-3">{children()}</div>;
-    case "Grid": return <Grid>{children()}</Grid>;
-    case "Card": return <SettingsCard padded split={false}>{text("title") && <h3 className="text-base font-medium">{text("title")}</h3>}{children()}</SettingsCard>;
-    case "Section": return <Section title={text("title")}>{children()}</Section>;
-    case "Title": return <h3 className="text-base font-medium wrap-anywhere">{text("text")}</h3>;
+    case "Row": {
+      const buttons = held().every(each => each.component === "Button");
+      const lead = buttons && held().some(each => view.value(each.variant) !== "secondary");
+      return figures() || (
+        <div className={cx("flex min-w-0 flex-wrap items-start", buttons ? "gap-1" : "gap-3")}>
+          {ids(get("children")).map(child => <Widget key={child} id={child} view={view} quiet={lead} />)}
+        </div>
+      );
+    }
+    case "Grid": return figures() || <Grid>{children()}</Grid>;
+    case "Card": {
+      if (!asks(view, id)) return block(children());
+      const [title, subtitle] = [text("title"), text("subtitle")];
+      return (
+        <Place value="box">
+          <SettingsCard padded split={false}>
+            {(title || subtitle) && (
+              <div className="flex min-w-0 flex-col gap-1">
+                {title && <Heading>{title}</Heading>}
+                {subtitle && <p className="text-sm wrap-anywhere text-muted-foreground">{subtitle}</p>}
+              </div>
+            )}
+            {children()}
+          </SettingsCard>
+        </Place>
+      );
+    }
+    case "Section": return place === "box" ? <Section title={text("title")}>{children()}</Section> : block(children());
+    case "Title": return <Heading>{text("text")}</Heading>;
     case "Text": {
       const variant = text("variant");
-      if (variant === "h1" || variant === "h2" || variant === "h3") return <h3 className="text-base font-medium wrap-anywhere">{text("text")}</h3>;
-      return <p className={variant === "caption" ? "text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground" : "text-sm whitespace-pre-wrap wrap-anywhere"}>{text("text")}</p>;
+      if (variant === "h1" || variant === "h2" || variant === "h3") return <Heading>{text("text")}</Heading>;
+      return <p className={cx("whitespace-pre-wrap wrap-anywhere", variant === "caption" ? "text-xs text-muted-foreground" : place === "box" ? "text-sm" : "text-chat text-chat-foreground")}>{text("text")}</p>;
     }
     case "Divider": return <hr className="w-full border-divider" />;
-    case "Button": return <Button className="w-fit max-w-full" variant={text("variant") === "secondary" ? "secondary" : "default"} disabled={disabled || !string(eventOf(node).name)} onClick={() => view.submit(node)}>{label}</Button>;
+    case "Button": {
+      const secondary = text("variant") === "secondary";
+      return <Button className={cx("w-fit max-w-full", secondary && quiet && "text-muted-foreground")} variant={!secondary ? "default" : quiet ? "ghost" : "secondary"} disabled={disabled || !string(eventOf(node).name)} onClick={() => view.submit(node)}>{label}</Button>;
+    }
     case "CheckBox": return <CheckboxRow label={label} checked={get("value") === true} disabled={locked} onCheckedChange={change} />;
     case "Switch": return (
       <Field id={htmlId} label={label}><Switch id={htmlId} checked={get("value") === true} disabled={locked} onCheckedChange={change} /></Field>
@@ -227,7 +275,20 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
     case "SegmentedControl": return (
       <Field label={label} error={required}><Segmented label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} fill /></Field>
     );
-    case "Tabs": return <Tabs label={label} tabs={records(get("tabs"))} render={render} />;
+    case "Tabs": {
+      const tabs = records(get("tabs"));
+      if (text("variant") !== "steps") return <Tabs label={label} tabs={tabs} render={render} />;
+      return <Steps label={label} owner={owner} steps={tabs.map(tab => {
+        const child = view.nodes.get(string(tab.child));
+        const inside = child?.component === "Column" ? ids(view.value(child.children)) : child ? [child.id] : [];
+        const picture = inside.map(each => view.nodes.get(each)).find(each => each?.component === "Image");
+        const attachment = attachmentId(view.value(picture?.attachmentId));
+        return {
+          title: string(tab.title), words: inside.filter(each => !attachment || each !== picture?.id).map(render),
+          picture: attachment ? { attachment, name: string(view.value(picture?.description)) } : undefined,
+        };
+      })} />;
+    }
     case "Accordion": return (
       <div className="flex min-w-0 flex-col gap-2">
         {records(get("items")).map((item, index) => (
@@ -251,7 +312,11 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
       const label = text("text");
       return href ? <Anchor href={href} className="text-chat-link wrap-anywhere hover:text-link-hover focus-visible:focus-ring">{label || href}</Anchor> : <span>{label}</span>;
     }
-    case "Table": return <Table title={text("title")} searchable={get("searchable") === true} {...table(get("columns"), get("rows"))} />;
+    case "Table": {
+      const [searchable, expected] = [get("searchable"), get("expected")];
+      return block(<Table label={label || text("title")} sort={get("sort")} searchable={typeof searchable === "boolean" ? searchable : undefined}
+        expected={typeof expected === "number" ? expected : undefined} {...table(get("columns"), get("rows"))} />);
+    }
     case "Badge": {
       const tone = text("tone");
       return <Badge variant={tone === "success" || tone === "warning" || tone === "destructive" ? tone : "secondary"}>{text("text")}</Badge>;
@@ -261,9 +326,9 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
       const progress = percent(get("value"));
       return <ProgressLine title={label || "Progress"} done={progress} total={100} meta={`${progress}%`} />;
     }
-    case "Timeline": return <Timeline events={records(get("items")).map((event, index) => ({
-      id: String(index), title: string(event.title), time: string(event.time), detail: string(event.description),
-      when: event.status === "current" ? "now" : "past",
+    case "Timeline": return <Moments moments={records(get("items")).map((event): Moment => ({
+      title: string(event.title), time: string(event.time), detail: string(event.description),
+      when: event.status === "current" || event.status === "upcoming" ? event.status : "done",
     }))} />;
     case "Skeleton": return (
       <div className="flex flex-col gap-2" role="status" aria-label={label || "Loading"}>
@@ -272,11 +337,11 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
       </div>
     );
     case "EmptyState": return <EmptyState as="div" variant="centered" title={text("title")} detail={text("description")} />;
-    case "Stat": return <Stat label={label} value={scalar(get("value"))} delta={text("delta")} />;
-    case "KeyValueList": return <KeyValueList title={text("title")} items={records(get("items")).map(item => ({ label: string(item.label), value: scalar(item.value) }))} />;
+    case "Stat": return <Stats figures={[figureOf(node, view)]} />;
+    case "KeyValueList": return block(<Facts label={text("title")} items={records(get("items")).map(item => ({ label: string(item.label), value: scalar(item.value), code: item.code === true }))} />);
     case "LineChart":
-    case "BarChart": return <Chart title={text("title")} subtitle={text("subtitle")} data={get("data")} kind={node.component === "LineChart" ? "line" : "bar"} />;
-    case "Sparkline": return <Chart title={label} subtitle={scalar(get("value"))} data={sparkData(get("values"))} kind="sparkline" />;
+    case "BarChart": return block(<Chart name={text("title")} data={get("data")} unit={text("unit")} kind={node.component === "LineChart" ? "line" : "bar"} />);
+    case "Sparkline": return <Sparkline label={label} value={scalar(get("value"))} data={sparkData(get("values"))} />;
     default: return null;
   }
 }

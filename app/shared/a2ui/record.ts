@@ -13,10 +13,12 @@ const WIDE = new Set(["Grid", "Image", "Table", "LineChart", "BarChart"]);
 const acts = (node: WidgetNode, view: WidgetView) =>
   node.component === "Form" || node.component === "Button" || (node.component === "Callout" && string(view.value(node.actionLabel)) !== "" && string(eventOf(node).name) !== "");
 
+/** Whether it has something to fill in or press. */
+export const asks = (view: WidgetView, id = "root") => tree(view, id).some(node => INPUTS.has(node.component) || acts(node, view));
+
 /** It asks something and holds nothing that needs the room: drawn as a narrow card. */
 export function compact(view: WidgetView) {
-  const nodes = tree(view);
-  return nodes.some(node => INPUTS.has(node.component) || acts(node, view)) && !nodes.some(node => WIDE.has(node.component));
+  return asks(view) && !tree(view).some(node => WIDE.has(node.component));
 }
 
 /** What an input holds, in the words the user saw. */

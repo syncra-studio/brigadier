@@ -7,11 +7,12 @@ Quick builders (preferred — auto-wire bindings, IDs, and fallbacks):
   Every form gets a Skip button by itself: never add one.
   Options: ["a","b"] or [{"label":"A","value":"a"}]. Optional: id, description, required (true or msg), fallback.
 
-  brigadier a2ui table '{"title":"Packages","searchable":true,"sortable":["Size (KB)"],"columns":["Package","Size (KB)","Status"],"rows":[["app",412,"ok"],["core",128,"ok"]]}'
-  Rows: arrays or objects. Cells: string, number, bool, null, or {"text":"...","href":"https://..."}.
+  brigadier a2ui table '{"title":"Packages","subtitle":"Last build","sort":{"key":"Size (KB)","direction":"descending"},"columns":["Package","Size (KB)","Status"],"rows":[[{"text":"app","detail":"The desktop"},412,{"text":"Fails","tone":"destructive"}],["core",128,"OK"]]}'
+  Rows: arrays or objects. Cells: string, number, bool, null, or {"text":"...","detail":"second line","href":"https://...","tone":"success","value":3 (what it sorts by)}.
+  Shows five rows, then the rest on request; search comes by itself from eight. While rows are still coming, "expected":N holds their place: send the rest with update.
 
-  brigadier a2ui chart '{"kind":"bar","title":"p95 latency (ms)","subtitle":"Before vs after","stats":[{"label":"Median","value":"18 ms","delta":"-57%"}],"data":[{"x":"read","y":42,"series":"before"},{"x":"read","y":18,"series":"after"}]}'
-  Kinds: bar, line (up to 24 x-points, 4 series), sparkline (uses "label","value","values":[...]).
+  brigadier a2ui chart '{"kind":"bar","title":"p95 latency","subtitle":"Before vs after","unit":"ms","stats":[{"label":"Median","value":"18 ms","delta":"57% faster","trend":"down","tone":"success"}],"data":[{"x":"read","y":42,"series":"before"},{"x":"read","y":18,"series":"after"}]}'
+  Kinds: bar, line (up to 24 x-points, 4 series), sparkline (uses "label","value","values":[...]). In a one-series bar chart, "highlight":true on the point that matters greys the others.
 
 Custom layouts & in-place updates:
   brigadier a2ui show '{"id":"schedule","root":{"component":"Card","title":"Morning check-in","children":[{"component":"KeyValueList","items":[{"label":"When","value":"Weekdays at 09:00"},{"label":"Task","value":"Summarize today\u0027s inbox"}]},{"component":"Button","label":"Schedule","onClick":{"name":"schedule"}}]}}'
@@ -25,8 +26,8 @@ Custom layouts & in-place updates:
   brigadier a2ui list | images | catalog [Component]
 
 Components (for show/update):
-  Layout: Column, Row, Grid, Card(title), Section(title), Tabs(tabs:[{title,child}]), Accordion(items:[{title,text?,child?}]), Divider
-  Display: Title(text), Text(text,variant:body|caption|h1|h2|h3), Badge(text,tone:secondary|success|warning|destructive), Kbd(text), Link(text,href), Stat(label,value,delta?), KeyValueList(title?,items:[{label,value}]), Progress(label?,value:0-100), Timeline(items:[{title,time?,description?,status:done|current|upcoming}]), Alert(title?,message,tone:info|success|warning|error), Callout(title?,text,tone,actionLabel?,onAction?), EmptyState(title,description?), Skeleton(rows,label?), Image(attachmentId,description?)
-  Data: Table(title?,searchable?,columns:[{key,label,sortable?}],rows), BarChart/LineChart(title?,subtitle?,data:[{x,y,series?}]), Sparkline(label?,value?,values:[...])
+  Layout: Column, Row, Grid, Card(title,subtitle?), Section(title,subtitle?), Tabs(tabs:[{title,child}],variant?:steps for pictures one at a time), Accordion(items:[{title,text?,child?}]), Divider
+  Display: Title(text), Text(text,variant:body|caption|h1|h2|h3), Badge(text,tone:secondary|success|warning|destructive), Kbd(text), Link(text,href), Stat(label,value,delta?,trend?:up|down,tone?:success|destructive), KeyValueList(title?,subtitle?,items:[{label,value,code?}]), Progress(label?,value:0-100), Timeline(items:[{title,time?,description?,status:done|current|upcoming}]), Alert(title?,message,tone:info|success|warning|error), Callout(title?,text,tone,actionLabel?,onAction?), EmptyState(title,description?), Skeleton(rows,label?), Image(attachmentId,description?,caption?)
+  Data: Table(title?,subtitle?,label?,searchable?,sort?:{key,direction},expected?,columns:[{key,label,sortable?,width?:percent,wide?}],rows), BarChart/LineChart(title?,subtitle?,unit?,data:[{x,y,series?,highlight?}]), Sparkline(label?,value?,values:[...])
   Inputs & Actions: Form(label?,submitLabel?,onSubmit,required?,children), Button(label,variant?:primary|secondary,onClick), TextField(variant?:number), TextArea, DateTimeInput(enableDate?,enableTime?,min?,max?), CheckBox, Switch, Select, RadioGroup, SegmentedControl, Slider(min,max,step?,unit?)
   Action shape: {"event":{"name":"save","context":{"k":{"@path":"/k"}}}} (or shorthand {"name":"save","context":{...}}).
