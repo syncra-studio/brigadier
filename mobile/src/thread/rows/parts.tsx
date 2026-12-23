@@ -29,7 +29,7 @@ export function useOpenSession() {
   };
 }
 
-/** Live words, as the desktop's `shimmer`: the live text's colour, pulsing. */
+/** Live words, as the desktop's `shimmer`: the live text's colour, a band of light crossing it. */
 export const Live = ({ children, style, label }: { children: ReactNode; style?: StyleProp<TextStyle>; label?: string }) => <Shimmer label={label} style={[s.row, style, { color: color.liveText }]}>{children}</Shimmer>;
 
 /** "Read" in the row's colour, then its object ("blocks.ts") quieter; one line, cut at the column's edge; a live one shimmers. */
