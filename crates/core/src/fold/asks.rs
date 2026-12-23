@@ -224,9 +224,17 @@ impl Fold {
         }
     }
 
-    /// Whether a card its ended turn left up waits on the user, not on its parent agent.
+    /// Whether a card its ended turn left up, or one whose agent refused Brigadier's own answer,
+    /// waits on the user, not on its parent agent.
     pub fn left_to_user(&self) -> bool {
-        self.kept.values().any(|r| r["to"].is_null())
+        self.kept.values().any(|r| r["to"].is_null()) || self.tried().is_some()
+    }
+
+    /// When the running turn's agent first refused an answer Brigadier gave for an away user, its
+    /// card still up: it's never answered for them again.
+    pub fn tried(&self) -> Option<u64> {
+        let asks = self.turn.iter().flat_map(|t| t.asks.values());
+        asks.filter_map(|r| r["tried"].as_u64()).min()
     }
 
     /// A pending request leaves, saying why: answered, withdrawn, or how its turn ended.
@@ -391,7 +399,11 @@ impl Fold {
         if let Some(id) = self.claims.remove(cid) {
             // Still open there: it waits for an answer again.
             match (self.turn.as_mut(), self.claimed.remove(cid)) {
-                (Some(t), Some(r)) => {
+                (Some(t), Some(mut r)) => {
+                    // Refused what Brigadier said for an away user: the card is the user's now.
+                    if input["by"] == "overnight" {
+                        r["tried"] = ts.into();
+                    }
                     if r["items"].is_array() {
                         t.question = r["items"][0]["text"].as_str().map(Into::into);
                     }

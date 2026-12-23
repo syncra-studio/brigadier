@@ -327,7 +327,8 @@ pub fn limits(data: &Path, rows: &BTreeMap<String, Value>) {
         let Some(t) = f.turn.as_ref().filter(|t| t.id == *last) else {
             continue;
         };
-        let asking = if t.asks.is_empty() {
+        // A card nobody is there for, its agent refusing Brigadier's answer, still ends at the limit.
+        let asking = if t.asks.is_empty() || f.tried().is_some() {
             0
         } else {
             now.saturating_sub(t.asked_at)

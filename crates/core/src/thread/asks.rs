@@ -150,7 +150,11 @@ impl Thread {
     /// turn's, whose subagent asked. A worker's wait keeps only a held one waiting: a turn that
     /// runs works on meanwhile [D551].
     pub(super) fn end_wait(&mut self, ts: u64) {
-        if (self.pending.iter()).any(|&at| self.items[at]["to"].is_null()) {
+        // A card an earlier turn left up is none of this turn's wait.
+        let kept = |r: &Value| (r["id"].as_str()).is_some_and(|id| self.fold.kept.contains_key(id));
+        if (self.pending.iter().map(|&at| &self.items[at]))
+            .any(|r| r["to"].is_null() && !kept(&r["request"]))
+        {
             return;
         }
         let lead = (self.pending.iter()).find(|&&at| self.items[at]["to"] == "parent");

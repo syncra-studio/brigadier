@@ -187,7 +187,16 @@ fn waits_on_us(row: &Value) -> bool {
 /// Moves a session or a worker on from what its user would settle. Says how long to leave it (ms).
 fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
     match row["state"].as_str().unwrap_or("") {
-        "waiting_answer" => answer(data, id).map(|()| 2_000),
+        "waiting_answer" => {
+            answer(data, id)?;
+            // One its agent refused is the user's, for as long as a silent turn is left.
+            let f = core::fold(&core::session_dir(data, id), true)?.fold;
+            if (f.tried()).is_some_and(|at| log::now_ms() >= at + SILENT_MS) {
+                halt(data, id)?;
+                return Ok(MINUTE);
+            }
+            Ok(2_000)
+        }
         "stalled" => {
             // Its process stopped, or not a word for long: a tool it runs would show as working.
             let silent = row["reason"]["silent_ms"].as_u64().unwrap_or(SILENT_MS);

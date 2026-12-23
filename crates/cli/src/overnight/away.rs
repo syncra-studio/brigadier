@@ -2,13 +2,19 @@
 
 use crate::control;
 use brigadier_core as core;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
 /// What an ask that would wait on the user hears instead.
 const AWAY: &str = "The user is away overnight and can't answer. Decide it yourself by research, and go on without asking.";
 const SCHEDULED: &str = "This is a scheduled run and nobody is at the computer to answer. Decide it yourself by research, and go on without asking.";
+
+/// Whether a request waits on the user and was never answered for them: once its agent refused
+/// that, it stays up for the user.
+fn ours(r: &Value) -> bool {
+    r["to"].is_null() && r["tried"].is_null()
+}
 
 /// Every request of `id`'s that waits on its user, answered for them: a question hears they're
 /// away, an approval is denied with that, a plan goes ahead, a mockup is skipped, a worker out of
@@ -33,7 +39,7 @@ pub(super) fn answer(data: &Path, id: &str) -> io::Result<()> {
     let Some(turn) = f.turn.as_ref() else {
         return Ok(());
     };
-    for (request, r) in turn.asks.iter().filter(|(_, r)| r["to"].is_null()) {
+    for (request, r) in turn.asks.iter().filter(|(_, r)| ours(r)) {
         if r["items"].is_array() {
             control::reply(data, id, request, AWAY, "overnight")?;
         } else if r["action"] == "plan" {
@@ -52,7 +58,7 @@ pub(super) fn deny(data: &Path, id: &str) -> io::Result<()> {
         return Ok(());
     };
     let cards = (turn.asks.iter())
-        .filter(|(_, r)| r["to"].is_null() && !r["items"].is_array() && r["action"] != "plan");
+        .filter(|(_, r)| ours(r) && !r["items"].is_array() && r["action"] != "plan");
     for (request, _) in cards {
         control::answer_as(data, id, request, "deny", Some(SCHEDULED), "overnight")?;
     }

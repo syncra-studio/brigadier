@@ -170,6 +170,7 @@ impl Fold {
                 .as_ref()
                 .filter(|c| !c.exited && item["steer"] == true);
             keep.insert("child".into(), to.map(|c| c.start_us).into());
+            keep.insert("by".into(), item["control"]["by"].clone());
             self.acking.insert(cid.clone(), Value::Object(keep));
         }
         // The user's words to a worker, a steer too, for its parent's one-line note [D294, D303].

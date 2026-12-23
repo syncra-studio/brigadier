@@ -37,7 +37,8 @@ pub fn decide(data: &Path, id: &str) -> io::Result<u64> {
     // Each question by its own wait: a later one isn't told before its time.
     let mut next: Option<u64> = None;
     for (request, r) in &turn.asks {
-        if !r["to"].is_null() || !r["items"].is_array() {
+        // One whose agent refused this once stays up for the user.
+        if !r["to"].is_null() || !r["items"].is_array() || r["tried"].is_u64() {
             continue;
         }
         let asked = r["asked"].as_u64().unwrap_or(turn.asked_at);
