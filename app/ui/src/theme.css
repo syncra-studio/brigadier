@@ -4870,19 +4870,16 @@
   max-height: min(28rem, 55vh);
 }
 .design-dots {
+  --dots-sides: linear-gradient(to right, rgb(0 0 0 / 50%), black 6%, black 94%, rgb(0 0 0 / 50%));
+  --dots-ends: linear-gradient(to bottom, rgb(0 0 0 / 50%), black 6%, black 94%, rgb(0 0 0 / 50%));
   background-image: radial-gradient(circle, var(--color-marker) 0.75px, transparent 1.25px);
   background-position: center;
   background-size: 14px 14px;
-  mask-image:
-    linear-gradient(to right, transparent, black 18%, black 82%, transparent),
-    linear-gradient(to bottom, transparent, black 14%, black 80%, transparent);
+  mask-image: var(--dots-sides), var(--dots-ends);
   mask-composite: intersect;
-  /* Out behind the words, which stand above the row's place. */
+  /* Only fainter behind the words, which stand above the row's place. */
   &[data-words] {
-    mask-image:
-      radial-gradient(ellipse 15rem 3rem at 50% calc(50% - var(--spacing) * 4.25), transparent 45%, black),
-      linear-gradient(to right, transparent, black 18%, black 82%, transparent),
-      linear-gradient(to bottom, transparent, black 14%, black 80%, transparent);
+    mask-image: radial-gradient(ellipse 16rem 5rem at 50% calc(50% - var(--spacing) * 4.25), rgb(0 0 0 / 35%), black), var(--dots-sides), var(--dots-ends);
   }
 }
 /* One design, as tall as its page says or as its picture till then. */
