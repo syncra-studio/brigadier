@@ -77,7 +77,7 @@ export function useQueue({ id, row, source, run, offline, running, stopping, giv
     paused,
     resuming: resuming || stopping || offline,
     ...pushes(row, running, canSteer, commands),
-    error: (stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.a2ui !== undefined) : null) ?? error,
+    error: (stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.a2ui !== undefined || stuck.parts?.drawing !== undefined) : null) ?? error,
     onResume: resume,
     onSteer: steerQueued,
     onRemove: (qid: string) => (lost(qid) ? discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid], undefined, forgetQueued(qid))),

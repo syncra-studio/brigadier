@@ -1,5 +1,6 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
+import type { Drawing } from "./draw";
 import type { Board } from "./mockup";
 import type { Connections } from "./words";
 
@@ -236,6 +237,7 @@ export type Item = Base &
     /** The Rust-owned snapshot of an interactive reply, replaced in place by its stable row id. */
     /** `answer`: the user's one answer to it, after which it is a read-only record: the button they pressed (`source`, its `label`) or a skip; `delivered` once its agent has it. */
     | { kind: "a2ui"; surfaceId: string; messages: unknown[]; fallback?: string; answer?: { cid: string; kind: "answered" | "skipped"; source?: string; label?: string; at: number; delivered: boolean } }
+    | Drawing
     | { kind: "notice"; level: "info" | "warning" | "error"; text: string }
     /** A notice Rust sends as structure, its words written here: `untrusted`, trust taken back holds this turn to Ask [D166]. */
     | { kind: "notice"; reason: "untrusted" }

@@ -95,6 +95,7 @@ function tailLive(tail: Line | undefined, last: Turn | undefined, reconnectTurn:
   if (item.kind === "question") return item.answer === null && !item.withdrawn;
   if (item.kind === "switch") return item.state === "switching";
   if (item.kind === "peer") return item.state === "sending" || (item.wait && item.state === "sent" && !item.waited);
+  if (item.kind === "drawing") return item.rev === 0 && !item.failed;
   if (item.kind === "browser_handoff") return item.status === "waiting";
   if (item.kind === "notice" && "reason" in item && item.reason === "failed") return !item.resumed && reconnectTurn === item.turnId;
   return false;

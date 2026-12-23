@@ -486,7 +486,7 @@ void app.whenReady().then(async () => {
   serveCaptures(dataDir);
   serveUpdates(dataDir);
   serveUi();
-  serveMockupPages(dataDir);
+  serveMockupPages(dataDir, uiDist, theme);
   installBrowserHost(ORIGIN);
   openWindow();
 });
