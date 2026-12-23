@@ -88,6 +88,28 @@ pub fn cut_off(f: &Fold, live: &Live, state: &str) -> bool {
     }
 }
 
+/// Minimal `Live` for `end_lost`: only `owner`, `child`, and `now` affect `cut_off` and `unwoken`,
+/// avoiding a full process-table scan on every thread open and watch tick.
+fn child_live(f: &Fold, owner: Owner) -> Live {
+    let child = f
+        .child
+        .as_ref()
+        .filter(|c| !c.exited)
+        .and_then(|c| procs::same(c.pid, c.start_us));
+    Live {
+        owner,
+        child,
+        running_below: 0,
+        jobs: 0,
+        left: vec![],
+        mine: vec![],
+        watches: vec![],
+        orphans: 0,
+        disk_full: false,
+        now: brigadier_frames::log::now_ms(),
+    }
+}
+
 /// Ends in `thread`, a copy of session `id`'s, what its log may never say ended: a turn cut off
 /// [D60], and a block held for a wake or a carry-on that isn't coming. `stuck`: its rebirth failed.
 pub fn end_lost(data: &Path, id: &str, thread: &mut Thread, stuck: bool) {
@@ -95,8 +117,7 @@ pub fn end_lost(data: &Path, id: &str, thread: &mut Thread, stuck: bool) {
         return;
     }
     let f = thread.status_fold();
-    let dir = core::session_dir(data, id);
-    let live = fold::live(f, owner::state(data, id), &dir, &procs::all());
+    let live = child_live(f, owner::state(data, id));
     let state = &fold::status(f, &live)["state"];
     if cut_off(f, &live, state.as_str().unwrap_or("")) {
         return thread.interrupt(live.now);
