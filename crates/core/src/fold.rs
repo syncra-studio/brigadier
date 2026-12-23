@@ -477,7 +477,7 @@ impl Fold {
                 Some("confirmed") => self.confirmed(item),
                 Some("peer") if item["phase"] == "sent" => self.messaged(item),
                 Some("plan_review") => self.plan_review(item),
-                Some("removal") => self.removal(item),
+                Some("removal") => self.hand_on(&str_of("id")),
                 // A limit that came with no time: its account's usage read then gives it [D182].
                 Some("limit_resets") if self.limit.is_some() && self.resets.is_none() => {
                     self.resets = item["resets"].as_u64()

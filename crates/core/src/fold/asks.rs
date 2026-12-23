@@ -238,10 +238,10 @@ impl Fold {
                 .any(|l| matches!(l.as_str(), Some("auto" | "full")))
     }
 
-    /// A `removal` note: a delete not proven to stay in the chat's own folders goes to its answerer.
-    pub(super) fn removal(&mut self, item: &Value) {
+    /// A request Brigadier won't answer goes to its answerer: a delete not proven to stay in the
+    /// chat's own folders (a `removal` note), or its own yes refused.
+    pub(super) fn hand_on(&mut self, id: &str) {
         let parent = self.for_parent(&json!({"kind": "approval"}));
-        let id = item["id"].as_str().unwrap_or("");
         let asked = self.turn.as_mut().and_then(|t| t.asks.get_mut(id));
         if let Some(r) = asked.filter(|r| r["to"] == "brigadier") {
             r["to"] = parent.then_some("parent").into();
@@ -413,6 +413,7 @@ impl Fold {
                     }
                     t.asks.insert(id.clone(), r);
                     self.closed.remove(&id);
+                    self.hand_on(&id);
                 }
                 _ => drop(self.closed.insert(id, "refused".into())),
             }

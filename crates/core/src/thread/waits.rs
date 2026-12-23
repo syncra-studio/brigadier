@@ -26,9 +26,10 @@ impl Thread {
             return;
         };
         let id = self.items[at]["request"]["id"].as_str().unwrap_or("");
-        if !(self.fold.turn.as_ref()).is_some_and(|t| t.asks.contains_key(id)) {
+        let asked = (self.fold.turn.as_ref()).and_then(|t| t.asks.get(id));
+        let Some(to) = asked.map(|r| r["to"].clone()) else {
             return;
-        }
+        };
         self.claims.remove(cid);
         match self.items[at]["kind"] == "approval" {
             true => self.items[at]["decision"] = Value::Null,
@@ -38,6 +39,10 @@ impl Thread {
         self.pending.push(at);
         self.pending.sort_unstable();
         self.pending_changed = true;
+        // Brigadier's own yes: the request is its answerer's now, no longer hidden.
+        if self.items[at]["to"] == "brigadier" {
+            return self.handed_on(at, &to, ts);
+        }
         self.agent_waits(at, true);
         if self.items[at]["to"] != "review" {
             self.turn_waits(at, ts);
