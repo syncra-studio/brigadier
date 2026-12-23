@@ -1,6 +1,6 @@
 //! Target account and agent selection for automatic limit switching [D51, D182].
 
-use crate::accounts::{STORE, accounts_of, agents, base, check, load, save, usable};
+use crate::accounts::{STORE, accounts_of, agents, base, check, load, model_key, save, usable};
 use brigadier_core::adapters::Adapter;
 use brigadier_core::{Spec, fold::Fold};
 use brigadier_frames::log;
@@ -10,9 +10,9 @@ use std::path::Path;
 
 use super::{Room, SKIP_MS, To};
 
-/// Marks account `cur` of `a` at its limit till its reset, and gives the store; `limited_models`
-/// names the only models it keeps out, where the window that resets then meters just those. With
-/// no reading of that window, even once asked, that's the chat's own model: never every model.
+/// Marks account `cur` of `a` at its limit till its reset, and gives the store: for only the models
+/// the window that ran out meters, where it doesn't meter all. With no reading of a full window,
+/// even once asked, that's the chat's own model: never every model.
 pub(super) fn mark(
     data: &Path,
     spec: &Spec,
@@ -32,14 +32,15 @@ pub(super) fn mark(
             .or_else(|| crate::usage::frees(data, b, cur, &model, since))
             .unwrap_or(since + SKIP_MS)
     };
-    // The fullest window resetting then is the one that ran out; a tie is every model's. Times
-    // from a run and a check may differ by seconds.
+    // The full window resetting then is the one that ran out; a tie is every model's. One with room
+    // left isn't, though it resets then too. Times from a run and a check may differ by seconds.
     let ran_out = || {
         let until = until();
         (crate::usage::of(data, b, cur).into_iter())
             .filter(|w| (w.models.as_ref()).is_none_or(|m| m.contains(&model)))
+            .filter(|w| w.used.is_some_and(|u| u >= 100))
             .filter(|w| w.resets.is_some_and(|r| r.abs_diff(until) < 60_000))
-            .max_by_key(|w| (w.used, w.models.is_none()))
+            .max_by_key(|w| w.models.is_none())
     };
     // Asked outside the store's lock: it takes seconds. A login Remove took is never asked [#1056].
     let off = cur.is_empty() && brigadier_core::account::login_off(data, b);
@@ -47,7 +48,7 @@ pub(super) fn mark(
         check(a, data, cur, &spec.cwd);
     }
     let (until, window) = (until(), ran_out());
-    let mut only = match window {
+    let only = match window {
         _ if f.credits => None,
         Some(w) => w.models,
         None => Some(vec![model]).filter(|m| !m[0].is_empty()),
@@ -56,31 +57,21 @@ pub(super) fn mark(
     let mut v = load(data);
     let key = format!("{b}/{cur}");
     let now = log::now_ms();
-    // The same limit looked at again keeps its first time, so a reading since still counts.
-    let at = v["limited_at"][&key].as_u64().filter(|&at| at > since);
-    // This hit is over; a mark made since may be a newer chat's.
-    if until <= now && at.is_some() {
-        return Ok(v);
-    }
-    // Another model's mark that still holds stays beside this one's, and every model's as it is.
-    let before = v["limited"][&key].as_u64().filter(|&u| u > now);
-    let mut till = until;
-    if let (Some(u), Some(mine)) = (before, only.as_mut()) {
-        match v["limited_models"][&key].as_array() {
-            Some(l) => {
-                let other = l.iter().filter_map(Value::as_str).map(String::from);
-                let other: Vec<_> = other.filter(|m| !mine.contains(m)).collect();
-                if !other.is_empty() {
-                    till = till.max(u);
-                    mine.extend(other);
-                }
-            }
-            None => (only, till) = (None, u),
+    // Each model's mark is its own, with its own reset, beside every model's.
+    let keys = only.map_or_else(
+        || vec![key.clone()],
+        |l| l.iter().map(|m| model_key(&key, m)).collect(),
+    );
+    for k in keys {
+        // The same limit looked at again keeps its first time, so a reading since still counts.
+        let at = v["limited_at"][&k].as_u64().filter(|&at| at > since);
+        // This hit is over; a mark made since may be a newer chat's.
+        if until <= now && at.is_some() {
+            continue;
         }
+        v["limited"][&k] = until.into();
+        v["limited_at"][&k] = at.unwrap_or(now).into();
     }
-    v["limited"][&key] = till.into();
-    v["limited_at"][&key] = at.unwrap_or(now).into();
-    v["limited_models"][&key] = only.into();
     save(data, &v)?;
     Ok(v)
 }

@@ -367,18 +367,19 @@ fn room_in(
     // otherwise: one model's window at its limit leaves another with room on the account. So does
     // one of the same login under another home, a linked one too, while each is still that login.
     let same = (usage::twins(v, u, name, id).into_iter()).map(|x| format!("{name}/{x}"));
-    for key in std::iter::once(key.clone()).chain(same) {
-        // A mark for some models only leaves the others, and only a window of theirs ends it.
-        let only = v["limited_models"][&key].as_array();
-        if only.is_some_and(|m| !m.iter().any(|x| x == model)) {
-            continue;
-        }
-        let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
-        let known = (ws.iter())
-            .any(|w| w.used.is_some() && w.at > marked && (only.is_none() || w.models.is_some()));
-        if let Some(until) = v["limited"][&key].as_u64().filter(|u| now < *u && !known) {
-            return Err(Some(until));
-        }
+    // One model's own mark leaves the others, and only a window of its own ends it.
+    let until = std::iter::once(key)
+        .chain(same)
+        .flat_map(|k| [(accounts::model_key(&k, model), true), (k, false)])
+        .filter_map(|(k, own)| {
+            let marked = v["limited_at"][&k].as_u64().unwrap_or(0);
+            let known = (ws.iter())
+                .any(|w| w.used.is_some() && w.at > marked && (!own || w.models.is_some()));
+            v["limited"][&k].as_u64().filter(|u| now < *u && !known)
+        })
+        .max();
+    if until.is_some() {
+        return Err(until);
     }
     // Every window it runs under, full only at 100, reservations counted on the shortest only, by
     // its length [D343].
