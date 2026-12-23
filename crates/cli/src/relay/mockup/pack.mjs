@@ -561,11 +561,12 @@ function oneFile(outputs, publicDir) {
   });
   // Neither may end its own tag early, nor open a comment the page would read on from.
   const script = (code) => filled(code).replace(/<(?=\/script|!--)/gi, "\\x3C");
-  const styles = outputs.filter((o) => o.fileName.endsWith(".css")).map((o) => o.source);
+  // Only the styles the page links: a plugin of the project's may put out others, for pages of its own.
+  const styles = [];
   let html = String(page.source).replace(/<link\b[^>]*>/gi, (tag) => {
     const href = /\bhref=["']?([^"'\s>]+)/i.exec(tag)?.[1];
     if (!href || !/\brel=["']?(stylesheet|modulepreload)/i.test(tag) || local(href) === null) return tag;
-    if (!made.has(href) && /stylesheet/i.test(tag)) styles.push(String(local(href)));
+    if (/stylesheet/i.test(tag)) styles.push(String(local(href)));
     return "";
   });
   const css = styles.length ? `<style>${filled(styles.join("\n")).replace(/<(?=\/style)/gi, "\\3C ")}</style>` : "";
