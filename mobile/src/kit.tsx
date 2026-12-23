@@ -8,9 +8,9 @@ import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import { haptic } from "./haptics";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { sliderText, snapSlider, stepSlider, type SliderRange } from "../../app/shared/a2ui/slider";
+import { sliderText, snapSlider, stepSlider, type SliderRange } from "../../app/shared/slider";
 import { StateDot } from "./StateDot";
-import { color, container, fontWeight, mono, opacity, radius, shadow, space, text, touch } from "./theme";
+import { color, fontWeight, mono, opacity, radius, shadow, space, text } from "./theme";
 
 const EASE = Easing.bezier(0, 0, 0.2, 1);
 
@@ -54,11 +54,11 @@ export function Slider({ label, unit, range, disabled, onChange }: {
 type Option<V> = { value: V; label: string; hint?: string };
 
 /** select.tsx: a capsule trigger (the value and a ⌄) opening menu.tsx's surface under it, the picked row checked. */
-export function Select<V extends string>({ label, value, options, disabled, placeholder, onChange }: { label: string; value: V; options: readonly Option<V>[]; disabled?: boolean; /** Shown while nothing is picked. */ placeholder?: string; onChange: (value: V) => void }) {
+export function Select<V extends string>({ label, value, options, disabled, onChange }: { label: string; value: V; options: readonly Option<V>[]; disabled?: boolean; onChange: (value: V) => void }) {
   const trigger = useRef<React.ComponentRef<typeof View>>(null);
   const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const open = () => (haptic.soft(), trigger.current?.measureInWindow((x, y, w, h) => setAt({ x, y, w, h })));
-  const shown = options.find((each) => each.value === value)?.label ?? placeholder ?? value;
+  const shown = options.find((each) => each.value === value)?.label ?? value;
   return (
     <>
       <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: shown }} disabled={disabled} onPress={open} style={({ pressed }) => [k.trigger, (pressed || at) && k.triggerOpen, disabled && { opacity: opacity.disabled }]}>
@@ -145,13 +145,13 @@ export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean,
  * Card's row, the row itself is the field, as iOS's grouped lists have it. `label` names it, and is its placeholder
  * when it has none. `secure` hides what's typed. `textStyle`: the words' own look (mono, bold, a taller box).
  */
-export function Input({ label, value, onChange, error, invalid, secure, bare, multiline, placeholder, icon, ref, style, textStyle, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; /** Left out, the field keeps its own text from `defaultValue`. */ value?: string; onChange: (text: string) => void; error?: string | null; /** Drawn as wrong, its words said elsewhere. */ invalid?: boolean; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle; textStyle?: TextStyle }) {
+export function Input({ label, value, onChange, error, secure, bare, multiline, placeholder, icon, ref, style, textStyle, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; /** Left out, the field keeps its own text from `defaultValue`. */ value?: string; onChange: (text: string) => void; error?: string | null; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle; textStyle?: TextStyle }) {
   const [focused, setFocused] = useState(false);
   const reveal = useContext(Reveal);
   const box = useRef<Field>(null);
   return (
     <View ref={box} style={[{ gap: space(1.5) }, style]}>
-      <View style={[k.field, multiline && (bare ? { alignItems: "flex-start" } : k.fieldTall), bare ? null : [k.box, multiline && { borderRadius: 16 }, focused && { borderColor: color.ring }, error || invalid ? { borderColor: color.invalid } : null], rest.editable === false && { opacity: opacity.disabled }]}>
+      <View style={[k.field, multiline && (bare ? { alignItems: "flex-start" } : k.fieldTall), bare ? null : [k.box, multiline && { borderRadius: 16 }, focused && { borderColor: color.ring }, error ? { borderColor: color.invalid } : null], rest.editable === false && { opacity: opacity.disabled }]}>
         {icon}
         <TextInput
           ref={ref}
@@ -194,69 +194,6 @@ export function Card({ children, inset = 16, style }: { children: ReactNode; ins
   );
 }
 
-/** A labeled check or radio choice with a full touch target. */
-export function Choice({ label, checked, disabled, radio, onPress }: {
-  label: string; checked: boolean; disabled?: boolean; radio?: boolean; onPress: () => void;
-}) {
-  return (
-    <Pressable accessibilityRole={radio ? "radio" : "checkbox"} accessibilityState={{ checked, disabled }}
-      disabled={disabled} onPress={() => (haptic.select(), onPress())} style={{ minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(2), opacity: disabled ? opacity.disabled : 1 }}>
-      <View style={{
-        width: space(4.5), height: space(4.5), borderRadius: radio ? radius.capsule : radius.checkbox,
-        borderWidth: 1, borderColor: checked ? color.toggleOn : color.input,
-        backgroundColor: checked ? color.toggleOn : undefined, alignItems: "center", justifyContent: "center",
-      }}>
-        {checked ? radio ? <View style={{ width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground }} />
-          : <Check width={12} height={12} color={color.foreground} /> : null}
-      </View>
-      <Text style={[text.sm, { color: color.foreground, flexShrink: 1 }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-/** One column, two from the desktop's card-narrow width (grid.tsx): a phone's thread is narrower, so its cards stack. */
-export function Grid({ children }: { children: ReactNode }) {
-  const [wide, setWide] = useState(false);
-  return (
-    <View onLayout={event => setWide(event.nativeEvent.layout.width >= container.cardNarrow)} style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>
-      {Children.map(children, child => <View style={{ flexBasis: wide ? "45%" : "100%", flexGrow: 1, maxWidth: "100%" }}>{child}</View>)}
-    </View>
-  );
-}
-
-export function Badge({ label, tone }: { label: string; tone?: "success" | "warning" | "destructive" }) {
-  const fill = tone === "success" ? color.successWash : tone === "warning" ? color.warningWash : tone === "destructive" ? color.destructiveWash : color.muted;
-  const ink = tone === "success" ? color.success : tone === "warning" ? color.warning : tone === "destructive" ? color.destructive : color.foreground;
-  return <Text style={[text.xs, { alignSelf: "flex-start", overflow: "hidden", borderRadius: radius.capsule, backgroundColor: fill, color: ink, paddingHorizontal: space(2), paddingVertical: space(0.5) }]}>{label}</Text>;
-}
-
-export function Kbd({ label }: { label: string }) {
-  return <Text style={[text.xs, dataStyles.quiet, { alignSelf: "flex-start", fontFamily: mono, backgroundColor: color.fill, borderColor: color.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.sm, paddingHorizontal: space(1) }]}>{label}</Text>;
-}
-
-export function Progress({ label, value }: { label: string; value: number }) {
-  return (
-    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: value }} style={{ gap: space(1.5) }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space(2) }}>
-        <Text style={[text.sm, dataStyles.ink, { flexShrink: 1 }]}>{label}</Text>
-        <Text style={[text.xs, dataStyles.quiet, { fontFamily: mono, fontVariant: ["tabular-nums"] }]}>{`${value}%`}</Text>
-      </View>
-      <View style={{ height: space(1), borderRadius: radius.capsule, backgroundColor: color.fillHover, overflow: "hidden" }}>
-        <View style={{ height: "100%", width: `${value}%`, backgroundColor: color.progress }} />
-      </View>
-    </View>
-  );
-}
-
-export function EmptyState({ title, detail }: { title: string; detail?: string }) {
-  return (
-    <View style={{ gap: space(1), paddingVertical: space(3) }}>
-      <Text style={[text.sm, dataStyles.ink]}>{title}</Text>
-      {detail ? <Text style={[text.xs, dataStyles.quiet]}>{detail}</Text> : null}
-    </View>
-  );
-}
-
 export function Timeline({ events }: { events: readonly { title: string; time: string; detail?: string; current?: boolean }[] }) {
   return (
     <View>
@@ -281,8 +218,6 @@ export function Timeline({ events }: { events: readonly { title: string; time: s
 }
 
 const dataStyles = StyleSheet.create({
-  ink: { color: color.foreground },
-  quiet: { color: color.mutedForeground },
   event: { flexDirection: "row", gap: space(2) },
   time: { width: space(11), paddingTop: 3, textAlign: "right", fontFamily: mono, fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   rail: { width: space(3), alignItems: "center" },

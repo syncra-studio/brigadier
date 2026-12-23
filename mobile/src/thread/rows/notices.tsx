@@ -21,17 +21,17 @@ import { COMPACTION_TIP, compactionWords, type Connections, FAILED_CAUSE, gainsL
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { color, space } from "../../theme";
-import { ArrowRotateCw, Check, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
+import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
 import { Divider, ErrorState, Glyph, type IconType, Live, RowIcon, s } from "./parts";
 
 /** Something the app or agent wants seen after its icon, the desktop's NoticeRow; an error in red, announced as it comes [D120]. */
-export function NoticeRow({ level, text, announce, link }: {
-  level: "info" | "success" | "warning" | "error"; text: string; announce?: boolean; /** After its words: where it's fixed. */ link?: ReactNode;
+function NoticeRow({ level, text, link }: {
+  level: "info" | "warning" | "error"; text: string; /** After its words: where it's fixed. */ link?: ReactNode;
 }) {
   const error = level === "error";
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }} accessibilityRole={error || announce ? "alert" : undefined}>
-      <Glyph>{error ? <RowIcon icon={ExclamationMarkCircle} tint={color.destructive} /> : level === "warning" ? <RowIcon icon={Warning} tint={color.warning} /> : level === "success" ? <RowIcon icon={Check} tint={color.success} /> : <RowIcon icon={Info} />}</Glyph>
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }} accessibilityRole={error ? "alert" : undefined}>
+      <Glyph>{error ? <RowIcon icon={ExclamationMarkCircle} tint={color.destructive} /> : level === "warning" ? <RowIcon icon={Warning} tint={color.warning} /> : <RowIcon icon={Info} />}</Glyph>
       <Text style={[s.row, s.shrink, error && { color: color.destructive }]}>{text}</Text>
       {link}
     </View>

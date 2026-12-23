@@ -1,4 +1,3 @@
-import type { A2uiActionMessage } from "./a2ui";
 import { type Chip as PanelChip, withChips } from "./chips";
 
 /**
@@ -28,9 +27,7 @@ export type Draft = {
   attachmentIds: string[];
   /** The `!` command whose report this is, as the agent got it. */
   shell?: string;
-  /** The action sent by a submitted widget, as received by the agent. */
-  a2ui?: A2uiActionMessage;
-  /** The same for a drawing's answer. */
+  /** A drawing's answer, as the agent got it. */
   drawing?: unknown;
   /** The words that wake an agent whose browser tab the user handed back: its handoff row shows them, no bubble. */
   handoff?: true;

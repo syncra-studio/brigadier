@@ -78,9 +78,9 @@ function drawLog(error: Error, componentStack?: string | null): string {
 
 /**
  * What it wraps, or the error line in its place when drawing it throws: the rest stays. Try again only draws it
- * afresh, it never reruns anything (D490). `instead` draws something else there.
+ * afresh, it never reruns anything (D490).
  */
-export class DrawBoundary extends Component<{ summary: string; className?: string; instead?: (retry: () => void) => ReactNode; children: ReactNode }, { error: Error | null }> {
+export class DrawBoundary extends Component<{ summary: string; className?: string; children: ReactNode }, { error: Error | null }> {
   override state: { error: Error | null } = { error: null };
 
   static getDerivedStateFromError(cause: unknown) {
@@ -97,11 +97,9 @@ export class DrawBoundary extends Component<{ summary: string; className?: strin
   override render() {
     const { error } = this.state;
     if (!error) return this.props.children;
-    const retry = () => this.setState({ error: null });
-    if (this.props.instead) return this.props.instead(retry);
     return (
       <div className={this.props.className}>
-        <ErrorState summary={this.props.summary} details={error.stack ?? error.message} onRetry={retry} />
+        <ErrorState summary={this.props.summary} details={error.stack ?? error.message} onRetry={() => this.setState({ error: null })} />
       </div>
     );
   }

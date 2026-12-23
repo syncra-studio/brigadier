@@ -30,7 +30,7 @@ import { RewindContext } from "./rewind";
 import { SubagentRow } from "../../workers/subagents";
 import { ToolRow } from "./tool";
 import { GroupRow, ThoughtRow } from "./work";
-import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
+import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, OLD_WIDGET, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
 import { ToolFixLine } from "../../session/tool-fix";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
 import { partSteps, stepTitle, using } from "../../../../shared/live-work";
@@ -160,6 +160,17 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
         </AssistantMessage>
         </>
       );
+    case "a2ui": {
+      if (!item.text) return <p className="text-sm text-muted-foreground">{OLD_WIDGET}</p>;
+      const shaped = tidy(item.text);
+      return (
+        <AssistantMessage text={shaped} final={false}>
+          <AnswerRefs text={shaped} done>
+            <Markdown text={shaped} keep={item.id} />
+          </AnswerRefs>
+        </AssistantMessage>
+      );
+    }
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
       return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;

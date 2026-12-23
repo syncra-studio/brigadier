@@ -82,7 +82,7 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
   touch and keyboard input), and track running sessions from **Lock Screen** and **Dynamic Island**
   Live Activities with project icons and tag colors.
 - Queue, steer, fork and rewind; answer questions, approvals (with a **Hide** bar above the composer
-  that keeps in-progress answers intact while scrolling) and interactive A2UI widgets; pin chats to
+  that keeps in-progress answers intact while scrolling) and forms an agent draws; pin chats to
   the top **Pinned** section, by projects or by chats; move a chat to another agent.
 - Review the last turn's diff file by file and comment on lines. Review, approve, comment on and merge
   **GitHub, GitLab and Bitbucket** pull/merge requests from the inbox, or open one from a session.
@@ -397,9 +397,9 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 [The message box](https://brigadier.sh/docs/composer) · [Fork, rewind and switch](https://brigadier.sh/docs/fork-rewind) ·
 [Shortcuts](https://brigadier.sh/docs/shortcuts)
 
-- **Interactive replies (A2UI).** Agents can embed live forms, searchable and sortable tables, SVG charts,
-  stat grids, callouts, sliders and attachment previews directly in the chat on desktop and iPhone. Toggle
-  any time in **Settings › General**.
+- **Interactive replies.** Agents draw their own charts, tables, small tools and forms right in the chat, on
+  desktop and iPhone. Fill in a form and send it, or skip it: your answer stays in the chat. A drawing can't
+  go online. Toggle any time in **Settings › General**.
 - **Queue or steer.** Enter queues a message while the agent works; ⌘Enter (Ctrl+Enter) steers it into
   the running turn. Edit, reorder or delete what's queued.
 - **Fork and rewind.** Fork from any answer into a new worktree with the files as they were then, where

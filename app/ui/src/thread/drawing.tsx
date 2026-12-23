@@ -1,26 +1,29 @@
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
-import { useAnswering } from "../../../shared/a2ui/use-answer";
 import { DRAW_WORDS as D, drawAnswerArgs, drawFailedArgs, type Drawing, drawSkipArgs, type DrawValue, type FromPage } from "../../../shared/draw";
+import { useAnswering } from "../../../shared/draw-answer";
 import { liveLine } from "../../../shared/session/turn";
-import { A2UI_WORDS as W } from "../../../shared/words";
-import { Block, Heading, Place } from "../a2ui/block";
-import { AnsweredCard } from "../a2ui/record";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
 import { SettingsCard } from "../components/settings-card";
 import { useRowState } from "../daemon";
-import { daemonRun } from "../session/composer";
+import { daemonRun, failure } from "../session/composer";
 import { sendMessage, useOnItsWay } from "../session/sent";
 import { useSettings } from "../settings/api";
-import { run } from "./a2ui";
+import { AnsweredCard } from "./drawing-answer";
 import { DrawingFrame, pressedIn, tell } from "./drawing-frame";
 import type { Item } from "./item";
 
 type Row = { item: Extract<Item, { kind: "drawing" }> };
 
 const Making = ({ children }: { children: string }) => <p role="status" className="py-1.5 text-sm leading-5.25"><span className="shimmer">{children}</span></p>;
+
+/** Sends an answer and gives back what went wrong. */
+const run = async (args: string[]) => {
+  const reply = await daemonRun(args);
+  return reply.ok === true ? null : failure(reply);
+};
 
 /** Revisions the user asked for again, till a new one takes their place. */
 const asked = new Set<string>();
@@ -39,7 +42,7 @@ function Failed({ item, session }: { item: Drawing; session?: string }) {
   return (
     <p role="status" className="flex flex-wrap items-baseline gap-x-2 py-1.5 text-sm text-muted-foreground">
       {D.failed}
-      {session && <Button variant="link-blue" size="inline" onClick={redraw}>{W.retry}</Button>}
+      {session && <Button variant="link-blue" size="inline" onClick={redraw}>{D.retry}</Button>}
     </p>
   );
 }
@@ -69,8 +72,8 @@ export function DrawingRow({ item }: Row) {
   }, [state]);
 
   if (answer) {
-    const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || W.blank }));
-    return <AnsweredCard ref={box} title={title} parts={rows.length ? [{ rows }] : []} narrow answer={answer} onRetry={retry} onEdit={edit} />;
+    const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || D.blank }));
+    return <AnsweredCard ref={box} title={title} rows={rows} answer={answer} onRetry={retry} onEdit={edit} />;
   }
   if (item.failed || (rev > 0 && broken === rev)) return off && rev === 0 ? null : <Failed item={item} session={able} />;
   // Turned off while one was being drawn: nothing new shows.
@@ -90,7 +93,16 @@ export function DrawingRow({ item }: Row) {
   const page = (
     <DrawingFrame key={rev} ref={frame} src={`mockup://${session}/${drawing}/${rev}`} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
   );
-  if (!ask) return <div className="py-1.5 text-chat"><Block title={title}>{page}</Block></div>;
+  if (!ask) {
+    return (
+      <div className="py-1.5 text-chat">
+        <section aria-label={title} className="flex w-full min-w-0 flex-col gap-4">
+          <h3 className="text-chat-h3 font-semibold wrap-anywhere text-chat-foreground">{title}</h3>
+          {page}
+        </section>
+      </div>
+    );
+  }
 
   const now = filled?.rev === rev ? filled : undefined;
   const submit = () => {
@@ -111,16 +123,16 @@ export function DrawingRow({ item }: Row) {
     foot = (
       <div className="flex min-w-0 items-center gap-1">
         <Button className="max-w-full" disabled={!now} onClick={submit}>{ask}</Button>
-        <Button variant="ghost" className="text-muted-foreground" onClick={skip}>{W.skip}</Button>
+        <Button variant="ghost" className="text-muted-foreground" onClick={skip}>{D.skip}</Button>
       </div>
     );
   } else if (!item.inherited) foot = <p className="text-sm text-muted-foreground">{D.reconnect}</p>;
   return (
     <div ref={box} tabIndex={-1} role="group" aria-label={title} className="max-w-card-narrow min-w-0 outline-none">
       <SettingsCard padded split={false}>
-        <Place value="box"><Heading>{title}</Heading></Place>
+        <h4 className="text-base font-medium wrap-anywhere">{title}</h4>
         {page}
-        <ErrorLine error={missing ? W.required : undefined} />
+        <ErrorLine error={missing ? D.required : undefined} />
         {foot}
       </SettingsCard>
     </div>
