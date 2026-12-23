@@ -32,3 +32,6 @@ export function a2uiActionArgs(session: string, surfaceId: string, action: A2uiA
   };
   return ["a2ui", "action", session, surfaceId, JSON.stringify(message), "--cid", action.id];
 }
+
+/** The user's "Skip" on a widget, under the id its row's `answer.cid` will carry. */
+export const a2uiSkipArgs = (session: string, surfaceId: string, id: string): string[] => ["a2ui", "skip", session, surfaceId, "--cid", id];
