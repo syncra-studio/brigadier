@@ -83,7 +83,7 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
         <Live>{STARTING_CONVERSATION}</Live>
       </View>
     );
-  } else if (line) progress = <LiveLine line={line} turn={last?.id} />;
+  } else if (line) progress = <LiveLine key="line" line={line} turn={last?.id} />;
   const activity = (progress || blocked) && (
     <View key="progress" style={{ paddingTop: space(3), gap: space(3) }}>
       {progress}
@@ -113,10 +113,11 @@ export function SentBubbles({ id, session, tail, onSent }: { id: string; session
   // Its own Thinking under a new message when the thread draws none: a running or held turn's line is the thread's [D170].
   const newest = shown.at(-1);
   const own = newest && newest.stuck === undefined && !(last?.status === "running" || (last?.held && row?.holding)) ? liveLine(row?.state) : null;
+  // The turn's own line then takes this one's place under the same keys, so it doesn't fade in twice.
   const under = own && (
-    <View key="live" style={{ paddingTop: space(3), gap: space(3) }}>
+    <View key={activity ? "live" : "progress"} style={{ paddingTop: space(3), gap: space(3) }}>
       <PendingHeader cid={newest!.cid} />
-      <LiveLine line={own} turn={newest!.cid} />
+      <LiveLine key="line" line={own} turn={newest!.cid} />
     </View>
   );
   // Other sessions' messages its agent hasn't got yet, less those its thread or queue shows.

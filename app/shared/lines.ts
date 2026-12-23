@@ -476,13 +476,14 @@ export function lastHeld(was: readonly Line[], now: readonly Line[]): number {
 }
 
 /** The rows that came under the rest since `was`, to fade in: none when none came, they took others' place (a group),
- * or they are a user message whose pending bubble was already on screen [D130]. */
+ * or they are a user message whose pending bubble was already on screen, or the header under it [D130]. */
 export function cameUnder(was: readonly Line[], now: readonly Line[]): string[] {
   if (!was.length || now.length <= was.length) return [];
   const last = lastHeld(was, now);
   if (last < 0) return [];
   return now
     .slice(Math.max(last + 1, was.length))
+    .filter((line) => !(line.type === "work" && drawnPending.has(line.turn.id)))
     .filter((line) => !(line.type === "item" && line.item.kind === "message" && line.item.role === "user" && line.item.cid && drawnPending.has(line.item.cid)))
     .map((line) => line.id);
 }
