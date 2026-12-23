@@ -121,7 +121,7 @@ export function ConnectionsPage({ remote = daemon, embedded = false, enabled, on
   // A read that fails once (the daemon busy a moment) keeps the last status; one failing for HOLD_MS says so.
   const error = useSteady(failed, failed !== null && !refreshing, failed === null ? "" : "failed");
   const [wanted, setWanted] = useState<boolean | null>(null);
-  const [pairing, setPairing] = useState(false);
+  const [pairing, setPairing] = useState(!!onPaired);
   const [done, setDone] = useState<Done | null>(null);
   const save = useSave();
   const awakeSave = useSave();
@@ -224,9 +224,9 @@ export function ConnectionsPage({ remote = daemon, embedded = false, enabled, on
   };
   const standing = glance && <Standing glance={glance} fixButton={fixButton} error={fixSave.error ?? save.error} extra={unannounced && REACH_WORDS.unannounced} />;
   // Another phone may scan a code still up and wait for Allow.
-  const pairDialog = status && (
+  const pairDialog = (status || onPaired) && (
     <PairDialog
-      open={pairing || (!error && status.pending !== null) || done !== null}
+      open={pairing || (!error && !!status?.pending) || done !== null}
       first={none}
       status={status}
       glance={glance}

@@ -54,7 +54,8 @@ export function OfferRow({ item: { offer } }: { item: Extract<Item, { kind: "off
     <div ref={box} role="group" aria-label={offer.title} tabIndex={-1} data-slot="offer" data-state={state} className="@container min-w-0 outline-none">
       {!live && <Past offer={offer} words={pastWords(offer, state)} busy={busy !== null} error={error} offline={offline} press={press} />}
       <Collapsible open={live}>
-        <CollapsibleContent>{last && <Card session={session} offer={last} busy={busy} error={error} offline={offline} press={press} onDialog={show} />}</CollapsibleContent>
+        {/* Folding away, it stays locked: it's settled. */}
+        <CollapsibleContent>{last && <Card session={session} offer={last} busy={busy} error={error} offline={offline || !live} press={press} onDialog={show} />}</CollapsibleContent>
       </Collapsible>
       <StepDialog name={dialog} onClose={() => setDialog(null)} />
     </div>
