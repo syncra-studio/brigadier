@@ -96,7 +96,7 @@ pub(super) fn rest(
         ("chat", "Chats", chats.len(), named(&chats)),
         ("worker", "Workers", staff.len(), named(&staff)),
         ("direct", "Message directly", direct.len(), named(&direct)),
-        ("tab", "Browser tabs", tabs.len(), named(&tabs)),
+        ("tab", "Browser tabs", tabs.len(), named(tabs)),
     ], &query)});
     if q.is_empty() {
         // The user's latest picks after the first few active workers; a command's is the `/` list's to draw.
