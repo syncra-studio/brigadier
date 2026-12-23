@@ -269,7 +269,7 @@ pub fn tail(spec: &Spec, f: &Fold, origin: &str) -> Option<String> {
     let mut focus = focus(&spec.dir);
     device(spec, &mut focus);
     let focus = lines(&focus);
-    // Off, no word of widgets at all; on again, the next message tells them as new.
+    // Off, no word of widgets at all; on again, what changed since is told.
     let off = !crate::answer::enabled(&crate::data_of(spec));
     let widgets = if off { vec![] } else { widgets(&spec.dir) };
     let parts = [
