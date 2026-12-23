@@ -244,6 +244,10 @@ export function groupWords(steps: readonly Item[]): string {
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
+const COUNTED: Partial<Record<StepKind, string>> = { read: "files", edit: "files", list: "folders", search: "things", run: "commands", web: "things", other: "tools" };
+/** Steps of one kind as they run, counted: "Reading 4 files", "Using Linear 3 times"; none for a kind that says each. */
+export const countedWords = (kind: StepKind, count: number, server?: string | null) => (COUNTED[kind] ? { verb: VERBS[kind][0], what: server ? `${connectorName(server)} ${count} times` : `${count} ${COUNTED[kind]}`, counts: true } : null);
+
 const ENDED: Record<FoldKind, string> = { work: "Worked for", continued: "Continued for", stopped: "Stopped after", failed: "Failed after" };
 
 /** What a settled turn's header says when Rust named no fold kind: by how it ended. */

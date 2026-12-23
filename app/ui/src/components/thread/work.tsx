@@ -4,13 +4,14 @@ import { Lightbulb, Mcp } from "../../icons";
 import type { Item, Turn, Work, WorkFold } from "../../thread/item";
 import { type Group, shutKey, workKey } from "../../thread/lines";
 import { workHeaderWords } from "../../../../shared/words";
-import { groupRowMeta, thoughtTitle } from "../../../../shared/thread-rows";
+import { type GroupMeta, thoughtTitle } from "../../../../shared/thread-rows";
 import { useSecond } from "../../thread/words";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
 import { workHeaderStats } from "../../../../shared/workers";
+import { WorkingMark } from "./message";
 
 const RULE = "flex w-fit max-w-full items-center";
 // One line at any width: a ticking label that wraps would change the row's height every second.
@@ -58,15 +59,14 @@ export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ i
 
 /**
  * Steps that came one after another, as one row saying what they did: "Read Calculator's window and listed Brigadier
- * sessions", with the first kind's icon [D697, D755]. It says only steps that ended; a running one draws under it (GroupLine).
+ * sessions", with the first kind's icon [D697, D755]. While they go, the same row says the running one (useGroupRow).
  */
-export function GroupRow({ item, members, open, onToggle }: { item: Group; members: readonly Item[]; open: boolean; onToggle: (id: string) => void }) {
-  const { words, kind, mcp } = groupRowMeta(members);
+export function GroupRow({ item, meta: { verb, what, kind, mcp, mark, counts, live }, open, onToggle }: { item: Group; meta: GroupMeta; open: boolean; onToggle: (id: string) => void }) {
   return (
     <button type="button" aria-expanded={open} onClick={() => onToggle(item.id)} className={cx(ROW, TOGGLE)}>
       {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-      <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />
-      <Words verb={words} />
+      {mark ? <WorkingMark /> : <StepIcon kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />}
+      <Words verb={verb} object={what} live={live} counts={counts} />
       <Chevron />
     </button>
   );
