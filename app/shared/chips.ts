@@ -234,8 +234,12 @@ export function withChips(message: string, sent: readonly Chip[]): string {
   return [message.trim(), ...blocks].filter(Boolean).join("\n\n");
 }
 
-/** Where a design comment is: "Calm · Pick a plan", for its chip on both apps. */
-export const designCommentAt = ({ name, under }: DesignComment) => (under ? `${name} · ${under}` : name);
+/** Where a design comment is, for its chip on both apps: "Calm · Pick a plan", by the nearest words in `under` (`button "Pick a plan" in …`). */
+export function designCommentAt({ name, under }: DesignComment): string {
+  // The page wrote it, so it may be anything: never parsed.
+  const words = under && /"((?:[^"\\]|\\.)+)"/.exec(under)?.[1]?.replace(/\\(.)/g, "$1");
+  return words ? `${name} · ${words}` : name;
+}
 /** A design comment as plain words, where a message shows no chips. */
 export const designCommentWords = (comment: DesignComment) => `${designCommentAt(comment)}: ${comment.text}`;
 
