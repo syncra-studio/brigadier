@@ -156,6 +156,9 @@
     restore(controls());
     const found = controls();
     for (const [el] of found.values()) {
+      // Without a last day, a year takes six digits.
+      if (el.type === "date") el.max ||= "9999-12-31";
+      else if (el.type === "datetime-local") el.max ||= "9999-12-31T23:59";
       const output = el.type === "range" && labelled(el)?.querySelector("output");
       if (!output || ![written.get(output) ?? "", el.value].includes(output.textContent)) continue;
       written.set(output, el.value);
