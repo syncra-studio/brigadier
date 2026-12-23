@@ -61,7 +61,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     if (item.over) return null;
     const drafts = draftsOf(board);
     // Of the version the set to come will be: the design open in it stays so as that takes over.
-    if (board && drafts.length) return <><Designs board={board} designs={drafts} screen={item.screen} set={setKey(id, feature, (board.version ?? 0) + 1)} /><StageLine item={item} board={board} /></>;
+    if (board && drafts.length) return <><Designs board={board} designs={drafts} screen={item.screen} set={setKey(id, feature, (board.version ?? 0) + 1)} draft /><StageLine item={item} board={board} /></>;
     return (
       <View style={[s.stage, item.screen === "phone" ? { aspectRatio: 0.65, maxWidth: 393 } : { aspectRatio: 1.6 }]}>
         <StageLine item={item} board={board} />
