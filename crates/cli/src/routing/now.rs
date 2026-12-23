@@ -114,7 +114,7 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
         let is_review = j["id"] == jobs::REVIEW_ID || j["name"] == jobs::REVIEW;
         let list = |k: &str| j[k].as_array().cloned().unwrap_or_default();
         let tried = list("entries");
-        // The user's own order waits while Brigadier picks; its rows show their states too.
+        // The user's own order waits while Brigadier picks for the job; its rows show their states too.
         for (i, e) in tried.iter().chain(&list("own")).enumerate() {
             let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
             let m = model_of(groups, agent, id);
@@ -124,7 +124,7 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
                     true => (json!({"text": "Doesn't make images", "off": true}), true),
                     false => state(&snap, groups, &rules, e),
                 };
-            entry_state["points"] = jobs::rank::points(&rules, groups, str_of(j, "id"), e).into();
+            entry_state["points"] = jobs::rank::points(groups, str_of(j, "id"), e).into();
             let key = format!("{agent}/{id}");
             if i >= tried.len() {
                 entries.entry(key).or_insert(entry_state);

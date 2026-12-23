@@ -25,7 +25,13 @@ pub(in crate::routing::jobs) fn rank_drawing(
         };
         let all_draw: Vec<&Value> = allowed_models(rules, a.name(), ms)
             .into_iter()
-            .filter(|m| makes_images(m) && best_tier.is_none_or(|t| access_tier(m) == t))
+            .filter(|m| makes_images(m))
+            .filter(|m| {
+                best_tier.is_none_or(|t| {
+                    access_tier(m) == t
+                        && !at_home_elsewhere(rules, groups, a, str_of(m, "id"), t, true)
+                })
+            })
             .collect();
         if all_draw.is_empty() {
             continue;
@@ -36,8 +42,8 @@ pub(in crate::routing::jobs) fn rank_drawing(
             .enumerate()
             .map(|(i, m)| {
                 let id = str_of(m, "id");
-                let img = model_score(board.as_deref(), rules, a, m, "images");
-                let overall = model_score(board.as_deref(), rules, a, m, "quick");
+                let img = model_score(board.as_deref(), a, m, "images");
+                let overall = model_score(board.as_deref(), a, m, DEBUG_ID);
                 (i, id, m["default"] == true, img, overall)
             })
             .min_by(|a, b| match (a.3, b.3) {

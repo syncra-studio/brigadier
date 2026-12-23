@@ -41,16 +41,15 @@ export type Shown = {
 };
 export type Row = { job: Job; shown: Shown };
 
-const isYours = (table: Routing, job: Job) => table.picks === "me" && job.mode === "yours";
 /** What a job tries: the user's order whole, or Brigadier's. */
-const orderOf = (table: Routing, job: Job) => (isYours(table, job) && job.own) || job.entries;
+const orderOf = (job: Job) => (job.mode === "yours" && job.own) || job.entries;
 const sameOrder = (a: Entry[], b: Entry[]) => a.length === b.length && a.every((entry, index) => keyOf(entry) === keyOf(b[index]!));
 
 /** Each job as `table` has it. `settled`: the last table Rust gave, which `table` may be ahead of while a change saves. */
 export function rowsOf(table: Routing, settled: Routing, groups: ModelGroup[]): Row[] {
   const show = (job: Job, coder: ModelRef | null): Shown => {
-    const yours = isYours(table, job);
-    const entries = orderOf(table, job);
+    const yours = job.mode === "yours";
+    const entries = orderOf(job);
     const was = settled.jobs.find((each) => each.id === job.id);
     // By its name there: `now` is keyed by name, and this change may be renaming it.
     const said = was && settled.now?.[was.name];
@@ -58,7 +57,7 @@ export function rowsOf(table: Routing, settled: Routing, groups: ModelGroup[]): 
     const isReview = job.id === REVIEW_ID;
     const off = isReview && !table.review;
     const fits = entries.filter((entry) => !isReview || entry.agent !== coder?.agent);
-    const settledOrder = was !== undefined && sameOrder(orderOf(settled, was), entries);
+    const settledOrder = was !== undefined && sameOrder(orderOf(was), entries);
     const now = settledOrder ? (said?.active ?? null) : (fits.find((entry) => !states[keyOf(entry)]?.off) ?? null);
     const choosing = !now && !yours && !entries.length && table !== settled;
     const before = now ? fits.slice(0, Math.max(0, fits.findIndex((entry) => keyOf(entry) === keyOf(now)))) : fits;
@@ -99,20 +98,6 @@ export function outOf(rows: Row[], groups: ModelGroup[]): string[] {
     else if (!lines.has(key)) lines.set(key, line);
   }
   return [...lines.values()];
-}
-
-const list = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
-/** Why a model does these jobs, in a few words; without scores on it, none are claimed. */
-export function because(rows: Row[], coder?: string): string {
-  const best = rows.filter(({ job, shown }) => !(job.kept && shown.now && job.entries[0] && keyOf(shown.now) === keyOf(job.entries[0])));
-  if (!best.length) return "You switched back to it";
-  const scored = best.filter(({ shown }) => shown.now && shown.states[keyOf(shown.now)]?.points != null).map((row) => row.job);
-  const on = [...new Set(scored.flatMap((job) => (job.id !== REVIEW_ID && job.on) || []))];
-  if (on.length) return `Best at ${list(on)}`;
-  const review = best.some((row) => row.job.id === REVIEW_ID);
-  if (!scored.length) return review && coder && coder !== best[0]!.shown.now?.agent ? "From another company" : "No scores yet";
-  if (review) return coder && coder !== best[0]!.shown.now?.agent ? "Best from another company" : "Best second opinion";
-  return scored.some((job) => job.id === "quick") ? "Best of the fast ones" : "Best overall";
 }
 
 /** The models an order may pick from: without the ones a rule bars (unless they're in it) and the efforts above a rule's. */

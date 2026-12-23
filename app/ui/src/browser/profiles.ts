@@ -1,8 +1,8 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
 import { showToast } from "../components/toast";
-import { useDaemonSpaces } from "../daemon";
+import { useDaemonProjects, useDaemonSpaces, view } from "../daemon";
 import { run } from "../onboarding/api";
 import { allTabs, HOME, setTabProfile, setTabUrl, tabsOf } from "../shell/tab-store";
 import { spaceToAdd, useSpaceHere } from "../sidebar/here";
@@ -17,9 +17,9 @@ import { prAccessOf } from "./pr-access";
  * The browser's profiles, the old app's browserProfiles [D515]: the list, the default, and which profile each
  * session is on. Rust keeps them (crates/cli/src/browser/profiles.rs); this shows a change at once and takes
  * Rust's answer. A session's new tabs open on its profile, else its parent's (a worker's, a fork's, a side chat's),
- * else its project's (Project settings), else the default; a tab stays on the profile it opened on until the user moves it.
- * Home has no pick of its own: a page there opens on the one last picked for its site (`sites`), else its project's, else
- * its space's, else the default.
+ * else its project's own pick, else its space's, else the default; a tab stays on the profile it opened on until the user moves it.
+ * Home has no pick of its own: a page there opens on the one last picked for its site (`sites`), else its project's,
+ * else its space's, else the default.
  */
 
 /** A profile: its own partition, a colour (`--glyph-1` to `--glyph-8`) and a name whose first letter marks it. */
@@ -53,7 +53,7 @@ const changed = () => localStorage.setItem("profilesChanged", `${Date.now()}-${+
 addEventListener("storage", (event) => {
   if (event.key !== "profilesChanged") return;
   void profilesRun(["list"]).then(() => {
-    for (const id of new Set(browserTabsOn(undefined).map(({ tab }) => tab.profile))) if (id && !known(id)) moveTabsOff(id);
+    for (const id of new Set(browserTabsOn(undefined).map(({ tab }) => tab.profile))) if (id && !known(id)) void moveTabsOff(id);
   });
 });
 
@@ -137,12 +137,19 @@ export function useSite(owner: string, url: string): string | null {
 /** Keeps `profile` for the site of `urlOrSite`: its pages open there where no tab or chat has its own. */
 export const pickSiteProfile = (urlOrSite: string, profile: string): Promise<unknown> => change((now) => now, ["site-pick", urlOrSite, profile]);
 
+/** The projects' and spaces' picks, as one string: what a session resolves to is read again when it changes. */
+const picksNow = () => JSON.stringify([view.projects?.map((each) => [each.id, each.space, each.browser_profile, each.follows?.browser?.value]), view.spaces?.map((each) => [each.id, each.browser_profile])]);
+
 /** What each session resolves to, by Rust, which walks its parents; read again after every change. */
 const resolved = new Map<string, Promise<string>>();
+let resolvedFor = "";
 function sessionProfile(session: string): Promise<string> {
   const read = () => resolveProfile(session, { space: session === HOME ? spaceToAdd() : null }).then(({ profile }) => profile, () => defaultOf().id);
   // Home's changes with the space showing and that space's own settings.
   if (session === HOME) return read();
+  const picks = picksNow();
+  if (picks !== resolvedFor) resolved.clear();
+  resolvedFor = picks;
   let found = resolved.get(session);
   if (!found) resolved.set(session, (found = read()));
   return found;
@@ -156,7 +163,8 @@ export function useSessionProfile(session: string): string {
   const here = spaceToAdd();
   const space = home ? here : null;
   const { spaces } = useDaemonSpaces();
-  const spaceProfile = home ? (spaces?.find((each) => each.id === here) ?? spaces?.[0])?.browser_profile : null;
+  const projects = useDaemonProjects();
+  const picks = useMemo(picksNow, [spaces, projects]);
   const [shown, setShown] = useState<{ at: number; session: string; id: string } | null>(null);
   useEffect(() => {
     let current = true;
@@ -164,11 +172,11 @@ export function useSessionProfile(session: string): string {
     return () => {
       current = false;
     };
-  }, [session, at, space, spaceProfile]);
+  }, [session, at, space, picks]);
   return (home ? null : known(places.sessions[session])) ?? known(shown?.session === session ? shown.id : undefined) ?? defaultOf().id;
 }
 
-/** The profile tab `id`'s page opens on, from now on its own, and its session's if it had none; Home keeps none of its own. */
+/** The profile tab `id`'s page opens on, from now on its own. Its session's stays unpicked, so its next tab follows the project's or space's then. */
 export async function pinTab(owner: string, id: string, { url, space = owner === HOME ? spaceToAdd() : null, project }: Omit<PageSpot, "tab"> = {}): Promise<string> {
   await loadProfiles();
   const tab = tabsOf(owner).tabs.find((each) => each.id === id);
@@ -178,7 +186,6 @@ export async function pinTab(owner: string, id: string, { url, space = owner ===
   // A page that isn't a tab's own, as a mockup's frame, keeps no profile of its own.
   if (!tab) return profile;
   setTabProfile(owner, id, profile);
-  if (owner !== HOME && !places.sessions[owner]) void pickSession(owner, profile);
   return profile;
 }
 
@@ -262,9 +269,9 @@ export function moveProfile(id: string, to: number): void {
   }, ["move", id, String(at)]);
 }
 
-/** The sessions on `id`: those that opened a page on it or picked it, and still exist. */
+/** The sessions on `id`: those that picked it or have a tab open on it, and still exist. */
 export const sessionsOn = (id: string, picks: Record<string, string>, sessions: ReadonlySet<string>): number =>
-  Object.entries(picks).filter(([session, profile]) => profile === id && sessions.has(session)).length;
+  new Set([...Object.keys(picks).filter((session) => picks[session] === id), ...browserTabsOn(id).map(({ owner }) => owner)].filter((session) => sessions.has(session))).size;
 
 /** The browser tabs on `id`, or on any profile. */
 const browserTabsOn = (id: string | undefined) => allTabs().filter(({ tab }) => tab.kind === "browser" && (id === undefined || tab.profile === id));
@@ -303,26 +310,30 @@ async function finishDeleting(id: string): Promise<void> {
 }
 
 /**
- * Deletes a profile. Rust marks it deleting with its sessions already on the default, in one save, so nothing new
- * opens on it and a crash from here on still finishes. Then its tabs move to the default and their pages close: one
- * in front opens again at once, one behind when it's shown, its old title (which may name the account) gone.
+ * Deletes a profile. Rust marks it deleting and drops every pick of it, so nothing new opens on it and a crash
+ * from here on still finishes. Then its tabs move to what their session gets now and their pages close: one in front
+ * opens again at once, one behind when it's shown, its old title (which may name the account) gone.
  */
 export async function deleteProfile(id: string): Promise<void> {
   if (!canDelete(id)) return;
   await profilesRun(["delete-mark", id]);
   changed();
-  moveTabsOff(id);
+  await moveTabsOff(id);
   await finishDeleting(id);
   changed();
 }
 
-function moveTabsOff(id: string): void {
-  const to = defaultOf().id;
-  for (const { owner, tab } of browserTabsOn(id)) {
+async function moveTabsOff(id: string): Promise<void> {
+  const space = spaceToAdd();
+  const moves = browserTabsOn(id).map(async ({ owner, tab }) => {
+    const to = await resolveProfile(owner, { url: tab.target, space: owner === HOME ? space : null }).then(({ profile }) => profile, () => defaultOf().id);
+    // Closed or switched meanwhile.
+    if (!browserTabsOn(id).some((each) => each.tab.id === tab.id)) return;
     profileChanged({ tabId: tab.id, from: id, to, reason: "deleted" });
     setTabProfile(owner, tab.id, to);
     closeBrowserPage(tab.id);
-  }
+  });
+  await Promise.all(moves);
 }
 
 /** What a profile holds, by its session's own store. */

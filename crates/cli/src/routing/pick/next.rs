@@ -59,7 +59,7 @@ pub(crate) fn next(
         true => jobs::by_id(&all, jobs::IMAGES_ID),
         false => job,
     };
-    let default_order = (source.is_some_and(|j| jobs::held::acts_auto(&t, j)))
+    let default_order = (source.is_some_and(|j| j["mode"] == "auto"))
         .then(|| l.ran["default_order"].as_array().filter(|a| !a.is_empty()))
         .flatten()
         .cloned();

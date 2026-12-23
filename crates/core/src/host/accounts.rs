@@ -7,7 +7,7 @@ use super::{Gh, Kind, Repo, find_cli, reads, token};
 use crate::Spec;
 use crate::adapters;
 use crate::git::{self, Target, push};
-use crate::projects::Project;
+use crate::projects::{From, Project, account};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -309,9 +309,9 @@ fn read(data: &Path, p: &Project) -> io::Result<(Vec<Repo>, Vec<String>, Value)>
     Ok((repos, logins, facts))
 }
 
-/// Asks which accounts can see `id`'s repository and, where it has no account, saves the first that
-/// can [D631], unless one was picked or its folder changed meanwhile. One that couldn't be asked
-/// before any that can, or none that can, saves nothing: the next call asks again.
+/// Asks which accounts can see `id`'s repository and saves the first that can as the one found
+/// [D631], unless its folder changed meanwhile; one found before stays while it may see it. One that
+/// couldn't be asked before any that can, or none that can, saves nothing: the next call asks again.
 pub fn find(data: &Path, id: &str) -> io::Result<()> {
     let p = crate::projects::get(data, id)?;
     if p.removing {
@@ -348,11 +348,11 @@ fn probe(data: &Path, p: &Project) -> io::Result<()> {
         facts["logins"][i]["sees"] = json!(sees);
     }
     keep(data, p, &facts)?;
+    let kept = (logins.iter().zip(&sees))
+        .any(|(login, s)| p.github_found.as_ref() == Some(login) && *s != Some(false));
     let first = (sees.iter().position(|s| *s != Some(false))).filter(|i| sees[*i] == Some(true));
     match first {
-        Some(i) if p.github_account.is_none() => {
-            crate::projects::found_account(data, &p.id, &p.folder, &logins[i])
-        }
+        Some(i) if !kept => crate::projects::found_account(data, p, &logins[i]),
         _ => Ok(()),
     }
 }
@@ -365,11 +365,11 @@ pub fn find_behind(data: &Path, id: &str) {
     });
 }
 
-/// At the daemon's start, refresh the projects' last answers and find any missing picks.
+/// At the daemon's start, refresh the projects' last answers and find any missing account.
 pub fn read_ahead(data: PathBuf) {
     thread::spawn(move || {
         let mut all = crate::projects::list(&data).unwrap_or_default();
-        all.sort_by_key(|p| p.github_account.is_some());
+        all.sort_by_key(|p| p.github_account.is_some() || p.github_found.is_some());
         for p in all {
             let _ = find(&data, &p.id);
         }
@@ -416,16 +416,22 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
         let id = spec.project.as_deref();
         id.map(|id| crate::projects::get(data, id)).transpose()
     };
+    let picked = |p: &Option<Project>| {
+        let pick = p.as_ref().map(|p| account(data, p)).transpose();
+        pick.map(Option::flatten).map_err(|error| error.to_string())
+    };
     let mut project = of().map_err(|error| error.to_string())?;
+    let mut pick = picked(&project)?;
     // A folder with no account yet finds it first; whatever the look ends in, the record says.
     if let Some(p) = &project
         && p.kind == crate::folder::KIND
-        && p.github_account.is_none()
+        && pick.is_none()
     {
         let _ = find(data, &p.id);
         project = of().map_err(|error| error.to_string())?;
+        pick = picked(&project)?;
     }
-    let raw_pick = project.as_ref().and_then(|p| p.github_account.clone());
+    let (raw_pick, from) = pick.unzip();
     let pick_host = raw_pick
         .as_deref()
         .and_then(super::sources::github_pick_host);
@@ -470,7 +476,7 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
             if gh.is_none()
                 && let Some(login) = pick
             {
-                return Err(signed_out(login, host));
+                return Err(signed_out(login, host, from));
             }
             gh.and_then(|gh| gh.token)
         }
@@ -478,18 +484,14 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
     Ok(token.map(|token| (token_key(host).into(), token)))
 }
 
-/// Why `gh(repo, pick)` gave none: a picked account is named, as it's never read as another [D631].
-pub(super) fn no_gh(repo: &Repo, pick: Option<&str>) -> String {
-    match pick.and_then(|raw| super::sources::github_login_for(raw, &repo.host)) {
-        Some(login) if repo.kind == Kind::GitHub && find_cli("gh").is_some() => {
-            signed_out(login, &repo.host)
-        }
-        _ => super::NO_GH.into(),
-    }
-}
-
-fn signed_out(login: &str, host: &str) -> String {
+/// Why a signed-out account is never read as another [D631], pointing to where it was picked.
+pub(super) fn signed_out(login: &str, host: &str, from: Option<From>) -> String {
+    let place = match from {
+        Some(From::Space) => " in its space's settings",
+        Some(_) => " in Project settings",
+        None => "",
+    };
     format!(
-        "The picked GitHub account @{login} is signed out. Sign in with gh auth login --hostname {host}, or choose another account in Project settings."
+        "The GitHub account @{login} is signed out. Sign in with gh auth login --hostname {host}, or choose another account{place}."
     )
 }

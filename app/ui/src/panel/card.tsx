@@ -7,9 +7,8 @@ import { cx } from "../components/cx";
 import { viewImage } from "../components/image-viewer";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { StateDot } from "../components/state-dot";
-import { showToast } from "../components/toast";
-import { errorText, run } from "../onboarding/api";
 import { openPrDialog } from "./create-pr";
+import { openReview } from "./open";
 import { TooltipIconButton } from "../components/icon-button";
 import { fixBranch, updateBase } from "./git";
 import { askAgentText, askAgentWords, behindLine, UNREBASED, type Unrebased } from "../../../shared/update";
@@ -146,8 +145,8 @@ const TRY = "shrink-0 cursor-pointer rounded-sm text-link hover:underline focus-
 
 /**
  * The branch's menu [D141, D168, D169]: Copy branch; in your own folder Switch branch, its quick pick under `anchor`;
- * Update while the base is behind its upstream; and for a session's branch with a remote, Compare branch, Create or
- * Attach pull request and View PR. The Changes row's "…" and the sidebar's top pill both show it.
+ * Update while the base is behind its upstream; for a session's branch Compare branch, its diff since the base in Review;
+ * and with a remote, Create or Attach pull request and View PR. The Changes row's "…" and the sidebar's top pill both show it.
  */
 export function useBranchMenu({ data, ops, nowMs, project = null, owner, prs = [], onViewPr, anchor }: { data: SourceData; ops: SourceOps; nowMs: number; project?: string | null; owner?: string; prs?: readonly Pr[]; onViewPr?: (pr: Pr) => void; anchor: RefObject<HTMLElement | null> }) {
   const { source } = data;
@@ -176,20 +175,10 @@ export function useBranchMenu({ data, ops, nowMs, project = null, owner, prs = [
           Update from {fresh!.upstream}
         </DropdownMenuItem>
       )}
+      {owner && source.branch && <DropdownMenuItem onClick={() => openReview(owner, undefined, "branch")}>Compare branch</DropdownMenuItem>}
       {owner && source.remote && (
         <>
           <DropdownMenuSeparator />
-          {source.branch && (
-            <DropdownMenuItem
-              onClick={() =>
-                run(["host", owner, "compare", "", source.branch!])
-                  .then((reply) => window.brigadier?.openLink(String(reply.url)))
-                  .catch((cause) => showToast(errorText(cause), { tone: "error" }))
-              }
-            >
-              Compare branch
-            </DropdownMenuItem>
-          )}
           {!mine.length && <DropdownMenuItem onClick={() => openPrDialog({ kind: "create", owner, repo: project, branch: source.branch ?? null, changed: source.staged.length + source.changes.length > 0 })}>Create pull request</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => openPrDialog({ kind: "attach", owner })}>Attach pull request</DropdownMenuItem>
           {mine.length > 0 && <DropdownMenuItem onClick={() => onViewPr?.(mine[0]!)}>{mine.length > 1 ? "View PRs" : "View PR"}</DropdownMenuItem>}

@@ -135,10 +135,6 @@ pub trait Adapter: Sync {
     fn short_label(&self) -> &'static str {
         self.label()
     }
-    /// The agent tool name public coding benchmarks list this CLI under.
-    fn harness(&self) -> &'static str {
-        self.label()
-    }
     /// How the user's sign-in pays for running `model`, from this adapter's check.
     fn access(&self, _check: &Value, model: &Value) -> Access {
         if model["local"] == true {

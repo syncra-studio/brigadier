@@ -7,10 +7,9 @@ export type Entry = { agent: string; model: string; effort: string | null };
 /**
  * A job: its stable id, display name, the line agents read to pick it, optional instructions, and the models it tries now, in order [D383, D387]; none where it can use none.
  * `mode`: Brigadier's pick or the user's own order; `own`: the user's order, kept whole while Brigadier picks (it may hold
- * models `entries` leaves out); `on`: what its benchmarks judge ("coding"), null where it has none of its own;
- * `kept`: the user switched back to its first model over a clearly better one.
+ * models `entries` leaves out); `on`: what its benchmarks judge ("coding"), null where it has none of its own.
  */
-export type Job = { id: string; name: string; for: string; instructions?: string; entries: Entry[]; mode: "auto" | "yours"; own: Entry[] | null; on: string | null; kept?: boolean };
+export type Job = { id: string; name: string; for: string; instructions?: string; entries: Entry[]; mode: "auto" | "yours"; own: Entry[] | null; on: string | null };
 
 /** A rule: a model never used, an effort never gone above (`agent` null: every agent's), or the user's own words, which leads read. */
 export type Rule =
@@ -42,14 +41,14 @@ export type NowJob = {
 /** What each job would run now, keyed by job name. */
 export type Now = Readonly<Record<string, NowJob>>;
 
-/** What changed and is told once, by job id: a job Brigadier moved to another model, and a clearly better one, or one about as good for less (`cheaper`), offered to an order of the user's. `back`: it can switch back. */
+/** What changed and is told once, by job id: a job Brigadier moved to another model, and a clearly better one offered to an order of the user's. `back`: it can switch back. */
 export type News = {
   moved: { job: string; from: Entry; to: Entry; on: string | null; back: boolean }[];
-  offers: { job: string; entry: Entry; on: string; cheaper: boolean }[];
+  offers: { job: string; entry: Entry; on: string }[];
 };
 
-/** Rust's routing table (C5): who picks the models, jobs in user order, rules, the review switch, news and dynamic notes. */
-export type Routing = { picks: "brigadier" | "me"; jobs: Job[]; rules: Rule[]; review: boolean; news: News; notes: { review: string }; now?: Now };
+/** Rust's routing table (C5): jobs in user order, rules, the review switch, news and dynamic notes. */
+export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; news: News; notes: { review: string }; now?: Now };
 
 /** Built-in stable job IDs. */
 export const CODE_ID = "code";
@@ -63,8 +62,7 @@ export const isSystemJob = (job: Pick<Job, "id">) => job.id === REVIEW_ID || job
 
 /** The page's rows, for Settings search; the page draws them under these labels. */
 export const ROUTING_ROWS = {
-  picks: { label: "Who picks the models", description: "Brigadier picks, or I pick", formerly: ["LMArena votes", "Automatic"] },
-  jobs: { label: "Jobs", description: "Which model does each kind of work", formerly: ["Work jobs", "Who does what now", "Model order"] },
+  jobs: { label: "Jobs", description: "Which model does each kind of work", formerly: ["Work jobs", "Who does what now", "Model order", "Who picks the models", "LMArena votes", "Automatic"] },
   review: { label: "Review", description: "Another company's model checks finished code before you get it", formerly: ["Adversarial review", "System jobs"] },
   images: { label: "Images", description: "Only models that make images", formerly: ["System jobs"] },
   rules: { label: "Rules", description: "They hold for every job, whoever picks." },
@@ -100,8 +98,8 @@ export function ruleTitle(
   return rule.never === "model" ? `Never use ${named(rule.agent, rule.model)}${on}` : `Never go above ${effortLabel(rule.effort)} effort${on}`;
 }
 
-/** What the table's change sends: who picks, jobs (with ids), rules and review. */
+/** What the table's change sends: jobs (with ids), rules and review. */
 export const routingArgs = (table: Routing, change: Partial<Routing>) => {
-  const { picks, jobs, rules, review } = { ...table, ...change };
-  return ["routing", "set", JSON.stringify({ picks, jobs, rules, review })];
+  const { jobs, rules, review } = { ...table, ...change };
+  return ["routing", "set", JSON.stringify({ jobs, rules, review })];
 };

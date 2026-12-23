@@ -101,7 +101,7 @@ function Form({ editing, onClose, onCreated }: { editing: BrowserProfile | undef
 /** The sessions that exist, for counting those on a profile. */
 export const useSessionIds = (): ReadonlySet<string> => new Set(useDaemon().rows?.map((row) => row.id));
 
-/** Delete, confirmed by typing the name. Its sessions and tabs move to the default, and reload, signed in there. */
+/** Delete, confirmed by typing the name. Its sessions and tabs move to their project's or space's profile, else the default, and reload, signed in there. */
 export function ProfileDeleteDialog({ profile, open, onOpenChange, onDeleted }: { profile: BrowserProfile; open: boolean; onOpenChange: (open: boolean) => void; onDeleted?: () => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -131,7 +131,7 @@ function DeleteForm({ profile, onClose, onDeleted }: { profile: BrowserProfile; 
       <p className="text-xs text-muted-foreground">
         {sessions + tabs === 0
           ? `Nothing is open on ${profile.name}.`
-          : `${plural(sessions, "chat")} and ${plural(tabs, "open tab")} move to ${target}. Those pages reload, signed in as ${target}.`}
+          : `${plural(sessions, "chat")} and ${plural(tabs, "open tab")} move to their project's or space's profile, or ${target} if they have none. Those pages reload, signed in there.`}
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={field} className="text-label">

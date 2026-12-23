@@ -345,14 +345,17 @@ pub fn clone(
             return Err(e);
         }
     };
-    // The account it was cloned as is its pick, so its PRs and sessions act as it too [D631].
+    // The account it was cloned as is the one found for it, so its PRs and sessions act as it too,
+    // unless its space picks another [D631].
     match account {
         Some(login) => {
-            let change = projects::Change {
-                github_account: Some(Some(login.into())),
-                ..Default::default()
-            };
-            projects::set(data, &project.id, change)
+            projects::change(data, |list| {
+                for p in list.iter_mut().filter(|p| p.id == project.id) {
+                    p.github_found = Some(login.into());
+                }
+                Ok(())
+            })?;
+            projects::get(data, &project.id)
         }
         None => Ok(project),
     }

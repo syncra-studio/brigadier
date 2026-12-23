@@ -82,7 +82,7 @@ impl Pr {
         let repo = self.resolve_repo(other)?;
         match gh(&repo, self.pick(&repo)) {
             Some(gh) => Ok((repo, gh)),
-            None => err(super::no_gh(&repo, self.pick(&repo))),
+            None => err(self.no_gh(&repo, self.pick(&repo))),
         }
     }
 

@@ -252,7 +252,6 @@ export function ComputerRow({ id, chat, use }: { id: string; chat: string; use: 
 
 /** One active background command, plain process, or CLI watch/monitor in the Live work strip. */
 function BackgroundStripRow({ job, lone = false, onStop, onOpen }: { job: BackgroundProcess; lone?: boolean; onStop?: (job: BackgroundProcess) => void; onOpen?: (job: BackgroundProcess) => void }) {
-  const { open } = useContext(WorkersPanel);
   const watch = job.pid === 0;
   const label = jobName(job) || (watch ? "Watching in background" : "Running in background");
   const now = useSecond(Boolean(job.pid || job.started));
@@ -263,8 +262,8 @@ function BackgroundStripRow({ job, lone = false, onStop, onOpen }: { job: Backgr
         <button
           type="button"
           data-slot="background-strip-row"
-          title={job.owner ? `${label} · ${job.owner.name}` : label}
-          onClick={() => (job.owner ? open(job.owner.id) : onOpen?.(job))}
+          title={label}
+          onClick={() => onOpen?.(job)}
           className={cx("group/strip-row flex min-w-0 flex-1 cursor-pointer flex-col items-stretch rounded-control px-2 text-start text-sm focus-visible:focus-ring", !lone && "hover:bg-fill-subtle")}
         >
           {/* A command reads apart from a worker: the Terminal icon, its command in mono, muted, never shimmering. */}
@@ -272,7 +271,6 @@ function BackgroundStripRow({ job, lone = false, onStop, onOpen }: { job: Backgr
             <Terminal className="size-4 shrink-0 text-row-foreground" />
             <span className={cx("min-w-0 flex-1 truncate text-muted-foreground", !watch && "font-mono", lone && BRIGHTENS)}>{label}</span>
             {time && <span className="shrink-0 text-faint-foreground tabular-nums">{time}</span>}
-            {job.owner && <span className="max-w-20 shrink-0 truncate text-faint-foreground">{job.owner.name}</span>}
           </span>
         </button>
         {job.pid > 0 && onStop && (
@@ -303,7 +301,7 @@ type StripProps = {
   /** The session's subagents still running, oldest first, after the workers; `openSubagent` opens one's view. */
   subagents?: readonly Worker[];
   openSubagent?: (id: string) => void;
-  /** Active background commands, plain processes, and CLI watches/monitors for this session and its active workers. */
+  /** Active background commands, plain processes, and CLI watches/monitors of this session's own. */
   background?: readonly BackgroundProcess[];
   onStopBackground?: (job: BackgroundProcess) => void;
   onOpenBackground?: (job: BackgroundProcess) => void;

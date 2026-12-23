@@ -134,11 +134,11 @@ receipts, and a live workboard snapshot stay verbatim across every hand-off.** I
 
 ## Routing and usage limits
 
-The right model for every job. **Settings › Routing** has one choice. With **Brigadier picks**, Write code,
-Investigate & solve, Quick actions, Plan & orchestrate, Review, Images and your own jobs each get the model people
-vote best at it on LMArena, from the agents you use, and a picture shows which model does what now. With **I pick**, you
-set your own order of models for the jobs you care about, each on **Auto** or a pinned effort, and Brigadier does the
-rest; your orders are kept if you switch back. New and already-running leads pick up every change live. Accounts are
+The right model for every job. **Settings › Routing** lists Write code, Investigate & solve, Quick actions, Plan &
+orchestrate, Review, Images and your own jobs, each with its models in order. Set the order yourself, each model on
+**Auto** or a pinned effort, or press **Let Brigadier pick** on a job to rank the models your plans cover by public
+benchmarks that fit it; **Use my order** brings yours back. A company's models are picked through its own agent when
+you have it, and Quick actions compares each agent's fast model by its computer use score. New and already-running leads pick up every change live. Accounts are
 picked by what's left on their 5-hour and weekly windows: a worker takes the first model with an account that has room
 and falls through to the next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
 [Agents and accounts](https://brigadier.sh/docs/agents)

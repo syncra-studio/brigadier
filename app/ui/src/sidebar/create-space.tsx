@@ -20,7 +20,7 @@ import type { Space } from "../../../shared/spaces";
 /*
  * New space: a page in the sidebar's own column, where the space will live. Its name, its icon, its theme (the window
  * wears it as it's picked), the projects that move in, and with more than one to pick from, the GitHub account and
- * browser profile its projects take as they come in; Create makes it, Cancel, Esc or leaving it makes nothing. Its icon,
+ * browser profile its projects follow; Create makes it, Cancel, Esc or leaving it makes nothing. Its icon,
  * theme and account rows are Space settings' too (space-page.tsx).
  */
 
@@ -53,7 +53,7 @@ function MenuRow({ label, value, options, onChange }: { label: string; value: st
   );
 }
 
-const NONE = { value: "", label: "None" };
+const DEFAULT = { value: "", label: "Default" };
 
 type Part = { space: Space; onChange: (part: Partial<Space>) => void };
 
@@ -94,7 +94,7 @@ export function ThemeRow({ label, space, onChange }: Part & { label: string }) {
   );
 }
 
-/** The GitHub account and browser profile projects take as they come in, a card with more than one to pick from. */
+/** The GitHub account and browser profile the space's projects use where they have no pick of their own, a card with more than one to pick from. */
 export function AccountsCard({ space, onChange }: Part) {
   const scopes = useScopes();
   const accounts = scopes?.githubAccounts ?? (scopes?.accounts ?? []).filter((each) => !each.includes(":") || each.startsWith("github:"));
@@ -112,7 +112,7 @@ export function AccountsCard({ space, onChange }: Part) {
           value={account}
           onChange={(login) => onChange({ github_account: login || null })}
           // A pick signed out of since stays shown, so it can be seen and changed.
-          options={[NONE, ...[...accounts, ...(account && !accounts.includes(account) ? [account] : [])].map((login) => ({ value: login, label: <Login login={login} /> }))]}
+          options={[DEFAULT, ...[...accounts, ...(account && !accounts.includes(account) ? [account] : [])].map((login) => ({ value: login, label: <Login login={login} /> }))]}
         />
       )}
       {showProfiles && (
@@ -120,7 +120,7 @@ export function AccountsCard({ space, onChange }: Part) {
           label="Browser"
           value={profile}
           onChange={(id) => onChange({ browser_profile: id || null })}
-          options={[NONE, ...profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> })), ...(profile && !profiles.some((each) => each.id === profile) ? [{ value: profile, label: "Removed profile" }] : [])]}
+          options={[DEFAULT, ...profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> })), ...(profile && !profiles.some((each) => each.id === profile) ? [{ value: profile, label: "Removed profile" }] : [])]}
         />
       )}
     </div>

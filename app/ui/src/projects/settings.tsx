@@ -25,9 +25,10 @@ import { shortPath } from "../onboarding/sources";
 import { IconPicker } from "./icon-picker";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject } from "./remove";
+import type { Followed } from "../../../shared/rows";
 import { plural } from "../../../shared/words";
 import { closeProject, daemonSource, type FolderCheck, type ProjectGroup, useProjectSettings } from "./store";
-import { githubWords, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
+import { followWords, githubWords, loginOf, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { SpaceMark } from "../sidebar/space-mark";
 import { putProject, useSpaces } from "../sidebar/spaces";
 import { BranchPicker, useRepo } from "../home/branch";
@@ -152,6 +153,14 @@ export const Profile = ({ name, hue }: { name: string; hue: number }) => (
   </span>
 );
 
+/** A picker's first option: what the project gets with no pick of its own, and where from. */
+const Follows = ({ from, children }: { from: Followed | undefined; children: ReactNode }) => (
+  <span className="flex min-w-0 items-center gap-2">
+    {children}
+    <span className="shrink-0 text-xs text-muted-foreground">{followWords(from)}</span>
+  </span>
+);
+
 /** Where a new chat here works: the new chat's own Work in menu, and its worktree pick for Existing worktree; one that's gone reads New worktree. */
 function WorkInRow({ project, error, onSave }: { project: Project; error?: string | null; onSave: (pick: NonNullable<ReturnType<typeof workInPick>>) => void }) {
   const repo = useRepo(project.id, Boolean(useDaemon().daemon));
@@ -269,33 +278,26 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
   const profiles = useProfiles();
   const fallback = useDefaultProfile();
   const github = project.github;
-  const account = project.github_account ?? "";
   const logins = github?.logins ?? [];
-  const repoHost = github?.host ?? github?.of?.[0]?.split("/")[0] ?? null;
-  const matchedLogin = (() => {
-    if (!account.startsWith("github:")) return account;
-    const rest = account.slice("github:".length);
-    const cut = rest.lastIndexOf(":");
-    if (cut <= 0 || cut >= rest.length - 1) return account;
-    const host = rest.slice(0, cut);
-    const login = rest.slice(cut + 1);
-    return repoHost && host.toLowerCase() === repoHost.toLowerCase() ? login : account;
-  })();
-  const selected = logins.find((each) => each.login.toLowerCase() === matchedLogin.toLowerCase())?.login ?? account;
+  const selected = loginOf(github, project.github_account ?? "");
+  const followed = loginOf(github, project.follows?.github?.value ?? "");
+  const followedProfile = profiles.find((each) => project.follows?.browser?.space && each.id === project.follows.browser.value) ?? fallback;
   const { sees, line: githubLine } = githubWords(github, checking);
 
   // Last in its group, so its GitHub facts arriving after it opens move nothing above.
-  const githubRow = (github?.github ?? Boolean(account)) && (
+  const githubRow = (github?.github ?? Boolean(selected)) && (
     <Row label={PROJECT_WORDS.github.label} line={githubLine} error={errors.github_account}>
       <Select
         label={PROJECT_WORDS.github.label}
         value={selected}
-        disabled={!selected && logins.length === 0}
+        disabled={!selected && !followed && logins.length === 0}
         align="end"
         className="w-full"
         placeholder={checking && logins.some((each) => each.sees === null) ? "Checking…" : "Choose an account"}
-        onChange={(login) => save("github_account", { github_account: login }, ["--github-account", login])}
+        onChange={(login) => save("github_account", { github_account: login || null }, ["--github-account", login])}
         options={[
+          // With none found and none picked, the pill asks for one.
+          ...(followed || selected ? [{ value: "", label: followed ? <Follows from={project.follows?.github}><Login login={followed} /></Follows> : "None found", hint: sees(logins.find((each) => each.login === followed)?.sees ?? null) }] : []),
           ...logins.map(({ login, sees: known }) => ({ value: login, label: <Login login={login} />, hint: sees(known) })),
           // A pick gh has since signed out of stays shown, so it can be seen and changed.
           ...(selected && !logins.some((each) => each.login === selected) ? [{ value: selected, label: <Login login={selected} />, hint: github ? "Not signed in to gh" : undefined }] : []),
@@ -371,7 +373,6 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
                           </span>
                         ),
                       }))}
-                      // Picking the one it's in would give it that space's account and profile again.
                       onChange={(to) => to !== seen.ofProject(project) && void putProject(project, to)}
                     />
                   </Row>
@@ -462,12 +463,15 @@ function ProjectSettings({ project, first, source }: { project: Project; first: 
                 <Row label={PROJECT_WORDS.browserProfile.label} line={PROJECT_WORDS.browserProfile.line} error={errors.browser_profile}>
                   <Select
                     label={PROJECT_WORDS.browserProfile.label}
-                    // One that's gone is the default, as Rust resolves it [D769].
-                    value={profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : fallback.id}
+                    // One that's gone is no pick, as Rust resolves it [D769].
+                    value={profiles.some((each) => each.id === project.browser_profile) ? project.browser_profile! : ""}
                     align="end"
                     className="w-full"
-                    onChange={(id) => save("browser_profile", { browser_profile: id }, ["--browser-profile", id])}
-                    options={profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> }))}
+                    onChange={(id) => save("browser_profile", { browser_profile: id || null }, ["--browser-profile", id])}
+                    options={[
+                      { value: "", label: <Follows from={project.follows?.browser}><Profile {...followedProfile} /></Follows> },
+                      ...profiles.map((each) => ({ value: each.id, label: <Profile {...each} /> })),
+                    ]}
                   />
                 </Row>
                 <Row label={PROJECT_WORDS.trust.label} line={PROJECT_WORDS.trust.line} error={errors.trusted}>
