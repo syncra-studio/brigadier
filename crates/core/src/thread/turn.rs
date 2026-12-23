@@ -21,6 +21,9 @@ impl Thread {
             // Its agent couldn't start: one line, the CLI's own words under it [D476].
             self.add(json!({"kind": "notice", "reason": "failed", "why": "start-failed", "cause": null, "text": self.startup.failed()}));
         }
+        if let Some(cid) = t.cid.as_ref().filter(|_| t.delivered.is_none()) {
+            self.a2ui_withdraw(cid); // it never ran
+        }
         self.summary_ended(t);
     }
 
@@ -459,6 +462,8 @@ impl Thread {
         // with words its handoff row already shows: no bubble.
         if let Some(rest) = t.origin.strip_prefix("result:") {
             self.result_row(rest, &t.id, ts, t.ts);
+        } else if t.parts["a2ui"].is_object() {
+            self.cids.insert(t.id.clone()); // it shows on its widget alone
         } else if t.cid.is_some() && !carried && !t.quiet && t.parts["handoff"] != true {
             let origin = if t.origin == "user" { "user" } else { "system" };
             let peer = t.origin.strip_prefix("peer:");

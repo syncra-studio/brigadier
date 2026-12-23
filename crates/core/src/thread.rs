@@ -243,6 +243,7 @@ impl Thread {
         // Streamed text never changes a turn's shape, so it never projects it again.
         self.dirty_proj |= !matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
         self.fold.push(item);
+        self.a2ui_refused();
         if kind == "note" && item["event"] == "rewound" {
             self.settle_held(true); // no block is held past a rewind
         }

@@ -129,6 +129,17 @@ pub(super) fn row(
     match a(0)? {
         // Start in a project, or a chat of its own (start.rs).
         "start" => super::start::start(cx, args, need, slot)?,
+        // The user's answer to a widget, or their skip of its form.
+        "a2ui" if matches!((a(1)?, n), ("action", 5 | 7) | ("skip", 4 | 6)) => {
+            cx.visible(a(2)?)?;
+            if a(1)? == "action" {
+                brigadier_core::a2ui::action(a(3)?, a(4)?).map_err(|_| REFUSED)?;
+            }
+            if n > 5 {
+                (a(n - 2)? == "--cid").then_some(()).ok_or(REFUSED)?;
+                plain(a(n - 1)?)?;
+            }
+        }
         "recover" if n == 2 => {
             cx.visible(a(1)?)?;
             *need = fresh::signed(args);

@@ -181,6 +181,15 @@ fn read(dir: &Path) -> io::Result<Queue> {
     }
 }
 
+/// The queued answer to widget `surface`, by its command id, that may still go.
+pub(crate) fn answering(dir: &Path, surface: &str) -> io::Result<Option<String>> {
+    let items = read(dir)?.items.into_iter();
+    let mut answers = items.filter(|i| {
+        i.error.is_none() && core::a2ui::target(&i.parts["a2ui"]).is_some_and(|to| to == surface)
+    });
+    Ok(answers.next().map(|i| i.id))
+}
+
 fn is_zero(n: &u64) -> bool {
     *n == 0
 }

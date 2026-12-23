@@ -16,7 +16,7 @@ static CHANGED: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
 /// starts Brigadier only then; without it a row goes at the turn's end instead, never lost.
 pub(super) fn write(dir: &Path, q: &Queue) -> io::Result<()> {
     let mark = dir.join("queue.waiting");
-    let waits = !q.ready("next").is_empty();
+    let waits = !q.ready().is_empty();
     if waits {
         let _ = fs::write(&mark, []);
     }

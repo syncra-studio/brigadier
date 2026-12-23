@@ -1,5 +1,6 @@
 //! A2UI v1.0 wire validation before widget data crosses into a session or its renderer.
 
+pub(crate) mod answer;
 pub mod compile;
 mod data;
 pub(crate) mod surface;
@@ -88,6 +89,10 @@ fn suggest_component(name: &str) -> Option<&'static str> {
         "checkbox" | "check" => Some("CheckBox"),
         "toggle" => Some("Switch"),
         "dropdown" | "picker" | "combobox" => Some("Select"),
+        "date" | "time" | "datetime" | "datepicker" | "timepicker" | "calendar" => {
+            Some("DateTimeInput")
+        }
+        "number" | "numberfield" => Some("TextField"),
         "radio" => Some("RadioGroup"),
         "segmented" | "segment" => Some("SegmentedControl"),
         "range" => Some("Slider"),
@@ -373,6 +378,21 @@ pub fn model_content(messages: &[Value]) -> Option<(String, String)> {
     model.as_object_mut()?.remove("privateContent");
     let json = model.to_string();
     (json != "{}" && json.len() <= MODEL_BYTES).then(|| (surface.to_string(), json))
+}
+
+/// Why a widget with an answer takes no other.
+pub const ANSWERED: &str = "This was already answered.";
+
+/// The widget an answer in a message's `parts.a2ui` is for: an action's, or a skip's.
+pub fn target(submitted: &Value) -> Option<&str> {
+    submitted["action"]["surfaceId"]
+        .as_str()
+        .or(submitted["skip"]["surfaceId"].as_str())
+}
+
+/// What a skipped form's message carries, as an action's envelope does.
+pub fn skip(surface: &str) -> Value {
+    serde_json::json!({"version": "1.0", "skip": {"surfaceId": surface}})
 }
 
 /// A canonical action envelope with the event’s resolved context.

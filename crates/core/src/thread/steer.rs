@@ -17,6 +17,11 @@ impl Thread {
             self.result_row(rest, cid.as_str().unwrap_or(""), ts, ts);
             return;
         }
+        // A widget's answer shows on its widget alone, under its message's id.
+        if parts["a2ui"].is_object() {
+            self.cids.insert(cid.as_str().unwrap_or("").into());
+            return;
+        }
         let peer = origin.strip_prefix("peer:");
         if (origin != "user" && peer.is_none()) || parts["handoff"] == true {
             return;
