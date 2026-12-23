@@ -3413,7 +3413,7 @@ async function asksLead() {
   const results = `${DATA}/sessions/l0/results`
   r.record = fs.readdirSync(results).filter((f) => f.startsWith(`${w1}.${c1}`)).map((f) => JSON.parse(fs.readFileSync(`${results}/${f}`, 'utf8')).state)
   await idle('l0')
-  const allow = await lead(['send', w1, '--allow'])
+  const allow = await lead(['send', `${w1}#${c1}`, '--allow'])
   r.allow = allow.out.slice(0, 80)
   r.lead_answered = allow.out.includes(`Sent to ${w1}`) && (await waitFor(() => told(w1, '[decision] Your lead said yes: Send something'), 15000)).ok
 
@@ -3427,12 +3427,12 @@ async function asksLead() {
   await idle(w2)
   await waitFor(() => told('l0', `(${w2}) asks for permission (browser)`), 20000)
   await idle('l0')
-  const early = await lead(['send', w2, '--allow', '--user'])
+  const early = await lead(['send', `${w2}#${c2}`, '--allow', '--user'])
   r.early = early.out.slice(0, 80)
   cli(['send', 'l0', 'say:1'])
   await waitFor(() => told('l0', 'say:1'), 10000)
   await idle('l0')
-  const relayed = await lead(['send', w2, '--allow', '--user'])
+  const relayed = await lead(['send', `${w2}#${c2}`, '--allow', '--user'])
   r.relayed = relayed.out.slice(0, 80)
   const row = (await waitFor(() => asksItems(w2).find((i) => i.kind === 'resolved' && i.id === c2), 15000)).v
   r.relayed_by = row?.by ?? null
