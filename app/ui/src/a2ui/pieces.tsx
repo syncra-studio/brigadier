@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 
+import type { Fact, Moment } from "../../../shared/a2ui/parts";
 import { WIDGET_WORDS as W } from "../../../shared/a2ui/words";
 import { A2UI_WORDS } from "../../../shared/words";
 import { Button } from "../components/button";
@@ -8,7 +9,7 @@ import { ImagePreview } from "../components/image-viewer";
 import { ArrowLeft, ArrowRight, CheckCircle, ExclamationMarkCircle, Info, Warning } from "../icons";
 
 /** Facts read across: names in one column, values right beside them. */
-export const Facts = ({ label, items }: { label?: string; items: readonly { label: string; value: string; code: boolean }[] }) => (
+export const Facts = ({ label, items }: { label?: string; items: readonly Fact[] }) => (
   <table aria-label={label || undefined} className="w-full border-collapse text-sm">
     <tbody>
       {items.map((item, index) => (
@@ -23,7 +24,6 @@ export const Facts = ({ label, items }: { label?: string; items: readonly { labe
   </table>
 );
 
-export type Moment = { title: string; detail: string; time: string; when: "done" | "current" | "upcoming" };
 const MARK = "flex size-4 shrink-0 items-center justify-center";
 
 export const Moments = ({ moments }: { moments: readonly Moment[] }) => (
