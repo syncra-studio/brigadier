@@ -60,7 +60,7 @@ export const onShowing = subscribe;
 export const useTouched = () => useSyncExternalStore(subscribe, () => touched);
 export const touch = (row: string) => void (touched.has(row) || ((touched = new Set(touched).add(row)), notify()));
 
-type Frame = { key: string; address: string; el: HTMLIFrameElement; hear: (message: PageMessage) => void; second: number; count: number };
+type Frame = { key: string; address: string; el: HTMLIFrameElement; hear: (message: PageMessage) => void; second: number; count: number; /** It threw as it started: the height it says is of nothing. */ threw?: boolean };
 const frames = new Set<Frame>();
 const post = (el: HTMLIFrameElement, message: AppMessage) => el.contentWindow?.postMessage({ mockup: 1, ...message }, "*");
 
@@ -83,7 +83,8 @@ addEventListener("message", (event) => {
     const message = read(event.data);
     if (!message) return;
     if (message.type === "state") keep(frame.key, message.state);
-    if (message.type === "ready" || message.type === "size") heights.set(frame.address, message.h);
+    if (message.type === "error" && !heights.has(frame.address)) frame.threw = true;
+    if ((message.type === "ready" || message.type === "size") && !frame.threw) heights.set(frame.address, message.h);
     return frame.hear(message);
   }
 });

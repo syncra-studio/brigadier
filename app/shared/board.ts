@@ -1,4 +1,4 @@
-// The Mockups board's view rules and words, for both apps: its card's frames, its frames' tags and
+// The Mockups board's view rules and words, for both apps: its frames' tags and
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
 import { boardStatus, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
@@ -32,13 +32,9 @@ export function tabWords(status: BoardStatus, unread: boolean): string {
   }
 }
 /** Who's at work on a frame now, else who last was. */
-export const agentOf = (board: Board, frame: string) =>
+const agentOf = (board: Board, frame: string) =>
   board.agents.find((agent) => agent.frame === frame && agent.state === "working") ?? board.agents.findLast((agent) => agent.frame === frame);
 export const frameName = (board: Board | null, id: string) => board?.frames.find((frame) => frame.id === id)?.name ?? id;
-
-/** The frames its card shows: its directions, then the pick beside its build, then the build. */
-export const cardFrames = (board: Board) =>
-  board.picked ? board.frames.filter((f) => f.kind === "built" || (f.id === board.picked && board.phase !== "built")) : board.frames;
 
 /** What is being drawn: how many are ready. */
 function drawingWords({ ready, of }: Extract<BoardStatus, { phase: "drawing" }>, gap: string): string {
