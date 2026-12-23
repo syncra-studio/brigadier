@@ -63,7 +63,12 @@ pub(super) fn settings(st: &mut State, cid: &str, set: Value, result: Result<Val
             None
         }
         Ok(_) => Some(LATER.into()),
-        Err(e) if e.contains("unknown variant") => Some(LATER.into()),
+        Err(e) if e.contains("unknown variant")
+            || e.contains("require the step_model_switching feature")
+            || e.starts_with("the destination changes the admitted ") =>
+        {
+            Some(LATER.into())
+        }
         Err(e) => Some(e),
     };
     reply(cid, error);
