@@ -1,7 +1,7 @@
-//! The user's answer to a widget or a drawing, sent as their message: one each, into the turn that
-//! runs, and checked again as it goes in. Only the app's own commands send one, never an agent's.
+//! The user's answer to a drawing, sent as their message: one each, into the turn that runs, and
+//! checked again as it goes in. Only the app's own commands send one, never an agent's.
 
-use brigadier_core::{self as core, Spec, answer, thread::Thread};
+use brigadier_core::{self as core, Spec, answer, draw, thread::Thread};
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
@@ -20,14 +20,18 @@ pub(crate) fn read(dir: &Path) -> io::Result<Thread> {
     ))
 }
 
-/// An agent's `a2ui` or `draw` command: off, one line and nothing else of either.
+/// What an agent of a chat from before drawings hears of the command it was told of then.
+pub(super) const GONE: &str =
+    "`brigadier a2ui` is gone. Draw it instead: `brigadier draw help` shows how.";
+
+/// An agent's `draw` command, or the `a2ui` it was before: off, one line and nothing else of either.
 pub(super) fn agent(data: &Path, me: &str, args: &[String]) -> Value {
     if !answer::enabled(data) {
         return json!({"ok": true, "text": answer::OFF});
     }
     match args[0] == "draw" {
         true => super::draw::agent(data, me, &args[1..]),
-        false => super::a2ui::agent(data, me, &args[1..]),
+        false => json!({"ok": false, "error": GONE}),
     }
 }
 
@@ -58,17 +62,9 @@ pub(super) fn guard(dir: &Path, req: &mut Value, ping: &Value) -> io::Result<()>
     Ok(())
 }
 
-/// Sends the answer `submitted`, `parts[key]`, once. `said` gives the message's short text, from
-/// its button's words, and what the agent reads; it may take out what needn't be kept.
-pub(super) fn send(
-    data: &Path,
-    spec: &Spec,
-    cid: String,
-    key: &str,
-    submitted: Value,
-    said: impl FnOnce(&Thread, Option<String>, &mut Value) -> io::Result<(String, String)>,
-) -> io::Result<Value> {
-    let mut parts = json!({key: submitted});
+/// Sends the answer `submitted` once: its short text the button's words, the agent reads it whole.
+pub(super) fn send(data: &Path, spec: &Spec, cid: String, submitted: Value) -> io::Result<Value> {
+    let mut parts = json!({draw::KEY: submitted});
     let target = answer::target(&parts).ok_or_else(|| io::Error::other("Invalid answer."))?;
     let waiting = super::queue::answering(&spec.dir, &target)?;
     let thread = read(&spec.dir)?;
@@ -79,8 +75,10 @@ pub(super) fn send(
     if waiting.is_some() {
         return Err(io::Error::other(answer::ANSWERED));
     }
-    let label = thread.check_answer(&parts, None)?;
-    let (text, words) = said(&thread, label, &mut parts[key])?;
+    let text = (thread.check_answer(&parts, None)?).unwrap_or_else(|| "Skipped".into());
+    let submitted = &parts[draw::KEY];
+    let row = draw::target(submitted).and_then(|id| thread.drawing(id));
+    let words = draw::words(row.unwrap_or(&Value::Null), submitted);
     parts["parts"] = json!([words]);
     parts["attachmentIds"] = json!([]);
     let mut send: Vec<String> = vec![

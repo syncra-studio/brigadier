@@ -197,7 +197,7 @@ fn main() {
         }
         return;
     }
-    let args = brigadier::a2ui_input(brigadier::sim::resolve_paths(typed(args)));
+    let args = brigadier::sim::resolve_paths(typed(args));
     let mut out = match agent_call(&data, &args) {
         // Only Electron's main process asks this; an agent's call goes to the daemon, which has no such command.
         #[cfg(not(windows))]

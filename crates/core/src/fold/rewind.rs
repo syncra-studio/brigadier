@@ -117,9 +117,9 @@ impl Fold {
             }
             active.push(item);
         };
-        // A widget or drawing that came with a fork is its source's to answer.
+        // A drawing that came with a fork is its source's to answer.
         (crate::fork::inherited(dir).iter())
-            .filter(|item| item["event"] != "a2ui" && item["event"] != "draw")
+            .filter(|item| item["event"] != "draw")
             .for_each(&mut push);
         crate::rewind::read_active(dir, |item| {
             if item["f"].as_u64().is_some_and(|f| f <= seq) {
@@ -144,7 +144,6 @@ impl Fold {
         self.outcomes = active.outcomes;
         self.carried = active.carried;
         self.last = active.last;
-        self.widgets = active.widgets;
         self.drawing = active.drawing;
         Ok(())
     }

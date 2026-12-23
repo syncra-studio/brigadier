@@ -99,7 +99,6 @@ impl Fold {
             || control["kind"] == "answer" && (control["by"].is_null() || relayed)
         {
             self.heard = ts;
-            self.widgets.clear();
             self.drawing_heard(item);
             if let Some(t) = self.turn.as_mut().filter(|_| !control.is_null()) {
                 t.users = true;

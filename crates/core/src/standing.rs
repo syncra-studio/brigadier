@@ -33,8 +33,8 @@ pub struct Told {
     pub simulators: bool,
     /// Mockups on (Settings › Plugins): only then does a lead hear of the board.
     pub mockups: bool,
-    /// Widgets and drawings on (Settings › General): off, an agent hears nothing of either.
-    pub widgets: bool,
+    /// Drawings on (Settings › General): off, an agent hears nothing of them.
+    pub drawings: bool,
     /// For a lead, the job that drives apps, devices and the browser, by the user's jobs.
     pub drive: Option<String>,
     /// For a worker, its own routing job's `(name, instructions)`, when non-empty.
@@ -65,11 +65,11 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     };
     // New schedule's chat: its agent sets the schedule up with the user.
     let repos = match spec.opts.contains_key("scheduling") {
-        true if !spec.told.widgets => format!(
+        true if !spec.told.drawings => format!(
             "{repos}This chat sets up a scheduled task from the user's first message. Ask only for what it leaves out (when and how often it runs, anything unclear), with your question tool or in plain words. Then do the task once now, so the user sees a real result. Then say its name, its timing and what runs, and ask for their yes the same way. Once they give it, save it with one plain `brigadier schedule add '<json>'` command (`brigadier schedule --help`): each run sends this chat's first message, in its place, model and effort. Never write a script, heredoc or file for a schedule, and never pipe into `brigadier` (plain `brigadier` commands run without an approval popup; escape an apostrophe in single-quoted JSON as `\\u0027` or `'\\''`).\n\n"
         ),
         true => format!(
-            "{repos}This chat sets up a scheduled task from the user's first message. Ask only for what it leaves out (when and how often it runs, anything unclear), with one inline `brigadier a2ui form '<json>'` command or your question tool. Then do the task once now, so the user sees a real result. Then show the confirmation card with this one inline command:\n  brigadier a2ui show '{{\"id\":\"schedule\",\"root\":{{\"component\":\"Card\",\"title\":\"<name>\",\"children\":[{{\"component\":\"KeyValueList\",\"items\":[{{\"label\":\"When\",\"value\":\"<timing>\"}},{{\"label\":\"Task\",\"value\":\"<what runs>\"}}]}},{{\"component\":\"Button\",\"label\":\"Schedule\",\"onClick\":{{\"name\":\"schedule\"}}}}]}}}}'\nNever write a script, heredoc or file for a card or schedule, and never pipe into `brigadier` (plain `brigadier` commands run without an approval popup; escape an apostrophe in single-quoted JSON as `\\u0027` or `'\\''`). When they press Schedule, save it with one plain `brigadier schedule add '<json>'` command (`brigadier schedule --help`): each run sends this chat's first message, in its place, model and effort. A form or card locks and shows the user's answer itself: never redraw it or repeat the answer back.\n\n"
+            "{repos}This chat sets up a scheduled task from the user's first message. Ask only for what it leaves out (when and how often it runs, anything unclear), with one form (`brigadier draw start \"<title>\" --ask \"<send button>\"`) or your question tool. Then do the task once now, so the user sees a real result. Then show the confirmation, a small form: `brigadier draw start \"<name>\" --ask \"Schedule\"`, its page only When (the timing) and Task (what runs). Only once its answer comes back as sent, never on a skip, save it with one plain `brigadier schedule add '<json>'` command (`brigadier schedule --help`): each run sends this chat's first message, in its place, model and effort. Never write a script, heredoc or file for a schedule, and never pipe into `brigadier` (plain `brigadier` commands run without an approval popup; escape an apostrophe in single-quoted JSON as `\\u0027` or `'\\''`). A form locks and shows the user's answer itself: never redraw it or repeat the answer back.\n\n"
         ),
         false => repos,
     };
@@ -77,7 +77,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     let list = (HELP.lines())
         .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))
         .filter(|l| spec.told.mockups || !l.starts_with("  brigadier mockup "))
-        .filter(|l| spec.told.widgets || !crate::answer::command(l))
+        .filter(|l| spec.told.drawings || !crate::answer::command(l))
         .collect::<Vec<_>>()
         .join("\n");
     // A lead's try-it offer, while its project has a tool left to try [D9].
@@ -110,7 +110,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         String::new()
     };
     let caps = capabilities(&spec.told, spec.naked);
-    let widgets = if !spec.naked && spec.told.widgets {
+    let drawings = if !spec.naked && spec.told.drawings {
         format!("\n\n{}", DRAW.trim_end())
     } else {
         String::new()
@@ -122,7 +122,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         _ => String::new(),
     };
     format!(
-        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{caps}{widgets}{job_notes}\n\n{own}"
+        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{ruled}{caps}{drawings}{job_notes}\n\n{own}"
     )
 }
 

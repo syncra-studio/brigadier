@@ -175,13 +175,20 @@ pub(crate) fn first(dir: &Path) -> Option<String> {
 
 fn read(dir: &Path) -> io::Result<Queue> {
     match fs::read(dir.join("queue.json")) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(bytes) => {
+            let mut q: Queue = serde_json::from_slice(&bytes)?;
+            // An answer to an old chat's widget goes as a plain message, by the words it carries.
+            let parts = q.items.iter_mut().map(|i| &mut i.parts);
+            let parts = parts.chain(q.editing.iter_mut().map(|e| &mut e.parts));
+            (parts.filter_map(Value::as_object_mut)).for_each(|p| drop(p.remove("a2ui")));
+            Ok(q)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Queue::default()),
         Err(e) => Err(e),
     }
 }
 
-/// The queued answer to the widget or drawing `target`, by its command id, that may still go.
+/// The queued answer to the drawing `target`, by its command id, that may still go.
 pub(crate) fn answering(dir: &Path, target: &str) -> io::Result<Option<String>> {
     let items = read(dir)?.items.into_iter();
     let mut answers = items.filter(|i| {

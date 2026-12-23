@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// How the user confirms a new one: on a card, or in words while widgets are off.
+/// How the user confirms a new one: on a drawing, or in words while those are off.
 pub(crate) fn help(data: &Path) -> String {
     let confirm = match core::answer::enabled(data) {
         true => include_str!("confirm-card.txt"),

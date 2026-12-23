@@ -11,7 +11,7 @@ pub(crate) fn send(data: &Path, args: &[String]) -> io::Result<Value> {
     message(data, args, true)
 }
 
-/// Sends an ordinary user message. A widget action cannot answer an unrelated request card.
+/// Sends an ordinary user message. A drawing's answer cannot answer an unrelated request card.
 pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<Value> {
     let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
     // An edited message sent from the field (`--edited <qid>`): its held copy leaves the queue in this command, so its
