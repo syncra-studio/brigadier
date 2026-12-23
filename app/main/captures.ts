@@ -249,7 +249,7 @@ export function openers(file: string): Promise<Opener[]> {
       }
       const [first, ...rest] = [...named].map(([name, at]) => ({ name, path: at }));
       const sorted = first ? [first, ...rest.sort((a, b) => a.name.localeCompare(b.name))] : [];
-      return Promise.all(sorted.map(async (each) => ({ ...each, icon: await app.getFileIcon(each.path, { size: "small" }).catch(() => undefined) })));
+      return Promise.all(sorted.map(async (each) => ({ ...each, icon: await nativeImage.createThumbnailFromPath(each.path, { width: 16, height: 16 }).catch(() => undefined) })));
     });
     known.set(kind, found);
   }

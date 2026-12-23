@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
+import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
@@ -45,15 +46,34 @@ export function openedFile(pathname: string): string | null {
   return at && existsSync(at) ? at : null;
 }
 
+/** A picture's longer side, in pixels. */
+const LONG = 1024;
 /**
  * The picture the system makes of a file: Quick Look's on a Mac, the shell's thumbnail on Windows; none on Linux. A file it
  * can't read gives its app's icon instead, which has clear corners where a page or a slide has none.
  */
 async function picture(at: string): Promise<string | null> {
   if (process.platform === "linux") return null;
-  const made = await nativeImage.createThumbnailFromPath(at, { width: 1024, height: 1024 }).catch(() => null);
-  if (!made || made.isEmpty()) return null;
-  return made.toBitmap()[3] === 0 ? null : made.toDataURL();
+  const drawn = (width: number, height: number) => nativeImage.createThumbnailFromPath(at, { width, height }).catch(() => null);
+  const made = await drawn(LONG, LONG);
+  if (!made || made.isEmpty() || made.toBitmap()[3] === 0) return null;
+  if (process.platform !== "darwin") return made.toDataURL();
+  // On a Mac it's stretched to the size asked for, so it's drawn again in its own shape.
+  const { width, height } = await shape(at);
+  if (!width || !height) return null;
+  const long = LONG / Math.max(width, height);
+  return (await drawn(Math.round(width * long), Math.round(height * long)))?.toDataURL() ?? null;
+}
+
+/** How wide and tall Quick Look draws a file; only for one it has a picture of, as it hangs on others. */
+async function shape(at: string): Promise<{ width: number; height: number }> {
+  const dir = await mkdtemp(path.join(tmpdir(), "brigadier-look-"));
+  try {
+    await new Promise<void>((done) => execFile("/usr/bin/qlmanage", ["-t", "-s", "512", "-o", dir, at], { timeout: 10_000 }, () => done()));
+    return nativeImage.createFromPath(path.join(dir, `${path.basename(at)}.png`)).getSize();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 const TYPES: Record<string, string> = {
@@ -136,7 +156,7 @@ export function serveFiles(): void {
     if (!existsSync(at)) return null;
     if (what === "address") return `/file/${files.of(at)}/${encodeURIComponent(path.basename(at))}`;
     if (what === "picture") return picture(at);
-    if (what === "apps") return (await openers(at)).map(({ name, icon }) => ({ name, icon: icon && !icon.isEmpty() ? icon.toDataURL() : null }));
+    if (what === "apps") return (await openers(at)).map(({ name, icon }) => ({ name, icon: icon && !icon.isEmpty() ? icon.toDataURL({ scaleFactor: 2 }) : null }));
     if (what === "reveal") return (shell.showItemInFolder(at), true);
     if (what === "look") return (BrowserWindow.fromWebContents(event.sender)?.previewFile(at), true);
     if (what === "open") {
