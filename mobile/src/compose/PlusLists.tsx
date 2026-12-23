@@ -2,8 +2,7 @@
 // skill under the plugin it comes with), each row its name over its grey line, and words when nothing matches.
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { commandMatches, fuzzyMatch, uniqueById } from "../../../app/shared/menus";
-import { KIND_HEADINGS } from "../../../app/shared/session/composer";
+import { commandMatches, fuzzyMatch, KIND_HEADINGS, uniqueById } from "../../../app/shared/menus";
 import { Search } from "../../../app/ui/src/icons/tab";
 import { Card, ListRow } from "../sheets/group";
 import { color } from "../theme";
