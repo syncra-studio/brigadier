@@ -442,6 +442,7 @@ impl Fold {
                        // The log's proof by command id that no child read it: no `spawned` record, and its spawn failed or its owner died [D300].
                        "never_ran": turn.delivered.is_none() && turn.spawning && turn.orphaned}),
             );
+            self.drawing_unheard(&turn);
             self.closed_now.push(turn);
             if !matches!(outcome, "limited" | "sign_in" | "unresumable") {
                 self.promote();

@@ -252,8 +252,8 @@ impl Thread {
         let Some((at, c)) = self.claims.remove(cid) else {
             return;
         };
-        if self.items[at]["kind"] == "a2ui" {
-            return self.a2ui_delivered(at);
+        if self.answerable(at) {
+            return self.answer_delivered(at);
         }
         let row = &mut self.items[at];
         if row["kind"] == "approval" {

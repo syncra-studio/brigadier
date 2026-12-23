@@ -1,0 +1,54 @@
+//! The newest drawing shown that asks something, since the user last wrote: it waits on them till
+//! their answer to it is taken.
+
+use crate::draw;
+use serde_json::Value;
+
+impl super::Fold {
+    pub(super) fn drew(&mut self, item: &Value) {
+        let Some(id) = item["id"].as_str() else {
+            return;
+        };
+        let turn = self.turn.as_ref().filter(|t| !t.held && !t.stopping);
+        match item["phase"].as_str() {
+            Some("show") if item["ask"] == true => {
+                if turn.is_some_and(|t| item["turn"] == t.id.as_str()) {
+                    self.drawing = Some((id.into(), String::new()));
+                }
+            }
+            Some("failed") => self.drawing = self.drawing.take().filter(|(d, _)| d != id),
+            _ => {}
+        }
+    }
+
+    /// The user wrote: only an answer to a drawing keeps the newest, its own `cid` on it.
+    pub(super) fn drawing_heard(&mut self, item: &Value) {
+        let answered = draw::target(&item["parts"][draw::KEY]);
+        self.drawing = self.drawing.take().filter(|_| answered.is_some());
+        if let Some((id, cid)) = &mut self.drawing
+            && answered == Some(id)
+        {
+            *cid = item["cid"].as_str().unwrap_or("").into();
+        }
+    }
+
+    /// A turn ended before its agent took it: an answer it carried is taken back, as on its row.
+    pub(super) fn drawing_unheard(&mut self, turn: &super::Turn) {
+        if let Some((_, cid)) = &mut self.drawing
+            && turn.delivered.is_none()
+            && turn.cid.as_ref() == Some(cid)
+        {
+            cid.clear();
+        }
+    }
+
+    /// Whether the newest drawing waits on the user: not answered, or its agent never took it.
+    pub(super) fn open_drawing(&self) -> bool {
+        (self.drawing.as_ref()).is_some_and(|(_, cid)| cid.is_empty() || self.answer_refused(cid))
+    }
+
+    /// Whether its agent never took the answer `cid`; one sent again inside another input (`as`) was.
+    pub(crate) fn answer_refused(&self, cid: &str) -> bool {
+        (self.replies.get(cid)).is_some_and(|r| !r["error"].is_null() && !r["as"].is_string())
+    }
+}

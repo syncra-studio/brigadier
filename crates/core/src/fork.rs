@@ -440,7 +440,7 @@ fn build(
     let copied = copy_of(&src.dir, &order, ask.at)?;
     let lines: String = copied.iter().map(|item| format!("{item}\n")).collect();
     write_atomic(&new.dir.join(COPY), lines.as_bytes())?;
-    // The copied messages' files and the images made are the fork's own, so they show and open
+    // The copied messages' files, the images made and the drawings are the fork's own, so they show and open
     // after the source's delete [D289].
     let ids =
         (copied.iter()).flat_map(|item| item["parts"]["files"].as_array().into_iter().flatten());
@@ -448,13 +448,21 @@ fn build(
         .chain(copied.iter().filter_map(|item| item["attachment"].as_str()))
         .map(String::from);
     let notes = (copied.iter()).flat_map(|item| crate::message::notes::kept(&item["parts"]));
-    for id in ids.chain(notes).filter(|id| crate::check_id(id).is_ok()) {
-        let Ok(found) = fs::read_dir(crate::message::sent(&src.dir).join(&id)) else {
+    let sent = (ids.chain(notes))
+        .filter(|id| crate::check_id(id).is_ok())
+        .map(|id| [&src.dir, &new.dir].map(|d| crate::message::sent(d).join(&id)));
+    let drawn = (copied.iter())
+        .filter(|item| item["event"] == "draw" && item["phase"] == "start")
+        .filter_map(|item| item["id"].as_str().filter(|id| crate::draw::is_id(id)))
+        .map(|id| [&src.dir, &new.dir].map(|d| crate::draw::dir(d).join(id)));
+    for [from, to] in sent.chain(drawn) {
+        let Ok(found) = fs::read_dir(from) else {
             continue;
         };
-        let to = crate::message::sent(&new.dir).join(&id);
         fs::create_dir_all(&to)?;
-        for file in found.flatten() {
+        // Plain files only: an agent writes in a drawing's folder.
+        let plain = |f: &fs::DirEntry| f.file_type().is_ok_and(|t| t.is_file());
+        for file in found.flatten().filter(plain) {
             fs::copy(file.path(), to.join(file.file_name()))?;
         }
     }

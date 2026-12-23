@@ -176,9 +176,11 @@ pub fn mark(
         // An approval card its ended turn left up still needs the user between turns and mid-turn;
         // one its parent answers doesn't.
         "idle" | "idle_jobs" if fold.left_to_user() => Some("needs"),
-        // So does an unanswered widget, once no turn runs.
+        // So does an unanswered widget or drawing, once no turn runs.
         "idle" | "idle_jobs" | "stopped"
-            if fold.turn.is_none() && fold.open_widget() && !super::quit(fold, state) =>
+            if fold.turn.is_none()
+                && (fold.open_widget() || fold.open_drawing())
+                && !super::quit(fold, state) =>
         {
             Some("needs")
         }

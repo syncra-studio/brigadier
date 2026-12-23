@@ -13,6 +13,7 @@ impl Thread {
     /// background workers live in their own sessions, so the lead's block settles cleanly; a
     /// subagent still running stays shown, out of the fold.
     pub(super) fn end_work(&mut self, mut o: Open, status: &str, ts: u64) {
+        self.undrawn();
         if status != "done" && !o.cut() {
             self.end_turn_children(&o.id, o.at, status, ts);
         }
@@ -282,7 +283,7 @@ fn passes(row: &Value) -> bool {
     row["hidden"] == true
         || matches!(
             row["kind"].as_str(),
-            Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui")
+            Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui" | "drawing")
         )
         || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
 }

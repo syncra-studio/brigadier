@@ -7,7 +7,6 @@ pub(crate) mod surface;
 
 use serde_json::Value;
 use std::io;
-use std::path::Path;
 use std::sync::LazyLock;
 
 pub const KEY: &str = "a2ui";
@@ -22,13 +21,6 @@ const MAX_COMPONENTS: usize = 128;
 /// The most of one widget's `modelContent` its agent is told, and of all of a chat's.
 const MODEL_BYTES: usize = 16 * 1024;
 pub const MODEL_TOTAL: usize = 128 * 1024;
-
-pub fn enabled(data: &Path) -> bool {
-    std::fs::read(data.join("settings.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
-        .is_none_or(|settings| settings[KEY] != "false")
-}
 
 pub fn catalog() -> &'static Value {
     &CATALOG
@@ -379,9 +371,6 @@ pub fn model_content(messages: &[Value]) -> Option<(String, String)> {
     let json = model.to_string();
     (json != "{}" && json.len() <= MODEL_BYTES).then(|| (surface.to_string(), json))
 }
-
-/// Why a widget with an answer takes no other.
-pub const ANSWERED: &str = "This was already answered.";
 
 /// The widget an answer in a message's `parts.a2ui` is for: an action's, or a skip's.
 pub fn target(submitted: &Value) -> Option<&str> {

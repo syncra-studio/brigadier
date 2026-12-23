@@ -4,6 +4,7 @@
 mod a2ui;
 mod accounts;
 pub mod agent;
+mod answers;
 pub mod archived;
 mod attach;
 pub mod browser;
@@ -17,6 +18,7 @@ mod commit;
 pub mod computer;
 pub mod control;
 mod download;
+mod draw;
 mod feedback;
 mod fork;
 mod git;
@@ -215,7 +217,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // Every session id this command names, checked before any path is built from it [D706].
     let ids = match cmd {
         "status" | "up" | "archive" => &args[1..],
-        "a2ui" => args.get(2..3).unwrap_or_default(),
+        "a2ui" | "draw" => args.get(2..3).unwrap_or_default(),
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
@@ -410,6 +412,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "overnight" => overnight::run(data, args),
         "answer" => control::answer(data, args),
         "a2ui" => a2ui::app(data, args),
+        "draw" => draw::app(data, args),
         "up" => (args[1..].iter())
             .try_for_each(|id| owner::ensure(data, &core::load(data, id)?))
             .map(|()| json!({"ok": true})),
