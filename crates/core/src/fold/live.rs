@@ -41,16 +41,15 @@ pub struct Live {
     pub now: u64,
 }
 
-/// Every recorded group that still has a live member, checked by start time. A set of live group
-/// ids first, so a session with thousands of spawns costs a lookup per group.
+/// Every recorded group that still has a live member, checked by start time. Uses the pass-scoped
+/// process-group index inside `procs::scope()` so each session does a lookup per group.
 pub fn live_groups<'a>(fold: &'a Fold, all: &[procs::Proc]) -> Vec<&'a (i32, u64, String)> {
     if fold.groups.is_empty() {
         return vec![];
     }
-    let pgids: BTreeSet<i32> = all.iter().map(|p| p.pgid).collect();
     fold.groups
         .iter()
-        .filter(|&&(g, s, _)| pgids.contains(&g) && !procs::group(all, g, s).is_empty())
+        .filter(|&&(g, s, _)| procs::has_pgid(all, g) && !procs::group(all, g, s).is_empty())
         .collect()
 }
 
@@ -411,15 +410,10 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
             .filter(|p| !p.stopped && !console(p))
             .count()
     });
-    let members: usize = if fold.groups.is_empty() {
-        0
-    } else {
-        let pgids: BTreeSet<i32> = all.iter().map(|p| p.pgid).collect();
-        (fold.groups.iter())
-            .filter(|&&(g, _, _)| pgids.contains(&g))
-            .map(|&(g, s, _)| procs::group(all, g, s).iter().filter(|p| !console(p)).count())
-            .sum()
-    };
+    let members: usize = (fold.groups.iter())
+        .filter(|&&(g, _, _)| procs::has_pgid(all, g))
+        .map(|&(g, s, _)| procs::group(all, g, s).iter().filter(|p| !console(p)).count())
+        .sum();
     let mine = crate::background::proven(dir, fold, all);
     let left = left_running(fold, all, child.map(|c| c.pid), &mine, dir);
     let jobs = members.saturating_sub(child.is_some() as usize + running_below)

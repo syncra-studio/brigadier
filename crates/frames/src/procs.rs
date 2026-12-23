@@ -3,7 +3,7 @@
 //! Windows, and since boot on Linux; `age_us` and `wall_us` read them as time on each [D193].
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "macos")]
@@ -37,6 +37,7 @@ struct Pass {
     stdio: HashMap<i32, Option<[u64; 2]>>,
     canon: HashMap<PathBuf, PathBuf>,
     shared: HashMap<(PathBuf, i32, u64), bool>,
+    pgids: Option<(usize, usize, HashSet<i32>)>,
 }
 
 thread_local! {
@@ -213,6 +214,26 @@ pub fn same_in(all: &[Proc], pid: i32, start_us: u64) -> Option<Proc> {
         .filter(|p| !p.zombie)
         .copied()
         .or_else(|| same(pid, start_us))
+}
+
+/// Whether any process in `all` has process group `pgid`, using a pass-scoped index when inside
+/// `scope()` so multi-session passes build the set once per snapshot instead of once per session.
+pub fn has_pgid(all: &[Proc], pgid: i32) -> bool {
+    let key = (all.as_ptr() as usize, all.len());
+    PASS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(pass) = slot.as_mut() {
+            let needs_build = !matches!(&pass.pgids, Some((p, l, _)) if (*p, *l) == key);
+            if needs_build {
+                pass.pgids = Some((key.0, key.1, all.iter().map(|p| p.pgid).collect()));
+            }
+            pass.pgids
+                .as_ref()
+                .is_some_and(|(_, _, set)| set.contains(&pgid))
+        } else {
+            all.iter().any(|p| p.pgid == pgid)
+        }
+    })
 }
 
 /// Live members of a process group that started no earlier than its leader did. The start check
