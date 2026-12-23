@@ -225,11 +225,13 @@ fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::Result<Vec<S
 }
 
 /// The chat that set schedule `id` up is its first run from here on: it did the task once, and it
-/// leaves its space for Scheduled as every run does.
+/// leaves its space for Scheduled as every run does. With one chat for all runs, it's that chat.
 fn adopt(data: &Path, me: &str, id: &str) -> io::Result<()> {
     super::change(data, |saved| {
         let now = log::now_ms();
-        super::find(saved, id)?.record(Run {
+        let s = super::find(saved, id)?;
+        s.chat = s.same.then(|| me.into());
+        s.record(Run {
             due: now,
             ran: Some(now),
             session: Some(me.into()),

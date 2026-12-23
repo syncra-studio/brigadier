@@ -8,6 +8,7 @@ mod handover;
 mod night;
 pub(crate) mod png;
 pub use night::pass;
+pub(crate) use night::{BEGIN_MS, JOBS_MS, SILENT_MS, halt};
 
 use crate::{arg, control, flag, owner, queue, workers};
 use brigadier_core::overnight::{Before, Item, Morning, Overnight, change, load};

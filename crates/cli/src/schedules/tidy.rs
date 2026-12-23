@@ -59,11 +59,13 @@ pub fn tidy(data: &Path, rows: &BTreeMap<String, Value>) {
 /// States a run is over in.
 const OVER: [&str; 3] = ["idle", "stopped", "failed"];
 
-/// Stops run `id`'s idle agent and frees its worktree, unless something runs in it, will wake it or
-/// would be lost. Its next message or terminal brings the folder back (`workers::bring_back`).
+/// Stops run `id`'s idle agent and frees its worktree and `tmp`, unless something runs in it or will
+/// wake it. A worktree with work that isn't saved and merged stays, its workers' work too, and only
+/// its build output goes. Its next message or terminal brings the folder back (`workers::bring_back`).
 fn give_up(data: &Path, id: &str) -> io::Result<()> {
     let dir = core::session_dir(data, id);
-    if !core::worktrees::present(&dir) {
+    let (present, tmp) = (core::worktrees::present(&dir), core::background::tmp(&dir));
+    if !present && !tmp.exists() {
         return Ok(());
     }
     // Taken only if free, in a send's order: no turn starts meanwhile.
@@ -75,7 +77,14 @@ fn give_up(data: &Path, id: &str) -> io::Result<()> {
     };
     let spec = core::load(data, id)?;
     let f = core::fold(&dir, true)?.fold;
-    let live = fold::live(&f, owner::state(data, id), &dir, &procs::all());
+    let all = procs::all();
+    let live = fold::live(&f, owner::state(data, id), &dir, &all);
+    let team = workers::below(data, id);
+    // One at work, or with a result still to come to its lead.
+    let active = |wid: &str| {
+        let lead = workers::link(data, wid).map_or_else(|| id.to_string(), |l| l.parent);
+        workers::at_work(data, wid, &all) || !workers::over(data, &lead, wid)
+    };
     let quiet = fs::metadata(dir.join("log"))?.modified()?.elapsed();
     let held = core::session::closed(&dir).is_some()
         || live.owner == fold::Owner::Frozen
@@ -85,14 +94,29 @@ fn give_up(data: &Path, id: &str) -> io::Result<()> {
         || !f.agents.is_empty()
         || (live.jobs, live.left.len()) != (0, 0)
         || !queue::row(&dir).is_null()
-        // A worker's result goes to it without bringing its folder back.
-        || !workers::records(data, id).is_empty()
+        || team.iter().any(|r| active(&r.wid))
         || !terminal::terminals(data, id).is_empty()
         || terminal::running(data, id)
         || core::overnight::load(&dir).night()
         || crate::computer::holds(id)
         || quiet.is_ok_and(|q| q < QUIET);
-    if held || !core::session::freeable(data, &spec) {
+    if held {
+        return Ok(());
+    }
+    let landed = |r: &workers::Record| {
+        matches!(
+            core::worktrees::unlanded(&core::session_dir(data, &r.wid)),
+            Ok(None)
+        )
+    };
+    let free = present && team.iter().all(landed) && core::session::freeable(data, &spec);
+    let built = match present && !free {
+        true => core::session::built(data, &spec)?,
+        false => vec![],
+    };
+    // A repository in there may hold work of its own.
+    let temp = tmp.exists() && !core::worktrees::lost::repo_inside(&tmp, &[]);
+    if !free && !temp && built.is_empty() {
         return Ok(());
     }
     if live.child.is_some() {
@@ -102,5 +126,14 @@ fn give_up(data: &Path, id: &str) -> io::Result<()> {
         };
         stopped?;
     }
-    core::session::free_finished(data, &spec).map(drop)
+    if free {
+        core::session::free_finished(data, &spec)?;
+    } else if !built.is_empty() {
+        core::session::unbuild(&spec, &built)?;
+        core::session::unbuilt(&dir)?;
+    }
+    if temp {
+        core::background::drop_temp(&dir)?;
+    }
+    Ok(())
 }

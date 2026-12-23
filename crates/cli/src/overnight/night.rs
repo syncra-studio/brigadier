@@ -23,10 +23,10 @@ const MINUTE: u64 = 60_000;
 const SETTLE_MS: u64 = 3_000;
 /// Proposed: how long a session's own background jobs alone hold its next message back, and how
 /// long a silent turn is left before it's stopped.
-const JOBS_MS: u64 = 15 * MINUTE;
-const SILENT_MS: u64 = 30 * MINUTE;
+pub(crate) const JOBS_MS: u64 = 15 * MINUTE;
+pub(crate) const SILENT_MS: u64 = 30 * MINUTE;
 /// Proposed: how long a message the agent took has to begin its turn before it's stopped.
-const BEGIN_MS: u64 = 5 * MINUTE;
+pub(crate) const BEGIN_MS: u64 = 5 * MINUTE;
 /// Proposed: Overnight turned on between turns, how long the user has to say the job first.
 const ASK_MS: u64 = 20_000;
 /// Proposed: when a limit that gave no reset is tried again.
@@ -192,13 +192,13 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
             // Its process stopped, or not a word for long: a tool it runs would show as working.
             let silent = row["reason"]["silent_ms"].as_u64().unwrap_or(SILENT_MS);
             if silent >= SILENT_MS {
-                halt(data, id)?;
+                halt(data, id, "overnight")?;
             }
             Ok(MINUTE)
         }
         "no_turn_started" => {
             if row["reason"].as_u64().unwrap_or(0) >= BEGIN_MS {
-                halt(data, id)?;
+                halt(data, id, "overnight")?;
             }
             Ok(MINUTE)
         }
@@ -231,7 +231,7 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
         // Never sent again unproven: stopped, so its session goes on with a message of its own.
         _ => {
             if queue::recover(data, id, false)?["ok"] != true {
-                halt(data, id)?;
+                halt(data, id, "overnight")?;
             }
             Ok(MINUTE)
         }
@@ -239,9 +239,9 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
 }
 
 /// Ends a turn that can't end itself, as Brigadier's, never the user's Stop.
-fn halt(data: &Path, id: &str) -> io::Result<()> {
-    if control::interrupt(data, id, "overnight")?.is_none() {
-        owner::call(data, id, json!({"op": "stop", "by": "overnight"}))?;
+pub(crate) fn halt(data: &Path, id: &str, by: &str) -> io::Result<()> {
+    if control::interrupt(data, id, by)?.is_none() {
+        owner::call(data, id, json!({"op": "stop", "by": by}))?;
     }
     Ok(())
 }

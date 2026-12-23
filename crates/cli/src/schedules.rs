@@ -260,15 +260,6 @@ fn check_start(start: Vec<String>) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
-/// `start`'s options without what each run is told: the chat they make.
-fn setup(start: &[String]) -> Vec<&String> {
-    let told = |a: &String| a == "--text" || a == "--parts";
-    (start.iter().enumerate())
-        .filter(|(i, a)| !told(a) && (*i == 0 || !told(&start[i - 1])))
-        .map(|(_, a)| a)
-        .collect()
-}
-
 fn named(name: Option<String>, start: &[String]) -> String {
     let name: String = (name.unwrap_or_default().split_whitespace())
         .collect::<Vec<_>>()
@@ -361,9 +352,11 @@ pub fn pass(data: &Path) {
                 });
                 continue;
             }
-            let last = s.runs.iter().find_map(Run::chat);
+            let one = s.chat.clone().filter(|_| s.same);
+            let same = one.is_some();
+            let last = one.or_else(|| s.runs.iter().find_map(Run::chat));
             let all = all.get_or_insert_with(procs::all);
-            if last.is_some_and(|sid| crate::sessions::working(data, &sid, all)) {
+            if last.is_some_and(|sid| away::busy(data, &sid, same, all)) {
                 s.record(Run {
                     due,
                     note: Some("working".into()),
@@ -399,7 +392,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 });
                 return Ok((true, None));
             }
-            let busy = |sid: &String| crate::sessions::working(data, sid, &procs::all());
+            let busy = |sid: &String| away::busy(data, sid, true, &procs::all());
             if s.same && s.chat.as_ref().is_some_and(busy) {
                 return Err(io::Error::other(
                     "Its chat is still working on the last run.",
@@ -416,6 +409,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         settle(data)?;
         return Ok(reply(&read(data)?));
     }
+    let mut repick = None;
     change(data, |saved| {
         match cmd {
             "add" => {
@@ -444,11 +438,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 let s = find(saved, arg(args, 2)?)?;
                 if let Some(start) = given.start {
                     let start = check_start(start)?;
-                    // Its one chat was made with the old setup: the next run makes another.
-                    if setup(&start) != setup(&s.start) {
+                    // Its one chat stays where it was made: elsewhere, the next run makes another.
+                    if runs::place(&start) != runs::place(&s.start) {
                         s.chat = None;
                     }
-                    s.start = start;
+                    let was = std::mem::replace(&mut s.start, start.clone());
+                    repick = s.chat.clone().map(|chat| (chat, was, start));
                 }
                 if let Some(when) = given.when {
                     s.when = check_when(when)?;
@@ -490,6 +485,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         Ok((true, ()))
     })?;
+    if let Some((chat, was, start)) = repick {
+        runs::repick(data, &chat, &was, &start)?;
+    }
     Ok(reply(&read(data)?))
 }
 
