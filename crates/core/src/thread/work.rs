@@ -70,13 +70,8 @@ impl Thread {
                         && self.turns[o.at + 1..].iter().all(unseen))
         });
         if on.is_none() && (t.quiet || result || matches!(t.origin.as_str(), "agent" | "system")) {
-            // A held block is the one woken: what's above it still waits.
-            let held = |o: &Open| !t.quiet && self.held.contains_key(&o.id);
-            self.aside = if block.as_ref().is_some_and(held) {
-                above
-            } else {
-                block
-            };
+            // While a block is held, what's above it still waits.
+            self.aside = block.filter(|o| !self.held.contains_key(&o.id)).or(above);
         }
         on
     }

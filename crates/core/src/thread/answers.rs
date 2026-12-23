@@ -172,7 +172,13 @@ impl Thread {
     pub(super) fn spoke(&mut self) {
         match self.open.as_mut() {
             Some(o) => o.spoke |= o.own_words(),
-            None => self.ended.iter_mut().for_each(|o| o.spoke = true),
+            None => {
+                if let Some(e) = self.ended.as_mut() {
+                    e.spoke = true;
+                    // The same block, still held.
+                    (self.held.get_mut(&e.id).into_iter()).for_each(|(o, _)| o.spoke = true);
+                }
+            }
         }
     }
 

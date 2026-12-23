@@ -152,12 +152,14 @@ impl Thread {
             .as_str()
             .unwrap_or("done")
             .to_string();
-        let own = |e: &&Open| e.id == id;
-        o.spoke |= (self.ended.iter().chain(&self.aside).filter(own)).any(|e| e.spoke);
         let o = self.settle_block(o, &status, ended);
         // Kept to carry on from, its waits while held are no worked time there either.
-        for e in (self.ended.iter_mut().chain(&mut self.aside)).filter(|e| e.id == id) {
+        if let Some(e) = self.ended.as_mut().filter(|e| e.id == id) {
             *e = o.clone();
+        }
+        // A turn nobody sees may have come since: the next wake finds it aside.
+        if !o.quiet && !o.internal {
+            self.aside = Some(o);
         }
     }
 
