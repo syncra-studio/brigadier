@@ -3,7 +3,7 @@
 
 use crate::procs::{self, Proc};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Shared servers an agent only happened to start, never a session's. This list only excludes.
 const SHARED: [&str; 9] = [
@@ -27,6 +27,10 @@ pub struct Links {
 }
 
 impl Links {
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty() && self.sids.is_empty()
+    }
+
     pub fn add(&mut self, p: &Proc) {
         for (map, id) in [(&mut self.groups, p.pgid), (&mut self.sids, p.sid)] {
             let first = map.entry(id).or_insert(p.start_us);
@@ -46,56 +50,63 @@ impl Links {
 /// Never a session's, nor what runs under it: the installed build's and this data folder's own
 /// daemon, hosts and helper, and the shared servers.
 pub fn shared(dir: &Path, p: &Proc) -> bool {
-    let Some(exe) = procs::exe(p.pid) else {
-        return false;
-    };
-    let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if SHARED.contains(&name) {
-        return true;
-    }
-    if exe
-        .components()
-        .any(|c| c.as_os_str() == "Brigadier Computer Use.app")
-    {
-        return true;
-    }
-    // Windows' helper and driver, in the downloaded zip's folder.
-    #[cfg(windows)]
-    if exe
-        .components()
-        .any(|c| c.as_os_str() == "Brigadier Computer Use")
-    {
-        return true;
-    }
-    if !matches!(name, "brigadierd" | "brigadier-host") {
-        return false;
-    }
     let data = dir.parent().and_then(Path::parent).unwrap_or(dir);
-    let (argv, env) = procs::args(p.pid).unwrap_or_default();
-    // The data folder it names decides, whatever build it runs: a test copy may run this one's.
-    let session =
-        (argv.get(1).map(Path::new)).filter(|a| name == "brigadier-host" && a.is_absolute());
-    let named = (session.and_then(|s| s.parent()?.parent()))
-        .or_else(|| (env.iter()).find_map(|v| v.strip_prefix("BRIGADIER_DATA=").map(Path::new)));
-    if let Some(named) = named {
-        let real = |p: &Path| crate::canonical(p).unwrap_or_else(|_| p.into());
-        return real(named) == real(data);
-    }
-    let beside = std::env::current_exe().ok();
-    let build = exe.parent();
-    exe.starts_with(data.join("bin"))
-        || beside.as_deref().and_then(Path::parent) == build
-        || build.is_some_and(|b| b.ends_with("Contents/Resources/bin"))
+    procs::shared_cached(data, p, || {
+        let Some(exe) = procs::exe(p.pid) else {
+            return false;
+        };
+        let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if SHARED.contains(&name) {
+            return true;
+        }
+        if exe
+            .components()
+            .any(|c| c.as_os_str() == "Brigadier Computer Use.app")
+        {
+            return true;
+        }
+        // Windows' helper and driver, in the downloaded zip's folder.
+        #[cfg(windows)]
+        if exe
+            .components()
+            .any(|c| c.as_os_str() == "Brigadier Computer Use")
+        {
+            return true;
+        }
+        if !matches!(name, "brigadierd" | "brigadier-host") {
+            return false;
+        }
+        // The data folder it names decides, whatever build it runs: a test copy may run this one's.
+        let named = (name == "brigadier-host")
+            .then(|| {
+                let argv = procs::argv(p.pid)?;
+                let session = Path::new(argv.get(1)?);
+                session
+                    .is_absolute()
+                    .then(|| session.parent()?.parent().map(Path::to_path_buf))?
+            })
+            .flatten()
+            .or_else(|| {
+                let env = procs::args(p.pid)?.1;
+                env.iter()
+                    .find_map(|v| v.strip_prefix("BRIGADIER_DATA=").map(PathBuf::from))
+            });
+        if let Some(named) = named {
+            return procs::canonical(&named) == procs::canonical(data);
+        }
+        let beside = std::env::current_exe().ok();
+        let build = exe.parent();
+        exe.starts_with(data.join("bin"))
+            || beside.as_deref().and_then(Path::parent) == build
+            || build.is_some_and(|b| b.ends_with("Contents/Resources/bin"))
+    })
 }
 
 /// The session's own host: its process session holds only what it started.
 fn own_host(dir: &Path, pid: i32) -> bool {
-    procs::args(pid)
-        .and_then(|a| a.0.get(1).cloned())
-        .is_some_and(|a| {
-            let real = |p: &Path| crate::canonical(p).unwrap_or_else(|_| p.into());
-            real(Path::new(&a)) == real(dir)
-        })
+    procs::argv(pid)
+        .and_then(|a| a.get(1).cloned())
+        .is_some_and(|a| procs::canonical(Path::new(&a)) == procs::canonical(dir))
 }
 
 /// `seeds` still alive and what they prove: their descendants, and what started after them in a
@@ -105,6 +116,9 @@ fn own_host(dir: &Path, pid: i32) -> bool {
 /// all that happens between two looks of `links`' keeper: a host's 250 ms after the last member's
 /// exit, an archive's or delete's two-second grace. Its members' starts would have to be kept to tell.
 pub fn grow(dir: &Path, all: &[Proc], seeds: &[(i32, u64)], links: &mut Links) -> Vec<Proc> {
+    if seeds.is_empty() && links.is_empty() {
+        return vec![];
+    }
     let at: HashMap<i32, &Proc> = all.iter().map(|p| (p.pid, p)).collect();
     let seeds: BTreeSet<(i32, u64)> = seeds.iter().copied().collect();
     let mut mine: BTreeMap<i32, Proc> = BTreeMap::new();
@@ -119,6 +133,9 @@ pub fn grow(dir: &Path, all: &[Proc], seeds: &[(i32, u64)], links: &mut Links) -
                 }
             }
         }
+    }
+    if mine.is_empty() && links.is_empty() {
+        return vec![];
     }
     let mut hosts: BTreeMap<i32, bool> = BTreeMap::new();
     loop {

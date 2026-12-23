@@ -42,6 +42,7 @@ import { useShown } from "./sidebar/actions";
 import { usePins } from "./sidebar/pin-store";
 import { useSeen } from "./sidebar/seen";
 import { AppSidebar, useStored } from "./sidebar/sidebar";
+import { sameSidebarRow } from "./sidebar/words";
 import { ALL_SPACES } from "../../shared/spaces";
 import { spaceGround } from "./sidebar/space-mark";
 import { keepLeft, leftIn, setSpaceHere, switchesSpace, useSpaceHere } from "./sidebar/here";
@@ -375,12 +376,19 @@ function Bars({ hash, active, offline, space, kept, settled, seen, name }: { has
   // old ones shrink out, the new grow in [D836 D854 D179]. It shows a rename or an archive at once [D30].
   const shown = useShown(rows);
   shownRows = shown;
-  const titled = shown?.find((each) => each.id === active);
+  const rawTitled = shown?.find((each) => each.id === active);
+  const stableTitled = useRef(rawTitled);
+  if (!rawTitled || !stableTitled.current || !sameSidebarRow(stableTitled.current, rawTitled)) stableTitled.current = rawTitled;
+  const titled = stableTitled.current;
+  const stableTrail = useRef(rows);
+  if (!rows || !stableTrail.current || rows.length !== stableTrail.current.length || rows.some((row, at) => row.id !== stableTrail.current![at]!.id)) {
+    stableTrail.current = rows;
+  }
   useWindowShows(active, name, active === null ? "New chat" : titled?.title || "Untitled");
   return (
     <>
       <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={offline} />
-      <TitlebarNav hash={hash} rows={rows} />
+      <TitlebarNav hash={hash} rows={stableTrail.current} />
     </>
   );
 }

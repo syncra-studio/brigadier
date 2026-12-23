@@ -151,15 +151,22 @@ pub fn info(pid: i32) -> Option<Proc> {
     })
 }
 
-/// A process's arguments, split as its C runtime would, and its environment.
-pub fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
+/// A process's arguments, split as its C runtime would, without reading its environment.
+pub(super) fn argv(pid: i32) -> Option<Vec<String>> {
     let pid = u32::try_from(pid).ok()?;
     let line = win::cmdline(&query(pid)?)?;
-    let argv = win::split(&line)
-        .into_iter()
-        .map(|a| a.replace('\\', "/"))
-        .collect();
-    Some((argv, win::environ(pid).unwrap_or_default()))
+    Some(
+        win::split(&line)
+            .into_iter()
+            .map(|a| a.replace('\\', "/"))
+            .collect(),
+    )
+}
+
+/// A process's arguments, split as its C runtime would, and its environment.
+pub(super) fn args(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
+    let u = u32::try_from(pid).ok()?;
+    Some((argv(pid)?, win::environ(u).unwrap_or_default()))
 }
 
 /// The session hosts whose jobs hold `pid`, nearest (latest-started) first: each one's pid, start
@@ -189,7 +196,7 @@ pub fn hosts_above(pid: i32) -> Option<Vec<(i32, u64, String)>> {
 }
 
 /// The file a process runs.
-pub fn exe(pid: i32) -> Option<PathBuf> {
+pub(super) fn exe(pid: i32) -> Option<PathBuf> {
     let p = query(u32::try_from(pid).ok()?)?;
     let mut buf = vec![0u16; 32768];
     let mut len = buf.len() as u32;
@@ -235,7 +242,7 @@ pub fn listening(pid: i32) -> BTreeSet<u16> {
 }
 
 /// Not known here: see STDIO_KNOWN.
-pub fn stdio(_pid: i32) -> Option<[u64; 2]> {
+pub(super) fn stdio(_pid: i32) -> Option<[u64; 2]> {
     None
 }
 
