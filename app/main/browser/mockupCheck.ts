@@ -335,7 +335,7 @@ export function guardMockupFrames(contents: Electron.WebContents): void {
       if (initiator !== contents.mainFrame) details.preventDefault();
     } else if (loopback(own)) {
       if (URL.parse(url)?.origin !== URL.parse(own)?.origin) details.preventDefault();
-    } else if (/^(https?|data):/i.test(url) && !loopback(url)) details.preventDefault();
+    } else if (frame?.parent === contents.mainFrame && /^(https?|data):/i.test(url) && !loopback(url)) details.preventDefault();
   };
   contents.on("will-frame-navigate", guard);
   contents.on("will-redirect", guard);

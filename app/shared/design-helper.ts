@@ -178,8 +178,8 @@ const helper = (pin: string) => String.raw`(() => {
       low = Math.max(low, box.top + Math.max(box.height, style.overflowY === "visible" ? each.scrollHeight : 0) + (parseFloat(style.marginBottom) || 0));
     }
     if (body.childNodes.length > body.children.length && flows.length === body.children.length) low = Math.max(low, range.getBoundingClientRect().bottom);
-    // A page can give the body itself a screen height with just one short line inside.
-    const bodyHeight = body.getBoundingClientRect().height;
+    // A 100vh body can add padding on every resize. Only its content can ask for more than one screen.
+    const bodyHeight = Math.min(body.getBoundingClientRect().height, innerHeight);
     if (low + scrollY < 1 && !bodyHeight) return innerHeight;
     const style = getComputedStyle(body);
     const around = (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.marginBottom) || 0);
