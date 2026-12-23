@@ -1,9 +1,9 @@
-// The Mockups tab: an app area's newest designs side by side, live, its build beside the one it came from, with the
-// chat's composer and the card's own row of controls under them.
-import { type ReactNode, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+// The Mockups tab: an app area's newest designs on an endless canvas, live, its build beside the one it came from, with
+// the chat's composer and the canvas's tools over them.
+import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { featureId, frameWork, frameWords } from "../../../shared/board";
-import type { PageMessage } from "../../../shared/design";
+import type { CanvasKey, PageMessage } from "../../../shared/design";
 import { type Board, type BoardDesign, type BoardFrame, shownOf } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { inField } from "../components/composer/decision-parts";
@@ -11,15 +11,16 @@ import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { DrawBoundary } from "../components/thread/error-state";
 import { useDaemonStatus, useThreadStatus } from "../daemon";
-import { ExternalLink, Grid, SidebarSpinner } from "../icons";
-import { Chat } from "../icons/thread";
+import { Comment, Expand, ExternalLink, Grid, HandRaised, Minus, Plus, SidebarSpinner } from "../icons";
 import { MiniChat } from "../session/minichat";
 import { ChatHost } from "../shell/tab-views";
+import { pressOf } from "../shortcuts";
 import { act, answers, seeInApp } from "./acts";
 import { setView, useBoardOf, useViewOf } from "./board";
 import { designKey, setKey, show, useShowing } from "./bridge";
 import { AskLink, Pins, Stage } from "./card";
-import { ControlRow } from "./controls";
+import { BuildButton, CopyDesign } from "./controls";
+import { atHome, attach, bring, cam, detach, dragBy, fitTo, hold, letGo, onCam, panBy, zoomBy, zoomTo100 } from "./engine";
 import { LiveDesign } from "./frame";
 
 type Props = { session: string; feature?: number; active: boolean };
@@ -44,7 +45,8 @@ function SideBySide({ session, feature, active }: Props) {
   const chat = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
-  const [commenting, setCommenting] = useState(false);
+  const [tool, setTool] = useState<"hand" | "comment" | null>(null);
+  const commenting = tool === "comment" && !offline;
   const [link, setLink] = useState<string | null>(null);
 
   const fid = board ? featureId(board) : (feature ?? 0);
@@ -59,7 +61,7 @@ function SideBySide({ session, feature, active }: Props) {
   // Nothing to see yet: the place they come to, as in the chat.
   const stage = !!drawer && !designs.some((each) => each.url || each.shot);
   const some = !!design && !stage;
-  const { stage: scroller, row, zoom, touched, hand, setHand, pan, all } = useZoom(active && some, `${set}:${drawn.length}:${built?.id}`);
+  const { pane, world, fit, used, setSpace, held, dragging, ...drag } = useCanvas(active && some, `${session}:${fid}`, `${set}:${drawn.length}:${built?.id}`, tool);
 
   // Each old design gets its page as its set is opened, one at a time; its picture shows till then, and if it can't have one.
   const renew = useEffectEvent(async (over: () => boolean) => {
@@ -77,56 +79,82 @@ function SideBySide({ session, feature, active }: Props) {
   useLayoutEffect(() => (active && host && chat.current ? host(chat.current) : undefined), [active, host]);
 
   // One chosen with the pointer is under it already; from the keys, the menu or the chat's card it may be out of view.
-  const pointed = useRef(false);
+  const seenAt = useRef(at);
   const go = (next: number) => designs.length && show(set, designs[(next + designs.length) % designs.length]!.name);
   const point = (next: number) => {
     if (next === at) return;
-    pointed.current = true;
+    seenAt.current = next;
     go(next);
   };
   useEffect(() => {
-    if (active && !pointed.current) row.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-    pointed.current = false;
-  }, [at, active, row]);
+    if (!active || seenAt.current === at) return;
+    seenAt.current = at;
+    const el = world.current?.querySelector<HTMLElement>("[aria-current]");
+    if (el) bring({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
+  }, [at, active, world]);
 
+  const toggle = (next: "hand" | "comment") => setTool(tool === next ? null : next);
+  /** The canvas's own keys, from the tab or from a design's page. */
+  const press = ({ key, code, cmd, shift }: CanvasKey) => {
+    if (cmd && code === "Digit0") zoomTo100();
+    else if (cmd && (key === "=" || key === "+")) zoomBy(1.25);
+    else if (cmd && (key === "-" || key === "_")) zoomBy(1 / 1.25);
+    else if (cmd) return false;
+    else if (shift && code === "Digit1") fit();
+    else if (shift) return false;
+    else if (key.toLowerCase() === "h") toggle("hand");
+    else if (key.toLowerCase() === "c" && !offline) toggle("comment");
+    else return false;
+    return true;
+  };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as Element;
     const page = root.current?.closest("[role=tabpanel]");
-    if (!page || page.closest("[inert]") || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-    if ((target !== document.body && !page.contains(target)) || inField(target) || target.closest("[role=menu], [role=dialog], [data-minichat]")) return;
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (!page || page.closest("[inert]") || event.defaultPrevented || event.altKey) return;
+    const cmd = event.metaKey || event.ctrlKey;
+    if (!cmd && ((target !== document.body && !page.contains(target)) || inField(target) || target.closest("[role=menu], [role=dialog], [data-minichat]"))) return;
+    if (!cmd && event.code === "Space") {
+      // A button the keyboard is on takes it.
+      if (target.closest("button:focus-visible")) return;
+      setSpace(true);
+    } else if (!cmd && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) go(at + (event.key === "ArrowLeft" ? -1 : 1));
+    else if (!press({ key: event.key, code: event.code, cmd, shift: event.shiftKey })) return;
     event.preventDefault();
-    go(at + (event.key === "ArrowLeft" ? -1 : 1));
   });
   useEffect(() => {
-    if (!active) return;
+    if (!active || !some) return;
     const key = (event: KeyboardEvent) => onKey(event);
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [active]);
+  }, [active, some]);
 
   const hear = (index: number, message: PageMessage) => {
-    if (message.type === "hand") setHand(message.down);
-    if (message.type === "fit") all();
-    if (message.type === "pan") pan(message.dx * zoom, message.dy * zoom);
+    if (message.type === "pan") {
+      // The page tells screen pixels: the app's own zoom makes them fewer here.
+      const shrink = innerWidth / (outerWidth || innerWidth);
+      if (message.end) letGo();
+      else dragBy(message.dx * shrink, message.dy * shrink);
+    }
     if (message.type === "focus") {
-      touched();
+      hold();
+      used.current = true;
       point(index);
     }
     if (message.type === "link") setLink(message.url);
+    if (message.type === "press") press(message);
+    if (message.type === "hand") setSpace(message.down);
+    // The next key, or Space let go, is the tab's.
+    if (message.type === "key" || (message.type === "hand" && message.down)) root.current?.focus({ preventScroll: true });
     if (message.type !== "key") return;
-    // The next key is the tab's.
-    root.current?.focus({ preventScroll: true });
-    if (message.key === "Escape") setCommenting(false);
+    if (message.key === "Escape") setTool(null);
     else go(index + (message.key === "ArrowLeft" ? -1 : 1));
   };
 
-  const toggle = { tooltip: open ? "Hide chat" : "Show chat", icon: <Chat />, onClick: () => setView(session, { chat: !open }) };
   return (
     <div ref={root} data-room="" tabIndex={-1} data-slot="design-side" data-feature={fid} data-title={board?.title ?? ""} data-frame={design?.frame ?? ""} data-name={design?.name ?? ""} className="absolute inset-0 overflow-clip bg-mockup-stage outline-none">
       {board && some ? (
-        <div ref={scroller} data-zoom={zoom} data-hand={hand || undefined} className="design-side absolute inset-0 flex items-start overflow-auto">
-          <div ref={row} className="flex w-max items-start gap-7 px-7 pt-10 pb-48">
+        <div ref={pane} {...drag} className={cx("board-stage absolute inset-0 select-none", dragging ? "cursor-grabbing" : held && "cursor-grab")}>
+          <div ref={world} className={cx("board-world", (held || dragging) && "pointer-events-none")}>
             {designs.map((each, index) => {
               const frame = drawn[index]!;
               const on = index === at;
@@ -134,7 +162,10 @@ function SideBySide({ session, feature, active }: Props) {
               const seen = live || !!each.shot;
               return [
                 <section key={each.frame} aria-label={each.name} aria-current={on || undefined} data-width={widthOf(board, frame)} className="design-place" onPointerDownCapture={() => point(index)}>
-                  <Head name={each.name} says={seen ? <Words board={board} frame={frame} /> : null} on={on} onClick={() => point(index)} />
+                  <Head name={each.name} says={seen ? <Words board={board} frame={frame} /> : null} on={on} onClick={() => point(index)}>
+                    <span className="frame-copy"><CopyDesign shot={each.shot} /></span>
+                    <span className="frame-build"><BuildButton session={session} board={board} design={each} disabled={offline || !seen} /></span>
+                  </Head>
                   {seen ? (
                     <LiveDesign
                       ref={(el) => void (el ? frames.current.set(each.frame, el) : frames.current.delete(each.frame))}
@@ -145,7 +176,7 @@ function SideBySide({ session, feature, active }: Props) {
                       offline={offline || !live}
                       onMessage={(message) => hear(index, message)}
                     >
-                      <Pins session={session} board={board} design={each} live={() => frames.current.get(each.frame) ?? null} commenting={commenting} active={on} onDone={() => setCommenting(false)} />
+                      <Pins session={session} board={board} design={each} live={() => frames.current.get(each.frame) ?? null} commenting={commenting} active={on} onDone={() => setTool(null)} />
                     </LiveDesign>
                   ) : (
                     <Empty frame={frame} board={board} />
@@ -169,14 +200,20 @@ function SideBySide({ session, feature, active }: Props) {
           )}
         </div>
       )}
+      {some && <ZoomPill onFit={fit} />}
       <MiniChat
         active={active}
         open={open}
         onOpenChange={(next) => setView(session, { chat: next })}
         bodyRef={chat}
-        onEscapeBefore={() => commenting && (setCommenting(false), true)}
+        onEscapeBefore={() => tool !== null && (setTool(null), true)}
         onFoldReply={() => setView(session, { reading: null })}
-        bar={some && <ControlRow session={session} board={board} designs={designs} at={at} onAt={go} commenting={commenting} onCommenting={setCommenting} offline={offline} side={toggle} />}
+        tools={some && (
+          <>
+            <Tool label="Hand" press="H" on={tool === "hand"} onClick={() => toggle("hand")}><HandRaised /></Tool>
+            <Tool label="Comment" press="C" on={commenting} disabled={offline} onClick={() => toggle("comment")}><Comment /></Tool>
+          </>
+        )}
       />
       <AskLink session={session} link={link} onDone={() => setLink(null)} />
     </div>
@@ -190,16 +227,40 @@ const widthOf = (board: Board, frame: BoardFrame) => (board.screen === "phone" ?
 const Words = ({ board, frame }: { board: Board; frame: BoardFrame }) => {
   const words = frameWords(board, frame);
   const works = frameWork(board, frame) === "working";
-  return words && <span role="status" title={words} className={cx("min-w-0 truncate text-sm text-muted-foreground", works && "shimmer")} data-shimmer={works ? "" : undefined}>{words}</span>;
+  return words && <span role="status" title={words} className={cx("frame-status truncate text-muted-foreground", works && "shimmer")} data-shimmer={works ? "" : undefined}>{words}</span>;
 };
 
+/** Over a design, at the screen's size whatever the zoom: its name, what's being done to it, and what to do with it. */
 const Head = ({ name, says, on = false, onClick, children }: { name: string; says: ReactNode; on?: boolean; onClick?: () => void; children?: ReactNode }) => (
-  <div className="flex h-8 items-baseline gap-2 text-sm">
-    <button type="button" aria-pressed={on} onClick={onClick} className={cx("max-w-full min-w-0 shrink-0 cursor-pointer truncate rounded-control transition-colors focus-visible:focus-ring", on ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>{name}</button>
-    {says}
-    {children}
+  <div className="frame-label">
+    <div className="frame-row">
+      <button type="button" aria-pressed={on} onClick={onClick} className="frame-name cursor-pointer rounded-control font-medium transition-colors focus-visible:focus-ring">{name}</button>
+      {says}
+      <span className="min-w-0 flex-1" />
+      {children}
+    </div>
   </div>
 );
+
+/** A click leaves the keyboard where it was, or Space would press the button again. */
+const keepFocus = (event: ReactMouseEvent) => event.preventDefault();
+
+const Tool = ({ label, press, on, disabled, onClick, children }: { label: string; press: string; on: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) => (
+  <button type="button" aria-label={label} aria-pressed={on} title={`${label}  ${press}`} disabled={disabled} onMouseDown={keepFocus} onClick={onClick} className={cx("tool-btn cursor-pointer focus-visible:focus-ring disabled:opacity-disabled", on && "tool-on")}>{children}</button>
+);
+
+function ZoomPill({ onFit }: { onFit: () => void }) {
+  const percent = useSyncExternalStore(onCam, () => Math.round(cam.z * 100));
+  return (
+    <div onMouseDown={keepFocus} className="canvas-chrome end-3 bottom-3 flex items-center gap-0.5 p-1 text-xs">
+      <button type="button" className="tool-btn size-7 cursor-pointer focus-visible:focus-ring" aria-label="Zoom out" title={`Zoom out  ${pressOf("CmdOrCtrl+-")}`} onClick={() => zoomBy(1 / 1.25)}><Minus /></button>
+      <button type="button" className="w-11 cursor-pointer rounded-control text-center text-muted-foreground tabular-nums hover:text-foreground focus-visible:focus-ring" title={`100%  ${pressOf("CmdOrCtrl+0")}`} onClick={zoomTo100}>{percent}%</button>
+      <button type="button" className="tool-btn size-7 cursor-pointer focus-visible:focus-ring" aria-label="Zoom in" title={`Zoom in  ${pressOf("CmdOrCtrl+=")}`} onClick={() => zoomBy(1.25)}><Plus /></button>
+      <span className="mx-0.5 h-4 w-px bg-divider" />
+      <button type="button" className="tool-btn size-7 cursor-pointer focus-visible:focus-ring" aria-label="Fit" title={`Fit  ${pressOf("Shift+1")}`} onClick={onFit}><Expand /></button>
+    </div>
+  );
+}
 
 /** The place of a design or a build with nothing to show yet, or that never got there. */
 const Empty = ({ board, frame }: { board: Board; frame: BoardFrame }) => (
@@ -224,6 +285,8 @@ function Built({ session, board, frame, design, active, offline }: { session: st
   const live = web && up === true;
   const asleep = web && up === false;
   const [starting, setStarting] = useState(false);
+  // Its page tells the canvas nothing, so it has the pointer only from a click in it till the pointer leaves.
+  const [inside, setInside] = useState(false);
   const start = () => {
     setStarting(true);
     void act(session, { verb: "wake", frame: frame.id, start: true }).then((yes) => (setStarting(false), yes && setUp(true)));
@@ -231,16 +294,16 @@ function Built({ session, board, frame, design, active, offline }: { session: st
   const shot = frame.shot;
   const failed = frame.state === "failed";
   return (
-    <section aria-label={`${design.name}, built`} data-width={widthOf(board, frame)} className="design-place animate-fade-in">
-      <Head name={design.name} says={!live && !shot ? null : frame.state === "ready" && !frameWork(board, frame) ? <span className="min-w-0 truncate text-muted-foreground">{asleep ? "Not running" : "Built"}</span> : <Words board={board} frame={frame} />}>
-        {asleep && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start it again"}</Button>}
-        {frame.state === "ready" && !asleep && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" onClick={() => void seeInApp(session, frame)}>See it in your app<ExternalLink className="size-icon-xs" /></Button>}
-        {failed && <Button variant="link-blue" size="inline" className="ms-auto shrink-0" disabled={offline} onClick={() => void act(session, { verb: "build", frame: design.frame })}>Try again</Button>}
+    <section aria-label={`${design.name}, built`} data-width={widthOf(board, frame)} className="design-place animate-fade-in" onPointerLeave={() => setInside(false)}>
+      <Head name={design.name} says={!live && !shot ? null : frame.state === "ready" && !frameWork(board, frame) ? <span className="frame-status truncate text-muted-foreground">{asleep ? "Not running" : "Built"}</span> : <Words board={board} frame={frame} />}>
+        {asleep && <Button variant="link-blue" size="inline" className="frame-link" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start it again"}</Button>}
+        {frame.state === "ready" && !asleep && <Button variant="link-blue" size="inline" className="frame-link" onClick={() => void seeInApp(session, frame)}>See it in your app<ExternalLink className="size-icon-xs" /></Button>}
+        {failed && <Button variant="link-blue" size="inline" className="frame-link" disabled={offline} onClick={() => void act(session, { verb: "build", frame: design.frame })}>Try again</Button>}
       </Head>
       {live || shot ? (
-        <div className="design-box relative overflow-clip rounded-panel" data-height={frame.h || undefined} data-ratio={1.6}>
+        <div className="design-box relative overflow-clip rounded-panel" data-height={frame.h || undefined} data-ratio={1.6} onClick={() => setInside(true)}>
           {shot && !(live && loaded === frame.url) && <img src={shot} alt={`${design.name}, built`} className="absolute inset-0 size-full object-cover object-top" />}
-          {live && <iframe key={frame.url} src={frame.url} title={`${design.name}, built`} sandbox="allow-scripts allow-forms allow-same-origin" onLoad={() => (setLoaded(frame.url), setLoads((n) => n + 1))} className={cx("design-page relative block", loaded !== frame.url && "opacity-0")} />}
+          {live && <iframe key={frame.url} src={frame.url} title={`${design.name}, built`} sandbox="allow-scripts allow-forms allow-same-origin" onLoad={() => (setLoaded(frame.url), setLoads((n) => n + 1))} className={cx("design-page relative block", loaded !== frame.url && "opacity-0", !inside && "pointer-events-none")} />}
         </div>
       ) : (
         <Empty board={board} frame={frame} />
@@ -249,137 +312,91 @@ function Built({ session, board, frame, design, active, offline }: { session: st
   );
 }
 
-const LEAST = 0.1, MOST = 2;
-/** How big the designs are drawn: all of them in view till the user zooms, by a pinch or the keys; scrolling is the browser's own. */
-function useZoom(active: boolean, what: string) {
-  const stage = useRef<HTMLDivElement>(null);
-  const row = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState(1);
-  const [hand, setHand] = useState(false);
-  const [own, setOwn] = useState<number | null>(null);
-  const zoom = own ?? fit;
-  const now = useRef(zoom);
-  now.current = zoom;
-  // What stays under the pointer as the size changes: a part of the design there.
-  const held = useRef<{ el: Element; x: number; y: number; left: number; top: number } | null>(null);
-  // Used since the last fit: one that grows from a click in it stays the size it is.
-  const used = useRef("");
-  const size = () => `${stage.current?.clientWidth}:${stage.current?.clientHeight}`;
+/** Pointer travel before a press becomes a drag, ignoring click jitter. */
+const DRAG_PX = 5;
+/** Room over the designs for their headers. */
+const HEAD = 56;
 
-  const touched = () => (used.current = size());
-  const pan = (dx: number, dy: number) => {
-    touched();
-    stage.current?.scrollBy({ left: -dx, top: -dy, behavior: "instant" });
+/** The canvas under the designs: the engine's stage and world, and what moves them. `what` is what's on it. */
+function useCanvas(on: boolean, canvas: string, what: string, tool: "hand" | "comment" | null) {
+  const pane = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const [space, setSpace] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  // Used since the last fit: a design that grows from a click in it stays where it is.
+  const used = useRef(false);
+  const held = space || tool === "hand";
+
+  const fit = (dur?: number) => {
+    used.current = false;
+    const { offsetWidth: w, offsetHeight: h } = world.current!;
+    fitTo({ x: 0, y: -HEAD, w, h: h + HEAD }, dur);
   };
-  const refit = useEffectEvent((reset = false) => {
-    const el = stage.current, line = row.current;
-    if (!active || document.hidden || !el?.clientWidth || !el.clientHeight || !line || (!reset && (own !== null || used.current === size()))) return;
-    const boxes = [...line.querySelectorAll(".design-box")].map((box) => box.getBoundingClientRect());
-    const wide = boxes.reduce((sum, box) => sum + box.width, 0), tall = Math.max(...boxes.map((box) => box.height));
-    if (!wide || tall <= 0) return;
-    const { width, height } = line.getBoundingClientRect();
-    const next = Math.min(1, ((el.clientWidth - width + wide) * zoom) / wide, ((el.clientHeight - height + tall) * zoom) / tall);
-    setFit((was) => Math.abs(next - was) < 0.0001 ? was : Math.max(LEAST, next));
-    el.scrollTo({ left: line.offsetLeft + (width - el.clientWidth) / 2, top: line.offsetTop + (height - el.clientHeight) / 2, behavior: "instant" });
-  });
-  const to = useEffectEvent((next: number, x?: number, y?: number) => {
-    next = Math.min(MOST, Math.max(LEAST, next));
-    if (next === zoom) return;
-    const { left, top, width, height } = stage.current!.getBoundingClientRect();
-    const px = x ?? left + width / 2, py = y ?? top + height / 2;
-    const far = (el: Element) => { const box = el.getBoundingClientRect(); return Math.max(box.left - px, px - box.right, 0); };
-    // From all of them in view, the keys go to the selected one.
-    const chosen = own === null && x === undefined ? row.current!.querySelector("[aria-current] .design-box") : null;
-    const el = chosen ?? [...row.current!.querySelectorAll(".design-box")].sort((a, b) => far(a) - far(b))[0];
-    if (el) {
-      const box = el.getBoundingClientRect();
-      held.current = { el, x: px, y: py, left: chosen ? 0.5 : (px - box.left) / box.width, top: (py - box.top) / box.height };
-    }
-    now.current = next;
-    setOwn(next);
-  });
-  const all = useEffectEvent(() => {
-    used.current = "";
-    held.current = null;
-    setOwn(null);
-    refit(true);
-  });
-  const key = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.altKey || stage.current?.closest("[inert]")) return;
-    const cmd = event.metaKey || event.ctrlKey;
-    if (!cmd && event.code === "Space" && !inField(event.target) && !(event.target instanceof Element && event.target.closest("button"))) setHand(true);
-    else if (cmd && event.code === "Digit0") to(1);
-    else if (cmd && (event.key === "=" || event.key === "+")) to(now.current * 1.25);
-    else if (cmd && event.key === "-") to(now.current / 1.25);
-    else if (!cmd && event.shiftKey && event.code === "Digit1" && !inField(event.target as Element)) {
-      all();
-    } else return;
-    event.preventDefault();
-  });
+  const refit = useEffectEvent(() => atHome() && fit(0));
 
+  // Only the shown area's canvas has the camera.
   useLayoutEffect(() => {
-    const was = held.current;
-    held.current = null;
-    if (!was || !stage.current) return;
-    const box = was.el.getBoundingClientRect();
-    stage.current.scrollBy({ left: box.left + was.left * box.width - was.x, top: box.top + was.top * box.height - was.y, behavior: "instant" });
-  }, [zoom]);
-  // Another set, or a build beside it: all of it comes in view.
-  useLayoutEffect(() => all(), [what]);
-  useEffect(() => {
-    const el = stage.current;
-    if (!active || !el) return;
-    const measure = () => refit();
-    const sizes = new ResizeObserver(measure);
+    const el = pane.current;
+    if (!on || !el || !world.current) return;
+    attach(canvas, el, world.current);
+    refit();
+    const sizes = new ResizeObserver((entries) => (used.current && entries.every((entry) => entry.target !== el)) || refit());
     sizes.observe(el);
-    sizes.observe(row.current!);
+    sizes.observe(world.current);
     const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : 1;
+      const { left, top } = el.getBoundingClientRect();
       // A pinch, as the browser tells it.
-      if (!event.ctrlKey && !event.metaKey) return void touched();
-      event.preventDefault();
-      to(now.current * Math.exp(-event.deltaY / 100), event.clientX, event.clientY);
+      if (event.ctrlKey || event.metaKey) zoomBy(Math.exp((-event.deltaY * unit) / 100), event.clientX - left, event.clientY - top);
+      else panBy(-event.deltaX * unit, -event.deltaY * unit);
     };
-    const press = (event: KeyboardEvent) => key(event);
-    const release = (event: KeyboardEvent) => event.code === "Space" && setHand(false);
-    const blur = () => setHand(false);
-    const down = (event: PointerEvent) => {
-      if (event.button !== 1 && (event.button !== 0 || (event.target as Element).closest(".design-box, button, input"))) return;
-      event.preventDefault();
-      el.setPointerCapture(event.pointerId);
-      el.focus({ preventScroll: true });
-    };
-    const move = (event: PointerEvent) => {
-      if (el.hasPointerCapture(event.pointerId)) pan(event.movementX, event.movementY);
-    };
-    // Keep part of a design in view, even at a corner where the last one is shorter.
-    const limit = () => {
-      if (!row.current || !el.clientWidth) return;
-      const pane = el.getBoundingClientRect();
-      const boxes = [...row.current.querySelectorAll(".design-box")].map((box) => box.getBoundingClientRect());
-      const dx = Math.min(0, boxes.at(-1)!.right - pane.left - 24) || Math.max(0, boxes[0]!.left - pane.right + 24);
-      const visible = boxes.filter((box) => box.right - dx > pane.left && box.left - dx < pane.right);
-      const dy = Math.min(0, Math.max(...visible.map((box) => box.bottom)) - pane.top - 24) || Math.max(0, boxes[0]!.top - pane.bottom + 24);
-      if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) el.scrollBy({ left: dx, top: dy, behavior: "instant" });
-    };
-    el.addEventListener("scroll", limit);
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("pointermove", move);
-    document.addEventListener("visibilitychange", measure);
+    const release = (event: KeyboardEvent) => event.code === "Space" && setSpace(false);
+    const blur = () => setSpace(false);
+    el.addEventListener("wheel", wheel, { passive: false });
     addEventListener("keyup", release);
     addEventListener("blur", blur);
-    el.addEventListener("wheel", wheel, { passive: false });
-    addEventListener("keydown", press);
     return () => {
       sizes.disconnect();
-      el.removeEventListener("scroll", limit);
-      el.removeEventListener("pointerdown", down);
-      el.removeEventListener("pointermove", move);
-      document.removeEventListener("visibilitychange", measure);
+      el.removeEventListener("wheel", wheel);
       removeEventListener("keyup", release);
       removeEventListener("blur", blur);
-      el.removeEventListener("wheel", wheel);
-      removeEventListener("keydown", press);
+      blur();
+      detach(canvas);
     };
-  }, [active]);
-  return { stage, row, zoom, touched, hand, setHand, pan, all };
+  }, [on, canvas]);
+  // Another set, or a build beside it, fits too while the user hasn't moved.
+  useLayoutEffect(() => void (on && refit()), [on, what]);
+
+  const end = (thrown: boolean) => {
+    if (thrown && drag.current?.moved) letGo();
+    drag.current = null;
+    setDragging(false);
+  };
+  return {
+    pane, world, fit: () => fit(), used, setSpace, held, dragging,
+    onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const at = event.target as Element;
+      if (event.button > 1) return;
+      hold();
+      drag.current = null;
+      // A press on a design to comment on it is its own.
+      if (event.button === 0 && !held && at.closest(tool === "comment" ? "button, .design-box" : "button, .design-beside")) return;
+      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const from = drag.current;
+      if (from?.id !== event.pointerId) return;
+      if (!event.buttons || !on) return end(false);
+      const dx = event.clientX - from.x, dy = event.clientY - from.y;
+      if (!from.moved && Math.hypot(dx, dy) < DRAG_PX) return;
+      // Only now, or a click would be the canvas's and not what's under it.
+      if (!from.moved) event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current = { id: from.id, x: event.clientX, y: event.clientY, moved: true };
+      setDragging(true);
+      dragBy(dx, dy);
+    },
+    onLostPointerCapture: () => end(true),
+  };
 }
