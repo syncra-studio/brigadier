@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { devNull, tmpdir } from "node:os";
-import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify, stripVTControlCharacters } from "node:util";
 
@@ -15,7 +15,10 @@ const real = (p) => (existsSync(p) ? realpathSync(p) : resolve(p));
 const [root, entry] = process.argv.slice(2, 4).map(real);
 const out = resolve(process.argv[4] ?? "");
 const cache = resolve(process.argv[5] ?? join(tmpdir(), "brigadier-mockup-kit"));
-const inside = (dir, p) => p === dir || p.startsWith(dir + sep);
+const inside = (dir, p) => {
+  const path = relative(dir, p);
+  return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+};
 const above = function* (dir) {
   for (let d = dir; ; d = dirname(d)) {
     yield d;
@@ -176,6 +179,10 @@ const common = {
     return null;
   },
   load: (id) => (id === LEFT_OUT ? "export default () => null;" : null),
+  transform(code, id) {
+    // Astro records a picture's absolute path for its server to track. The page only needs its name.
+    if (kind === "astro" && IMAGE.test(id)) return code.replace(JSON.stringify(id), () => JSON.stringify(basename(id)));
+  },
 };
 
 // Small stand-ins for the parts of a framework that need its server or router: a page draws the same, and goes nowhere.
@@ -360,8 +367,9 @@ async function angularParts(vite) {
     configResolved: (c) => void (config = c),
     async load(id) {
       if (!/\.ts$/.test(id) || id.includes("/node_modules/") || id.startsWith("\0")) return null;
-      if (!made.has(id)) await compile(id);
-      const code = made.get(id);
+      const at = real(id);
+      if (!made.has(at)) await compile(at);
+      const code = made.get(at);
       return code && deps["zone.js"] && /\b(bootstrap|create)Application\b|bootstrapModule/.test(code) ? `import "zone.js";\n${code}` : code;
     },
     async transform(code, id) {
