@@ -64,7 +64,9 @@ const PLACE: Record<Surface, string> = { browser: "the page", computer: "the app
 /** A step in the agent's own words, in the tense its state asks: "Checking the footer links", then "Checked the footer links". */
 export function stepTitle(item: Pick<ToolStep, "uses" | "description" | "progress">, live = false): string {
   const use = item.uses!;
-  const said = item.description?.trim().replace(/\.$/, "") || `${PLAIN[use.verb] ?? "use"} ${PLACE[use.surface]}`;
+  const does = PLAIN[use.verb] ?? "use";
+  const named = use.surface === "computer" ? appOf([item]) : use.surface === "browser" && does === "open" ? siteOf([item]) : null;
+  const said = item.description?.trim().replace(/\.$/, "") || `${does} ${named ?? PLACE[use.surface]}`;
   if (live) return capital(inTense(said, "doing") ?? said);
   if (item.progress === "failed") return `Couldn't ${inTense(said, "plain") ?? `finish: ${said}`}`;
   if (item.progress === "cancelled") return `Stopped ${inTense(said, "doing") ? `while ${inTense(said, "doing")}` : `at: ${said}`}`;
@@ -72,7 +74,7 @@ export function stepTitle(item: Pick<ToolStep, "uses" | "description" | "progres
 }
 
 /** The site a browser step opened last. */
-export function siteOf(steps: readonly ToolStep[]): string | null {
+export function siteOf(steps: readonly Pick<ToolStep, "uses">[]): string | null {
   for (const step of steps.toReversed()) {
     const found = /(?:https?:\/\/|^\s*(?:open|navigate)\s+["']?)((?:[\w-]+\.)+[a-z]{2,}(?::\d+)?|localhost(?::\d+)?|\d+(?:\.\d+){3}(?::\d+)?)/i.exec(`${step.uses?.verb} ${step.uses?.rest}`);
     if (found) return found[1]!.replace(/^www\./, "");
@@ -81,7 +83,7 @@ export function siteOf(steps: readonly ToolStep[]): string | null {
 }
 
 /** The app a computer step opened or read last, as the agent named it. */
-export function appOf(steps: readonly ToolStep[]): string | null {
+export function appOf(steps: readonly Pick<ToolStep, "uses">[]): string | null {
   for (const step of steps.toReversed()) {
     const use = step.uses;
     const found = use && /^(?:open|read)$/.test(use.verb) && /^(?:"([^"]+)"|'([^']+)'|([A-Z][\w.-]*))/.exec(use.rest);
