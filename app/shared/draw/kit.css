@@ -233,6 +233,10 @@ select {
   padding-inline: calc(var(--spacing) * 2.75) 0;
   cursor: pointer;
 }
+/* Windows and Linux paint the open list from this, and a see-through colour lands on white there. */
+select:not([multiple], [size]) :is(option, optgroup) {
+  background: var(--color-popover);
+}
 select[multiple] {
   block-size: auto;
   border-width: thin;
