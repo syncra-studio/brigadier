@@ -29,7 +29,7 @@ import { finished, type Space, TopPill } from "./space";
 import { spaceGround, SpaceMark } from "./space-mark";
 import { DeleteSpaceAsk, RemoveAllSpacesAsk } from "./space-menu";
 import { draftPicks, draftSpace, editedSpace, keepDraft, newFolder, newSpace, putChat, putProject, useSpaces } from "./spaces";
-import { glide, press, SPRINGS } from "./motion";
+import { glideSoon, press, SPRINGS } from "./motion";
 import { useSpaceSwipe } from "./swipe";
 import { useWalk } from "./walk";
 import type { SessionRow } from "./words";
@@ -229,7 +229,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   ].join("\0");
   useLayoutEffect(() => {
     const el = viewport.current?.querySelector<HTMLElement>("[data-space-active] [data-space-list]");
-    if (el) glide(el, current.id);
+    if (el) glideSoon({ list: el, id: current.id });
   }, [glideKey]);
 
   const { setOpen } = useSidebar();

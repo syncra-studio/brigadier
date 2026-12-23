@@ -179,13 +179,13 @@ export function fit(box: HTMLElement, was: number) {
 type Head = { el: HTMLElement; at: DOMRect; scroll: number; box: Element | null };
 /** The list showing, where each of its rows was, folds done, and its folders' rows. */
 let seen: { id: string; list: HTMLElement; busy: boolean; tops: Map<string, number>; heads: Map<string, Head> } | null = null;
-let due = false;
+/** The list to glide before the next paint. */
+let due: { list: HTMLElement; id: string } | null = null;
 /** Every folder ever drawn here: only one never seen before is new, not one a space change or a filter shows again; a folder that shows by itself is new when it says so (`data-new`). */
 const known = new Set<string>();
 
 /** Rows of space `id`'s `list` moving to their place or coming in, less what a fold moves; not as the space changes. */
-export function glide(list: HTMLElement, id: string) {
-  due = false;
+function glide(list: HTMLElement, id: string) {
   // Not as it loads: a list empty once loaded is a list.
   const was = seen?.id === id && !seen.busy ? seen.tops : null;
   const tops = new Map<string, number>();
@@ -299,14 +299,14 @@ function sparkle(head: HTMLElement, going = false) {
   void Promise.all(dots.map((each) => each.finished)).finally(() => over.remove());
 }
 
-/** After a folder drew, for when the whole sidebar didn't: glides the list before the next paint, once. */
-export function glideSoon() {
-  if (due) return;
-  due = true;
-  queueMicrotask(() => {
-    if (due && seen?.list.isConnected) glide(seen.list, seen.id);
-    due = false;
+/** Glides `next`, else the list showing, before the next paint, once: after what this draw brings with it too, as a live folder does the Pinned header. */
+export function glideSoon(next?: { list: HTMLElement; id: string }) {
+  if (!due) queueMicrotask(() => {
+    const now = due;
+    due = null;
+    if (now?.list.isConnected) glide(now.list, now.id);
   });
+  due = next ?? due ?? seen;
 }
 
 /** A count that changed, or came in, drops into place. */
