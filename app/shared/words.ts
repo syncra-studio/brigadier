@@ -1,6 +1,6 @@
 // The words rows say, written from what Rust sent, for both apps [D58]: formatting only, no drawing.
 import type { FileChange, FoldKind, Item, Progress, SetupStep, StepKind, Turn, Work, WorkFold } from "./thread";
-import type { DrawingStep, Reset, Row } from "./rows";
+import type { Reset, Row } from "./rows";
 import { maskEmails } from "./accounts";
 import { absolute, baseName } from "./files";
 import { effortLabel } from "./session/composer";
@@ -309,9 +309,6 @@ export function duration(ms: number): string {
   if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
-
-/** What the worker drawing a set of designs does now. */
-export const drawingStep = ({ kind, name }: DrawingStep) => (kind === "reading" ? "Reading your app’s code" : `${kind === "checking" ? "Checking" : "Drawing"} ${name ?? "the designs"}`);
 
 /** How a background run ended, as `jobs <id> history` says [D200]. */
 export const RUN_OUTCOME = { running: "Running", stopped: "Stopped by you", ended: "Ended", unknown: "End not observed" } as const;

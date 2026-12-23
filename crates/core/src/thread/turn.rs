@@ -28,8 +28,6 @@ impl Thread {
             self.withdraw_answer(cid); // it never ran
         }
         self.summary_ended(t);
-        // This chat's own agent was to draw it.
-        self.stage_over(|r| r["worker"].is_null());
     }
 
     pub(super) fn interrupted_line(&mut self) {

@@ -1,6 +1,11 @@
 // The board: one canvas per session where designers draw directions as live pages, the user points and comments, and
 // one direction is built. Rust owns it and pushes it with the session's thread.
 
+import type { DrawingStep } from "./rows";
+
+/** What the worker drawing a set of designs does now. */
+export const drawingStep = ({ kind, name }: DrawingStep) => (kind === "reading" ? "Reading your app’s code" : `${kind === "checking" ? "Checking" : "Drawing"} ${name ?? "the designs"}`);
+
 /** How far a frame strays from the project's own design: 0 its components only, 1 those plus new pieces in its style, 2 a new look. */
 export type BoardLevel = 0 | 1 | 2;
 /** The screen a set of designs is drawn for: a phone is 393 wide; a desktop one fills the width it gets, up to 1,024 in the chat. */

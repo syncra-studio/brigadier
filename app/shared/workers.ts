@@ -1,8 +1,9 @@
 // The words a session's workers and subagents read in, for both apps [D58].
 import { maskEmails } from "./accounts";
+import { drawingStep } from "./mockup";
 import type { Item, Progress } from "./thread";
 import { isActiveBackground, type Job, type Row, type WorkerRow, type WorkerStateKind } from "./rows";
-import { actionWords, drawingStep, duration, toolObject, VERBS } from "./words";
+import { actionWords, duration, toolObject, VERBS } from "./words";
 import { saidStep } from "./thread-rows";
 
 /** A worker as a sentence names it: its name, and its state's kind and word ("Needs you"). */
