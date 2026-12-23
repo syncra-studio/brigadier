@@ -68,7 +68,7 @@ function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): QueuedMes
     const peer = each.origin?.startsWith("peer:") && each.origin.slice(5);
     if (!peer) {
       // A widget's response shows as its one line, not the words the agent reads with it.
-      const widget = each.parts?.a2ui !== undefined;
+      const widget = each.parts?.a2ui !== undefined || each.parts?.drawing !== undefined;
       const draft = !widget ? asDraft(each.parts, each.text) : { parts: [each.text], attachmentIds: [] };
       return { id: each.id, draft, state: "queued", ...to, ...(each.inbox && { fixed: true }), ...(widget && { widget }) };
     }

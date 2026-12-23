@@ -1,0 +1,128 @@
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+
+import { useAnswering } from "../../../shared/a2ui/use-answer";
+import { DRAW_WORDS as D, drawAnswerArgs, drawFailedArgs, type Drawing, drawSkipArgs, type DrawValue, type FromPage } from "../../../shared/draw";
+import { liveLine } from "../../../shared/session/turn";
+import { A2UI_WORDS as W } from "../../../shared/words";
+import { Block, Heading, Place } from "../a2ui/block";
+import { AnsweredCard } from "../a2ui/record";
+import { SessionOfThread } from "../accounts/limit";
+import { Button } from "../components/button";
+import { ErrorLine } from "../components/error-line";
+import { SettingsCard } from "../components/settings-card";
+import { useRowState } from "../daemon";
+import { daemonRun } from "../session/composer";
+import { sendMessage, useOnItsWay } from "../session/sent";
+import { useSettings } from "../settings/api";
+import { run } from "./a2ui";
+import { DrawingFrame, pressedIn, tell } from "./drawing-frame";
+import type { Item } from "./item";
+
+type Row = { item: Extract<Item, { kind: "drawing" }> };
+
+const Making = ({ children }: { children: string }) => <p role="status" className="py-1.5 text-sm leading-5.25"><span className="shimmer">{children}</span></p>;
+
+/** Revisions the user asked for again, till a new one takes their place. */
+const asked = new Set<string>();
+
+function Failed({ item, session }: { item: Drawing; session?: string }) {
+  const revision = JSON.stringify([session, item.drawing, item.rev]);
+  const [again, setAgain] = useState(() => asked.has(revision));
+  const sending = useOnItsWay(session ?? "");
+  const works = liveLine(useRowState(session)) !== null;
+  if (again && (sending || works)) return <Making>{D.drawing(item.title, true)}</Making>;
+  const redraw = () => {
+    asked.add(revision);
+    setAgain(true);
+    void sendMessage(daemonRun, session!, D.again(item.title));
+  };
+  return (
+    <p role="status" className="flex flex-wrap items-baseline gap-x-2 py-1.5 text-sm text-muted-foreground">
+      {D.failed}
+      {session && <Button variant="link-blue" size="inline" onClick={redraw}>{W.retry}</Button>}
+    </p>
+  );
+}
+
+/** A drawing in the chat [f12]: being drawn, on the page under its title, as a form in its box, or the record of its answer. */
+export function DrawingRow({ item }: Row) {
+  const at = useContext(SessionOfThread);
+  const off = useSettings().value?.a2ui === false;
+  const session = at?.id;
+  const { drawing, rev, title, ask } = item;
+  // Where it can be answered from: not a fork's copy, nor with no connection.
+  const able = at && !at.offline && !item.inherited ? at.id : undefined;
+  const key = JSON.stringify([session, drawing]);
+  const { answer, send, retry, edit } = useAnswering({ draftKey: key, answer: item.answer, run: able ? run : undefined });
+  const [broken, setBroken] = useState(0);
+  const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
+  const [missing, setMissing] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+
+  const box = useRef<HTMLDivElement>(null);
+  const state = answer?.state;
+  const was = useRef(state);
+  // Sending, trying again and editing each take away the button just pressed: its focus goes to what took its place.
+  useEffect(() => {
+    if (was.current !== state && (!state || state === "sending") && document.activeElement === document.body) box.current?.focus({ preventScroll: true });
+    was.current = state;
+  }, [state]);
+
+  if (answer) {
+    const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || W.blank }));
+    return <AnsweredCard ref={box} title={title} parts={rows.length ? [{ rows }] : []} narrow answer={answer} onRetry={retry} onEdit={edit} />;
+  }
+  if (item.failed || (rev > 0 && broken === rev)) return off && rev === 0 ? null : <Failed item={item} session={able} />;
+  // Turned off while one was being drawn: nothing new shows.
+  if (rev === 0 || !session) return off ? null : <Making>{D.drawing(title, false)}</Making>;
+
+  const fail = (error: string) => {
+    setBroken(rev);
+    if (able) void run(drawFailedArgs(able, drawing, rev, error));
+  };
+  const onSaid = (said: FromPage) => {
+    if (said.type === "error") fail(said.message);
+    else if (said.type === "values") {
+      setFilled({ rev, values: said.values, valid: said.valid });
+      if (said.valid) setMissing(false);
+    } else if (said.type === "ask" && able && pressedIn(frame.current)) void sendMessage(daemonRun, able, said.text);
+  };
+  const page = (
+    <DrawingFrame key={rev} ref={frame} src={`mockup://${session}/${drawing}/${rev}`} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
+  );
+  if (!ask) return <div className="py-1.5 text-chat"><Block title={title}>{page}</Block></div>;
+
+  const now = filled?.rev === rev ? filled : undefined;
+  const submit = () => {
+    if (!able || !now) return;
+    if (!now.valid) {
+      setMissing(true);
+      return tell(frame.current, { type: "check" });
+    }
+    const id = crypto.randomUUID();
+    send?.({ id, kind: "answered", values: now.values, args: drawAnswerArgs(able, drawing, now.values, id) });
+  };
+  const skip = () => {
+    const id = crypto.randomUUID();
+    if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
+  };
+  let foot: ReactNode = null;
+  if (able) {
+    foot = (
+      <div className="flex min-w-0 items-center gap-1">
+        <Button className="max-w-full" disabled={!now} onClick={submit}>{ask}</Button>
+        <Button variant="ghost" className="text-muted-foreground" onClick={skip}>{W.skip}</Button>
+      </div>
+    );
+  } else if (!item.inherited) foot = <p className="text-sm text-muted-foreground">{D.reconnect}</p>;
+  return (
+    <div ref={box} tabIndex={-1} role="group" aria-label={title} className="max-w-card-narrow min-w-0 outline-none">
+      <SettingsCard padded split={false}>
+        <Place value="box"><Heading>{title}</Heading></Place>
+        {page}
+        <ErrorLine error={missing ? W.required : undefined} />
+        {foot}
+      </SettingsCard>
+    </div>
+  );
+}

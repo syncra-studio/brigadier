@@ -8,7 +8,7 @@ import type { Item } from "./item";
 
 const Surface = lazy(() => import("../a2ui/Surface").then(({ A2uiSurface }) => ({ default: A2uiSurface })));
 
-const run = async (args: string[]) => {
+export const run = async (args: string[]) => {
   const reply = await daemonRun(args);
   return reply.ok === true ? null : failure(reply);
 };

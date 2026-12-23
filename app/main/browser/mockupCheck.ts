@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -194,29 +195,45 @@ const ASSETS: Record<string, string> = {
   otf: "font/otf",
 };
 
+const HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+  "Content-Security-Policy":
+    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms",
+};
+
+const HTML = "text/html; charset=utf-8";
+const DRAWING_HEAD = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script></head><body>';
+
 /**
  * Serves a board frame's standalone page at `mockup://<session>/<frame>/page` from
  * `sessions/<session>/board/<frame>/page.html`, and the files beside it at `mockup://<session>/<frame>/<name>`, with a
- * strict sandboxed no-network CSP.
+ * strict sandboxed no-network CSP. A drawing's page is at `mockup://<session>/<drawing>/<revision>`: the kit and the
+ * theme's tokens, then the fragment kept at `sessions/<session>/drawings/<drawing>/<revision>.html`.
  */
-export function serveMockupPages(dataDir: string): void {
+export function serveMockupPages(dataDir: string, uiDist: string, theme: string): void {
+  const tokens = `:root {\n  color-scheme: ${/^:root \{\s*color-scheme: (\w+);/m.exec(theme)![1]};${/^@theme static \{([\s\S]*?)^\}/m.exec(theme)![1]}}`;
+  const drawn = async (session: string, drawing: string, name: string): Promise<Response> => {
+    if (name === "theme.css") return new Response(tokens, { headers: { ...HEADERS, "Content-Type": ASSETS.css! } });
+    const kit = name === "kit.css" || name === "kit.js";
+    if (!kit && !/^[1-9]\d{0,8}$/.test(name)) return new Response(null, { status: 404 });
+    const file = kit ? path.join(uiDist, "draw", name) : path.join(dataDir, "sessions", session, "drawings", drawing, `${name}.html`);
+    const text = await readFile(file, "utf8").catch(() => null);
+    if (text === null) return new Response(null, { status: 404 });
+    return new Response(kit ? text : `${DRAWING_HEAD}${text}</body></html>`, { headers: { ...HEADERS, "Content-Type": kit ? ASSETS[name.slice(4)]! : HTML } });
+  };
   const handler = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const [, frame = "", name = "", ...rest] = url.pathname.split("/");
+    if (rest.length > 0 || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host)) return new Response(null, { status: 404 });
+    if (/^d\d{1,9}$/.test(frame)) return drawn(url.host, frame, name);
     const page = name === "page";
-    const type = page ? "text/html; charset=utf-8" : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
-    if (rest.length > 0 || !type || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host) || !/^f\d{1,9}$/.test(frame)) {
-      return new Response(null, { status: 404 });
-    }
+    const type = page ? HTML : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
+    if (!type || !/^f\d{1,9}$/.test(frame)) return new Response(null, { status: 404 });
     const file = path.join(dataDir, "sessions", url.host, "board", frame, page ? "page.html" : name);
     const fetched = await net.fetch(pathToFileURL(file).toString()).catch(() => null);
     if (!fetched?.ok) return new Response(null, { status: 404 });
-    const headers = new Headers({ "Content-Type": type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
-    headers.set(
-      "Content-Security-Policy",
-      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; sandbox allow-scripts allow-forms",
-    );
-    return new Response(fetched.body, { status: 200, headers });
+    return new Response(fetched.body, { status: 200, headers: { ...HEADERS, "Content-Type": type } });
   };
   protocol.handle("mockup", handler);
   session.fromPartition(PARTITION).protocol.handle("mockup", handler);

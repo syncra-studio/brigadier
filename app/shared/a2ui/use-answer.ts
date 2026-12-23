@@ -1,12 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { a2uiActionArgs, a2uiSkipArgs, type A2uiAction } from "../a2ui";
+import type { DrawValue } from "../draw";
 import type { Item } from "../thread";
 import { A2UI_WORDS } from "../words";
 
-type Answer = NonNullable<Extract<Item, { kind: "a2ui" }>["answer"]>;
+type Answer = NonNullable<Extract<Item, { kind: "a2ui" }>["answer"]> & { values?: DrawValue[] };
 
 /** What this window sent, till Rust's row says it. `seen`: the row said it, so once it no longer does the answer was taken back. */
-type Sent = { id: string; kind: Answer["kind"]; source?: string; at: number; args: string[]; error?: string; seen?: boolean };
+type Sent = { id: string; kind: Answer["kind"]; source?: string; values?: DrawValue[]; at: number; args: string[]; error?: string; seen?: boolean };
 const sents = new Map<string, Sent>();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
@@ -24,16 +25,12 @@ export function dropAnswer(id: string) {
 }
 
 /** An answer as its widget shows it. `known`: the widget's data holds what was sent, so its values can be shown. */
-export type WidgetAnswer = { id: string; kind: Answer["kind"]; state: "sending" | "failed" | "done"; source?: string; label?: string; at: number; error?: string; known: boolean };
+export type WidgetAnswer = { id: string; kind: Answer["kind"]; state: "sending" | "failed" | "done"; source?: string; label?: string; values?: DrawValue[]; at: number; error?: string; known: boolean };
+
+type Answering = { draftKey: string; answer?: Answer; run?: (args: string[]) => Promise<string | null> };
 
 /** `answer`: the row's own, once Rust has it. `run` sends the command and gives back what went wrong; none while it can't be sent. */
-export function useAnswer({ session, surfaceId, draftKey, answer, run }: {
-  session?: string;
-  surfaceId: string;
-  draftKey: string;
-  answer?: Answer;
-  run?: (args: string[]) => Promise<string | null>;
-}) {
+export function useAnswering({ draftKey, answer, run }: Answering) {
   const sent = useSyncExternalStore(subscribe, () => sents.get(draftKey));
   const cid = answer?.cid;
   useEffect(() => {
@@ -58,14 +55,22 @@ export function useAnswer({ session, surfaceId, draftKey, answer, run }: {
       : undefined;
   return {
     answer: shown,
-    act: run && session ? (action: A2uiAction) => { if (free()) void send({ id: action.id, kind: "answered", source: action.source, at: Date.now(), args: a2uiActionArgs(session, surfaceId, action) }); } : undefined,
-    skip: run && session ? () => {
-      const id = crypto.randomUUID();
-      if (free()) void send({ id, kind: "skipped", at: Date.now(), args: a2uiSkipArgs(session, surfaceId, id) });
-    } : undefined,
+    send: run ? (next: Omit<Sent, "at" | "error" | "seen">) => { if (free()) void send({ ...next, at: Date.now() }); } : undefined,
     /** Sends the same answer again, under its own id: one that did arrive isn't taken twice. */
     retry: run && sent?.error ? () => void send({ ...sent, error: undefined }) : undefined,
     /** Back to the open widget, with what was filled in. */
     edit: () => put(draftKey, undefined),
+  };
+}
+
+export function useAnswer({ session, surfaceId, ...answering }: Answering & { session?: string; surfaceId: string }) {
+  const { send, ...rest } = useAnswering(answering);
+  return {
+    ...rest,
+    act: send && session ? (action: A2uiAction) => send({ id: action.id, kind: "answered", source: action.source, args: a2uiActionArgs(session, surfaceId, action) }) : undefined,
+    skip: send && session ? () => {
+      const id = crypto.randomUUID();
+      send({ id, kind: "skipped", args: a2uiSkipArgs(session, surfaceId, id) });
+    } : undefined,
   };
 }
