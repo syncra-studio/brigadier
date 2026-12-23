@@ -1,6 +1,6 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Animated, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, designCommentAt, designCommentWords, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
 import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
@@ -231,7 +231,7 @@ export const Pulsing = () => <Animated.View style={[StyleSheet.absoluteFill, { b
  * What waits above the field for the agent, as the desktop's CommentChip, AgentChipTile and PickTile: a diff comment, a
  * Resolve or a Fix with agent, a page pick; its ✕ takes it away (a page pick has none: it is the Mac's).
  */
-export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void }) {
+function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void }) {
   if (chip.kind === "comment") {
     const at = commentAt(chip.comment);
     // The place, then the excerpt in mono, as the desktop's CommentChip.
@@ -264,6 +264,16 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
     <Card icon={chip.chip.kind === "resolve" ? <Sparkles width={20} height={20} color={color.foreground} /> : <XCircle width={20} height={20} color={color.destructive} />} {...words}>
       <Remove label={`Remove ${words.title}`} onPress={onRemove} image={false} />
     </Card>
+  );
+}
+
+/** They wait in one line, however many, the newest in sight, so they never push the thread off a small phone. */
+export function Chips({ chips, onRemove }: { chips: readonly PanelChip[]; onRemove: (chip: string) => void }) {
+  const row = useRef<ScrollViewInstance>(null);
+  return (
+    <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" onContentSizeChange={() => row.current?.scrollToEnd()} style={st.chips} contentContainerStyle={st.chipsIn}>
+      {chips.map((chip) => <ChipTile key={chip.id} chip={chip} onRemove={() => onRemove(chip.id)} />)}
+    </ScrollView>
   );
 }
 
@@ -330,6 +340,9 @@ export const st = StyleSheet.create({
   runText: { ...text.sm, fontWeight: "500", color: color.primaryFg },
   waits: { ...text.xs, color: color.mutedForeground, paddingHorizontal: 8, marginTop: -4 },
   tiles: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 8, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6 },
+  // To the card's edges, past its padding, where the row slides out of sight.
+  chips: { flexGrow: 0, marginHorizontal: -8 },
+  chipsIn: { gap: 8, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6 },
   thumb: { width: spacing.attachmentThumb, height: spacing.attachmentThumb, borderRadius: radius.surface, overflow: "hidden", backgroundColor: color.muted },
   ring: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   centred: { alignItems: "center", justifyContent: "center" },

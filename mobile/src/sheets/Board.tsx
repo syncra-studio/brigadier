@@ -1,36 +1,37 @@
-// A session's Mockups board, read only, from its thread's cards or its tab: each frame's picture to swipe between,
-// its agents and its pins. Its chat is the thread itself. The phone's link carries none of the board's asks yet, so changing it stays
-// on the computer; no live canvas, cursors or element picking here.
-import { useState, useSyncExternalStore } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+// A session's Mockups board, from its thread's cards or its tab: its designs side by side to swipe between, live, with
+// the card's own controls; then what's built, drawn or failed as pictures, its agents and its pins. Its chat is the
+// thread itself; no canvas or cursors here.
+import { type ContextType, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { Keyboard, ScrollView, StyleSheet, Text, View } from "react-native";
 import { agentState, featureId, features, FRAME_STATE, frameName, frameTag, frameWork, frameWords, pinState, statusWords } from "../../../app/shared/board";
-import { boardStatus, type Board } from "../../../app/shared/mockup";
+import { boardStatus, type Board, type BoardDesign, type BoardFrame, hasPage } from "../../../app/shared/mockup";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import { Check } from "../../../app/ui/src/icons";
-import Link from "../../modules/link";
+import { Reveal } from "../kit";
 import { Spinning } from "../Loader";
-import { shownStream } from "../link";
-import { lists, thread } from "../mac/mac";
+import { thread } from "../mac/mac";
 import { color, fontWeight, radius, space, text } from "../theme";
 import { type Picture, ThreadImage } from "../thread/Image";
-import { groupColor, pictureOf } from "../thread/rows/board";
+import { act, useConnected } from "../thread/design";
+import { Designs } from "../thread/DesignCard";
+import { pictureOf } from "../thread/LiveDesign";
+import { groupColor, setKey } from "../thread/rows/board";
+import { useThreadSession } from "../thread/session-context";
 import { Card, group } from "./group";
-import { Line, Sheet, st } from "./Sheet";
+import { Line, Sheet, SheetScroll, st } from "./Sheet";
 
 const RECONNECTING = "Reconnecting to your computer…";
 
-function Frames({ board }: { board: Board }) {
+function Frames({ board, frames }: { board: Board; frames: BoardFrame[] }) {
   const [width, setWidth] = useState(0);
-  // The built page first once there is one.
-  const start = Math.max(0, board.frames.findIndex((f) => f.kind === "built"));
-  const [at, setAt] = useState(start);
-  const pictures = board.frames.map(pictureOf);
+  const [at, setAt] = useState(0);
+  const pictures = frames.map(pictureOf);
   const set = pictures.filter((p): p is Picture => p !== null);
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {width > 0 && (
-        <ScrollView horizontal pagingEnabled contentOffset={{ x: at * width, y: 0 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}>
-          {board.frames.map((f, i) => {
+        <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}>
+          {frames.map((f, i) => {
             const picture = pictures[i];
             const count = f.state === "drawing" && f.of ? `${f.drawn} of ${f.of}` : "";
             const words = frameWords(board, f) || FRAME_STATE[f.state];
@@ -50,20 +51,35 @@ function Frames({ board }: { board: Board }) {
           })}
         </ScrollView>
       )}
-      {board.frames.length > 1 && <Text style={[st.note, s.page]}>{`${Math.min(at, board.frames.length - 1) + 1} of ${board.frames.length}`}</Text>}
+      {frames.length > 1 && <Text style={[st.note, s.page]}>{`${Math.min(at, frames.length - 1) + 1} of ${frames.length}`}</Text>}
     </View>
   );
+}
+
+/** The sheet's own `Reveal`: a comment's spot comes up over the keyboard with its field, where iOS brings up the field alone. */
+function Revealing({ children }: { children: ReactNode }) {
+  const scroll = useContext(SheetScroll);
+  const reveal = useCallback<NonNullable<ContextType<typeof Reveal>>>((field) => void setTimeout(() => {
+    const view = scroll?.current;
+    view?.measureInWindow((_x, top, _w, tall) => view.getInnerViewRef()?.measureInWindow((_ix, start) => field.measureInWindow((_fx, y, _fw, h) => {
+      const room = tall - (Keyboard.metrics()?.height ?? 0) - space(4);
+      if (y + h - top > room) view.scrollTo({ y: y + h - start - room, animated: true });
+    })));
+  }, 350), [scroll]);
+  return <Reveal value={reveal}>{children}</Reveal>;
 }
 
 /** The board's sheet, at `feature` or the one being worked on, with a list to switch between several; it says when the board is loading, gone, failed to load or out of reach. */
 export function BoardSheet({ id, feature, onClose }: { id: string; feature?: number; onClose: () => void }) {
   const open = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get() : null));
-  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
-  // A sample screen draws as if connected, unless it's an offline one.
-  const connected = conn >= 0 || (!!Link.screen && !Link.screen.endsWith("-offline"));
+  const { mac } = useThreadSession();
+  const connected = useConnected();
   const [shown, setShown] = useState(feature);
   const all = features(open?.session?.board);
   const board = all.find((each) => featureId(each) === shown) ?? open?.session?.board ?? null;
+  // Its work ended since it was last looked at: now it has been.
+  const unseen = board?.unseen && connected ? featureId(board) : null;
+  useEffect(() => void (unseen !== null && act(mac, id, { verb: "seen", feature: unseen })), [mac, id, unseen]);
 
   if (!board) {
     const loading = !open || open.status === "loading";
@@ -76,6 +92,12 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
     );
   }
 
+  const drawn = board.frames.filter((f) => f.kind === "direction" && hasPage(f));
+  const rest = board.frames.filter((f) => !drawn.includes(f));
+  const built = rest.some((f) => f.kind === "built");
+  const designs = drawn.map(({ id: frame, name, url, shot, w, h }): BoardDesign => ({ name, frame, url, shot: shot ?? "", w, h }));
+  const others = rest.length > 0 && <Frames key={`${featureId(board)}-frames`} board={board} frames={rest} />;
+
   return (
     <Sheet title={board.title || TAB_NAMES.mockups} description={connected ? statusWords(boardStatus(board)) : RECONNECTING} onClose={onClose}>
       {all.length > 1 && (
@@ -87,7 +109,13 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
           ))}
         </Card>
       )}
-      <Frames key={featureId(board)} board={board} />
+      {built && others}
+      {designs.length > 0 && (
+        <Revealing key={featureId(board)}>
+          <Designs board={board} designs={designs} screen={board.screen ?? "desktop"} set={setKey(id, featureId(board), board.version)} swipe />
+        </Revealing>
+      )}
+      {!built && others}
       {board.agents.length > 0 && (
         <Card>
           {board.agents.map((agent) => {
@@ -119,13 +147,13 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
             <Line key={p.n} icon={<View style={[s.pin, { backgroundColor: color.mockupPin }]}><Text style={s.pinN}>{p.n}</Text></View>} end={<Text style={st.note}>{pinState(p)}</Text>}>
               <View style={s.fill}>
                 <Text style={st.body}>{p.text}</Text>
-                <Text style={st.note} numberOfLines={1}>{[frameName(board, p.frame), p.el?.name].filter(Boolean).join(" · ")}</Text>
+                <Text style={st.note} numberOfLines={1}>{[frameName(board, p.frame), p.el?.selector && p.el.name].filter(Boolean).join(" · ")}</Text>
               </View>
             </Line>
           ))}
         </Card>
       )}
-      <Text style={[st.note, s.center]}>Ask for changes in the chat. Build on your computer.</Text>
+      <Text style={[st.note, s.center]}>Comments wait over the message field in the chat, till you send them.</Text>
     </Sheet>
   );
 }

@@ -209,7 +209,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   // The rows taller than the list: only then does a page put on top keep the row being read in place.
   const [fills, setFills] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const reveal = useReveal(list, true, inset, from, follow, pad);
+  const reveal = useReveal(list, true, inset, from, follow, pad, head);
   const data = useMemo(() => lines.slice(hidden), [lines, hidden]);
   const target = useRef(back?.anchor);
   const Cell = useMemo(() => cellOf((id, y) => {
