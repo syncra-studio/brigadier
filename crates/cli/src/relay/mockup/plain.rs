@@ -191,12 +191,22 @@ fn moved(dir: &Path, was: &str, base: &str, save: &Server) -> Result<(), String>
 /// Why an agent below full access has to start its page's server itself.
 const ASLEEP: &str = "This page's server isn't running: start it again with `brigadier preview`.";
 
-/// Play's frame live again: its page's server started where it no longer answers, by the command it
-/// was started with, and every frame on the old address moved to the new. One start of a server at a
-/// time (`preview::hold_in`): a second call finds the first's. Err: why its page can't be had. Not
-/// `by_user`, it starts only for a session with full access: an agent can write that command, and
-/// here it would run past that agent's level.
-pub(super) fn wake(data: &Path, owner: &str, frame: &str, by_user: bool) -> Result<(), String> {
+/// Whether `wake` starts a server that no longer answers.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Start {
+    /// Only sees whether it answers.
+    Never,
+    /// For an agent, only with full access: an agent can write that command, and here it would run
+    /// past that agent's level.
+    WithFull,
+    /// The user asked.
+    Always,
+}
+
+/// A frame's page live again: its server started where it no longer answers, by the command it was
+/// started with, and every frame on the old address moved to the new. One start of a server at a
+/// time (`preview::hold_in`): a second call finds the first's. Err: why its page can't be had.
+pub(super) fn wake(data: &Path, owner: &str, frame: &str, start_it: Start) -> Result<(), String> {
     let dir = core::session_dir(data, owner);
     let b = board::read_on(&dir, |b| b.has(frame)).ok_or(cmd::NONE)?;
     let f = b.frame(frame).ok_or("That frame is gone.")?;
@@ -227,13 +237,18 @@ pub(super) fn wake(data: &Path, owner: &str, frame: &str, by_user: bool) -> Resu
     if servers::answers(was) {
         return Ok(());
     }
+    if start_it == Start::Never {
+        return Err(ASLEEP.into());
+    }
     // Older boards have no `server`: a preview's record still on disk for that port is as good.
     let Some(s) = kept.or_else(|| from_record(data, owner, on, &f.url)) else {
         return Err(
             "Brigadier didn't start this page's server, so it can't start it again.".into(),
         );
     };
-    if !by_user && !core::load(data, &s.session).is_ok_and(|s| s.level.as_deref() == Some("full")) {
+    if start_it == Start::WithFull
+        && !core::load(data, &s.session).is_ok_and(|s| s.level.as_deref() == Some("full"))
+    {
         return Err(ASLEEP.into());
     }
     mark_woken(&s.session);

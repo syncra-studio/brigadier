@@ -45,11 +45,12 @@ fn focused_feature(dir: &Path) -> Option<u64> {
 pub(super) fn run(data: &Path, session: &str, verb: &str, v: &Value) -> io::Result<Value> {
     let dir = core::session_dir(data, session);
     let done = match verb {
-        // In every phase: a finished board's pages play too.
+        // Without `start` it only says whether the page answers.
         // A design from before packed pages gets one first; it needs no server then.
         "wake" => frame_of(v).and_then(|f| match old::renew(data, session, &f) {
             Ok(true) => Ok(()),
-            _ => plain::wake(data, session, &f, true),
+            _ if v["start"] == true => plain::wake(data, session, &f, plain::Start::Always),
+            _ => plain::wake(data, session, &f, plain::Start::Never),
         }),
         "failed" => frame_of(v).and_then(|f| {
             let of = |k: &str| v[k].as_str().unwrap_or("");
