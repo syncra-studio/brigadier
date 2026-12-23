@@ -2030,12 +2030,14 @@ async function peersDrill() {
     await sleep(2000)
   }
   await sleep(2000)
+  // The records before the ledger: one read between the two would look lost.
+  const outs = peerOuts(senders)
   // What each agent read, in order: the lines of a message's text in the ledger, its own and a steer's.
   const read = new Map(), order = []
   for (const m of fs.readFileSync(`${DATA}/ledger`, 'utf8').matchAll(/\bpm\d{5}x\.\d+/g)) { read.set(m[0], (read.get(m[0]) ?? 0) + 1); order.push(m[0]) }
   // Each run of a command has a text, so a record, of its own: a recovered sender's second run is told by its text,
   // and what one was read is never counted for another. Records of one text are judged together.
-  const outs = peerOuts(senders), byText = Map.groupBy(outs, (o) => o.text), byToken = Map.groupBy(outs, (o) => o.text.split('.')[0])
+  const byText = Map.groupBy(outs, (o) => o.text), byToken = Map.groupBy(outs, (o) => o.text.split('.')[0])
   const near = (token) => events.filter((e) => e.token === token || Math.abs(e.at - sent.get(token).at) < 12000 && [sent.get(token).to, sent.get(token).from, 'daemon'].includes(e.id)).map((e) => e.step)
   const inRecord = (id, mid) => fileJson(`${DATA}/sessions/${id}/peers/in/${mid}.json`)
   const why = (text, list = []) => { const token = text.split('.')[0]; return { text, ...sent.get(token), states: list.map((o) => o.state), mids: list.map((o) => o.mid), read: read.get(text) ?? 0, near: near(token) } }
