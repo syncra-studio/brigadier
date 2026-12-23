@@ -6,7 +6,15 @@
   /** A picture this wide or high opens large at a press; a smaller one, an icon or a logo, is part of what it's in. */
   const OPENS = 120;
   const SKIPPED = ["hidden", "submit", "button", "reset", "image", "file", "password"];
+  /** The longest a page may take to settle before its height is told, and how long a value glides. */
+  const SETTLE_MS = 1200;
+  const GLIDE_MS = 250;
+  const NUMBER = /-?\d[\d,]*(?:\.\d+)?/;
   const root = document.documentElement;
+  /** Loaded on its own, out of sight, to be looked over before the user sees it (crates/cli/src/draw.rs). */
+  const looked = location.protocol === "mockup:" && parent === window;
+  const coarse = matchMedia("(pointer: coarse)");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
   const post = (type, more) => parent.postMessage({ brigadier: 1, type, ...more }, "*");
 
   const extra = new Map();
@@ -17,7 +25,10 @@
   const errors = new Map();
   let errorCount = 0;
   let fields = {};
+  /** The tab picked in each tablist, in the page's order. */
+  let tabs = [];
   let loaded = false;
+  let settled = false;
   let locked = false;
   let viewer = false;
   let checked = false;
@@ -148,7 +159,9 @@
   const openable = () => {
     for (const each of document.images) {
       const { width, height } = each.getBoundingClientRect();
-      const opens = viewer && Math.max(width, height) >= OPENS && !each.closest("button, a");
+      // One in a part that is hidden counts by its own size; one in a row is there to be looked at.
+      const large = Math.max(width || each.naturalWidth, height || each.naturalHeight) >= OPENS || each.closest("[data-snap]");
+      const opens = Boolean(viewer && large && !each.closest("button, a"));
       if (opens === each.hasAttribute("data-opens")) continue;
       each.toggleAttribute("data-opens", opens);
       if (opens) Object.assign(each, { tabIndex: 0, role: "button" });
@@ -164,10 +177,306 @@
     post("picture", { at, images: all.map(({ alt, src }) => ({ name: alt.slice(0, 200), url: src })) });
   };
 
+  /** The words shown over what is pointed at or focused: a [data-tip], or a point of a chart. */
+  const tip = Object.assign(document.createElement("div"), { id: "brigadier-tip", className: "tip", popover: "manual", role: "tooltip" });
+  let tipped = null;
+  const clamp = (low, value, high) => Math.max(low, Math.min(value, high));
+  /** Shows the tip where `at` says, given its size; kept inside the page. */
+  const showTip = (at) => {
+    if (!tip.isConnected) root.append(tip);
+    if (!tip.matches(":popover-open")) tip.showPopover();
+    const { width, height } = tip.getBoundingClientRect();
+    const [x, y] = at(width, height);
+    tip.attributeStyleMap.set("left", CSS.px(clamp(0, x, root.clientWidth - width)));
+    tip.attributeStyleMap.set("top", CSS.px(clamp(0, y, innerHeight - height)));
+  };
+  const hideTip = () => {
+    if (tip.matches(":popover-open")) tip.hidePopover();
+    tipped?.removeAttribute("aria-describedby");
+    tipped = null;
+  };
+  const tipFor = (node) => {
+    const on = node?.closest?.("[data-tip]");
+    if (on === tipped && on) return;
+    hideTip();
+    if (!on?.dataset.tip) return;
+    tipped = on;
+    tip.textContent = on.dataset.tip;
+    on.setAttribute("aria-describedby", tip.id);
+    const box = on.getBoundingClientRect();
+    showTip((width, height) => [box.left + (box.width - width) / 2, box.top >= height ? box.top - height : box.bottom]);
+  };
+
+  const listOf = (tab) => tab?.closest("[role=tablist]");
+  const tabsOf = (list) => [...list.querySelectorAll("[role=tab]")].filter((tab) => listOf(tab) === list);
+  const picked = (tab) => tab.ariaSelected === "true";
+  const panelOf = (tab) => document.getElementById(tab.getAttribute("aria-controls") ?? "");
+  /** The row a panel sits in, where picking its tab scrolls to it instead of hiding the others. */
+  const rowOf = (panel) => panel?.parentElement?.closest("[data-snap]");
+  /** Scrolls `row` alone, never the chat around the page. */
+  const bring = (row, el) => {
+    const [a, b] = [row, el].map((each) => each.getBoundingClientRect());
+    row.scrollTo({ left: row.scrollLeft + b.left - a.left - (a.width - b.width) / 2 });
+  };
+  const pick = (tab, scrolls = true) => {
+    const list = listOf(tab);
+    for (const each of tabsOf(list)) {
+      const on = each === tab;
+      each.ariaSelected = String(on);
+      each.tabIndex = on ? 0 : -1;
+      const panel = panelOf(each);
+      const row = rowOf(panel);
+      if (panel && !row) panel.hidden = !on;
+      else if (row && on && scrolls) bring(row, panel);
+    }
+    if (list.scrollWidth > list.clientWidth) bring(list, tab);
+  };
+  /** The user's own pick: the page hears it as a change of the tab. */
+  const choose = (tab, scrolls) => {
+    if (picked(tab)) return;
+    pick(tab, scrolls);
+    tab.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const step = (event) => {
+    const tab = event.target.closest?.("[role=tab]");
+    if (!listOf(tab) || event.defaultPrevented) return;
+    const all = tabsOf(listOf(tab));
+    const at = all.indexOf(tab);
+    const to = { ArrowLeft: at - 1, ArrowUp: at - 1, ArrowRight: at + 1, ArrowDown: at + 1, Home: 0, End: all.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const next = all.at(to % all.length);
+    next.focus({ preventScroll: true });
+    choose(next);
+  };
+  let rested = 0;
+  /** A row the user scrolled picks the tab of the part it rests on. */
+  const rest = ({ target: row }) => {
+    if (!row.matches?.("[data-snap]")) return;
+    clearTimeout(rested);
+    rested = setTimeout(() => {
+      const parts = [...document.querySelectorAll("[role=tab]")].filter((tab) => listOf(tab) && rowOf(panelOf(tab)) === row);
+      if (!parts.length) return;
+      const { left, width } = row.getBoundingClientRect();
+      const far = (tab) => {
+        const box = panelOf(tab).getBoundingClientRect();
+        return Math.abs(box.left + box.width / 2 - left - width / 2);
+      };
+      const ends = row.scrollLeft < 2 ? parts[0] : row.scrollLeft + row.clientWidth > row.scrollWidth - 2 ? parts.at(-1) : null;
+      choose(ends ?? parts.reduce((best, tab) => (far(tab) < far(best) ? tab : best)), false);
+    }, 120);
+  };
+
+  /** What each gliding `draw` shows now, and the run that moves it. */
+  const glides = new WeakMap();
+  /** Calls `draw` with numbers on their way from what it last got to `to`: one number, or a list of them. */
+  const glide = (draw, to) => {
+    const was = glides.get(draw);
+    const from = was?.now;
+    const one = typeof to === "number";
+    const run = { now: from };
+    glides.set(draw, run);
+    const put = (value) => {
+      run.now = value;
+      draw(value);
+    };
+    if (from === undefined || still.matches || looked || (!one && from.length !== to.length)) return put(to);
+    const start = performance.now();
+    const frame = (time) => {
+      if (glides.get(draw) !== run) return;
+      const past = clamp(0, (time - start) / GLIDE_MS, 1);
+      if (past === 1) return put(to);
+      const part = 1 - (1 - past) ** 3;
+      const mid = (a, b) => a + (b - a) * part;
+      put(one ? mid(from, to) : to.map((value, i) => mid(from[i], value)));
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  };
+  /** The words in each [data-ease], as the page or a glide last wrote them, and what writes them. */
+  const eased = new WeakMap();
+  const amount = (value) => Number(NUMBER.exec(value)?.[0].replaceAll(",", "") ?? NaN);
+  /** A new number in a [data-ease] counts there from the old one; other words change at once. */
+  const easeText = (el) => {
+    const now = el.textContent;
+    const old = eased.get(el);
+    if (old?.words === now || el.childElementCount) return;
+    const [from, to] = [amount(old?.words ?? ""), amount(now)];
+    const words = { words: now };
+    eased.set(el, words);
+    if (Number.isNaN(from) || Number.isNaN(to) || old.words.replace(NUMBER, "") !== now.replace(NUMBER, "")) return;
+    const [number] = NUMBER.exec(now);
+    const digits = number.split(".")[1]?.length ?? 0;
+    const draw = (value) => {
+      if (eased.get(el) !== words) return;
+      words.words = value === to ? now : now.replace(NUMBER, value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: number.includes(",") }));
+      el.textContent = words.words;
+    };
+    glide(draw, from);
+    glide(draw, to);
+  };
+
+  /** Round numbers from under `from` to over `to`, some `count` steps apart. */
+  const ticksOf = (from, to, count) => {
+    const rough = (to - from || Math.abs(to) || 1) / Math.max(1, count);
+    const ten = 10 ** Math.floor(Math.log10(rough));
+    const step = ten * [1, 2, 2.5, 5, 10].find((n) => n * ten > rough * 0.999);
+    const first = Math.floor(from / step + 1e-9);
+    const last = Math.max(first + 1, Math.ceil(to / step - 1e-9));
+    return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
+  };
+  const escaped = (value) => Object.assign(document.createElement("p"), { textContent: value }).innerHTML;
+  /** A chart's scales, axes, size and tip; what is drawn between them is the page's own (guide-charts.txt). */
+  const chart = (where, { x, y, height, left, right = 12, words = (value) => value.toLocaleString(), draw, tip: told, label }) => {
+    let svg = typeof where === "string" ? document.querySelector(where) : where;
+    if (!svg) throw new Error(`brigadier.chart: nothing in the page matches ${where}`);
+    if (!(svg instanceof SVGSVGElement)) svg = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+    const high = height ?? (Number(svg.getAttribute("height")) || 240);
+    const top = 10;
+    const bottom = high - 26;
+    let at = null;
+    let c = null;
+    const render = () => {
+      const width = svg.parentElement.clientWidth;
+      // In a part that is hidden; drawn once it shows.
+      if (!width) return;
+      const names = typeof x === "function" ? x() : x;
+      const values = [typeof y === "function" ? y() : y].flat(Infinity);
+      const range = values[0]?.to === undefined ? { from: Math.min(0, ...values.filter(Number.isFinite)), to: Math.max(...values.filter(Number.isFinite)) } : values[0];
+      const rows = ticksOf(range.from, range.to, range.ticks ?? 5);
+      const from = left ?? Math.max(...rows.map((row) => String(words(row)).length)) * 7 + 12;
+      const to = width - right;
+      const scaled = names.every((name) => typeof name === "number");
+      const [least, most] = scaled ? [Math.min(...names), Math.max(...names)] : [0, names.length];
+      const along = (value) => from + ((value - least) / (most - least || 1)) * (to - from);
+      const slot = (to - from) / names.length;
+      const xOf = (i) => (scaled ? along(names[i]) : along(i + 0.5));
+      const yOf = (value) => bottom - ((value - rows[0]) / (rows.at(-1) - rows[0])) * (bottom - top);
+      const points = (list) => list.map((value, i) => (value == null ? null : `${xOf(i).toFixed(1)},${yOf(value).toFixed(1)}`));
+      const line = (list) => points(list).map((point, i, all) => (point ? `${i && all[i - 1] ? "L" : "M"}${point}` : "")).join("");
+      let bars = false;
+      c = {
+        width, height: high, left: from, right: to, top, bottom, slot, at,
+        x: xOf, y: yOf, along, line,
+        area: (list, base = list.map(() => Math.max(0, rows[0]))) => `M${points(list).join("L")}L${points(base).reverse().join("L")}Z`,
+        bar(i, value, { from: start = Math.max(0, rows[0]), part = 0, parts = 1 } = {}) {
+          bars = true;
+          const room = Math.min(slot * 0.72, 56 * parts);
+          const wide = room / parts - (parts > 1 ? 2 : 0);
+          const x0 = xOf(i) - room / 2 + part * (room / parts) + (parts > 1 ? 1 : 0);
+          const [y0, y1] = [yOf(start), yOf(value)];
+          const round = Math.min(4, wide / 2, Math.abs(y0 - y1)) * Math.sign(y0 - y1);
+          const turn = Math.abs(round);
+          return `M${x0},${y0}V${y1 + round}q0,${-round} ${turn},${-round}H${x0 + wide - turn}q${turn},0 ${turn},${round}V${y0}Z`;
+        },
+        /** Heights moved apart, so the names at them don't touch. */
+        spread(list, gap = 16) {
+          const out = [...list];
+          const order = list.map((_, i) => i).sort((a, b) => list[a] - list[b]);
+          order.forEach((i, n) => n && (out[i] = Math.max(out[i], out[order[n - 1]] + gap)));
+          const over = Math.max(0, out[order.at(-1)] - bottom);
+          return out.map((value) => value - over);
+        },
+      };
+      const marks = [draw(c)].flat(Infinity).join("");
+      const longest = Math.max(...names.map((name) => String(name).length)) * 6.8 + 12;
+      const every = Math.ceil(longest / slot);
+      const under = scaled
+        ? ticksOf(least, most, Math.floor((to - from) / 90)).filter((tick) => tick >= least && tick <= most).map((tick) => [along(tick), tick.toLocaleString()])
+        : names.map((name, i) => [xOf(i), name]).filter((_, i) => i % every === 0);
+      const pointed = at === null ? "" : bars ? `<rect class="pointed" x="${xOf(at) - slot / 2}" y="${top}" width="${slot}" height="${bottom - top}"/>` : `<path class="pointer" d="M${xOf(at)},${top}V${bottom}"/>`;
+      svg.setAttribute("width", width);
+      svg.setAttribute("height", high);
+      svg.innerHTML =
+        rows.map((row) => `<path class="${row === Math.max(0, rows[0]) ? "axis" : "rule"}" d="M${from},${yOf(row)}H${to}"/><text x="${from - 10}" y="${yOf(row) + 4}" text-anchor="end">${escaped(words(row))}</text>`).join("") +
+        pointed + marks +
+        under.map(([place, name]) => `<text x="${place}" y="${high - 6}" text-anchor="middle">${escaped(name)}</text>`).join("");
+    };
+    const point = (i) => {
+      const next = i === null ? null : clamp(0, i, (typeof x === "function" ? x() : x).length - 1);
+      if (next === at) return;
+      at = next;
+      render();
+      const text = at === null ? null : told?.(at);
+      if (!text) return hideTip();
+      hideTip();
+      tip.innerHTML = text;
+      const box = svg.getBoundingClientRect();
+      const place = box.left + c.x(at);
+      showTip((width) => [place + 12 + width > root.clientWidth ? place - 12 - width : place + 12, box.top + top]);
+    };
+    const near = ({ clientX }) => {
+      const place = clientX - svg.getBoundingClientRect().left;
+      const all = (typeof x === "function" ? x() : x).map((_, i) => Math.abs(c.x(i) - place));
+      point(all.indexOf(Math.min(...all)));
+    };
+    if (label) svg.setAttribute("aria-label", label);
+    svg.setAttribute("role", "img");
+    svg.classList.add("chart");
+    if (told) {
+      svg.setAttribute("tabindex", 0);
+      svg.addEventListener("pointerdown", near);
+      svg.addEventListener("pointermove", near);
+      svg.addEventListener("pointerleave", ({ pointerType }) => pointerType === "mouse" && point(null));
+      svg.addEventListener("blur", () => point(null));
+      svg.addEventListener("keydown", (event) => {
+        const last = (typeof x === "function" ? x() : x).length - 1;
+        const to = { ArrowLeft: (at ?? last + 1) - 1, ArrowRight: (at ?? -1) + 1, Home: 0, End: last }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        point(to);
+      });
+    }
+    render();
+    let was = svg.parentElement.clientWidth;
+    new ResizeObserver(() => {
+      if (was === svg.parentElement.clientWidth) return;
+      was = svg.parentElement.clientWidth;
+      render();
+    }).observe(svg.parentElement);
+    return { draw: render };
+  };
+
+  /** Makes the page's attributes work, also on parts a script builds later. */
+  const wired = new WeakSet();
+  const wire = () => {
+    [...document.querySelectorAll("[role=tablist]")].forEach((list, index) => {
+      const all = tabsOf(list);
+      if (!all.length || (wired.has(list) && all.some((tab) => picked(tab) && tab.tabIndex === 0))) return;
+      wired.add(list);
+      pick(all[tabs[index]] ?? all.find(picked) ?? all[0]);
+      delete tabs[index];
+    });
+    for (const el of document.querySelectorAll("[data-tip]:not([tabindex])")) if (el.tabIndex < 0 && !el.closest("a, button, label")) el.tabIndex = 0;
+    document.querySelectorAll("[data-ease]").forEach(easeText);
+  };
+
+  /** What sticks out of the page or lies on other words, told where the app looks it over. */
+  const lookOver = () => {
+    const edge = document.body.getBoundingClientRect();
+    const name = (el) => `<${el.localName}${el.id ? ` id="${el.id}"` : ""}${el.getAttribute("class") ? ` class="${el.getAttribute("class")}"` : ""}>${text(el) ? ` "${text(el).slice(0, 40)}"` : ""}`;
+    const scrolled = (el) => {
+      for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) if (getComputedStyle(up).overflowX !== "visible") return true;
+      return false;
+    };
+    const out = [...document.body.querySelectorAll("*")].filter((el) => {
+      const { left, right, width } = el.getBoundingClientRect();
+      return width && el.checkVisibility({ opacityProperty: true }) && (right > edge.right + 1 || left < edge.left - 1) && !scrolled(el);
+    });
+    // The innermost says what to fix.
+    for (const el of out.filter((each) => !out.some((other) => other !== each && each.contains(other))).slice(0, 5)) {
+      const { left, right } = el.getBoundingClientRect();
+      console.error(`${name(el)} goes ${Math.round(Math.max(right - edge.right, edge.left - left))} px past the page's edge`);
+    }
+    const labels = [...document.querySelectorAll("svg text")].slice(0, 200).map((el) => [el, el.getBoundingClientRect()]).filter(([, box]) => box.width);
+    const hits = labels.flatMap(([a, one], i) => labels.slice(i + 1).filter(([, two]) => one.left + 1 < two.right && two.left + 1 < one.right && one.top + 3 < two.bottom && two.top + 3 < one.bottom).map(([b]) => `The words "${text(a)}" and "${text(b)}" lie on each other`));
+    for (const hit of hits.slice(0, 5)) console.error(hit);
+  };
+
   const size = () => {
     root.toggleAttribute("data-narrow", innerWidth < NARROW);
-    // Out of view it has no height to tell.
-    if (!document.body?.checkVisibility()) return;
+    // Out of view it has no height to tell, and before it settles only a wrong one.
+    if (!settled || !document.body?.checkVisibility()) return;
     openable();
     // With the room a sideways scrollbar takes.
     tell("height", { px: Math.ceil(document.body.getBoundingClientRect().height) + Math.max(0, innerHeight - root.clientHeight), wide: Boolean(document.querySelector(".full")) });
@@ -175,6 +484,7 @@
 
   const sync = () => {
     waiting = 0;
+    wire();
     // A page the app has put out of view has nothing visible to read.
     if (locked || !document.body.checkVisibility()) return;
     restore(controls());
@@ -202,7 +512,7 @@
     for (const name of errors.keys()) if (!found.has(name)) showError(name, [], "");
     for (const [name, each] of extra) values.push({ name, ...each });
     tell("values", { values, valid });
-    const now = JSON.stringify({ fields: { ...state, ...fields }, saved: brigadier.saved });
+    const now = JSON.stringify({ fields: { ...state, ...fields }, saved: brigadier.saved, tabs: [...document.querySelectorAll("[role=tablist]")].map((list) => tabsOf(list).findIndex(picked)) });
     if (sent.kept === undefined) sent.kept = now;
     // shortcut: words past the cap aren't kept over a reload; they are still sent.
     if (sent.kept === now || new TextEncoder().encode(now).length > STATE_BYTES) return;
@@ -220,6 +530,7 @@
       const kept = JSON.parse(state);
       fields = kept.fields ?? {};
       brigadier.saved = kept.saved ?? null;
+      tabs = Array.isArray(kept.tabs) ? kept.tabs : [];
       loaded = true;
     } catch {
       // Not a state of ours: the page starts fresh.
@@ -250,6 +561,8 @@
       const words = String(text ?? "").trim();
       if (words) post("ask", { text: words });
     },
+    glide,
+    chart,
   };
 
   load(window.name);
@@ -261,6 +574,32 @@
   addEventListener("click", view);
   addEventListener("keydown", (event) => (event.key === "Enter" || event.key === " ") && view(event));
   for (const type of ["input", "change", "click", "keyup"]) addEventListener(type, later);
+  addEventListener("click", ({ target }) => {
+    const tab = target.closest?.("[role=tab]");
+    if (listOf(tab)) choose(tab);
+    // A finger has no hover: a press shows the tip, the next one elsewhere takes it away.
+    if (coarse.matches) tipFor(target);
+  });
+  addEventListener("keydown", step);
+  addEventListener("scroll", rest, true);
+  addEventListener("pointerover", ({ pointerType, target }) => pointerType === "mouse" && (tipped || target.closest?.("[data-tip]")) && tipFor(target));
+  addEventListener("pointerout", ({ relatedTarget }) => !relatedTarget && tipped && hideTip());
+  addEventListener("focusin", ({ target }) => target.matches(":focus-visible") && tipFor(target));
+  addEventListener("focusout", () => tipped && hideTip());
+  addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const own = document.querySelector(":modal, :popover-open:not(.tip)");
+    hideTip();
+    // Once the page has had it: the app may close the large view it shows this page in.
+    setTimeout(() => event.defaultPrevented || own || post("escape"));
+  });
+
+  const started = Promise.withResolvers();
+  const settle = () => {
+    if (settled) return;
+    settled = true;
+    size();
+  };
 
   addEventListener("message", ({ source, data }) => {
     if (source !== parent || data?.brigadier !== 1) return;
@@ -272,6 +611,7 @@
       // The app waits for values after init, also when nothing changed.
       delete sent.values;
       sync();
+      started.resolve();
     } else if (data.type === "theme") paint(data.theme);
     else if (data.type === "check") {
       checked = true;
@@ -284,14 +624,22 @@
   });
 
   addEventListener("DOMContentLoaded", () => {
-    new MutationObserver(later).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "style", "open", "required"] });
+    new MutationObserver(later).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled", "class", "style", "open", "required", "data-tip"] });
     // Also as the app puts the page back in view: what it couldn't read there is read now.
     new ResizeObserver(() => {
       size();
       later();
     }).observe(document.body);
+    // Counted from here on, so what the page starts with isn't.
+    sync();
     post("ready");
     size();
-    sync();
+    // Its height is told once, whole: its theme is on and the pictures at its start are drawn.
+    const drawn = [...document.images].filter((each) => each.loading !== "lazy" && each.checkVisibility()).slice(0, 12).map((each) => each.decode().catch(() => undefined));
+    void Promise.all([looked || started.promise, ...drawn]).then(settle);
+    setTimeout(settle, SETTLE_MS);
+    if (!looked) return;
+    root.toggleAttribute("data-looked", true);
+    addEventListener("load", () => setTimeout(lookOver, 200));
   });
 })();

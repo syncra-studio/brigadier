@@ -30,7 +30,9 @@ export type FromPage =
   | { type: "state"; state: string }
   /** The user asked to see one of the page's pictures larger. */
   | { type: "picture"; at: number; images: DrawPicture[] }
-  | { type: "wheel"; x: number; y: number };
+  | { type: "wheel"; x: number; y: number }
+  /** Esc, pressed in the page and of no use to it: all it does is close its own large view. */
+  | { type: "escape" };
 /** `pictures`: the app can show one larger. */
 export type ToPage = { type: "init"; state: string | null; theme: DrawTheme; pictures?: boolean } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" };
 
@@ -88,6 +90,8 @@ export function fromPage(data: unknown): FromPage | null {
     }
     case "wheel":
       return Number.isFinite(said.x) && Number.isFinite(said.y) ? { type: "wheel", x: said.x as number, y: said.y as number } : null;
+    case "escape":
+      return { type: "escape" };
     default:
       return null;
   }
@@ -99,6 +103,9 @@ export const drawFailedArgs = (session: string, drawing: string, rev: number, er
 
 export const DRAW_WORDS = {
   drawing: (title: string, again: boolean) => `Drawing ${title}${again ? " again" : ""}`,
+  making: "Drawing…",
+  large: "Open large",
+  close: "Close",
   failed: "The drawing didn’t work this time.",
   /** What Try again says to the agent, as the user's message. */
   again: (title: string) => `The drawing “${title}” didn’t work. Draw it again.`,

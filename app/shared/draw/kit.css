@@ -39,7 +39,7 @@ section,
   align-self: start;
 }
 /* A page wrapped in one plain div keeps the same room between its parts. */
-body > div:not([class]) > :not(style, script, [hidden]) ~ :is(div, p, h2, h3, table, svg, form, section, fieldset, ul, ol, figure, .field) {
+body > div:not([class], [data-snap], [role]) > :not(style, script, [hidden]) ~ :is(div, p, h2, h3, table, svg, form, section, fieldset, ul, ol, figure, .field) {
   margin-block-start: calc(var(--spacing) * 4);
 }
 
@@ -70,6 +70,9 @@ figcaption {
   font-size: var(--text-xs);
   font-weight: var(--font-weight-normal);
   line-height: var(--text-xs--line-height);
+}
+figcaption {
+  margin-block-start: calc(var(--spacing) * 1.5);
 }
 .muted {
   color: var(--color-muted-foreground);
@@ -489,7 +492,7 @@ label:is(.segmented > *) {
   background: transparent;
   color: var(--color-foreground);
 }
-.segmented > :is([aria-pressed="true"], :has(:checked)):is(button, label) {
+.segmented > :is([aria-pressed="true"], [aria-selected="true"], :has(:checked)):is(button, label) {
   background: var(--color-fill-hover);
   color: var(--color-foreground);
 }
@@ -504,6 +507,39 @@ label:is(.segmented > *) {
 :is(.segmented > label, .choice):has(:focus-visible) {
   outline: var(--focus-ring-width) solid var(--color-ring);
   outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+/* Tabs: buttons that switch parts of the page (kit.js), or small pictures that switch a big one. */
+[role="tablist"]:not(.segmented, [data-snap]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing);
+}
+[role="tab"]:not(.segmented > *) {
+  background: transparent;
+  color: var(--color-muted-foreground);
+}
+[role="tab"]:not(.segmented > *):is(:hover, [aria-selected="true"]) {
+  color: var(--color-foreground);
+}
+[role="tab"][aria-selected="true"]:not(.segmented > *, :has(img)) {
+  background: var(--color-fill-active);
+}
+[role="tab"]:has(img) {
+  min-block-size: 0;
+  isolation: isolate;
+  overflow: clip;
+  border-radius: var(--radius-control);
+  padding: 0;
+}
+[role="tab"][aria-selected="true"]:has(img) {
+  outline: var(--focus-ring-width) solid var(--color-foreground);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+/* Over the picture, which would hide a line drawn inside its button. */
+[role="tab"] > img {
+  position: relative;
+  z-index: -1;
 }
 
 /* A choice with a line about it: a label around a radio or checkbox, or a button. */
@@ -648,6 +684,143 @@ img[data-opens] {
   cursor: zoom-in;
 }
 
+/* A row that scrolls sideways and rests on its parts. data-snap says how many show at once, 1.2 if nothing: what is
+   over a whole number is how much of the next one peeks in. A part with a width of its own keeps it. */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0;
+}
+@keyframes fade-start {
+  to {
+    --fade-start: calc(var(--spacing) * 10);
+  }
+}
+@keyframes fade-end {
+  to {
+    --fade-end: calc(var(--spacing) * 10);
+  }
+}
+[data-snap] {
+  --gap: calc(var(--spacing) * 3);
+  display: flex;
+  min-inline-size: 0;
+  flex-shrink: 0;
+  gap: var(--gap);
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  scroll-behavior: smooth;
+  scroll-snap-type: inline mandatory;
+  scrollbar-width: none;
+  anchor-name: --row;
+  anchor-scope: --row;
+  /* An edge fades while there is more past it. */
+  mask: linear-gradient(to right, transparent, var(--color-foreground) var(--fade-start)), linear-gradient(to left, transparent, var(--color-foreground) var(--fade-end));
+  mask-composite: intersect;
+  animation: fade-start auto var(--ease-enter) both, fade-end auto var(--ease-enter) reverse both;
+  animation-timeline: scroll(self inline);
+}
+:where([data-snap] > *) {
+  inline-size: calc(var(--spacing) * 64);
+  min-inline-size: 0;
+  flex-shrink: 0;
+  scroll-snap-align: start;
+}
+:where([data-snap]:is([data-snap^="3"], [data-snap^="4"], [data-snap^="5"], [data-snap^="6"], [data-snap^="7"], [data-snap^="8"]) > *) {
+  inline-size: calc(var(--spacing) * 28);
+}
+@supports (inline-size: calc-size(stretch, size)) and (scale: attr(data-snap type(<number>), 1)) {
+  [data-snap] {
+    --show: attr(data-snap type(<number>), 1.2);
+  }
+  /* Half as many when narrow, with a peek unless it was one alone. */
+  :root[data-narrow] [data-snap] {
+    --show: min(attr(data-snap type(<number>), 1.2), max(1.15, attr(data-snap type(<number>), 1.2) / 2));
+  }
+  :where([data-snap] > *) {
+    inline-size: calc-size(stretch, (size - var(--gap) * (round(up, var(--show), 1) - 1)) / var(--show));
+  }
+}
+[data-snap]::scroll-button(*) {
+  position: absolute;
+  position-anchor: --row;
+  position-area: center;
+  display: grid;
+  inline-size: var(--spacing-control-md);
+  block-size: var(--spacing-control-md);
+  place-items: center;
+  margin-inline: calc(var(--spacing) * 2);
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-image-viewer-button);
+  color: var(--color-foreground);
+  font-size: var(--text-lg);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--default-transition-duration) var(--ease-standard);
+}
+[data-snap]::scroll-button(inline-start) {
+  justify-self: start;
+  content: "←" / "Back";
+}
+[data-snap]::scroll-button(inline-end) {
+  justify-self: end;
+  content: "→" / "More";
+}
+[data-snap]:is(:hover, :focus-within)::scroll-button(*),
+[data-snap]::scroll-button(*):focus-visible {
+  opacity: 1;
+}
+[data-snap]::scroll-button(*):disabled {
+  visibility: hidden;
+}
+
+/* The words over what is pointed at or focused: kit.js shows them for a data-tip and for a chart's points. */
+.tip {
+  inset: auto;
+  max-inline-size: calc(var(--spacing) * 72);
+  margin: calc(var(--spacing) * 1.5) 0;
+  border: thin solid var(--color-popover-edge);
+  border-radius: var(--radius-control);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-tooltip);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  pointer-events: none;
+  white-space: pre-line;
+}
+.tip .legend {
+  flex-direction: column;
+}
+.tip .legend b {
+  margin-inline-start: auto;
+  padding-inline-start: calc(var(--spacing) * 4);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A new size, place or colour glides. */
+[data-ease] {
+  transition: var(--duration-fold) var(--ease-enter);
+  transition-property: width, height, inset, flex, translate, scale, rotate, opacity, color, background-color, fill, stroke, stroke-dasharray, stroke-dashoffset, d, r, cx, cy, x, y;
+}
+
+/* A product's own screen, with that product's own colours, and nothing of them past its edge. */
+.screen {
+  isolation: isolate;
+  overflow: clip;
+  border: thin solid var(--color-divider);
+  border-radius: var(--radius-surface);
+}
+
 /* Drawing. The four chart colours in the app's order, and the quiet one for what isn't the point. */
 svg {
   display: block;
@@ -706,6 +879,28 @@ i[class*="bg-"] {
   display: block;
   block-size: calc(var(--spacing) * 4);
   border-radius: var(--radius-xs);
+}
+.area-1 { fill: var(--color-toggle-on); }
+.area-2 { fill: var(--color-group-grey); }
+.area-3 { fill: var(--color-group-pink); }
+.area-4 { fill: var(--color-group-orange); }
+:is(.area-1, .area-2, .area-3, .area-4) {
+  fill-opacity: 0.14;
+}
+/* What brigadier.chart draws by itself. */
+.chart {
+  touch-action: pan-y;
+}
+.axis,
+.pointer {
+  fill: none;
+  stroke: var(--color-input);
+}
+.pointer {
+  stroke: var(--color-timeline-past);
+}
+.pointed {
+  fill: var(--color-fill-subtle);
 }
 .legend {
   display: flex;
@@ -811,6 +1006,17 @@ i[class*="bg-"] {
   content: "";
 }
 
+/* Looked over by the app before the user sees it, as wide as it is in the chat (crates/cli/src/draw.rs). */
+:root[data-looked] {
+  background: var(--color-background);
+}
+:root[data-looked] body {
+  max-inline-size: var(--container-reading);
+}
+:root[data-looked][data-narrow] body {
+  max-inline-size: calc(var(--spacing) * 80);
+}
+
 /* A finger needs more room, and iOS zooms into a field with smaller type. */
 @media (pointer: coarse) {
   button:not(.segmented > *, th > *),
@@ -821,6 +1027,10 @@ i[class*="bg-"] {
   .segmented > * {
     min-block-size: var(--spacing-control-md);
   }
+  /* A finger scrolls. */
+  [data-snap]::scroll-button(*) {
+    display: none;
+  }
   input,
   select,
   textarea {
@@ -828,11 +1038,16 @@ i[class*="bg-"] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
+  :not([data-snap]),
   ::before,
   ::after {
+    scroll-behavior: auto !important;
     animation-duration: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0s !important;
+  }
+  /* Its fades follow the scroll, not a clock. */
+  [data-snap] {
+    scroll-behavior: auto;
   }
 }

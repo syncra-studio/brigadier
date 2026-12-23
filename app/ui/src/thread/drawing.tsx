@@ -7,15 +7,18 @@ import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
+import { TooltipIconButton } from "../components/icon-button";
 import { viewImage } from "../components/image-viewer";
 import { SettingsCard } from "../components/settings-card";
 import { useRowState } from "../daemon";
+import { Expand } from "../icons";
 import { daemonRun, failure } from "../session/composer";
 import { sendMessage, useOnItsWay } from "../session/sent";
 import { useSettings } from "../settings/api";
 import { AnsweredCard } from "./drawing-answer";
-import { DrawingFrame, pressedIn, tell, wideOf } from "./drawing-frame";
+import { DrawingFrame, pressedIn, Room, tell, wideOf } from "./drawing-frame";
 import type { Item } from "./item";
+import { KeptHold } from "./kept";
 
 type Row = { item: Extract<Item, { kind: "drawing" }> };
 
@@ -63,7 +66,9 @@ export function DrawingRow({ item }: Row) {
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
   const src = `mockup://${session}/${drawing}/${rev}`;
-  const [wide, setWide] = useState(() => wideOf(src));
+  const [wide, setWide] = useState(() => wideOf(key));
+  const [large, setLarge] = useState(false);
+  const hold = useContext(KeptHold);
   const frame = useRef<HTMLIFrameElement>(null);
 
   const box = useRef<HTMLDivElement>(null);
@@ -81,7 +86,7 @@ export function DrawingRow({ item }: Row) {
   }
   if (item.failed || (rev > 0 && broken === rev)) return off && rev === 0 ? null : <Failed item={item} session={able} />;
   // Turned off while one was being drawn: nothing new shows.
-  if (rev === 0 || !session) return off ? null : <Making>{D.drawing(title, false)}</Making>;
+  if ((rev === 0 || !session) && off) return null;
 
   const fail = (error: string) => {
     setBroken(rev);
@@ -96,20 +101,6 @@ export function DrawingRow({ item }: Row) {
     } else if (said.type === "ask" && able) void pressedIn(frame.current).then((pressed) => pressed && void sendMessage(daemonRun, able, said.text));
     else if (said.type === "picture") void pressedIn(frame.current).then((pressed) => pressed && viewImage(said.images, said.at));
   };
-  const page = (
-    <DrawingFrame key={rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
-  );
-  if (!ask) {
-    return (
-      <div className="py-1.5 text-chat">
-        <section aria-label={title} className="flex w-full min-w-0 flex-col gap-4">
-          <h3 className="text-chat-h3 font-semibold wrap-anywhere text-chat-foreground">{title}</h3>
-          {page}
-        </section>
-      </div>
-    );
-  }
-
   const now = filled?.rev === rev ? filled : undefined;
   const submit = () => {
     if (!able || !now) return;
@@ -118,28 +109,57 @@ export function DrawingRow({ item }: Row) {
       return tell(frame.current, { type: "check" });
     }
     const id = crypto.randomUUID();
+    setLarge(false);
     send?.({ id, kind: "answered", values: now.values, args: drawAnswerArgs(able, drawing, now.values, id) });
   };
   const skip = () => {
     const id = crypto.randomUUID();
+    setLarge(false);
     if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
   };
   let foot: ReactNode = null;
-  if (able) {
+  if (ask && able) {
     foot = (
       <div className="flex min-w-0 items-center gap-1">
         <Button className="max-w-full" disabled={!now} onClick={submit}>{ask}</Button>
         <Button variant="ghost" className="text-muted-foreground" onClick={skip}>{D.skip}</Button>
       </div>
     );
-  } else if (!item.inherited) foot = <p className="text-sm text-muted-foreground">{D.reconnect}</p>;
+  } else if (ask && !item.inherited) foot = <p className="text-sm text-muted-foreground">{D.reconnect}</p>;
+  const error = missing ? <ErrorLine error={D.required} /> : null;
+  const show = (open: boolean) => {
+    hold();
+    setLarge(open);
+  };
+  const expand = rev > 0 && (
+    <TooltipIconButton tooltip={D.large} className="-my-1 opacity-0 group-focus-within/drawing:opacity-100 group-hover/drawing:opacity-100" onClick={() => show(true)}><Expand /></TooltipIconButton>
+  );
+  const page = rev === 0 || !session ? <Room /> : (
+    <DrawingFrame key={rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
+  );
+  if (!ask) {
+    return (
+      <div className="py-1.5 text-chat">
+        <section aria-label={title} className="group/drawing flex w-full min-w-0 flex-col gap-4">
+          <div className="flex items-start gap-4">
+            <h3 className="min-w-0 flex-1 text-chat-h3 font-semibold wrap-anywhere text-chat-foreground">{title}</h3>
+            {expand}
+          </div>
+          {page}
+        </section>
+      </div>
+    );
+  }
   return (
-    <div ref={box} tabIndex={-1} role="group" aria-label={title} className={cx("min-w-0 outline-none", !wide && "max-w-card-narrow")}>
+    <div ref={box} tabIndex={-1} role="group" aria-label={title} className={cx("group/drawing min-w-0 outline-none", !wide && "max-w-card-narrow")}>
       <SettingsCard padded split={false}>
-        <h4 className="text-base font-medium wrap-anywhere">{title}</h4>
+        <div className="flex items-start gap-4">
+          <h4 className="min-w-0 flex-1 text-base font-medium wrap-anywhere">{title}</h4>
+          {expand}
+        </div>
         {page}
-        <ErrorLine error={missing ? D.required : undefined} />
-        {foot}
+        {error}
+        {rev > 0 && foot}
       </SettingsCard>
     </div>
   );
