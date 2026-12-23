@@ -267,9 +267,25 @@ pub fn cut_short(data: &Path, wid: &str, f: &Fold) -> Option<String> {
     (!path_of(data, &l.parent, wid, turn).exists()).then(|| turn.to_string())
 }
 
-/// The message `cid` goes after `turn`'s limit reset, to finish it too: its own turn reports for
-/// both, one result, as a rebirth's fresh turn reports for the one it cut. Moved before it's sent,
-/// as a rebirth's is, so the message never goes with the report left behind.
+/// The turns of `wid` it reports that ended done with no result written yet.
+pub fn unreported(data: &Path, wid: &str, f: &Fold) -> Vec<String> {
+    let Some(l) = link(data, wid) else {
+        return vec![];
+    };
+    let mut turns = reported(&l, f);
+    turns.retain(|t| {
+        f.cids.contains_key(t)
+            && !f.turns().any(|o| &o.id == t)
+            && f.end(t).is_none_or(|e| e.how == "done")
+            && !path_of(data, &l.parent, wid, t).exists()
+    });
+    turns
+}
+
+/// The message `cid` goes after `turn`'s limit reset, or its wait, to finish it too: its own turn
+/// reports for both, one result, as a rebirth's fresh turn reports for the one it cut. At a limit
+/// it's moved before it's sent, as a rebirth's is, so the message never goes with the report left
+/// behind.
 pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std::io::Result<()> {
     let Some(mut l) = link(data, wid) else {
         return Ok(());

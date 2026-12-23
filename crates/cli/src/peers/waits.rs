@@ -119,7 +119,13 @@ pub(crate) fn seen(data: &Path, me: &str, to: &str) {
 
 /// Ends wait `mid`, its row in its sender's thread with it (`phase`: replied | waited).
 pub(super) fn close(data: &Path, mid: &str, phase: &str) {
-    let Some(w) = with(data, |all| all.open.remove(mid)) else {
+    let Some(w) = with(data, |all| {
+        // Nothing more comes for a shell that holds for it.
+        if all.live.get(mid).is_some_and(Option::is_none) {
+            all.live.remove(mid);
+        }
+        all.open.remove(mid)
+    }) else {
         return;
     };
     let _ = fs::remove_file(path(data, &w.me, "waits", mid));
@@ -134,6 +140,10 @@ pub(crate) fn hold(data: &Path, mid: &str, secs: u64, here: &dyn Fn() -> bool) -
     let until = Instant::now() + Duration::from_secs(secs.min(HOLD));
     let w = with(data, |all| {
         let w = all.open.get(mid).cloned()?;
+        // The other's shell holds for this one: it lets go, so its turn goes on and can answer.
+        let open = &all.open;
+        let back = |o: &Wait| o.me == w.to && o.to == w.me;
+        (all.live).retain(|m, got| got.is_some() || !open.get(m).is_some_and(back));
         all.live.insert(mid.into(), None);
         Some(w)
     })?;
@@ -202,7 +212,8 @@ pub(super) fn reports(data: &Path, id: &str, mid: &str) -> io::Result<()> {
 }
 
 /// Whether worker `id` ended its turn to wait on another session, not a worker of its own: its
-/// work isn't done, so its result waits for that, `REPORT_MS` at most.
+/// work isn't done, so its result waits for that, `REPORT_MS` at most, and then for what came of it
+/// to go.
 pub(crate) fn holds(data: &Path, id: &str) -> bool {
     let now = log::now_ms();
     let on: Vec<String> = with(data, |all| {
@@ -210,7 +221,8 @@ pub(crate) fn holds(data: &Path, id: &str) -> bool {
         let live = mine.filter(|w| w.at + REPORT_MS > now);
         live.map(|w| w.to.clone()).collect()
     });
-    on.iter().any(|to| workers::record(data, id, to).is_none())
+    // Read after the waits: one closes only once what came of it is in the queue.
+    on.iter().any(|to| workers::record(data, id, to).is_none()) || queue::answers(data, id)
 }
 
 /// `from`'s message `out` answers message `mid`. Whether its shell took the answer, which then

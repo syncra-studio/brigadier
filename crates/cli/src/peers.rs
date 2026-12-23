@@ -256,9 +256,6 @@ pub(crate) fn send_as(
         }
         _ => queue::waits_for(data, me, to, &out.mid, how == "held"),
     };
-    if let Some(re) = re {
-        waits::close(data, re, "replied");
-    }
     let Some(secs) = wait else {
         let text = format!(
             "Sent to {to}. {said} Its answer comes only if it sends you one; add --wait to hear also if it ends without one."
@@ -349,6 +346,9 @@ fn hand(data: &Path, from: &str, out: &mut Out) -> io::Result<&'static str> {
     })?;
     if how == "held" {
         return Ok(how);
+    }
+    if let Some(re) = &out.re {
+        waits::close(data, re, "replied");
     }
     if how == "queued" {
         rec.state = "queued".into();
