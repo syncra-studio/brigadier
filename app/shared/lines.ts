@@ -36,6 +36,22 @@ export const workKey = (turnId: string) => `work:${turnId}`;
 /** What a running turn's header toggles: its work shut away till it ends, when it folds as any turn [D93]. */
 export const shutKey = (turnId: string) => `shut:${turnId}`;
 
+/** A live block is open by default. Remember an explicit reopen (or a group opened inside it)
+ * under the settled header's id too, so finishing the turn doesn't undo the click. */
+export function toggleLine(was: ReadonlySet<string>, key: string, lines: readonly Line[]): Set<string> {
+  const next = new Set(was);
+  const added = !next.delete(key);
+  if (added) next.add(key);
+  const line = lines.find((line) => line.type === "work" ? line.toggleKey === key : line.id === key);
+  if (line?.type === "work" && key !== line.id) {
+    if (added) next.delete(line.id);
+    else next.add(line.id);
+  } else if (added && line?.type === "group" && line.turn) {
+    next.add(workKey(line.turn.id));
+  }
+  return next;
+}
+
 /**
  * The opened set with these groups and work folds (`ids`, as `lines` has them) open: one shut away (a `shut:` toggle key,
  * a running turn's or a latest stopped one's) by dropping that key, any other by adding its key, as a click would.
