@@ -30,11 +30,13 @@ enum Next {
     Same(String),
     /// Its builder goes on, its Built frame having been in `state`.
     GoOn { wid: String, state: String },
-    /// A new builder for `built`; the design built before, on a change of mind, and its builders.
+    /// A new builder for `built`; the design built before, on a change of mind, and its builders:
+    /// those whose work goes, and those only stopped, their finished build kept.
     Begin {
         built: String,
         was: Option<String>,
         undo: Vec<String>,
+        halt: Vec<String>,
     },
 }
 
@@ -65,15 +67,28 @@ pub(super) fn start(data: &Path, owner: &str, design: &str, by: By) -> Result<St
                 "The builder of \"{name}\" goes on with it. Start none yourself."
             ))
         }
-        Next::Begin { built, was, undo } => {
+        Next::Begin {
+            built,
+            was,
+            undo,
+            mut halt,
+        } => {
             if by == By::Click {
                 answer(&data, &owner, &b, &name);
+            }
+            // One back at work on its finished build: the board needn't know.
+            if !halt.is_empty() {
+                let all = brigadier_frames::procs::all();
+                halt.retain(|w| crate::workers::at_work(&data, w, &all));
+                stop::stop(&data, &owner, &halt);
             }
             if !undo.is_empty() {
                 let (data, owner) = (data.clone(), owner.clone());
                 std::thread::spawn(move || {
                     if let Err(e) = stop::undo(&data, &owner, &undo) {
                         eprintln!("brigadierd: the earlier build in {owner}: {e}");
+                        // Its work stays, but it changes nothing more.
+                        stop::stop(&data, &owner, &undo);
                     }
                 });
             }
@@ -145,6 +160,7 @@ fn mark(data: &Path, b: &mut Board, design: &str, at: u64) -> Result<Next, Strin
                 built: old.id.clone(),
                 was: None,
                 undo: vec![],
+                halt: vec![],
             });
         };
         if let Some(a) = b.agent_mut(&wid) {
@@ -165,12 +181,16 @@ fn mark(data: &Path, b: &mut Board, design: &str, at: u64) -> Result<Next, Strin
         .and_then(|p| b.frame(&p))
         .map(|p| p.name.clone());
     let built = b.frames.iter().filter(|o| o.kind == "built").cloned();
-    let mut undo = Vec::new();
+    let (mut undo, mut halt) = (Vec::new(), Vec::new());
     for old in built.collect::<Vec<_>>() {
+        let on = b.agents.iter().filter(|a| a.frame == old.id);
         // A finished build is kept, for the chat to land or drop.
-        if old.state != "ready" {
-            undo.extend((b.agents.iter().filter(|a| a.frame == old.id)).map(|a| a.id.clone()));
-        }
+        let ids = if old.state == "ready" {
+            &mut halt
+        } else {
+            &mut undo
+        };
+        ids.extend(on.map(|a| a.id.clone()));
         b.remove_frame(&old.id);
     }
     let f = b.frame(design).ok_or(GONE)?.clone();
@@ -198,6 +218,7 @@ fn mark(data: &Path, b: &mut Board, design: &str, at: u64) -> Result<Next, Strin
         built: id,
         was,
         undo,
+        halt,
     })
 }
 

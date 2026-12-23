@@ -433,7 +433,7 @@ pub(in crate::workers) fn write_as(
         }
         write_json(&path, &res)?;
     }
-    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
+    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref().or(error));
     open(data, &l.parent);
     let link_path = dir.join("worker.json");
     if dir.exists()

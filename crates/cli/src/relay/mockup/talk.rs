@@ -1,6 +1,7 @@
 //! What the board says to its agents, and how: the user's words steered into the turn that runs, as
 //! the user's own message to that worker, off the caller's thread.
 
+use crate::workers;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -195,8 +196,21 @@ pub(super) fn steer_as(
         let owner = owner.map(String::from);
         let cid = cid.map(|c| under(c, &wid));
         std::thread::spawn(move || {
+            let builds = workers::link(&data, &wid).is_some_and(|l| l.asked["board"] == "builder");
+            let word = match builds.then(|| workers::board_word(&data, &wid)).transpose() {
+                Ok(word) => word,
+                Err(e) => {
+                    eprintln!("brigadierd: board message to {wid}: {e}");
+                    return owner.iter().for_each(|o| unheard(&data, o, &wid));
+                }
+            };
             let mut args: Vec<String> = ["send", &wid, &words, "--steer"].map(String::from).into();
-            args.extend(cid.into_iter().flat_map(|c| ["--cid".into(), c]));
+            args.extend(
+                word.clone()
+                    .or(cid)
+                    .into_iter()
+                    .flat_map(|c| ["--cid".into(), c]),
+            );
             // Taken, or in its log or queue: it hears it. Else it was refused or never got in.
             let heard = |v: Value| {
                 let r = v["result"].as_str();
@@ -207,6 +221,9 @@ pub(super) fn steer_as(
             let sent = crate::send::message(&data, &args, false);
             if let Err(e) = sent.map_err(|e| e.to_string()).and_then(heard) {
                 eprintln!("brigadierd: board message to {wid}: {e}");
+                if let Some(Err(e)) = word.map(|w| workers::board_unsent(&data, &wid, &w)) {
+                    eprintln!("brigadierd: board message to {wid}: {e}");
+                }
                 if let Some(owner) = owner {
                     unheard(&data, &owner, &wid);
                 }

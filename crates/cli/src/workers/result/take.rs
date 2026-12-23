@@ -174,9 +174,48 @@ pub fn hop(data: &Path, pid: &str, id: &str) -> Option<(u64, u64)> {
 }
 
 /// The turns a worker reports, each followed on as its log says (`on`) [D2041]: what a crash
-/// before `worker.json` moved can't lose.
+/// before `worker.json` moved can't lose. The board's word that joined a turn is in that turn's.
 pub fn reported(l: &Link, f: &Fold) -> Vec<String> {
-    l.report.iter().map(|t| on(f, t)).collect()
+    let joined = |t: &str| t.starts_with(BOARD) && f.cids.contains_key(t) && !own(f, t);
+    (l.report.iter().filter(|t| !joined(t)))
+        .map(|t| on(f, t))
+        .collect()
+}
+
+/// Takes `turn` off what `l` reports, for another turn to report instead. False: it reported none.
+pub(crate) fn hands_on(l: &mut Link, f: &Fold, turn: &str) -> bool {
+    let was = l.report.len();
+    l.report.retain(|r| on(f, r) != turn);
+    l.report.len() != was
+}
+
+/// How the id of a board's word to its builder starts.
+const BOARD: &str = "board-";
+
+/// A new id for the board's word to builder `wid`, set before it's sent: a turn it starts reports
+/// to the lead as the brief's does, and it's no message of the user's own to the worker.
+pub(crate) fn board_word(data: &Path, wid: &str) -> std::io::Result<String> {
+    let cid = format!("{BOARD}{}", crate::control::new_cid());
+    relink(data, wid, |l| {
+        l.report.push(cid.clone());
+        true
+    })?;
+    Ok(cid)
+}
+
+/// The board's word `cid` never got in: nothing waits on it.
+pub(crate) fn board_unsent(data: &Path, wid: &str, cid: &str) -> std::io::Result<()> {
+    if core::fold(&core::session_dir(data, wid), true)?
+        .fold
+        .cids
+        .contains_key(cid)
+    {
+        return Ok(());
+    }
+    relink(data, wid, |l| {
+        l.report.retain(|r| r != cid);
+        true
+    })
 }
 
 /// One step forward from `turn`: to the input of a limit switch/reconnect that carried it on
@@ -238,14 +277,9 @@ pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std
     let Some(mut l) = link(data, wid) else {
         return Ok(());
     };
-    let now = reported(&l, f);
-    if !now.iter().any(|n| n == turn) {
+    if !hands_on(&mut l, f, turn) {
         return Ok(());
     }
-    l.report = (l.report.iter().zip(&now))
-        .filter(|(_, n)| *n != turn)
-        .map(|(r, _)| r.clone())
-        .collect();
     if !l.report.iter().any(|r| r == cid) {
         l.report.push(cid.into());
     }
