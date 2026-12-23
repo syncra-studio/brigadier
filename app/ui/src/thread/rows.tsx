@@ -15,7 +15,6 @@ import { DrawBoundary } from "../components/thread/error-state";
 import { ImageRow } from "../components/thread/image";
 import { PeerRow } from "../peers/live";
 import { OvernightRow } from "../sessions/overnight-row";
-import { TeamRow } from "../workers/live";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
 import { A2uiRow } from "./a2ui";
@@ -23,7 +22,7 @@ import type { Gap, Line } from "./lines";
 import "./markdown.css";
 
 // The first row 32 under the pane's top, find's bar over it [D205]; then an even 12 between rows [D84], and 32 over
-// the user's message: 64 from the answer's words, its actions between; 24 over a steer.
+// the user's message: 64 from the answer's words, its actions between; 24 over and under a steer.
 const GAPS: Record<Gap, string> = { first: "pt-8", input: "pt-8", steer: "pt-6", turn: "pt-3", part: "pt-3", step: "pt-1", stack: "pt-3" };
 
 type LineProps = Line & { onToggle: (id: string) => void; dated?: boolean; older?: boolean };
@@ -50,8 +49,6 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <GroupLine {...props} />
       ) : props.item.kind === "switch" ? (
         <SwitchRow item={props.item} />
-      ) : props.item.kind === "team" || props.item.kind === "team_step" || props.item.kind === "team_still" ? (
-        <TeamRow item={props.item} results={props.results} />
       ) : props.item.kind === "childAgent" ? (
         <SubagentRow items={props.batch ?? [props.item]} />
       ) : props.item.kind === "board_line" ? (
@@ -82,6 +79,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
           dated={props.dated}
           older={props.older}
           under={props.under}
+          results={props.results}
           actions={props.item.kind !== "message" || !props.item.final || props.actions === true}
           fork={fork}
           again={

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
-import { shutKey, workKey } from "../../../../app/shared/lines";
+import { workKey } from "../../../../app/shared/lines";
 import { workHeaderStats } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
 import { useSecond } from "../../../../app/shared/thread-rows";
@@ -17,7 +17,7 @@ export { useSecond };
 /**
  * Over a turn's work, with no hairline [D93]: "Working for 12s" ticking from the turn's start [D128], with what it
  * waits on and "· waiting for you" [D551]; then "Worked for 3m 4s ›" (with "· waited for 1m 2s"), which opens and shuts
- * the turn's folded work; while it runs, a tap shuts its work away till it ends [D93].
+ * the turn's folded work, as it runs too [D93].
  */
 export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { turn: Turn; work: Work | undefined; fold?: WorkFold; toggleKey?: string; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
@@ -35,7 +35,7 @@ export function WorkHeader({ turn, work, fold, toggleKey, open, onToggle }: { tu
   const words = <Text style={st.label}>{label}</Text>;
   if (open === null) return <View style={st.rule}>{words}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle(toggleKey ?? (live ? shutKey(turn.id) : (fold?.id ?? workKey(turn.id)))))} hitSlop={6} style={({ pressed }) => [st.rule, s.with, pressed && { opacity: 0.6 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle(toggleKey ?? fold?.id ?? workKey(turn.id)))} hitSlop={6} style={({ pressed }) => [st.rule, s.with, pressed && { opacity: 0.6 }]}>
       {words}
       <Chevron open={open} faint />
     </Pressable>

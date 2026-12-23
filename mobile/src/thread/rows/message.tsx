@@ -47,7 +47,7 @@ export function chipsOf(parts: Draft["parts"] | undefined) {
 }
 
 /** The user's message: its files over it, and over those "PR fix" when it asks to repair a PR [D171, D2107]. */
-export function UserBubble({ item, under = false }: { item: Message; /** Another message right under it [D193]. */ under?: boolean }) {
+export function UserBubble({ item, under = false }: { item: Message; /** Another message right under it [D193], or sent into a running turn: the same space over and under it. */ under?: boolean }) {
   // Its commands and mentions drawn in place as the desktop's UserBubble draws them [D2107, D140].
   const chips = useMemo(() => chipsOf(item.draft?.parts), [item.draft]);
   const words = item.draft?.shell ? userMessageText(item).shown : (chips?.markdown ?? item.text);
@@ -109,7 +109,7 @@ function Files({ files }: { files: readonly SentFile[] }) {
  * The user's bubble on the right, its Markdown with every line break kept [D85]: `files` over it, its time under it,
  * folding past 20 lines with Show more.
  */
-export function Bubble({ keep, text: words, chips, time, files, action, actions, under = false }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; action?: Draft["a2ui"]; /** After its time: Copy, Edit. */ actions?: ReactNode; /** Another message right under it: its row shows on a tap, so the two stack [D193]. */ under?: boolean }) {
+export function Bubble({ keep, text: words, chips, time, files, action, actions, under = false }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; action?: Draft["a2ui"]; /** After its time: Copy, Edit. */ actions?: ReactNode; /** Its row shows on a tap: another message right under it, so the two stack [D193], or a steer. */ under?: boolean }) {
   const stacked = useSyncExternalStore(settings.subscribe, () => settings.get()?.message_layout === "stacked");
   const [shown, setShown] = useState(false);
   const [more, setMore] = useKept(`${keep}:more`);

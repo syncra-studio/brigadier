@@ -81,7 +81,7 @@ export type Turn = {
   helpers?: number;
   /** Answered while its subagents run, or till the agent wakes once they ended: one open block, drawn as running [D118]. */
   held?: boolean;
-  /** Rows of its block that stay visible while it runs shut, as once it folds [D63]. */
+  /** Rows of its block that stay visible while it is shut, as once it folds [D63]: running, its latest words and its live run too. */
   kept?: number[];
   /** When those subagents last did anything (ms); past 30 minutes of quiet, the block offers Stop. */
   heardAt?: number;
@@ -89,8 +89,8 @@ export type Turn = {
   quiet?: boolean;
   /** Live: the `n` its "Working for" header sits over, after the rows that woke it; null for a quiet turn. */
   workStart?: number | null;
-  /** Live: it has a row its header can shut away. */
-  liveFoldable?: boolean;
+  /** Live: its header holds rows folded away; absent from a computer on an older version, whose `kept` leaves out the agent's latest words. */
+  liveFolds?: boolean;
 };
 
 /** What a step of work did, provider-neutral. */

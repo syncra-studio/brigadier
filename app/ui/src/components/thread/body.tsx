@@ -26,6 +26,7 @@ import { useRowState } from "../../daemon";
 import { liveLine } from "../../../../shared/session/turn";
 import { ErrorState } from "./error-state";
 import { RewindContext } from "./rewind";
+import { TeamRow } from "../../workers/live";
 import { SubagentRow } from "../../workers/subagents";
 import { ToolRow } from "./tool";
 import { GroupRow, ThoughtRow } from "./work";
@@ -35,7 +36,7 @@ import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settin
 import { SIMULATOR_WORDS } from "../../../../shared/device";
 import { useGroupRow, userMessageText } from "../../../../shared/thread-rows";
 
-function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under }: { older?: boolean; under?: boolean; id: string; cid: string | undefined; text: string; copy: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
+function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under, steer }: { older?: boolean; under?: boolean; steer?: boolean; id: string; cid: string | undefined; text: string; copy: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
   const session = useContext(SessionOfThread)?.id;
   const at = (file: string) => `/attachment/${session}/${file}`;
@@ -47,7 +48,7 @@ function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under 
   );
   // A message asking to repair a PR says so over it, "PR fix" [D171].
   const fix = draft?.parts.some((part) => typeof part !== "string" && part.kind === "paste" && PR_FIX.test(part.preview ?? "")) && <span className="w-fit text-sm text-muted-foreground">PR fix</span>;
-  const bubble = <UserBubble keep={id} text={text} copy={copy} time={time} dated={dated} older={older} under={under} rewind={cid ? offer : undefined} files={fix ? <>{sent}{fix}</> : sent} owner={session} parts={draft?.parts} action={draft?.a2ui} />;
+  const bubble = <UserBubble keep={id} text={text} copy={copy} time={time} dated={dated} older={older} under={under} steer={steer} rewind={cid ? offer : undefined} files={fix ? <>{sent}{fix}</> : sent} owner={session} parts={draft?.parts} action={draft?.a2ui} />;
   // Reaching the message asks Rust ahead, so its rewind dialog opens whole [D480]. No box of its own.
   return cid && offer ? (
     <div className="contents" onPointerEnter={offer.look} onFocus={offer.look}>
@@ -58,7 +59,7 @@ function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under 
   );
 }
 
-type StepLine = Pick<Extract<Line, { type: "item" }>, "id" | "item" | "turn" | "step">;
+type StepLine = Pick<Extract<Line, { type: "item" }>, "id" | "item" | "turn" | "step" | "results">;
 
 /**
  * The group line for every run of steps: the thread's, a worker's in its panel, a skill's [D697]. One row that
@@ -71,7 +72,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   if (meta === "thinking") return <LiveLine line={line} heading={live?.kind === "reasoning" ? live.heading : undefined} turn={turn?.id} />;
   if (!meta) return null;
   // Opened, the running steps come last, whole: a skill's own steps, a command's output.
-  const shown = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
+  const shown: StepLine[] = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
   return (
     <div className="flex min-w-0 flex-col">
       <GroupRow item={item} meta={meta} open={open} onToggle={onToggle} />
@@ -81,7 +82,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
           {/* Each step marked, for find to go to a match in it. */}
           {shown.map((step) => (
             <div key={step.id} data-step={step.id}>
-              <Body item={step.item} turn={step.turn} step={step.step} />
+              <Body item={step.item} turn={step.turn} step={step.step} results={step.results} />
             </div>
           ))}
         </div>
@@ -110,7 +111,7 @@ function Said({ backend }: { backend: string | undefined }) {
  * `turn` says whether a question still waits (its turn runs). `dated`: a user's message with its date above. `again`:
  * a failed turn's actions, the app's (Retry and what its reason offers), or a line's (Continue).
  */
-export function Body({ item, turn, step, dated = false, actions = true, older, under, fork, again }: { item: Item; turn: Turn | undefined; step: boolean; dated?: boolean; actions?: boolean; older?: boolean; /** The user's message with another right under it. */ under?: boolean; fork?: ReactNode; again?: ReactNode }) {
+export function Body({ item, turn, step, dated = false, actions = true, older, under, results, fork, again }: { item: Item; turn: Turn | undefined; step: boolean; dated?: boolean; actions?: boolean; older?: boolean; /** The user's message with another right under it. */ under?: boolean; /** How each of several workers ended, its item first. */ results?: StepLine["results"]; fork?: ReactNode; again?: ReactNode }) {
   switch (item.kind) {
     case "group":
       return null;
@@ -121,7 +122,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
           <>
             {/* Each side of a turn heads itself for a screen reader. */}
             <h2 className="sr-only">You said:</h2>
-            <UserRow id={item.id} cid={item.cid} text={userMessageText(item).shown} copy={userMessageText(item).copy} time={item.sentAt} dated={dated} files={item.files ?? []} draft={item.draft?.shell ? null : item.draft} older={older} under={under} />
+            <UserRow id={item.id} cid={item.cid} text={userMessageText(item).shown} copy={userMessageText(item).copy} time={item.sentAt} dated={dated} files={item.files ?? []} draft={item.draft?.shell ? null : item.draft} older={older} under={under} steer={item.steer} />
           </>
         );
       }
@@ -278,11 +279,12 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
       return <HandoffRow item={item} />;
     case "unknown":
       return <UnknownRow keep={item.id} raw={item.raw} />;
-    // The app draws it (its switch needs the session); see thread/rows.tsx.
-    case "switch":
     case "team":
     case "team_step":
     case "team_still":
+      return <TeamRow item={item} results={results} />;
+    // The app draws it (its switch needs the session); see thread/rows.tsx.
+    case "switch":
     case "overnight":
     case "peer":
       return null;

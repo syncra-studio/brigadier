@@ -223,7 +223,7 @@ function thinking(rows: readonly Shown[]): boolean {
  * Its thread, read only, as the old WorkerTranscript: the brief, the receipt, how long it worked, its earlier rows
  * folded once it's over ("4 previous messages"), its last three, the live line while it works, and what it waits for.
  */
-/** A thread's rows as the panel draws them: Rust's groups, without the thread's turn headers and answer actions, each group opening on its own. */
+/** A thread's rows as the panel draws them: Rust's groups, without the thread's turn headers (so nothing folds under one) and answer actions, each group opening on its own. */
 function useShown(items: readonly Item[], turns: readonly Turn[]) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) =>
@@ -233,7 +233,7 @@ function useShown(items: readonly Item[], turns: readonly Turn[]) {
       return next;
     });
   const lines = useMemo(lineMaker, []);
-  const byId = useMemo(() => new Map(turns.map((turn) => [turn.id, turn])), [turns]);
+  const byId = useMemo(() => new Map(turns.map((turn) => [turn.id, { ...turn, liveFolds: false }])), [turns]);
   const rows = useMemo(() => lines(items, byId, NO_WORK, opened).filter((line): line is Shown => line.type === "item" || line.type === "group"), [lines, items, byId, opened]);
   return { rows, toggle };
 }

@@ -329,9 +329,12 @@ pub(super) fn counts<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Value> {
     let mut steps: Vec<(String, Value, u64)> = vec![];
     let (mut files, mut unnamed) = (BTreeSet::new(), 0u64);
     for row in rows {
-        // Thoughts are lines of the group, never counted as steps [D752].
+        // Thoughts and workers' lines are lines of the group, never counted as steps [D752].
         if row["hidden"] == true
-            || row["kind"] == "reasoning"
+            || matches!(
+                row["kind"].as_str(),
+                Some("reasoning" | "team" | "team_step")
+            )
             || matches!(row["progress"].as_str(), Some("running" | "pending"))
         {
             continue;

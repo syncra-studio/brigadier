@@ -73,6 +73,7 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
             text={(each.op[0] === "send" ? each.op[2] : undefined) ?? plainText(each.draft.parts)}
             time={each.at} older={hover || each !== shown.at(-1)}
             dated={dated}
+            steer={last?.status === "running" && each.stuck === undefined}
             owner={id}
             files={files.length > 0 && <SentAttachments files={files} onOpen={(file) => openAttachment(id, file.id, file.name)} />}
             parts={draft.parts}

@@ -2,7 +2,7 @@
 // components/thread/* and the phone's thread/rows/*.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./draft";
-import { type Group, running } from "./lines";
+import { type Group, isStep, running } from "./lines";
 import { retryWords } from "./rows";
 import { failure, type Runner } from "./session/run";
 import { type liveLine, STATUS_LINES, workingWord } from "./session/turn";
@@ -144,13 +144,13 @@ type GroupState = { item: Group; turn: Turn | undefined; live?: Item; members: r
  * ends. "thinking": it's live with no step yet. `line`: the session's live line, none while it waits on the user.
  */
 function groupRowMeta({ item, turn, live, members, open, line }: GroupState, slow: string | undefined): GroupMeta | "thinking" | null {
-  const said = (member: Item) => member.kind !== "reasoning" && (member.id === slow || !blank(member));
+  const said = (member: Item) => isStep(member) && (member.id === slow || !blank(member));
   const step = live && running(live) && said(live) ? live : undefined;
   const now = Boolean(step || (line && (live || (item.run && turn?.status === "running" && !turn.quiet))));
   const last = members.findLast(said);
   if (now && !step && !last) return "thinking";
   if (now && !open) return live?.kind === "reasoning" && live.heading ? { verb: live.heading, mark: true, live: true } : doing((step ?? last)!, members, slow);
-  const ended = members.filter((member) => !running(member) && !(member.kind === "reasoning" && member.streaming));
+  const ended = members.filter((member) => !running(member) && (member.kind === "reasoning" ? !member.streaming : isStep(member)));
   if (ended.length > 0) return summary(ended, now);
   return now ? { verb: workingWord(turn?.id), mark: true, live: true } : null;
 }

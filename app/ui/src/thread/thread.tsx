@@ -124,7 +124,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     lastDated.current = { items: now, dated };
     return dated;
   }, [items]);
-  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null) : []), [lines, items, turns, work, open, after]);
+  const threadRows = useMemo(() => (items ? lines(items, turns, work, open, after !== null, away) : []), [lines, items, turns, work, open, after, away]);
   const last = turnList?.at(-1);
   const running = (last?.status === "running" || Boolean(last?.held)) && !last?.quiet;
   const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;

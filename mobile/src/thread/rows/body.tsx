@@ -34,7 +34,7 @@ export function Body({ item, turn, step, actions = true, batch, results, under }
       return null;
     case "message":
       if (item.origin === "peer" && item.from) return <PeerBubble from={item.from} text={item.text} at={item.sentAt ?? 0} />;
-      if (item.role === "user") return <UserBubble item={item} under={under} />;
+      if (item.role === "user") return <UserBubble item={item} under={under || item.steer} />;
       return <AssistantMessage item={item} final={actions && item.final === true} />;
     case "reasoning":
       // A thought is a line of the work; while it streams, the live line [D752].
@@ -130,7 +130,7 @@ function UnknownRow({ keep, raw }: { keep: string; raw: unknown }) {
  * The group line for every run of steps [D697]. One row that changes in place: the running step while they go,
  * what they did after [D755, D762].
  */
-export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
+export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: Pick<StepLine, "id" | "item" | "turn" | "step" | "results">[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const { id } = useThreadSession();
   const line = liveLine(useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.state));
@@ -139,7 +139,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
   if (!meta) return null;
   const { verb, what, kind, mcp, mark, live: moving } = meta;
   // Opened, the running steps come last, whole: a skill's own steps, a command's output.
-  const shown = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
+  const shown: typeof steps = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
   return (
     <View>
       <Toggle open={open} label={what ? `${verb} ${what}` : verb} onPress={() => onToggle(item.id)}>
@@ -150,7 +150,7 @@ export function GroupLine({ item, turn, open, steps, live, members, onToggle }: 
       {shown.length > 0 && (
         <View style={s.steps}>
           {shown.map((step) => (
-            <Body key={step.id} item={step.item} turn={step.turn} step={step.step} />
+            <Body key={step.id} item={step.item} turn={step.turn} step={step.step} results={step.results} />
           ))}
         </View>
       )}

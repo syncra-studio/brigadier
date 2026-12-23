@@ -5,6 +5,7 @@
 
 use super::{Open, Thread};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 fn kind(r: &Value) -> &str {
     r["kind"].as_str().unwrap_or("")
@@ -89,8 +90,14 @@ fn trigger(r: &Value) -> bool {
     }
 }
 
-/// An assistant reply that stays shown for what comes right after it, no work between.
-fn retained(r: &Value, next: Option<&Value>) -> bool {
+/// It still runs, or waits to.
+fn runs(r: &Value) -> bool {
+    matches!(r["progress"].as_str(), Some("running" | "pending"))
+}
+
+/// An assistant reply that stays shown for what comes right after it, no work between; `ends`:
+/// that is a reply that stays with only thoughts after it, or its turn's answer.
+fn retained(r: &Value, next: Option<&Value>, ends: bool) -> bool {
     let reply = kind(r) == "message" && r["role"] == "assistant" && r["commentary"] != true;
     let Some(n) = next.filter(|_| reply) else {
         return false;
@@ -102,7 +109,7 @@ fn retained(r: &Value, next: Option<&Value>) -> bool {
         "question" | "approval" => asks_user(n),
         "board" | "a2ui" => true,
         "message" if steer(n) => !text.is_empty() && !(len < 40 && cut),
-        "message" => n["role"] == "assistant" && (len >= 80 || text.contains('\n')) && !cut,
+        "message" => ends && n["role"] == "assistant" && (len >= 80 || text.contains('\n')) && !cut,
         _ => false,
     }
 }
@@ -146,7 +153,9 @@ impl Thread {
         let body = &rows[start..];
         let row = |i: usize| &items[body[i]];
         let vis: Vec<bool> = (0..body.len()).map(|i| row(i)["hidden"] != true).collect();
-        let (mut tail, mut wants_answer) = (0, false);
+        // The answer to a message taken mid-turn: said before any more work, or in more than a
+        // line; one line between steps is only a word on them.
+        let (mut tail, mut wants_answer, mut worked) = (0, false, false);
         let mut answer = vec![false; body.len()];
         for i in 0..body.len() {
             if !vis[i] {
@@ -155,23 +164,41 @@ impl Thread {
             let r = row(i);
             if steer(r) {
                 tail = i + 1;
-                wants_answer = true;
-            } else if wants_answer && kind(r) == "message" && r["role"] == "assistant" {
-                answer[i] = true;
-                wants_answer = false;
+                (wants_answer, worked) = (true, false);
+            } else if kind(r) != "message" {
+                worked |= real(r);
+            } else if wants_answer && r["role"] == "assistant" {
+                let lines = r["text"].as_str().unwrap_or("").trim().contains('\n');
+                answer[i] = !worked || lines;
+                wants_answer = !answer[i];
             }
         }
         let last = (end.and(o.answer).map(|n| n as usize - 1))
             .and_then(|at| (tail..body.len()).find(|&i| body[i] == at && vis[i]));
         let pinned = o.kept_till(u64::MAX);
         let mut kept = vec![false; body.len()];
-        let mut next = None;
+        let (mut next, mut after) = (None, false);
+        // While it runs, also the agent's latest words, the run of steps it is in, what still runs
+        // or waits, and a worker that failed.
+        let live = end.is_none();
+        let latest = (0..body.len()).rfind(|&i| {
+            live && vis[i] && kind(row(i)) == "message" && row(i)["role"] == "assistant"
+        });
+        let mut going: BTreeSet<usize> = o.group.into_iter().filter(|_| live).collect();
         for i in (0..body.len()).rev().filter(|&i| vis[i]) {
+            if live && runs(row(i)) {
+                going.insert(self.member.get(&body[i]).copied().unwrap_or(body[i]));
+            }
+            let ends = next.is_some_and(|j: usize| kept[j]) && !(live && after);
+            after |= kind(row(i)) != "message" && real(row(i));
             kept[i] = always_kept(row(i))
                 || pinned.binary_search(&(body[i] as u64 + 1)).is_ok()
                 || Some(i) == last
                 || answer[i]
-                || retained(row(i), next.map(row));
+                || Some(i) == latest
+                || going.contains(&body[i])
+                || live && (row(i)["word"] == "failed" || self.pending.contains(&body[i]))
+                || retained(row(i), next.map(row), ends);
             if !matches!(kind(row(i)), "reasoning" | "compaction" | "group") {
                 next = Some(i);
             }
@@ -179,24 +206,19 @@ impl Thread {
         let n = |i: usize| body[i] as u64 + 1;
         let shown = |i: &usize| kept[*i] && vis[*i];
         let kept_ns: Vec<u64> = (0..body.len()).filter(shown).map(n).collect();
-        let work = |i: usize| {
-            let r = row(i);
-            vis[i] && !kept[i] && (kind(r) != "message" && real(r) || r["commentary"] == true)
-        };
-        let live = end.is_none() && !quiet;
+        // A run that shows says its own steps.
+        let said = |i: usize| self.member.get(&body[i]).is_some_and(|g| going.contains(g));
+        let work = |i: usize| vis[i] && !kept[i] && real(row(i)) && !said(i);
+        let shows = live && !quiet;
         // Its header sits over its first row, whatever that is, or where that will be, so none
         // comes late or moves.
         let first = body.first().map_or(items.len(), |&at| at) as u64 + 1;
         let fields = [
             ("kept", Some(json!(kept_ns))),
+            ("workStart", live.then(|| json!(shows.then_some(first)))),
             (
-                "workStart",
-                end.is_none().then(|| json!(live.then_some(first))),
-            ),
-            (
-                "liveFoldable",
-                end.is_none()
-                    .then(|| json!(live && (0..body.len()).any(work))),
+                "liveFolds",
+                live.then(|| json!(shows && (0..body.len()).any(work))),
             ),
         ];
         // Only its last reply, once settled, reads as its answer.
