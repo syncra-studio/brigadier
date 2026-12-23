@@ -4996,6 +4996,11 @@
   max-width: calc(100% * var(--z));
   scale: var(--inv);
 }
+.board-world .design-box > p {
+  bottom: calc(16px * var(--inv));
+  scale: var(--inv);
+  transform-origin: 50% 100%;
+}
 .design-page {
   width: calc(100% / var(--zoom));
   height: attr(data-start px, calc(100% / var(--zoom)));
