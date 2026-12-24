@@ -32,9 +32,8 @@ export const say = (words: string) => {
 
 const byMac = new Map<string, ReturnType<typeof sessionActions>>();
 /**
- * What acts for a row of Mac `mac` (the Mac its list came from): that Mac's runner and queue while it is the one
- * connected, else null. Every step goes through it, so nothing is sent, asked or signed for a row on another Mac; and
- * its runner refuses by itself once another Mac is connected (`forMac`).
+ * A dialog belongs to the computer its row came from. Once confirmed, every step
+ * uses that computer's own link even if another is now in front.
  */
 function onMac(mac: string) {
   if (!mac || macNow() !== mac) return null;
@@ -118,7 +117,7 @@ export function rowChoices(row: Row, mac: string, opens?: Opens, knownLabels?: r
 export function projectChoices(project: Project, chats: Row[], mac: string, open: { chat: () => void; settings: () => void }): Choice[] {
   // Shown at once, signed silently; refused, it's put back with why [D98, D40].
   const sign = (args: string[], to: Partial<Project>) => () => {
-    front(mac);
+    if (!computers.get()[mac]) return;
     const undo = showProject(mac, project.id, to);
     void signed(args, undefined, mac).then((reply) => reply.ok || (undo(), !unanswered(reply) && say(refusal(reply))));
   };
@@ -309,7 +308,12 @@ export async function deleteRows(rows: readonly Row[], mac: string): Promise<Fra
   const failed: Row[] = [];
   let first: Frame | undefined;
   let uncertain: Frame | undefined;
+  const link = linkOf(mac);
   for (const row of rows) {
+    if (!computers.get()[mac] || linkOf(mac) !== link) {
+      hide(mac, rows, false);
+      return { ok: false, error: "closed" };
+    }
     const reply = await deleteOne(row, mac);
     for (const branch of Array.isArray(reply.kept_branches) ? reply.kept_branches : []) kept.add(String(branch));
     if (reply.ok) continue;
@@ -340,23 +344,25 @@ function keptBranches(project: Project, mac: string, kept: string[]) {
   }
   void confirm({ title: `Removed “${project.name}”`, body: "These branches have work that never landed, so they were kept. Delete them too?", rows: kept.map((title) => ({ Icon: Branch, title })), confirm: "Delete branches", destructive: true }).then(async (ok) => {
     if (!ok) return;
-    front(mac);
     if (!onMac(mac)) return;
     const gone: {repo: string; branches: Record<string, string>}[] = [];
     const failed: string[] = [];
+    let uncertain = false;
     for (const [repo, branches] of repos) {
-      if (!onMac(mac)) {failed.push("Connection changed"); break;}
+      if (!computers.get()[mac]) return;
       const r = await signed(["projects", "drop-branches", repo, ...branches], undefined, mac);
+      if (unanswered(r)) { uncertain = true; break; }
       if (!r.ok) failed.push(refusal(r));
       else {gone.push({repo, branches: r.branches ?? {}}); failed.push(...(r.failed ?? []));}
     }
-    Alert.alert(failed.length ? "Some branches were kept" : "Branches deleted", failed.join("\n") || "You can put them back now.", [{text: "Done", style: "cancel"}, ...(gone.some((g) => Object.keys(g.branches).length) ? [{text: "Undo", onPress: async () => {
-      front(mac);
+    if (uncertain && !gone.length && !failed.length) return;
+    Alert.alert(failed.length ? "Some branches were kept" : uncertain ? "Some branches were deleted" : "Branches deleted", failed.join("\n") || "You can put them back now.", [{text: "Done", style: "cancel"}, ...(gone.some((g) => Object.keys(g.branches).length) ? [{text: "Undo", onPress: async () => {
       const missed: string[] = [];
       for (const g of gone) {
         if (!Object.keys(g.branches).length) continue;
-        if (!onMac(mac)) {missed.push("Connection changed"); break;}
+        if (!computers.get()[mac]) return;
         const r = await signed(["projects", "put-branches", g.repo, ...Object.entries(g.branches).map(([b, c]) => `${b}=${c}`)], undefined, mac);
+        if (unanswered(r)) break;
         if (!r.ok) missed.push(refusal(r)); else missed.push(...(r.failed ?? []));
       }
       if (missed.length) Alert.alert("Couldn't restore every branch", missed.join("\n"));

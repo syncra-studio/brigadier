@@ -24,7 +24,7 @@ import { UNCONFIRMED } from "../../../app/shared/session/uncertain";
 import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
-import { macNow, sendOn, shownStream } from "../link";
+import { macNow, shownStream } from "../link";
 import { ArrowUp, Bolt, Branch } from "../../../app/ui/src/icons";
 import { ProjectBadge } from "../lists/rows";
 import { Glass, useUnderSheet } from "../Glass";
@@ -268,7 +268,6 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return (haptic.warning(), setError("A message can't start with --"));
     submitted.current = true;
-    const reached = sendOn(connected);
     releaseDraft.current();
     haptic.light();
     setError(null);
@@ -277,7 +276,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(parts ? ["--parts", parts] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project || isFolderProject ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
     // With no connection it waits, kept, and goes in turn once the computer is back [D98].
-    const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(reached ? {} : { offline: true, reached: false }) });
+    const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(connected ? {} : { offline: true, reached: false }) });
     named$.current = [];
     setMenu(null);
     put("", NO_FILES);
@@ -285,7 +284,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     drafts.keepDraft(run, key, EMPTY_DRAFT);
     // Its thread opens now on the message; the start is signed and run behind it, as the desktop's.
     const from = project && !isFolderProject && workIn === "worktree" ? base ?? repo?.current : null;
-    const started = begin(macNow(), key, { project, folder, name }, entry, reached, from ? { base: from, cli: agent?.label ?? null } : undefined);
+    const started = begin(macNow(), key, { project, folder, name }, entry, connected, from ? { base: from, cli: agent?.label ?? null } : undefined);
     onStarted(started.id, started.title);
   };
 

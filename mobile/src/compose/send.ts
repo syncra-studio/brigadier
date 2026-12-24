@@ -13,6 +13,8 @@ import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
 import { flagOf, type Going } from "../../../app/shared/session/uncertain";
 import { answerWith, openCards } from "../cards/kept";
+import { epoch } from "../act/act";
+import { linkOf } from "../link";
 import { tellFocus } from "../mac/focus";
 import { lists, thread } from "../mac/mac";
 import { markStop } from "../../../app/shared/session/stopping";
@@ -72,6 +74,7 @@ export const toOf = (worker: string | undefined): To | null => {
 
 export function sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping }: Scope) {
   const { run, drafts, sends: sending, chips: waitingChips, files: fileStore } = mac;
+  const computer = linkOf(mac.pk);
   /** `old`: the form a Mac before 0.1.4 takes, which refuses this one from the phone; sent in its place in line, or
    * nothing (null) once it no longer applies. */
   const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, old?: () => string[] | null, behind?: Promise<Record<string, any>>): Promise<Record<string, any>> => {
@@ -79,7 +82,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     setOps((now) => [...now, { ...op, key }]);
     setError(null);
     const older = (reply: Record<string, any>) => {
-      const instead = reply.error === "Not from the phone" ? old?.() : undefined;
+      const instead = reply.error === "Not from the phone" && !epoch(computer) ? old?.() : undefined;
       return instead === undefined ? reply : instead === null ? { ok: false, error: "paused" } : run(["queue", id, ...instead]);
     };
     // `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't.
@@ -150,7 +153,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const older = (pulled: NonNullable<Pulled>) => (steerQueued(pulled.qid, pulled.slot, queue(message, pulled.qid, pulled, parts, sub)), ({ ok: true, result: "queued" }) as Record<string, any>);
     const changed = pulled !== null && changedFrom(pulled, sub.draft.parts, sub.draft.attachmentIds);
     const send = (args: string[]) =>
-      Promise.all([waitingChips.written(id), modelSetSettled(id)]).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" ? older(pulled) : reply)).then((reply) => {
+      Promise.all([waitingChips.written(id), modelSetSettled(id)]).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" && !epoch(computer) ? older(pulled) : reply)).then((reply) => {
         if (reply.gone && pulled && changed) drafts.takeBack(run, id, { cid, ...sub.draft, chips: sub.chips });
         return reply;
       });

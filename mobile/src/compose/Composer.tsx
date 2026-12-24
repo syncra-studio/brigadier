@@ -36,6 +36,11 @@ import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWor
 import { warmHome } from "../sheets/Files";
 import { AttachmentSheet } from "../thread/Attachment";
 import { say } from "../lists/actions";
+
+function useProblem(words: string | null | undefined) {
+  useEffect(() => { if (words && words !== NOT_CONNECTED) say(words); }, [words]);
+}
+
 export function Composer({ id, onHeight, source = thread, placeholder: hint = W.placeholder, bar }: { id: string; source?: Pick<typeof thread, "subscribe" | "get">; placeholder?: string; bar?: number; onHeight?: (height: number) => void }) {
   const mac = forMac();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
@@ -122,12 +127,11 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     if (signing.current) return;
     signing.current = true;
     start?.();
-    void signed(args).then((reply) => {
+    void signed(args, undefined, mac.pk).then((reply) => {
       signing.current = false;
       then(reply);
     });
   };
-  /** A power's refusal, shown on its own line: the queue's errors don't hide it. */
   const [powerError, setPowerError] = useState<string | null>(null);
   /** A file tile opened (an image's opens in its own viewer). */
   const [viewing, setViewing] = useState<Attachment | null>(null);
@@ -337,7 +341,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   const hold = () => (steers ? (haptic.medium(), submit(true)) : press());
   // A block only held open takes a message as its next turn: Send, not Queue [D521].
   const verb = (turning || commands) && !blank ? W.queue : W.send;
-  const held = !connected && (shell || toWorker || to);
+  const held = !connected && (shell || to !== null);
   const gone = toGone ? `${to.name} is no longer on your computer` : undefined;
   const blocked = waits ?? gone ?? (toSending ? sendTo(toWorker?.name ?? "the worker") : undefined);
   const runs = state === "send" && shell;
@@ -374,9 +378,10 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   const look = shell ? st.shell : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
-  const problem = powerError ?? night.error ?? (worker ? null : level.error);
-  useEffect(() => { if (problem && problem !== NOT_CONNECTED) say(problem); }, [problem]);
-  useEffect(() => { if (error && error !== NOT_CONNECTED) say(error); }, [error]);
+  useProblem(powerError);
+  useProblem(night.error);
+  useProblem(worker ? null : level.error);
+  useProblem(error);
   useEffect(() => { if (gone || waits === W.noImages) say(gone ?? W.noImages); }, [gone, waits]);
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(composerSample === "composer-model");

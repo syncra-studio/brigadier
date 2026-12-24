@@ -175,7 +175,7 @@ function fileState(run: Runner) {
       else if (image) file.write(image[2]!, { encoding: "base64" });
       else throw new Error("not an image");
     } catch {
-      // A tile that says so, to be removed, as a file that couldn't be read.
+      say("Couldn't read what was pasted");
       const id = newId();
       set(owner, { id, name, mime, state: "failed", error: "Couldn't read what was pasted" });
       change(owner, (files) => ({ ...files, tiles: [...files.tiles, id] }));
@@ -249,7 +249,7 @@ function macState(pk: string) {
       toWorkers.set(new Map(toWorkers.get()).set(id, entry ? [...rest, entry] : rest));
     },
   };
-  return { run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
+  return { pk, run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
 }
 
 const macs = new Map<string, ReturnType<typeof macState>>();
@@ -269,16 +269,20 @@ export function forgetMac(pk: string) {
 /** Home's new chats sent with no connection, each signed and landed as start/Start.tsx does: set by it. */
 export const startDelivery: { start: (pk: string, key: string, entry: Going) => Promise<void> } = { start: async () => {} };
 // Each computer back: what was sent to it with no connection goes, in the order it was typed [D98].
-const live = new Set<string>();
+const live = new Map<string, number>();
 const deliver = (pk: string) => {
   const { sends, run } = forMac(pk);
   void sends.deliver(run, (key, entry) => startDelivery.start(pk, key, entry));
 };
 computers.subscribe(() => {
   const all = computers.get();
-  for (const pk of live) if (!all[pk]?.ready) live.delete(pk);
-  for (const pk of Object.keys(all).filter((each) => all[each]!.ready && !live.has(each))) {
-    live.add(pk);
+  for (const pk of live.keys()) if (!all[pk]?.ready) live.delete(pk);
+  // A quiet reconnect changes streams without ever taking the list offline.
+  for (const [pk, list] of Object.entries(all)) {
+    if (!list.ready) continue;
+    const stream = linkOf(pk).shownNow();
+    if (stream < 0 || live.get(pk) === stream) continue;
+    live.set(pk, stream);
     deliver(pk);
   }
 });

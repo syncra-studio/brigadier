@@ -28,15 +28,19 @@ async function signature(link: Linked, args: string[], at: number): Promise<Fram
   }
 }
 
+const recent = (sent: number) => Date.now() >= sent && Date.now() - sent < 60_000;
+
 /** A long operation may still be running. Only an absent receipt on the same daemon,
  * well inside its retention window, permits another dispatch under the same id. */
 async function recover(link: Linked, daemon: string, receipt: string, sent: number): Promise<Frame | null> {
-  while (await link.ready(30_000)) {
+  let missed = 0;
+  while (await link.ready(60_000)) {
     if (linkOf(link.pk) !== link || epoch(link) !== daemon) break;
     const result = await ask(link, { op: "challenge", receipt });
     if (result.receipt === "done") return result.reply;
-    if (result.receipt === "missing") return Date.now() - sent < 60_000 ? null : closed;
-    if (result.receipt !== "running" && !unanswered(result)) break;
+    if (result.receipt === "missing") return recent(sent) ? null : closed;
+    if (result.receipt === "running") missed = 0;
+    else if (!unanswered(result) || ++missed >= 3) break;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   return closed;
@@ -48,13 +52,14 @@ export async function runOn(mac: string, given: string[], sign = false, ms?: num
   const args = [...given];
   const link = linkOf(mac);
   const [verb, , how] = args;
-  const read = (verb === "delete" || verb === "projects" || verb === "archive") && args.at(-1) === "--check" || verb === "rename" && args.at(-1) === "--preview";
+  const check = (verb === "delete" || verb === "projects" || verb === "archive") && args.at(-1) === "--check";
+  const read = !sign && (check || (verb === "rename" && args.at(-1) === "--preview"));
   const track = !read && (sign ? verb !== "screen" && verb !== "terminal" && verb !== "tabs" : changes.has(verb) || verb === "draft" && how === "retry" || verb === "attach" && how === "add");
   let receipt: string | undefined;
   let daemon: string | undefined;
   let sent = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (!mac || !(await link.ready(15_000)) || linkOf(mac) !== link) break;
+    if (!mac || !(await link.ready(sign || track ? 30_000 : 15_000)) || linkOf(mac) !== link) break;
     const at = link.streamNow();
     if (at < 0) continue;
     // Don't promote another stream between the challenge and command, or lose an
@@ -65,7 +70,7 @@ export async function runOn(mac: string, given: string[], sign = false, ms?: num
       const proof = sign ? await signature(link, args, at) : null;
       if (link.streamNow() !== at || (proof && unanswered(proof))) continue;
       if (proof && !proof.ok) return proof;
-      if (receipt && (epoch(link) !== daemon || Date.now() - sent >= 60_000)) return closed;
+      if (receipt && (epoch(link) !== daemon || !recent(sent))) return closed;
       if (track && epoch(link)) {
         receipt ??= uuid.v4();
         daemon ??= epoch(link);

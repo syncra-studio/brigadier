@@ -125,7 +125,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("to", &num)?;
             copy("side", &|v| v.is_boolean())?;
             out.insert("phone".into(), true.into());
-            &["from", "to", "side", "since"]
+            if op == "thread" { &["from", "to", "side", "since"] } else { &["from", "to", "side"] }
         }
         "thread_older" | "thread_around" | "thread_find" => {
             for key in ["before", "after", "n", "limit"] {

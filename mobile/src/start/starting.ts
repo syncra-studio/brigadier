@@ -79,13 +79,13 @@ function land(id: string, fresh: boolean, reply: Record<string, any> | null) {
   const { run, drafts, uncertain } = forMac(now.pk);
   const { key, entry } = now;
   const { cid } = entry;
-  if (reply?.offline && !entry.reached) {
+  if (reply?.offline && (fresh || entry.reached === false)) {
     uncertain.markGoing(key, cid, { offline: true, reached: false });
     return put(id, { asking: false, entry: { ...entry, offline: true, reached: false } });
   }
   // A lost answer isn't a refusal. The signed start may already be in the Mac's log.
-  if (reply && (lostReply(reply) || reply.error === "timeout" || reply.error === "bad_reply")) {
-    const stuck = lostReply(reply) ? "The connection to your computer ended before it answered, so it may have started." : failure(reply);
+  if (reply && lostReply(reply)) {
+    const stuck = "The connection to your computer ended before it answered, so it may have started.";
     uncertain.markGoing(key, cid, { stuck, booked: entry.booked || reply.unsettled === true || !!reply.session, reached: entry.reached, left: reply.left === true });
     return put(id, { asking: false, error: stuck });
   }

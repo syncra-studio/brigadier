@@ -40,12 +40,16 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
   const { resyncDraft, takeBack } = drafts;
   // The connection each message went on, or was last handed over on: only a later one hands it to Rust again.
   const asked = new Map<string, unknown>();
+  // A runner can wait through sign-in or be recovering its reply on the new connection.
+  // Never let a simultaneous draft adoption mark that message unconfirmed.
+  const pending = new Set<string>();
 
   /** A runner's `offline` reply asked no host: one that may have reached one before stays uncertain, never sent by itself [D98]. */
   const away = (entry: Going, reply: Record<string, any>): Partial<Going> => (reply.offline && !entry.reached ? { offline: true, reached: false } : {});
 
   /** Message `entry` kept here as it goes on this connection, before the field empties. */
   function keep(id: string, entry: Going): Going {
+    pending.add(entry.cid);
     asked.set(entry.cid, connection());
     return keepGoing(id, entry);
   }
@@ -55,12 +59,16 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     keep(id, { ...entry, rev });
     return run([...entry.op, ...(entry.peer ? [] : draftArgs(entry.draft, rev))]).then(
       (reply) => answered(run, id, entry, reply),
-      (cause) => markGoing(id, entry.cid, { stuck: String(cause) }),
+      (cause) => {
+        pending.delete(entry.cid);
+        markGoing(id, entry.cid, { stuck: String(cause) });
+      },
     );
   }
 
   /** What Rust's reply says of message `entry`: given back into the draft, gone where it went, or held by Rust's book unsettled; no reply, it stays kept here. */
   function answered(run: Runner, id: string, entry: Going, reply: Record<string, any>): void {
+    pending.delete(entry.cid);
     if (entry.kind === "send" && !reply.ok) sendFailed(entry.cid);
     if (reply.offline) return markGoing(id, entry.cid, { stuck: failure(reply), ...away(entry, reply) });
     if (reply.given_back) {
@@ -135,6 +143,7 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
   function handOver(run: Runner, id: string, mine: readonly Going[], on: unknown): void {
     // One sent with no connection is `deliver`'s.
     for (const each of mine.filter((one) => (!one.booked || one.removing) && !(one.offline && !one.removing) && asked.get(one.cid) !== on)) {
+      if (pending.has(each.cid) && !each.removing) continue;
       asked.set(each.cid, on);
       if (each.peer && !each.removing) {
         if (each.stuck === undefined) markGoing(id, each.cid, { stuck: UNCONFIRMED });
