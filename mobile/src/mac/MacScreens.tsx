@@ -283,10 +283,14 @@ function ChatTitle({ id, mac, title, setOptions, paired, onConnect }: Connection
  * lost-rewind retries), keeping the open-tab count on its accessibility label.
  */
 function useThreadMenu(id: string, mac: string, setOptions: (options: NativeStackNavigationOptions) => void) {
-  const tabCount = useSyncExternalStore(thread.subscribe, () => {
+  const open = useSyncExternalStore(thread.subscribe, () => {
     const open = thread.get();
-    return open?.id === id && (!mac || threadMacNow() === mac) ? (open.session?.tabs?.open.length ?? 0) : 0;
+    return open?.id === id && (!mac || threadMacNow() === mac) ? (open.session?.tabs?.open.length ?? 0) : null;
   });
+  // Closing the chat keeps its last count: a header updated as its screen leaves comes back over the list's own.
+  const last = useRef(0);
+  if (open !== null) last.current = open;
+  const tabCount = last.current;
   useLayoutEffect(() => {
     setOptions({
       unstable_headerRightItems: () => [
