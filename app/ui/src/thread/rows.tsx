@@ -40,7 +40,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
   const lone = props.type === "item" && (props.item.kind === "tool" || props.item.kind === "fileChange") && isLive(props.turn) ? props.item.turnId : undefined;
   return (
     <LiveTurn value={lone}>
-    <div className={`${COLUMN} ${GAPS[props.gap]} ${gone ? "opacity-row-disabled" : ""}`} data-item={props.id}>
+    <div className={`${COLUMN} ${GAPS[props.gap]} ${gone ? "opacity-row-disabled" : ""} empty:p-0`} data-item={props.id}>
       {/* A row that throws while it's drawn leaves the rest of the thread standing (D490). */}
       <DrawBoundary summary={props.type === "item" && props.item.kind === "message" ? "This message couldn’t be shown" : "This part couldn’t be shown"}>
       {props.type === "setup" ? (

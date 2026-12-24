@@ -1,7 +1,7 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
 import type { Drawing } from "./draw";
-import type { Board } from "./mockup";
+import type { Board, BoardDesign, BoardScreen } from "./mockup";
 import type { Connections } from "./words";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
@@ -342,6 +342,10 @@ export type Item = Base &
     /** The Mockups board's card for a feature: its directions, then its build (Rust's board). It comes again where a change
      *  was asked for, and is "past" where it was before. */
     | { kind: "board"; card: "live" | "past"; feature?: number | null }
+    /** A set of designs as it was when shown, in the place it was drawn; earlier cards stay as they are. `open`: its worker is still at it. */
+    | { kind: "board"; card: "set"; feature: number; version: number; title: string; screen: BoardScreen; designs: BoardDesign[]; open?: true }
+    /** The set being drawn, till its card takes this row: by `worker`, or null where none could start and this chat's own agent draws. `over`: it ended with none, so nothing shows. */
+    | { kind: "board"; card: "stage"; feature: number; title: string; screen: BoardScreen; names: string[]; worker: string | null; over?: true; stopped?: true }
     /** What a board's designer or builder said as it finished, under its cursor's colour; `frame` is the one it drew. */
     | { kind: "board_line"; name: string; color: string; frame: string; text: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */

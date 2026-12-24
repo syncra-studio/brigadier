@@ -39,18 +39,25 @@ async function saveToPhotos(uri: string): Promise<boolean> {
   }
 }
 
+/** Puts a cached image on the clipboard: true once it's there, else it has said it isn't. */
+export async function copyImage(uri: string | null): Promise<boolean> {
+  try {
+    await Clipboard.setImageAsync(await imageBase64(uri!));
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    return true;
+  } catch {
+    Alert.alert("Couldn't copy the image");
+    return false;
+  }
+}
+
 /** Long-press sheet for inline thumbnails: Copy, Save to Photos, Share. */
 const offer = (uri: string) => {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   void choose(undefined, ["Copy", "Save to Photos", "Share…"]).then(async (at) => {
     if (at === null) return;
     if (at === 0) {
-      try {
-        await Clipboard.setImageAsync(await imageBase64(uri));
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch {
-        Alert.alert("Couldn't copy the image");
-      }
+      await copyImage(uri);
     } else if (at === 1) {
       await saveToPhotos(uri);
     } else if (at === 2) {
@@ -181,14 +188,7 @@ export function Viewer({ images, index, onClose }: { images: readonly Picture[];
   }, []);
 
   const onCopy = async () => {
-    if (!uri) return;
-    try {
-      await Clipboard.setImageAsync(await imageBase64(uri));
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      flash("Copied");
-    } catch {
-      Alert.alert("Couldn't copy the image");
-    }
+    if (uri && (await copyImage(uri))) flash("Copied");
   };
   const onSave = async () => {
     if (!uri) return;

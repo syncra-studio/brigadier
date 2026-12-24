@@ -8,11 +8,11 @@ import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { $createListItemNode, $createListNode, $isListItemNode, $isListNode, ListItemNode, ListNode } from "@lexical/list";
 import { mergeRegister } from "@lexical/utils";
 import {
-  $addUpdateTag, $createParagraphNode, $createTextNode, $getNodeByKey, $getRoot, $getSelection, $hasUpdateTag,
+  $addUpdateTag, $createParagraphNode, $createTextNode, $getRoot, $getSelection, $hasUpdateTag,
   $isElementNode, $isLineBreakNode, $isRangeSelection, COMMAND_PRIORITY_HIGH, COMMAND_PRIORITY_NORMAL, COPY_COMMAND, CUT_COMMAND,
   INSERT_LINE_BREAK_COMMAND, INSERT_PARAGRAPH_COMMAND, KEY_ARROW_UP_COMMAND, KEY_BACKSPACE_COMMAND,
   KEY_DOWN_COMMAND, KEY_ENTER_COMMAND, KEY_ESCAPE_COMMAND, LineBreakNode, PASTE_COMMAND, TextNode,
-  type ElementNode, type NodeKey, type RangeSelection,
+  type ElementNode, type RangeSelection,
 } from "lexical";
 import { type Ref, type RefObject, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from "react";
 
@@ -21,7 +21,7 @@ import { matches } from "../../shortcuts";
 import { cx } from "../cx";
 import { type AttachFn, copyChips, NAMESPACE, pasteAttachments, pasteChips } from "./clipboard";
 import { type Attachment, AttachmentsContext, ChipNumbers } from "./attachments";
-import { $backspaceElementChip, $dropChip, $insertChip, $insertWords, $isChipNode, $pickChip, ChipContext, ChipNode, type OpenKind } from "./chip";
+import { $insertChip, $insertWords, $isChipNode, ChipContext, ChipNode, type OpenKind } from "./chip";
 import { type Chip, type Draft, EMPTY_DRAFT, isEmpty, plainText } from "./draft";
 import { CommandChips } from "./command-chips";
 import { asShell, asWords, bare, isShell } from "../../../../shared/shell";
@@ -40,8 +40,6 @@ export type ComposerFieldHandle = {
   /** Shows `parts` in place of what's there (a pulled queued message, an emptied field after a send). */
   set(parts: Parts): void;
   insert(chip: Chip): void;
-  /** A board pick (`replace`/`add`/`drop`), or `keep` to commit any pending chip without changing text. Returns false if a nonempty shell command blocks it. */
-  pick(chip: Chip | null, how: "replace" | "add" | "drop" | "keep"): boolean;
   /** Words at the caret, as dictation puts them, keeping what's there. */
   type(text: string): void;
   focus(): void;
@@ -188,8 +186,6 @@ type FieldProps = {
   onSubmitNew?: () => void;
   /** Esc in the field; without it Esc is left to the page (the send button's stop). */
   onEscape?: () => void;
-  /** Esc while a pending board pick sits in the field: drops it and clears canvas selection. */
-  onDropPick?: () => void;
   /** The keyboard left the field (not for one of its own menus). */
   onLeave?: () => void;
   /** ↑ in an empty field: pulls the last queued message back; true when it did. */
@@ -325,7 +321,6 @@ function Keys({
   onSubmit,
   onSubmitNew,
   onEscape,
-  onDropPick,
   onPullQueued,
   onAttach,
   shell = false,
@@ -334,13 +329,11 @@ function Keys({
 }: Omit<FieldProps, "initial" | "placeholder" | "label" | "mentions" | "commands" | "attachments" | "onOpen"> & { mode: RefObject<boolean>; setMode: (on: boolean) => void }) {
   const [editor] = useLexicalComposerContext();
   const caret = useRef<RangeSelection | null>(null); // the field's last caret, for a pick from the +, which takes the focus
-  const pending = useRef<NodeKey | null>(null); // a board pick nothing was typed after: replaced by the next plain pick, dropped by Esc
   const sent = useRef(0);
   // What's typed, a command's with its `!`.
   const read = () => (!shell ? $read() : mode.current ? asShell($read()) : asWords($read()));
   const changed = useEffectEvent(() => onChange?.(editor.getEditorState().read(read)));
   const write = (parts: Parts, select = true) => {
-    pending.current = null;
     $addUpdateTag(SET);
     setMode(shell && isShell(parts));
     $write(mode.current ? bare(parts) : parts, select);
@@ -364,10 +357,6 @@ function Keys({
     queueMicrotask(changed);
     return true;
   });
-  const backspace = useEffectEvent((event: KeyboardEvent) => {
-    if ($backspaceElementChip()) return event.preventDefault(), (pending.current = null), true;
-    return leave(event);
-  });
   const submit = useEffectEvent((event: KeyboardEvent | null) => {
     if (!event || event.isComposing || !onSubmit) return false;
     const action = enterAction(event);
@@ -384,14 +373,7 @@ function Keys({
   const escape = useEffectEvent((event: KeyboardEvent) => {
     // In a command Esc never reaches the agent's Stop.
     if (mode.current) return event.preventDefault(), leave(event), true;
-    const picked = pending.current ? $getNodeByKey(pending.current) : null;
-    if ($isChipNode(picked)) {
-      event.preventDefault();
-      if (onDropPick) onDropPick();
-      else ($dropChip(picked), (pending.current = null));
-      return true;
-    }
-    // Over the Mockups canvas a step back keeps the caret, which Lexical's own Esc drops; Stop lets go of it itself.
+    // Over the Mockups tab a step back keeps the caret, which Lexical's own Esc drops; Stop lets go of it itself.
     if (!onEscape) return Boolean(editor.getRootElement()?.closest("[data-minichat]"));
     event.preventDefault();
     onEscape();
@@ -409,19 +391,7 @@ function Keys({
       parts: () => editor.read(read),
       set: (parts) => editor.update(() => write(parts)),
       insert: (chip) => editor.update(() => void $insertChip(chip, caret.current)),
-      pick: (chip, how) => {
-        if (how === "keep") return (pending.current = null), true;
-        if (chip && how !== "drop" && mode.current && editor.read(() => Boolean($getRoot().getTextContent()))) return false;
-        editor.update(() => {
-          if (chip && how !== "drop" && mode.current) setMode(false);
-          pending.current = $pickChip(chip, how, pending.current, caret.current);
-        });
-        return true;
-      },
-      type: (text) => {
-        if (text) pending.current = null;
-        editor.update(() => $insertWords(text, caret.current));
-      },
+      type: (text) => editor.update(() => $insertWords(text, caret.current)),
       focus: () => editor.focus(),
     }),
     [editor, shell],
@@ -466,7 +436,6 @@ function Keys({
   }, [editor, size]);
 
   useEffect(() => {
-    const keep = () => void (pending.current = null);
     const release = () => void (sent.current = 0);
     return mergeRegister(
       registerArrowKeys(editor),
@@ -479,11 +448,11 @@ function Keys({
       editor.registerCommand(COPY_COMMAND, (event) => copyChips(editor, event), COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(CUT_COMMAND, (event) => copyChips(editor, event), COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(PASTE_COMMAND, paste, COMMAND_PRIORITY_NORMAL),
-      // Enter and Space on a chip's own button (its ✕, reached by Tab) press it rather than send; typing keeps any pending board pick.
-      editor.registerCommand(KEY_DOWN_COMMAND, (event) => ((sent.current = 0), !["Escape", "Shift", "Meta", "Alt", "Control"].includes(event.key) && (pending.current = null), (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement), COMMAND_PRIORITY_NORMAL),
-      editor.registerRootListener((root, old) => (old?.removeEventListener("mousedown", keep), old?.removeEventListener("keyup", release), root?.addEventListener("mousedown", keep), root?.addEventListener("keyup", release))),
+      // Enter and Space on a chip's own button (its ✕, reached by Tab) press it rather than send.
+      editor.registerCommand(KEY_DOWN_COMMAND, (event) => ((sent.current = 0), (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement), COMMAND_PRIORITY_NORMAL),
+      editor.registerRootListener((root, old) => (old?.removeEventListener("keyup", release), root?.addEventListener("keyup", release))),
       editor.registerNodeTransform(TextNode, (node) => enter(node)),
-      editor.registerCommand(KEY_BACKSPACE_COMMAND, backspace, COMMAND_PRIORITY_NORMAL),
+      editor.registerCommand(KEY_BACKSPACE_COMMAND, leave, COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_DOWN_COMMAND, (event) => event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "u" && leave(event), COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_ENTER_COMMAND, submit, COMMAND_PRIORITY_NORMAL),
       editor.registerCommand(KEY_ESCAPE_COMMAND, escape, COMMAND_PRIORITY_NORMAL),

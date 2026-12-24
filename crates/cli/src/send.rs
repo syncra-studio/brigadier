@@ -8,6 +8,16 @@ use std::path::Path;
 
 /// `send`: a message from the composer, at once or steered [D30, D54]. It never answers a card: `answer` does, by its id.
 pub(crate) fn send(data: &Path, args: &[String]) -> io::Result<Value> {
+    let reply = go(data, args);
+    // Its comments on designs go on the board with it, a lost reply's too; queued, the queue does it.
+    if let Some(cid) = flag(args, "--cid") {
+        let dir = core::session_dir(data, arg(args, 1)?);
+        crate::relay::mockup::comment(&dir, None, &parts(args)?, cid);
+    }
+    reply
+}
+
+fn go(data: &Path, args: &[String]) -> io::Result<Value> {
     let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
     // An edited message sent from the field (`--edited <qid>`): its held copy leaves the queue in this command, so its
     // row never shows there again; one sent or deleted elsewhere meanwhile isn't sent again, but this one's retry is [D75 T2, D363].

@@ -142,11 +142,22 @@ pub fn lines(f: &Value) -> Vec<String> {
         let frame = m["frame"].as_str().filter(|x| !x.is_empty());
         let name = m["name"].as_str().filter(|x| !x.is_empty());
         match (frame, name) {
-            (Some(f), Some(n)) => {
-                l += &format!(" · drawing {} \"{}\"", said(&f.into()), said(&n.into()))
+            (Some(f), n) => {
+                let (f, n) = (
+                    said(&f.into()),
+                    n.map(|n| format!(" \"{}\"", said(&n.into()))),
+                );
+                l += &format!(
+                    " · design {f}{} {}: \"this\" and \"it\" mean this one, so \"build this\" is `brigadier mockup build {f}`; never ask which",
+                    n.unwrap_or_default(),
+                    if m["away"] == true {
+                        "last on screen"
+                    } else {
+                        "on screen"
+                    }
+                )
             }
-            (Some(f), None) => l += &format!(" · drawing {}", said(&f.into())),
-            (None, Some(n)) => l += &format!(" · drawing \"{}\"", said(&n.into())),
+            (None, Some(n)) => l += &format!(" · design \"{}\"", said(&n.into())),
             (None, None) => {}
         }
         if l != "- Mockup:" {

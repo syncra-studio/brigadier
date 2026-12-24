@@ -6,6 +6,7 @@ import { cameUnder, lastHeld } from "../../../shared/arrivals";
 import { lineMaker, numberOf, openedWith, threadActivity, threadSetup, toggleLine, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
+import { useTouched } from "../mockup/bridge";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER } from "./follow";
@@ -100,6 +101,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const box = useRef<HTMLDivElement>(null);
   const scrollEl = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
+  const touched = useTouched();
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const open = opened.get(id ?? "") ?? NONE;
   const setOpen = useCallback(
@@ -421,6 +423,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           nothing the browser clamps reaches the screen [D45]. */}
       <div
         ref={scrollEl}
+        data-room
         className="scroll-gutter-both thread-edge-mask end-snap block size-full overflow-y-auto overscroll-y-contain contain-strict"
         onScroll={() => {
           scrolled.current++;
@@ -442,6 +445,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             // A row not yet measured is guessed at the shortest a row is drawn (a one-line row with its gap), never at
             // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
             itemSize={54}
+            keepMounted={data.flatMap((line, at) => (touched.has(line.id) ? [at] : []))}
             onScrollEnd={letGo}
             // After Virtua drew the rows for the scroll: a row being brought back, drawn now, is put in place.
             onScroll={follow.drawn}

@@ -284,9 +284,9 @@
   /* A question's answer square: its frame and number (the old app's foreground/20 and /70). */
   --color-marker: color-mix(in oklab, var(--color-foreground) 20%, transparent);
   --color-marker-foreground: color-mix(in oklab, var(--color-foreground) 70%, transparent);
-  /* A mockup's note pin (the old app's --marker, blue) and the stage its frames sit on, a step off the page. */
-  --color-mockup-pin: oklch(0.63 0.18 259);
+  /* A mockup's note pin (the old app's --marker, blue). */
   --color-mockup-stage: color-mix(in oklab, var(--color-foreground) 3%, var(--color-background));
+  --color-mockup-pin: oklch(0.63 0.18 259);
   /* A device view's hardware (device/frame.tsx, run 20261203-1558-simulator D71): bezel, rim, side buttons, an
      iPhone's earpiece and home button, and the black of an island or a camera's cut-out. */
   --color-device-bezel: #0b0b0c;
@@ -4335,10 +4335,6 @@
     visibility: visible;
     pointer-events: auto;
   }
-  /* A mockup canvas's page: where it hasn't drawn yet (opening, resized by a zoom), the canvas's dark, not white. */
-  & webview[data-canvas] {
-    background: var(--color-background);
-  }
   /* A drag or an open menu of the app: no click falls into a page. */
   &[data-locked] webview {
     pointer-events: none;
@@ -4753,315 +4749,12 @@
 }
 
 
-/* ---------- The Mockups board ----------
-   Places come as data attributes the canvas writes each frame (mockup/engine.ts); an agent's colour is its tab group's,
-   from data-group-color. */
-.board-world {
-  position: absolute;
-  inset-inline-start: 0;
-  top: 0;
-  transform-origin: 0 0;
-  --z: attr(data-z type(<number>), 1);
-  --inv: calc(1 / var(--z));
-  --cx: attr(data-x px, 0px);
-  --cy: attr(data-y px, 0px);
-  transform: translate(var(--cx), var(--cy)) scale(var(--z));
-}
-/* The canvas's dot grid, moving and scaling with the camera; it steps to every other dot as it zooms out, so they
-   stay 20 to 40 screen px apart, never a crowd. */
-.board-stage {
-  --z: attr(data-z type(<number>), 1);
-  --dot-gap: calc(20px * var(--z) * pow(2, round(up, log(1 / var(--z), 2), 1)));
-  background-image: radial-gradient(circle, var(--color-marker) 1px, transparent 1.5px);
-  background-size: var(--dot-gap) var(--dot-gap);
-  background-position: attr(data-x px, 0px) attr(data-y px, 0px);
-  /* Its size is what a played page fills (.play-spot). */
-  container-type: size;
-  /* Playing, only the played page shows, on the plain dark stage. */
-  &[data-playing] {
-    background-image: none;
-    & > :not(.board-world),
-    & .frame-wrap:not(.frame-played),
-    & .frame-played > :not(.frame-box) {
-      visibility: hidden;
-    }
-  }
-}
-/* A thing over the canvas at a screen place: outlines, flashes, wipes. */
-.board-place {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-  translate: attr(data-x px, 0px) attr(data-y px, 0px);
-  width: attr(data-w px, 0px);
-  height: attr(data-h px, 0px);
-  opacity: attr(data-o type(<number>), 1);
-}
+/* ---------- The Mockups tab ---------- */
 .board-dot {
   background: var(--group);
 }
-/* The Mockups tab's mark while its agents work. */
-/* Frames */
-.frame-wrap {
-  position: absolute;
-  left: 0;
-  top: 0;
-  --fw: attr(data-w px, 1280px);
-  --fx: attr(data-x px, 0px);
-  --fy: attr(data-y px, 0px);
-  width: var(--fw);
-  height: attr(data-h px, 900px);
-  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px));
-  transition:
-    transform 700ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 400ms ease-out;
-}
-/* A direction not chosen: quiet, full strength under the pointer or selected (frame.tsx), still playable. */
-.frame-dim {
-  opacity: 0.35;
-  transition: opacity 400ms ease-out;
-  &:hover {
-    opacity: 1;
-  }
-}
-/* A build before its builder gives it the screen: its mockup's picture, dimmed. */
-.frame-starting > .frame-page {
-  opacity: 0.35;
-}
-/* A whole drawing being changed: its last picture quieter, the making look over it. */
-.frame-changing > .frame-page {
-  opacity: 0.45;
-}
-.frame-slide {
-  animation: frame-slide 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes frame-slide {
-  from {
-    opacity: 0;
-    translate: -120px 0;
-  }
-}
-.frame-box {
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-  overflow: hidden;
-  &[data-live] > .frame-page {
-    pointer-events: auto;
-  }
-}
-/* A frame with nothing to show yet: the app's background, the quiet making look over it, its agent's colour around. */
-.frame-idle {
-  background: var(--color-background);
-  box-shadow: 0 0 0 calc(1px * var(--inv)) color-mix(in srgb, var(--group) 45%, transparent);
-}
-.frame-making {
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, var(--color-foreground) calc(1px * var(--inv)), transparent calc(1.5px * var(--inv)));
-  background-size: calc(12px * var(--inv)) calc(12px * var(--inv));
-}
-.frame-live {
-  background: var(--color-background);
-  animation: frame-in 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  box-shadow: 0 0 0 calc(1px * var(--inv)) var(--color-divider);
-}
-@keyframes frame-in {
-  from {
-    opacity: 0;
-    scale: 0.94;
-  }
-}
-.frame-page {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  pointer-events: none;
-  contain: layout paint;
-  object-fit: cover;
-  object-position: top;
-  transition: opacity 300ms;
-  &[data-hidden] {
-    /* Covered at once: only showing it fades. */
-    transition: none;
-    opacity: 0;
-  }
-}
-.frame-fail {
-  position: absolute;
-  inset-inline-start: 50%;
-  top: 62%;
-  transform: translateX(-50%) scale(var(--inv));
-  transform-origin: top;
-}
-.frame-label {
-  position: absolute;
-  left: 0;
-  bottom: 100%;
-  transform: scale(var(--inv));
-  transform-origin: 0 100%;
-  padding-bottom: 10px;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 18px;
-}
-/* The header row is the frame's width on screen; as it narrows it drops whole items, never cutting one. Each width
-   below is what the fullest row still showing the item needs (the name at its smallest), plus some room to spare.
-   The fuller rows, with Continue or Reload, drop theirs sooner. */
-.frame-row {
-  display: flex;
-  align-items: center;
-  /* 8px, and 6px on a row under 320px: a container can't ask its own width, but its gap's % is that width. */
-  gap: clamp(6px, 100% - 312px, 8px);
-  min-height: 26px;
-  width: calc(var(--fw) * var(--z));
-  overflow: hidden;
-  container-type: inline-size;
-  & > * {
-    flex-shrink: 0;
-  }
-  /* The name gives way first, down to its smallest, then alone on the narrowest row; what is being drawn with it. */
-  & > :is(.frame-name, .frame-status) {
-    flex-shrink: 1;
-  }
-}
-@container (width < 520px) {
-  .frame-row > :is(.frame-ideas, .frame-reload) .frame-word,
-  .frame-row:has(.frame-build-group) > .frame-versions {
-    display: none;
-  }
-}
-@container (width < 460px) {
-  .frame-row:has(.frame-reload) > .frame-versions {
-    display: none;
-  }
-}
-@container (width < 420px) {
-  .frame-row > .frame-versions {
-    display: none;
-  }
-}
-@container (width < 360px) {
-  .frame-row:has(.frame-continue, .frame-reload) > .frame-status,
-  .frame-row:has(.frame-continue, .frame-reload, .frame-build-group) > .frame-ideas {
-    display: none;
-  }
-}
-@container (width < 330px) {
-  .frame-row:has(.frame-build-group) > .frame-expand {
-    display: none;
-  }
-}
-@container (width < 290px) {
-  .frame-row > .frame-build-group {
-    display: none;
-  }
-}
-@container (width < 275px) {
-  .frame-row > .frame-status,
-  .frame-row > .frame-ideas,
-  .frame-row > .frame-continue,
-  .frame-row > .frame-reload {
-    display: none;
-  }
-}
-@container (width < 200px) {
-  .frame-row > .frame-build {
-    display: none;
-  }
-}
-@container (width < 120px) {
-  .frame-row > .frame-expand,
-  .frame-row > .frame-spacer {
-    display: none;
-  }
-  .frame-row > .frame-name {
-    min-width: 0;
-  }
-}
-.frame-name {
-  min-width: 3.5rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-muted-foreground);
-  &:hover {
-    color: var(--color-foreground);
-  }
-}
-.frame-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--color-fill-subtle);
-  color: var(--color-quiet-foreground);
-}
-.frame-drawing {
-  color: var(--group);
-}
-.frame-chosen {
-  background: color-mix(in srgb, var(--color-success) 18%, transparent);
-  color: var(--color-success);
-}
-.frame-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 26px;
-  min-width: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-muted-foreground);
-  background: var(--color-fill-subtle);
-  &:hover {
-    color: var(--color-foreground);
-    background: var(--color-fill);
-  }
-}
-.frame-play {
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
-  color: var(--color-foreground);
-}
-.frame-build,
-.frame-build:hover {
-  background: var(--color-foreground);
-  color: var(--color-background);
-}
-.frame-build:hover {
-  opacity: 0.9;
-}
 
-/* Outlines */
-.outline-hover {
-  box-shadow: 0 0 0 2px var(--color-ring);
-}
-.outline-selected {
-  box-shadow: 0 0 0 1px var(--color-ring);
-}
-.outline-size {
-  position: absolute;
-  left: 50%;
-  top: calc(100% + 6px);
-  translate: -50% 0;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--color-ring);
-  color: white;
-  font-size: 10px;
-  line-height: 14px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Chrome over the canvas */
+/* What floats over a page: its small tools */
 .canvas-chrome {
   position: absolute;
   z-index: 10;
@@ -5087,12 +4780,11 @@
     background: var(--color-fill-subtle);
   }
 }
-.tool-on,
-.tool-on:hover {
+.tool-on, .tool-on:hover {
   color: white;
   background: var(--color-ring);
 }
-/* The minichat: the chat page over the canvas (mockup/minichat.tsx). Only its card, its strips and an open thread take the
+/* The minichat: the chat page over the designs or a note (session/minichat.tsx). Only its card, its strips and an open thread take the
    pointer; the canvas has the rest. Solid, as the canvas's other tools are, so words stay readable on a white frame. */
 .minichat {
   --color-material: var(--color-card);
@@ -5155,7 +4847,7 @@
     box-sizing: border-box;
     width: min(var(--container-card-one-row), 100% - (var(--spacing-scrollbar) + 1rem) * 2);
     min-height: min(12rem, 30%);
-    margin: calc(var(--spacing) * 3) auto calc(var(--spacing) * 2);
+    margin: 0 auto calc(var(--spacing) * 2);
     overflow: clip;
     pointer-events: auto;
     border: 1px solid var(--color-border);
@@ -5170,161 +4862,356 @@
     &:is([data-slot="thread-empty"], :has(> [data-slot="thread-empty"])) {
       flex-grow: 0;
       flex-basis: auto;
-      margin-top: auto;
-      & + div {
-        margin-top: 0;
-      }
+      height: min(12rem, 30vh);
     }
   }
+}
+/* The whole chat, moved and folded as one (session/minichat-place.ts): at the tab's foot, or where its data says. Around
+   what shows it keeps the margin it has to the tab's edges. */
+.minichat-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  width: min(100%, var(--container-card-one-row) + var(--spacing) * 8 + var(--spacing-scrollbar) * 2);
+  min-height: 0;
+  max-height: 100%;
+  padding-top: calc(var(--spacing) * 3);
+  &[data-open]:not(:has([data-slot="thread-empty"])) {
+    flex: 1 1 0;
+    height: attr(data-tall px, auto);
+  }
+  &[data-left] {
+    position: absolute;
+    top: attr(data-top px, auto);
+    bottom: attr(data-bottom px, auto);
+    left: attr(data-left px, 0px);
+  }
+  &[data-folded] {
+    visibility: hidden;
+    /* Gone at once: a button's easing would keep it shown a moment more. */
+    & * {
+      transition: none;
+    }
+  }
+  /* Near the tab's top, the composer first and the thread under it. */
+  &[data-down] {
+    & div:has(> [data-slot="composer"]),
+    & > [data-minichat-bar] {
+      order: -1;
+      margin-top: 0;
+    }
+    &[data-open] :is([data-drop="attach"], div:has(+ div > [data-slot="composer"])) {
+      margin-bottom: calc(var(--spacing) * 3);
+    }
+  }
+}
+/* On the card's top edge, there once the chat is hovered, dragged or reached by keyboard. */
+.minichat-grip {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  height: calc(var(--spacing) * 6);
+  padding-inline: calc(var(--spacing) * 0.5);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-mockup-control);
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 150ms;
+  .minichat-card:is(:hover, [data-dragging], :has(:focus-visible:not([contenteditable]))) & {
+    opacity: 1;
+  }
+}
+.minichat-handle {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  padding-inline: calc(var(--spacing) * 2);
+  cursor: grab;
+  &::before {
+    content: "";
+    width: calc(var(--spacing) * 6);
+    height: calc(var(--spacing) * 1);
+    border-radius: 999px;
+    background: var(--color-faint-foreground);
+  }
+  [data-dragging] & {
+    cursor: grabbing;
+  }
+}
+.minichat-ball {
+  position: absolute;
+  z-index: 30;
+  top: attr(data-top px, 0px);
+  left: attr(data-left px, 0px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--spacing) * 12);
+  height: calc(var(--spacing) * 12);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-foreground);
+  background: var(--color-card);
+  box-shadow: var(--shadow-mockup-control);
+  pointer-events: auto;
+  cursor: pointer;
+  /* A button's own easing and press would trail the pointer. */
+  transition: none;
+  scale: none;
+  & svg {
+    width: calc(var(--spacing) * 5);
+    height: calc(var(--spacing) * 5);
+  }
+  &:not([data-folded]) {
+    visibility: hidden;
+  }
+  &[data-dragging] {
+    cursor: grabbing;
+  }
+}
+/* A live design never takes the pointer from what's dragged over it. */
+[role="tabpanel"]:has(.minichat-card[data-dragging], .minichat-ball[data-dragging]) iframe {
+  pointer-events: none;
 }
 /* The latest reply opened whole over the field. */
 .minichat-reply {
   max-height: min(28rem, 55vh);
 }
-/* Where a played page sits in the tab, under Play's toolbar (data-top, its height, and data-device, from
-   mockup/play.tsx): Desktop edge to edge; Tablet and Phone at their own width, centred on the dark stage, which a press
-   goes back from. Measured from the stage, the size container around it. */
-.play-spot {
-  --pt: attr(data-top px, 0px);
-  --pw: 100cqw;
-  --ph: calc(100cqh - var(--pt));
-  --pl: calc((100cqw - var(--pw)) / 2);
-}
-.full-point-overlay {
-  top: var(--pt);
-}
-/* The played frame's own box, lifted out of the camera to that place at 1:1, so its page never loads again. */
-.frame-played {
-  opacity: 1;
-  transition: none;
-  & > .frame-box {
-    inset: auto;
-    left: calc((var(--pl) - var(--cx)) / var(--z) - var(--fx));
-    top: calc((var(--pt) - var(--cy)) / var(--z) - var(--fy));
-    width: var(--pw);
-    height: var(--ph);
-    transform: scale(var(--inv));
-    transform-origin: 0 0;
-    border-radius: 0;
-    box-shadow: none;
-    cursor: default;
-  }
-  /* A device's page, as the Browser tab shows one (browser-device). */
-  .play-spot:is([data-device="tablet"], [data-device="phone"]) & > .frame-box {
-    border-radius: var(--radius-control);
-    box-shadow: 0 0 0 1px var(--color-border), var(--shadow-overlay);
-  }
-  & .frame-page {
-    pointer-events: auto;
-    /* A picture whole, at any width. */
-    object-fit: contain;
-  }
-  /* Its box is at screen size already. */
-  & .frame-making {
-    --inv: 1;
+.design-dots {
+  --dots-sides: linear-gradient(to right, rgb(0 0 0 / 50%), black 6%, black 94%, rgb(0 0 0 / 50%));
+  --dots-ends: linear-gradient(to bottom, rgb(0 0 0 / 50%), black 6%, black 94%, rgb(0 0 0 / 50%));
+  background-image: radial-gradient(circle, var(--color-marker) 0.75px, transparent 1.25px);
+  background-position: center;
+  background-size: 14px 14px;
+  mask-image: var(--dots-sides), var(--dots-ends);
+  mask-composite: intersect;
+  /* Only fainter behind the words, which stand above the row's place. */
+  &[data-words] {
+    mask-image: radial-gradient(ellipse 16rem 5rem at 50% calc(50% - var(--spacing) * 4.25), rgb(0 0 0 / 35%), black), var(--dots-sides), var(--dots-ends);
   }
 }
-/* The thread's Mockups card ("Pictures first", mockup/card.tsx): fixed picture heights and responsive
-   container grids so pictures load and states change without shifting the chat. */
-.board-card {
-  container-type: inline-size;
+/* One design, as tall as its page says or as its picture till then. */
+.design-box {
   width: 100%;
+  height: calc(attr(data-height px) * var(--zoom, 1));
+  aspect-ratio: attr(data-ratio type(<number>), auto);
+  /* Its page is as tall as it is, never the other way round. */
+  min-height: 0;
 }
-.board-card-pic-3 {
-  height: calc(var(--spacing) * 37);
-}
-.board-card-pic-2 {
-  height: calc(var(--spacing) * 44);
-}
-.board-card-pic-1 {
-  height: calc(var(--spacing) * 74);
-}
-.board-card-pic-1-compact {
-  height: calc(var(--spacing) * 58);
-}
-.board-card-pic {
-  transition: border-color 150ms, transform 150ms;
-}
-.board-card-side-pic {
-  transition: opacity 150ms, border-color 150ms;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .board-card-pic:not(:disabled):active {
-    transform: scale(0.99);
-  }
-}
-.board-card-grid-3,
-.board-card-grid-2 {
+/* The Mockups tab's canvas: its places come as data attributes mockup/engine.ts writes each frame. Designs are at their
+   real size in it, and what goes with them at the screen's, by --inv. */
+.board-world {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
   display: flex;
-  gap: calc(var(--spacing) * 2.5);
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  padding-bottom: var(--spacing);
+  align-items: flex-start;
+  gap: 120px;
+  width: max-content;
+  transform-origin: 0 0;
+  --zoom: 1;
+  --z: attr(data-z type(<number>), 1);
+  --inv: calc(1 / var(--z));
+  transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
 }
-.board-card-tile-3,
-.board-card-tile-2 {
-  width: calc(var(--spacing) * 62);
-  flex-shrink: 0;
-  scroll-snap-align: start;
+/* The canvas's dot grid, moving and scaling with the camera; it steps to every other dot as it zooms out, so they
+   stay 20 to 40 screen px apart, never a crowd. */
+.board-stage {
+  --z: attr(data-z type(<number>), 1);
+  --dot-gap: calc(20px * var(--z) * pow(2, round(up, log(1 / var(--z), 2), 1)));
+  background-image: radial-gradient(circle, var(--color-marker) 1px, transparent 1.5px);
+  background-size: var(--dot-gap) var(--dot-gap);
+  background-position: attr(data-x px, 0px) attr(data-y px, 0px);
 }
-@container (min-width: 580px) {
-  .board-card-grid-3 {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    row-gap: calc(var(--spacing) * 4);
-    overflow: visible;
-    padding-bottom: 0;
+.design-place {
+  position: relative;
+  --fw: attr(data-width px);
+  width: var(--fw);
+  /* What opens beside the chosen one's comments is over the next design. */
+  &[aria-current] {
+    z-index: 1;
   }
-  .board-card-tile-3 {
-    width: auto;
+}
+.frame-label {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  transform: scale(var(--inv));
+  transform-origin: 0 100%;
+  padding-bottom: 10px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+}
+/* The header row is the design's width on screen; as it narrows it drops whole items, never cutting one. Each width
+   below is what the fullest row still showing the item needs (the name at its smallest), plus some room to spare. */
+.frame-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  width: calc(var(--fw) * var(--z));
+  overflow: hidden;
+  container-type: inline-size;
+  & > * {
+    flex-shrink: 0;
+  }
+  /* The name gives way first, down to its smallest, then alone on the narrowest row; what is being done with it. */
+  & > :is(.frame-name, .frame-status) {
     flex-shrink: 1;
   }
 }
-@container (min-width: 460px) {
-  .board-card-grid-2 {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    overflow: visible;
-    padding-bottom: 0;
-  }
-  .board-card-tile-2 {
-    width: auto;
-    flex-shrink: 1;
+@container (width < 275px) {
+  .frame-row > .frame-status {
+    display: none;
   }
 }
-.board-card-build-side {
-  display: none;
+@container (width < 210px) {
+  .frame-row > :is(.frame-copy, .frame-link) {
+    display: none;
+  }
+}
+@container (width < 160px) {
+  .frame-row > .frame-build {
+    display: none;
+  }
+}
+@container (width < 120px) {
+  .frame-row > .frame-name {
+    min-width: 0;
+  }
+}
+.frame-name {
+  min-width: 3.5rem;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  color: var(--color-muted-foreground);
+  &:is(:hover, [aria-pressed="true"]) {
+    color: var(--color-foreground);
+  }
+}
+.frame-status {
+  min-width: 3.5rem;
+}
+/* In the place of a design not there yet: at screen size too. */
+.design-box > .frame-status {
   flex-shrink: 0;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 2);
+  max-width: calc(100% * var(--z));
+  scale: var(--inv);
 }
-.board-card-build-side-2 {
-  width: calc(var(--spacing) * 36);
+.board-world .design-box > p {
+  bottom: calc(16px * var(--inv));
+  scale: var(--inv);
+  transform-origin: 50% 100%;
 }
-.board-card-build-side-1 {
-  width: calc(var(--spacing) * 44);
+.design-page {
+  width: calc(100% / var(--zoom));
+  height: attr(data-start px, calc(100% / var(--zoom)));
+  scale: var(--zoom);
+  transform-origin: 0 0;
+  &.rounded-surface { border-radius: calc(var(--radius-surface) / var(--zoom)); }
 }
-@container (min-width: 440px) {
-  .board-card-build-side {
-    display: flex;
+.board-world .design-box, .design-stack > * {
+  border-radius: var(--radius-surface);
+  background: var(--color-background);
+  box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
+  cursor: auto;
+}
+.board-world .design-box {
+  border-radius: calc(var(--radius-surface) * var(--inv));
+  box-shadow: 0 0 0 calc(1px * var(--inv)) var(--color-popover-edge), var(--shadow-mockup-control);
+  & > img, & > .overflow-clip, & .design-page {
+    border-radius: inherit;
   }
 }
-
-/* Small motion */
-.msg-in {
-  animation: msg-in 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes msg-in {
-  from {
+/* In chat, only the page scales. Its pins and their fields scroll with it at reading size. */
+.design-stack {
+  container-type: inline-size;
+  & > * {
+    position: absolute;
+    inset: 0;
+    margin-inline: auto;
+    align-items: start;
+    overflow: auto;
+    scrollbar-width: none;
     opacity: 0;
-    translate: 0 6px;
+    transition: opacity 0s 180ms;
+  }
+  & > [data-shown] {
+    position: relative;
+    z-index: 1;
+    opacity: 1;
+    transition: opacity 180ms ease-out;
   }
 }
-.status-line {
-  animation: msg-in 300ms ease-out both;
-}
-@keyframes board-breathe {
-  50% {
-    opacity: 0.4;
+.design-stack > *, .design-stage {
+  --screen: 900px;
+  --wide: 1440px;
+  &:is([data-width="393"], :has(> [data-width="393"])) {
+    --screen: 852px;
+    --wide: 393px;
   }
+  --zoom: min(1, 100cqw / var(--wide), 60cqh / var(--screen));
+  /* One screen, whatever the page's own height: a longer one scrolls in it, a shorter one fills it. */
+  height: calc(var(--screen) * var(--zoom));
+  max-width: calc(var(--wide) * var(--zoom));
+}
+.design-stack .design-box, .design-stage {
+  width: calc(var(--wide) * var(--zoom));
+}
+.design-stack .design-box {
+  flex: none;
+  min-height: 100%;
+}
+.thread-edge-mask:has(.design-stack, .design-stage) {
+  container-type: size;
+}
+:has(> .design-stage) {
+  container-type: inline-size;
+}
+/* A comment on a design, at its part of the way across and down: its tip is the spot. */
+.design-pin {
+  left: calc(attr(data-x type(<number>), 0) * 100%);
+  top: calc(attr(data-y type(<number>), 0) * 100%);
+}
+/* What opens beside a comment, never past the design's foot; under it, inside the design, where the pane has no room. */
+.design-beside {
+  left: calc(attr(data-x type(<number>), 0) * 100% + 32px);
+  top: clamp(8px, attr(data-y type(<number>), 0) * 100% - 30px, 100% - 60px);
+  &:is([data-inside], .design-stack *) {
+    max-width: 100%;
+    left: clamp(0px, attr(data-x type(<number>), 0) * 100% - 128px, 100% - 256px);
+    top: min(attr(data-y type(<number>), 0) * 100% + 8px, 100% - 52px);
+  }
+}
+/* On the canvas both are the screen's size at any zoom; with no room at the comment's right, its words open at the left. */
+.board-world .design-pin {
+  scale: var(--inv);
+  transform-origin: 0 100%;
+}
+.board-world .design-beside {
+  --at: calc(attr(data-x type(<number>), 0) * 100%);
+  scale: var(--inv);
+  transform-origin: 0 0;
+  left: calc(var(--at) + 32px * var(--inv));
+  top: clamp(8px * var(--inv), attr(data-y type(<number>), 0) * 100% - 30px * var(--inv), 100% - 60px * var(--inv));
+  &[data-inside] {
+    max-width: none;
+    left: auto;
+    right: calc(100% - var(--at) + 8px * var(--inv));
+    transform-origin: 100% 0;
+  }
+}
+/* The page's own scheme: the app's dark one would put a white sheet behind a page with none. */
+.design-page {
+  color-scheme: light;
 }

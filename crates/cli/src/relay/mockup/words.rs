@@ -1,93 +1,109 @@
-//! What an agent reads about `brigadier mockup`: its help, and the designer's brief.
+//! What an agent reads about `brigadier mockup`: the chat's few lines, and the whole guide in the
+//! brief of the worker that draws.
 
-/// Agent help text for `brigadier help mockup`.
-pub const HELP: &str = "brigadier mockup start \"<brief>\" --title \"<area>\" [--direction \"<name>|<why>\"]… [--level 0|1|2] [--replace [--feature \"<title>\"]]
-brigadier mockup [list]
-brigadier mockup tell <frame|drawing|latest|all> \"<words>\" [--feature \"<title>\"]
-brigadier mockup add \"<name>|<why>\" [\"<brief>\"] [--level 0|1|2] [--feature \"<title>\"]
-brigadier mockup round [\"<brief>\"] --direction \"<name>|<why>\"… [--level 0|1|2] [--feature \"<title>\"]
-brigadier mockup look <frame>
-brigadier mockup drop <frame…|stopped> [--feature \"<title>\"]
-brigadier mockup stop [--feature \"<title>\"]
-brigadier mockup build <frame>
-Designers: brigadier mockup done | page <url|.html> | setup | resolve <n> \"<what>\"
-Builders: brigadier mockup building [<url>] | built <url>
+/// `brigadier help mockup`: all the chat's own agent has to know.
+pub const HELP: &str = "MOCKUPS: a set of designs, live in a card in the chat, that the user tries, compares, comments on and has built.
 
-<frame> is a frame id (f1, f2…) or name.
+brigadier mockup draw \"<set>\" --level 0|1|2 \"<the user's words, whole>\"   start a new set
+brigadier mockup draw \"<set or design>\" \"<the user's words, whole>\"        change one, add to it, or mix
+brigadier mockup drop <design>…                                          take designs out; their card stays, marked so
+brigadier mockup build <design>                                          build it
+brigadier mockup list                                                    every set, its designs and comments
 
-How Mockups works:
-- Start at once — no upfront question card. When the user asks for a look or a big UI change, run `start` with ONE drawing in the app's own style (`--level 0`, default). Pass multiple `--direction` flags only when the user asks for options or multiple directions.
-- One tab per app area: each distinct screen or area is its own `start` with a short `--title` (its tab's name). If the user asks for several areas at once, run `start` once per area; the first opens in front and the rest open behind.
-- More ideas: draw more directions only when asked (`add` for one, `round` for a new set; when the user clicks More ideas, two pending frames wait for two `add` calls).
-- Every user message comes to you, including ones pointing at elements `[name `selector` in frame]`. For a change, pass it on with `brigadier mockup tell <frame> \"<concrete fix>\"` (keeping any named elements). For a question, answer it yourself (using `list` or `look`) without calling `tell` — a question changes no drawing.
-- Notifications: you get a one-line notice when each drawing is ready or fails. End your turn without waiting or polling.
-- Build: when the user clicks Build this or picks a direction in words, run `brigadier mockup build <frame>` and start the builder worker it prints. Never build it yourself.
-- Inspect with `brigadier mockup look <frame>`; never open mockup pages with `brigadier browser` or `brigadier show`.
-- Name the screen's key files and theme CSS in your brief so the designer matches the app's style fast. `--level`: 0 app's style (default), 1 app's style plus new pieces, 2 new look. `--replace` discards one feature and starts over only when asked.";
+One worker draws a set and makes each later change to it. You never draw, and never open its files, pictures or pages.
 
-/// The ladder of levels, as a designer reads it.
+1) Before a new set, always ask both of these on one question card. Leave one out only when the user's own words in this
+   chat answer it. What they chose in another chat, your notes or a guess never does: each new chat asks again.
+   - How many directions? One, Three, Five.
+   - How should they look? My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2).
+   Put nothing before these two, and ask before you research. Never ask before changing a set that is there.
+2) draw, with the user's words as they wrote them, then the facts: how many directions, which screen, its files, what it
+   has to do, what must stay, the path of any picture they gave. Leave the ideas, their names and the layout to the
+   worker, which sees the screen and you don't: no invented rules, sizes, states or styles. Only a direction the user
+   described in their own words goes along, as --design \"<name>|<their idea>\", each. Also: --screen phone for a phone
+   app, --dir <folder> when the project has several apps. Then end your turn: you hear when the designs are in the chat.
+   Don't wait, and don't describe them.
+3) What the user says about a design:
+   - A change, a comment, another idea: pass it on with draw, word for word, with the path of any picture they gave.
+   - They don't like the set: draw a new one at once, with all they said and the names of what they turned down.
+     Ask no card again. Stay with designs however often this happens: never change the
+     app's own code for it till the user picks one or says so.
+   - A question: answer it, and change nothing.
+   - \"Build this\": run build. It starts the builder; never build it yourself.
+
+A design keeps its name through changes. Older cards stay as they were.
+The worker's own: `brigadier mockup look <folder | file.html>` checks what it drew, `show` puts it in the chat.
+";
+
+/// How a page is written, checked and shown: in the drawing worker's brief alone.
+const GUIDE: &str = include_str!("guide.txt");
+
+/// Before a new set, unless the user said.
+pub(super) const ASK: &str = "This would be a new set. Ask the user first, on one question card, unless their own words in this chat say it (what they chose in another chat never counts): how many directions (One, Three, Five), and how they should look: My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2). Then run this again with --level.";
+
+/// How far from the app's own look a set goes.
 fn level(level: u8) -> &'static str {
     match level {
         0 => {
-            "Level 0 (app's style): match the project's theme CSS, tokens, typography, and layout. Reuse simple presentational components when easy, or write clean self-contained markup using the same theme classes/tokens — don't pull in heavy app containers, stores, or backend wiring."
+            "My app's own components: made of the project's real components, icons and theme, so it could ship in the app tomorrow. That is what it's made of, not how it's laid out: the layout and how it works are yours to rethink. Where it has no web ones, plain HTML in its colors, fonts and spacing."
         }
         1 => {
-            "Level 1 (app's style + new pieces): keep the project's theme CSS and tokens, and add fresh components in the same visual language."
+            "A mix of mine and new pieces: the project's theme and components, with new ones of your own where they make the idea stronger, so well matched that they look like the app's next version."
         }
         _ => {
-            "Level 2 (new look): invent a fresh, cohesive visual language. Keep what the screen does and says, not its old styling."
+            "Surprise me: a fresh, cohesive visual language. Keep what the screen does and says, not its old styling."
         }
     }
 }
 
-/// A designer's brief: one direction on the board.
+/// The brief of the worker that draws a set: `there`, its designs already in the chat and where
+/// each was drawn, with the `change` the user wants now.
 pub(super) fn designer(
-    board: &str,
-    brief: &str,
-    (name, why): (&str, Option<&str>),
-    lvl: u8,
-    frame: &str,
-    folder: Option<&str>,
-    (w, h): (f64, f64),
+    b: &brigadier_core::board::Board,
+    folder: &str,
+    app: &str,
+    there: &str,
+    change: Option<&str>,
 ) -> String {
-    let why = why.map_or(String::new(), |w| format!(" ({w})"));
-    let page = match folder {
-        Some(f) => format!(
-            "Edit only in {f}/ (its index.html is already served live on the board; start no server of your own)."
+    let screen = match b.screen.as_str() {
+        "phone" => "a phone",
+        _ => "a desktop",
+    };
+    let now = match change {
+        Some(change) => format!(
+            "\n\nThese designs of it are in the chat already:{there}\n\nThe user now wants this, and nothing else changed:\n{change}"
         ),
-        None => "Run `brigadier mockup setup`, start the dev server with `brigadier preview web -- '<cmd on $PORT>'`, then run `brigadier mockup page <localhost url>` (or show a standalone .html file if there is no web app).".into(),
-    };
-    let theme = match lvl {
-        0 | 1 => {
-            " Keep the theme stylesheet linked in index.html (or import the project's theme CSS)."
-        }
-        _ => "",
+        None => String::new(),
     };
     format!(
-        "Draw \"{name}\"{why} for the Mockups board \"{board}\" in frame {frame} ({w}×{h}).
+        "Draw the set of designs \"{}\" for {screen}. The user asked for it in another chat, where your designs show.
 
-Brief:
-{brief}
+What they asked for:
+{}{now}
 
-{level}
+How it should look: {}
 
-Page: {page}{theme} Never commit.
+Write in {folder}, and nowhere else. {app}
+Commit nothing and start no server.
 
-Steps:
-1. Briefly check the screen's existing copy/layout and theme CSS so your drawing fits the product.
-2. Build the whole screen cleanly in your folder: fill {w}×{h} edge to edge, use real copy (no filler), and make interactive controls work (tabs, menus, inputs, modals). When designing a modal, dialog, menu, popover or sheet, open it on every load regardless of URL query parameters and include a control on the page to reopen it.
-3. Run `brigadier mockup done` when finished — it verifies your page is neither broken nor blank and saves the version. Fix any error it reports and run `done` again. (`brigadier mockup look` is optional if you want to inspect a screenshot.)
+The user holds each design next to the best product they know, and picks one or none. A safe one fails: today's screen with its parts moved around, a layout any app could have, or a look that is a little off from their own app. So does one that works and that nobody would want.
+They watch an empty card in the chat till the first design is in it, then see each one get better. Don't dawdle, but thinking first is worth the wait.
 
-Never use `brigadier browser` or `brigadier show`. Leave any dev server running.
-When a change or comment arrives, update your page (resolving any comment pin with `brigadier mockup resolve <n> \"<what changed>\"`) and run `brigadier mockup done` again.
-End your turn with one short plain sentence on what you drew or changed.",
-        level = level(lvl)
-    )
-}
+1) See the app with your own eyes: its code doesn't tell you how it looks. Use the picture the user gave, or today.png beside your pages. Else get one of this screen, or of the screen nearest to it, and keep it there as today.png: `brigadier browser` where the app is served already, `brigadier computer` for a desktop app that is open, a running simulator, or a picture in the project. Only look: click, type and start nothing in the user's own app. Then learn the screen from its own files. With no picture to be had in a few tries, make one: lay the screen out as it is today from its real parts and markup in a today.html, look at it at `--width 1440`, or 393 for a phone, so that only you see it, save that picture as today.png and delete today.html, but keep its code: step 3 is built from it. Of a part you will import, print only its props and one place that uses it; look up a class or a color by its name. Never print a whole stylesheet or a folder of files: it fills your memory, and the user waits minutes while it is cleared.
+2) Think before you draw, and write it down in a few lines for yourself. Who opens this screen, how often, to do what, and what slows them down today? How do the two or three best products at this same job solve it, and why does that work? Search the web for it if you can. Then give each design one idea that takes a step or a choice away, or shows what the user had to look for. Say in one sentence what is new in it and what the eye goes to first. If the sentence could be \"today's screen, but\", or two designs could share it, find another. An idea the user described above stays theirs: make it as strong as it can be.
+3) First make what always stands around the screen, such as a sidebar and a top bar, in a file of its own that every design uses. Where you laid today's screen out from its real parts, that is this file already: only take out what your designs replace. Hold its picture next to the real one till they match: colors, sizes, spacing, icons. A part of the app you can't import, copy: its markup and classes as they are, never your own version of it.
+4) Draw one at a time, each in a page of its own, named as the design is: \"Waiting for you\" is waiting-for-you.html. Files already in that folder are this set's own: go on from them. A first version is the screen at rest, with its real content. The first look at it is `brigadier mockup look \"{folder}/<its file>.html\"`, with nothing after it: it gives you its picture and puts it in front of the user, who has only an empty card till then. Put right only what is broken in it, then draw the next, till every design is there. What opens, narrow widths and polish come after.
+5) Now make each one great. Open its picture and the real app's, one after the other, and judge it as the most demanding designer you know would, who didn't draw it. Is the idea clear in two seconds, with no words to explain it? Does one thing lead? Is every part worth its place? Is the space composed, or only left over? Do the type, spacing and edges have a rhythm? Would it be taken for the real app? Is there one moment in it that people would show a friend? You are too close to your own work to see it fresh: if you can start a helper agent of your own, give it only the pictures of all the designs and of the real app and what the user asked for, none of your reasons, and ask it which one it would turn down first, why, and what is weakest in each. Write down what is weakest, the biggest first, and redraw that: the layout before the details, and the whole design where its idea doesn't land. Look and judge again, at least twice for each design, till that designer would have nothing left to say. The user's copy changes in place, so leave it working each time.
+6) Then use it. Go through what the user came to do from start to end, with real clicks and keys, such as `--click \"Project\" --type \"web\"`, and at a narrow width. Whatever opens is as much the design as the rest, often more: look at every menu, list and dialog, with real content in it, and judge it the same way.
+7) When you would be proud of any of them, `brigadier mockup show \"{folder}\"` puts the whole set in the chat.
 
-/// What a designer of a later round reads after its brief.
-pub(super) fn round(n: u32) -> String {
-    format!(
-        "\n\nThis is round {n}: draw a fresh direction in your own frame without touching earlier frames."
+A design is known by its name. Draw it again under that name and it is replaced; a new name joins the set; one with no page there stays as it is.
+Later messages bring the user's changes and comments: change only what they ask, in the page that design is in, look, judge the picture as before, and show again. For a question, answer and change nothing.
+End with one short plain sentence on what you drew.
+
+{GUIDE}",
+        b.title,
+        b.brief,
+        level(b.level)
     )
 }

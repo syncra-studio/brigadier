@@ -210,14 +210,8 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   onLocalCert: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-local-cert", (_event, details) => listener(details)),
   onBrowserDates: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-dates", (_event, details) => listener(details)),
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
-  checkMockup: (url: string, viewport?: "desktop" | "mobile") => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
+  checkMockup: (url: string, viewport?: unknown) => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
   auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),
-  mockupBoard: (frame: string, ask: unknown) => ipcRenderer.invoke("brigadier:mockup-board", frame, ask),
-  onBoardEscape: (listener: () => void) => {
-    const heard = () => listener();
-    ipcRenderer.on("brigadier:board-escape", heard);
-    return () => void ipcRenderer.off("brigadier:board-escape", heard);
-  },
   captureRect: (rect: { x: number; y: number; width: number; height: number; guest?: number; jpeg?: boolean }): Promise<string | null> =>
     ipcRenderer.invoke("brigadier:capture-rect", rect),
   onGuestSignIn: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-sign-in", (_event, details) => listener(details)),

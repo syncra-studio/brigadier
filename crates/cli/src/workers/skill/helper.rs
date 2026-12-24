@@ -166,19 +166,20 @@ pub(super) fn retire(data: &Path, me: &str, wid: &str) {
 }
 
 /// Its parent's "started working" row, but a connector's helper's: the caller's tool row draws it.
-/// Nor a board agent's: the board draws it.
+/// Nor a mockup designer's: the board draws it.
 pub(in crate::workers) fn started(data: &Path, me: &str, r: &Record, receipt: &str) {
-    if !r.asked["skill"]["connector"].is_string() && !r.asked["board"].is_string() {
+    if !r.asked["skill"]["connector"].is_string() && r.asked["board"] != "designer" {
         let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title, "on": receipt, "of": r.review["of"]});
         let _ = crate::owner::call(data, me, json!({"op": "note", "data": note}));
     }
 }
 
-/// Whether worker `wid` of `pid` is a connector's helper or a board agent: no worker row or note
+/// Whether worker `wid` of `pid` is a connector's helper or a mockup designer: no worker row or note
 /// draws it [D215].
 pub(crate) fn helper_of(data: &Path, pid: &str, wid: &str) -> bool {
-    record(data, pid, wid)
-        .is_some_and(|r| r.asked["skill"]["connector"].is_string() || r.asked["board"].is_string())
+    record(data, pid, wid).is_some_and(|r| {
+        r.asked["skill"]["connector"].is_string() || r.asked["board"] == "designer"
+    })
 }
 
 /// The chat ends, as what its turns left running does [D100]: its kept helpers close, the next

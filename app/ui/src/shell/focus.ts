@@ -1,8 +1,7 @@
 import { useEffect } from "react";
-import { featureId } from "../../../shared/board";
 import { browserPage, subscribePages } from "../browser/pages";
 import { ask } from "../daemon";
-import { boardOf, onBoards, viewOf } from "../mockup/board";
+import { onShowing } from "../mockup/bridge";
 import { panelNow } from "../panel/memory";
 import { settingsOpen } from "../settings/shell";
 import { activeSpace } from "../sidebar/active";
@@ -56,7 +55,7 @@ function snapshot(owner: string): Record<string, unknown> {
   // The device the user sees: the panel's in front, else one in a corner or its own window.
   const device = (panel.open && panel.device && views.active) || views.pips[0]?.device || views.windows[0]?.device;
   const review = tab?.kind === "review" ? shown('[data-slot="review-tab"]') : undefined;
-  const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? mockupFocus(owner, tab.target) : undefined;
+  const mockup = tab?.kind === "mockups" || tab?.kind === "mockup" ? sideFocus() : tab ? undefined : cardFocus(owner);
   return {
     screen: settingsOpen() ? "settings" : "session",
     space: activeSpace(),
@@ -72,14 +71,28 @@ function snapshot(owner: string): Record<string, unknown> {
   };
 }
 
-function mockupFocus(owner: string, target?: string) {
-  const num = target !== undefined && target !== "" ? Number(target) : undefined;
-  const board = boardOf(owner, Number.isFinite(num) ? num : undefined);
-  const fid = board ? featureId(board) : (Number.isFinite(num) ? num! : 0);
-  const view = viewOf(owner);
-  const frameId = view.full[fid] ?? view.focused[fid] ?? view.selection.find((c) => board?.frames.some((f) => f.id === c.frame))?.frame ?? (board?.frames.length === 1 ? board.frames[0]!.id : "");
-  const frame = board?.frames.find((f) => f.id === frameId);
-  return { feature: fid, title: board?.title ?? "", frame: frame?.id ?? "", name: frame?.name ?? "" };
+/** By session, the design its chat showed last: sending "build this" scrolls the card away. */
+const lastSeen = new Map<string, ReturnType<typeof designOf>>();
+
+/** The design in the chat the user sees most of, else the one they saw last. */
+function cardFocus(owner: string) {
+  const seen = (el: Element) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    return (el as HTMLElement).offsetParent ? Math.min(bottom, innerHeight) - Math.max(top, 0) : 0;
+  };
+  const [card] = [...document.querySelectorAll('[data-slot="design-card"]')].filter((el) => seen(el) > 0).sort((a, b) => seen(b) - seen(a));
+  if (card) lastSeen.set(owner, designOf(card));
+  const last = lastSeen.get(owner);
+  return card || !last ? last : { ...last, away: true };
+}
+
+/** The design selected in the Mockups tab in front. */
+const sideFocus = () => designOf(document.querySelector('[role="tabpanel"]:not([inert]) [data-slot="design-side"]'));
+
+function designOf(el: Element | null | undefined) {
+  if (!(el instanceof HTMLElement)) return undefined;
+  const { feature, title = "", frame = "", name = "" } = el.dataset;
+  return { feature: Number(feature), title, frame, name };
 }
 
 /** Publishes `owner`'s focus while its tab bar shows: Home and a draft have no agent to tell. */
@@ -101,7 +114,7 @@ export function useFocus(owner: string): void {
     addEventListener("focus", back);
     const shows = () => document.visibilityState === "visible" && (told.delete(owner), soon());
     document.addEventListener("visibilitychange", shows);
-    const offTabs = subscribe(soon), offPages = subscribePages(soon), offBoards = onBoards(soon);
+    const offTabs = subscribe(soon), offPages = subscribePages(soon), offDesigns = onShowing(soon);
     const events = ["scroll", "hashchange", "focus", "click"] as const;
     for (const e of events) addEventListener(e, soon, true);
     document.addEventListener("selectionchange", soon);
@@ -115,7 +128,7 @@ export function useFocus(owner: string): void {
       clearInterval(every);
       offTabs();
       offPages();
-      offBoards();
+      offDesigns();
       for (const e of events) removeEventListener(e, soon, true);
       removeEventListener("focus", back);
       document.removeEventListener("visibilitychange", shows);

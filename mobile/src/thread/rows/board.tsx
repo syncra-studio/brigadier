@@ -1,16 +1,20 @@
-// The Mockups board's card in the thread, after the desktop's mockup/board-card.tsx: its frames, as one calm
-// row: no timer, no spinners. Tapping it opens the board's sheet; the phone only reads it.
+// The Mockups board in the thread, after the desktop's mockup/board-card.tsx: a set of designs as a live card, the
+// place it comes to while it's drawn, and a line for a board from before design cards. They open the board's sheet.
 import { useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { agentOf, cardFrames, featureId, features, FRAME_STATE, frameWords, PAST_CARD, statusWords, titled } from "../../../../app/shared/board";
-import { boardStatus, type Board, type BoardFrame } from "../../../../app/shared/mockup";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { listNames } from "../../../../app/shared/accounts";
+import { boardOrEmpty, featureId, features, PAST_CARD, statusWords, STOPPED_STAGE, titled } from "../../../../app/shared/board";
+import { boardStatus, draftsOf, type Board } from "../../../../app/shared/mockup";
 import type { Item } from "../../../../app/shared/thread";
-import { Grid } from "../../../../app/ui/src/icons/tab";
-import { thread } from "../../mac/mac";
+import { asWorker } from "../../../../app/shared/workers";
+import { duration } from "../../../../app/shared/words";
+import { Shimmer } from "../../compose/motion";
+import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
-import { color, colorOf, fontWeight, radius, space, text } from "../../theme";
-import { type Picture, ThreadImage } from "../Image";
+import { color, colorOf, radius, space, text } from "../../theme";
+import { chatSize, Designs } from "../DesignCard";
 import { useThreadSession } from "../session-context";
+import { useSecond } from "./work";
 
 /** An agent's tab group colour, by its name. */
 export const groupColor = (name: string | undefined) => {
@@ -21,44 +25,43 @@ export const groupColor = (name: string | undefined) => {
   }
 };
 
+/** Which set of designs one is: its card and the board's sheet show the same design of it. */
+export const setKey = (session: string, feature: number, version = 0) => `${session}:${feature}:${version}`;
+
 /** A feature of the open thread's board, live as Rust pushes it. */
 function useFeature(id: string, feature: number): Board | undefined {
   return useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? features(thread.get()?.session?.board).find((each) => featureId(each) === feature) : undefined));
 }
 
-/** A frame's `shot`, `/attachment/<owner>/<id>?v=<ms>`, as the thread's pictures load one. */
-export function pictureOf(f: BoardFrame): Picture | null {
-  const m = f.shot ? /\/attachment\/([^/]+)\/([^?]+)(?:\?v=(\d+))?/.exec(f.shot) : null;
-  return m ? { owner: m[1], attachment: m[2]!, rev: m[3] ?? "", label: f.name } : null;
+type StageItem = Extract<Item, { kind: "board"; card: "stage" }>;
+
+/** What the set's worker does now, as its row says it, and for how long the set has been drawn. */
+function StageLine({ item, board }: { item: StageItem; board?: Board }) {
+  const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === item.worker));
+  const worker = row?.worker && asWorker({ ...row, worker: row.worker });
+  const agent = board?.agents.find((each) => each.id === item.worker);
+  // Paused or held at a limit, it says so and stands still.
+  const held = agent?.state === "waiting" ? agent.line : worker && worker.kind !== "working" ? worker.word : undefined;
+  const since = board?.stage?.at;
+  const now = useSecond(since !== undefined);
+  return (
+    <View style={s.doing}>
+      {held ? <Text style={s.held} numberOfLines={1}>{held}</Text> : <Shimmer style={s.held}>{worker?.now ?? `Drawing ${listNames(item.names) || "the designs"}`}</Shimmer>}
+      {since !== undefined ? <Text style={s.time}>{duration(now - since)}</Text> : null}
+    </View>
+  );
 }
 
-/** One calm row: its status, then each frame's picture with its dot, name and state. */
-function LiveCard({ board, onOpen }: { board: Board; onOpen: () => void }) {
-  const title = titled(board, statusWords(boardStatus(board)));
+/** Where the first design comes to, as large as it will be. */
+function Stage({ item, board }: { item: StageItem; board?: Board }) {
+  const screen = useWindowDimensions();
+  const [room, setRoom] = useState(screen.width - 2 * space(4));
+  const { width, height } = chatSize(item.screen, room, screen.height);
   return (
-    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${title}, open the board`} style={s.card}>
-      <View style={s.head}>
-        <Grid width={15} height={15} color={color.mutedForeground} />
-        <Text style={s.title} numberOfLines={1}>{title}</Text>
-        <View style={s.fill} />
-        <Text style={s.open}>Open</Text>
-      </View>
-      <View style={s.tiles}>
-        {cardFrames(board).map((f) => {
-          const picture = pictureOf(f);
-          return (
-            <View key={f.id} style={s.tile}>
-              <View pointerEvents="none">{picture ? <ThreadImage {...picture} style={[s.pic, f.state === "drawing" && s.changing]} /> : <View style={[s.pic, s.stage]} />}</View>
-              <View style={s.name}>
-                <View style={[s.dot, { backgroundColor: groupColor(agentOf(board, f.id)?.color) }]} />
-                <Text style={s.nameText} numberOfLines={1}>{f.name}</Text>
-              </View>
-              <Text style={[s.state, f.state === "failed" && s.failed]} numberOfLines={2}>{frameWords(board, f) || FRAME_STATE[f.state]}</Text>
-            </View>
-          );
-        })}
-      </View>
-    </Pressable>
+    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
+      <View style={[s.stage, { width, height }]} />
+      <View style={s.over}><StageLine item={item} board={board} /></View>
+    </View>
   );
 }
 
@@ -67,16 +70,26 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const { id } = useThreadSession();
   const feature = item.feature ?? 0;
   const board = useFeature(id, feature);
-  if (!board) return null;
+  const whole = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.board : undefined));
+  if (item.card === "stage") {
+    if (item.over) return item.stopped ? <View style={s.said}><Text style={s.line}>{STOPPED_STAGE}</Text></View> : null;
+    const drafts = draftsOf(board);
+    // Of the version the set to come will be: the design open in it stays so as that takes over.
+    if (board && drafts.length) return <><Designs board={board} designs={drafts} screen={item.screen} set={setKey(id, feature, (board.version ?? 0) + 1)} draft /><StageLine item={item} board={board} /></>;
+    return <Stage item={item} board={board} />;
+  }
   const onOpen = () => sheet.set({ id, kind: "board", feature });
-  // Changed again further down: its card is there now, and this says where it was.
-  if (item.card === "past")
-    return (
-      <Pressable onPress={onOpen} accessibilityRole="button" style={s.said}>
-        <Text style={s.line} numberOfLines={1}>{titled(board, PAST_CARD)}</Text>
-      </Pressable>
-    );
-  return <LiveCard board={board} onOpen={onOpen} />;
+  if (item.card === "set") {
+    const kept = boardOrEmpty(whole, feature);
+    return kept && item.designs.length ? <Designs board={kept} designs={item.designs} screen={item.screen} set={setKey(id, feature, item.version)} onSide={onOpen} /> : null;
+  }
+  if (!board) return null;
+  // From before design cards, or changed again further down: its board is in its sheet, and this says where.
+  return (
+    <Pressable onPress={onOpen} accessibilityRole="button" style={s.said}>
+      <Text style={s.line} numberOfLines={1}>{titled(board, item.card === "past" ? PAST_CARD : statusWords(boardStatus(board)))}</Text>
+    </Pressable>
+  );
 }
 
 /** What one of the board's agents said as it ended: one quiet line, whole on a tap. */
@@ -86,7 +99,7 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
     <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={s.said}>
       <View style={[s.dot, { backgroundColor: groupColor(item.color) }]} />
       <Text style={[s.line, s.fill]} numberOfLines={open ? undefined : 1}>
-        <Text style={s.nameText}>{item.name}  </Text>
+        <Text style={s.name}>{item.name}  </Text>
         {item.text}
       </Text>
     </Pressable>
@@ -94,21 +107,15 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
 }
 
 const s = StyleSheet.create({
-  card: { marginTop: space(3), padding: space(3), gap: space(3), borderRadius: radius.surface, backgroundColor: color.fillSubtle, borderWidth: 1, borderColor: color.border },
-  head: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  title: { ...text.sm, fontWeight: fontWeight.medium, color: color.foreground, flexShrink: 1 },
-  open: { ...text.sm, color: color.link },
+  stage: { alignSelf: "center", marginTop: space(3), borderRadius: radius.surface, backgroundColor: color.card },
+  // Over the whole row, not the stage alone: a phone's is too narrow for the words on one line.
+  over: { ...StyleSheet.absoluteFill, top: space(3), justifyContent: "center" },
+  doing: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(1.5), marginTop: space(2) },
+  held: { ...text.sm, color: color.mutedForeground, textAlign: "center", flexShrink: 1 },
+  time: { ...text.sm, color: color.faintForeground, fontVariant: ["tabular-nums"] },
   said: { flexDirection: "row", alignItems: "baseline", gap: space(2), marginTop: space(2) },
   fill: { flex: 1 },
-  tiles: { flexDirection: "row", gap: space(2) },
-  tile: { flex: 1, gap: space(1), minWidth: 0 },
-  pic: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.control },
-  changing: { opacity: 0.45 },
-  stage: { backgroundColor: color.mockupStage },
-  name: { flexDirection: "row", alignItems: "center", gap: space(1) },
-  nameText: { ...text.xs, color: color.foreground, flexShrink: 1 },
-  state: { ...text.xs, color: color.quietForeground },
+  name: { ...text.xs, color: color.foreground, flexShrink: 1 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   line: { ...text.xs, color: color.quietForeground },
-  failed: { color: color.destructive },
 });

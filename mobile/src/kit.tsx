@@ -71,7 +71,7 @@ export function Select<V extends string>({ label, value, options, disabled, onCh
 }
 
 /** menu.tsx's surface: rounded, the menu colour, its rows a radio group; under its trigger, or over it near the foot. */
-function Menu<V extends string>({ anchor, options, value, onClose, onPick }: { anchor: { x: number; y: number; w: number; h: number }; options: readonly Option<V>[]; value: V; onClose: () => void; onPick: (value: V) => void }) {
+export function Menu<V extends string>({ anchor, options, value, onClose, onPick }: { anchor: { x: number; y: number; w: number; h: number }; options: readonly Option<V>[]; value: V; onClose: () => void; onPick: (value: V) => void }) {
   const { width, height } = useWindowDimensions();
   const w = Math.min(width - 2 * space(4), Math.max(anchor.w, 220));
   const left = Math.min(Math.max(space(4), anchor.x + anchor.w - w), width - space(4) - w);
@@ -127,16 +127,17 @@ export const Reveal = createContext<((field: Placed) => void) | undefined>(undef
 
 /**
  * The thread's `Reveal`: once the keyboard is in, the list scrolls a field it covers, or the composer does, up over
- * them. `inset` is the list's at its newest end; `from`, its offset as the thread keeps it (inverted, past the inset).
+ * them, and one the keyboard's lift took out over the top back under the bar there (`head`). `inset` is the list's at its newest end; `from`, its offset as the thread keeps it (inverted, past the inset).
  */
-export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>, pad: SharedValue<number>) {
+export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>, pad: SharedValue<number>, head: number) {
   return useCallback((field: Placed) => void setTimeout(() => field.measureInWindow((_x, y, _w, h) => {
     const under = y + h + space(4) - (Dimensions.get("window").height - inset.current - pad.value);
-    if (under <= 0) return;
+    const by = under > 0 ? under : Math.min(0, y - head);
+    if (by === 0) return;
     follow.current = false;
-    const offset = flat ? from.current + under : Math.max(-inset.current, from.current - inset.current - under);
+    const offset = flat ? Math.max(0, from.current + by) : Math.max(-inset.current, from.current - inset.current - by);
     list.current?.scrollToOffset({ offset, animated: true });
-  }), 350), [flat, pad]);
+  }), 350), [flat, pad, head]);
 }
 
 /**

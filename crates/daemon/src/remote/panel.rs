@@ -3,10 +3,11 @@
 //! B8) [beat-competitors D51, phone D42, D72]. Reads name a PR by its full address, including
 //! the inbox's (`@`). Git and host writes are signed over the exact argv and logged in Activity.
 //! Create PR keeps its repository, base and head guards, with the phone's words sent as-is.
-//! The phone reads a Mockups board; it changes nothing on one yet.
+//! On a Mockups board the phone builds, signed and logged the same way; a comment goes with a message.
 
-use super::allow::{Ctx, Fail, Flags, REFUSED, words};
+use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, words};
 use super::fresh::{self, Need};
+use serde_json::Value;
 
 /// A PR named whole, as attach and detach take it: `<host>/<slug>#n` (including multi-segment paths).
 fn named(t: &str) -> Result<(), Fail> {
@@ -63,7 +64,37 @@ pub(super) fn review(args: &[String]) -> Result<(), Fail> {
     }
 }
 
-/// `host <id> …` and `mockup <wid>`; what its signature must name, if one is needed.
+/// A design's frame on a board, `f<n>`.
+pub(super) fn design(frame: &Value) -> bool {
+    let n = frame.as_str().and_then(|f| f.strip_prefix('f'));
+    n.is_some_and(|n| matches!(n.len(), 1..=9) && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `mockup <id> <verb> <json>`, the verbs of `BoardAsk` (`app/shared/mockup.ts`) a design's card has:
+/// each with its own fields and no other, so no other ask of the board rides along.
+fn mockup(verb: &str, json: &str) -> Result<(), Fail> {
+    let v = json_of(json)?;
+    let fields: &[&str] = match verb {
+        "build" => &["frame"],
+        "failed" => &["frame", "url", "error"],
+        "seen" => &["feature"],
+        _ => return Err(REFUSED),
+    };
+    let ok = |k: &str, v: &Value| match k {
+        "frame" => design(v),
+        "feature" => v.is_u64(),
+        _ => v.is_string(),
+    };
+    let given = v.as_object().ok_or(REFUSED)?;
+    (given.len() == fields.len()
+        && given
+            .iter()
+            .all(|(k, v)| fields.contains(&k.as_str()) && ok(k, v)))
+    .then_some(())
+    .ok_or(REFUSED)
+}
+
+/// `host <id> …` and `mockup <wid> …`; what its signature must name, if one is needed.
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let n = args.len();
@@ -81,6 +112,10 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     }
     match (a(0)?, a(2).unwrap_or(""), n) {
         ("mockup", "", 2) => Ok(None),
+        ("mockup", verb, 4) if !page => {
+            mockup(verb, a(3)?)?;
+            Ok((verb != "seen").then(|| fresh::signed(args)).flatten())
+        }
         ("host", "base", 3) if !page => Ok(None),
         ("host", "search", _) if !page => review(args).map(|_| None),
         ("host", "compare", 5) if !page => {

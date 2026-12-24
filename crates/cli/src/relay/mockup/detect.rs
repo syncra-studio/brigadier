@@ -16,8 +16,9 @@ const ROOTS: [&str; 8] = [
     "packages/ui",
     "ui",
 ];
-const KITS: [&str; 11] = [
+const KITS: [&str; 12] = [
     "react",
+    "react-native",
     "next",
     "vite",
     "vue",
@@ -133,10 +134,6 @@ fn packages(dir: &Path) -> Vec<(String, String)> {
 
 fn kits(packages: &[(String, String)]) -> Vec<&'static str> {
     let has = |name: &str| packages.iter().any(|(n, _)| n == name);
-    // A phone app's kit draws no web page.
-    if has("react-native") && !has("react-dom") && !has("react-native-web") {
-        return Vec::new();
-    }
     KITS.into_iter()
         .filter(|k| match *k {
             "storybook" => has(k) || packages.iter().any(|(n, _)| n.starts_with("@storybook/")),

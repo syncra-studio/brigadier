@@ -203,10 +203,9 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
   window.webContents.on("will-navigate", (event) => {
     if (event.url !== window.webContents.getURL()) event.preventDefault();
   });
-  guardMockupFrames(window.webContents);
   keepPlace(window, dataDir);
 
-  connect(window, socketPath);
+  wire(window);
   window.webContents.once("did-finish-load", () => {
     if (opened.length > 0) window.webContents.send("menu", "open-folders", opened.splice(0));
   });
@@ -466,6 +465,12 @@ app.on("open-file", (event, file) => {
   else opened.push(file);
 });
 
+// The same app page and frame policy in the main window and a detached device window.
+function wire(window: BrowserWindow): void {
+  guardMockupFrames(window.webContents);
+  connect(window, socketPath);
+}
+
 void app.whenReady().then(async () => {
   await refuseUnsafeSwitches();
   startDaemon();
@@ -477,7 +482,7 @@ void app.whenReady().then(async () => {
   useLocationAddon(panel);
   serveTray();
   serveScreens(panel, introColours.clear);
-  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
+  serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire, openLink, openMain: (route) => openWindow(route) });
   serveCaptures(dataDir);
   serveUpdates(dataDir);
   serveUi();
