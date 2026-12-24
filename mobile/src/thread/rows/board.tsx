@@ -234,7 +234,7 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
             <Small key={each.name} name={each.name} design={design} feature={feature} screen={screen} width={width} size={size} state={state} changed={design?.changed && !gone} coming={coming(each)} over={index === at && <Step small over says={changingStep(each.name, step)} held={held} since={board?.stage?.at} />} onPress={opens ? () => open(each.name) : undefined}>
               {design && says ? (
                 <BuildButton small says={says} name={each.name} disabled={!connected} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={() => open(each.name)} />
-              ) : state ? (
+              ) : state && !(coming(each) && index === at) ? ( // Over it, it says so itself.
                 item ? <Doing says={state} held={!!held} /> : <Text style={s.state} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{state}</Text>
               ) : null}
             </Small>

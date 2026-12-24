@@ -258,7 +258,7 @@ export function DesignRow({ session, feature, board, title, screen, designs, off
                 {!doing ? (
                   gone ? <span className="shrink-0 text-muted-foreground">{gone}</span> : <BuildButton session={session} board={board ?? null} design={design!} disabled={off} />
                 ) : (
-                  coming ? <Doing says={CHANGING} still={!!still} /> : (index === at || toCome(each)) && <Doing says={still ?? (index === at && step ? drawingStep({ ...step, name: "" }).trim() : FRAME_STATE.drawing)} still={!!still} since={since} />
+                  coming ? index !== at && <Doing says={CHANGING} still={!!still} /> : (index === at || toCome(each)) && <Doing says={still ?? (index === at && step ? drawingStep({ ...step, name: "" }).trim() : FRAME_STATE.drawing)} still={!!still} since={since} />
                 )}
               </div>
             </li>
