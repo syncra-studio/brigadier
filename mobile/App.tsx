@@ -6,7 +6,6 @@ import { AppState, Keyboard, Linking, Modal, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
-import { QUIET_MS } from "../app/shared/client";
 import { CONNECTION_WORDS } from "../app/shared/words";
 import { dropLink, focus, hush, linkOf, onEnded, quiet, quietOn, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
@@ -265,7 +264,7 @@ export default function App() {
         await setMacs(list);
         // Saved lists show at once, and sign in quietly for a while before anything says it is connecting.
         const saved = list.some((mac) => computers.get()[mac.pk]?.rows.length || computers.get()[mac.pk]?.projects.length);
-        if (saved) hush(Date.now() + QUIET_MS);
+        if (saved) for (const mac of list) hush(mac.pk);
         // The computer in front's saved list is ready under the loader while it signs in [D108 D20].
         const next = home(list);
         if (next.at === "mac") focus(next.mac.pk);
@@ -308,13 +307,13 @@ export default function App() {
     const wake = AppState.addEventListener("change", (state) => {
       if (state === "background") {
         now.current.away = true;
-        hush(Infinity);
+        for (const mac of kept.current) linkOf(mac.pk).background(true);
       }
       if (state !== "active" || !now.current.away) return;
       now.current.away = false;
       // However long away, the sign-in is silent (D20): it comes back quietly.
-      hush(Date.now() + QUIET_MS);
       for (const mac of kept.current) {
+        linkOf(mac.pk).background(false);
         of(mac.pk).woke = true;
         if (linkOf(mac.pk).streamNow() < 0) again(mac);
       }
