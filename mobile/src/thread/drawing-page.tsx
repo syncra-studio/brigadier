@@ -38,6 +38,8 @@ function keep<T>(map: Map<string, T>, key: string, value: T) {
 /** The height a drawing last had, or as the desktop's before it says one. */
 export const heightOf = (keptBy: string) => Math.max(heights.get(keptBy) ?? 240, 1);
 
+export const stateOf = (keptBy: string) => states.get(keptBy);
+
 /** Where a drawing will be, from its first moment on: quiet, as high as it was or as most are. */
 export const Room = ({ high = 240 }: { high?: number }) => <View style={[room.box, { height: high }]}><Shimmer style={room.words}>{D.making}</Shimmer></View>;
 

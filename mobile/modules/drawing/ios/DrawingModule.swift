@@ -3,6 +3,7 @@ import ExpoModulesCore
 public class DrawingModule: Module {
     public func definition() -> ModuleDefinition {
         Name("Drawing")
+        OnCreate { DispatchQueue.main.async { DrawingView.build() } }
         View(DrawingView.self) {
             Events("onSaid", "onField", "onSilent")
             Prop("page") { (view: DrawingView, page: String) in view.page = page }

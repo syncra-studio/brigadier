@@ -19,7 +19,7 @@ import { refusal } from "../../powers/powers";
 import { settings } from "../../settings/state";
 import { Sheet } from "../../sheets/Sheet";
 import { color, fontWeight, space, text, touch } from "../../theme";
-import { DrawingPage, heightOf, Room, tell } from "../drawing-page";
+import { DrawingPage, heightOf, Room, stateOf, tell } from "../drawing-page";
 import { usePicture } from "../Image";
 import { useThreadSession } from "../session-context";
 import { AnsweredCard } from "./drawing-answer";
@@ -100,8 +100,10 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   const page = useRef<DrawingHandle>(null);
   const whole = useRef<DrawingHandle>(null);
   const [full, setFull] = useState(false);
-  // The page in the chat starts anew once the full view has closed, from what was done there.
+  // The page in the chat starts anew once the full view has closed, from what was done there, if anything was.
   const [seen, setSeen] = useState(0);
+  const done = () => JSON.stringify([stateOf(key), filled]);
+  const before = useRef("");
 
   if (answer) {
     const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || D.blank }));
@@ -130,13 +132,13 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   const shown = rev === 0 || !fetched ? <Room /> : (
     <>
       <Fetched key={`${rev} ${seen}`} ref={page} {...fetched} />
-      {full && <Sheet title={title} onClose={() => (setFull(false), setSeen(seen + 1))}><Fetched key={rev} ref={whole} full {...fetched} /></Sheet>}
+      {full && <Sheet title={title} onClose={() => (setFull(false), before.current !== done() && setSeen(seen + 1))}><Fetched key={rev} ref={whole} full {...fetched} /></Sheet>}
     </>
   );
   const head = (
     <View style={d.head}>
       <Text accessibilityRole="header" style={d.title}>{title}</Text>
-      {rev > 0 && session && <View style={d.full}><DialogButton title={D.large} variant="ghost" size="sm" Icon={Expand} onPress={() => setFull(true)} /></View>}
+      {rev > 0 && session && <View style={d.full}><DialogButton title={D.large} variant="ghost" size="sm" Icon={Expand} onPress={() => ((before.current = done()), setFull(true))} /></View>}
     </View>
   );
   if (!ask) {
