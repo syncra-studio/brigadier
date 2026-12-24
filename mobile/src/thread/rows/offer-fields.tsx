@@ -1,15 +1,21 @@
-// A setup or suggestion card's details, as iOS's own grouped rows: the name at the start, the phone's control for it at the end.
+// A setup or suggestion card's details, one to a line: its name at the start, its value at the end. A press on one picks
+// in a sheet: a SwiftUI control hosted in the thread leaves its row as it scrolls.
 import { DatePicker, Host } from "@expo/ui/swift-ui";
-import { datePickerStyle, disabled as off, labelsHidden, tint } from "@expo/ui/swift-ui/modifiers";
-import { Fragment } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { datePickerStyle, labelsHidden, tint } from "@expo/ui/swift-ui/modifiers";
+import { type ComponentRef, Fragment, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, type TextInput, View } from "react-native";
 import type { OfferField } from "../../../../app/shared/offer";
 import { OFFER_WORDS as W, type OfferFields } from "../../../../app/shared/offer-state";
 import { DAYS } from "../../../../app/shared/scheduled";
+import { Check, ChevronDown } from "../../../../app/ui/src/icons";
+import { pick } from "../../ask";
+import { DialogButton } from "../../Button";
 import { haptic } from "../../haptics";
-import { Input } from "../../kit";
-import { Choice } from "../../settings/parts";
-import { color, radius, space, touch } from "../../theme";
+import { Card, Input } from "../../kit";
+import { ListRow } from "../../sheets/group";
+import { Sheet } from "../../sheets/Sheet";
+import { color, opacity, space, touch } from "../../theme";
+import { RowIcon } from "./parts";
 
 export function Fields({ of, locked }: { of: OfferFields; locked: boolean }) {
   return (
@@ -27,16 +33,51 @@ export function Fields({ of, locked }: { of: OfferFields; locked: boolean }) {
 type Control = { field: OfferField; value: string; onChange: (next: string) => void; locked: boolean };
 
 function Field(props: Control) {
-  const { field } = props;
-  const name = (
-    <View style={s.name}>
-      <Text style={s.label}>{field.label}</Text>
-      {field.hint ? <Text style={s.hint}>{field.hint}</Text> : null}
-    </View>
+  const { type } = props.field;
+  if (type === "choice") return <Chosen {...props} />;
+  if (type === "time" || type === "date") return <When {...props} type={type} />;
+  if (type === "days") return <Days {...props} />;
+  return <Words {...props} />;
+}
+
+const Name = ({ field }: { field: OfferField }) => (
+  <View style={s.name}>
+    <Text style={s.label}>{field.label}</Text>
+    {field.hint ? <Text style={s.hint}>{field.hint}</Text> : null}
+  </View>
+);
+
+/** The whole line is the press. */
+function Line({ field, shown, locked, onPress }: { field: OfferField; shown: string; locked: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${field.label}, ${shown}`} accessibilityHint={field.hint ?? undefined} accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [s.line, (pressed || locked) && { opacity: opacity.disabled }]}>
+      <Name field={field} />
+      <View style={s.value}>
+        <Text style={s.shown} numberOfLines={2}>{shown}</Text>
+        <RowIcon icon={ChevronDown} size={13} />
+      </View>
+    </Pressable>
   );
-  // Several lines of words take the whole width, under their name.
-  if (field.type === "long") return <View style={s.long}>{name}<Words {...props} /></View>;
-  return <View style={s.row}>{name}<FieldControl {...props} /></View>;
+}
+
+function Chosen({ field, value, onChange, locked }: Control) {
+  const options = field.options ?? [];
+  const at = options.findIndex((each) => each.value === value);
+  const ask = async () => {
+    const next = await pick({ title: field.label, options: options.map((each) => each.label), selected: at });
+    if (next !== null) onChange(options[next]!.value);
+  };
+  return <Line field={field} shown={options[at]?.label ?? value} locked={locked} onPress={() => void ask()} />;
+}
+
+/** One detail's own sheet; what's picked stands at once, Done only closes it. */
+function useSheet(title: string) {
+  const [up, setUp] = useState<"open" | "shut" | null>(null);
+  return {
+    open: () => setUp("open"),
+    around: (children: React.ReactNode) =>
+      up ? <Sheet fit title={title} shut={up === "shut"} onClose={() => setUp(null)} footer={<DialogButton title="Done" size="lg" onPress={() => setUp("shut")} />}>{children}</Sheet> : null,
+  };
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -47,78 +88,81 @@ const picked = (type: "time" | "date", value: string) => {
 };
 const written = (type: "time" | "date", at: Date) => (type === "time" ? `${two(at.getHours())}:${two(at.getMinutes())}` : `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`);
 
-function FieldControl(props: Control) {
-  const { field, value, onChange, locked } = props;
-  const { type } = field;
-  if (type === "days") return <Days {...props} />;
-  if (type === "choice") return <Choice label={field.label} value={value} options={field.options ?? []} disabled={locked} onChange={onChange} />;
-  if (type === "time" || type === "date") {
-    return (
-      <Host matchContents>
-        <DatePicker title={field.label} selection={picked(type, value)} displayedComponents={[type === "time" ? "hourAndMinute" : "date"]} onDateChange={(at) => onChange(written(type, at))} modifiers={[datePickerStyle("compact"), labelsHidden(), tint(color.link), off(locked)]} />
-      </Host>
-    );
-  }
-  return <Words {...props} />;
-}
-
-function Words({ field, value, onChange, locked }: Control) {
-  const long = field.type === "long";
+function When({ field, type, value, onChange, locked }: Control & { type: "time" | "date" }) {
+  const sheet = useSheet(field.label);
   return (
-    <Input
-      bare
-      label={field.label}
-      value={value}
-      onChange={onChange}
-      secure={field.type === "secret"}
-      multiline={long}
-      placeholder={field.optional ? W.optional : ""}
-      editable={!locked}
-      style={long ? undefined : s.words}
-      textStyle={long ? s.prose : s.typed}
-      {...(field.type === "secret" && { autoCapitalize: "none" as const, autoCorrect: false, textContentType: "oneTimeCode" as const })}
-    />
+    <>
+      <Line field={field} shown={type === "time" ? value : picked(type, value).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} locked={locked} onPress={sheet.open} />
+      {sheet.around(
+        <View style={s.wheel}>
+          <Host matchContents ignoreSafeArea="all">
+            <DatePicker title={field.label} selection={picked(type, value)} displayedComponents={[type === "time" ? "hourAndMinute" : "date"]} onDateChange={(at) => onChange(written(type, at))} modifiers={[datePickerStyle("wheel"), labelsHidden(), tint(color.link)]} />
+          </Host>
+        </View>,
+      )}
+    </>
   );
 }
 
 function Days({ field, value, onChange, locked }: Control) {
+  const sheet = useSheet(field.label);
   const on = value.split(",").filter(Boolean);
+  const names = DAYS.filter((each) => on.includes(String(each.day))).map((each) => each.name);
   return (
-    <View style={s.days} accessibilityRole="toolbar" accessibilityLabel={field.label}>
-      {DAYS.map((each) => {
-        const day = String(each.day);
-        const chosen = on.includes(day);
-        return (
-          <Pressable
-            key={day}
-            accessibilityRole="button"
-            accessibilityLabel={each.name}
-            accessibilityState={{ selected: chosen, disabled: locked }}
-            disabled={locked}
-            hitSlop={{ top: (touch - DAY) / 2, bottom: (touch - DAY) / 2 }}
-            onPress={() => (haptic.select(), onChange((chosen ? on.filter((one) => one !== day) : [...on, day]).sort().join(",")))}
-            style={[s.day, chosen && { backgroundColor: color.fillActive }]}
-          >
-            <Text style={[s.dayText, chosen && { color: color.foreground }]}>{each.letter}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <>
+      <Line field={field} shown={names.length > 2 ? names.map((name) => name.slice(0, 3)).join(", ") : names.join(", ") || "Choose"} locked={locked} onPress={sheet.open} />
+      {sheet.around(
+        <Card>
+          {DAYS.map((each) => {
+            const day = String(each.day);
+            const chosen = on.includes(day);
+            return <ListRow key={day} title={each.name} label={chosen ? `${each.name}, chosen` : each.name} tap="select" end={chosen ? <Check width={17} height={17} color={color.foreground} /> : undefined} onPress={() => onChange((chosen ? on.filter((one) => one !== day) : [...on, day]).sort().join(","))} />;
+          })}
+        </Card>,
+      )}
+    </>
   );
 }
 
-const DAY = 30;
+/** Typed words: a short one at the line's end, several lines under their name. A press anywhere on it starts typing. */
+function Words({ field, value, onChange, locked }: Control) {
+  const long = field.type === "long";
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  // It keeps its own text while it's typed in: handed back on each key, a fast typist's letters land out of order.
+  const [first] = useState(value);
+  return (
+    <Pressable accessible={false} disabled={locked} onPress={() => input.current?.focus()} style={long ? s.long : s.line}>
+      <Name field={field} />
+      <Input
+        bare
+        ref={input}
+        label={field.label}
+        defaultValue={first}
+        onChange={onChange}
+        secure={field.type === "secret"}
+        multiline={long}
+        placeholder={field.optional ? W.optional : ""}
+        editable={!locked}
+        style={long ? undefined : s.words}
+        textStyle={long ? s.prose : s.typed}
+        {...(field.type === "secret" && { autoCapitalize: "none" as const, autoCorrect: false, textContentType: "oneTimeCode" as const })}
+      />
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
   hair: { height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
-  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space(3), minHeight: touch },
-  long: { paddingTop: space(2.5), paddingBottom: space(1) },
+  // A finger's 44, and 8 clear of the next line's.
+  line: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space(3), minHeight: touch, marginVertical: space(1) },
+  long: { marginVertical: space(1), paddingTop: space(2.5) },
   name: { flexShrink: 1 },
   label: { fontSize: 15, lineHeight: 20, color: color.foreground },
   hint: { fontSize: 13, lineHeight: 18, color: color.quietForeground },
+  value: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space(1.5) },
+  shown: { flexShrink: 1, fontSize: 15, lineHeight: 20, textAlign: "right", color: color.mutedForeground },
   words: { flex: 1, minWidth: "45%" },
   typed: { fontSize: 15, textAlign: "right", color: color.mutedForeground },
   prose: { fontSize: 15, lineHeight: 20, maxHeight: 128, paddingTop: space(1), color: color.mutedForeground },
-  days: { flexDirection: "row", gap: space(0.5) },
-  day: { width: DAY, height: DAY, borderRadius: radius.capsule, alignItems: "center", justifyContent: "center" },
-  dayText: { fontSize: 15, color: color.faintForeground },
+  wheel: { alignItems: "center" },
 });
