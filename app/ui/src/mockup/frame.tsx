@@ -1,5 +1,5 @@
 // A design on its own: its live page, or its picture where there is no page to run.
-import { type ReactNode, type Ref, useContext, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import { type ReactNode, type Ref, useContext, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 
 import { designUrl, type PageMessage } from "../../../shared/design";
 import type { BoardDesign, BoardScreen } from "../../../shared/mockup";
@@ -7,7 +7,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { daemonRun } from "../session/composer";
 import { KeptHold } from "../thread/kept";
-import { connect, heightOf, pressed, stateOf } from "./bridge";
+import { heightOf, leavePage, openPage, type Page, pressed, stateOf } from "./bridge";
 
 type LiveDesignProps = {
   session: string;
@@ -44,15 +44,10 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   const address = designUrl(url, name);
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
-  // One that threw as it started says it's ready all the same, with nothing in it.
-  const threw = useRef(false);
   const [height, setHeight] = useState(() => heightOf(address));
-  // Read once: a frame's name set again would be what the page started from no more.
-  const [state] = useState(() => stateOf(id));
-  const own = useRef(state);
   const hold = useContext(KeptHold);
-  const el = useRef<HTMLIFrameElement>(null);
-  useImperativeHandle(ref, () => el.current!, [offline]);
+  const box = useRef<HTMLDivElement>(null);
+  const page = useRef<Page>(null);
   const phone = screen === "phone";
   // A frame opened in a hidden pane can report zero, clamped to one by pageMessage.
   const measured = height && height > 1 ? height : undefined;
@@ -65,46 +60,53 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     void daemonRun(["mockup", session, "failed", JSON.stringify({ frame, url, error })]);
   });
   // Used in its other place since (the chat's card, side by side): it starts again from there as it comes in view.
-  const seen = useEffectEvent((entries: IntersectionObserverEntry[]) => entries.at(-1)!.isIntersecting && stateOf(id) !== own.current && onAgain());
+  const seen = useEffectEvent((entries: IntersectionObserverEntry[]) => entries.at(-1)!.isIntersecting && stateOf(id) !== page.current?.state && onAgain());
   const hear = useEffectEvent((message: PageMessage) => {
-    if (threw.current) return;
+    const { el, canvas } = page.current!;
     if (message.type === "ready") {
-      if (el.current?.closest(".board-stage")) el.current.contentWindow?.postMessage({ mockup: 1, type: "canvas" }, "*");
+      if (canvas) el.contentWindow?.postMessage({ mockup: 1, type: "canvas" }, "*");
       setReady(true);
       setBroken(false);
     }
-    if (message.type === "state") own.current = message.state;
-    if (message.type === "error" && !ready) {
-      threw.current = true;
-      fail(message.message);
-    }
+    if (message.type === "error") fail(message.message);
     if (message.type === "ready" || message.type === "size") {
       // Grown by a click in it: the thread stays where it is.
-      if (message.h !== height && document.activeElement === el.current) hold();
+      if (message.h !== height && document.activeElement === el) hold();
       setHeight(message.h);
     }
     // The browser scrolls the thread itself; this tells the thread it was the user.
-    if (message.type === "wheel") el.current?.dispatchEvent(new WheelEvent("wheel", { ...spotOf(el.current, message), deltaX: message.dx, deltaY: message.dy, ctrlKey: message.ctrl, metaKey: message.meta, bubbles: true }));
+    if (message.type === "wheel") el.dispatchEvent(new WheelEvent("wheel", { ...spotOf(el, message), deltaX: message.dx, deltaY: message.dy, ctrlKey: message.ctrl, metaKey: message.meta, bubbles: true }));
     if (message.type === "link") return void pressed().then((real) => real && onMessage?.(message));
     onMessage?.(message);
   });
-  useEffect(() => {
-    if (offline || !el.current) return;
-    const stop = connect(id, address, el.current, (message) => hear(message));
-    const late = setTimeout(() => fail("The page never started."), START_MS);
+  // Made outside React, which would end the page as it takes its box away: it's parked just before, and taken back.
+  useLayoutEffect(() => {
+    if (offline) return;
+    const here = (page.current = openPage(id, address, box.current!, (message) => hear(message)));
+    setReady(!!here.ready);
+    setHeight(heightOf(address));
+    const late = here.ready ? undefined : setTimeout(() => fail("The page never started."), START_MS);
     const view = new IntersectionObserver((entries) => seen(entries));
-    view.observe(el.current);
-    return () => (clearTimeout(late), view.disconnect(), stop());
+    view.observe(here.el);
+    return () => (clearTimeout(late), view.disconnect(), (page.current = null), leavePage(here));
   }, [id, address, offline]);
+  useLayoutEffect(() => {
+    if (!page.current) return;
+    // The page's own `ready`: one taken back is as it was from the first.
+    const { el, ready } = page.current;
+    el.title = name;
+    el.className = cx("design-page relative block size-full", !phone && "rounded-surface", !ready && "opacity-0");
+    if (ready && measured) delete el.dataset.start;
+    else el.dataset.start = String(viewport);
+  });
+  // Once the page is there: its caller may set `inert` on it.
+  useImperativeHandle(ref, () => page.current?.el!, [id, address, offline]);
 
   return (
     <div className="design-box relative" data-width={phone ? 393 : 1440} data-height={measured ?? (h || viewport)}>
       {(!ready || offline) && shot && <img src={shot} alt={name} className={cx("absolute inset-0 size-full object-contain object-top", !phone && "rounded-surface")} />}
-      {!offline && (
-        <div className="absolute inset-0 overflow-clip">
-          <iframe ref={el} data-start={ready && measured ? undefined : viewport} name={state} src={address} title={name} sandbox="allow-scripts allow-forms" className={cx("design-page relative block size-full", !phone && "rounded-surface", !ready && "opacity-0")} />
-        </div>
-      )}
+      {/* Stays while offline, so its page can be parked. */}
+      <div ref={box} className="absolute inset-0 overflow-clip" />
       {children}
       {broken && !offline && (
         <p role="status" className="absolute inset-x-0 bottom-4 z-20 mx-auto flex h-8.5 w-max items-center gap-2 rounded-capsule border border-border bg-card px-3.5 text-label text-muted-foreground shadow-raised">

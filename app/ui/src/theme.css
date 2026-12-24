@@ -5120,6 +5120,19 @@
   transform-origin: 0 0;
   &.rounded-surface { border-radius: calc(var(--radius-surface) / var(--zoom)); }
 }
+/* Designs' pages run on here while nothing shows them (mockup/bridge.ts): out of sight, each at the size it had. */
+.design-parking {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  contain: strict;
+  & > iframe {
+    width: attr(data-w px, 1440px);
+    height: attr(data-h px, 900px);
+  }
+}
 .board-world .design-box, .design-stack > *, .design-row .design-stage:has(> .design-box) {
   border-radius: var(--radius-surface);
   background: var(--color-background);
