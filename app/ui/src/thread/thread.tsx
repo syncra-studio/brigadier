@@ -358,9 +358,13 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     toLatest.current = false;
     follow.jump(running);
   }, [after, follow, running]);
-  // New rows: placed, followed or taken from the space before the paint.
+  const lastUser = useRef<string>(undefined);
   useLayoutEffect(() => {
-    if (phase === "idle" && after === null && drawnData.current !== data) {
+    // A rewind or retry removed the send itself. Its space and scroll position go with it.
+    const sent = lastUser.current;
+    lastUser.current = after === null ? newest?.id : undefined;
+    if (sent && after === null && sent !== newest?.id && !items?.some((item) => item.id === sent)) follow.jump(true);
+    else if (phase === "idle" && after === null && drawnData.current !== data) {
       const last = lastHeld(drawnData.current, data);
       const came = last < 0 ? undefined : data[last + 1];
       if (came) follow.arrive(came.id);
@@ -373,7 +377,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     else follow.resized();
     if (fresh.length && follow.el) fadeIn(follow.el, fresh);
     fill();
-  }, [follow, data]);
+  }, [follow, data, after, newest?.id]);
 
   // A row asked for from elsewhere (a plan step's Show in chat): there once drawn, its turns loaded first if not held, the fold it's in opened.
   const shown = useSyncExternalStore(onShow, () => shownRow(id));

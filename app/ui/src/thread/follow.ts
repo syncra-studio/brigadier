@@ -212,12 +212,12 @@ export class Follow {
   }
 
   /** The jump button: follow again; while a turn runs, or the space is still there, at once, else a short glide. */
-  jump(running: boolean) {
-    this.arriving = this.restore = null;
+  jump(immediate: boolean) {
+    this.restore = this.intent = this.arriving = null;
     this.mode = "follow";
-    this.intent = null;
-    if (running || this.space.get() > AT_END) {
-      this.clear();
+    if (immediate || this.space.get() > AT_END) {
+      this.stopJump();
+      this.unplace();
       return this.toEnd();
     }
     this.toBottom();
