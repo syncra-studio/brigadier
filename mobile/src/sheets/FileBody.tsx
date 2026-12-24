@@ -10,7 +10,9 @@ import { isNumeric, parseTable } from "../../../app/shared/table";
 import { ChatCompose } from "../../../app/ui/src/icons";
 import Link from "../../modules/link";
 import { DialogButton } from "../Button";
-import { chipInto, forMac } from "../compose/state";
+import { chipInto } from "../compose/state";
+import { macNow } from "../link";
+import { readView } from "../site/read";
 import { Segmented } from "../kit";
 import { Spinning } from "../Loader";
 import { CodeBlock } from "../thread/Code";
@@ -34,7 +36,7 @@ type Got = { code: string; size: number; cut: boolean } | { image: string } | { 
 
 /** `shut`: one `source` wouldn't read as that same file (a plain folder, a worker's edit folder), which only says so. `onClose` shuts its sheet once it's asked about. */
 export function FileBody({ id, path, line, shut, onClose }: { id: string; path: string; line?: number; shut?: boolean; onClose: () => void }) {
-  const { run } = forMac();
+  const pk = macNow();
   // A worker's files open over its lead's thread, which has no message of the worker's to ask in.
   const asks = useThreadSession().id === id;
   const [got, setGot] = useState<Got | null>(null);
@@ -44,8 +46,8 @@ export function FileBody({ id, path, line, shut, onClose }: { id: string; path: 
     let live = true;
     setGot(null);
     const read: Promise<Got> = IMAGE_FILE.test(path)
-      ? run(["attach", id, "view", path]).then((reply) => (reply.ok ? (forgetImage(id, reply.id), { image: String(reply.id) }) : { error: FILE_WORDS.failed, detail: failure(reply) }))
-      : run(["source", id, "file", path]).then((reply) => {
+      ? readView(["attach", id, "view", path], pk).then((reply) => (reply.ok ? (forgetImage(id, reply.id, "", pk), { image: String(reply.id) }) : { error: FILE_WORDS.failed, detail: failure(reply) }))
+      : readView(["source", id, "file", path], pk).then((reply) => {
           if (!reply.ok || !reply.file) return { error: FILE_WORDS.failed, detail: reply.ok ? undefined : failure(reply) };
           const { gone, text, size, truncated } = reply.file;
           if (gone) return { error: FILE_WORDS.gone, detail: FILE_WORDS.goneDetail };
@@ -53,7 +55,7 @@ export function FileBody({ id, path, line, shut, onClose }: { id: string; path: 
         });
     void read.catch((e) => ({ error: FILE_WORDS.failed, detail: String(e?.message ?? e) })).then((next) => live && setGot(next));
     return () => void (live = false);
-  }, [id, path, shut, tries]);
+  }, [id, path, shut, tries, pk]);
   if (shut) return <Text style={st.note}>This file opens only on the computer.</Text>;
   if (!got) return <Spinning words={FILE_WORDS.opening} />;
   if ("error" in got)
@@ -113,18 +115,19 @@ export function FileText({ code, path, cut, keep, line }: { code: string; path: 
 
 /** The whole file, brought over once it's asked for: opened by iOS or shared. `size`: with what it is, for one that shows nothing else. */
 function Whole({ id, path, size }: { id: string; path: string; size?: number | null }) {
-  const { run } = forMac();
+  const pk = macNow();
   const [busy, setBusy] = useState<"open" | "share" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const bring = async (what: "open" | "share") => {
     setBusy(what);
     setError(null);
     try {
-      const reply = await run(["attach", id, "view", path]);
+      const reply = await readView(["attach", id, "view", path], pk);
       if (!reply.ok) return setError(failure(reply));
       // The same id for each reading of it, so an older copy goes first.
-      forgetImage(id, reply.id);
-      const uri = await imageUri(id, reply.id, "application/octet-stream");
+      forgetImage(id, reply.id, "", pk);
+      const uri = await imageUri(id, reply.id, "application/octet-stream", "", pk);
+      if (pk !== macNow()) return;
       if (!uri) return setError("Couldn't read this file from your computer.");
       await asFile(uri, (file) => (what === "open" ? Link.preview!(file.uri) : Share.share({ url: file.uri })), baseName(path));
     } catch {
@@ -141,6 +144,7 @@ function Whole({ id, path, size }: { id: string; path: string; size?: number | n
           <Text style={st.note}>{[fileKind(path), size !== null && formatBytes(size)].filter(Boolean).join(" · ")}</Text>
         </View>
       ) : null}
+      {busy ? <Text style={st.note}>Loading this file from your computer…</Text> : null}
       {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
       {Link.preview ? <DialogButton title={size === undefined ? "Open the whole file" : "Open"} busy={busy === "open"} disabled={busy !== null} onPress={() => void bring("open")} /> : null}
       <DialogButton title="Share…" variant="secondary" busy={busy === "share"} disabled={busy !== null} onPress={() => void bring("share")} />

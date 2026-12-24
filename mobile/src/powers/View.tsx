@@ -6,7 +6,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { signed } from "../act/act";
-import { forMac } from "../compose/state";
+import { readView } from "../site/read";
 import { macNow } from "../link";
 import { thread } from "../mac/mac";
 import { forgetImage, ThreadImage, Viewer } from "../thread/Image";
@@ -36,14 +36,12 @@ export const Inline = createContext<{ at: string; streaming: boolean; show: (pat
 
 /** The reply's text with its images drawn and paths to tap, a tap's wait or refusal under it; `keep`, the reply's id. */
 export function ReplyImages({ keep, streaming = false, children }: { keep: string; streaming?: boolean; children: ReactNode }) {
-  const { run } = forMac();
+  const pk = macNow();
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
-  const at = `${macNow()}\n${owner}\n${keep}`;
+  const at = `${pk}\n${owner}\n${keep}`;
   const shown = useSyncExternalStore(viewed.subscribe, () => viewed.get().get(at) ?? NONE);
-  const runRef = useRef(run);
-  runRef.current = run;
-  const ctxRef = useRef({ owner, at, streaming });
-  ctxRef.current = { owner, at, streaming };
+  const ctxRef = useRef({ pk, owner, at, streaming });
+  ctxRef.current = { pk, owner, at, streaming };
   const setShown = useCallback(
     (key: string, change: (now: readonly Viewed[]) => readonly Viewed[]) =>
       viewed.set(new Map(viewed.get()).set(key, change(viewed.get().get(key) ?? NONE))),
@@ -51,24 +49,24 @@ export function ReplyImages({ keep, streaming = false, children }: { keep: strin
   );
   const ask = useCallback(
     (path: string, inline: boolean) => {
-      const { owner: who, at: key, streaming: live } = ctxRef.current;
+      const { pk: mac, owner: who, at: key, streaming: live } = ctxRef.current;
       if (!who) return;
       const set = (n: number, next: Omit<Viewed, "path" | "n">) => setShown(key, (now) => now.map((each) => (each.n === n ? { ...each, ...next } : each)));
       const answered = (n: number, sent: string, again: boolean) => (reply: Record<string, any>) => {
         const was = (viewed.get().get(key) ?? NONE).find((each) => each.n === n);
         if (!was) return;
         if (reply.ok) {
-          forgetImage(who, reply.id);
+          forgetImage(who, reply.id, "", mac);
           return set(n, { id: reply.id, mime: reply.mime });
         }
-        const sign = reply.error === "not_canonical" && typeof reply.path === "string" ? reply.path : !again && reply.error === "Needs Face ID" && absolute(sent) ? sent : null;
+        const sign = !again && reply.error === "not_canonical" && typeof reply.path === "string" ? reply.path : !again && reply.error === "Needs Face ID" && absolute(sent) ? sent : null;
         if (sign === null) return set(n, { error: refusal(reply), failed: Date.now() });
         set(n, { sign });
-        void signed(["attach", who, "view", sign]).then(answered(n, sign, true));
+        void signed(["attach", who, "view", sign], undefined, mac).then(answered(n, sign, true));
       };
       const n = ++asks;
       setShown(key, (now) => [...now.filter((each) => each.path !== path || each.inline !== inline), { path, n, inline, early: inline && live }]);
-      void runRef.current(["attach", who, "view", path]).then(answered(n, path, false));
+      void readView(["attach", who, "view", path], mac).then(answered(n, path, false));
     },
     [setShown],
   );

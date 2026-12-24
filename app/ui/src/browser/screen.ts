@@ -51,7 +51,7 @@ export async function screenCall(owner: string, op: Record<string, any>, take: (
       return { ok: true };
     }
     const { guest, element } = agentPage(tab.id);
-    if (op.op === "screen_watch") startTabAudio(op.tab, op.token, guest);
+    if (op.op === "screen_watch") startTabAudio(op.tab, op.token, guest, op.maxWidth === 780);
     if (op.op === "screen_input") {
       if (tab.driver) throw new Error("Take over this tab first.");
       if (userComposing()) throw new Error("The computer’s keyboard is composing text. Try again in a moment.");

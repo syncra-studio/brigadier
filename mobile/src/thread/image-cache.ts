@@ -1,7 +1,8 @@
 // Disk-backed LRU cache for thread & mockup images: writes raw bytes directly to Paths.cache/brigadier-images/
 // (zero base64 re-encoding, zero multi-MB JS heap strings, instant hits across cold launches).
 import { Directory, File, Paths } from "expo-file-system";
-import { ask, fromBase64, macNow } from "../link";
+import type { Frame } from "../../../app/shared/client";
+import { linkOf, macNow, ways, type Linked } from "../link";
 
 const cacheDir = new Directory(Paths.cache, "brigadier-images");
 const MAX_FILES = 250;
@@ -9,8 +10,8 @@ const MAX_FILES = 250;
 const inflight = new Map<string, Promise<string | null>>();
 const resolved = new Map<string, string>();
 
-const keyOf = (owner: string, attachment: string, rev = "") =>
-  `${macNow()}\n${owner}\n${attachment}\n${rev}`;
+const keyOf = (owner: string, attachment: string, rev = "", pk = macNow()) =>
+  `${pk}\n${owner}\n${attachment}\n${rev}`;
 
 function hashKey(key: string): string {
   // FNV-1a 64-bit split into two 32-bit hex halves for collision-free flat filenames.
@@ -47,6 +48,7 @@ function sweepSoon() {
       for (const old of entries.slice(0, entries.length - MAX_FILES)) {
         try {
           old.delete();
+          for (const [key, uri] of resolved) if (uri === old.uri) resolved.delete(key);
         } catch {}
       }
     } catch {}
@@ -58,8 +60,8 @@ function diskFile(key: string, mime: string): File {
 }
 
 /** Synchronously checks the memory and disk cache for a ready `file://` URI so cached images paint on frame 1 with zero spinner flash. */
-export function peekImageUri(owner: string, attachment: string, mime = "image/png", rev = ""): string | null {
-  const key = keyOf(owner, attachment, rev);
+export function peekImageUri(owner: string, attachment: string, mime = "image/png", rev = "", pk = macNow()): string | null {
+  const key = keyOf(owner, attachment, rev, pk);
   const hit = resolved.get(key);
   if (hit) return hit;
   try {
@@ -72,64 +74,98 @@ export function peekImageUri(owner: string, attachment: string, mime = "image/pn
   return null;
 }
 
-/** Fetches and caches an image on disk, returning a native `file://` URI (or null on failure). */
-export function imageUri(owner: string, attachment: string, mime = "image/png", rev = ""): Promise<string | null> {
-  const key = keyOf(owner, attachment, rev);
-  const hit = resolved.get(key);
+// A screenful of pictures must not queue a screenful of 256 KiB replies ahead of chat.
+// Pass the slot on after each piece so a small drawing can pass a large file.
+type Slots = { reading: number; queue: (() => void)[] };
+const slots = new WeakMap<Linked, Slots>();
+async function piece(link: Linked, owner: string, attachment: string, offset: number, stream: number): Promise<Frame> {
+  const read = () => link.ask({ op: "attachment", owner, attachment, offset }).catch(() => ({ error: "closed" }));
+  if (ways.get()[link.pk]?.via !== "relay") return read();
+  const held: Slots = slots.get(link) ?? { reading: 0, queue: [] };
+  slots.set(link, held);
+  if (held.reading < 2) held.reading++;
+  else await new Promise<void>((wake) => held.queue.push(wake));
+  try {
+    if (link.streamNow() !== stream) return { error: "closed" };
+    return await read();
+  } finally {
+    const next = held.queue.shift();
+    if (next) next();
+    else held.reading--;
+  }
+}
+
+let serial = 0;
+/** Writes each piece natively. Only a complete file can become a cache hit. */
+export function imageUri(owner: string, attachment: string, mime = "image/png", rev = "", pk = macNow()): Promise<string | null> {
+  const key = keyOf(owner, attachment, rev, pk);
+  const hit = peekImageUri(owner, attachment, mime, rev, pk);
   if (hit) return Promise.resolve(hit);
   const going = inflight.get(key);
   if (going) return going;
 
-  // Check disk cache synchronously before hitting the network.
-  try {
-    const f = diskFile(key, mime);
-    if (f.exists && (f.size ?? 0) > 0) {
-      resolved.set(key, f.uri);
-      return Promise.resolve(f.uri);
-    }
-  } catch {}
-
-  const task = (async (): Promise<string | null> => {
-    const pieces: Uint8Array[] = [];
+  const link = linkOf(pk);
+  const temp = new File(Paths.cache, `brigadier-${hashKey(key)}.${++serial}.part`);
+  const task: Promise<string | null> = Promise.resolve().then(async () => {
     let offset = 0;
+    let size: number | undefined;
+    let stream = -1;
+    let length = 0;
+    let ahead: { offset: number; reply: Promise<Frame> } | undefined;
     for (;;) {
-      const reply = await ask({ op: "attachment", owner, attachment, offset });
+      if (!(await link.ready(30_000)) || inflight.get(key) !== task) return null;
+      if (stream !== link.streamNow()) {
+        ahead = undefined;
+        length = 0;
+        // A viewed file may have been replaced under its path while disconnected.
+        if (/^v[0-9a-f]{16}$/.test(attachment) || attachment.includes(".images/")) {
+          offset = 0;
+          size = undefined;
+        }
+        stream = link.streamNow();
+      }
+      const current: Promise<Frame> = ahead?.offset === offset ? ahead.reply : piece(link, owner, attachment, offset, stream);
+      // Learn the piece size from this Mac before overlapping one round trip.
+      const after: number = offset + length;
+      ahead = length && size && after < size && ways.get()[pk]?.via === "relay"
+        ? { offset: after, reply: piece(link, owner, attachment, after, stream) }
+        : undefined;
+      const reply = await current;
+      if (reply.error === "closed" && stream !== link.streamNow()) continue;
       if (reply.error === "busy") {
+        length = 0;
         await new Promise((wake) => setTimeout(wake, 1500));
         continue;
       }
-      if (!reply.ok) return null;
-      const piece = fromBase64(reply.data);
-      pieces.push(piece);
-      offset += piece.length;
-      if (reply.done || piece.length === 0) break;
+      if (!reply.ok || reply.offset !== offset || typeof reply.data !== "string") return null;
+      size ??= reply.size;
+      if (size !== reply.size || !Number.isSafeInteger(size)) return null;
+      ensureDir();
+      await temp.write(reply.data, { encoding: "base64", append: offset > 0 });
+      const next = temp.size;
+      if (reply.done) {
+        if (next !== size || inflight.get(key) !== task) return null;
+        temp.moveSync(diskFile(key, mime), { overwrite: true });
+        resolved.set(key, temp.uri);
+        sweepSoon();
+        return temp.uri;
+      }
+      if (next <= offset || !size || next >= size) return null;
+      length = next - offset;
+      offset = next;
     }
-    const all = new Uint8Array(offset);
-    let at = 0;
-    for (const piece of pieces) {
-      all.set(piece, at);
-      at += piece.length;
-    }
-    ensureDir();
-    const out = diskFile(key, mime);
-    out.create({ overwrite: true });
-    await out.write(all);
-    resolved.set(key, out.uri);
-    sweepSoon();
-    return out.uri;
-  })()
-    .catch(() => null)
-    .finally(() => {
-      inflight.delete(key);
-    });
+  }).catch(() => null).finally(() => {
+    if (inflight.get(key) === task) inflight.delete(key);
+    try { if (temp.uri !== resolved.get(key) && temp.exists) temp.delete(); } catch {}
+  });
 
   inflight.set(key, task);
   return task;
 }
 
 /** Evicts an image from memory and disk so the next read fetches fresh bytes. */
-export function forgetImage(owner: string, attachment: string, rev = "") {
-  const key = keyOf(owner, attachment, rev);
+export function forgetImage(owner: string, attachment: string, rev = "", pk = macNow()) {
+  const key = keyOf(owner, attachment, rev, pk);
   resolved.delete(key);
   inflight.delete(key);
   // By its name on disk, whatever its ending: after a restart only the disk knows it.

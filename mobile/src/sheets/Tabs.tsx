@@ -12,7 +12,7 @@ import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { confirm } from "../ask";
 import { signed } from "../act/act";
 import { forMac, newId } from "../compose/state";
-import { macNow } from "../link";
+import { linkOf, macNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
 import { openFeedback } from "../feedback/Feedback";
@@ -78,13 +78,27 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
   }
 }
 
-/** Terminal tab `tab` of session `id` in its full-screen workspace, once signed for. */
+// Sign only the creation here. Each existing terminal's screen gets its own grant.
+async function createTerminal(id: string, tab: string, size: ReturnType<typeof phoneSize>) {
+  const pk = macNow();
+  const open = sheet.get();
+  const ready = await linkOf(pk).ready();
+  if (pk !== macNow() || open !== sheet.get()) return false;
+  if (!ready) {
+    Alert.alert("Couldn't open a new terminal", refusal({ error: "closed" }));
+    return false;
+  }
+  const reply = await signed(terminalArgs(id, tab, size, true), undefined, pk);
+  if (pk !== macNow() || open !== sheet.get()) return false;
+  if (!reply.ok) Alert.alert("Couldn't open a new terminal", refusal(reply));
+  return !!reply.ok;
+}
+
 export function openTerminal(id: string, tab: { id: string; name: string; fresh?: boolean; fromTabs?: boolean }) {
   const size = phoneSize(Dimensions.get("window"));
-  void signed(terminalArgs(id, tab.id, size, tab.fresh)).then((reply) => {
-    if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
-    sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined, fromTabs: tab.fromTabs });
-  });
+  const show = () => sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined, fromTabs: tab.fromTabs });
+  if (tab.fresh) void createTerminal(id, tab.id, size).then((ok) => ok && show());
+  else show();
 }
 
 export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
@@ -112,16 +126,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   const pick = (tab: SessionTab, all: SessionTab[]) => {
     const to = destination(id, tab);
     if (!to) return Alert.alert("Open on your computer", "This tab kind is currently desktop-only.");
-    if (to === "terminal") {
-      setBusyTerminal(true);
-      const size = phoneSize(Dimensions.get("window"));
-      void signed(terminalArgs(id, tab.id, size, false)).then((reply) => {
-        setBusyTerminal(false);
-        if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
-        launch(() => sheet.set({ id, kind: "terminal", tab: tab.id, name: title(tab, all)[0], fromTabs: true }));
-      });
-      return;
-    }
+    if (to === "terminal") return launch(() => openTerminal(id, { id: tab.id, name: title(tab, all)[0], fromTabs: true }));
     if (to === "ref") return launch(() => (sheet.set(null), openPr(macNow(), tab.target!)));
     if (to === "live") return launch(() => sheet.set({ id, kind: "screen", tab: tab.id }));
     if (to.kind === "device") return launch(() => sheet.set({ ...to, id }));
@@ -135,9 +140,9 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
     const existing = (tabs?.open ?? []).filter((each) => each.kind === "terminal").length;
     const name = existing > 0 ? `${TERMINAL_WORDS.name} ${existing + 1}` : TERMINAL_WORDS.name;
     const size = phoneSize(Dimensions.get("window"));
-    void signed(terminalArgs(id, tabId, size, true)).then((reply) => {
+    void createTerminal(id, tabId, size).then((ok) => {
       setBusyTerminal(false);
-      if (!reply.ok) return Alert.alert("Couldn't open a new terminal", refusal(reply));
+      if (!ok) return;
       launch(() => sheet.set({ id, kind: "terminal", tab: tabId, name, start: terminalStart(id, tabId, size), fromTabs: true }));
     });
   };
