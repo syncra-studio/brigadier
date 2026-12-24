@@ -127,16 +127,18 @@ export const Reveal = createContext<((field: Placed) => void) | undefined>(undef
 
 /**
  * The thread's `Reveal`: once the keyboard is in, the list scrolls a field it covers, or the composer does, up over
- * them. `inset` is the list's at its newest end; `from`, its offset as the thread keeps it (inverted, past the inset).
+ * them, and one the keyboard lifted under the thread's bar (`head`) back down with its name. `inset` is the list's at
+ * its newest end; `from`, its offset as the thread keeps it (inverted, past the inset).
  */
-export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>, pad: SharedValue<number>) {
+export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>, pad: SharedValue<number>, head: number) {
   return useCallback((field: Placed) => void setTimeout(() => field.measureInWindow((_x, y, _w, h) => {
-    const under = y + h + space(4) - (Dimensions.get("window").height - inset.current - pad.value);
-    if (under <= 0) return;
+    const past = y + h + space(4) - (Dimensions.get("window").height - inset.current - pad.value);
+    const under = past > 0 ? past : Math.min(0, y - space(11) - head);
+    if (under === 0) return;
     follow.current = false;
     const offset = flat ? from.current + under : Math.max(-inset.current, from.current - inset.current - under);
     list.current?.scrollToOffset({ offset, animated: true });
-  }), 350), [flat, pad]);
+  }), 350), [flat, pad, head]);
 }
 
 /**

@@ -29,6 +29,8 @@ const SIZES = {
   sm: { minHeight: spacing.controlSm, paddingHorizontal: space(2.5), paddingVertical: space(1), gap: space(1), borderRadius: radius.capsule },
   // h-auto: one line of its text-xs.
   inline: { minHeight: text.xs.lineHeight ?? text.xs.fontSize, gap: space(1) },
+  // The phone's own, on a setup card's line: 36 tall.
+  row: { minHeight: space(9), paddingHorizontal: space(4), paddingVertical: space(1.5), gap: space(1.5), borderRadius: radius.capsule },
   // The phone's own: a card action capsule (42 tall, 15 semibold) and an iOS sheet's capsule (44 tall, 17 semibold).
   card: { minHeight: 42, paddingHorizontal: space(4), paddingVertical: space(2), gap: space(1.5), borderRadius: radius.capsule },
   lg: { minHeight: touch, paddingHorizontal: space(5), paddingVertical: space(2.5), gap: space(2), borderRadius: radius.capsule },
@@ -43,7 +45,7 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
   const box = SIZES[size];
   const off = disabled || busy;
   const under = useUnderSheet() && look.backgroundColor === color.primary;
-  const type = size === "lg" ? styles.lg : size === "card" ? styles.card : size === "inline" ? styles.xs : variant === "soft" || variant === "quiet" ? styles.soft : styles.sm;
+  const type = size === "lg" ? styles.lg : size === "card" ? styles.card : size === "row" ? styles.row : size === "inline" ? styles.xs : variant === "soft" || variant === "quiet" ? styles.soft : styles.sm;
   const tap = () => {
     if (!onPress) return;
     if (!silent) (variant === "destructive" || variant === "secondary-destructive" ? haptic.rigid : variant === "ghost" || variant === "quiet" || variant === "link-blue" ? haptic.soft : haptic.light)();
@@ -108,6 +110,7 @@ const styles = StyleSheet.create({
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center" },
   sm: { ...text.sm, fontWeight: fontWeight.medium },
   card: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.semibold },
+  row: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium },
   lg: { fontSize: 17, fontWeight: fontWeight.semibold },
   soft: { ...text.label, fontWeight: fontWeight.normal },
   xs: { ...text.xs, fontWeight: fontWeight.medium },
