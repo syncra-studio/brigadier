@@ -225,39 +225,53 @@ export function FindBar({ id, pk }: { id: string; pk: string }) {
   return (
     // The composer's bottom: the home indicator's inset, which the keyboard's lift takes back, so 8 over the keyboard.
     <SafeAreaView edges={{ bottom: "maximum" }} style={st.wrap}>
+      <FindField
+        placeholder="Search chat…"
+        label="Find in chat"
+        previous="Previous result"
+        next="Next result"
+        count={label !== null && note ? `${label} · ${note}` : label}
+        none={none}
+        onChange={setQuery}
+        onStep={step}
+        onDone={() => finding.set(null)}
+      />
+    </SafeAreaView>
+  );
+}
+
+/** A find bar's field with its count, ‹ › and Done: the chat's, and a file's in its sheet's foot. */
+export function FindField({ placeholder, label, previous, next, count, none, onChange, onStep, onDone }: { placeholder: string; label: string; previous: string; next: string; count: string | null; none: boolean; onChange: (text: string) => void; onStep: (by: 1 | -1) => void; onDone: () => void }) {
+  return (
+    <>
       <Glass style={st.bar}>
         <Input
           bare
           icon={<Search width={17} height={17} color={color.mutedForeground} />}
           autoFocus
-          onChange={setQuery}
-          placeholder="Search chat…"
-          label="Find in chat"
+          onChange={onChange}
+          placeholder={placeholder}
+          label={label}
           autoCorrect={false}
           autoCapitalize="none"
           spellCheck={false}
           returnKeyType="search"
           submitBehavior="submit"
-          onSubmitEditing={() => step(1)}
+          onSubmitEditing={() => onStep(1)}
           style={st.field}
         />
-        {label !== null && (
-          <Text accessibilityLiveRegion="polite" style={st.count} numberOfLines={1}>
-            {label}
-            {note ? ` · ${note}` : ""}
-          </Text>
-        )}
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous result" disabled={none} onPress={() => step(-1)} hitSlop={4} style={st.icon}>
+        {count !== null && <Text accessibilityLiveRegion="polite" style={st.count} numberOfLines={1}>{count}</Text>}
+        <Pressable accessibilityRole="button" accessibilityLabel={previous} disabled={none} onPress={() => onStep(-1)} hitSlop={4} style={st.icon}>
           <ChevronLeft width={17} height={17} color={none ? color.placeholder : color.foreground} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Next result" disabled={none} onPress={() => step(1)} hitSlop={4} style={st.icon}>
+        <Pressable accessibilityRole="button" accessibilityLabel={next} disabled={none} onPress={() => onStep(1)} hitSlop={4} style={st.icon}>
           <ChevronRight width={17} height={17} color={none ? color.placeholder : color.foreground} />
         </Pressable>
       </Glass>
       <Glass style={st.done}>
-        <DialogButton title="Done" variant="link-blue" size="lg" onPress={() => finding.set(null)} />
+        <DialogButton title="Done" variant="link-blue" size="lg" onPress={onDone} />
       </Glass>
-    </SafeAreaView>
+    </>
   );
 }
 

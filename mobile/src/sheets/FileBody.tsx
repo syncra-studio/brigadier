@@ -1,24 +1,31 @@
 // A checkout file read only as the Mac has it now, as the desktop's file tab shows it (files/viewer.tsx): a picture in its
-// viewer, a CSV as a table or its text, any other text in the reply's code block, and for one with none (a document, a
-// sound, an archive) what it is, with Open (iOS's QuickLook, which plays and previews) and Share. Phone-only: a table
-// shows its first rows alone, and an HTML file only its code.
-import { useEffect, useMemo, useState } from "react";
+// viewer, a CSV as a table or its text, Markdown as its preview or its source, any other text in the reply's code block,
+// and for one with none (a document, a sound, an archive) what it is, with Open (iOS's QuickLook, which plays and
+// previews) and Share. Its text is found in with a bar in its sheet's foot (`useFileFind`). Phone-only: a table shows
+// its first rows alone, and an HTML file only its code.
+import { type ContextType, type ReactNode, useCallback, useContext, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { baseName, FILE_WORDS, fileKind, formatBytes, IMAGE_FILE, TABLE_FILE } from "../../../app/shared/files";
+import { lower, positions } from "../../../app/shared/find";
 import { failure } from "../../../app/shared/session/run";
 import { isNumeric, parseTable } from "../../../app/shared/table";
 import { ChatCompose } from "../../../app/ui/src/icons";
+import { Search } from "../../../app/ui/src/icons/tab";
 import Link from "../../modules/link";
-import { DialogButton } from "../Button";
+import { DialogButton, ToggleIconButton } from "../Button";
 import { chipInto } from "../compose/state";
+import { haptic } from "../haptics";
 import { macNow } from "../link";
 import { readView } from "../site/read";
-import { Segmented } from "../kit";
+import { Reveal, Segmented } from "../kit";
 import { Spinning } from "../Loader";
 import { CodeBlock } from "../thread/Code";
+import { FindField, FindMarks } from "../thread/Find";
 import { asFile, forgetImage, imageUri, ThreadImage } from "../thread/Image";
+import { Markdown } from "../thread/Markdown";
 import { useThreadSession } from "../thread/session-context";
 import { color, fontWeight, radius, space } from "../theme";
+import { BAR, SheetScroll } from "./Sheet";
 
 /** How much text is shown, so a long log doesn't stall the sheet. */
 const MOST = 256 << 10;
@@ -27,16 +34,54 @@ const ROWS = 200;
 const COLUMNS = 30;
 /** Text only by its bytes. */
 const DOCUMENT = /\.(pdf|rtf)$/i;
+const MARKDOWN = /\.(md|markdown|mdx)$/i;
 const VIEWS = [
-  { value: "table", label: "Table" },
-  { value: "text", label: "Text" },
+  { value: "formatted", label: "Preview" },
+  { value: "source", label: "Source" },
 ] as const;
+const TABLE_VIEWS = [
+  { value: "formatted", label: "Table" },
+  { value: "source", label: "Text" },
+] as const;
+/** Matches counted at most, as the desktop's; past that, finding says so. */
+const MAX_MATCHES = 10_000;
+/** shortcut: marked this many each side of the current one, as each is a view of its own; all, once only lines in view are drawn. */
+const MARKED = 250;
 
 type Got = { code: string; size: number; cut: boolean } | { image: string } | { size: number | null } | { error: string; detail?: string };
 
-/** `shut`: one `source` wouldn't read as that same file (a plain folder, a worker's edit folder), which only says so. `onClose` shuts its sheet once it's asked about. */
-export function FileBody({ id, path, line, shut, onClose }: { id: string; path: string; line?: number; shut?: boolean; onClose: () => void }) {
-  const pk = macNow();
+/** What's found in a file: its words, the match gone to, and when it was (each time brings it into view). */
+type Finding = { query: string; index: number; at: number };
+/** A file's find: its state, for the FileBody it's given to, and its `bar`, for the foot of the sheet that holds it. */
+export function useFileFind() {
+  const [finding, setFinding] = useState<Finding | null>(null);
+  const [count, setCount] = useState(0);
+  // Held inside the matches: the file read again may have fewer.
+  const current = Math.min(finding?.index ?? 0, Math.max(0, count - 1));
+  const step = (by: 1 | -1) => finding && count > 0 && (haptic.select(), setFinding({ ...finding, index: (current + by + count) % count, at: Date.now() }));
+  const close = () => setFinding(null);
+  const bar = finding ? (
+    <View style={st.find}>
+      <FindField
+        placeholder="Find"
+        label="Find in file"
+        previous="Previous match"
+        next="Next match"
+        count={!finding.query ? null : count === 0 ? "No results" : `${current + 1} of ${count >= MAX_MATCHES ? `${MAX_MATCHES}+` : count}`}
+        none={count === 0}
+        onChange={(query) => setFinding({ query, index: 0, at: Date.now() })}
+        onStep={step}
+        onDone={close}
+      />
+    </View>
+  ) : undefined;
+  return { finding, setCount, open: () => setFinding({ query: "", index: 0, at: 0 }), close, bar };
+}
+type FileFind = ReturnType<typeof useFileFind>;
+
+/** `shut`: one `source` wouldn't read as that same file (a plain folder, a worker's edit folder), which only says so. `onClose` shuts its sheet once it's asked about. `pk`: the computer it's on, by default the one in front as it opens. */
+export function FileBody({ id, pk: opened, path, line, shut, find, onClose }: { id: string; pk?: string; path: string; line?: number; shut?: boolean; find?: FileFind; onClose: () => void }) {
+  const [pk] = useState(() => opened ?? macNow());
   // A worker's files open over its lead's thread, which has no message of the worker's to ask in.
   const asks = useThreadSession().id === id;
   const [got, setGot] = useState<Got | null>(null);
@@ -77,16 +122,16 @@ export function FileBody({ id, path, line, shut, onClose }: { id: string; path: 
       {"image" in got ? (
         <ThreadImage owner={id} attachment={got.image} label={path} style={st.image} whole />
       ) : !("code" in got) ? (
-        <Whole id={id} path={path} size={got.size} />
+        <Whole id={id} pk={pk} path={path} size={got.size} />
       ) : got.code === "" ? (
         <Text style={st.note}>{FILE_WORDS.empty}</Text>
       ) : (
         <>
-          <FileText code={got.code} path={path} cut={got.cut} keep={`file:${path}`} line={line} />
+          <FileText code={got.code} path={path} cut={got.cut} keep={`file:${path}`} line={line} find={find} />
           {got.cut ? (
             <>
               <Text style={st.note}>{`This file is too large to show whole: here is the first ${formatBytes(got.code.length)} of ${formatBytes(got.size)}.`}</Text>
-              <Whole id={id} path={path} />
+              <Whole id={id} pk={pk} path={path} />
             </>
           ) : null}
         </>
@@ -96,26 +141,68 @@ export function FileBody({ id, path, line, shut, onClose }: { id: string; path: 
   );
 }
 
-/** A file's text in the reply's code block, or a CSV as a table, with a switch to its text. */
-export function FileText({ code, path, cut, keep, line }: { code: string; path: string; cut: boolean; keep: string; line?: number }) {
-  const [view, setView] = useState<"table" | "text">(line ? "text" : "table");
+/** A file's text in the reply's code block, or Markdown drawn or a CSV as a table, with a switch to its text; `find`: its sheet's, which finds in the text. */
+export function FileText({ code: whole, path, cut, keep, line, find }: { code: string; path: string; cut: boolean; keep: string; line?: number; find?: FileFind }) {
+  const [view, setView] = useState<"formatted" | "source">(line ? "source" : "formatted");
   const name = baseName(path);
-  const table = TABLE_FILE.test(path) && code.trim() !== "";
+  const views = whole.trim() === "" ? null : MARKDOWN.test(path) ? VIEWS : TABLE_FILE.test(path) ? TABLE_VIEWS : null;
+  const formatted = views !== null && view === "formatted";
+  const code = whole.replace(/\n$/, "");
+  // Typing goes on while a long file is marked again.
+  const finding = useDeferredValue(find?.finding ?? null);
+  const needle = lower(finding?.query ?? "");
+  const found = useMemo(() => positions(lower(code), needle).slice(0, MAX_MATCHES), [code, needle]);
+  const current = Math.min(finding?.index ?? 0, Math.max(0, found.length - 1));
+  const hits = useMemo(() => {
+    const first = Math.max(0, current - MARKED);
+    return found.slice(first, current + MARKED + 1).map((from, index) => ({ from, to: from + needle.length, current: first + index === current }));
+  }, [found, current, needle]);
+  useEffect(() => find?.setCount(found.length), [found.length]);
+  const at = finding?.at ?? 0;
+  const marks = useMemo(() => (needle ? { needle, items: NO_ITEMS, back: -1, at, opens: true, tint: color.findCurrent } : null), [needle, at]);
   return (
     <>
-      {table ? <Segmented label="View" value={view} options={VIEWS} onChange={setView} /> : null}
-      {table && view === "table" ? (
-        <Table text={code} path={path} cut={cut} />
+      {views || find ? (
+        <View style={st.top}>
+          <View style={st.views}>{views ? <Segmented label="View" value={view} options={views} onChange={(next) => (setView(next), next === "formatted" && find?.close())} /> : null}</View>
+          {find ? (
+            // It finds in the text, so that shows, as the desktop's.
+            <ToggleIconButton label="Find in file" on={find.finding !== null} size="bar" onPress={() => (find.finding ? find.close() : (setView("source"), find.open()))}>
+              <Search width={17} height={17} color={color.mutedForeground} />
+            </ToggleIconButton>
+          ) : null}
+        </View>
+      ) : null}
+      {!formatted ? (
+        <FindMarks.Provider value={marks}>
+          <Revealing>
+            <CodeBlock code={code} language={cut || !name.includes(".") ? "" : name.slice(name.lastIndexOf(".") + 1)} keep={keep} live={false} line={line} hits={hits} />
+          </Revealing>
+        </FindMarks.Provider>
+      ) : views === VIEWS ? (
+        <View><Markdown text={code} keep={keep} /></View>
       ) : (
-        <CodeBlock code={code.replace(/\n$/, "")} language={cut || !name.includes(".") ? "" : name.slice(name.lastIndexOf(".") + 1)} keep={keep} live={false} line={line} />
+        <Table text={whole} path={path} cut={cut} />
       )}
     </>
   );
 }
+const NO_ITEMS: ReadonlySet<string> = new Set();
+
+/** The sheet's own `Reveal`: the match gone to comes a third of the way down, clear of the keyboard, unless it's in sight. */
+function Revealing({ children }: { children: ReactNode }) {
+  const scroll = useContext(SheetScroll);
+  const reveal = useCallback<NonNullable<ContextType<typeof Reveal>>>((field) => {
+    const view = scroll?.current;
+    view?.measureInWindow((_x, top, _w, tall) => view.getInnerViewRef()?.measureInWindow((_ix, start) => field.measureInWindow((_fx, y) => {
+      if (y < top + BAR || y > top + tall / 2) view.scrollTo({ y: Math.max(0, y - start - tall / 3), animated: true });
+    })));
+  }, [scroll]);
+  return <Reveal value={reveal}>{children}</Reveal>;
+}
 
 /** The whole file, brought over once it's asked for: opened by iOS or shared. `size`: with what it is, for one that shows nothing else. */
-function Whole({ id, path, size }: { id: string; path: string; size?: number | null }) {
-  const pk = macNow();
+function Whole({ id, pk, path, size }: { id: string; pk: string; path: string; size?: number | null }) {
   const [busy, setBusy] = useState<"open" | "share" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const bring = async (what: "open" | "share") => {
@@ -182,6 +269,9 @@ function Table({ text, path, cut }: { text: string; path: string; cut: boolean }
 
 const st = StyleSheet.create({
   body: { gap: space(4) },
+  top: { flexDirection: "row", alignItems: "center", gap: space(2) },
+  views: { flex: 1 },
+  find: { flexDirection: "row", alignItems: "center", gap: space(2) },
   about: { gap: space(1), alignItems: "center", paddingVertical: space(4) },
   title: { fontSize: 17, fontWeight: fontWeight.semibold, color: color.foreground, textAlign: "center" },
   note: { fontSize: 13, color: color.mutedForeground, textAlign: "center" },

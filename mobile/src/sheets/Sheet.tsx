@@ -6,7 +6,7 @@ import { useSheetHold } from "./hold";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { store } from "../../../app/shared/store";
-import { AccessibilityInfo, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, RefreshControl, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconProps } from "../../../app/ui/src/icons";
 import { DeskLabel } from "../desk";
@@ -172,8 +172,8 @@ const Edge = ({ down, height = 24 }: { down: boolean; height?: number }) => (
   <Rectangle modifiers={[frame({ height }), foregroundStyle({ type: "linearGradient", colors: down ? [color.foreground, "clear"] : [...Array<string>(Math.round(height / 24)).fill("clear"), color.foreground], startPoint: { x: 0, y: 0 }, endPoint: { x: 0, y: 1 } })]} />
 );
 
-/** Standard sheet: glass where available, centered title + close bar, scrolling content + optional footer. */
-export function Sheet({ title, description, hero, footer, fit, pin, shut, follow, start = "large", onBack, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; footer?: ReactNode; fit?: boolean; pin?: boolean; shut?: boolean; follow?: boolean; start?: "medium" | "large"; onBack?: () => void; onClose: () => void; children?: ReactNode }) {
+/** Standard sheet: glass where available, centered title + close bar, scrolling content + optional footer; `refresh`: what a pull down reads again. */
+export function Sheet({ title, description, hero, footer, fit, pin, shut, follow, refresh, start = "large", onBack, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; footer?: ReactNode; fit?: boolean; pin?: boolean; shut?: boolean; follow?: boolean; refresh?: { busy: boolean; run: () => void }; start?: "medium" | "large"; onBack?: () => void; onClose: () => void; children?: ReactNode }) {
   const { height } = useWindowDimensions();
   const top = useSafeAreaInsets().top;
   const glassy = useGlassy();
@@ -231,7 +231,8 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, follow
           </ScrollView>
         </Wide>
       ) : (
-        <ScrollView ref={scroll} {...following} style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <ScrollView ref={scroll} {...following} style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+          refreshControl={refresh && <RefreshControl refreshing={refresh.busy} onRefresh={() => (haptic.soft(), refresh.run())} progressViewOffset={BAR} tintColor={color.mutedForeground} />}>
           <SheetScroll.Provider value={scroll}>{body}</SheetScroll.Provider>
         </ScrollView>
       )}
