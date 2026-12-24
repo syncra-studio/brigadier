@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import type { TouchedRepo } from "../../../shared/git";
 import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { DropdownMenuItem } from "../components/menu";
@@ -11,8 +12,7 @@ import { Counts, Line } from "./source/rows";
 import { branchOps } from "./source/view";
 import type { SourceState } from "./types";
 
-/** A repo of a folder chat's folder, as `source <id> repos` gives it [D494, D341]: `claimed`, its own copy. */
-export type TouchedRepo = { name: string; claimed: boolean; changed: boolean; branch: string | null; added: number; removed: number };
+export type { TouchedRepo };
 
 /** A folder's repos as a tree by their names' "/": at each level claimed repos, then subfolders, then the rest, each in Rust's order. */
 type Node = { kind: "repo"; label: string; repo: TouchedRepo } | { kind: "dir"; label: string; path: string; children: Node[] };
