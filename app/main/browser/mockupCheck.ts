@@ -204,16 +204,16 @@ const HEADERS = {
 };
 
 const HTML = "text/html; charset=utf-8";
+// First in every sealed page, before anything of its own: takes its peer connections, which no policy covers.
+// shortcut: a frame the page makes in itself has them again; close it once Chromium can block them by a header.
+const NO_PEERS = "<script>delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection</script>";
 // What the page's own scroller takes, as `inner` in the thread has it, stays the page's.
 const WHEEL = '<script>addEventListener("wheel", (e) => e.defaultPrevented || e.ctrlKey || e.shiftKey || (e.deltaY < 0 && e.composedPath().some((n) => n.scrollTop > 0)) || parent.postMessage({ brigadier: 1, type: "wheel", x: e.deltaX, y: e.deltaY }, "*"), { passive: true })</script>';
-const DRAWING_HEAD = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script>' + WHEEL + "</head><body>";
+const DRAWING_HEAD = "<!doctype html>" + NO_PEERS + '<meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script>' + WHEEL + "</head><body>";
 
-// A tool's own page, a stranger's: the policy names every host it may reach, and none is this app's. What it does first
-// is take the page's peer connections, which no policy covers.
-// shortcut: a frame the page makes in itself has them again; close it once Chromium can block them by a header.
+// A tool's own page, a stranger's: the policy names every host it may reach, and none is this app's.
 // Its wheel is the thread's where nothing in the page scrolls that way.
-const APP_HEAD = `<!doctype html><script>
-delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;
+const APP_HEAD = `<!doctype html>${NO_PEERS}<script>
 addEventListener("keydown", (e) => e.key === "Escape" && setTimeout(() => e.defaultPrevented || parent.postMessage({ brigadier: 1, type: "escape" }, "*")));
 addEventListener("wheel", (e) => {
   const scrolls = (n) => n.scrollHeight > n.clientHeight + 1 && (n === document.documentElement ? !/hidden|clip/ : /auto|scroll/).test(getComputedStyle(n).overflowY) && (e.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1);
@@ -232,7 +232,7 @@ function appPolicy(hosts: { connect?: unknown; resource?: unknown }): string {
 
 // A reply's HTML or SVG the user pressed Preview on (thread/code-preview.tsx): the app hands it over once per load, and it
 // takes this page's place, under the same headers.
-const PREVIEW = '<!doctype html><script>addEventListener("message", function take(e) { if (e.source !== parent || typeof e.data !== "string") return; removeEventListener("message", take); document.open(); document.write(e.data); document.close() })</script>';
+const PREVIEW = "<!doctype html>" + NO_PEERS + '<script>addEventListener("message", function take(e) { if (e.source !== parent || typeof e.data !== "string") return; removeEventListener("message", take); document.open(); document.write(e.data); document.close() })</script>';
 
 /**
  * Serves a board frame's standalone page at `mockup://<session>/<frame>/page` from
@@ -273,7 +273,9 @@ export function serveMockupPages(dataDir: string, uiDist: string, theme: string)
     const file = path.join(dataDir, "sessions", url.host, "board", frame, page ? "page.html" : name);
     const fetched = await net.fetch(pathToFileURL(file).toString()).catch(() => null);
     if (!fetched?.ok) return new Response(null, { status: 404 });
-    return new Response(fetched.body, { status: 200, headers: { ...HEADERS, "Content-Type": type } });
+    // Its own doctype no longer counts after the script, so it goes before.
+    const text = page ? await fetched.text() : "";
+    return new Response(page ? (/<!doctype/i.test(text) ? "<!doctype html>" : "") + NO_PEERS + text : fetched.body, { status: 200, headers: { ...HEADERS, "Content-Type": type } });
   };
   protocol.handle("mockup", handler);
   session.fromPartition(PARTITION).protocol.handle("mockup", handler);
