@@ -333,7 +333,6 @@ export const st = StyleSheet.create({
   send: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   run: { height: spacing.controlSm, borderRadius: spacing.controlSm / 2, paddingHorizontal: 12, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   runText: { ...text.sm, fontWeight: "500", color: color.primaryFg },
-  waits: { ...text.xs, color: color.mutedForeground, paddingHorizontal: 8, marginTop: -4 },
   tiles: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 8, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6 },
   // To the card's edges, past its padding, where the row slides out of sight.
   chips: { flexGrow: 0, marginHorizontal: -8 },
