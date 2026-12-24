@@ -193,14 +193,14 @@ export const actionWords = (name: string) =>
     .toLowerCase()
     .trim();
 
-/** A `brigadier skill run`, `mcp`, `sim` or `computer` command that failed with its fix last ("… [Install]"): its plain line,
+/** A `brigadier skill run`, `mcp`, `sim` or `computer` command that failed with its fix last ("… [Install]"): its plain line, less how the agent offers it,
  * the one button, the agent `--on` named [D60], and the extension (`sim`, `computer`) whose setup card fixes it, for `sim` with its kind of device. */
 export type ToolFix = { line: string; fix: "Accounts" | "Install" | "Turn on" | "Retry"; agent: string | null; extension: "sim" | "computer" | null; device: "ios" | "android" };
 export function toolFix(command: string, output: string): ToolFix | null {
   if (!/\bbrigadier\s+(skill\s+run|mcp|sim|computer)\b/.test(command)) return null;
   const found = /^(.*) \[(Accounts|Install|Turn on|Retry)\]$/.exec(output.trimEnd().split("\n").pop() ?? "");
   if (!found) return null;
-  return { line: found[1]!.trim(), fix: found[2] as ToolFix["fix"], agent: /--on\s+(\w+)/.exec(command)?.[1] ?? null, extension: (/\bbrigadier\s+(sim|computer)\b/.exec(command)?.[1] as ToolFix["extension"]) ?? null, device: /android|emulator/i.test(command) ? "android" : "ios" };
+  return { line: found[1]!.replace(/\. [^.`]*`brigadier offer [^`]*`.*$/, ".").trim(), fix: found[2] as ToolFix["fix"], agent: /--on\s+(\w+)/.exec(command)?.[1] ?? null, extension: (/\bbrigadier\s+(sim|computer)\b/.exec(command)?.[1] as ToolFix["extension"]) ?? null, device: /android|emulator/i.test(command) ? "android" : "ios" };
 }
 
 /** How a command's Shell box says it ended; null while it runs. */
