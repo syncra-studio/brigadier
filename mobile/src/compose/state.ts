@@ -118,7 +118,7 @@ function fileState(run: Runner) {
     const mime = picked.mime || "application/octet-stream";
     const fail = (error: string) => {
       set(owner, { id, name, mime, state: "failed", error });
-      if (of(owner).tiles.includes(id)) say(error);
+      if (error !== NOT_CONNECTED && of(owner).tiles.includes(id)) say(error);
     };
     const isImg = mime.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(name);
     if (isImg) keepImage(owner, id, picked.uri);

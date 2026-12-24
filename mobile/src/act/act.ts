@@ -58,6 +58,7 @@ export async function runOn(mac: string, given: string[], sign = false, ms?: num
   let receipt: string | undefined;
   let daemon: string | undefined;
   let sent = 0;
+  let renewed = false;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!mac || !(await link.ready(sign || track ? 30_000 : 15_000)) || linkOf(mac) !== link) break;
     const at = link.streamNow();
@@ -82,7 +83,10 @@ export async function runOn(mac: string, given: string[], sign = false, ms?: num
       release?.();
     }
     // A nonce the Mac expired or evicted never passed its signature gate.
-    if (sign && reply.error === "Needs Face ID" && attempt === 0) continue;
+    if (sign && reply.error === "Needs Face ID" && !renewed && attempt < 2) {
+      renewed = true;
+      continue;
+    }
     if (!unanswered(reply) && reply.receipt !== "running") return reply;
     if (read) continue;
     if (!receipt || !daemon) return closed;

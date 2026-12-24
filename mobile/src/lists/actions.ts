@@ -30,6 +30,13 @@ export const say = (words: string) => {
   noteTimer = setTimeout(() => noted.set(null), 5000);
 };
 
+// A local signing problem needs the user's attention, but the Mac never refused.
+function noDecision(reply: Frame) {
+  if (reply.error !== "notSigned") return unanswered(reply);
+  say(refusal(reply));
+  return true;
+}
+
 const byMac = new Map<string, ReturnType<typeof sessionActions>>();
 /**
  * A dialog belongs to the computer its row came from. Once confirmed, every step
@@ -99,7 +106,7 @@ export function rowChoices(row: Row, mac: string, opens?: Opens, knownLabels?: r
     ...(!closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => (haptic.select(), actions.pin(row, !row.pinned))) }] : []),
     ...(!closed(row) && row.finished > 0 ? [{ label: row.mark === "unread" ? "Mark read" : "Mark unread", icon: row.mark === "unread" ? "Eye" : "EyeOff", run: act(({ actions }) => (haptic.select(), actions.unread(row, row.mark !== "unread"))) }] : []),
     ...(!closed(row) ? snooze : []),
-    ...(!closed(row) && (row.reset?.held === "unbegun" || row.reset?.held === "unconfirmed") ? [{label: "Try starting again", icon: "Reload", run: act(() => void signed(["recover", row.id], undefined, mac).then((r) => r.ok || unanswered(r) || Alert.alert(failure(r))))}] : []),
+    ...(!closed(row) && (row.reset?.held === "unbegun" || row.reset?.held === "unconfirmed") ? [{label: "Try starting again", icon: "Reload", run: act(() => void signed(["recover", row.id], undefined, mac).then((r) => r.ok || noDecision(r) || Alert.alert(failure(r))))}] : []),
     ...(closed(row) ? [] : [
       { label: "Rename", icon: "Pencil", run: act(() => rename(row, mac)) },
       ...(opens ? [{ label: "Fork", icon: "BranchAlt", run: act(() => opens.fork()) }] : []),
@@ -171,7 +178,7 @@ export async function askRemove(project: Project, mac: string) {
   if (!(await confirm({ title: `Remove “${project.name}”?`, body: words, confirm: "Remove", destructive: true }))) return;
   if (!onMac(mac)) return;
   const reply = await signed(["projects", "remove", project.id], undefined, mac);
-  if (unanswered(reply)) return;
+  if (noDecision(reply)) return;
   if (!reply.ok) return Alert.alert(`Couldn't remove “${project.name}”`, reply.left ? reply.left.join(" · ") : refusal(reply));
   const kept: string[] = reply.kept_branches ?? [];
   if (kept.length) keptBranches(project, mac, kept);
@@ -318,7 +325,7 @@ export async function deleteRows(rows: readonly Row[], mac: string): Promise<Fra
     for (const branch of Array.isArray(reply.kept_branches) ? reply.kept_branches : []) kept.add(String(branch));
     if (reply.ok) continue;
     hide(mac, [row], false);
-    if (unanswered(reply)) uncertain = reply;
+    if (noDecision(reply)) uncertain = reply;
     else {
       failed.push(row);
       first ??= reply;
@@ -351,7 +358,7 @@ function keptBranches(project: Project, mac: string, kept: string[]) {
     for (const [repo, branches] of repos) {
       if (!computers.get()[mac]) return;
       const r = await signed(["projects", "drop-branches", repo, ...branches], undefined, mac);
-      if (unanswered(r)) { uncertain = true; break; }
+      if (noDecision(r)) { uncertain = true; break; }
       if (!r.ok) failed.push(refusal(r));
       else {gone.push({repo, branches: r.branches ?? {}}); failed.push(...(r.failed ?? []));}
     }
@@ -362,7 +369,7 @@ function keptBranches(project: Project, mac: string, kept: string[]) {
         if (!Object.keys(g.branches).length) continue;
         if (!computers.get()[mac]) return;
         const r = await signed(["projects", "put-branches", g.repo, ...Object.entries(g.branches).map(([b, c]) => `${b}=${c}`)], undefined, mac);
-        if (unanswered(r)) break;
+        if (noDecision(r)) break;
         if (!r.ok) missed.push(refusal(r)); else missed.push(...(r.failed ?? []));
       }
       if (missed.length) Alert.alert("Couldn't restore every branch", missed.join("\n"));

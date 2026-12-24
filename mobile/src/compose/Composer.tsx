@@ -286,7 +286,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   };
   const runCommand = (command: Command) => {
     replace("");
-    void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && setError(String(reply.error ?? `Couldn't run ${command.label}`)));
+    void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && setError(refusal(reply)));
   };
   /** A `/` or + pick: /overnight turns it on or off, an instant command runs, any other goes in the text as its chip. */
   const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {

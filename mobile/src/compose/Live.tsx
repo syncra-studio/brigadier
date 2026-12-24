@@ -97,10 +97,12 @@ export function useDown(_id: string, pk: string, paired: { macs: Mac[]; status: 
   const mac = paired.macs.find((each) => each.pk === pk);
   if (!mac) return null;
   const trying = status === "connecting" || status === "lost";
+  // App also retries unreachable, last-seen and paused computers in the background.
+  const automatic = trying || status === "unreachable" || typeof status === "object";
   return (
     <View style={st.row}>
       <Text accessibilityRole="header" style={st.words} numberOfLines={1}>{trying ? "Reconnecting…" : line(status, mac)}</Text>
-      {!trying && <Link title="Try again" onPress={() => onConnect(mac)} />}
+      {!automatic && <Link title="Try again" onPress={() => onConnect(mac)} />}
     </View>
   );
 }
