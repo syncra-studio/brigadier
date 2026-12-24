@@ -5,7 +5,7 @@
 use super::checks::{Drawn, address, every, looks};
 use super::drafts;
 use super::setup::FOLDER;
-use brigadier_core::board::{self, Board, Frame};
+use brigadier_core::board::{self, Board, Frame, Pin};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
@@ -152,11 +152,12 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
     });
     let src = keep(&dir, &pages).map_err(|e| format!("Could not keep its source: {e}"))?;
     let at = now_ms();
-    let (b, said) = board::update_on(
+    let (b, (said, about)) = board::update_on(
         &dir,
         |b| b.id == id,
         |b| {
             let (version, mut said) = (b.version + 1, Vec::new());
+            let mut about = b.stage.as_ref().map_or(vec![], |s| s.names.clone());
             // All of them alike: the change is in how those drawn again behave.
             let hidden = good
                 .iter()
@@ -173,11 +174,19 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
                         Some(_) => format!("{} (changed)", d.name),
                         None => format!("{} (new)", d.name),
                     });
+                    if old.is_none() || differs {
+                        about.push(d.name.clone());
+                    }
                     let fid = old.unwrap_or_else(|| b.add_design(&d.name, None));
                     let att = format!("board-{fid}-{version}");
                     let (shot, _) = super::cmd::keep_as(&dir, owner, &att, &fid, &d.png)?;
                     let w = b.wide();
-                    for p in b.pins.iter_mut().filter(|p| p.frame == fid) {
+                    let drafts = b.stage.iter().flat_map(|s| &s.drafts);
+                    let draft = (drafts.clone())
+                        .find(|o| drafts::alike(&o.name, &d.name))
+                        .map(|o| o.id.clone());
+                    let its = |p: &&mut Pin| p.frame == fid || Some(&p.frame) == draft.as_ref();
+                    for p in b.pins.iter_mut().filter(its) {
                         p.state = "done".into();
                     }
                     let f = b.frame_mut(&fid).ok_or("That design is gone.")?;
@@ -195,10 +204,10 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
             if let Some(a) = b.agent_mut(me) {
                 (a.state, a.line) = ("idle".into(), "Ready".into());
             }
-            Ok(said)
+            Ok((said, about))
         },
     )?;
-    card(data, owner, &b, false);
+    card(data, owner, &b, false, &about);
     // Once the card has its place: the drafts were on screen till then.
     drafts::end(data, owner, b.id);
     let what = format!(
@@ -233,6 +242,8 @@ pub(super) fn settle(data: &Path, owner: &str, id: u32) -> bool {
                 return Err(String::new());
             }
             b.version += 1;
+            let mut about = b.stage.as_ref().map_or(vec![], |s| s.names.clone());
+            about.extend(drafts.iter().map(|d| d.name.clone()));
             let src = keep(&dir, &[Path::new(&b.folder).join("index.html")]).ok();
             for d in drafts {
                 let png = super::talk::shot(&dir, &d).and_then(|p| fs::read(p).ok());
@@ -256,19 +267,21 @@ pub(super) fn settle(data: &Path, owner: &str, id: u32) -> bool {
                 };
             }
             b.reflow();
-            Ok(())
+            Ok(about)
         },
     );
-    if let Ok((b, ())) = &done {
-        card(data, owner, b, false);
+    if let Ok((b, about)) = &done {
+        card(data, owner, b, false, about);
     }
     done.is_ok()
 }
 
-/// The set as it is now, as a card in the chat: where it was drawn, or a new one with designs `dropped`.
-fn card(data: &Path, owner: &str, b: &Board, dropped: bool) {
+/// The designs `about` names, those one change is about, as a card in the chat; with none named, the
+/// whole set. It is where they were drawn, or a new one with designs `dropped`.
+fn card(data: &Path, owner: &str, b: &Board, dropped: bool, about: &[String]) {
+    let asked = |f: &Frame| about.is_empty() || about.iter().any(|n| drafts::alike(n, &f.name));
     let designs: Vec<Value> = (b.frames.iter())
-        .filter(|f| f.kind == "direction" && !f.url.is_empty())
+        .filter(|f| f.kind == "direction" && !f.url.is_empty() && asked(f))
         .map(|f| json!({"name": f.name, "frame": f.id, "url": f.url, "shot": f.shot, "w": f.w, "h": f.h, "at": f.at}))
         .collect();
     let screen = if b.screen == "phone" {
@@ -387,7 +400,7 @@ pub(super) fn drop_designs(data: &Path, owner: &str, named: &[&str]) -> Result<S
     let mut empty = Vec::new();
     for id in sets {
         match b.all().find(|b| b.id == id && !b.frames.is_empty()) {
-            Some(b) => card(data, owner, b, true),
+            Some(b) => card(data, owner, b, true, &[]),
             None => empty.push(id),
         }
     }
@@ -423,12 +436,15 @@ pub(super) fn failed(
     let Ok((b, name)) = told else {
         return Ok(());
     };
+    let draft = !b.frames.iter().any(|f| f.id == frame);
+    let named = if draft { &name } else { frame };
     let (to, how) = match super::designers::drawer(data, &b) {
+        Some(w) if draft => (w, "Fix it and look again.".into()),
         Some(w) => (w, "Fix it, look, and show it again.".into()),
         None => (
             owner.into(),
             format!(
-                "Have it fixed: `brigadier mockup draw {frame} \"Its page doesn't open: fix it.\"`."
+                "Have it fixed: `brigadier mockup draw \"{named}\" \"Its page doesn't open: fix it.\"`."
             ),
         ),
     };

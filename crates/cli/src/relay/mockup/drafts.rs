@@ -50,13 +50,9 @@ pub(super) fn start(
         Ok((b, ())) => b,
         Err(e) => return eprintln!("brigadierd: board stage in {owner}: {e}"),
     };
+    // A change that names none could be to any of those there: its card says none.
     let mut names = names;
-    if names.is_empty() {
-        names = (b.frames.iter().filter(|f| f.kind == "direction"))
-            .map(|f| f.name.clone())
-            .collect();
-    }
-    if names.is_empty() {
+    if names.is_empty() && !b.frames.iter().any(|f| f.kind == "direction") {
         names.push(b.title.clone());
     }
     let screen = if b.screen == "phone" {
@@ -91,8 +87,17 @@ fn clear(dir: &Path, b: &mut Board) {
     }
 }
 
-/// Draft `d` left the stage: its picture goes, and its page unless a design shown has it.
-fn gone(dir: &Path, b: &Board, d: &Frame) {
+/// Draft `d` left the stage: its comments go to the design of its name that took its place, its
+/// picture goes, and its page unless a design shown has it.
+fn gone(dir: &Path, b: &mut Board, d: &Frame) {
+    let now = all(b)
+        .find(|f| alike(&f.name, &d.name))
+        .map(|f| f.id.clone());
+    if let Some(now) = now {
+        for p in b.pins.iter_mut().filter(|p| p.frame == d.id) {
+            p.frame.clone_from(&now);
+        }
+    }
     if let Some(shot) = super::talk::shot(dir, d).as_deref().and_then(Path::parent) {
         let _ = fs::remove_dir_all(shot);
     }
@@ -229,7 +234,7 @@ pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
     // Its last file is a design's that no look has passed as it is now.
     let looked = s.drafts.iter().map(|d| d.at).max().unwrap_or(0);
     let open = last.as_ref().filter(|(at, _)| *at > looked);
-    let known = || s.names.iter().chain(s.drafts.iter().map(|d| &d.name));
+    let known = || s.names.iter().chain(all(b).map(|d| &d.name));
     let at_work = open.and_then(|(_, stem)| known().find(|n| slug(n) == *stem));
     let quiet = (f.turn.as_ref()).is_some_and(|t| {
         t.tools.is_empty() && t.tools_since > 0 && now_ms() > t.tools_since + THOUGHT

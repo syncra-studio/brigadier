@@ -6,7 +6,7 @@ import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDime
 import Svg, { Circle, Defs, Pattern, Rect } from "react-native-svg";
 import { listNames } from "../../../../app/shared/accounts";
 import { boardOrEmpty, buildOf, featureId, features, FRAME_STATE, goneWords, PAST_CARD, statusWords, STOPPED_STAGE, titled } from "../../../../app/shared/board";
-import { type Board, type BoardDesign, type BoardScreen, boardStatus, CHANGED, CHANGING, changingStep, drawingOf, drawnAt, toCome } from "../../../../app/shared/mockup";
+import { askedOf, type Board, type BoardDesign, type BoardScreen, boardStatus, CHANGED, CHANGING, changingStep, drawingOf, drawnAt, toCome, versionOf } from "../../../../app/shared/mockup";
 import type { Item } from "../../../../app/shared/thread";
 import { asWorker } from "../../../../app/shared/workers";
 import { duration } from "../../../../app/shared/words";
@@ -53,7 +53,7 @@ function useDrawer(item: StageItem | undefined, board: Board | undefined) {
 }
 
 /** What is done now, or why it stands still, and for how long. `small`: over a small card or the row of them. */
-function Step({ says, held, since, small = false, over = false }: { says: string; held?: string; since?: number; small?: boolean; /** On a dimmed design. */ over?: boolean }) {
+function Step({ says, held, since, small = false, over = false }: { says: string; held?: string; since?: number; small?: boolean; /** On a design. */ over?: boolean }) {
   const capped = useCapped();
   const size = small && capped(text.xs);
   const now = useSecond(since !== undefined);
@@ -71,8 +71,8 @@ function StageLine({ item, board, small }: { item: StageItem; board?: Board; sma
   return <Step says={now ?? `Drawing ${listNames(item.names) || "the designs"}`} held={held} since={board?.stage?.at} small={small} />;
 }
 
-/** The old design dimmed while it is changed, and what is done to it, if this card says it. As the new one takes over it says that still, fading. */
-function Changing({ on, onPress, children }: { on: boolean; onPress?: () => void; children: ReactNode }) {
+/** Over the old design while it is changed: what is done to it, if this card says it. As the new one takes over it says that still, fading. */
+function Changing({ on, children }: { on: boolean; children: ReactNode }) {
   const still = useStill();
   const [up, setUp] = useState(on);
   const [last, setLast] = useState(children);
@@ -86,9 +86,8 @@ function Changing({ on, onPress, children }: { on: boolean; onPress?: () => void
   }, [on]);
   if (!up) return null;
   return (
-    <Animated.View pointerEvents={on && onPress ? "auto" : "none"} accessibilityElementsHidden={!on || !onPress} style={[s.changing, onPress && s.alone, { opacity: shown }]}>
-      <View style={s.dim} />
-      {last ? <Pressable accessibilityRole="button" accessibilityLabel={CHANGING} accessibilityHint="Opens side by side" disabled={!onPress} onPress={onPress} style={s.middle}><View style={s.chip}>{last}</View></Pressable> : null}
+    <Animated.View pointerEvents="none" accessibilityElementsHidden style={[s.changing, { opacity: shown }]}>
+      {last ? <View style={s.middle}><View style={s.chip}>{last}</View></View> : null}
     </Animated.View>
   );
 }
@@ -217,7 +216,7 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
   useEffect(() => void (rowAt.has(set) || rowAt.set(set, start)), [set]);
   const open = (name: string) => {
     haptic.light();
-    show(setKey(id, feature, board?.version), name);
+    show(setKey(id, feature, versionOf(board)), name);
     onOpen();
   };
   return (
@@ -228,8 +227,7 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
           const gone = design && goneWords(board ?? null, design);
           const says = !item && design && !gone ? buildOf(board ?? null, design).says : undefined;
           const state = design ? (item ? (coming(each) ? CHANGING : undefined) : (gone ?? says)) : (held ?? FRAME_STATE.drawing);
-          // While the set is drawn, only one this leaves alone is on the board to open.
-          const opens = design && (item ? !gone : gone !== "Taken out");
+          const opens = design && gone !== "Taken out";
           return (
             <Small key={each.name} name={each.name} design={design} feature={feature} screen={screen} width={width} size={size} state={state} changed={design?.changed && !gone} coming={coming(each)} over={index === at && <Step small over says={changingStep(each.name, step)} held={held} since={board?.stage?.at} />} onPress={opens ? () => open(each.name) : undefined}>
               {design && says ? (
@@ -247,8 +245,8 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
   );
 }
 
-/** The designs a card shows: two or more are the row, one is the large card. After a change to one of a set that's all of them. */
-const cardsOf = (item: Extract<Item, { kind: "board"; card: "stage" | "set" }>, board: Board | undefined) => (item.card === "stage" ? drawingOf(board, item.names) : item.designs);
+/** The designs a card shows: two or more are the row, one is the large card. After a change only those it was about, as Rust's card has them: the sheet has the whole set. */
+const cardsOf = (item: Extract<Item, { kind: "board"; card: "stage" | "set" }>, board: Board | undefined, step: ReturnType<typeof useDrawer>["step"]) => (item.card === "stage" ? askedOf(board, drawingOf(board, item.names, step)) : item.designs);
 
 /** A feature's card in its thread; none while the thread has no board of it. */
 export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
@@ -257,23 +255,22 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const board = useFeature(id, feature);
   const whole = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.board : undefined));
   const onOpen = () => sheet.set({ id, kind: "board", feature });
-  const { step, held } = useDrawer(item.card === "stage" ? item : undefined, board);
+  const { step } = useDrawer(item.card === "stage" ? item : undefined, board);
   if (item.card === "stage" || item.card === "set") {
     const drawn = item.card === "set";
     if (!drawn && item.over) return item.stopped ? <View style={s.said}><Text style={s.line}>{STOPPED_STAGE}</Text></View> : null;
     const kept = drawn ? (boardOrEmpty(whole, feature) ?? undefined) : board;
     if (drawn && (!kept || !item.designs.length)) return null;
     // While it's drawn, of the version the set to come will be: it stays as it's left when that takes over.
-    const set = setKey(id, feature, drawn ? item.version : (board?.version ?? 0) + 1);
-    const cards = cardsOf(item, kept);
+    const set = setKey(id, feature, drawn ? item.version : versionOf(board));
+    const cards = cardsOf(item, kept, step);
     if (cards.length > 1) return <DesignRow board={kept} feature={feature} designs={cards} screen={item.screen} set={set} item={drawn ? undefined : item} onOpen={onOpen} />;
     const only = cards[0];
     if (!kept || !only?.frame) return drawn ? null : <Stage item={item} board={board} />;
-    const coming = "coming" in only;
     return (
       <>
-        <Designs board={kept} designs={[only]} screen={item.screen} set={set} draft={!drawn} onSide={drawn ? onOpen : undefined} over={<Changing on={coming} onPress={onOpen}><Step over says={changingStep(only.name, step)} held={held} since={board?.stage?.at} /></Changing>} />
-        {drawn || coming ? null : <StageLine item={item} board={board} />}
+        <Designs board={kept} designs={[only]} screen={item.screen} set={set} draft={!drawn} onSide={onOpen} />
+        {drawn ? null : <StageLine item={item} board={board} />}
       </>
     );
   }
@@ -321,9 +318,6 @@ const s = StyleSheet.create({
   title: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground, flexShrink: 1 },
   changed: { ...text.label, color: color.mutedForeground },
   changing: { ...StyleSheet.absoluteFill, borderRadius: radius.thread, overflow: "hidden" },
-  // Over the design itself, not its dotted stage: the design's own corners.
-  alone: { borderRadius: radius.surface },
-  dim: { ...StyleSheet.absoluteFill, backgroundColor: color.background, opacity: 0.65 },
   middle: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: space(3) },
   bright: { color: color.chatForeground },
   says: { flexDirection: "row", alignItems: "center", gap: space(1.5), maxWidth: "65%" },

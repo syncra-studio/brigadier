@@ -4,7 +4,7 @@
 import { type ContextType, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Keyboard, ScrollView, StyleSheet, Text, View } from "react-native";
 import { agentState, featureId, features, FRAME_STATE, frameName, frameTag, frameWork, frameWords, pinState, statusWords } from "../../../app/shared/board";
-import { boardStatus, type Board, type BoardDesign, type BoardFrame, hasPage } from "../../../app/shared/mockup";
+import { boardStatus, type Board, type BoardDesign, type BoardFrame, drawingOf, hasPage, versionOf } from "../../../app/shared/mockup";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import { Check } from "../../../app/ui/src/icons";
 import { Reveal } from "../kit";
@@ -95,7 +95,8 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
   const drawn = board.frames.filter((f) => f.kind === "direction" && hasPage(f));
   const rest = board.frames.filter((f) => !drawn.includes(f));
   const built = rest.some((f) => f.kind === "built");
-  const designs = drawn.map(({ id: frame, name, url, shot, w, h, at }): BoardDesign => ({ name, frame, url, shot: shot ?? "", w, h, at }));
+  // While they're drawn, those that work already are in it too, to use and comment on.
+  const designs = board.stage ? drawingOf(board, []).filter((each) => each.frame !== undefined) : drawn.map(({ id: frame, name, url, shot, w, h, at }): BoardDesign => ({ name, frame, url, shot: shot ?? "", w, h, at }));
   const others = rest.length > 0 && <Frames key={`${featureId(board)}-frames`} board={board} frames={rest} />;
 
   const agents = (
@@ -144,7 +145,7 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
       {built && others}
       {designs.length > 0 && (
         <Revealing key={featureId(board)}>
-          <Designs board={board} designs={designs} screen={board.screen ?? "desktop"} set={setKey(id, featureId(board), board.version)} swipe />
+          <Designs board={board} designs={designs} screen={board.screen ?? "desktop"} set={setKey(id, featureId(board), versionOf(board))} swipe />
         </Revealing>
       )}
       {!built && others}

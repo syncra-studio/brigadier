@@ -111,7 +111,7 @@ export function loadBoard(screen: string) {
       if (!screen.endsWith("-offline")) loadDesigns(board);
     }
     const change = name.endsWith("changing") && names!.slice(0, 1);
-    if (change) board.stage = { at: Date.now() - 72_000, names: change, drafts: [] };
+    if (change || name === "stage") board.stage = { at: Date.now() - 72_000, names: change || THREE, drafts: [] };
     const row = change ? { ...about, card: "stage", names: change } : names
       ? { ...about, card: "set", version: 0, designs: board.frames.map((f, at) => ({ ...(name === "changed" && at === 1 && { changed: true }), name: f.name, frame: f.id, url: f.url, shot: f.shot!, w: f.w, h: f.h })) }
       : name === "stage" ? { ...about, card: "stage", names: THREE, worker: "d2" } : card;

@@ -243,20 +243,30 @@ impl Board {
         self.all().find(|b| b.agent(agent).is_some())
     }
 
+    /// The designs tried on the stage before they are shown.
+    fn drafts(&self) -> impl Iterator<Item = &Frame> {
+        self.stage.iter().flat_map(|s| &s.drafts)
+    }
+
+    /// A frame, or a draft while its set is drawn.
     pub fn frame(&self, id: &str) -> Option<&Frame> {
-        self.frames.iter().find(|f| f.id == id)
+        (self.frames.iter().chain(self.drafts())).find(|f| f.id == id)
     }
 
     /// The frame an agent names by its id in any feature, else by its name in any case, this feature's newest first.
     pub fn find_frame(&self, query: &str) -> Option<&Frame> {
         let (query, name) = (query.trim(), query.trim().to_lowercase());
         (self.all().find_map(|b| b.frame(query))).or_else(|| {
-            (self.all().flat_map(|b| b.frames.iter().rev())).find(|f| f.name.to_lowercase() == name)
+            (self
+                .all()
+                .flat_map(|b| b.frames.iter().rev().chain(b.drafts())))
+            .find(|f| f.name.to_lowercase() == name)
         })
     }
 
     pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
-        self.frames.iter_mut().find(|f| f.id == id)
+        let drafts = self.stage.iter_mut().flat_map(|s| &mut s.drafts);
+        (self.frames.iter_mut().chain(drafts)).find(|f| f.id == id)
     }
     pub fn agent(&self, id: &str) -> Option<&Agent> {
         self.agents.iter().find(|a| a.id == id)
@@ -296,13 +306,18 @@ impl Board {
                 continue;
             };
             let has = |b: &Board| b.pins.iter().any(|p| p.id.as_deref() == Some(id));
-            if self.all().any(has) || !self.all().any(|b| b.has(frame)) {
+            // A draft goes when a newer look or the shown design takes its place: that has its name.
+            let on = self.all().find_map(|b| b.frame(frame)).or_else(|| {
+                let name = p["name"].as_str().filter(|_| frame.starts_with('d'))?;
+                self.find_frame(name)
+            });
+            let Some(frame) = on.map(|f| f.id.clone()).filter(|_| !self.all().any(has)) else {
                 continue;
-            }
+            };
             let size = |k: &str| p[k].as_f64().filter(|n| *n > 0.0);
             let pin = Pin {
                 n: self.next_pin(),
-                frame: frame.into(),
+                frame: frame.clone(),
                 x: p["x"].as_f64().unwrap_or(0.0),
                 y: p["y"].as_f64().unwrap_or(0.0),
                 w: size("w"),
@@ -313,7 +328,7 @@ impl Board {
                 kind: "comment".into(),
                 state: "open".into(),
             };
-            self.with(|b| b.has(frame), |b| b.pins.push(pin));
+            self.with(|b| b.has(&frame), |b| b.pins.push(pin));
             took = true;
         }
         took
@@ -441,10 +456,12 @@ impl Board {
         for a in self.agents.iter().filter(|a| a.frame.is_empty()) {
             out += &agent(a);
         }
-        for f in &self.frames {
+        for f in self.frames.iter().chain(self.drafts()) {
             let picked = self.picked.as_deref() == Some(&f.id);
             let picked = if picked { " · picked to build" } else { "" };
-            out += &format!("\n{} · {} ({}) · {}{picked}", f.id, f.name, f.kind, f.state);
+            let draft = self.drafts().any(|d| d.id == f.id);
+            let state = if draft { "not shown yet" } else { &f.state };
+            out += &format!("\n{} · {} ({}) · {state}{picked}", f.id, f.name, f.kind);
             let of = [("source", &f.path), ("error", &f.error)];
             for (what, is) in of.iter().filter_map(|(w, v)| Some((w, v.as_ref()?))) {
                 out += &format!("\n  {what}: {is}");

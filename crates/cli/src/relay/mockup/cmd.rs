@@ -138,11 +138,26 @@ pub(super) fn mine(b: &Board, me: &str) -> Result<(String, String), String> {
         .ok_or_else(|| "You aren't an agent of this chat's mockups.".into())
 }
 
-/// The id of the frame named by its id or its name.
+/// The id of the frame named by its id or its name; a draft is no frame till its set is shown.
 pub(super) fn frame_id(b: &Board, named: &str) -> Result<String, String> {
-    (b.find_frame(named))
-        .map(|f| f.id.clone())
-        .ok_or_else(|| format!("No design {named}: `brigadier mockup list` has them."))
+    let f = (b.find_frame(named))
+        .ok_or_else(|| format!("No design {named}: `brigadier mockup list` has them."))?;
+    match b.all().flat_map(|b| &b.frames).any(|o| o.id == f.id) {
+        true => Ok(f.id.clone()),
+        false => Err(format!(
+            "{} is still being drawn: wait till it is shown.",
+            f.name
+        )),
+    }
+}
+
+/// `--design "<name>|<angle>"`, each.
+pub(super) fn named<'a>(a: &'a Args) -> Vec<(&'a str, &'a str)> {
+    let two = |d: &'a str| {
+        let (name, why) = d.split_once('|').unwrap_or((d, ""));
+        (name.trim(), why.trim())
+    };
+    a.all("--design").into_iter().map(two).collect()
 }
 
 /// A page being drawn, checked with a picture of each design; or the picture of a design shown, of

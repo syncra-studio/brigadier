@@ -1,7 +1,7 @@
 //! The user's comments on designs: parts of a message, pins on the board once it went, and marks in
 //! the one picture of each design its worker gets.
 
-use super::{gate, talk};
+use super::{drafts, gate, talk};
 use brigadier_core::board::{self, Board, Frame, Pin};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
@@ -48,11 +48,11 @@ pub(crate) fn pin(dir: &Path, to: Option<&str>, parts: &Value, cid: &str) {
     }
 }
 
-/// The open comments on set `b`'s designs, or on `only` one of them, as its worker reads them:
-/// each design's in one picture, marked by number, or one for each width they were made at.
+/// The open comments on set `b`'s designs and drafts, or on `only` the one of that name, as its
+/// worker reads them: each design's in one picture, marked by number, or one for each width they were made at.
 pub(super) fn marked(dir: &Path, b: &Board, only: Option<&str>) -> String {
     let mut out = String::new();
-    for f in (b.frames.iter()).filter(|f| f.kind == "direction" && only.is_none_or(|o| o == f.id)) {
+    for f in drafts::all(b).filter(|f| only.is_none_or(|o| drafts::alike(o, &f.name))) {
         let wide = |p: &Pin| p.w.unwrap_or(f.w).round();
         let mut widths: BTreeMap<u32, Vec<&Pin>> = BTreeMap::new();
         for p in (b.pins.iter()).filter(|p| p.frame == f.id && p.state == "open") {
