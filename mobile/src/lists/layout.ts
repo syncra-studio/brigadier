@@ -36,8 +36,8 @@ export type Section = { key: string; title: string; data: Line[]; open: boolean;
 function archiveSection(rows: Listed[], open: boolean, set: ArchiveFilter, projectOf: ReadonlyMap<string, ListedProject>, connected: ReadonlySet<string>): Section {
   const title = `Archived  ${rows.length}`;
   if (!open) return { key: "archived", title, open, data: [] };
-  const projects = [...new Set(rows.flatMap((r) => (r.project ? [r.project] : [])))]
-    .map((id) => ({ value: id, label: projectOf.get(`${rows[0]!.mac}:${id}`)?.name ?? id }))
+  const projects = [...new Map(rows.flatMap((r) => (r.project ? [[r.project, r.mac] as const] : [])))]
+    .map(([id, mac]) => ({ value: id, label: projectOf.get(`${mac}:${id}`)?.name ?? id }))
     .sort((a, b) => a.label.localeCompare(b.label));
   const filter = projects.some((each) => each.value === set.project) ? set : { ...set, project: "all" };
   const found = rows

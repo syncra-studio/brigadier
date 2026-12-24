@@ -58,9 +58,9 @@ export function useInboxLook(): Space & { mac?: string } {
 
 /** The computers shown that All spaces can be changed on: connected, and new enough to have it. */
 export const allSpacesMacs = () => Object.entries(computers.get()).flatMap(([pk, { ready, inbox }]) => (ready && inbox && (showing.get() === "all" || showing.get() === pk) ? [pk] : []));
-/** Removed on every computer that can say so now, else as last heard. */
+/** Removed on every computer that can say so now, else as last heard; one too old to have it says nothing. */
 function allOff() {
-  const its = Object.entries(computers.get()).flatMap(([pk, each]) => (showing.get() === "all" || showing.get() === pk ? [each] : []));
+  const its = Object.entries(computers.get()).flatMap(([pk, each]) => (each.inbox && (showing.get() === "all" || showing.get() === pk) ? [each] : []));
   const now = its.some((each) => each.ready) ? its.filter((each) => each.ready) : its;
   return now.length > 0 && now.every(({ inbox }: { inbox?: AllSpaces }) => inbox?.off);
 }

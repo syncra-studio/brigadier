@@ -39,8 +39,10 @@ export function useSearch(needle: string, pks: readonly string[], on: ReadonlySe
         if (asked.current.get(pk) === needle) continue;
         asked.current.set(pk, needle);
         void askOn(pk, needle).then((reply) => {
-          if (now.current !== needle) return;
-          if (!reply.ok) asked.current.delete(pk);
+          // One not kept is asked again: the same words may be typed back.
+          const kept = now.current === needle;
+          if ((!kept || !reply.ok) && asked.current.get(pk) === needle) asked.current.delete(pk);
+          if (!kept) return;
           setAnswers((was) => ({ ...was, [pk]: reply.ok ? { q: needle, hits: (reply.hits ?? []) as Hit[] } : { q: needle, hits: [], error: failure(reply) } }));
         });
       }

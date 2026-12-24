@@ -7,7 +7,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
 import { Archive, ChevronDown } from "../../../app/ui/src/icons";
-import { activeSpace, INBOX_SPACE, useAllSpaces, useInboxLook } from "../lists/ground";
+import { activeSpace, allSpacesMacs, INBOX_SPACE, useAllSpaces, useInboxLook } from "../lists/ground";
 import { ActionToasts, SpaceMark } from "../lists/SpaceMark";
 import { spaceSheetAsk } from "../lists/spaces";
 import { Sessions } from "../lists/Sessions";
@@ -214,8 +214,9 @@ function ListTitle({ named }: { named: string }) {
   });
   const computerCount = useSyncExternalStore(computers.subscribe, () => Object.keys(computers.get()).length);
   const all = useAllSpaces();
+  const canChangeAll = useSyncExternalStore(computers.subscribe, () => allSpacesMacs().length > 0);
   const resolved = spaceKey === INBOX_SPACE
-    ? all
+    ? (canChangeAll ? all : null)
     : (() => {
         const at = spaceKey.indexOf(":");
         if (at <= 0) return null;
