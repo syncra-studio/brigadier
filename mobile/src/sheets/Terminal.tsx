@@ -137,8 +137,8 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   const scrolled = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => { sticky.current = e.contentOffset.y > restingAt() - 48; };
   useEffect(() => {
     follow();
-    // The list shrinks in steps as the keyboard rises, and iOS pulls the offset set at its layout back to the old end.
-    const shown = Keyboard.addListener("keyboardDidShow", () => follow(true));
+    // The list shrinks in steps as the keyboard rises, the last ones after it's up, and each stops a scroll under way.
+    const shown = Keyboard.addListener("keyboardDidShow", () => void setTimeout(() => follow(true), 100));
     return () => shown.remove();
   }, [screen]);
 
