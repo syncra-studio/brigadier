@@ -1,6 +1,6 @@
 // Setup and suggestion cards in the thread, after the desktop's offer/card.tsx, with the phone's own controls. What only
 // the computer can do says so.
-import { Children, type ReactNode, useSyncExternalStore } from "react";
+import { Children, type ReactNode, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { Frame } from "../../../../app/shared/client";
 import type { Offer, OfferAct, OfferStep } from "../../../../app/shared/offer";
@@ -14,7 +14,7 @@ import { confirm } from "../../ask";
 import { CopyButton, DialogButton } from "../../Button";
 import { Spin } from "../../compose/motion";
 import { haptic } from "../../haptics";
-import { Card } from "../../kit";
+import { Card, Reveal } from "../../kit";
 import { StateDot } from "../../StateDot";
 import { color, fontWeight, mono, space, touch } from "../../theme";
 import { useThreadSession } from "../session-context";
@@ -87,16 +87,19 @@ function Row({ offer, line, live = false, quiet = false, error, opened = false, 
   const stack = useWindowDimensions().fontScale >= 1.35;
   const lines = opened ? undefined : stack ? 2 : 1;
   const said = error || line;
+  // At the thread's end what opens pushes the row up, so it's brought back whole from under the bar.
+  const box = useRef<React.ComponentRef<typeof View>>(null);
+  const reveal = useContext(Reveal);
+  useEffect(() => void (opened && box.current && reveal?.(box.current)), [opened, reveal]);
   return (
-    <View>
+    <View ref={box} collapsable={false}>
       <View style={[s.row, stack && s.stack]}>
         <Pressable
           accessibilityRole={onOpened && "button"}
           accessibilityLabel={[offer.title, said].filter(Boolean).join(". ")}
           accessibilityState={onOpened && { expanded: opened }}
-          disabled={!onOpened}
-          onPress={() => (haptic.soft(), onOpened?.(!opened))}
-          style={({ pressed }) => [s.press, !stack && s.fill, pressed && s.pressed]}
+          onPress={onOpened && (() => (haptic.soft(), onOpened(!opened)))}
+          style={({ pressed }) => [s.press, !stack && s.fill, pressed && onOpened && s.pressed]}
         >
           <OfferMark offer={offer} />
           <View style={s.words}>
