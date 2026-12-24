@@ -211,8 +211,10 @@ impl Thread {
             .filter(|(_, block, ..)| *block == o.id)
             .map(|(id, ..)| id);
         let first = turns.next().unwrap_or(&o.id);
+        // One refused before it did anything has no place in the record Review reads.
+        let ran = |id: &&String| self.fold.boundaries.iter().any(|b| b.cid == **id);
         let last = turns
-            .next_back()
+            .rfind(ran)
             .map_or(String::new(), |id| format!("/{id}"));
         Some(
             json!({"files": files.len(), "added": sum("added"), "removed": sum("removed"),

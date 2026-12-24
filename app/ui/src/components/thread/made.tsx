@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { openLink, swapped } from "../../browser/links";
-import { useRow } from "../../daemon";
+import { useFolderChat, useRow } from "../../daemon";
 import { openIn, OpenRows } from "../../files/open-with";
 import { system } from "../../files/system";
 import { Globe } from "../../icons";
@@ -61,8 +61,9 @@ export function ResultLine({ owner, result }: { owner: string; result: Result })
 
 /** Under a finished answer: what its turn made, then its code edits on one line, which opens Review on that turn. */
 export function MadeCard({ owner, made: { results = [], changes } }: { owner: string; made: Made }) {
-  // Review reads a checkout: a chat in no project has none.
+  // Review reads a turn from its checkout: a chat in no project has none, nor one on a folder of repos.
   const project = useRow(owner)?.project;
+  const folderChat = useFolderChat(owner);
   if (!results.length && !changes) return null;
   return (
     <section aria-label={MADE_WORDS.results} className="mt-1.5 flex max-w-card-narrow min-w-0 flex-col rounded-surface border border-code-card-edge bg-code-card p-1">
@@ -73,7 +74,7 @@ export function MadeCard({ owner, made: { results = [], changes } }: { owner: st
         <Line
           icon={<Compare className="text-muted-foreground" />}
           end={<Counts added={changes.added ?? 0} removed={changes.removed ?? 0} />}
-          onClick={project ? () => openReview(owner, undefined, changes.scope) : undefined}
+          onClick={project && !folderChat ? () => openReview(owner, undefined, changes.scope) : undefined}
         >
           Changed {plural(changes.files, "file")}
         </Line>

@@ -202,7 +202,6 @@ pub(super) fn serve(
                     .rows
                     .get(&id)
                     .map_or(Value::Null, |r| r["title"].clone());
-                let reach = (req["from"].as_u64(), req["to"].as_u64());
                 let mine = if follow {
                     watching.fetch_add(1, Ordering::SeqCst) + 1
                 } else {
@@ -215,7 +214,7 @@ pub(super) fn serve(
                         &data,
                         &id,
                         title,
-                        reach,
+                        &req,
                         re,
                         &out,
                         follow.then_some(mine),
@@ -270,7 +269,7 @@ pub(super) fn serve(
                         }
                         None => json!({"ok": false, "error": "not_watching"}),
                     };
-                    brigadier::made::live(&data, &id, &mut reply);
+                    watch::made(&data, &id, &req, &mut reply);
                     reply["re"] = re;
                     if reply["ok"].is_null() {
                         reply["ok"] = true.into();

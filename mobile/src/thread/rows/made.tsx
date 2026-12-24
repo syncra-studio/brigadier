@@ -47,8 +47,12 @@ function ResultRow({ id, result }: { id: string; result: Result }) {
 export function MadeCard({ keep, made: { results = [], changes } }: { keep: string; made: Made }) {
   const { id } = useThreadSession();
   const [all, setAll] = useKept(`${keep}:made`);
-  // Changes reads a checkout: a chat in no project has none.
-  const project = useSyncExternalStore(lists.subscribe, () => Boolean(lists.get().rows.find((row) => row.id === id)?.project));
+  // Changes reads a turn from its checkout: a chat in no project has none, nor one on a folder of repos.
+  const opens = useSyncExternalStore(lists.subscribe, () => {
+    const { rows, projects } = lists.get();
+    const project = rows.find((row) => row.id === id)?.project;
+    return Boolean(project) && projects.find((each) => each.id === project)?.kind !== "folder";
+  });
   if (!results.length && !changes) return null;
   const more = all ? 0 : results.length - FIRST_RESULTS;
   return (
@@ -61,7 +65,7 @@ export function MadeCard({ keep, made: { results = [], changes } }: { keep: stri
             icon={Compare}
             name={`Changed ${plural(changes.files, "file")}`}
             end={<Counts added={changes.added ?? 0} removed={changes.removed ?? 0} />}
-            onPress={project ? () => sheet.set({ id, kind: "changes", scope: changes.scope }) : undefined}
+            onPress={opens ? () => sheet.set({ id, kind: "changes", scope: changes.scope }) : undefined}
           />
         )}
       </View>

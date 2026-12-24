@@ -79,39 +79,52 @@ pub(crate) fn lookup(data: &Path, device: &str, req: &Value) -> Value {
         return json!({"ok": false, "error": "busy"});
     }
     let _held = Held(device.into());
-    let target = Target::Session(req["owner"].as_str().unwrap_or(""));
-    let checkout = git::files_of(data, &target).ok();
+    let owner = req["owner"].as_str().unwrap_or("");
+    let checkout = git::files_of(data, &Target::Session(owner)).ok();
     let listed = checkout.as_ref().and_then(listing);
     let listed = listed.as_ref().map(|l| l.as_slice());
     let mut reply = brigadier::mention::paths_in(data, req, checkout.as_ref(), listed, false);
-    own_data(
-        data,
-        req["owner"].as_str().unwrap_or(""),
-        checkout.as_ref(),
-        &mut reply,
-    );
+    if let Some(found) = reply["found"].as_object_mut() {
+        let ours = own_data(data, owner, checkout.as_ref());
+        found.retain(|_, hit| !ours(hit));
+    }
     reply
+}
+
+/// What each turn of a phone's page made (`brigadier::made`), as its `paths` names files: none of the data
+/// folder's, and no Mac path.
+pub(crate) fn results(data: &Path, owner: &str, page: &mut Value) {
+    let turns = page.get_mut("turns").and_then(Value::as_array_mut);
+    let mut made: Vec<_> = (turns.into_iter().flatten())
+        .filter_map(|t| t.get_mut("results")?.as_array_mut())
+        .collect();
+    if made.is_empty() {
+        return;
+    }
+    let checkout = git::files_of(data, &Target::Session(owner)).ok();
+    let ours = own_data(data, owner, checkout.as_ref());
+    for results in &mut made {
+        results.retain(|r| r["url"].is_string() || !ours(r));
+        results.iter_mut().for_each(bare);
+    }
 }
 
 /// The data folder is no one's to probe: a hit that leads into it (`devices.json`, another session's
 /// files, through a link in the checkout too) is left out, unless it is in `owner`'s checkout or
 /// `owner`'s agent or one of its workers made it there, as `attach view` opens only those.
-fn own_data(data: &Path, owner: &str, checkout: Option<&git::Checkout>, reply: &mut Value) {
-    let Some(found) = reply["found"].as_object_mut() else {
-        return;
-    };
+fn own_data(data: &Path, owner: &str, checkout: Option<&git::Checkout>) -> impl Fn(&Value) -> bool {
     let canonical = |p: &Path| brigadier_frames::canonical(p).ok();
-    let Some(ours) = canonical(data) else {
-        found.retain(|_, hit| hit["outside"] != true);
-        return;
-    };
+    let ours = canonical(data);
     let root = checkout.and_then(|c| canonical(&c.root));
-    found.retain(|_, hit| {
+    move |hit| {
+        let Some(ours) = &ours else {
+            return hit["outside"] == true;
+        };
         let at = Path::new(hit["at"].as_str().unwrap_or(""));
         let mine = |real: &PathBuf| root.as_ref().is_some_and(|r| real.starts_with(r));
-        canonical(at).is_some_and(|real| !real.starts_with(&ours) || mine(&real))
-            || brigadier_core::session::artifact_root(data, owner, at).is_some()
-    });
+        !(canonical(at).is_some_and(|real| !real.starts_with(ours) || mine(&real))
+            || brigadier_core::session::artifact_root(data, owner, at).is_some())
+    }
 }
 
 /// `checkout`'s listing, as the `@` menu's, listed again once `LISTING` old.
@@ -130,16 +143,19 @@ fn listing(checkout: &git::Checkout) -> Option<Listing> {
 
 /// A `paths` reply as the phone gets it: no hit's Mac path (`at`) [D81, D115].
 pub(super) fn found(frame: &mut Value) {
-    let Some(found) = frame.get_mut("found").and_then(Value::as_object_mut) else {
+    if let Some(found) = frame.get_mut("found").and_then(Value::as_object_mut) {
+        found.values_mut().for_each(bare);
+    }
+}
+
+fn bare(hit: &mut Value) {
+    let Some(at) = (hit.as_object_mut()).and_then(|h| h.remove("at")) else {
         return;
     };
-    for hit in found.values_mut() {
-        let at = (hit.as_object_mut()).and_then(|h| h.remove("at"));
-        let at = at.as_ref().and_then(Value::as_str).unwrap_or("");
-        let root = at.strip_suffix(hit["path"].as_str().unwrap_or("-"));
-        let real = |p: &str| std::fs::canonicalize(p).ok();
-        if (root.and_then(real).zip(real(at))).is_some_and(|(r, a)| !a.starts_with(r)) {
-            hit["outside"] = true.into();
-        }
+    let at = at.as_str().unwrap_or("");
+    let root = at.strip_suffix(hit["path"].as_str().unwrap_or("-"));
+    let real = |p: &str| std::fs::canonicalize(p).ok();
+    if (root.and_then(real).zip(real(at))).is_some_and(|(r, a)| !a.starts_with(r)) {
+        hit["outside"] = true.into();
     }
 }

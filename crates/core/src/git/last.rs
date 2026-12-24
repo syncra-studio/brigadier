@@ -87,20 +87,22 @@ pub fn turn(
 ) -> Result<Last, &'static str> {
     let store = Store::of(spec).ok_or("noProject")?;
     let before = store.load(first).ok_or("noSnapshot")?.before;
-    let at = (f.boundaries.iter())
-        .rposition(|b| b.cid == last)
-        .map_or(0, |i| i + 1);
-    let (to, later) = f.boundaries.split_at(at);
-    // A steer's end is kept with the turn it carried on.
+    // One its lost host left open has no end but now.
+    let lost = f.turn.as_ref().is_some_and(|t| t.id == last);
+    let at = (f.boundaries.iter()).rposition(|b| b.cid == last);
+    let at = at.map(|i| i + 1).or(lost.then_some(f.boundaries.len()));
+    let (to, later) = f.boundaries.split_at(at.ok_or("noSnapshot")?);
+    // A steer's end is kept with the turn it carried on; one with its own record ends there or nowhere.
     let whole = to.iter().rposition(|b| b.whole).unwrap_or(0);
-    let ended = (to[whole..].iter().rev()).find_map(|b| store.load(&b.cid)?.end);
+    let mut records = (to[whole..].iter().rev()).filter_map(|b| store.load(&b.cid));
+    let ended = records.next().and_then(|r| r.end);
     // An agent that woke by itself has no capture of its own: the next turn's start is its end.
     let open = f.turn.iter().map(|t| &t.id);
     let next = || {
         let mut ids = later.iter().map(|b| &b.cid).chain(open);
         ids.find_map(|id| Some(store.load(id)?.before))
     };
-    let (after, missed) = match ended.or_else(next) {
+    let (after, missed) = match ended.or_else(next).filter(|_| !lost) {
         Some(end) => (end, false),
         None => (now(spec, &store)?, true),
     };
