@@ -55,6 +55,7 @@ public class LinkModule: Module {
 
         Constant("screen") { UserDefaults.standard.string(forKey: "screen") }
         Constant("deflate") { true }
+        Constant("raceRelay") { true }
         Constant("build") { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "" }
         // TestFlight (and Xcode) installs carry a sandbox receipt; the App Store's is "receipt".
         Constant("store") { Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "TestFlight" : "App Store" }
@@ -98,10 +99,10 @@ public class LinkModule: Module {
         // `check`, the 6 digits, and `stream`, or `error`: "unreachable", "refused" (a Mac answered, but not with this
         // psk, or the relay refused it), "removed" (a device sign-in the Mac or its relay said it doesn't know), "closed" (`close` or another `connect` came first), with `seen` when the relay
         // knows when the Mac was last online, or `paused` (until, unix s; 0 with no date) when it carries none now.
-        AsyncFunction("connect") { (mode: String, mac: String, targets: [String], secret: String?) -> [String: Any] in
+        AsyncFunction("connect") { (mode: String, mac: String, targets: [String], secret: String?, recover: Bool?) -> [String: Any] in
             let saved = self.lock.withLock { self.restarting.removeValue(forKey: mac) }
             let n = self.drop(mac)
-            let (opened, failed) = try await self.open(mode, mac, targets, secret, saved)
+            let (opened, failed) = try await self.open(mode, mac, targets, secret, saved, recover == true ? n : nil)
             guard let channel = opened else { return failed }
             self.wire(channel, n, mac)
             let mine = self.lock.withLock { () -> Bool in
@@ -327,7 +328,7 @@ public class LinkModule: Module {
     }
 
     /// Opens a stream to `mac` (base64url) for `connect` or `probe`, or says why not, as they return it.
-    private func open(_ mode: String, _ mac: String, _ targets: [String], _ secret: String?, _ reuse: NWConnection? = nil) async throws -> (Channel?, [String: Any]) {
+    private func open(_ mode: String, _ mac: String, _ targets: [String], _ secret: String?, _ reuse: NWConnection? = nil, _ recover: Int? = nil) async throws -> (Channel?, [String: Any]) {
         var transferred = false
         defer { if !transferred { reuse?.cancel() } }
         guard let macKey = Derive.base64url(mac), macKey.count == 32 else { throw Exception(name: "Mac", description: "bad key") }
@@ -354,9 +355,13 @@ public class LinkModule: Module {
         }
         let channel: Channel
         do {
+            let current: @Sendable () async -> Bool = {
+                guard self.monitor.currentPath.status == .satisfied, await UIApplication.shared.applicationState == .active else { return false }
+                return self.lock.withLock { self.streams[mac] == recover }
+            }
             channel = try await Channel.open(targets, mac: macKey, psk: psk, static: try Self.staticKey(),
                                              payload: Array(try JSONSerialization.data(withJSONObject: payload)),
-                                             ticket: Derive.hex(ticket), reuse: mode == "device" ? reuse : nil)
+                                             ticket: Derive.hex(ticket), reuse: mode == "device" ? reuse : nil, recover: recover == nil ? nil : current)
             transferred = mode == "device"
         } catch Channel.Failure.refused {
             return (nil, ["error": "refused"])
