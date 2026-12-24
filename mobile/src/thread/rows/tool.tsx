@@ -5,6 +5,7 @@ import { allowedBy, type PendingApproval } from "../../../../app/shared/cards";
 import type { Item, Progress, StepKind } from "../../../../app/shared/thread";
 import { actionWords, shellEnding, type ToolFix } from "../../../../app/shared/words";
 import { toolFixTarget, toolRowWords } from "../../../../app/shared/thread-rows";
+import type { ToolStep } from "../../../../app/shared/live-work";
 import { readImage } from "../../../../app/shared/files";
 import { InlineImage, ReplyImages } from "../../powers/View";
 import { DialogButton } from "../../Button";
@@ -14,6 +15,7 @@ import { settingsAsk } from "../../lists/Sessions";
 import { sheet } from "../../sheets/open";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { Check, Mcp, Stop } from "../../../../app/ui/src/icons";
+import { SURFACE_ICONS } from "./live";
 import { Box, Capped, ErrorLine, Line, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 
 /** Inside the step it allowed: "Allowed by you" or by Brigadier, and the agent's reason when it gave one [D173]. */
@@ -43,6 +45,7 @@ export function ToolRow({
   approval,
   steps,
   description,
+  uses,
 }: {
   keep: string;
   kind?: StepKind;
@@ -57,12 +60,14 @@ export function ToolRow({
   approval?: PendingApproval;
   steps?: ReactNode;
   description?: string;
+  /** What on screen it uses: its line says what it did there. */
+  uses?: ToolStep["uses"];
 }) {
-  const { command, skill, object, live, verb, what } = toolRowWords({ kind, name, input, progress, line, bare, server, description });
+  const { command, skill, object, live, verb, what } = toolRowWords({ kind, name, input, progress, line, bare, server, description, uses });
   const label = what ? `${verb} ${what}` : verb;
   const head = (
     <>
-      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : server ? Mcp : undefined} />
+      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : uses ? SURFACE_ICONS[uses.surface] : server ? Mcp : undefined} />
       <Words verb={verb} object={what} live={progress === "running"} />
     </>
   );

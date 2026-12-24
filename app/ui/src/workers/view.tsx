@@ -202,7 +202,7 @@ function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }
   if (line.pictures) return <Pictures pictures={line.pictures} />;
   // Its drawings act as the worker's own: live.tsx gives its thread the worker's session.
   if (item.kind === "drawing") return <DrawingRow item={item} />;
-  return <Body item={item} turn={line.turn} step={false} />;
+  return <Body item={item} turn={line.turn} step={false} used={line.used} />;
 }
 
 type Shown = Extract<Line, { type: "item" | "group" }>;

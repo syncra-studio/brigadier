@@ -87,6 +87,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
           older={props.older}
           under={props.under}
           results={props.results}
+          used={props.used}
           actions={props.item.kind !== "message" || !props.item.final || props.actions === true}
           fork={fork}
           again={

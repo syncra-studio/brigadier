@@ -1,9 +1,10 @@
 import { type ComponentType, type ReactNode, useContext } from "react";
 
-import { ChevronRightAlt, EditPencil, File, Folder, Globe, MagnifyingGlassSmSearch, RobotHead, Terminal, Tools, ToolsSkills } from "../../icons";
+import { ChevronRightAlt, Cursor, EditPencil, File, Folder, Globe, MagnifyingGlassSmSearch, Phone, RobotHead, Terminal, Tools, ToolsSkills } from "../../icons";
 import type { IconProps } from "../../icons";
 import type { StepKind } from "../../thread/item";
 import { useKept } from "../../thread/kept";
+import type { Surface } from "../../../../shared/live-work";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { cx } from "../cx";
 import { LiveTurn, Swap, SwapIcon } from "./swap";
@@ -41,6 +42,9 @@ const ICONS: Record<StepKind, ComponentType<IconProps>> = {
   skill: ToolsSkills,
   other: Tools,
 };
+
+/** Work on screen, by where it is. */
+export const SURFACE_ICONS: Record<Surface, ComponentType<IconProps>> = { browser: Globe, computer: Cursor, sim: Phone };
 
 /** A step's icon, by its kind (or any icon). */
 export function StepIcon({ kind, icon: Icon = ICONS[kind ?? "other"], live }: { kind?: StepKind; icon?: ComponentType<IconProps>; live?: boolean }) {

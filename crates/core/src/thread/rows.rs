@@ -110,7 +110,8 @@ impl Thread {
                 // still being written).
                 if let Some(&at) = self.keys.get(&key(str_of("id"))) {
                     if super::changes::detailed(&mut self.items[at], item) {
-                        self.changed_items.insert(at);
+                        let now = self.retold(at);
+                        self.keys.insert(key(str_of("id")), now);
                     }
                     return;
                 }
@@ -131,7 +132,7 @@ impl Thread {
                     }
                 };
                 let row = self.asked_first(&turn, &str_of("id"), row);
-                let at = self.step(row);
+                let at = self.call(row);
                 self.keys.insert(key(str_of("id")), at);
                 if step == "agent" {
                     self.children.insert(str_of("id"), at);

@@ -24,7 +24,8 @@ function reasonOf(stop: SignInStop | undefined, devtools: boolean): string {
 
 /**
  * The session's browser tabs on the composer rail: each its agent waits on for the user (an ask, a sign-in, a
- * captcha, their takeover), with Open tab, first; then each it is driving now, with what it does, Watch and Stop.
+ * captcha, their takeover), with Open tab, first; then each a worker is driving now, with what it does, Watch and Stop.
+ * The chat's own driving shows on its card, whose press opens the page, with Take over and Stop on it.
  * Nothing while no agent holds or waits on a tab.
  */
 export function BrowserActivityRail({ session }: { session: string }) {
@@ -43,7 +44,7 @@ export function BrowserActivityRail({ session }: { session: string }) {
           asked={Boolean(pause.asked[tab.id])}
         />
       ))}
-      {tabs.filter((tab) => !waits(tab)).map((tab) => <DrivenTab key={tab.id} session={session} tab={tab} />)}
+      {tabs.filter((tab) => !waits(tab) && tab.driver !== session).map((tab) => <DrivenTab key={tab.id} session={session} tab={tab} />)}
     </>
   );
 }

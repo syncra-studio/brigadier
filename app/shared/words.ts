@@ -220,7 +220,7 @@ export function groupWords(steps: readonly Item[]): string {
     const kind = step.kind === "fileChange" ? "edit" : step.kind === "childAgent" ? "agent" : step.kind === "tool" ? (step.step ?? "other") : null;
     if (!kind) continue;
     // An MCP server's or a skill's calls say its name: "Used Linear", "Used code-review".
-    const name = step.kind !== "tool" ? null : kind === "skill" ? step.name || "a skill" : kind === "other" && step.server ? connectorName(step.server) : null;
+    const name = step.kind !== "tool" ? null : step.uses ? { browser: "the browser", computer: "apps", sim: "the simulator" }[step.uses.surface] : kind === "skill" ? step.name || "a skill" : kind === "other" && step.server ? connectorName(step.server) : null;
     if (name) {
       if (!used.includes(name)) used.push(name);
       continue;

@@ -349,6 +349,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             })
         }
         "draft" => attach::kept(data, args, None),
+        // The live card's small picture, sent by this Mac's window alone.
+        "attach" if matches!(arg(args, 2), Ok("live")) => {
+            let dir = core::load(data, arg(args, 1)?)?.dir;
+            core::images::keep_live(&dir, arg(args, 3)?, arg(args, 4)?)?;
+            Ok(json!({"ok": true}))
+        }
         "attach" | "note" => attach::run(data, args, None),
         "command" => command::run(data, args),
         "commands" => commands::run(data, args),

@@ -4,7 +4,7 @@ import { SessionOfThread } from "../../accounts/limit";
 import { PeerBubble } from "../../peers/live";
 import type { Item, SentFile, Turn } from "../../thread/item";
 import { useKept } from "../../thread/kept";
-import { type Group, type Line, running } from "../../thread/lines";
+import { type Group, isLive, type Line, running } from "../../thread/lines";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
 import { tidy } from "../../../../shared/markdown";
@@ -20,12 +20,13 @@ import { ApprovalRow, CompactionDivider, NoticeRow, QuestionRow, UnknownRow } fr
 import { FileChangeRow } from "./file-change";
 import { HandoffRow } from "./handoff";
 import { ArrowRotateCw, Plug, ShieldExclamation } from "../../icons";
-import { AppApproval, WorkRun } from "./live-card";
+import { AppApproval, LiveRow } from "./live-card";
 import { ChangeLine, InlineStatus, ThreadLine } from "./line";
 import { AssistantMessage, LiveLine, ThinkingLine, UserBubble } from "./message";
 import { useRowState } from "../../daemon";
 import { liveLine } from "../../../../shared/session/turn";
 import { ErrorState } from "./error-state";
+import { SeenRow } from "./image";
 import { RewindContext } from "./rewind";
 import { TeamRow } from "../../workers/live";
 import { SubagentRow } from "../../workers/subagents";
@@ -34,9 +35,9 @@ import { GroupRow, ThoughtRow } from "./work";
 import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, OLD_WIDGET, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
 import { ToolFixLine } from "../../session/tool-fix";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
-import { partSteps, stepTitle, using } from "../../../../shared/live-work";
+import type { Used } from "../../../../shared/live-work";
 import { SIMULATOR_WORDS } from "../../../../shared/device";
-import { useGroupRow, userMessageText } from "../../../../shared/thread-rows";
+import { toolFixTarget, useGroupRow, userMessageText } from "../../../../shared/thread-rows";
 
 function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under, steer }: { older?: boolean; under?: boolean; steer?: boolean; id: string; cid: string | undefined; text: string; copy: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
@@ -68,22 +69,11 @@ type StepLine = Pick<Extract<Line, { type: "item" }>, "id" | "item" | "turn" | "
  * changes in place: the running step while they go, what they did after [D755, D762].
  */
 export function GroupLine({ item, turn, open, steps, live, members, onToggle }: { item: Group; turn: Turn | undefined; open: boolean; steps: StepLine[]; live?: Item; members: readonly Item[]; onToggle: (id: string) => void }) {
-  const going = turn?.status === "running" && !turn.quiet;
-  // Steps in the browser, an app or a simulator are a card of their own, the plain ones beside them a group as ever.
-  const parts = partSteps(members);
-  // One keyed list either way: a first step in the browser must not draw the line anew.
-  return (
-    <div className="flex min-w-0 flex-col gap-3">
-      {!parts ? [<PlainLine key="plain" item={item} turn={turn} open={open} steps={steps} live={live} members={members} onToggle={onToggle} />] : parts.map(({ surface, steps: own }, at) => {
-        const goes = Boolean(item.run && going && at === parts.length - 1);
-        if (!surface) return <PlainLine key="plain" item={{ ...item, run: goes }} turn={turn} open={open} steps={steps.filter((step) => own.includes(step.item))} live={live && own.includes(live) ? live : undefined} members={own} onToggle={onToggle} />;
-        return <WorkRun key={surface} surface={surface} steps={own} turn={turn} going={goes} opened={parts.length === 1 ? { open, onToggle: () => onToggle(item.id) } : undefined} draw={(step) => <Body item={step} turn={turn} step />} />;
-      })}
-    </div>
-  );
+  if (item.seen) return <SeenRow keep={item.id} members={members} />;
+  return <StepsLine item={item} turn={turn} open={open} steps={steps} live={live} members={members} onToggle={onToggle} />;
 }
 
-function PlainLine({ item, turn, open, steps, live, members, onToggle }: Parameters<typeof GroupLine>[0]) {
+function StepsLine({ item, turn, open, steps, live, members, onToggle }: Parameters<typeof GroupLine>[0]) {
   // Thinking only while Rust says the agent works, never under an open question [D170].
   const line = liveLine(useRowState(useContext(SessionOfThread)?.id));
   const meta = useGroupRow({ item, turn, live, members, open, line });
@@ -127,7 +117,7 @@ function Said({ backend }: { backend: string | undefined }) {
  * `turn` says whether a question still waits (its turn runs). `dated`: a user's message with its date above. `again`:
  * a failed turn's actions, the app's (Retry and what its reason offers), or a line's (Continue).
  */
-export function Body({ item, turn, step, dated = false, actions = true, older, under, results, fork, again }: { item: Item; turn: Turn | undefined; step: boolean; dated?: boolean; actions?: boolean; older?: boolean; /** The user's message with another right under it. */ under?: boolean; /** How each of several workers ended, its item first. */ results?: StepLine["results"]; fork?: ReactNode; again?: ReactNode }) {
+export function Body({ item, turn, step, dated = false, actions = true, older, under, results, used, fork, again }: { item: Item; turn: Turn | undefined; step: boolean; dated?: boolean; actions?: boolean; older?: boolean; /** The user's message with another right under it. */ under?: boolean; /** How each of several workers ended, its item first. */ results?: StepLine["results"]; /** What a turn's live card shows. */ used?: Used; fork?: ReactNode; again?: ReactNode }) {
   switch (item.kind) {
     case "group":
       return null;
@@ -175,10 +165,10 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
       // A thought is a line of the work; while it streams, the live line [D752].
       return item.streaming ? <ThinkingLine heading={item.heading} turn={turn?.id} /> : <ThoughtRow item={item} />;
     case "tool": {
-      const use = using(item);
-      if (use && !step) return <WorkRun surface={use.surface} steps={[item]} turn={turn} going={false} draw={(each) => <Body item={each} turn={turn} step />} />;
       const command = item.command ?? item.input;
-      const fix = item.progress === "running" ? null : toolFix(command, item.output);
+      const failed = item.progress === "running" ? null : toolFix(command, item.output);
+      // On screen, the turn's card says what only the user can put right; the rest is the agent's to get past.
+      const fix = failed && item.uses && (isLive(turn) || toolFixTarget(failed) === "retry") ? null : failed;
       const row = (
         <ToolRow
           keep={item.id}
@@ -194,7 +184,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
           approval={item.approval}
           steps={item.log?.length ? <SkillSteps id={item.id} run={running(item)} log={item.log} counts={item.logSteps ?? []} turn={turn} /> : undefined}
           description={item.description}
-          title={use ? stepTitle(item, item.progress === "running") : undefined}
+          uses={item.uses}
         />
       );
       return fix ? (
@@ -308,6 +298,8 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
       );
     case "line":
       return <ChangeLine item={item} action={again} />;
+    case "live":
+      return used ? <LiveRow item={item} used={used} turn={turn} /> : null;
     case "browser_handoff":
       return <HandoffRow item={item} />;
     case "unknown":

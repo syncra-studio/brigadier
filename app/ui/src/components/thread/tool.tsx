@@ -8,8 +8,9 @@ import { Button } from "../button";
 import { CopyButton } from "../copy-button";
 import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
-import { DETAIL, OpeningRow, ROW, StepIcon, Words } from "./activity-row";
+import { DETAIL, OpeningRow, ROW, StepIcon, SURFACE_ICONS, Words } from "./activity-row";
 import { actionWords, shellEnding, toolObject, VERBS } from "../../../../shared/words";
+import type { ToolStep } from "../../../../shared/live-work";
 import { toolRowWords } from "../../../../shared/thread-rows";
 import { readImage } from "../../../../shared/files";
 import { SessionOfThread } from "../../accounts/limit";
@@ -52,7 +53,7 @@ export function ToolRow({
   approval,
   steps,
   description,
-  title,
+  uses,
 }: {
   keep: string;
   kind?: StepKind;
@@ -72,15 +73,14 @@ export function ToolRow({
   steps?: ReactNode;
   /** What the agent said a command does: its row reads by it, its command shows opened [D214]. */
   description?: string;
-  /** Its whole line in words, in place of its verb and command. */
-  title?: string;
+  /** What on screen it uses: its line says what it did there. */
+  uses?: ToolStep["uses"];
 }) {
-  const { command, skill, object, live: running, verb, what, shimmer } = toolRowWords({ kind, name, input, progress, line, bare, server, description });
-  const words = <Words verb={title ?? verb} object={title ? null : what} live={shimmer} />;
+  const { command, skill, object, live: running, verb, what, shimmer } = toolRowWords({ kind, name, input, progress, line, bare, server, description, uses });
   const head = (
     <>
-      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : server ? Mcp : undefined} />
-      {words}
+      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : uses ? SURFACE_ICONS[uses.surface] : server ? Mcp : undefined} />
+      <Words verb={verb} object={what} live={shimmer} />
     </>
   );
   // A running step opens only when it's a command: its output shows as it comes. A running skill's steps show under it.

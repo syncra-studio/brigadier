@@ -33,6 +33,7 @@ mod steer;
 mod subagents;
 mod team;
 mod turn;
+mod uses;
 mod waits;
 mod work;
 
@@ -192,6 +193,9 @@ pub struct Thread {
     pending: Vec<usize>,
     #[serde(skip)]
     pending_changed: bool,
+    /// Pictures looked at since the last advance, to keep a copy of: its id, the file.
+    #[serde(skip)]
+    looks: Vec<(String, String)>,
     /// A plan sent back, its card kept while its agent revises; its next plan takes its row [D401].
     revising: Option<usize>,
     /// Old widgets as logged, by their row's index (`a2ui`).

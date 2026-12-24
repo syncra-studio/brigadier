@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./draft";
 import { type Group, isStep, type Line, running } from "./lines";
+import { stepTitle, type Surface } from "./live-work";
 import { retryWords } from "./rows";
 import { failure, type Runner } from "./session/run";
 import { type liveLine, STATUS_LINES, workingWord } from "./session/turn";
@@ -47,10 +48,12 @@ export function saidStep(kind: StepKind, description: string): { verbs: [string,
  * One tool call's words: "Ran pnpm test", "Reading blocks.ts", by its kind. A failed tool reads "— failed"; a stopped
  * one "Stopped …"; a queued one "Waiting to run …"; one of an opened group's commands its line alone [D95].
  */
-export function toolRowWords({ kind = "other", name, input, progress, line, bare = false, server, description }: { kind?: StepKind; name: string; input: string; progress: Progress; line?: string | null; bare?: boolean; server?: string | null; description?: string }) {
+export function toolRowWords({ kind = "other", name, input, progress, line, bare = false, server, description, uses }: { kind?: StepKind; name: string; input: string; progress: Progress; line?: string | null; bare?: boolean; server?: string | null; description?: string; uses?: Extract<Item, { kind: "tool" }>["uses"] }) {
   const command = kind === "run" || Boolean(line);
   const object = toolObject(kind, name, input, server);
   const live = progress === "running" || progress === "pending";
+  // Work on screen reads by what it did there, never by its command.
+  if (uses) return { command, skill: false, object, live, verb: stepTitle({ uses, description, progress }, live), what: null, shimmer: progress === "running" };
   // A newer Mac's kind reads as any other tool.
   const { verbs: [doing, done, waiting], said: shown } = command && description ? saidStep(kind, description) : { verbs: VERBS[kind] ?? VERBS.other, said: object };
   const [verb, what]: [string, string | null] =
@@ -90,15 +93,18 @@ export function diffShown(change: FileChange, text: string) {
   return { diff, count, empty };
 }
 
-/** A run of steps' row: its words, `live` while they shimmer; its icon by `kind` (none: a thought's) or `mcp`, or Brigadier's `mark` while the agent thinks; `counts`: its object counts up in place; `wait`: it has no step yet, so it doesn't open. */
-export type GroupMeta = { verb: string; what?: string | null; kind?: StepKind; mcp?: boolean; mark?: boolean; counts?: boolean; wait?: boolean; live: boolean };
+/** A run of steps' row: its words, `live` while they shimmer; its icon by `kind` (none: a thought's), `mcp` or what on screen it `uses`, or Brigadier's `mark` while the agent thinks; `counts`: its object counts up in place; `wait`: it has no step yet, so it doesn't open. */
+export type GroupMeta = { verb: string; what?: string | null; kind?: StepKind; mcp?: boolean; uses?: Surface; mark?: boolean; counts?: boolean; wait?: boolean; live: boolean };
 
 /** What steps did, the first kind's icon; only MCP tools the MCP glyph [D666, D697]. */
 function summary(members: readonly Item[], live: boolean): GroupMeta {
+  const steps = members.filter(isStep);
+  const first = steps[0]?.kind === "tool" ? steps[0] : undefined;
+  const uses = steps.every((m) => m.kind === "tool" && m.uses?.surface === first?.uses?.surface) ? first?.uses?.surface : undefined;
   const kinds = members.map((m): StepKind | null => (m.kind === "fileChange" ? "edit" : m.kind === "childAgent" ? "agent" : m.kind === "tool" ? (m.step ?? "other") : null));
   const kind = ORDER.find((k) => kinds.includes(k));
   const mcp = kind === "other" && members.every((m) => m.kind !== "tool" || Boolean(m.server));
-  return { verb: groupWords(members), kind, mcp, live };
+  return { verb: steps.length === 1 && first?.uses ? stepTitle(first) : groupWords(members), kind, mcp, uses, live };
 }
 
 /** Words stay at least this long, and a step that runs this long says its own. */
@@ -149,9 +155,12 @@ function groupRowMeta({ item, turn, live, members, open, line }: GroupState, slo
   const now = Boolean(step || (line && (live || (item.run && turn?.status === "running" && !turn.quiet))));
   const last = members.findLast(said);
   const heading = live?.kind === "reasoning" ? live.heading : undefined;
-  if (now && !step && !last) return { verb: heading || workingWord(turn?.id), mark: true, wait: true, live: true };
-  if (now && !open) return heading ? { verb: heading, mark: true, live: true } : doing((step ?? last)!, members, slow);
   const ended = members.filter((member) => !running(member) && (member.kind === "reasoning" ? !member.streaming : isStep(member)));
+  const newest = step ?? last;
+  // The turn's card says what goes on on screen: this line, what's done, changing only as a step ends.
+  if (now && newest?.kind === "tool" && newest.uses) return ended.some(isStep) ? summary(ended, !open) : null;
+  if (now && !step && !last) return { verb: heading || workingWord(turn?.id), mark: true, wait: true, live: true };
+  if (now && !open) return heading ? { verb: heading, mark: true, live: true } : doing(newest!, members, slow);
   if (ended.length > 0) return summary(ended, now);
   return now ? { verb: workingWord(turn?.id), mark: true, live: true } : null;
 }
@@ -167,24 +176,39 @@ export function useGroupRow(state: GroupState): GroupMeta | null {
     const timer = id ? setTimeout(() => setSlow(id), MOMENT) : undefined;
     return () => clearTimeout(timer);
   }, [id]);
-  let next = groupRowMeta(state, slow);
-  const shown = useRef({ next, open: state.open, since: Date.now() });
-  const [, look] = useState({});
-  const was = shown.current;
   const { live, open } = state;
   // A step or thought with nothing to say yet leaves the heading before it.
-  if (was.next?.mark && !was.next.wait && next && !open && !was.open && live && live.id !== slow && (live.kind === "reasoning" ? !live.heading : blank(live))) next = was.next;
-  const same = sweepOf(was.next) === sweepOf(next);
-  const left = same || open || was.open || !sweepOf(next) || !sweepOf(was.next) ? 0 : was.since + MOMENT - Date.now();
+  const waits = (was: GroupMeta | null, next: GroupMeta | null) => Boolean(was?.mark && !was.wait && next && live && live.id !== slow && (live.kind === "reasoning" ? !live.heading : blank(live)));
+  return useHeld(groupRowMeta(state, slow), sweepOf, open, waits);
+}
+
+/** Live words, each kept long enough to read before the next take their place. `keyOf` tells one from another, none for what's still: those come `atOnce`. */
+export function useHeld<T>(given: T, keyOf: (value: T) => string | undefined, atOnce = false, keeps?: (was: T, next: T) => boolean): T {
+  const shown = useRef({ next: given, atOnce, since: Date.now() });
+  const [, look] = useState({});
+  const was = shown.current;
+  const next = !atOnce && !was.atOnce && keeps?.(was.next, given) ? was.next : given;
+  const same = keyOf(was.next) === keyOf(next);
+  const left = same || atOnce || was.atOnce || !keyOf(next) || !keyOf(was.next) ? 0 : was.since + MOMENT - Date.now();
   useEffect(() => {
     if (left <= 0) {
-      shown.current = { next, open, since: same ? was.since : Date.now() };
+      shown.current = { next, atOnce, since: same ? was.since : Date.now() };
       return;
     }
     const timer = setTimeout(() => look({}), left);
     return () => clearTimeout(timer);
   });
   return left > 0 ? was.next : next;
+}
+
+/** The pictures the agent looked at one after another: "Viewing 2 images" as it reads one, "Viewed 3 images" then, and which can show. */
+export function useSeenWords(members: readonly Item[]) {
+  const steps = members.filter((step): step is Extract<Item, { kind: "tool" }> => step.kind === "tool");
+  const seen = steps.filter((step) => step.progress === "done");
+  const live = steps.some(running);
+  const count = live ? steps.length : seen.length;
+  const words = count === 0 ? "Couldn't view the image" : `${live ? "Viewing" : "Viewed"} ${count === 1 ? "an image" : `${count} images`}`;
+  return { ...useHeld({ words, live }, (value) => value.words), seen };
 }
 
 /** The thread's live line, held back a moment after the agent's words: its next step comes in their place, or the turn ends. */
