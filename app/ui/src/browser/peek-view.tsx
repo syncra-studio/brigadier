@@ -350,8 +350,8 @@ function PeekCard({ now }: { now: Peek }) {
   // Ready while the card still opens, the page goes on painting, so it's there as it shows.
   useLayoutEffect(() => {
     if (!ready || settled) return;
-    setPageAwake(id, true);
-    return () => setPageAwake(id, false);
+    setPageAwake(id, true, "peek");
+    return () => setPageAwake(id, false, "peek");
   }, [id, ready, settled]);
 
   // The page is Peek's while it shows, which its view has just placed (tab.tsx).
