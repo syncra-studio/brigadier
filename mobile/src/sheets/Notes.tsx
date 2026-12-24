@@ -1,7 +1,7 @@
 // Project notes, Markdown edits kept on their revision, starters and earlier note chats.
 import { askText, confirm, pick as picker } from "../ask";
 import { Skeleton } from "../Loader";
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { type Listed, NOTE_STARTERS, NOTE_WORDS, splitHead, UNTITLED_NOTE, modelArgs, noteChatModel } from "../../../app/shared/notes";
 import { asGroups } from "../../../app/shared/session/model";
@@ -48,6 +48,7 @@ const STARTER_ICONS = [StickyNote, ListBullets, Chats, Bug];
 export function Notes({ id, note: first, project: its = "", onChat, onOpen, onClose }: { id: string; note?: string; project?: string; onChat?: (note: string, name: string, chat: string | null) => void; onOpen?: (id: string, title: string) => void; onClose: () => void }) {
   const home = id === "@home";
   const [open, setOpen] = useState<Open | null>(first ? { project: its, note: first } : null);
+  const [foot, setFoot] = useState<ReactNode>(null);
   const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const [saved, setSaved] = useState(() => kept("notes.project", ALL));
@@ -84,10 +85,10 @@ export function Notes({ id, note: first, project: its = "", onChat, onOpen, onCl
     void picker({ title: NOTE_WORDS.newIn, options: choices.map((each) => each.name) }).then((at) => at !== null && choices[at] && then(choices[at].id));
   };
   return (
-    <Sheet title="Notes" onClose={onClose}>
+    <Sheet title="Notes" pin footer={foot} onClose={onClose}>
       <View style={st.tab}>
         {home && !open ? <Choice label="Project" value={project} options={[{value: ALL, label: NOTE_WORDS.all}, ...projects.map((p) => ({value: p.id, label: p.name})), {value: "", label: "Chats without a project"}]} onChange={(next) => (keepAs("notes.project", next), setSaved(next))} /> : null}
-        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} project={open.project || undefined} onBack={() => setOpen(null)} onOpen={(note) => setOpen({ ...open, note })} onChat={(...args) => void chat(...args)} /> : <NoteList key={project} id={id} ids={ids} badges={home && project === ALL ? projects : null} templates={!home} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
+        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} project={open.project || undefined} onFoot={setFoot} onBack={() => setOpen(null)} onOpen={(note) => setOpen({ ...open, note })} onChat={(...args) => void chat(...args)} /> : <NoteList key={project} id={id} ids={ids} badges={home && project === ALL ? projects : null} templates={!home} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
       </View>
     </Sheet>
   );

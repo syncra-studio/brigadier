@@ -74,6 +74,9 @@ export function Files({ id, file: first, at: start, mac: folder, onClose }: { id
   const listing = useListing(id, pk, again[0], listed);
   const [pulled, setPulled] = useState(false);
   useEffect(() => void (!listing.reading && setPulled(false)), [listing.reading]);
+  // An open project file's own pull: `n` counts them, `busy` till it's read.
+  const [pull, setPull] = useState({ n: 0, busy: false });
+  const settled = () => setPull((was) => (was.busy ? { ...was, busy: false } : was));
   const find = useFileFind();
   return (
     <Sheet
@@ -81,7 +84,7 @@ export function Files({ id, file: first, at: start, mac: folder, onClose }: { id
       description={file ?? (mac === null ? at || undefined : undefined)}
       pin
       footer={find.bar}
-      refresh={file && mac === null ? undefined : { busy: listed && pulled, run: () => (setPulled(listed), again[1]()) }}
+      refresh={file && mac === null ? { busy: pull.busy, run: () => setPull(({ n }) => ({ n: n + 1, busy: true })) } : { busy: listed && pulled, run: () => (setPulled(listed), again[1]()) }}
       onClose={onClose}
     >
       <View style={st.tab}>
@@ -89,8 +92,8 @@ export function Files({ id, file: first, at: start, mac: folder, onClose }: { id
           <MacFiles id={id} pk={pk} again={again} path={mac} onPath={setMac} onBack={folder === undefined ? () => setMac(null) : undefined} onDone={onClose} />
         ) : file ? (
           <>
-            <Back title={at || "All files"} onPress={() => (find.close(), setFile(null))} />
-            <FileBody id={id} pk={pk} path={file} find={find} onClose={onClose} />
+            <Back title={at || "All files"} onPress={() => (find.close(), settled(), setFile(null))} />
+            <FileBody id={id} pk={pk} path={file} pull={pull.n} onRead={settled} find={find} onClose={onClose} />
           </>
         ) : (
           <ProjectFiles id={id} pk={pk} again={again} listing={listing} at={at} onAt={setAt} onOpen={setFile} onMac={() => setMac("~")} />

@@ -17,6 +17,7 @@ import { Glass } from "../Glass";
 import { haptic } from "../haptics";
 import { Input, Reveal } from "../kit";
 import { linkOf } from "../link";
+import { Spinning } from "../Loader";
 import { computers, jump, threadMacNow } from "../mac/mac";
 import { color, space, touch } from "../theme";
 
@@ -237,8 +238,7 @@ export function FindBar({ id, pk }: { id: string; pk: string }) {
   // With every row held there is nothing older to speak of while Rust counts.
   const quiet = asked === "searching" && before === null && after === null;
   const older = missed ? "failed" : quiet ? null : asked;
-  const label = needle && !(none && quiet) ? findLabel(Math.max(0, active), count, found.more, older, true) : null;
-  const note = none ? null : older ? FIND_NOTES[older] : loading !== null ? "Loading…" : null;
+  const label = needle && !(none && (quiet || older)) ? findLabel(Math.max(0, active), count, found.more, null, true) : null;
   return (
     // The composer's bottom: the home indicator's inset, which the keyboard's lift takes back, so 8 over the keyboard.
     <SafeAreaView edges={{ bottom: "maximum" }} style={st.wrap}>
@@ -247,7 +247,9 @@ export function FindBar({ id, pk }: { id: string; pk: string }) {
         label="Find in chat"
         previous="Previous result"
         next="Next result"
-        count={label !== null && note ? `${label} · ${note}` : label}
+        count={label}
+        busy={older === "searching" ? FIND_NOTES.searching : loading !== null ? "Loading…" : undefined}
+        note={older === "failed" ? FIND_NOTES.failed : undefined}
         none={none}
         onChange={setQuery}
         onStep={step}
@@ -257,26 +259,29 @@ export function FindBar({ id, pk }: { id: string; pk: string }) {
   );
 }
 
-/** A find bar's field with its count, ‹ › and Done: the chat's, and a file's in its sheet's foot. */
-export function FindField({ placeholder, label, previous, next, count, none, onChange, onStep, onDone }: { placeholder: string; label: string; previous: string; next: string; count: string | null; none: boolean; onChange: (text: string) => void; onStep: (by: 1 | -1) => void; onDone: () => void }) {
+/** A find bar's field with its count, ‹ › and Done: the chat's, and a file's in its sheet's foot. `busy`: what a spinner stands for, `note`: a line under the field, so neither takes the typed words' room. */
+export function FindField({ placeholder, label, previous, next, count, busy, note, none, onChange, onStep, onDone }: { placeholder: string; label: string; previous: string; next: string; count: string | null; busy?: string; note?: string; none: boolean; onChange: (text: string) => void; onStep: (by: 1 | -1) => void; onDone: () => void }) {
   return (
     <>
       <Glass style={st.bar}>
-        <Input
-          bare
-          icon={<Search width={17} height={17} color={color.mutedForeground} />}
-          autoFocus
-          onChange={onChange}
-          placeholder={placeholder}
-          label={label}
-          autoCorrect={false}
-          autoCapitalize="none"
-          spellCheck={false}
-          returnKeyType="search"
-          submitBehavior="submit"
-          onSubmitEditing={() => onStep(1)}
-          style={st.field}
-        />
+        <View style={st.field}>
+          <Input
+            bare
+            icon={<Search width={17} height={17} color={color.mutedForeground} />}
+            autoFocus
+            onChange={onChange}
+            placeholder={placeholder}
+            label={label}
+            autoCorrect={false}
+            autoCapitalize="none"
+            spellCheck={false}
+            returnKeyType="search"
+            submitBehavior="submit"
+            onSubmitEditing={() => onStep(1)}
+          />
+          {note ? <Text accessibilityLiveRegion="polite" style={st.note} numberOfLines={1}>{note}</Text> : null}
+        </View>
+        {busy ? <Spinning accessibilityLabel={busy} /> : null}
         {count !== null && <Text accessibilityLiveRegion="polite" style={st.count} numberOfLines={1}>{count}</Text>}
         <Pressable accessibilityRole="button" accessibilityLabel={previous} disabled={none} onPress={() => onStep(-1)} hitSlop={4} style={st.icon}>
           <ChevronLeft width={17} height={17} color={none ? color.placeholder : color.foreground} />
@@ -298,6 +303,7 @@ const st = StyleSheet.create({
   field: { flex: 1, minWidth: 0 },
   done: { minHeight: touch, borderRadius: 999, paddingHorizontal: space(1), justifyContent: "center", overflow: "hidden" },
   count: { flexShrink: 0, maxWidth: "38%", fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  note: { fontSize: 13, color: color.mutedForeground, paddingBottom: space(2) },
   here: { width: StyleSheet.hairlineWidth, height: StyleSheet.hairlineWidth },
   icon: { width: 28, height: touch, alignItems: "center", justifyContent: "center" },
 });

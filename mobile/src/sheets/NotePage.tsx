@@ -1,7 +1,7 @@
 // One note, read or written in: typing is kept as it goes, as the desktop's note tab (shell/note-tab.tsx) [D913].
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { decoded, EMOJI, headOf, nameFor, NOTE_KINDS, NOTE_WORDS, splitNoteBody, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { failure } from "../../../app/shared/session/run";
@@ -30,7 +30,8 @@ export const runIn = (project: string | undefined, mac?: string) => (args: strin
 type Content = ReturnType<typeof contentOf>;
 const textOf = ({ emoji, title, body }: Content) => ({ head: headOf({ emoji, title: title.trim() }), body });
 
-export function NotePage({ id, note, project, onBack, onOpen, onChat }: { id: string; note: string; project?: string; onBack: () => void; onOpen: (note: string) => void; onChat: (note: string, name: string, chat: string | null) => void }) {
+/** `onFoot`: gives its sheet's foot its Done while it's written in, over the keyboard however long the note. */
+export function NotePage({ id, note, project, onFoot, onBack, onOpen, onChat }: { id: string; note: string; project?: string; onFoot: (foot: ReactNode) => void; onBack: () => void; onOpen: (note: string) => void; onChat: (note: string, name: string, chat: string | null) => void }) {
   // The computer it was opened on: the one in front may change under it.
   const [mac] = useState(macNow);
   const run = runIn(project, mac);
@@ -79,6 +80,12 @@ export function NotePage({ id, note, project, onBack, onOpen, onChat }: { id: st
   }, [key, ready, tries]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving it any way keeps what's typed at once.
   useEffect(() => () => void push(key), [key]);
+  const editing = edit !== null;
+  useLayoutEffect(() => {
+    if (!editing) return;
+    onFoot(<DialogButton title="Done" size="lg" onPress={() => (void push(key), setEdit(null))} />);
+    return () => onFoot(null);
+  }, [editing, key, onFoot]);
   // What's typed last, for what lands later (a photo): the fields, else the words waiting, else the note.
   const shown = draft ?? read;
   const content = edit ?? (shown ? contentOf(shown) : null);
@@ -181,7 +188,6 @@ export function NotePage({ id, note, project, onBack, onOpen, onChat }: { id: st
               <ImageSquare width={20} height={20} color={color.link} />
             </Pressable>
             <Text style={[group.detail, st.grow]}>{NOTE_WORDS.asYouType}</Text>
-            <DialogButton title="Done" size="lg" onPress={() => (void push(key), setEdit(null))} />
           </View>
         </View>
       ) : (

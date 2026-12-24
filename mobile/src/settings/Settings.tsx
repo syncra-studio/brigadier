@@ -217,7 +217,8 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
       hero={{ art: <ComputerArt name={name} size={110} />, title: name, live: via ? <Live center tone="ready" words={`${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}`} /> : undefined }}
       actions={several ? <DialogButton title="Change computer" Icon={ChevronUpDown} variant="soft" size="sm" onPress={choose("Computer", pk, Object.entries(computers).map(([value, label]) => ({ value, label })), pick)} /> : undefined}
     >
-      <Input label={SEARCH_WORDS.label} placeholder={SEARCH_WORDS.placeholder} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
+      {/* No `value`: handed back a beat late, it swaps letters typed fast. */}
+      <Input label={SEARCH_WORDS.label} placeholder={SEARCH_WORDS.placeholder} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
       {searching ? (found.length > 0 ? <Results found={found} go={go} /> : own.length > 0 ? null : <Text style={home.none}>{SEARCH_WORDS.none}</Text>) : off ? (
         <Section>
           <Row label={off}>
