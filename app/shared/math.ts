@@ -45,7 +45,7 @@ export function mathInText(text: string, live = false): string {
       continue;
     }
     const [, lead = "", mark, rest = ""] = OPENS.exec(line) ?? [];
-    const block = mark ? display(lines, at, lead, CLOSES[mark as keyof typeof CLOSES], rest) : null;
+    const block = mark ? display(lines, at, lead, CLOSES[mark as keyof typeof CLOSES], rest, live) : null;
     if (block) {
       out.push(...block.lines);
       at = block.end;
@@ -64,8 +64,8 @@ export function mathInText(text: string, live = false): string {
   return out.join("\n");
 }
 
-/** The display formula opening at line `from` as its fence, and its last line; one the text ends in is left open, still being written. */
-function display(lines: string[], from: number, lead: string, close: RegExp, rest: string): { lines: string[]; end: number } | null {
+/** The display formula opening at line `from` as its fence, and its last line; one the text ends in is left open while it's `live`, still being written. */
+function display(lines: string[], from: number, lead: string, close: RegExp, rest: string, live: boolean): { lines: string[]; end: number } | null {
   const pad = lead.replace(/[^\s>]/g, " ");
   const bare = (line: string) => line.replace(pad.includes(">") ? /^[ \t>]+/ : /^[ \t]+/, "");
   const body: string[] = [];
@@ -78,11 +78,13 @@ function display(lines: string[], from: number, lead: string, close: RegExp, res
     if (/^(`{3}|~{3})/.test(line)) return null;
     body.push(done ? done[1]! + done[2]! : line);
     blank ||= at > from && !line;
+    // Words after the opening mark, then a new paragraph: text (`$$ is the shell's PID`), whatever closes further on.
+    if (blank && rest.trim()) return null;
     if (!done) continue;
     const said = body.map((each) => each.trimEnd()).filter(Boolean);
     return looksMath(said.join("\n")) ? { lines: [`${lead}\`\`\`math`, ...said.map((each) => pad + each), `${pad}\`\`\``], end: at } : null;
   }
-  return blank ? null : { lines: [`${lead}\`\`\`math`, ...body.filter(Boolean).map((each) => pad + each)], end: lines.length - 1 };
+  return blank || !live ? null : { lines: [`${lead}\`\`\`math`, ...body.filter(Boolean).map((each) => pad + each)], end: lines.length - 1 };
 }
 
 /** A code span's formula: as it was written, and its TeX; null for any other code. */

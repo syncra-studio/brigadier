@@ -31,10 +31,10 @@ const plugins = [remarkGfm, remarkBreaks, remarkRefs];
  * react-markdown draws each block. `chip` draws a `[@](chip:n)` link as the message's n-th chip, where the user
  * put it [D2107]. The chunks a streaming reply grows by fade in [D53].
  */
-export function Markdown({ text: written, keep, chip, streaming }: { text: string; keep: string; chip?: (n: number) => ReactNode; streaming?: boolean }) {
-  // A text nested in a reply (a draft) is written as it is. What the user typed stays theirs: no formula in it.
+export function Markdown({ text: written, keep, chip, plain = !!chip, streaming }: { text: string; keep: string; chip?: (n: number) => ReactNode; /** What the user typed: no formula in it. */ plain?: boolean; streaming?: boolean }) {
+  // A text nested in a reply (a draft) is written as it is.
   const within = useContext(Streaming);
-  const text = useMemo(() => nestUnderItems(chip ? written : mathInText(written, streaming)), [written, !chip, streaming]);
+  const text = useMemo(() => nestUnderItems(plain ? written : mathInText(written, streaming)), [written, plain, streaming]);
   const chunks = useChunks(text);
   const tokens = useTokens(text);
   const blocks = useMemo(() => pictureBlocks(tokens), [tokens]);

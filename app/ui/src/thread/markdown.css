@@ -167,7 +167,7 @@
       @apply min-w-full;
     }
     & th {
-      @apply sticky top-0 border-b-0 bg-popover;
+      @apply sticky top-0 z-10 border-b-0 bg-popover;
       &::after {
         @apply absolute inset-x-0 bottom-0 border-b border-border;
         content: "";
