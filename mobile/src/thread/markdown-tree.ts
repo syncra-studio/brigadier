@@ -1,6 +1,20 @@
-// What a reply's markdown needs of its tree and source before Markdown.tsx draws it.
+// What a reply's markdown needs of its tree and source before Markdown.tsx draws it, and what its parts share.
+import { Children, createContext, isValidElement, type ReactElement, type ReactNode } from "react";
+import type { TextStyle } from "react-native";
 import { fenceWalk, type Node } from "../../../app/shared/markdown";
 import { picturesMeet } from "../../../app/shared/picture-rows";
+import type { Named } from "../compose/parts";
+
+/** The text a block's words take and whether they sit on the user's bubble; `room`: the width its line has, where not the thread's. */
+export const Look = createContext<{ base: TextStyle; bubble: boolean; keep: string; onLink?: (url: string) => void; chips?: readonly Named[]; room?: number }>({ base: {}, bubble: false, keep: "" });
+/** How deep a list is: a child bullet list draws circles. */
+export const Depth = createContext(0);
+
+type Tagged = ReactElement<{ node?: Node; className?: string; children?: ReactNode; style?: TextStyle }>;
+export const tagOf = (child: ReactNode) => (isValidElement(child) ? ((child as Tagged).props.node?.tagName ?? (typeof child.type === "string" ? child.type : undefined)) : undefined);
+export const elements = (children: ReactNode) => Children.toArray(children).filter(isValidElement) as Tagged[];
+// A long press on selectable text always shows iOS's Copy over a link's own sheet, so text holding a link isn't selectable [D176].
+export const holdsLink = (children: ReactNode): boolean => elements(children).some((child) => tagOf(child) === "a" || holdsLink(child.props.children));
 
 /** One box for the reply's blocks, so the words between them never land outside a text. */
 export const box = () => (tree: Node) => {

@@ -1,18 +1,19 @@
 import { render } from "pele";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AccessibilityInfo, Modal, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { type JsxAST, parse, SvgAst, type XmlAST } from "react-native-svg";
-import { copyWords, DRAWING_DIAGRAM, ENLARGE, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
+import { type JsxAST, parse, Rect, Svg, SvgAst, type XmlAST } from "react-native-svg";
+import { COPY_PICTURE, copyWords, DRAWING_DIAGRAM, ENLARGE, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
 import { fixedColors } from "../../../app/shared/markdown";
 import { CopyButton, ToggleIconButton } from "../Button";
+import { haptic } from "../haptics";
 import { color, diagram, fontWeight, mono, space } from "../theme";
-import { Code, Copy, Expand, Nodes, X } from "../../../app/ui/src/icons";
-import { Round } from "./Image";
+import { ArrowUpRight, Check, Code, Copy, Expand, ImageSquare, Nodes, X } from "../../../app/ui/src/icons";
+import { asFile, Round } from "./Image";
 import { RowIcon, useKept } from "./rows/parts";
 
 const FONT = 16;
@@ -89,8 +90,22 @@ export function Diagram({ code, keep, live }: { code: string; keep: string; live
 function Finished({ code, keep }: { code: string; keep: string }) {
   const [shown, setShown] = useKept(`${keep}:source`);
   const [big, setBig] = useState(false);
+  const [taking, setTaking] = useState<"copy" | "share" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const done = useMemo(() => draw(code, keep), [code, keep]);
   const error = "error" in done ? done.error : null;
+  const taken = async (png: string) => {
+    setTaking(null);
+    if (taking === "share") return asFile(`data:image/png;base64,${png}`, (file) => Share.share({ url: file.uri }), "diagram.png");
+    await Clipboard.setImageAsync(png);
+    clearTimeout(timer.current);
+    haptic.success();
+    setCopied(true);
+    AccessibilityInfo.announceForAccessibility(copyWords(true));
+    timer.current = setTimeout(() => setCopied(false), 3000);
+  };
   return (
     <View style={st.card}>
       <View style={st.head}>
@@ -103,9 +118,17 @@ function Finished({ code, keep }: { code: string; keep: string }) {
             </ToggleIconButton>
           ) : null}
           {!error && !shown ? (
-            <ToggleIconButton label={ENLARGE} on={false} size="code" onPress={() => setBig(true)}>
-              <RowIcon icon={Expand} tint={color.chatForeground} />
-            </ToggleIconButton>
+            <>
+              <ToggleIconButton label={copied ? copyWords(true) : COPY_PICTURE} on={false} size="code" onPress={() => setTaking("copy")}>
+                <RowIcon icon={copied ? Check : ImageSquare} tint={color.chatForeground} />
+              </ToggleIconButton>
+              <ToggleIconButton label="Share" on={false} size="code" onPress={() => setTaking("share")}>
+                <RowIcon icon={ArrowUpRight} tint={color.chatForeground} />
+              </ToggleIconButton>
+              <ToggleIconButton label={ENLARGE} on={false} size="code" onPress={() => setBig(true)}>
+                <RowIcon icon={Expand} tint={color.chatForeground} />
+              </ToggleIconButton>
+            </>
           ) : null}
           <CopyButton text={code} copied={copyWords(true)} size="code" />
         </View>
@@ -122,7 +145,27 @@ function Finished({ code, keep }: { code: string; keep: string }) {
           </View>
         </Pressable>
       )}
+      {taking && "ast" in done && done.ast ? <Picture {...done} ast={done.ast} onDrawn={(png) => void taken(png).catch(() => undefined)} /> : null}
       {big && "ast" in done ? <Enlarged {...done} code={code} onClose={() => setBig(false)} /> : null}
+    </View>
+  );
+}
+
+/** The longest side a picture gets, in points. */
+const MOST = 1400;
+/** The whole diagram on the card's colour as a PNG, at the screen's sharpness: iOS draws a view at the size it has, so one out of sight, there only while it's taken. */
+function Picture({ ast, width, height, onDrawn }: { ast: JsxAST; width: number; height: number; onDrawn: (png: string) => void }) {
+  const svg = useRef<Svg>(null);
+  const fit = Math.min(1, MOST / Math.max(width, height));
+  // Given to toDataURL too: without it, it takes the size last painted, which is none yet.
+  const size = { width: Math.ceil(width * fit), height: Math.ceil(height * fit) };
+  const [x, y, w, h] = String(ast.props.viewBox ?? `0 0 ${width} ${height}`).split(/[\s,]+/);
+  return (
+    <View style={st.unseen} pointerEvents="none" accessibilityElementsHidden onLayout={() => svg.current?.toDataURL(onDrawn, size)}>
+      <Svg ref={svg} {...ast.props} style={undefined} {...size}>
+        <Rect x={x} y={y} width={w} height={h} fill={color.codeCard} />
+        {ast.children}
+      </Svg>
     </View>
   );
 }
@@ -221,6 +264,7 @@ const st = StyleSheet.create({
   drawing: { minHeight: space(48), alignItems: "center", justifyContent: "center", paddingHorizontal: space(4), paddingBottom: space(4) },
   comingWords: { fontSize: 13, color: color.mutedForeground },
   sheet: { padding: space(4), borderRadius: 14, backgroundColor: color.codeCard },
+  unseen: { position: "absolute", top: "100%", left: 0 },
   whole: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
   bar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space(4), paddingTop: space(2) },
 });
