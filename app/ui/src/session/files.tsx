@@ -323,6 +323,14 @@ function insert(field: RefObject<ComposerFieldHandle | null>, chip: Chip | strin
 const attachers = new Map<string, (id: string, file: File, inText: boolean) => void>();
 const fields = new Map<string, RefObject<ComposerFieldHandle | null>>();
 export const chipInto = (owner: string, chip: Chip) => insert(fields.get(owner) ?? { current: null }, chip);
+/** Puts a chip in `owner`'s message and the keyboard after it; false when it has no composer to put it in. */
+export function askAbout(owner: string, chip: Chip): boolean {
+  const field = fields.get(owner);
+  if (!field?.current) return false;
+  insert(field, chip);
+  requestAnimationFrame(() => field.current?.focus());
+  return true;
+}
 /** Attaches `files` to session `owner`'s composer: their ids, or null when it has none open yet. */
 export function attachInto(owner: string, files: File[]): string[] | null {
   const attach = attachers.get(owner);

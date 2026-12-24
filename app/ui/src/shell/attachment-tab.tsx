@@ -4,9 +4,7 @@ import { ErrorLine } from "../components/error-line";
 import { FileViewer } from "../files/viewer";
 import type { FileRead } from "../files/types";
 import { daemonRun } from "../session/composer";
-import { urlOf } from "../session/files";
 import { PASTE_LABEL } from "../../../shared/chips";
-import { PICTURE } from "../../../shared/files";
 export { PASTE_LABEL, PR_FIX } from "../../../shared/chips";
 
 /** How long typing rests before an edit is kept, as the old app's. */
@@ -24,6 +22,7 @@ export const isPasteLabel = (label: string) => label === PASTE_LABEL || PR_CHIP.
 export function AttachmentTab({ owner, id, label, active }: { owner: string; id: string; label: string; active: boolean }) {
   const [read, setRead] = useState<FileRead>({ state: "loading" });
   const [sent, setSent] = useState(true);
+  const [tick, setTick] = useState(0);
   // Read again each time it's shown: meanwhile it may have been sent, edited or reconnected.
   useEffect(() => {
     if (!active) return;
@@ -37,17 +36,20 @@ export function AttachmentTab({ owner, id, label, active }: { owner: string; id:
     return () => {
       live = false;
     };
-  }, [owner, id, active]);
+  }, [owner, id, active, tick]);
   // A cut preview is never edited: saved, it would drop the rest.
   if (isPasteLabel(label) && !sent && read.state === "read" && read.file.text !== null && !read.file.truncated) return <PastePage owner={owner} id={id} label={label} text={read.file.text} active={active} />;
   return (
     <FileViewer
+      chat={owner}
+      mention={sent && read.state === "read" ? read.file.at : undefined}
       path={label}
       read={read}
+      again={() => {
+        setRead({ state: "loading" });
+        setTick((n) => n + 1);
+      }}
       active={active}
-      pdf={/\.pdf$/i.test(label) ? urlOf(owner, id) : undefined}
-      video={/\.(mp4|mov|webm)$/i.test(label) ? urlOf(owner, id) : undefined}
-      image={PICTURE.test(label) ? urlOf(owner, id) : undefined}
     />
   );
 }

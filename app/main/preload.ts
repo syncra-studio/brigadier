@@ -101,6 +101,8 @@ contextBridge.exposeInMainWorld("brigadier", {
     extra?: boolean | string,
   ): Promise<{ send: string } | { saved: string } | "close" | "done" | undefined> =>
     ipcRenderer.invoke("capture", what, at, extra),
+  /** What an open file's tab asks of the system, by the file's place on this computer (files.ts). */
+  file: (what: string, at: string, app?: string): Promise<unknown> => ipcRenderer.invoke("file", what, at, app),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
   notify: (notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }) => ipcRenderer.invoke("notify", notice),
   /** Settings' Sound row: plays one once; picks a file of the user's for notices (notices.ts). */

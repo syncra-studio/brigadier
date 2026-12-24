@@ -24,7 +24,7 @@ import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, opacity, radius, space, spacing, text } from "../theme";
 import { DeskLabel } from "../desk";
-import { FileBody } from "./Changes";
+import { FileBody } from "./FileBody";
 import { chevron, Card, group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 
@@ -46,7 +46,7 @@ export function Files({ id, file: first, at: start, mac: folder, onClose }: { id
         ) : file ? (
           <>
             <Back title={at || "All files"} onPress={() => setFile(null)} />
-            <FileBody id={id} path={file} />
+            <FileBody id={id} path={file} onClose={onClose} />
           </>
         ) : (
           <ProjectFiles id={id} at={at} onAt={setAt} onOpen={setFile} onMac={() => setMac("~")} />

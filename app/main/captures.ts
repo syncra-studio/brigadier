@@ -19,7 +19,11 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, type MenuIt
  */
 const NAME = /^[^./\\\0][^/\\\0]* ((?:\d{4}-\d\d-\d\d|\d\d-\d\d-\d{4}) at \d\d\.\d\d\.\d\d|\d+)( \d+)?\.(png|mp4|mov|webm)$/;
 
-const MIME: Record<string, string> = { ".png": "image/png", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm" };
+const MIME: Record<string, string> = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+  ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".pdf": "application/pdf",
+  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac",
+};
 
 /** Serves a capture file with byte-range support so `<video src="...#t=0.1">` seeks and decodes its first frame. */
 export function captureResponse(file: string, request: Request): Response {
@@ -245,7 +249,7 @@ export function openers(file: string): Promise<Opener[]> {
       }
       const [first, ...rest] = [...named].map(([name, at]) => ({ name, path: at }));
       const sorted = first ? [first, ...rest.sort((a, b) => a.name.localeCompare(b.name))] : [];
-      return Promise.all(sorted.map(async (each) => ({ ...each, icon: await app.getFileIcon(each.path, { size: "small" }).catch(() => undefined) })));
+      return Promise.all(sorted.map(async (each) => ({ ...each, icon: await nativeImage.createThumbnailFromPath(each.path, { width: 16, height: 16 }).catch(() => undefined) })));
     });
     known.set(kind, found);
   }
