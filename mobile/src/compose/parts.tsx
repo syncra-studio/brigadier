@@ -1,5 +1,5 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Animated, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, designCommentAt, designCommentWords, designPins, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
@@ -8,7 +8,9 @@ import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { type ComposerRow, type Kept, type Pulled as Held, showing } from "../../../app/shared/session/queued";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../../../app/shared/session/composer";
-import { macNow } from "../link";
+import { quiet, quietOn } from "../link";
+import { say } from "../lists/actions";
+import { unanswered } from "../act/act";
 import NativeLink from "../../modules/link";
 import { computers } from "../mac/mac";
 import { color, spacing, radius, text, shadow, opacity, mono, touch } from "../theme";
@@ -55,8 +57,7 @@ export function partsOf(words: string, chips: readonly Named[]): Draft["parts"] 
 
 
 /** A reply lost with the link: what it asked may have been done. */
-export const lostReply = (reply: Record<string, any>) => reply.error === "closed" || reply.error === "disconnected";
-/** The failure that came last of `errors`, each a source's own; once it's cleared, any other still there. */
+export const lostReply = (reply: Record<string, any>) => unanswered(reply) || reply.error === "disconnected";
 /** Rust holds `kept` as edited no more: put back or sent from another device. `letGo` is told the one it held. This
  * composer shows the session's Edit Rust answered (`show`), though asked before it reopened. */
 export function useKeptGone(id: string, row: ComposerRow | undefined, letGo: (qid: string) => void, show: (kept: Kept) => void) {
@@ -68,18 +69,6 @@ export function useKeptGone(id: string, row: ComposerRow | undefined, letGo: (qi
     if (was.current && was.current !== kept) letGo(was.current);
     was.current = kept;
   }, [kept]);
-}
-
-export function useLatest(errors: (string | null)[]): string | null {
-  const seen = useRef<(string | null)[]>([]);
-  const [latest, setLatest] = useState<string | null>(null);
-  useEffect(() => {
-    const fresh = errors.find((each, at) => each && each !== seen.current[at]);
-    seen.current = errors;
-    if (fresh) setLatest(fresh);
-    else if (latest !== null && !errors.includes(latest)) setLatest(errors.find(Boolean) ?? null);
-  });
-  return latest;
 }
 
 /** Not a definite refusal: no answer, or one that says the worker's host may have it (`answered: false`, its I/O failing). */
@@ -198,7 +187,7 @@ export function Card({ icon, title, detail, label = detail, invalid, wide, onPre
 
 /**
  * A file over the field: an image as a rounded thumbnail, pulsing till Rust has it with a spinner over it; any other
- * as a card with its kind, Attaching… or why it failed, red-edged then. A tap opens an image in the viewer, any other
+ * as a card with its kind, red-edged on failure. A tap opens an image in the viewer, any other
  * file with `onOpen`.
  */
 export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: Attachment; onOpen: () => void; onRemove: () => void }) {
@@ -223,7 +212,7 @@ export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: A
   const Kind = file.mime.startsWith("image/") ? FileImage : file.mime.startsWith("text/") || file.mime === "application/pdf" ? FileDocument : Paperclip;
   const icon = failed ? <View accessible accessibilityLabel="Upload failed"><Warning width={20} height={20} color={color.destructive} /></View> : file.state === "uploading" ? <ActivityIndicator accessibilityLabel="Uploading" color={color.foreground} /> : <Kind width={20} height={20} color={color.foreground} />;
   return (
-    <Card icon={icon} title={name} detail={failed ? (file.error ?? COMPOSER_WORDS.couldntAttach) : file.state === "uploading" ? COMPOSER_WORDS.attaching : kindOf(file.name, file.mime)} invalid={failed} onPress={file.state === "ready" ? onOpen : undefined}>
+    <Card icon={icon} title={name} detail={kindOf(file.name, file.mime)} invalid={failed} onPress={failed ? () => say(file.error ?? COMPOSER_WORDS.couldntAttach) : file.state === "ready" ? onOpen : undefined}>
       {remove}
     </Card>
   );
@@ -286,7 +275,9 @@ export function Chips({ chips, onRemove }: { chips: readonly PanelChip[]; onRemo
 
 /** Under a message on its way (the thread's SentBubbles): nothing while it goes, as the desktop's; why not with Try again, Discard and Edit. */
 export function OnItsWay({ id, entry }: { id: string; entry: Going }) {
-  const { run, sends: sending } = forMac();
+  const { pk, run, sends: sending } = forMac();
+  const hushed = useSyncExternalStore(quiet.subscribe, () => quietOn(pk));
+  if (entry.offline && hushed) return null;
   const failed = entry.stuck;
   // One that may have reached its agent is only tried again, under its id [C75].
   const maybe = entry.reached !== false;
@@ -295,7 +286,7 @@ export function OnItsWay({ id, entry }: { id: string; entry: Going }) {
   return (
     <View style={{ gap: 4, flexShrink: 1 }}>
       {/* One sent with no connection waits for its computer, delivered by itself [D98]. */}
-      <Text style={failed && !entry.offline ? st.error : st.muted}>{entry.offline ? waitingFor(computers.get()[macNow()]?.name ?? "") : failedWords(maybe, failed!)}</Text>
+      <Text style={failed && !entry.offline ? st.error : st.muted}>{entry.offline ? waitingFor(computers.get()[pk]?.name ?? "") : failedWords(maybe, failed!)}</Text>
       {failed ? (
         <View style={st.actions}>
           {entry.op.length > 0 ? <Link title="Try again" onPress={() => void sending.again(run, id, entry)} /> : null}
@@ -321,7 +312,6 @@ export const st = StyleSheet.create({
   // The gap above the card is taken back, and the tuck under its top edge.
   rail: { marginHorizontal: spacing.railInset, marginBottom: -spacing.railTuck - 8, paddingBottom: spacing.railTuck, borderTopLeftRadius: radius.overlay, borderTopRightRadius: radius.overlay, overflow: "hidden" },
   ruled: { borderTopWidth: 1, borderTopColor: color.border },
-  problem: { margin: 8 },
   card: { gap: 4, padding: 8, borderRadius: 28 },
   // Idle: one row, + · the field · mic · Send.
   cardLine: { padding: 6 },
@@ -336,12 +326,10 @@ export const st = StyleSheet.create({
   // + and the model 6 apart, as the mic and Send [D81].
   footer: { flexDirection: "row", alignItems: "center", gap: 6 },
   // Empty, it takes back the card's gap above it.
-  notes: { gap: 2, marginTop: -4 },
   shellWords: { ...text.sm, color: color.link, paddingHorizontal: 8, height: spacing.controlSm, lineHeight: spacing.controlSm, flexShrink: 1 },
   pillText: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
   // Mic and Send 6 apart, as in the idle row.
   end: { flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto", flexShrink: 0 },
-  status: { ...text.xs, color: color.mutedForeground, flexShrink: 1, paddingHorizontal: 4 },
   send: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   run: { height: spacing.controlSm, borderRadius: spacing.controlSm / 2, paddingHorizontal: 12, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   runText: { ...text.sm, fontWeight: "500", color: color.primaryFg },

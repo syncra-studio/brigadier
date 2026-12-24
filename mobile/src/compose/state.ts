@@ -17,7 +17,8 @@ import { type Going, uncertainState } from "../../../app/shared/session/uncertai
 import { store } from "../../../app/shared/store";
 import type { Session } from "../../../app/shared/thread";
 import { cached } from "../cache";
-import { linkOf, macNow, onClosed, streamNow } from "../link";
+import { runOn } from "../act/act";
+import { linkOf, macNow } from "../link";
 import { say } from "../lists/actions";
 import { computers, thread } from "../mac/mac";
 import { prepareImage } from "./image-prep";
@@ -31,6 +32,10 @@ g.crypto.randomUUID ??= () => uuid.v4();
 
 export const newId = (): string => crypto.randomUUID();
 
+export function sayProblem(words: string | null | undefined) {
+  if (words && words !== NOT_CONNECTED) say(words);
+}
+
 /**
  * A message to a worker whose reply was lost (`queued`: through this session's queue, else a steer), with why; or one
  * the Mac refused (`refused`: its words and files, for Edit). `busy`: a Try again or Discard of it under way.
@@ -38,7 +43,6 @@ export const newId = (): string => crypto.randomUUID();
 export type ToLost = { cid: string; target: { id: string; name: string }; args: string[]; text: string; queued: boolean; error: string; refused?: { parts: Draft["parts"]; tiles: string[] }; busy?: boolean };
 const NO_LOST: readonly ToLost[] = [];
 
-/** A `brigadier` command on the connected Mac, answered with its reply, a refusal included; with no stream, refused with why. */
 /** The sample screens' replies, set by mac/sample.ts: no Mac there. */
 export const canned: { reply?: (args: string[]) => Record<string, any> | undefined } = {};
 /** Words a card puts in a session's composer, or takes back out of it (the morning's Change to this). */
@@ -48,20 +52,6 @@ export const withWords = (typed: Draft["parts"], given: { put?: string; take?: s
   given.take ? swapWords(typed, given.take, "") : given.put ? (isEmpty({ parts: typed, attachmentIds: [] }) ? [given.put] : [given.put, "\n\n", ...typed]) : null;
 /** A chip picked elsewhere (the Mac browser) for session `id`'s composer, which puts it in where the caret was. */
 export const chipInto = store<{ id: string; chip: Extract<Draft["parts"][number], { kind: "mention" }> } | null>(null);
-
-/** Runs a command on computer `pk`, over its own link. */
-const askOn = (pk: string): Runner => (args) =>
-  new Promise((done) => {
-    const sample = canned.reply?.(args);
-    if (sample) return done(sample);
-    const closed = { ok: false, error: "closed", message: NOT_CONNECTED };
-    try {
-      linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply));
-    } catch {
-      // Not connected: no host was asked, so a message waits to be delivered [D98].
-      done({ ...closed, offline: true });
-    }
-  });
 
 /**
  * What waits above a session's composer for the agent (the diff comments, a Fix or Resolve with agent), as the
@@ -130,7 +120,10 @@ function fileState(run: Runner) {
     // Rust keeps it by a name with no folder in it, not hidden, never read as a flag.
     const name = picked.name.replace(/\//g, "_").replace(/^[.-]+/, "") || "File";
     const mime = picked.mime || "application/octet-stream";
-    const fail = (error: string) => set(owner, { id, name, mime, state: "failed", error });
+    const fail = (error: string) => {
+      set(owner, { id, name, mime, state: "failed", error });
+      if (of(owner).tiles.includes(id)) sayProblem(error);
+    };
     const isImg = mime.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(name);
     if (isImg) keepImage(owner, id, picked.uri);
     began.set(id, ++tick);
@@ -186,7 +179,7 @@ function fileState(run: Runner) {
       else if (image) file.write(image[2]!, { encoding: "base64" });
       else throw new Error("not an image");
     } catch {
-      // A tile that says so, to be removed, as a file that couldn't be read.
+      say("Couldn't read what was pasted");
       const id = newId();
       set(owner, { id, name, mime, state: "failed", error: "Couldn't read what was pasted" });
       change(owner, (files) => ({ ...files, tiles: [...files.tiles, id] }));
@@ -223,11 +216,10 @@ function macState(pk: string) {
   /** The sessions whose draft couldn't be saved or read here: their composer does it again once this Mac is connected. */
   const unsaved = new Set<string>();
   /** This computer's commands, over its own link, never another's, whichever computer is in front [phone-polish D25]. */
-  const ask = askOn(pk);
   const run: Runner = async (args) => {
-    const reply = await ask(args);
+    const reply = canned.reply?.(args) ?? await runOn(pk, args);
     if (args[0] === "draft" && reply.error === "closed") unsaved.add(args[1]);
-    return reply;
+    return reply.error === "closed" && !reply.message ? { ...reply, message: NOT_CONNECTED } : reply;
   };
   const prefix = `brigadier.uncertain.${pk}.`;
   const uncertain = uncertainState(prefix);
@@ -243,7 +235,9 @@ function macState(pk: string) {
   }
   const drafts = draftState(uncertain);
   const moving = sentRows(uncertain.goingOf);
-  const sends = sendState(uncertain, drafts, { connection: () => linkOf(pk).streamNow(), sendFailed: (cid, queued) => queued || moving.dropped(cid), told: say });
+  const connection = () => linkOf(pk).streamNow();
+  const offline = () => !canned.reply && connection() < 0 ? NOT_CONNECTED : undefined;
+  const sends = sendState(uncertain, drafts, { connection, offline, sendFailed: (cid, queued) => queued || moving.dropped(cid), told: say });
   /** The queued message this phone pulled back to edit, by session: Rust's one `editing` may be another device's. */
   const edits = new Map<string, Held>();
   /** Each `!` command whose reply was lost, by session and line: confirmed again, it keeps its id till the Mac takes it, so it runs once. */
@@ -261,7 +255,7 @@ function macState(pk: string) {
       toWorkers.set(new Map(toWorkers.get()).set(id, entry ? [...rest, entry] : rest));
     },
   };
-  return { run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
+  return { pk, run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
 }
 
 const macs = new Map<string, ReturnType<typeof macState>>();
@@ -281,22 +275,23 @@ export function forgetMac(pk: string) {
 /** Home's new chats sent with no connection, each signed and landed as start/Start.tsx does: set by it. */
 export const startDelivery: { start: (pk: string, key: string, entry: Going) => Promise<void> } = { start: async () => {} };
 // Each computer back: what was sent to it with no connection goes, in the order it was typed [D98].
-const live = new Set<string>();
+const live = new Map<string, number>();
 const deliver = (pk: string) => {
   const { sends, run } = forMac(pk);
   void sends.deliver(run, (key, entry) => startDelivery.start(pk, key, entry));
 };
 computers.subscribe(() => {
   const all = computers.get();
-  for (const pk of live) if (!all[pk]?.ready) live.delete(pk);
-  for (const pk of Object.keys(all).filter((each) => all[each]!.ready && !live.has(each))) {
-    live.add(pk);
+  for (const pk of live.keys()) if (!all[pk]?.ready) live.delete(pk);
+  // A quiet reconnect changes streams without ever taking the list offline.
+  for (const [pk, list] of Object.entries(all)) {
+    if (!list.ready) continue;
+    const stream = linkOf(pk).shownNow();
+    if (stream < 0 || live.get(pk) === stream) continue;
+    live.set(pk, stream);
     deliver(pk);
   }
 });
-// A start is signed on the computer in front only: one that waited for another goes once that one comes in front.
-onClosed(() => live.has(macNow()) && deliver(macNow()));
-
 /**
  * The + menu's Paste: the clipboard's image, else its text, as a paste into session `owner`'s composer (`paste` above).
  * Resolves with text short enough for the field to put in itself, else null; iOS asks to allow the paste first.

@@ -38,7 +38,7 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
         return settle(id);
       }
       queue.shift();
-      if (action.failed) tell(`${action.failed}: ${failure(reply)}`, true);
+      if (action.failed && reply.error !== "closed") tell(`${action.failed}: ${failure(reply)}`, true);
       emit();
       sendFirst(id);
     });

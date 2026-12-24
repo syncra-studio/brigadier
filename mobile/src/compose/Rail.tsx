@@ -1,4 +1,4 @@
-// The composer rail's items in the desktop's order (session/composer.tsx): Live work, the night, the notices, the queue,
+// The composer rail's items in the desktop's order (session/composer.tsx): Live work, the night, the queue,
 // then that the night starts once its questions are answered; the question and the approval waiting take the composer
 // card's place, so nothing covers them [D104 D109 D133]; a collapsed card stays within reach above it.
 import type { ReactNode } from "react";
@@ -11,7 +11,7 @@ import { Glass } from "../Glass";
 import { type Night, OvernightStrip } from "../powers/Overnight";
 import { color, space } from "../theme";
 import { CardSurface, useWaiting } from "../thread/Cards";
-import { LiveWork, NoticeRow, useLiveWork, useNotices } from "./Live";
+import { LiveWork, useLiveWork } from "./Live";
 import { st } from "./parts";
 
 type Waits = { approvals?: PendingApproval[]; questions?: PendingQuestion[] } | null | undefined;
@@ -24,12 +24,10 @@ type Waits = { approvals?: PendingApproval[]; questions?: PendingQuestion[] } | 
 export function useRail({ id, session, night, connected, queue, bar = 52 }: { id: string; bar?: number; session: Waits; night: Night; connected: boolean; queue: ReactNode }) {
   const { question, approval, bars, asking } = useWaiting(id, session?.approvals, session?.questions);
   const workers = useLiveWork(id);
-  const notices = useNotices(id, connected);
   const rail = [
     ...bars,
     workers.length > 0 ? <LiveWork key="workers" id={id} workers={workers} /> : null,
     night.now?.state === "night" ? <OvernightStrip key="night" night={night} connected={connected} /> : null,
-    ...notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />),
     queue,
     night.now?.state === "asking" && asking ? <Text key="starts" style={{ fontSize: 13, color: color.mutedForeground, paddingHorizontal: space(4), paddingVertical: space(2) }}>{NIGHT_WORDS.starts}</Text> : null,
   ].filter(Boolean);

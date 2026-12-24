@@ -450,17 +450,15 @@ pub(super) fn serve(
                 });
             }
             "run" => {
-                let args: Vec<String> = req["args"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|a| a.as_str().map(String::from))
-                    .collect();
+                let args: Vec<_> = req["args"].as_array().into_iter().flatten()
+                    .filter_map(|a| a.as_str().map(String::from)).collect();
                 let (data, state, store) = (PathBuf::from(data), state.clone(), store.clone());
                 let cmd = args.first().cloned().unwrap_or_default();
-                // A start waits for its host to answer: never hold up this connection's reads.
+                let execute = super::remote::tracked(&caller, &req, move || {
+                    super::ops_run::execute(&data, &args, &state, &store, &ROUTED)
+                });
                 run_command(&cmd, re, &out, move |re, out| {
-                    let mut reply = super::ops_run::execute(&data, &args, &state, &store, &ROUTED);
+                    let mut reply = execute();
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
                 });
