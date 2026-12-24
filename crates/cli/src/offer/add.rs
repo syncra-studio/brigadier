@@ -115,7 +115,7 @@ pub(super) fn undo(job: &Job, did: &Value) -> io::Result<()> {
     let (data, chat) = (job.card.data.as_path(), job.card.chat.as_str());
     let id = did["id"].as_str().unwrap_or("");
     let same = match job.feature.id {
-        "schedule" => crate::schedules::card::undo(data, did)?,
+        "schedule" => crate::schedules::card::undo(data, chat, did)?,
         "pin" => {
             let all = call(crate::pins::run, data, &["pins"])?;
             let mut pins = all["pins"].as_array().into_iter().flatten();

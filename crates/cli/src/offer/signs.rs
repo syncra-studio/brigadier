@@ -1,8 +1,8 @@
 //! The steps that sign in on another page: a code host's, a server's or an extension's.
 
 use super::go::{At, Job};
-use super::setup::{entry, no, said, server, waits, why};
-use brigadier_core::{self as core, library};
+use super::setup::{entry, held, no, said, server, waits, why};
+use brigadier_core as core;
 use serde_json::{Value, json};
 use std::io;
 use std::sync::PoisonError;
@@ -12,10 +12,7 @@ pub(super) fn signs(job: &Job, id: &str) -> Option<Value> {
     let data = &job.card.data;
     match id {
         "mcp" => server(data, &job.target),
-        _ => {
-            let key = entry(data, &job.target)?["installed"].clone();
-            library::items(data).into_iter().find(|i| i["key"] == key)
-        }
+        _ => held(data, &entry(data, &job.target)?["installed"]),
     }
 }
 

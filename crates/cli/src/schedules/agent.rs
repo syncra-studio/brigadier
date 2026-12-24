@@ -240,9 +240,18 @@ pub(super) fn adopt(data: &Path, me: &str, id: &str) -> io::Result<()> {
         });
         Ok((true, ()))
     })?;
+    mark(data, me, "scheduling", "schedule", id)
+}
+
+/// Takes `adopt` back once its schedule is gone: the chat sets one up again, from `start`.
+pub(super) fn unadopt(data: &Path, me: &str, start: &str) -> io::Result<()> {
+    mark(data, me, "schedule", "scheduling", start)
+}
+
+fn mark(data: &Path, me: &str, from: &str, to: &str, value: &str) -> io::Result<()> {
     let mut spec = core::load(data, me)?;
-    spec.opts.remove("scheduling");
-    spec.opts.insert("schedule".into(), id.into());
+    spec.opts.remove(from);
+    spec.opts.insert(to.into(), value.into());
     core::write_atomic(
         &spec.dir.join("session.json"),
         serde_json::to_string_pretty(&spec)?.as_bytes(),

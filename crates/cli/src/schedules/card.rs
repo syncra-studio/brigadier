@@ -107,7 +107,7 @@ pub(crate) fn add(
     let v = |k: &str| values.get(k).and_then(Value::as_str).unwrap_or("");
     let when = when(values)?;
     let kept = start_of(data, me)?;
-    let setup = kept.is_some();
+    let setup = kept.as_ref().map(|start| json!(start).to_string());
     let start = match kept {
         // Untouched, it keeps its files and tags.
         Some(start) if opt(&start, "--text") == Some(v("task")) => start,
@@ -119,7 +119,7 @@ pub(crate) fn add(
     };
     let new = json!({"id": id, "name": v("name"), "when": when, "start": start}).to_string();
     super::run(data, &["schedule".into(), "add".into(), new])?;
-    if setup {
+    if setup.is_some() {
         agent::adopt(data, me, id)?;
     }
     let saved = read(data)?;
@@ -129,18 +129,27 @@ pub(crate) fn add(
     if let Some(first) = words.get_mut(..1) {
         first.make_ascii_uppercase();
     }
-    Ok((made(s), words))
+    let mut did = made(s);
+    if let Some(start) = setup {
+        did["scheduling"] = start.into();
+    }
+    Ok((did, words))
 }
 
-/// Deletes what `add` made; false when it was changed since.
-pub(crate) fn undo(data: &Path, did: &Value) -> io::Result<bool> {
+/// Deletes what `add` made, and a New schedule chat `me` sets one up again; false when it was
+/// changed since.
+pub(crate) fn undo(data: &Path, me: &str, did: &Value) -> io::Result<bool> {
+    let mut was = did.clone();
+    let start = was.as_object_mut().and_then(|o| o.remove("scheduling"));
     let saved = read(data)?;
-    let Some(s) = saved.schedules.iter().find(|s| did["id"] == s.id.as_str()) else {
-        return Ok(true);
-    };
-    if made(s) != *did {
-        return Ok(false);
+    if let Some(s) = saved.schedules.iter().find(|s| was["id"] == s.id.as_str()) {
+        if made(s) != was {
+            return Ok(false);
+        }
+        super::run(data, &["schedule".into(), "delete".into(), s.id.clone()])?;
     }
-    super::run(data, &["schedule".into(), "delete".into(), s.id.clone()])?;
+    if let Some(start) = start.as_ref().and_then(Value::as_str) {
+        agent::unadopt(data, me, start)?;
+    }
     Ok(true)
 }

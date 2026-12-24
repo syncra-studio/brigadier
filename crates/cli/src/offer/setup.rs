@@ -108,6 +108,19 @@ pub(super) fn entry(data: &Path, target: &str) -> Option<Value> {
         .cloned()
 }
 
+/// The library's item of this key.
+pub(super) fn held(data: &Path, key: &Value) -> Option<Value> {
+    library::items(data).into_iter().find(|i| i["key"] == *key)
+}
+
+fn switch(data: &Path, key: &Value, to: &Value) -> io::Result<Value> {
+    let (key, to) = (key.as_str().unwrap_or(""), to.to_string());
+    said(crate::plugins::run(
+        data,
+        &words(&["plugins", "set", key, &to]),
+    ))
+}
+
 fn forge(data: &Path, name: &str) -> Value {
     let page = crate::setup::run(data, &words(&["forges"])).unwrap_or_default();
     (page["forges"].as_array().into_iter().flatten())
@@ -134,13 +147,22 @@ pub(super) fn check(job: &Job, id: &str, acted: bool) -> At {
         "browser-import" if crate::browser::imported(data) > job.since && job.since > 0 => At::Done,
         "browser-import" => waits("Pick a browser and what to bring.", "dialog", id, "Choose"),
         "github" | "gitlab" => connects(&forge(data, id), acted),
-        "bitbucket" => yes(!host::bitbucket_accounts(data).is_empty()),
+        // Its own CLI's sign-in counts too, while that CLI is here to use it.
+        "bitbucket" => yes(!host::bitbucket_accounts(data).is_empty()
+            || host::bitbucket_has_bkt() && !host::bitbucket_logins(data).is_empty()),
+        "extension-sign-in" if entry(data, &job.target).is_some_and(|e| e["kind"] == "skill") => {
+            At::Done
+        }
         "mcp" | "extension-sign-in" => match signs(job, id) {
             Some(item) => signed(job, &item, acted),
             None => At::Failed("It's no longer there.".into()),
         },
         "install" => match entry(data, &job.target) {
-            Some(e) if !e["installed"].is_null() => At::Done,
+            Some(e) if !e["installed"].is_null() => {
+                let spec = core::load(data, &job.card.chat).ok();
+                let project = spec.as_ref().and_then(library::scope);
+                yes(held(data, &e["installed"]).is_some_and(|i| library::on(&i, project)))
+            }
             Some(e) if e["app"].is_object() => waits(
                 "It signs in through an app of your own. Set it up, then this goes on by itself.",
                 "dialog",
@@ -314,6 +336,15 @@ pub(super) fn act(job: &Job, id: &str) -> Result<Value, At> {
         "install" => {
             let e =
                 entry(data, &job.target).ok_or_else(|| no("Brigadier doesn't offer that one."))?;
+            // There already, but off or not for this chat.
+            if let Some(i) = held(data, &e["installed"]) {
+                switch(
+                    data,
+                    &i["key"],
+                    &json!({"on": true, "scope": {"all": true}}),
+                )?;
+                return Ok(json!({"key": i["key"], "was": {"on": i["on"], "scope": i["scope"]}}));
+            }
             let id = e["id"].as_str().unwrap_or("");
             said(crate::plugins::run(
                 data,
@@ -383,9 +414,14 @@ pub(super) fn undo(job: &Job, id: &str, did: &Value) -> io::Result<()> {
             said(Ok(crate::signin::run(data, &["signout", word("key")]))).map(drop)
         }
         "install" => {
-            let there = library::items(data).iter().any(|i| i["key"] == did["key"]);
-            if !there {
+            let Some(i) = held(data, &did["key"]) else {
                 return Ok(());
+            };
+            if did["was"].is_object() {
+                return match i["on"] == true && i["scope"]["all"] == true {
+                    true => switch(data, &did["key"], &did["was"]).map(drop),
+                    false => changed(),
+                };
             }
             said(crate::plugins::run(
                 data,
