@@ -1,7 +1,7 @@
 import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
 import { Clock } from "../icons/source";
-import { atWords, SCHEDULE_WORDS as W, whenWords } from "../../../shared/scheduled";
+import { barLine, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { editInPage, openScheduled } from "./route";
 import { runSchedule, setScheduleOn, useScheduled } from "./store";
@@ -12,10 +12,7 @@ function ScheduleBar({ schedule }: { schedule: Schedule }) {
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider ps-4 pe-3 text-sm">
       <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
-      <span className="min-w-0 truncate text-muted-foreground">
-        {whenWords(schedule.when, now)}
-        {!schedule.on || schedule.archived ? ` · ${W.paused}` : schedule.next && ` · Next run ${atWords(schedule.next, now)}`}
-      </span>
+      <span className="min-w-0 truncate text-muted-foreground">{barLine(schedule, now)}</span>
       <span className="ms-auto flex shrink-0 items-center gap-1">
         <Button variant="soft" size="xs" onClick={() => runSchedule(schedule.id)}>
           {W.runNow}

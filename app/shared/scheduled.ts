@@ -151,6 +151,10 @@ export function whenWords(when: When, now = Date.now()): string {
   }
 }
 
+/** The line of the bar over a schedule's chat: "Weekdays at 09:00 · Next run tomorrow at 09:00". */
+export const barLine = (schedule: Schedule, now = Date.now()) =>
+  [whenWords(schedule.when, now), !schedule.on || schedule.archived ? SCHEDULE_WORDS.paused : schedule.next && `Next run ${atWords(schedule.next, now)}`].filter(Boolean).join(" · ");
+
 /** A run that started no chat, or started late, in plain words. */
 export function runWords(run: ScheduleRun): string | null {
   const late = run.ran ? clock(new Date(run.ran)) : null;
