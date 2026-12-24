@@ -197,7 +197,8 @@ export function ListActionBar({ pickedCount, archived: unarchive, onDone, onArch
   /** The picked chats are archived: Archive is Unarchive. */
   archived?: boolean;
   onDone: () => void;
-  onArchive: () => void;
+  /** None: nothing picked can be archived or unarchived. */
+  onArchive?: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -206,7 +207,7 @@ export function ListActionBar({ pickedCount, archived: unarchive, onDone, onArch
         <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), onDone())}><Text style={s.actionBtn}>Done</Text></Pressable>
         <Text style={s.actionText}>{`${pickedCount} selected`}</Text>
         <View style={s.actionEnd}>
-          <Pressable accessibilityRole="button" disabled={pickedCount === 0} onPress={onArchive} style={pickedCount === 0 && { opacity: opacity.disabled }}><Text style={s.actionBtn}>{unarchive ? "Unarchive" : "Archive"}</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={!onArchive} onPress={onArchive} style={!onArchive && { opacity: opacity.disabled }}><Text style={s.actionBtn}>{unarchive ? "Unarchive" : "Archive"}</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={pickedCount === 0} onPress={() => (haptic.warning(), onDelete())} style={pickedCount === 0 && { opacity: opacity.disabled }}><Text style={[s.actionBtn, { color: color.destructive }]}>Delete</Text></Pressable>
         </View>
       </Glass>

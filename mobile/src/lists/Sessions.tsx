@@ -439,7 +439,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         <ListActionBar
           pickedCount={picked.size} archived={pickedClosed}
           onDone={() => setPicked(null)}
-          onArchive={archivePicked}
+          onArchive={[...picked.values()].some((row) => row.archived || !closed(row)) ? archivePicked : undefined} // What a failed delete left has no Unarchive.
           onDelete={() => deletePicked()}
         />
       ) : !needle ? (
