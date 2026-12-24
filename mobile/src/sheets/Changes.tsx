@@ -66,7 +66,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
   });
   // A folder chat's review is one claimed repo's [D494]; a night's is all of them.
   const [repo, setRepo] = useState<string | null>(null);
-  const repos = useRepos(id, first ? null : `${reads} ${ready} ${turned}`);
+  const repos = useRepos(id, scope.startsWith("night:") ? null : `${reads} ${ready} ${turned}`);
   const picking = Boolean(repos.folder) && !repo && !prSource;
   const at = repo ? `${id}@${repo}` : id;
   /** Another scope's or repo's diff isn't shown under this one's loading or error. */

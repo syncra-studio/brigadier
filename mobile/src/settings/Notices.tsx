@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Linking, View } from "react-native";
 import { Bell } from "../../../app/ui/src/icons/settings";
 import { DialogButton } from "../Button";
-import { checkNotices, notices, retryNotices } from "../push";
+import { allowNotices, checkNotices, notices, retryNotices } from "../push";
 import { color } from "../theme";
 import { Row, st } from "./parts";
 
@@ -30,7 +30,7 @@ export function NoticeRow({ computers }: { computers: Record<string, string> }) 
       icon={<View style={st.tile}><Bell width={20} height={20} color={color.quietForeground} /></View>}
     >
       {system ? <DialogButton title="Open Settings" variant="soft" size="sm" onPress={() => void Linking.openSettings()} />
-        : allowed === "unasked" ? <DialogButton title="Allow" variant="soft" size="sm" onPress={retryNotices} />
+        : allowed === "unasked" ? <DialogButton title="Allow" variant="soft" size="sm" onPress={allowNotices} />
         : pk ? <DialogButton title="Try again" variant="soft" size="sm" onPress={retryNotices} /> : null}
     </Row>
   );

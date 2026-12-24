@@ -65,8 +65,10 @@ export function NotePage({ id, note, project, onBack, onOpen, onChat }: { id: st
       if (at !== landed.get()) return setTries((n) => n + 1);
       setUnread(null);
       const next = readOf(reply);
+      // Words still on their way are the note once they land, whatever this read saw.
+      const waiting = keeping.get()[key]?.draft;
+      if (waiting) return setRead({ ...next, head: waiting.head, body: waiting.body, title: contentOf(waiting).title || next.title });
       setRead(next);
-      if (keeping.get()[key]?.draft) return;
       seen(key, next.revision);
       // A new note starts in its text, as the desktop's.
       setEdit((was) => (was || (!next.head && !next.body) ? contentOf(next) : null));

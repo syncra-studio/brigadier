@@ -84,6 +84,15 @@ export async function checkNotices() {
 // Turned on or off in iOS's Settings, then back here.
 AppState.addEventListener("change", (state) => state === "active" && void checkNotices().catch(() => {}));
 
+/** What iOS allows, asked for where it may be. */
+async function askIos(): Promise<Allowed> {
+  const asked = await Notifications.getPermissionsAsync();
+  return allowedOf(!asked.granted && asked.canAskAgain ? await Notifications.requestPermissionsAsync() : asked);
+}
+
+/** Allow, with no computer connected too: each one is told as it connects. */
+export const allowNotices = () => void askIos().then(retryNotices).catch((e) => console.warn("notifications:", e));
+
 /** Registers with each connected computer that hasn't taken this phone's token, asking iOS first where it may. */
 export function retryNotices() {
   for (const [pk, comp] of Object.entries(computers.get())) if (comp.ready || notices.get().failed[pk]) void register(pk);
@@ -92,8 +101,7 @@ export function retryNotices() {
 /** The native APNs token, not Expo's service. A failure leaves this Mac without notifications, and Settings says so. */
 export async function register(pk: string) {
   try {
-    const asked = await Notifications.getPermissionsAsync();
-    const allowed = allowedOf(!asked.granted && asked.canAskAgain ? await Notifications.requestPermissionsAsync() : asked);
+    const allowed = await askIos();
     const macs = await Link.macs();
     rememberMacIds(macs);
     const device = macs.find((m) => m.pk === pk)?.device;
