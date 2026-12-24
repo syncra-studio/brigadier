@@ -2,7 +2,7 @@
 import { useContext, useEffect, useState } from "react";
 
 import { boardOrEmpty, featureId, PAST_CARD, statusWords, STOPPED_STAGE, tabWords, titled } from "../../../shared/board";
-import { boardStatus, draftsOf } from "../../../shared/mockup";
+import { boardStatus, drawingOf } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
@@ -13,7 +13,7 @@ import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { seeBoard } from "./acts";
 import { useBoardOf, useFeaturesOf, useWholeBoard } from "./board";
 import { setKey, show } from "./bridge";
-import { DesignCard, Stage, StageLine } from "./card";
+import { DesignCard, DesignRow, Stage } from "./card";
 
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
 export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
@@ -81,23 +81,20 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const fid = item.feature ?? 0;
   const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
   const whole = useWholeBoard(session);
-  if (item.card === "stage") {
-    if (item.over) return item.stopped ? <p className="text-sm text-muted-foreground">{STOPPED_STAGE}</p> : null;
-    const agent = board?.agents.find((each) => each.id === item.worker);
-    const doing = { names: item.names, worker: item.worker, board, held: agent?.state === "waiting" ? agent.line : undefined };
-    const drafts = draftsOf(board);
-    if (!board || !drafts.length) return <Stage screen={item.screen} {...doing} />;
-    // The same card as the set's to come, of the version it will be: what is open in it stays as that takes over.
-    return (
-      <DesignCard row={item.id} session={session} board={board} version={(board.version ?? 0) + 1} title={item.title} screen={item.screen} designs={drafts} offline={thread?.offline}>
-        <StageLine {...doing} className="*:truncate" />
-      </DesignCard>
-    );
-  }
-  if (item.card === "set") {
-    const kept = boardOrEmpty(whole, fid);
-    if (!kept || !item.designs.length) return null;
-    return <DesignCard row={item.id} session={session} board={kept} version={item.version} title={item.title} screen={item.screen} designs={item.designs} offline={thread?.offline} onSide={(name) => (show(setKey(session, fid, kept.version), name), openBoard(session, fid))} />;
+  if (item.card === "stage" || item.card === "set") {
+    const drawn = item.card === "set";
+    if (!drawn && item.over) return item.stopped ? <p className="text-sm text-muted-foreground">{STOPPED_STAGE}</p> : null;
+    const kept = drawn ? (boardOrEmpty(whole, fid) ?? undefined) : board;
+    const agent = drawn ? undefined : board?.agents.find((each) => each.id === item.worker);
+    const doing = drawn ? undefined : { names: item.names, worker: item.worker, board, held: agent?.state === "waiting" ? agent.line : undefined };
+    const both = { session, title: item.title, screen: item.screen, offline: thread?.offline, onSide: (name: string) => (show(setKey(session, fid, kept?.version), name), openBoard(session, fid)) };
+    // What the chat shows, here alone: the whole set, also after a change to one of it. Two or more are a row of small
+    // cards, the same from the first moment till they're built; one is a large card.
+    const designs = drawn ? item.designs : drawingOf(board, item.names);
+    if (designs.length > 1) return !drawn || kept ? <DesignRow {...both} feature={fid} board={kept} designs={designs} doing={doing} /> : null;
+    const only = designs[0];
+    if (kept && only?.frame) return <DesignCard {...both} row={item.id} board={kept} design={only} coming={"coming" in only} doing={doing} />;
+    return doing ? <Stage screen={item.screen} {...doing} /> : null;
   }
   if (!board) return null;
   // From before design cards: its board is in its tab, and this says where.

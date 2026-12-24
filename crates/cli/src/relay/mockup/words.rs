@@ -4,7 +4,7 @@
 /// `brigadier help mockup`: all the chat's own agent has to know.
 pub const HELP: &str = "MOCKUPS: a set of designs, live in a card in the chat, that the user tries, compares, comments on and has built.
 
-brigadier mockup draw \"<set>\" --level 0|1|2 \"<the user's words, whole>\"   start a new set
+brigadier mockup draw \"<set>\" --level 0|1|2 --count <n> \"<the user's words, whole>\"   start a new set
 brigadier mockup draw \"<set or design>\" \"<the user's words, whole>\"        change one, add to it, or mix
 brigadier mockup drop <design>…                                          take designs out; their card stays, marked so
 brigadier mockup build <design>                                          build it
@@ -14,10 +14,10 @@ One worker draws a set and makes each later change to it. You never draw, and ne
 
 1) Before a new set, always ask both of these on one question card. Leave one out only when the user's own words in this
    chat answer it. What they chose in another chat, your notes or a guess never does: each new chat asks again.
-   - How many directions? One, Three, Five.
+   - How many directions? One, Three, Five (--count 1, 3, 5).
    - How should they look? My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2).
    Put nothing before these two, and ask before you research. Never ask before changing a set that is there.
-2) draw, with the user's words as they wrote them, then the facts: how many directions, which screen, its files, what it
+2) draw, with the user's words as they wrote them, then the facts: which screen, its files, what it
    has to do, what must stay, the path of any picture they gave. Leave the ideas, their names and the layout to the
    worker, which sees the screen and you don't: no invented rules, sizes, states or styles. Only a direction the user
    described in their own words goes along, as --design \"<name>|<their idea>\", each. Also: --screen phone for a phone
@@ -39,7 +39,7 @@ The worker's own: `brigadier mockup look <folder | file.html>` checks what it dr
 const GUIDE: &str = include_str!("guide.txt");
 
 /// Before a new set, unless the user said.
-pub(super) const ASK: &str = "This would be a new set. Ask the user first, on one question card, unless their own words in this chat say it (what they chose in another chat never counts): how many directions (One, Three, Five), and how they should look: My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2). Then run this again with --level.";
+pub(super) const ASK: &str = "This would be a new set. Ask the user first, on one question card, unless their own words in this chat say it (what they chose in another chat never counts): how many directions (One, Three, Five), and how they should look: My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2). Then run this again with --level and --count.";
 
 /// How far from the app's own look a set goes.
 fn level(level: u8) -> &'static str {

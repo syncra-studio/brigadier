@@ -37,7 +37,7 @@ function useHtml(url: string): string | null {
   return html;
 }
 
-type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void };
+type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void };
 
 /** A design, live in the box it's given. `id`: `designKey`. `page` gets it, for `under`. */
 export function LiveDesign(props: Props) {
@@ -45,7 +45,7 @@ export function LiveDesign(props: Props) {
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ width, zoom, design, id, shown, page, onSide, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
   const html = useHtml(url);
@@ -62,6 +62,8 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onAgain }: P
     page.current = own;
     return () => void (page.current === own && (page.current = null));
   }, [own, page]);
+
+  useEffect(() => onBroken?.(broken ? onAgain : undefined), [broken]);
 
   const fail = (error: string) => {
     if (broken || ready) return;
@@ -102,7 +104,7 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onAgain }: P
           onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}
         />
       ) : null}
-      {broken ? (
+      {broken && !onBroken ? (
         <View accessibilityRole="alert" style={s.broken}>
           <Text style={s.quiet}>This design didn’t open</Text>
           <Pressable accessibilityRole="button" hitSlop={12} onPress={onAgain}><Text style={s.again}>Try again</Text></Pressable>

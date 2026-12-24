@@ -175,14 +175,16 @@ pub(super) fn add(dir: &Path, owner: &str, b: &mut Board, c: &Checked) -> Result
 }
 
 /// Whether a page is the set's: it holds a design the set knows, and that design has no page of its
-/// own beside it. A new design joins by a page named as it is, unless a first drawing has its names.
+/// own beside it. A new design joins by a page named as it is, unless a first drawing has all its names.
 /// Any other is one its agent tries parts on, which the user never sees.
 pub(super) fn ours(b: &Board, c: &Checked) -> bool {
     let plain = |s: &str| slug(s).replace('-', "");
     let names = || b.stage.iter().flat_map(|s| &s.names);
     let known =
         |name: &str| all(b).any(|f| alike(&f.name, name)) || names().any(|n| alike(n, name));
-    let first = names().next().is_some() && !b.frames.iter().any(|f| f.kind == "direction");
+    let named = names().count();
+    let first =
+        named > 0 && named >= b.count as usize && !b.frames.iter().any(|f| f.kind == "direction");
     alike(&c.file, "index")
         || c.designs.iter().any(|d| {
             let own = Path::new(&b.folder).join(format!("{}.html", slug(&d.name)));
@@ -208,8 +210,9 @@ fn slug(name: &str) -> String {
 }
 
 /// What worker `wid`, folded as `f`, does now on the set it draws: `reading`, `drawing`,
-/// `improving` (one the user tries already) or `checking`, and which design where that's known. From
-/// its calls and files, never its words, so it stays true while it thinks or writes with no call at work.
+/// `changing` (one the chat shows already), `improving` (a draft the user tries) or `checking`, and
+/// which design where that's known. From its calls and files, never its words, so it stays true
+/// while it thinks or writes with no call at work.
 pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
     let b = b.having(wid)?;
     let s = b.stage.as_ref()?;
@@ -242,7 +245,13 @@ pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
     } else if at_work.is_some_and(|n| !ready(&n)) {
         ("improving", at_work)
     } else {
-        ("drawing", at_work.or(next))
+        let name = at_work.or(next);
+        let mut shown = b
+            .frames
+            .iter()
+            .filter(|f| f.kind == "direction" && !f.url.is_empty());
+        let again = shown.any(|f| name.map_or(s.names.is_empty(), |n| alike(&f.name, n)));
+        (if again { "changing" } else { "drawing" }, name)
     };
     Some(json!({"kind": kind, "name": name}))
 }

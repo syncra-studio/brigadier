@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 
 /// Flags that take a value.
 pub(crate) const VALUES: &[&str] = &[
-    "--level", "--design", "--screen", "--dir", "--width", "--click", "--type", "--press",
+    "--level", "--count", "--design", "--screen", "--dir", "--width", "--click", "--type",
+    "--press",
 ];
 pub(super) const NONE: &str = "This chat has no mockups.";
 

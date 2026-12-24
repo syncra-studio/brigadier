@@ -79,6 +79,12 @@ fn new(
     };
     let mut brief = said.to_string();
     let designs = named(a);
+    let count: u32 = match a.value("--count") {
+        Some(n) => n.parse().ok().filter(|n| *n > 0),
+        None => u32::try_from(designs.len()).ok().filter(|n| *n > 0),
+    }
+    .ok_or("--count is how many directions to draw, 1 or more.")?;
+    brief += &format!("\n\nDirections to draw: {count}");
     for (i, (name, why)) in designs.iter().enumerate() {
         if name.is_empty()
             || (designs[..i].iter()).any(|(n, _)| n.to_lowercase() == name.to_lowercase())
@@ -110,6 +116,7 @@ fn new(
             phase: "designing".into(),
             level,
             screen: screen.into(),
+            count,
             started_at: now_ms(),
             brief: brief.clone(),
             more,

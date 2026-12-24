@@ -3,15 +3,18 @@
 
 import type { DrawingStep } from "./rows";
 
+/** On a design that is another than in the set shown before, and on one being changed. */
+export const CHANGED = "Changed", CHANGING = "Changing";
+const STEPS = { drawing: "Drawing", changing: CHANGING, improving: "Improving", checking: "Checking" };
 /** What the worker drawing a set of designs does now. */
-export const drawingStep = ({ kind, name }: DrawingStep) => (kind === "reading" ? "Reading your app’s code" : `${kind === "checking" ? "Checking" : kind === "improving" ? "Improving" : "Drawing"} ${name ?? "the designs"}`);
+export const drawingStep = ({ kind, name }: DrawingStep) => (kind === "reading" ? "Reading your app’s code" : `${STEPS[kind]} ${name ?? "the designs"}`);
 
 /** How far a frame strays from the project's own design: 0 its components only, 1 those plus new pieces in its style, 2 a new look. */
 export type BoardLevel = 0 | 1 | 2;
 /** The screen a set of designs is drawn for: a phone is 393 wide; a desktop one fills the width it gets, up to 1,440 in the chat. */
 export type BoardScreen = "desktop" | "phone";
-/** One design as a thread card shows it: its page and picture as they were then, the size it was measured at, and when it last changed (absent on an older card). */
-export type BoardDesign = { name: string; frame: string; url: string; shot: string; w: number; h: number; at?: number };
+/** One design as a thread card shows it: its page and picture as they were then, the size it was measured at, and when it last changed (absent on an older card). `changed`: it is another than in the set shown before. */
+export type BoardDesign = { name: string; frame: string; url: string; shot: string; w: number; h: number; at?: number; changed?: true };
 
 /** Which design of a set shows: the one called `showing`, else the first of those changed last. */
 export function shownOf(designs: readonly BoardDesign[], showing: string | undefined): number {
@@ -20,8 +23,34 @@ export function shownOf(designs: readonly BoardDesign[], showing: string | undef
   return Math.max(0, chosen < 0 ? designs.findIndex((each) => each.at === newest) : chosen);
 }
 
-/** The designs that work already of the set being drawn. */
-export const draftsOf = (board: Board | undefined): BoardDesign[] => (board?.stage?.drafts ?? []).map(({ id, name, url, shot, w, h, at }) => ({ name, frame: id, url, shot: shot ?? "", w, h, at }));
+const designOf = ({ id, name, url, shot, w, h, at }: BoardFrame): BoardDesign => ({ name, frame: id, url, shot: shot ?? "", w, h, at });
+
+/** Every design of the set being drawn, in the order Rust's finished set has (those shown before, then as each first worked): one that works, one this change leaves alone, one being changed (`coming`, as it was), or the bare name of one still to come. `names` are the stage row's. */
+export function drawingOf(board: Board | undefined, names: readonly string[]): (BoardDesign & { coming?: true } | { name: string; frame?: undefined })[] {
+  const find = <T extends { name: string }>(list: readonly T[], name: string) => list.find((each) => each.name.toLowerCase() === name.toLowerCase());
+  const drafts = (board?.stage?.drafts ?? []).map(designOf);
+  const shown = (board?.frames ?? []).filter((frame) => frame.kind === "direction" && frame.url).map(designOf);
+  // Where none were given, the row's one name is the set's title: no design.
+  const coming = [...(board?.stage?.names ?? []), ...names.filter((name) => names.length > 1 || find(shown, name))].map((name) => ({ name }));
+  const all: Drawn[] = [...shown, ...drafts, ...coming];
+  // A first drawing has all its places from the start: one not named yet goes by its number.
+  if (!shown.length) while (all.length < (board?.count ?? 0)) all.push({ name: `Design ${all.length + 1}` });
+  return all.filter((each, at) => all.indexOf(find(all, each.name)!) === at).map((each) => {
+    const old = find(coming, each.name) && find(shown, each.name);
+    return find(drafts, each.name) ?? (old ? { ...old, coming: true as const } : each);
+  });
+}
+
+type Drawn = ReturnType<typeof drawingOf>[number];
+/** Whether a design of the set being drawn is still to come, new or changed. */
+export const toCome = (each: Drawn) => !each.frame || !!each.coming;
+/** The one of them that says how the drawing goes: the one its worker is at, else the first still to come. */
+export function drawnAt(designs: readonly Drawn[], step: DrawingStep | null | undefined): number {
+  const named = designs.findIndex((each) => each.name === step?.name);
+  return named < 0 ? Math.max(0, designs.findIndex(toCome)) : named;
+}
+/** What is done now to the design called `name`, being changed. */
+export const changingStep = (name: string, step: DrawingStep | null | undefined) => drawingStep({ kind: step?.kind ?? "changing", name: step?.name ?? name });
 
 /** One element of a frame's page, as a pick, a chip, a pin or a reply names it. */
 export type BoardEl = { frame: string; name: string; selector: string };
@@ -104,6 +133,8 @@ export type Board = {
   level: BoardLevel;
   /** Absent on a board from before design cards: its frames are pictures only. */
   screen?: BoardScreen;
+  /** How many designs its first drawing is to have. */
+  count?: number;
   /** Raised by every show and drop; the newest card in the thread has it. */
   version?: number;
   frames: BoardFrame[];

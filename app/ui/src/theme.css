@@ -5120,7 +5120,7 @@
   transform-origin: 0 0;
   &.rounded-surface { border-radius: calc(var(--radius-surface) / var(--zoom)); }
 }
-.board-world .design-box, .design-stack > * {
+.board-world .design-box, .design-stack > *, .design-row .design-stage:has(> .design-box) {
   border-radius: var(--radius-surface);
   background: var(--color-background);
   box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
@@ -5137,20 +5137,12 @@
 .design-stack {
   container-type: inline-size;
   & > * {
-    position: absolute;
-    inset: 0;
+    position: relative;
+    z-index: 1;
     margin-inline: auto;
     align-items: start;
     overflow: auto;
     scrollbar-width: none;
-    opacity: 0;
-    transition: opacity 0s 180ms;
-  }
-  & > [data-shown] {
-    position: relative;
-    z-index: 1;
-    opacity: 1;
-    transition: opacity 180ms ease-out;
   }
 }
 .design-stack > *, .design-stage {
@@ -5160,7 +5152,7 @@
     --screen: 852px;
     --wide: 393px;
   }
-  --zoom: min(1, 100cqw / var(--wide), 60cqh / var(--screen));
+  --zoom: min(1, 100cqw / var(--wide), var(--tall, 60cqh) / var(--screen));
   /* One screen, whatever the page's own height: a longer one scrolls in it, a shorter one fills it. */
   height: calc(var(--screen) * var(--zoom));
   max-width: calc(var(--wide) * var(--zoom));
@@ -5172,11 +5164,86 @@
   flex: none;
   min-height: 100%;
 }
+.design-row .design-box {
+  min-height: 100%;
+}
 .thread-edge-mask:has(.design-stack, .design-stage) {
   container-type: size;
 }
 :has(> .design-stage) {
   container-type: inline-size;
+}
+/* Two designs or more in the chat: cards of one height from the first moment, three across, two by two for four or in a
+   narrower pane, and scrolled sideways in the narrowest. */
+.design-row {
+  --tall: 22rem;
+  container-type: inline-size;
+  &:has(> [data-count="4"]) {
+    --tall: 16rem;
+  }
+  & > ul {
+    display: flex;
+    gap: calc(var(--spacing) * 3);
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  & > ul > li {
+    flex: none;
+    width: calc(var(--spacing) * 62);
+    scroll-snap-align: start;
+  }
+  /* One screen of it: the rest is seen side by side. */
+  & .design-stage:has(> .design-box) {
+    overflow: clip;
+    /* What it says when it didn't open is wider than a phone. */
+    &:has(> .design-box > p) {
+      overflow: visible clip;
+    }
+  }
+  & .design-box > p {
+    inset: calc(var(--screen) * var(--zoom) / 2) auto auto 50%;
+    translate: -50% -50%;
+    scale: min(1, 100cqw / 17rem);
+  }
+}
+@container (min-width: 460px) {
+  .design-row > ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: calc(var(--spacing) * 4);
+    overflow: visible;
+    & > li {
+      width: auto;
+    }
+  }
+}
+@container (min-width: 580px) {
+  .design-row > ul:not([data-count="2"], [data-count="4"]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* A design while it is changed: the old one dimmed and a little soft under the words. The new one brightens in its place
+   as they fade. */
+.design-old, .design-changing {
+  transition: 600ms ease-in-out;
+  transition-property: filter, opacity;
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 1ms;
+  }
+}
+.design-old[data-changing] {
+  filter: brightness(0.5) saturate(0.85) blur(0.8px);
+  & .design-box > p {
+    display: none;
+  }
+}
+.design-changing {
+  --color-live-text: color-mix(in oklab, var(--color-foreground) 72%, transparent);
+  --color-live-text-highlight: var(--color-foreground);
+  &:not([data-on]) {
+    opacity: 0;
+  }
 }
 /* A comment on a design, at its part of the way across and down: its tip is the spot. */
 .design-pin {
