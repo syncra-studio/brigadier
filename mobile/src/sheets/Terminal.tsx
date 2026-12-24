@@ -4,7 +4,7 @@
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { type ComponentRef, memo, useCallback, useEffect, useRef, useState } from "react";
-import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { confirm } from "../ask";
 import type { Frame } from "../../../app/shared/client";
@@ -171,14 +171,24 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   const [lost, showLost] = useState(false);
   const isLost = useRef(false);
   const setLost = (on: boolean) => showLost((isLost.current = on));
-  const held = useRef({ text: "", caret: 0 });
+  const held = useRef({ text: "", caret: 0, spaceGone: false });
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const vList = useRef<FlatList<Run[]>>(null);
-  const sticky = useRef(true);
+  const [sticky, height] = [useRef(true), useRef(0)];
+  // The last written row at the bottom, or higher when the cursor would be above the view. The number of
+  // rows is fixed, so the end of the list can be blank.
+  const restingAt = () => {
+    const last = screen.findLastIndex((runs) => runs.some((run) => run.background || run.text.trim()));
+    const cursor = screen.length - xterm.rows + xterm.buffer.active.cursorY;
+    return Math.max(0, Math.min(LINE * (last + 1) + space(6) - height.current, LINE * cursor));
+  };
+  const follow = () => { if (sticky.current && height.current) vList.current?.scrollToOffset({ offset: restingAt(), animated: false }); };
+  const scrolled = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => { sticky.current = e.contentOffset.y > restingAt() - 48; };
+  useEffect(follow, [screen]);
 
   useEffect(() => () => { clearTimeout(copyTimer.current); xterm.dispose(); }, [xterm]);
 
@@ -286,8 +296,8 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
     }, () => setLost(true));
   };
   const typed = (text: string, caret: number) => {
-    let { gone, came } = keysOf(held.current.text, text, caret);
-    held.current = { text, caret };
+    let { gone, came, spaceGone } = keysOf(held.current.text, text, caret, held.current.spaceGone);
+    held.current = { text, caret, spaceGone };
     if (ctrlOn.current && came) {
       setCtrl(false);
       came = control(came[0]!) + came.slice(1);
@@ -368,9 +378,11 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
                 style={[st.fill, { minWidth: dims.width }]}
                 contentContainerStyle={st.lines}
                 keyboardShouldPersistTaps="handled"
-                scrollEventThrottle={32}
-                onScroll={({ nativeEvent: e }) => { sticky.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 48; }}
-                onContentSizeChange={() => { if (sticky.current) vList.current?.scrollToEnd({ animated: false }); }}
+                onScrollBeginDrag={() => { sticky.current = false; }}
+                onScrollEndDrag={scrolled}
+                onMomentumScrollEnd={scrolled}
+                onLayout={({ nativeEvent }) => { height.current = nativeEvent.layout.height; follow(); }}
+                onContentSizeChange={follow}
               />
             </ScrollView>
             {!error && (state === "closed" || state === "loading") ? <Spinning style={[st.over, screen.length > 0 && st.overText]} words={stream < 0 ? "Connecting to your computer…" : "Opening the terminal…"} /> : null}

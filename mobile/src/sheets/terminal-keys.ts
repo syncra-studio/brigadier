@@ -21,12 +21,14 @@ export const KEYS: KeySpec[] = [
 
 export const control = (typed: string) => (/^[@-_a-z]$/i.test(typed) ? String.fromCharCode(typed.toUpperCase().charCodeAt(0) & 0x1f) : typed);
 
-// iOS writes its own marks over some keys (what went, then what came): the key pressed is what's sent.
-const REWRITTEN: Record<string, string> = { "  . ": " ", "- –": "-", "- —": "-", "– —": "-", ".. …": ".", " “": '"', " ”": '"', " ‘": "'", " ’": "'" };
+// iOS writes its own marks over some keys (what went, then what came): the key pressed is what's sent. A second space
+// comes as one change, or after both spaces were sent.
+const REWRITTEN: Record<string, string> = { "  . ": " ", "   . ": "", "- –": "-", "- —": "-", "– —": "-", ".. …": ".", " “": '"', " ”": '"', " ‘": "'", " ’": "'" };
 
 /** The keys that turn the field's text `was` into `now`: a DEL for each character gone, then the new ones. Text after
- *  the caret is the same in both, so a change mid-line goes once too. */
-export function keysOf(was: string, now: string, caret: number) {
+ *  the caret is the same in both, so a change mid-line goes once too. `spaceGone`: the last change only took a space,
+ *  which is also how iOS starts writing ". " over two spaces. */
+export function keysOf(was: string, now: string, caret: number, spaceGone: boolean) {
   const after = now.slice(caret);
   const tail = was.endsWith(after) ? after.length : 0;
   const [old, next] = [[...was.slice(0, was.length - tail)], [...now.slice(0, now.length - tail)]];
@@ -34,5 +36,7 @@ export function keysOf(was: string, now: string, caret: number) {
   while (same < old.length && old[same] === next[same]) same++;
   const [gone, came] = [old.slice(same), next.slice(same).join("")];
   const key = REWRITTEN[`${gone.join("")} ${came}`];
-  return key ? { gone: 0, came: key } : { gone: gone.length, came };
+  if (key !== undefined) return { gone: 0, came: key, spaceGone: false };
+  if (spaceGone && !gone.length && came === ". ") return { gone: 0, came: "  ", spaceGone: false };
+  return { gone: gone.length, came, spaceGone: gone.join("") === " " && !came };
 }
