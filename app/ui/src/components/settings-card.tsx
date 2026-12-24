@@ -2,6 +2,9 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { cx } from "./cx";
 
+/** Its fill, edge and corners, for a card that keeps its own element. */
+export const CARD_SURFACE = "overflow-hidden rounded-settings border border-divider bg-fill-subtle";
+
 /**
  * A Settings card: its fill, edge and corners, its rows split by hairlines 16 in. Each row pads itself 16
  * in; `inset` pads the card instead, for content that isn't rows of its own. `split={false}` leaves the
@@ -19,7 +22,8 @@ export function SettingsCard({
       data-slot="settings-card"
       {...props}
       className={cx(
-        "flex flex-col overflow-hidden rounded-settings border border-divider bg-fill-subtle",
+        "flex flex-col",
+        CARD_SURFACE,
         padded ? "gap-4.5 p-4" : inset && "px-4",
         split && !padded && "settings-rows",
         split && inset && !padded && "settings-rows-flush",

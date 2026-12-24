@@ -91,6 +91,7 @@ fn fill(
 fn lacks(f: &Feature, values: &Map<String, Value>) -> Option<String> {
     let empty = |x: &&Field| {
         !x.optional
+            && x.asked(values)
             && values
                 .get(x.key)
                 .and_then(Value::as_str)
@@ -429,7 +430,7 @@ fn shown(
     let fields: Vec<Value> = (f.fields.iter())
         .map(|x| {
             let options: Vec<Value> = (x.options.iter()).map(|(value, label)| json!({"value": value, "label": label})).collect();
-            json!({"key": x.key, "label": x.label, "type": x.kind, "value": values.get(x.key), "hint": some(x.hint), "options": options, "optional": x.optional})
+            json!({"key": x.key, "label": x.label, "type": x.kind, "value": values.get(x.key), "hint": some(x.hint), "options": options, "optional": x.optional, "only": (!x.only.1.is_empty()).then(|| json!({"key": x.only.0, "values": x.only.1}))})
         })
         .collect();
     let steps: Vec<Value> = (steps.iter())

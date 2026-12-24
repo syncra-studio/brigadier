@@ -15,7 +15,7 @@ type Open = NonNullable<OfferStep["open"]>;
 export function Steps({ steps, main, disabled, onOpen }: { steps: OfferStep[]; main?: OfferStep; disabled: boolean; onOpen: (open: Open) => void }) {
   if (!steps.length) return null;
   return (
-    <ul className="flex min-w-0 flex-col gap-2 text-sm">
+    <ul className="flex min-w-0 flex-col gap-2 text-label">
       {steps.map((step) => (
         <li key={step.id} data-state={step.state} className="flex min-w-0 gap-2">
           <span className="flex h-lh w-4 shrink-0 items-center justify-center text-muted-foreground svg:size-icon-sm">
@@ -27,6 +27,25 @@ export function Steps({ steps, main, disabled, onOpen }: { steps: OfferStep[]; m
     </ul>
   );
 }
+
+/** A card's only step, on the line under the card's title: what it is at, never the title again. */
+export function StepNow({ step, title }: { step: OfferStep; title: string }) {
+  if (step.state === "running" && step.progress != null) return <Step step={step} open={null} disabled onOpen={() => {}} />;
+  const words = step.detail || (step.label === title ? null : step.label);
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-1.5">
+      <span className={cx(step.state === "running" && "shimmer")}>{words ?? (step.state === "running" ? W.working : W.waiting)}</span>
+      {step.state === "waiting" && step.code && <Code code={step.code} />}
+    </span>
+  );
+}
+
+const Code = ({ code }: { code: string }) => (
+  <span className="flex h-control-sm items-center gap-1 rounded-capsule bg-fill ps-3 pe-1 text-foreground">
+    <code className="font-mono text-sm tracking-wide select-all">{code}</code>
+    <CopyButton text={code} tooltip={W.copyCode} copiedTooltip={W.copied} />
+  </span>
+);
 
 function Mark({ state }: { state: OfferStep["state"] }) {
   if (state === "running") return <Spinner aria-hidden className="animate-spin" />;
@@ -45,12 +64,7 @@ function Step({ step, open, disabled, onOpen }: { step: OfferStep; open: OfferSt
       {step.state === "failed" ? <ErrorLine error={step.detail} className="break-words" /> : step.detail && <p className="text-xs break-words text-quiet-foreground">{step.detail}</p>}
       {waits && (step.code || open) && (
         <div className="flex flex-wrap items-center gap-2 pt-1.5">
-          {step.code && (
-            <span className="flex h-control-sm items-center gap-1 rounded-capsule bg-fill ps-3 pe-1">
-              <code className="font-mono text-sm tracking-wide select-all">{step.code}</code>
-              <CopyButton text={step.code} tooltip={W.copyCode} copiedTooltip={W.copied} />
-            </span>
-          )}
+          {step.code && <Code code={step.code} />}
           {open && (
             <Button variant="secondary" size="sm" disabled={disabled} onClick={() => onOpen(open)}>
               {open.label}

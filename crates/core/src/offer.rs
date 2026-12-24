@@ -4,7 +4,7 @@
 
 mod table;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 pub use table::FEATURES;
 
@@ -12,12 +12,23 @@ pub use table::FEATURES;
 pub struct Field {
     pub key: &'static str,
     pub label: &'static str,
-    /// `text`, `long`, `time`, `choice`, `days` or `secret` (`app/shared/offer.ts`).
+    /// `text`, `long`, `time`, `choice`, `days`, `date` or `secret` (`app/shared/offer.ts`).
     pub kind: &'static str,
     pub value: &'static str,
     pub hint: &'static str,
     pub options: &'static [(&'static str, &'static str)],
     pub optional: bool,
+    /// Asked only while another detail, by its key, is one of these; always when empty.
+    pub only: (&'static str, &'static [&'static str]),
+}
+
+impl Field {
+    /// Whether it's asked at all with `values` in the other details.
+    pub fn asked(&self, values: &Map<String, Value>) -> bool {
+        let (key, among) = self.only;
+        among.is_empty()
+            || (values.get(key).and_then(Value::as_str)).is_some_and(|v| among.contains(&v))
+    }
 }
 
 pub struct Feature {

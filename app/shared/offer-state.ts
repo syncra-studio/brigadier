@@ -17,6 +17,11 @@ export const OFFER_WORDS = {
   copied: "Copied",
   checking: "Checking…",
   ready: "Ready",
+  /** Its only step at work, or waiting on the user, with nothing more to say. */
+  working: "Working on it…",
+  waiting: "Waiting for you",
+  /** After its title, on the composer while it's scrolled away. */
+  waits: "waits for you",
   /** On the phone: a step only the computer can do. */
   onComputer: "Finish this step on your computer.",
 };
@@ -67,6 +72,15 @@ export const isCard = (state: State) => state === "open" || state === "running" 
 /** The task can't go on until the user does something on it. */
 export const offerWaits = (offer: Offer) => offer.need === "setup" && (offer.state === "running" ? offer.steps.some((step) => step.state === "waiting") : isCard(offer.state));
 
+/** The one line under its title: what needs it, else what it does. */
+export const offerLine = (offer: Offer) => offer.why || offer.explain;
+
+/** Its steps are a list only when there are several: one alone says what its title does. */
+export const listsSteps = (offer: Offer) => offer.steps.length > 1;
+
+/** What several steps will be, in one line, before it's accepted; the one its title already says is left out. */
+export const stepsAhead = (offer: Offer) => (listsSteps(offer) ? offer.steps.map((step) => step.label).filter((label) => label !== offer.title).join(" · ") : null);
+
 /** What its one quiet line says after its title. */
 export function pastWords(offer: Offer, state: State): string {
   if (state === "done") return offer.result || "Done";
@@ -90,6 +104,15 @@ const UNLOCK_MS = 5000;
 
 /** What is typed in each card, kept while its row is scrolled out of view. Never a secret: that stays in its field. */
 const typed = new Map<string, Record<string, string>>();
+
+/** Each card's state with the user's Not now on it, before Rust's row says so. */
+export function useOfferStates(session: string, offers: readonly Offer[]): State[] {
+  const all = useSyncExternalStore(presses.subscribe, presses.get);
+  return offers.map((offer) => {
+    const press = all.get(cardKey(session, offer.id));
+    return press?.from === offer.state && press.act === "decline" && press.error === undefined ? "declined" : offer.state;
+  });
+}
 
 /** A card as it stands with the user's press on it: `busy`, the act on its way; `error`, why the last was refused. */
 export function useOffer(session: string, offer: Offer, run: Runner, words: (reply: Frame) => string = failure) {
@@ -122,8 +145,11 @@ export function useOfferFields(session: string, offer: Offer) {
   const [own, setOwn] = useState(() => typed.get(key) ?? {});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const value = (field: OfferField) => (field.type === "secret" ? (secrets[field.key] ?? "") : (own[field.key] ?? field.value));
+  // Only those that apply, by the others' values.
+  const asked = offer.fields.filter(({ only }) => !only || offer.fields.some((each) => each.key === only.key && only.values.includes(value(each))));
   return {
     value,
+    asked,
     set(field: OfferField, next: string) {
       if (field.type === "secret") return setSecrets((was) => ({ ...was, [field.key]: next }));
       const all = { ...typed.get(key), [field.key]: next };
@@ -131,7 +157,7 @@ export function useOfferFields(session: string, offer: Offer) {
       setOwn(all);
     },
     /** One it can't go on without is still empty. */
-    missing: offer.fields.some((field) => !field.optional && !value(field).trim()),
+    missing: asked.some((field) => !field.optional && !value(field).trim()),
     all: () => Object.fromEntries(offer.fields.map((field) => [field.key, value(field)])),
   };
 }

@@ -206,7 +206,7 @@ function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }
   // Its drawings and setup cards act as the worker's own: live.tsx gives its thread the worker's session.
   if (item.kind === "drawing") return <DrawingRow item={item} />;
   if (item.kind === "app") return <AppRow item={item} />;
-  if (item.kind === "offer") return <OfferRow item={item} />;
+  if (item.kind === "offer") return <OfferRow items={(line.batch as (typeof item)[]) ?? [item]} />;
   return <Body item={item} turn={line.turn} step={false} used={line.used} />;
 }
 

@@ -261,6 +261,9 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   useEffect(() => {
     prior.current = { lines, ready };
     if (news.many) startAt(lines.length - PAGE);
+    // A new card comes wholly into view over the composer, its buttons too.
+    const card = lines.at(-1);
+    if (card?.type === "item" && card.item.kind === "offer" && news.fresh.has(card.id)) newest();
   }, [news]);
   // A row the list doesn't hold yet: shown from a little above it, and gone to once measured.
   const reach = useCallback((at: number) => {
@@ -275,8 +278,8 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
     findRows.set(next);
   }, [session.id]);
   useFindGoTo(session.id, lines, hidden, reach, list, setOpened, leave);
-  // A setup card a button put up comes into view.
-  useRaised(session.id, session.items, (item) => findGoTo.set({ id: session.id, item: item.id, turn: item.turnId, at: Date.now() }));
+  // A setup card a button put up comes into view: the newest row at the thread's end, its foot over the composer.
+  useRaised(session.id, session.items, (item) => lines.length && holds(lines.at(-1)!, item.id) ? newest() : findGoTo.set({ id: session.id, item: item.id, turn: item.turnId, at: Date.now() }));
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
   const toggle = useCallback(
     (id: string) => setOpened((was) => toggleLine(was, id, current.current.lines)),

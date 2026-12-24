@@ -13,6 +13,7 @@ const fn field(key: &'static str, label: &'static str, kind: &'static str) -> Fi
         hint: "",
         options: &[],
         optional: false,
+        only: ("", &[]),
     }
 }
 
@@ -263,18 +264,32 @@ pub static FEATURES: &[Feature] = &[
                 ..field("repeat", "How often", "choice")
             },
             Field {
-                value: "09:00",
-                ..field("time", "Time", "time")
-            },
-            Field {
-                hint: "For some days of the week.",
-                optional: true,
+                only: ("repeat", &["weekly"]),
                 ..field("days", "Days", "days")
             },
             Field {
-                hint: "For once, as 2026-01-31. For every month, the day, 1 to 28.",
-                optional: true,
-                ..field("date", "Date", "text")
+                value: "1",
+                hint: "1 to 28",
+                only: ("repeat", &["monthly"]),
+                ..field("day", "Day of the month", "text")
+            },
+            Field {
+                only: ("repeat", &["once"]),
+                ..field("date", "Date", "date")
+            },
+            Field {
+                value: "0",
+                hint: "0 to 59",
+                only: ("repeat", &["hourly"]),
+                ..field("minute", "Minutes past", "text")
+            },
+            Field {
+                value: "09:00",
+                only: (
+                    "repeat",
+                    &["daily", "weekdays", "weekly", "monthly", "once"],
+                ),
+                ..field("time", "Time", "time")
             },
             field("task", "What each run does", "long"),
         ],

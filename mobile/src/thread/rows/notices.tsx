@@ -15,7 +15,7 @@ import { MODEL_WORDS } from "../../../../app/shared/session/composer";
 import { retryState } from "../../../../app/shared/thread-rows";
 import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
-import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../app/shared/settings";
+import { otherBrowser } from "../../../../app/shared/settings";
 import { SIMULATOR_WORDS } from "../../../../app/shared/device";
 import { COMPACTION_TIP, compactionWords, type Connections, FAILED_CAUSE, gainsLoses, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists } from "../../mac/mac";
@@ -39,6 +39,8 @@ function NoticeRow({ level, text, link }: {
   );
 }
 
+const OtherBrowser = ({ text, feature, label }: ReturnType<typeof otherBrowser>) => <NoticeRow level="info" text={text} link={<RaiseAction to={{ feature }} label={label} />} />;
+
 /** A notice; a failed turn's Try again as the desktop's; what isn't set up yet puts up its setup card here. */
 export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }) {
   if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} />;
@@ -52,7 +54,7 @@ export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }
     case "untrusted":
       return <NoticeRow level="info" text={NOTICE_WORDS.untrusted} />;
     case "other-browser":
-      return <NoticeRow level="info" text={COMPUTER_USE_ROWS.browser.label} link={<RaiseAction to={{ feature: "browser-import" }} label={COMPUTER_USE_WORDS.importSignIns} />} />;
+      return <OtherBrowser {...otherBrowser(item.feature)} />;
     case "other-sim":
       return <NoticeRow level="info" text={SIMULATOR_WORDS.outsideHint} link={<RaiseAction to={{ feature: "sim", target: item.target ?? "ios" }} label={SIMULATOR_WORDS.installExtension} />} />;
     case "sign-in":

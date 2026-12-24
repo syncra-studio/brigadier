@@ -9,4 +9,5 @@ After a Not now, go on without it. Only when the user asks for it since, add --a
 words. Never pass a password or token: the user types it on the card.
 A worker offers only what its task needs, and the card shows in its lead's chat.
 
-The details --fields can fill in, each as text:
+The details --fields can fill in, each as text (time as 09:00, date as 2026-01-31, days as
+weekday numbers, 0 for Sunday: 1,3,5):

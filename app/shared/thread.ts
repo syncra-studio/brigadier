@@ -249,7 +249,7 @@ export type Item = Base &
     /** A notice Rust sends as structure, its words written here: `untrusted`, trust taken back holds this turn to Ask [D166]. */
     | { kind: "notice"; reason: "untrusted" }
     /** Computer use's first action in one of the user's own browsers, once a chat: Brigadier's browser is the better place [D2032]. */
-    | { kind: "notice"; reason: "other-browser" }
+    | { kind: "notice"; reason: "other-browser"; /** What would help: `browser`, or `browser-import`. */ feature?: string | null }
     /** First outside simulator/emulator run while Brigadier's Simulators extension isn't installed yet. */
     | { kind: "notice"; reason: "other-sim"; target?: "ios" | "android" }
     /** A reply the agent's safety checks withheld, with its CLI's words [D487]. */

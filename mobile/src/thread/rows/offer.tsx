@@ -1,161 +1,142 @@
-// A setup or suggestion card in the thread, after the desktop's offer/card.tsx, with the phone's own controls. What only
+// Setup and suggestion cards in the thread, after the desktop's offer/card.tsx, with the phone's own controls. What only
 // the computer can do says so.
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
+import type { ReactNode } from "react";
 import type { Frame } from "../../../../app/shared/client";
-import type { OfferField, OfferStep } from "../../../../app/shared/offer";
-import { isCard, OFFER_WORDS as W, pastWords, useOffer, type OfferFields, useOfferFields } from "../../../../app/shared/offer-state";
-import { DAYS } from "../../../../app/shared/scheduled";
+import type { Offer, OfferAct, OfferStep } from "../../../../app/shared/offer";
+import { isCard, listsSteps, OFFER_WORDS as W, offerLine, pastWords, stepsAhead, useOffer, useOfferFields, useOfferStates } from "../../../../app/shared/offer-state";
 import { failure } from "../../../../app/shared/session/run";
 import type { Item } from "../../../../app/shared/thread";
-import { Check, ChevronDown, Spinner, X } from "../../../../app/ui/src/icons";
-import { offerIcon } from "../../../../app/ui/src/icons/offer";
+import { Check, Spinner, X } from "../../../../app/ui/src/icons";
 import { signed } from "../../act/act";
-import { confirm, pick } from "../../ask";
+import { confirm } from "../../ask";
 import { CopyButton, DialogButton } from "../../Button";
 import { Spin } from "../../compose/motion";
-import { haptic } from "../../haptics";
-import { Input } from "../../kit";
+import { Card } from "../../kit";
 import { StateDot } from "../../StateDot";
-import { color, fontWeight, mono, radius, space, text, touch } from "../../theme";
+import { color, fontWeight, mono, radius, space } from "../../theme";
 import { useThreadSession } from "../session-context";
+import { Fields } from "./offer-fields";
+import { OfferMark } from "./offer-look";
 import { ErrorLine, Glyph, Live, RowIcon } from "./parts";
+import { RaiseAction } from "./raise";
 
 /** A refusal's words; a lost answer may still have reached the computer. */
 export const words = (reply: Frame) =>
   reply.error === "closed" || reply.error === "timeout" ? "This may not have reached your computer. Check that it's on." : reply.error === "Not from the phone" ? "Nothing is waiting for this answer" : failure(reply);
 
-export function OfferRow({ item: { offer } }: { item: Extract<Item, { kind: "offer" }> }) {
+type Send = (act: OfferAct, fields?: Record<string, string>) => void;
+type Pressed = { offer: Offer; busy: OfferAct | null; error: string | null; send: Send };
+
+/** The cards put up one after another, in one box as Settings' rows; once all are settled, plain lines. */
+export function OfferRow({ items }: { items: Extract<Item, { kind: "offer" }>[] }) {
+  const { id } = useThreadSession();
+  const boxed = useOfferStates(id, items.map((item) => item.offer)).some(isCard);
+  const rows = items.map((item) => <OfferCard key={item.id} offer={item.offer} boxed={boxed} />);
+  return boxed ? <Card>{rows}</Card> : <View style={s.settled}>{rows}</View>;
+}
+
+function OfferCard({ offer, boxed }: { offer: Offer; boxed: boolean }) {
   const { id, mac } = useThreadSession();
   const { state, busy, error, send } = useOffer(id, offer, (args) => signed(args, undefined, mac), words);
-  const Icon = offerIcon(offer.feature);
-  if (!isCard(state)) {
-    // No tooltip here: what stays is said before it goes.
-    const undo = async () => (!offer.keeps || (await confirm({ title: `${offer.undo}?`, body: offer.keeps, confirm: offer.undo! }))) && send("undo");
-    return (
-      <View style={s.past}>
-        <View style={s.line}>
-          <RowIcon icon={Icon} size={13} />
-          <Text style={[s.quiet, s.shrink]} numberOfLines={2}>{offer.title} · {pastWords(offer, state)}</Text>
-          {state === "done" && offer.undo ? <DialogButton title={offer.undo} variant="link-blue" size="inline" busy={busy !== null} onPress={() => void undo()} /> : null}
-        </View>
-        <ErrorLine error={error} xs />
-      </View>
-    );
-  }
-  const locked = busy !== null;
-  const notNow = <DialogButton title={W.notNow} variant="ghost" size="sm" disabled={locked} onPress={() => void send("decline")} />;
+  const pressed: Pressed = { offer, busy, error, send: (act, fields) => void send(act, fields) };
+  if (!isCard(state)) return <View style={boxed && s.pastRow}><Past {...pressed} words={pastWords(offer, state)} /></View>;
+  if (state === "open") return <OpenForm {...pressed} session={id} />;
+  const steps = listsSteps(offer);
+  const failed = state === "failed";
   // The step that failed says why itself.
-  const why = state === "failed" && offer.steps.some((step) => step.state === "failed" && step.detail) ? null : offer.error;
+  const why = failed && !(steps && offer.steps.some((step) => step.state === "failed" && step.detail)) ? (offer.steps.find((step) => step.state === "failed")?.detail ?? offer.error) : null;
+  return (
+    <Layout
+      offer={offer}
+      error={error ?? why}
+      line={!steps && !failed && offer.steps[0] ? <StepNow step={offer.steps[0]} title={offer.title} /> : null}
+      buttons={
+        failed ? (
+          <>
+            <NotNow {...pressed} />
+            <DialogButton title={W.retry} size="sm" disabled={busy !== null} busy={busy === "retry"} onPress={() => pressed.send("retry")} />
+          </>
+        ) : (
+          <DialogButton title={W.cancel} variant="ghost" size="sm" disabled={busy !== null} busy={busy === "cancel"} onPress={() => pressed.send("cancel")} />
+        )
+      }
+    >
+      {steps ? <Steps steps={offer.steps} /> : null}
+    </Layout>
+  );
+}
+
+/** Settled: one quiet line, with the way back while Rust has one. */
+function Past({ offer, words, busy, error, send }: Pressed & { words: string }) {
+  // No tooltip here: what stays is said before it goes.
+  const undo = async () => (!offer.keeps || (await confirm({ title: `${offer.undo}?`, body: offer.keeps, confirm: offer.undo! }))) && send("undo");
+  const done = offer.state === "done";
+  return (
+    <View style={s.past}>
+      <View style={s.line}>
+        <OfferMark offer={offer} small />
+        <Text style={[s.quiet, s.shrink]} numberOfLines={2}>{offer.title} · {words}</Text>
+        {done && offer.undo ? <DialogButton title={offer.undo} variant="link-blue" size="inline" busy={busy !== null} onPress={() => void undo()} /> : null}
+      </View>
+      {done && offer.next ? <View style={s.under}><RaiseAction to={{ feature: offer.next.feature }} label={offer.next.label} /></View> : null}
+      <ErrorLine error={error} xs />
+    </View>
+  );
+}
+
+/** As Settings' rows: its tile, its title over one line, what's to fill in or its steps, its buttons at the foot. */
+function Layout({ offer, line, error, note, buttons, children }: { offer: Offer; line?: ReactNode; error?: string | null; note?: ReactNode; buttons: ReactNode; children?: ReactNode }) {
+  const says = offerLine(offer);
   return (
     <View style={s.card}>
       <View style={s.head}>
-        <View style={s.tile}><RowIcon icon={Icon} tint={color.foreground} /></View>
-        <View style={s.fill}>
+        <OfferMark offer={offer} />
+        <View style={s.words}>
           <Text style={s.title}>{offer.title}</Text>
-          <Text style={s.why}>{offer.why}</Text>
+          {line || (says ? <Text style={s.why}>{says}</Text> : null)}
         </View>
       </View>
-      {state === "open" ? (
-        <OpenForm offer={offer} session={id} locked={locked} busy={busy === "accept"} error={error ?? why} notNow={notNow} onAccept={(fields) => void send("accept", fields)} />
-      ) : (
-        <>
-          <Steps steps={offer.steps} />
-          <ErrorLine error={error ?? why} xs />
-          <View style={s.foot}>
-            {state === "failed" ? (
-              <>
-                {notNow}
-                <DialogButton title={W.retry} size="sm" disabled={locked} busy={busy === "retry"} onPress={() => void send("retry")} />
-              </>
-            ) : (
-              <DialogButton title={W.cancel} variant="ghost" size="sm" disabled={locked} busy={busy === "cancel"} onPress={() => void send("cancel")} />
-            )}
-          </View>
-        </>
-      )}
+      {children}
+      {error ? <ErrorLine error={error} xs /> : note ? <Text style={s.hint}>{note}</Text> : null}
+      <View style={s.foot}>{buttons}</View>
     </View>
   );
 }
+
+const NotNow = ({ busy, send }: Pressed) => <DialogButton title={W.notNow} variant="ghost" size="sm" disabled={busy !== null} onPress={() => send("decline")} />;
 
 /** Its details and the accept. Its secrets go with it once it's accepted. */
-function OpenForm({ offer, session, locked, busy, error, notNow, onAccept }: { offer: Extract<Item, { kind: "offer" }>["offer"]; session: string; locked: boolean; busy: boolean; error?: string | null; notNow: React.ReactNode; onAccept: (fields: Record<string, string>) => void }) {
+function OpenForm({ session, ...pressed }: Pressed & { session: string }) {
+  const { offer, busy, error, send } = pressed;
   const of = useOfferFields(session, offer);
+  const asks = offer.fields.length > 0;
   return (
-    <>
-      {offer.fields.map((field) => <Field key={field.key} field={field} of={of} locked={locked} />)}
-      <Steps steps={offer.steps} />
-      {error ? <ErrorLine error={error} xs /> : offer.explain ? <Text style={s.hint}>{offer.explain}</Text> : null}
-      <View style={s.foot}>
-        {notNow}
-        <DialogButton title={offer.accept} size="sm" disabled={locked || of.missing} busy={busy} onPress={() => onAccept(of.all())} />
-      </View>
-    </>
+    <Layout
+      offer={offer}
+      error={error ?? offer.error}
+      note={offer.terms ? <Terms words={offer.terms} /> : asks ? offer.why && offer.explain : stepsAhead(offer)}
+      buttons={
+        <>
+          <NotNow {...pressed} />
+          <DialogButton title={offer.accept} size="sm" disabled={busy !== null || of.missing} busy={busy === "accept"} onPress={() => send("accept", of.all())} />
+        </>
+      }
+    >
+      {asks ? <Fields of={of} locked={busy !== null} /> : null}
+    </Layout>
   );
 }
 
-const HALF_HOURS = Array.from({ length: 48 }, (_, at) => `${String(Math.floor(at / 2)).padStart(2, "0")}:${at % 2 ? "30" : "00"}`);
+/** What accepting agrees to, its page a link. */
+const Terms = ({ words }: { words: string }) =>
+  words.split(/(https:\/\/\S+)/).map((part) => (part.startsWith("https://") ? <Text key={part} accessibilityRole="link" style={{ color: color.link }} onPress={() => void Linking.openURL(part)}>{part}</Text> : part));
 
-function Field({ field, of, locked }: { field: OfferField; of: OfferFields; locked: boolean }) {
-  return (
-    <View style={s.field}>
-      <Text style={s.label}>{field.label}</Text>
-      <Control field={field} value={of.value(field)} onChange={(next) => of.set(field, next)} locked={locked} />
-      {field.hint ? <Text style={s.hint}>{field.hint}</Text> : null}
-    </View>
-  );
-}
-
-function Control({ field, value, onChange, locked }: { field: OfferField; value: string; onChange: (next: string) => void; locked: boolean }) {
-  if (field.type === "days") {
-    const on = value.split(",").filter(Boolean);
-    return (
-      <View style={s.days} accessibilityRole="toolbar" accessibilityLabel={field.label}>
-        {DAYS.map((each) => {
-          const day = String(each.day);
-          const picked = on.includes(day);
-          return (
-            <Pressable
-              key={day}
-              accessibilityRole="button"
-              accessibilityLabel={each.name}
-              accessibilityState={{ selected: picked, disabled: locked }}
-              disabled={locked}
-              hitSlop={{ top: (touch - DAY) / 2, bottom: (touch - DAY) / 2 }}
-              onPress={() => (haptic.select(), onChange((picked ? on.filter((one) => one !== day) : [...on, day]).sort().join(",")))}
-              style={[s.day, picked && { backgroundColor: color.fillActive }]}
-            >
-              <Text style={[s.dayText, picked && { color: color.foreground }]}>{each.letter}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    );
-  }
-  if (field.type === "choice" || field.type === "time") {
-    // A time between the half hours stays in the list it's picked from.
-    const options = field.type === "choice" ? (field.options ?? []) : [...new Set([...HALF_HOURS, value].filter(Boolean))].sort().map((time) => ({ value: time, label: time }));
-    const at = options.findIndex((each) => each.value === value);
-    const choose = () => void pick({ title: field.label, options: options.map((each) => each.label), selected: at }).then((next) => next !== null && onChange(options[next]!.value));
-    return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`${field.label}, ${options[at]?.label ?? "not set"}`} disabled={locked} onPress={() => (haptic.light(), choose())} style={({ pressed }) => [s.select, pressed && { backgroundColor: color.fillHover }]}>
-        <Text style={[s.value, s.shrink]} numberOfLines={1}>{options[at]?.label ?? ""}</Text>
-        <RowIcon icon={ChevronDown} size={13} />
-      </Pressable>
-    );
-  }
-  const secret = field.type === "secret";
-  return (
-    <Input
-      label={field.label}
-      value={value}
-      onChange={onChange}
-      secure={secret}
-      multiline={field.type === "long"}
-      placeholder={field.optional ? W.optional : ""}
-      editable={!locked}
-      {...(secret && { autoCapitalize: "none" as const, autoCorrect: false, textContentType: "oneTimeCode" as const })}
-    />
-  );
+/** A card's only step, in place of its line: what it is at, never the title again. */
+function StepNow({ step, title }: { step: OfferStep; title: string }) {
+  if (step.state !== "running") return <Step step={step.label === title ? { ...step, label: W.waiting } : step} />;
+  if (step.progress != null) return <Step step={step} />;
+  return <Live>{step.detail || (step.label === title ? W.working : step.label)}</Live>;
 }
 
 function Steps({ steps }: { steps: OfferStep[] }) {
@@ -165,7 +146,7 @@ function Steps({ steps }: { steps: OfferStep[] }) {
       {steps.map((step) => (
         <View key={step.id} style={s.step}>
           <Glyph><Mark state={step.state} /></Glyph>
-          <View style={s.fill}><Step step={step} /></View>
+          <View style={s.words}><Step step={step} /></View>
         </View>
       ))}
     </View>
@@ -215,23 +196,15 @@ function Step({ step }: { step: OfferStep }) {
   );
 }
 
-const DAY = space(8);
 const s = StyleSheet.create({
-  card: { marginTop: space(3), padding: space(3.5), gap: space(3), borderRadius: radius.surface, backgroundColor: color.fillSubtle, borderWidth: 1, borderColor: color.border },
+  card: { paddingHorizontal: space(4), paddingVertical: space(3.5), gap: space(3) },
   head: { flexDirection: "row", gap: space(3) },
-  tile: { width: space(8), height: space(8), borderRadius: radius.iconButton, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
-  fill: { flex: 1, minWidth: 0, gap: space(1) },
+  words: { flex: 1, minWidth: 0, gap: space(0.5) },
+  fill: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  title: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.semibold, color: color.foreground },
-  why: { fontSize: 15, lineHeight: 20, color: color.mutedForeground },
+  title: { fontSize: 16, lineHeight: 21, fontWeight: fontWeight.medium, color: color.foreground },
+  why: { fontSize: 14, lineHeight: 19, color: color.mutedForeground },
   hint: { fontSize: 13, lineHeight: 18, color: color.quietForeground },
-  field: { gap: space(1.5) },
-  label: { fontSize: 13, lineHeight: 18, color: color.mutedForeground },
-  value: { fontSize: 15, lineHeight: 20, color: color.foreground },
-  select: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(1.5), minHeight: touch, paddingHorizontal: space(3.5), borderRadius: radius.capsule, backgroundColor: color.fill },
-  days: { flexDirection: "row", justifyContent: "space-between" },
-  day: { width: DAY, height: DAY, borderRadius: radius.capsule, alignItems: "center", justifyContent: "center" },
-  dayText: { fontSize: 15, color: color.faintForeground },
   foot: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: space(2) },
   steps: { gap: space(2.5) },
   step: { flexDirection: "row", gap: space(2) },
@@ -242,7 +215,10 @@ const s = StyleSheet.create({
   act: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(3), paddingTop: space(1) },
   code: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: space(9), paddingHorizontal: space(3), borderRadius: radius.capsule, backgroundColor: color.fill },
   codeText: { fontFamily: mono, fontSize: 15, color: color.foreground },
-  past: { marginTop: space(2), gap: space(1) },
+  settled: { gap: space(2) },
+  pastRow: { paddingHorizontal: space(4), paddingVertical: space(3) },
+  past: { gap: space(1) },
+  under: { paddingLeft: 20 + space(2) },
   line: { flexDirection: "row", alignItems: "center", gap: space(2) },
   quiet: { fontSize: 13, lineHeight: 18, color: color.mutedForeground },
 });

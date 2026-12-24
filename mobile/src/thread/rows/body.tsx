@@ -32,7 +32,7 @@ import { ShellRow, ToolFixLine, ToolRow } from "./tool";
  * One item's row. `step` marks one of an opened group's steps, a command saying its line alone [D95]; `actions`
  * false keeps a final answer's marks off it, for the marks line under it to draw.
  */
-export function Body({ item, turn, step, actions = true, batch, results, pictures, used, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: Extract<Item, { kind: "team" }>[]; pictures?: Picture[]; /** What a turn's live row shows. */ used?: Used; /** The user's message with another right under it [D193]. */ under?: boolean }) {
+export function Body({ item, turn, step, actions = true, batch, results, pictures, used, under }: { item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" | "offer" }>[]; results?: Extract<Item, { kind: "team" }>[]; pictures?: Picture[]; /** What a turn's live row shows. */ used?: Used; /** The user's message with another right under it [D193]. */ under?: boolean }) {
   switch (item.kind) {
     case "group":
       return null;
@@ -54,7 +54,7 @@ export function Body({ item, turn, step, actions = true, batch, results, picture
     case "question":
       return <QuestionRow item={item} />;
     case "childAgent":
-      return <SubagentRow items={batch ?? [item]} />;
+      return <SubagentRow items={(batch as (typeof item)[] | undefined) ?? [item]} />;
     case "compaction":
       // Without a reported progress it draws as done (D71).
       return <Compaction id={item.turnId ? `${item.turnId}:${item.id}` : item.id} progress={item.progress} />;
@@ -71,7 +71,7 @@ export function Body({ item, turn, step, actions = true, batch, results, picture
     case "board":
       return <BoardRow item={item} />;
     case "offer":
-      return <OfferRow item={item} />;
+      return <OfferRow items={(batch as (typeof item)[] | undefined) ?? [item]} />;
     case "board_line":
       return <BoardLineRow item={item} />;
     case "overnight":

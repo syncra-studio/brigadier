@@ -1,11 +1,12 @@
 // The way back to a setup card that waits on the user, on the composer's rail while the card itself is scrolled away.
 import { type RefObject, useEffect, useState, useSyncExternalStore } from "react";
 
-import { offerWaits, useRaised } from "../../../shared/offer-state";
+import { OFFER_WORDS as W, offerWaits, useRaised } from "../../../shared/offer-state";
 import { store } from "../../../shared/store";
 import { WaitingRow } from "../components/composer/rail";
 import { showRow } from "../thread/place";
 import type { Source } from "../thread/thread";
+import { OfferMark } from "./look";
 
 /** The cards in view now, by offer. */
 const inView = store<ReadonlySet<string>>(new Set());
@@ -38,12 +39,14 @@ export function WaitingOffer({ session, source }: { session: string; source: Sou
   });
   // One a button put up comes into view.
   useRaised(session, items, (item) => item.n !== undefined && showRow(session, item.n));
-  // Its row's number, the first that waits out of view.
-  const n = items?.find((item) => item.kind === "offer" && offerWaits(item.offer) && !seen.has(item.offer.id))?.n;
+  // The first that waits out of view, and its row's number.
+  const card = items?.find((item) => item.kind === "offer" && offerWaits(item.offer) && !seen.has(item.offer.id));
+  const n = card?.n;
   const [shown, setShown] = useState<number>();
   useEffect(() => {
     const timer = setTimeout(() => setShown(n), n === undefined ? 0 : SETTLE_MS);
     return () => clearTimeout(timer);
   }, [n]);
-  return n !== undefined && shown === n ? <WaitingRow count={1} onShow={() => showRow(session, n)} /> : null;
+  if (card?.kind !== "offer" || n === undefined || shown !== n) return null;
+  return <WaitingRow count={1} card={{ badge: <OfferMark offer={card.offer} small />, words: `${card.offer.title} · ${W.waits}` }} onShow={() => showRow(session, n)} />;
 }
