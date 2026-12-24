@@ -1,8 +1,8 @@
-// A setup or suggestion card's details, one to a line: its name at the start, its value at the end. A press on one picks
+// A setup or suggestion card's details, each in its own box, short ones side by side where they fit. A press on one picks
 // in a sheet: a SwiftUI control hosted in the thread leaves its row as it scrolls.
 import { DatePicker, Host } from "@expo/ui/swift-ui";
 import { datePickerStyle, labelsHidden, tint } from "@expo/ui/swift-ui/modifiers";
-import { type ComponentRef, Fragment, useRef, useState } from "react";
+import { type ComponentRef, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, type TextInput, View } from "react-native";
 import type { OfferField } from "../../../../app/shared/offer";
 import { OFFER_WORDS as W, type OfferFields } from "../../../../app/shared/offer-state";
@@ -14,21 +14,11 @@ import { haptic } from "../../haptics";
 import { Card, Input } from "../../kit";
 import { ListRow } from "../../sheets/group";
 import { Sheet } from "../../sheets/Sheet";
-import { color, opacity, space, touch } from "../../theme";
+import { color, opacity, radius, space, text, touch } from "../../theme";
 import { RowIcon } from "./parts";
 
-export function Fields({ of, locked }: { of: OfferFields; locked: boolean }) {
-  return (
-    <View>
-      {of.asked.map((field) => (
-        <Fragment key={field.key}>
-          <View style={s.hair} />
-          <Field field={field} value={of.value(field)} onChange={(next) => of.set(field, next)} locked={locked} />
-        </Fragment>
-      ))}
-    </View>
-  );
-}
+export const Fields = ({ of, locked }: { of: OfferFields; locked: boolean }) =>
+  of.asked.length ? <View style={s.fields}>{of.asked.map((field) => <Field key={field.key} field={field} value={of.value(field)} onChange={(next) => of.set(field, next)} locked={locked} />)}</View> : null;
 
 type Control = { field: OfferField; value: string; onChange: (next: string) => void; locked: boolean };
 
@@ -47,10 +37,10 @@ const Name = ({ field }: { field: OfferField }) => (
   </View>
 );
 
-/** The whole line is the press. */
+/** The whole box is the press. */
 function Line({ field, shown, locked, onPress }: { field: OfferField; shown: string; locked: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${field.label}, ${shown}`} accessibilityHint={field.hint ?? undefined} accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [s.line, (pressed || locked) && { opacity: opacity.disabled }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${field.label}, ${shown}`} accessibilityHint={field.hint ?? undefined} accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [s.tile, s.line, (pressed || locked) && { opacity: opacity.disabled }]}>
       <Name field={field} />
       <View style={s.value}>
         <Text style={s.shown} numberOfLines={2}>{shown}</Text>
@@ -124,14 +114,14 @@ function Days({ field, value, onChange, locked }: Control) {
   );
 }
 
-/** Typed words: a short one at the line's end, several lines under their name. A press anywhere on it starts typing. */
+/** Typed words: a short one at the box's end, several lines under their name. A press anywhere on it starts typing. */
 function Words({ field, value, onChange, locked }: Control) {
   const long = field.type === "long";
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   // It keeps its own text while it's typed in: handed back on each key, a fast typist's letters land out of order.
   const [first] = useState(value);
   return (
-    <Pressable accessible={false} disabled={locked} onPress={() => input.current?.focus()} style={long ? s.long : s.line}>
+    <Pressable accessible={false} disabled={locked} onPress={() => input.current?.focus()} style={[s.tile, s.whole, !long && [s.line, s.typing]]}>
       <Name field={field} />
       <Input
         bare
@@ -152,17 +142,19 @@ function Words({ field, value, onChange, locked }: Control) {
 }
 
 const s = StyleSheet.create({
-  hair: { height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
-  // A finger's 44, and 8 clear of the next line's.
-  line: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space(3), minHeight: touch, marginVertical: space(1) },
-  long: { marginVertical: space(1), paddingTop: space(2.5) },
+  fields: { flexDirection: "row", flexWrap: "wrap", gap: space(2) },
+  tile: { flexGrow: 1, maxWidth: "100%", minHeight: touch, paddingHorizontal: space(3), paddingVertical: space(2), borderRadius: radius.control, backgroundColor: color.fill },
+  whole: { width: "100%" },
+  line: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space(3) },
+  // The field brings its own 44.
+  typing: { paddingVertical: 0 },
   name: { flexShrink: 1 },
-  label: { fontSize: 15, lineHeight: 20, color: color.foreground },
-  hint: { fontSize: 13, lineHeight: 18, color: color.quietForeground },
-  value: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space(1.5) },
-  shown: { flexShrink: 1, fontSize: 15, lineHeight: 20, textAlign: "right", color: color.mutedForeground },
+  label: { ...text.sm, color: color.mutedForeground },
+  hint: { ...text.xs, color: color.quietForeground },
+  value: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space(1) },
+  shown: { flexShrink: 1, fontSize: 15, lineHeight: 20, textAlign: "right", color: color.foreground },
   words: { flex: 1, minWidth: "45%" },
-  typed: { fontSize: 15, textAlign: "right", color: color.mutedForeground },
-  prose: { fontSize: 15, lineHeight: 20, maxHeight: 128, paddingTop: space(1), color: color.mutedForeground },
+  typed: { fontSize: 15, textAlign: "right", paddingVertical: 0 },
+  prose: { fontSize: 15, lineHeight: 20, maxHeight: 128, paddingTop: 0, paddingBottom: 0 },
   wheel: { alignItems: "center" },
 });

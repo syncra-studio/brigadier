@@ -9,7 +9,7 @@ import { Mic } from "../../../../app/ui/src/icons/browser";
 import { ClockFilled, PluginFilled, StickyNoteFilled } from "../../../../app/ui/src/icons/pins";
 import { PullRequestOpen } from "../../../../app/ui/src/icons/source";
 import { Sparkle } from "../../../../app/ui/src/icons/thread";
-import { color } from "../../theme";
+import { color, radius } from "../../theme";
 
 type Look = [icon: ComponentType<IconProps>, tone: string];
 const BROWSER: Look = [Globe, color.groupBlue!];
@@ -99,7 +99,7 @@ export function OfferMark({ offer, small = false }: { offer: Offer; small?: bool
 }
 
 const s = StyleSheet.create({
-  tile: { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  tile: { width: 36, height: 36, borderRadius: radius.control, alignItems: "center", justifyContent: "center" },
   small: { width: 20, height: 20, borderRadius: 5, alignItems: "center", justifyContent: "center" },
   logo: { backgroundColor: color.primary },
   image: { width: "100%", height: "100%" },
