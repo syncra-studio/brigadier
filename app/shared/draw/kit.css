@@ -1158,25 +1158,49 @@ i[class*="bg-"] {
   max-inline-size: calc(var(--spacing) * 80);
 }
 
-/* A finger needs more room, and iOS zooms into a field with smaller type. */
-@media (pointer: coarse) {
-  button:not(.segmented > *, th > *),
-  input:not([type="checkbox"], [type="radio"], [type="range"]),
-  select {
-    min-block-size: var(--spacing-control-lg);
-  }
-  .segmented > * {
-    min-block-size: var(--spacing-control-md);
-  }
-  /* A finger scrolls. */
-  [data-snap]::scroll-button(*) {
-    display: none;
-  }
-  input,
-  select,
-  textarea {
-    font-size: calc(var(--spacing) * 4);
-  }
+/* A finger's page (kit.js): each control is 44 px high and wide or more, 8 px from the next, and iOS zooms into a field
+   with smaller type. The parts of one segmented control stay joined. */
+:root[data-touch] :is(button, select, summary, .segmented > *, input:not([type="checkbox"], [type="radio"], .segmented *)) {
+  min-block-size: calc(var(--spacing) * 11);
+}
+:root[data-touch] :is(button:not([class*="bg-"]), summary, .segmented > *) {
+  min-inline-size: calc(var(--spacing) * 11);
+}
+:root[data-touch] :is(input, select, textarea) {
+  font-size: calc(var(--spacing) * 4);
+}
+:root[data-touch] summary {
+  padding-block: calc(var(--spacing) * 3);
+}
+:root[data-touch] [role="tablist"]:not(.segmented, [data-snap]) {
+  gap: calc(var(--spacing) * 2);
+}
+/* A tick's whole label is its button. */
+:where(:root[data-touch]) label:where(:has(> :is([type="checkbox"], [type="radio"]))),
+:where(:root[data-touch]) label.choice:not(:has(> img)) {
+  display: grid;
+  min-block-size: calc(var(--spacing) * 11);
+  grid-template-columns: auto 1fr;
+  grid-auto-flow: column;
+  align-content: center;
+}
+/* Its thumb is as wide as a finger; what shows of it is a circle, at the track's very ends too. */
+:root[data-touch] input[type="range"] {
+  margin-block: calc(var(--spacing) * -1) 0;
+  clip-path: inset(0 calc(var(--spacing) * 2));
+}
+:root[data-touch] input[type="range"]::-webkit-slider-thumb {
+  inline-size: calc(var(--spacing) * 11);
+  block-size: calc(var(--spacing) * 11);
+  border-radius: 0;
+  border-image-width: calc(var(--spacing) * 4.75) var(--container-reading);
+  background:
+    radial-gradient(circle, var(--color-toggle-on) calc(var(--spacing) * 3.5), transparent calc(var(--spacing) * 3.6)),
+    linear-gradient(to right, var(--color-toggle-on) calc(var(--spacing) * 5.5), var(--color-fill-hover) 0) center / auto calc(var(--spacing) * 1.5) no-repeat;
+}
+/* A finger scrolls. */
+:root[data-touch] [data-snap]::scroll-button(*) {
+  display: none;
 }
 @media (prefers-reduced-motion: reduce) {
   :not([data-snap]),

@@ -71,6 +71,8 @@ Never put there what the answer needs, nor a question a form sends.
 - It must fit any width from 320 to 1050 px, nothing cut off: no fixed width above 280 px, no vh, no position: fixed.
 - Every control has a <label>, every button words or an aria-label, every SVG role="img" and an aria-label. Real <button> and
   <input>, no clickable div, so all of it works by keyboard.
+- A finger presses it too: at least 44 by 44 px when narrow, 8 px to the next. The kit's controls are, if you leave them
+  their height and the room between them. A thin bar or a dot is no button: its whole line is.
 - A script that moves things by itself checks matchMedia("(prefers-reduced-motion: reduce)").matches and jumps to the end.
 - Never name a script's variable top, location, document or window: the script won't run.
 - Real content from the start. Short plain words. No emoji.
@@ -195,21 +197,24 @@ comes again: draw on that event.
 "How does a cache make the site faster?" The two ways lie on one scale, so the eye sees the answer; a press tells why.
 
 <style>
-  .way { display: grid; grid-template-columns: 5.5em 1fr; align-items: center; gap: 6px 12px }
-  .way button { justify-content: start; min-width: 0; height: 36px }
+  .way { display: grid; grid-template-columns: 5.5em 1fr 3.5em; align-items: center }
+  .way span { display: flex; gap: 2px }
 </style>
-<div class="way">
-  <b>First visit</b><div style="display: flex; gap: 2px">
-    <button class="bg-rest" style="flex: 40" aria-controls="why" data-why="The browser asks our server, 40 ms away.">Ask</button>
-    <button class="bg-1 on-color" style="flex: 310" aria-controls="why" data-why="The server reads the database and builds the page. This is the slow part.">Build the page, 310 ms</button></div>
-  <b>Next visits</b><div style="display: flex; gap: 2px">
-    <button class="bg-rest" style="flex: 40" aria-controls="why" data-why="The same trip to the server.">Ask</button>
-    <button class="bg-1" style="flex: 12" aria-label="Cache, 12 ms" aria-controls="why" data-why="The built page was kept, so it is only read: 12 ms."></button>
-    <span class="note" style="flex: 298; padding: 10px 8px">52 ms in all</span></div>
+<div class="columns">
+  <button class="choice way" aria-pressed="true" data-why="The server reads the database and builds the page. That is nearly all of the wait."><b>First visit</b>
+    <span><i class="bg-rest" style="flex: 40"></i><i class="bg-1" style="flex: 310"></i></span><small>350 ms</small></button>
+  <button class="choice way" aria-pressed="false" data-why="The built page was kept, so it is only read: 12 ms, and 40 to ask."><b>Next visits</b>
+    <span><i class="bg-rest" style="flex: 40"></i><i class="bg-1" style="flex: 12"></i><i style="flex: 298"></i></span><small>52 ms</small></button>
 </div>
-<p class="muted" id="why" aria-live="polite">Nearly all the wait is building the page. A cache builds it once.</p>
+<div class="row note"><span>Asking the server, grey</span><span>Making the page, blue</span></div>
+<p class="muted" id="why" aria-live="polite">The server reads the database and builds the page. That is nearly all of the wait.</p>
 <script>
-  addEventListener("click", ({ target }) => { const on = target.closest("[data-why]"); if (on) why.textContent = on.dataset.why; });
+  addEventListener("click", ({ target }) => {
+    const on = target.closest(".way");
+    if (!on) return;
+    for (const each of document.querySelectorAll(".way")) each.ariaPressed = each === on;
+    why.textContent = on.dataset.why;
+  });
 </script>
 
 8. BEFORE YOU REPLY
