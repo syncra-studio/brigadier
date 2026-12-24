@@ -24,6 +24,7 @@ import { ProjectBadge, SidebarMark } from "../lists/rows";
 import { notesAsk } from "../lists/Sessions";
 import { editFolder, foldLive } from "../lists/spaces";
 import { openPr } from "../prs/open";
+import { scheduledPage } from "../scheduled/open";
 import { sheet } from "../sheets/open";
 import { destination, openTerminal } from "../sheets/Tabs";
 import { readView } from "../site/read";
@@ -48,8 +49,7 @@ const ICON = "size-5 ";
 
 /**
  * How the phone shows and opens favorite `pin` of computer `pk`; null leaves it out: it's gone or can't be seen here, or
- * the phone has no page for it (Scheduled, Extensions, simulators, Home's tabs and the computer's own local pages).
- * Scheduled goes here once the phone has its page.
+ * the phone has no page for it (Extensions, simulators, Home's tabs and the computer's own local pages).
  */
 function placeOf(pin: Pin, pk: string, navigation: Navigation): Place | null {
   const held = computers.get()[pk];
@@ -62,6 +62,7 @@ function placeOf(pin: Pin, pk: string, navigation: Navigation): Place | null {
     const row = held.rows.find((each) => each.id === id);
     return row && ({ ...row, mac: pk } as Listed);
   };
+  if (pin.kind === "page" && pin.page === "scheduled") return { label: appPageInfo(pin.page).label, icon: <Clock className={`${ICON}text-group-teal`} />, open: () => (focus(pk), scheduledPage.set(true)) };
   if (pin.kind === "page") return pin.page === "notes" ? { label: appPageInfo(pin.page).label, icon: <StickyNote className={`${ICON}text-group-yellow`} />, open: () => (focus(pk), notesAsk.set(true)) } : null;
   if (pin.kind === "note") {
     if (pin.project && !held.projects.some((each) => each.id === pin.project)) return null;
