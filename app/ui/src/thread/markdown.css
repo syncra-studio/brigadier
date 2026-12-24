@@ -175,8 +175,11 @@
     }
   }
   /* A display formula, on its own line: a wide one scrolls sideways. */
+  & .formula-frame {
+    @apply relative my-3.5 first:mt-0 last:mb-0;
+  }
   & .formula {
-    @apply my-3.5 flex min-h-12 items-center overflow-x-auto overflow-y-hidden scroll-edge-fade-x py-1 first:mt-0 last:mb-0;
+    @apply flex min-h-12 items-center overflow-x-auto overflow-y-hidden scroll-edge-fade-x py-1;
     & > * {
       @apply mx-auto;
     }

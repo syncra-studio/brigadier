@@ -108,13 +108,13 @@ export function AppRow({ item }: { item: AppCard }) {
   else if (item.shown && at) page = <Page key={load} item={item} session={at.id} beside={at.asking} large={large} onLarge={show} onlyInline={() => setFits(false)} onOpened={() => setOpened(true)} onFailed={fail} />;
   return (
     <div className="py-1.5 text-chat">
-      <section aria-label={item.title} className="group/app flex w-full min-w-0 flex-col gap-3">
+      <section aria-label={item.title} className="flex w-full min-w-0 flex-col gap-2.5">
         <div className="flex items-start gap-4">
-          <h3 className="min-w-0 flex-1 text-chat-h3 font-semibold wrap-anywhere text-chat-foreground">
+          <h3 className="min-w-0 flex-1 text-base font-medium wrap-anywhere text-chat-foreground">
             {item.title} <span className="text-sm font-normal text-muted-foreground">{item.server}</span>
           </h3>
           {opened && fits && (
-            <TooltipIconButton tooltip={D.large} className="-my-1 opacity-0 group-focus-within/app:opacity-100 group-hover/app:opacity-100" onClick={() => show(true)}><Expand /></TooltipIconButton>
+            <TooltipIconButton tooltip={D.large} className="-my-1" onClick={() => show(true)}><Expand /></TooltipIconButton>
           )}
         </div>
         {page}

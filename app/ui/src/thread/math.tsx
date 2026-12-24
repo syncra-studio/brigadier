@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { displaySource } from "../../../shared/math";
 import { cx } from "../components/cx";
+import { Fold, FullView } from "./fold";
 
 type Katex = typeof import("katex").default;
 // Its script, style and fonts, loaded with the first formula a reply has; the next ones draw at once.
@@ -40,9 +41,11 @@ function Drawing({ html }: { html: string }) {
 
 /**
  * A formula, drawn; its plain source until its package is in, or when it can't be drawn. Its source lies unseen over
- * the drawing, so a selection, however it's copied or quoted, has the formula as it was written.
+ * the drawing, so a selection, however it's copied or quoted, has the formula as it was written. `keep`: on its own
+ * line, a tall one cut.
  */
-export function Formula({ tex, source, display = false }: { tex: string; source?: string; display?: boolean }) {
+export function Formula({ tex, source, keep }: { tex: string; source?: string; keep?: string }) {
+  const display = keep !== undefined;
   const [, setLoaded] = useState(!!katex);
   useEffect(() => {
     if (!katex) void load().then(() => setLoaded(true));
@@ -60,13 +63,20 @@ export function Formula({ tex, source, display = false }: { tex: string; source?
         </span>
       </span>
     );
-  return display ? <div className="formula">{formula}</div> : formula;
+  if (!display) return formula;
+  return (
+    <div className="formula-frame">
+      <Fold keep={keep} corner={<FullView title="Formula"><div className="markdown min-h-0 flex-1 overflow-auto px-5 pb-5"><div className="formula">{formula}</div></div></FullView>}>
+        <div className="formula">{formula}</div>
+      </Fold>
+    </div>
+  );
 }
 
 /** A display formula still being written, in the room a short one takes. */
 export function FormulaComing() {
   return (
-    <div className="formula">
+    <div className="formula-frame formula">
       <span className="shimmer text-sm">Writing the formula</span>
     </div>
   );

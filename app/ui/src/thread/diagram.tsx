@@ -1,7 +1,8 @@
 import DOMPurify from "dompurify";
 import { useEffect, useRef, useState } from "react";
 
-import { COPY_PICTURE, copyWords, DOWNLOAD, DRAWING_DIAGRAM, ENLARGE, languageName, sourceWords, undrawnWords } from "../../../shared/code";
+import { COPY_PICTURE, copyWords, DOWNLOAD, DRAWING_DIAGRAM, languageName, sourceWords, undrawnWords } from "../../../shared/code";
+import { DRAW_WORDS as D } from "../../../shared/draw";
 import { fixedColors } from "../../../shared/markdown";
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
@@ -10,7 +11,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { copyImage, downloadImage } from "../components/image-save";
 import { viewImage } from "../components/image-viewer";
 import { Code, DownloadSimple, Expand, ImageSquare, Nodes } from "../icons";
-import { LOOKS } from "./code";
+import { LOOKS, PRESSED } from "./code";
 import { QUIET } from "./code-tools";
 import { useKept } from "./kept";
 
@@ -41,8 +42,9 @@ async function draw(code: string, keep: string, font: string): Promise<Drawn> {
 }
 
 /**
- * A Mermaid fence drawn as its diagram, on the code card, with its code a click away, copy, a picture and enlarge; one
- * that can't be drawn says why over its code [D53]. Still being written (`live`), quiet words hold a short one's room.
+ * A Mermaid fence drawn small as its diagram, on the code card, a click on it opening the full view, with its code, copy
+ * and a picture; one that can't be drawn says why over its code [D53]. Still being written (`live`), quiet words hold a
+ * short one's room.
  */
 export function Diagram({ code, keep, live: writing }: { code: string; keep: string; live: boolean }) {
   const box = useRef<HTMLDivElement>(null);
@@ -96,16 +98,16 @@ export function Diagram({ code, keep, live: writing }: { code: string; keep: str
               </>
             )}
             {!error && (
-              <TooltipIconButton tooltip={sourceWords(shown)} pressed={shown} size={frame.button} className="aria-pressed:bg-fill-subtle aria-pressed:text-foreground" onClick={() => setShown(!shown)}>
+              <TooltipIconButton tooltip={sourceWords(shown)} pressed={shown} size={frame.button} className={shown ? PRESSED : QUIET} onClick={() => setShown(!shown)}>
                 <Code />
               </TooltipIconButton>
             )}
+            <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true)} size={frame.button} className={cx(!source && QUIET)} />
             {svg && !shown && (
-              <TooltipIconButton tooltip={ENLARGE} size={frame.button} onClick={enlarge}>
+              <TooltipIconButton tooltip={D.large} size={frame.button} onClick={enlarge}>
                 <Expand />
               </TooltipIconButton>
             )}
-            <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true)} size={frame.button} />
           </div>
         )}
       </div>
@@ -115,9 +117,9 @@ export function Diagram({ code, keep, live: writing }: { code: string; keep: str
           <code>{code}</code>
         </pre>
       ) : svg ? (
-        <div className="diagram-room cursor-zoom-in overflow-x-auto" onClick={enlarge} dangerouslySetInnerHTML={{ __html: svg }} />
+        <div className="diagram-room cursor-zoom-in" onClick={enlarge} dangerouslySetInnerHTML={{ __html: svg }} />
       ) : (
-        <div className="diagram-room items-center justify-center">
+        <div className="diagram-room">
           <span className="shimmer text-sm">{DRAWING_DIAGRAM}</span>
         </div>
       )}

@@ -369,7 +369,7 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
     const { text, tail } = written.current;
     // Without the marks of the quote or list it stands in.
     const source = writtenMath(text.slice(start?.offset, end?.offset)).replace(/^[ \t>]+/gm, "");
-    return <Table source={source} live={tail && (end?.offset ?? 0) >= text.trimEnd().length}>{children}</Table>;
+    return <Table source={source} live={tail && (end?.offset ?? 0) >= text.trimEnd().length} keep={`${keep}:${start?.offset ?? 0}`}>{children}</Table>;
   },
   ...(chip && {
     // A chip typed between backticks still shows as itself, as the old app lifted it out of the code.
@@ -406,7 +406,7 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
     // Words to paste somewhere are a writing card in the reply's own font [D520].
     if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} keep={at} live={live} />;
     if (fence.kind === "diagram") return <Diagram code={said} keep={at} live={live} />;
-    if (fence.kind === "math") return live ? <FormulaComing /> : <Formula tex={said} display />;
+    if (fence.kind === "math") return live ? <FormulaComing /> : <Formula tex={said} keep={at} />;
     // The words after a fence's language name what it is: a draft's destination, a diff's file [D477].
     const Icon = FENCE_ICONS[language] ?? Code;
     const title = fence.title ? (
