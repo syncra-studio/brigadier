@@ -332,19 +332,10 @@ impl Thread {
 /// cards, thinking, what nobody sees. Never the user's words, a question, an approval or a mockup:
 /// text after those is a reply of its own.
 fn passes(row: &Value) -> bool {
-    row["hidden"] == true
+    (row["hidden"] == true || row["kind"] == "app")
         || matches!(
             row["kind"].as_str(),
-            Some(
-                "reasoning"
-                    | "compaction"
-                    | "line"
-                    | "notice"
-                    | "switch"
-                    | "a2ui"
-                    | "app"
-                    | "drawing"
-            )
+            Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui" | "drawing")
         )
         || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
 }
