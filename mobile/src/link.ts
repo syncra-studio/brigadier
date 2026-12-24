@@ -225,8 +225,9 @@ function make(pk: string) {
       const n = stream, mine = ++heartbeat, before = received;
       const current = () => mine === heartbeat && n === stream && hushedUntil(pk) !== Infinity;
       const silent = () => current() && before === received;
-      // Even a ping 15 s into a silent relay should start recovery by 20 s. Spread the first opens too.
       const relay = ways.get()[pk]?.via === "relay";
+      // A ping queued behind an upload needs the full timeout even on a healthy relay.
+      const timeout = relay && !race && !pending.size ? 4000 + Math.random() * 1000 : 10_000;
       checking = !!race;
       if (race) setTimeout(() => silent() && race(silent), 1500);
       try {
@@ -240,7 +241,7 @@ function make(pk: string) {
             silentRelay = relay && r.error === "timeout";
             close(n, true);
           }
-        }, relay && !race ? 4000 + Math.random() * 1000 : 10_000);
+        }, timeout);
       } catch {
         close(n, true);
       }
