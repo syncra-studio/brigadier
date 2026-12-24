@@ -1,6 +1,6 @@
 import { type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
-import { APP_WORDS as A, type AppCard } from "../../../shared/app-card";
+import { APP_WORDS as A, type AppCard, pageAsks } from "../../../shared/app-card";
 import { DRAW_WORDS as D } from "../../../shared/draw";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
@@ -18,9 +18,11 @@ const Quiet = ({ children }: { children: ReactNode }) => (
 );
 
 /** One load of the page, sealed in its frame, with what stops its calls under it. */
-function Page({ item, session, large, onLarge, onlyInline, onOpened, onFailed }: {
+function Page({ item, session, beside, large, onLarge, onlyInline, onOpened, onFailed }: {
   item: AppCard;
   session: string;
+  /** It asks in a chat beside the open one. */
+  beside?: boolean;
   large: boolean;
   onLarge: (open: boolean) => void;
   onlyInline: () => void;
@@ -34,10 +36,8 @@ function Page({ item, session, large, onLarge, onlyInline, onOpened, onFailed }:
   useEffect(() => page.place(large), [page, large]);
   useEffect(() => page.stop, [page]);
   // Its question to the user is in the composer's place, which the large view covers.
-  const asking = useSyncExternalStore(threadSource.subscribe, () => {
-    const open = threadSource.get();
-    return open?.id === session && (open.approvals ?? []).some((each) => each.action === "app");
-  });
+  const here = useSyncExternalStore(threadSource.subscribe, () => threadSource.get()?.id === session && pageAsks(threadSource.get()));
+  const asking = here || beside;
   const shrink = useEffectEvent(() => onLarge(false));
   useEffect(() => {
     if (asking) shrink();
@@ -101,7 +101,7 @@ export function AppRow({ item }: { item: AppCard }) {
   let page = <Room words={A.opening(item.title)} />;
   if (broken) page = <Quiet>{A.silent}<Button variant="link-blue" size="inline" onClick={again}>{D.retry}</Button></Quiet>;
   else if (item.shown && at?.offline && !opened) page = <Quiet>{A.reconnect}</Quiet>;
-  else if (item.shown && at) page = <Page key={load} item={item} session={at.id} large={large} onLarge={show} onlyInline={() => setFits(false)} onOpened={() => setOpened(true)} onFailed={fail} />;
+  else if (item.shown && at) page = <Page key={load} item={item} session={at.id} beside={at.asking} large={large} onLarge={show} onlyInline={() => setFits(false)} onOpened={() => setOpened(true)} onFailed={fail} />;
   return (
     <div className="py-1.5 text-chat">
       <section aria-label={item.title} className="group/app flex w-full min-w-0 flex-col gap-3">

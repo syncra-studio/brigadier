@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { pageAsks } from "../../../shared/app-card";
 import { ParentName } from "../components/thread/cards";
 import { ask, type Row, sideSource, useDaemonStatus, useRow, useThreadId, view } from "../daemon";
 import { useFamilyRows, useRowsOf } from "../daemon-hooks";
@@ -289,7 +290,8 @@ function WorkerView({ worker, owner }: { worker: Worker; owner: string }) {
   // A message on its way shows under its thread until Rust's has it, Try again if refused [D108].
   const sending = useSending(worker.id);
   const arriving = useArriving(worker.id, answered);
-  const workerCtx = useMemo(() => ({ id: worker.id, offline: daemon === null }), [worker.id, daemon]);
+  const asking = pageAsks(shown);
+  const workerCtx = useMemo(() => ({ id: worker.id, offline: daemon === null, asking }), [worker.id, daemon, asking]);
   return (
     <section aria-label={`Worker: ${worker.name}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkerHeader

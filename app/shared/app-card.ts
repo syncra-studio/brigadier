@@ -15,6 +15,9 @@ export type AppCard = {
   failed?: string;
 };
 
+/** Whether a page's call waits on the user's yes in this chat. */
+export const pageAsks = (session: { approvals?: { action?: string }[] } | null | undefined): boolean => (session?.approvals ?? []).some((each) => each.action === "app");
+
 export const APP_WORDS = {
   opening: (title: string) => `Opening ${title}…`,
   failed: (title: string) => `${title} didn’t work this time.`,
