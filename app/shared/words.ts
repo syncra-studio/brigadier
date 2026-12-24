@@ -497,4 +497,4 @@ export const NO_TURN_WORDS = {
 export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "This kind of file has no lines to compare", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
 export const couldntReadDiff = (error: string) => `Couldn't read this diff: ${error}`;
 /** A row from a computer yet to update, which sends no words for it. */
-export const OLD_WIDGET = "An old widget was here.";
+export const OLD_WIDGET = "Update Brigadier on your computer to see this widget.";
