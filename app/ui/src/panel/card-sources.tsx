@@ -1,21 +1,77 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, MenuRow } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
 import { threadSource } from "../daemon";
-import { Link, Mcp, Paperclip, Plus, ToolsSkills } from "../icons";
+import { Link, Mcp, Paperclip, Plus, ToolsSkills, X } from "../icons";
 import { Plugin } from "../icons/settings";
-import { run } from "../onboarding/api";
+import { run, store } from "../onboarding/api";
 import { attachInto, chipInto } from "../session/files";
 import type { Item as PluginItem } from "../settings/plugins";
 import { openExtensions } from "../settings/plugins-nav";
+import { showSummary } from "../shell/summary-pane";
 import { openTab } from "../shell/tab-store";
-import type { Item } from "../thread/item";
-import { shownLink, sourcesOf } from "../../../shared/session/sources";
+import type { Item, Turn } from "../thread/item";
+import { type PageSource, shownLink, siteOf, SOURCE_WORDS, sourcesOf } from "../../../shared/session/sources";
 import { CardSection } from "./card";
 import { Line, Rows } from "./source/rows";
 
 const NONE: readonly Item[] = [];
+const NO_TURNS: readonly Turn[] = [];
+
+/** The reply whose sources a chat's Sources shows, by its turn, till closed or its chat is left; `n` counts its presses. */
+const focused = store<{ owner: string; turn: string; n: number } | null>(null);
+let presses = 0;
+export function openSources(owner: string, turn: string): void {
+  focused.set({ owner, turn, n: ++presses });
+  showSummary(owner);
+}
+
+const PageLine = ({ owner, url }: { owner: string; url: string }) => (
+  <Line icon={<Link className="text-muted-foreground" />} title={url} onClick={() => openTab(owner, "browser", url)}>
+    {shownLink(url)}
+  </Line>
+);
+
+const GroupTitle = ({ children }: { children: string }) => <h4 className="px-2 pt-1.5 pb-0.5 text-xs text-faint-foreground">{children}</h4>;
+
+/** One reply's sources, with what is known of each page: the links it gives, then apart from them what the agent only opened. */
+function ReplySources({ owner, sources }: { owner: string; sources: readonly PageSource[] }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => root.current?.closest("section")?.scrollIntoView({ block: "nearest" }), []);
+  const group = (title: string, pages: readonly PageSource[]) =>
+    pages.length > 0 && (
+      <>
+        <GroupTitle>{title}</GroupTitle>
+        <Rows items={pages} fold={5}>
+          {({ url, title: name, snippet }) => (
+            <button key={url} type="button" title={url} onClick={() => openTab(owner, "browser", url)} className="flex w-full min-w-0 cursor-pointer flex-col rounded-row px-2 py-1 text-start hover:bg-fill focus-visible:focus-ring">
+              <span className="line-clamp-2 text-label wrap-anywhere">{name || shownLink(url)}</span>
+              {name && <span className="truncate text-xs text-muted-foreground">{siteOf(url)}</span>}
+              {snippet && <span className="line-clamp-2 text-xs text-faint-foreground wrap-anywhere">{snippet}</span>}
+            </button>
+          )}
+        </Rows>
+      </>
+    );
+  return (
+    <CardSection
+      title={SOURCE_WORDS.reply}
+      fold="reply-sources"
+      unfolded
+      end={
+        <TooltipIconButton tooltip={SOURCE_WORDS.all} size="icon-xs" className="text-muted-foreground hover:text-foreground" onClick={() => focused.set(null)}>
+          <X />
+        </TooltipIconButton>
+      }
+    >
+      <div ref={root} className="flex min-w-0 flex-col">
+        {group(SOURCE_WORDS.cited, sources.filter((source) => source.cited))}
+        {group(SOURCE_WORDS.opened, sources.filter((source) => !source.cited))}
+      </div>
+    </CardSection>
+  );
+}
 
 /**
  * Sources [D146 D153 D154 D155]: a row a link, opening in a browser tab, and a row a plugin the session
@@ -25,12 +81,18 @@ const NONE: readonly Item[] = [];
 export function SourcesCard({ owner }: { owner: string }) {
   const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
   const items = session?.id === owner ? session.items : NONE;
-  const sources = useMemo(() => sourcesOf(items), [items]);
+  const turns = session?.id === owner ? session.turns : NO_TURNS;
+  const { cited, others, plugins: called } = useMemo(() => sourcesOf(items, turns), [items, turns]);
+  const focus = focused.use();
   const [plugins, setPlugins] = useState<PluginItem[] | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  if (sources.length === 0) return null;
-  const linkCount = sources.filter((source) => source.kind === "link").length;
-  const toolCount = sources.length - linkCount;
+  // Leaving the chat goes back to all of it.
+  useEffect(() => () => void (focused.get()?.owner === owner && focused.set(null)), [owner]);
+  const reply = focus?.owner === owner ? turns.find((turn) => turn.id === focus.turn)?.sources : undefined;
+  if (focus && reply) return <ReplySources key={focus.n} owner={owner} sources={reply} />;
+  const linkCount = cited.length + others.length;
+  const toolCount = called.length;
+  if (linkCount + toolCount === 0) return null;
   const foldedSummary = [
     linkCount > 0 && `${linkCount} ${linkCount === 1 ? "link" : "links"}`,
     toolCount > 0 && `${toolCount} ${toolCount === 1 ? "tool" : "tools"}`,
@@ -64,19 +126,22 @@ export function SourcesCard({ owner }: { owner: string }) {
   );
   return (
     <>
-      <CardSection title="Sources" fold="sources" startsFolded count={sources.length} foldedSummary={foldedSummary} end={add}>
-        <Rows items={sources} fold={3}>
-          {(source) =>
-            source.kind === "link" ? (
-              <Line key={source.url} icon={<Link className="text-muted-foreground" />} title={source.url} onClick={() => openTab(owner, "browser", source.url)}>
-                {shownLink(source.url)}
-              </Line>
-            ) : (
-              <Line key={source.name} icon={source.kind === "server" ? <Mcp className="text-muted-foreground" /> : <ToolsSkills className="text-muted-foreground" />} onClick={() => openExtensions()}>
-                {source.name}
-              </Line>
-            )
-          }
+      <CardSection title="Sources" fold="sources" startsFolded count={linkCount + toolCount} foldedSummary={foldedSummary} end={add}>
+        {/* The links its replies give, apart from the rest. */}
+        {cited.length > 0 && others.length > 0 && <GroupTitle>{SOURCE_WORDS.citedAll}</GroupTitle>}
+        <Rows items={cited} fold={3}>
+          {({ url }) => <PageLine key={url} owner={owner} url={url} />}
+        </Rows>
+        {cited.length > 0 && others.length > 0 && <GroupTitle>{SOURCE_WORDS.others}</GroupTitle>}
+        <Rows items={others} fold={3}>
+          {({ url }) => <PageLine key={url} owner={owner} url={url} />}
+        </Rows>
+        <Rows items={called} fold={3}>
+          {({ kind, name }) => (
+            <Line key={name} icon={kind === "server" ? <Mcp className="text-muted-foreground" /> : <ToolsSkills className="text-muted-foreground" />} onClick={() => openExtensions()}>
+              {name}
+            </Line>
+          )}
         </Rows>
       </CardSection>
       <input

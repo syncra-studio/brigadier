@@ -121,6 +121,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("from", &num)?;
             copy("to", &num)?;
             copy("side", &|v| v.is_boolean())?;
+            out.insert("phone".into(), true.into());
             &["from", "to", "side"]
         }
         "thread_older" | "thread_around" | "thread_find" => {
@@ -128,6 +129,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
                 copy(key, &num)?;
             }
             copy("query", &text)?;
+            out.insert("phone".into(), true.into());
             &["before", "after", "n", "limit", "query"]
         }
         "mention" => super::lookup::mention(cx, req, &mut out)?,

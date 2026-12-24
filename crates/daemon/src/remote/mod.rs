@@ -99,7 +99,7 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub(super) use bridge::Device;
-pub(super) use lookup::lookup as paths;
+pub(super) use lookup::{lookup as paths, results};
 
 type Lookup = dyn Fn(&str) -> Option<Value> + Send + Sync;
 

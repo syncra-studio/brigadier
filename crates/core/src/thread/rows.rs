@@ -149,6 +149,7 @@ impl Thread {
             "tool_done" => {
                 if let Some(parent) = item["parent"].as_str() {
                     if let Some(at) = self.row_of(&turn, parent) {
+                        self.sub_made(at, item);
                         self.sub_done(at, item, ts);
                     }
                     return;
@@ -170,6 +171,9 @@ impl Thread {
                         row["output"] = item["output"].clone();
                         row["exitCode"] = item["exit"].clone();
                         row["endedAt"] = ended.into();
+                        if item["pages"].is_array() {
+                            row["pages"] = item["pages"].clone();
+                        }
                     }
                     "fileChange" if item["changes"].as_array().is_some_and(|c| !c.is_empty()) => {
                         row["changes"] = item["changes"].clone();

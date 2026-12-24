@@ -138,8 +138,10 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
         <>
         {item.final && <Said backend={turn?.backend} />}
         <AssistantMessage
+          id={item.id}
           text={shaped}
           final={actions && item.final === true}
+          turn={turn}
           time={item.sentAt}
           fork={fork}
           older={older}

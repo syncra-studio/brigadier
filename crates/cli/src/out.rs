@@ -30,7 +30,9 @@ pub(crate) fn thread(data: &Path, id: &str) -> io::Result<Value> {
     let child = (thread.status_fold().child.as_ref()).filter(|c| !c.exited);
     let alive = child.is_some_and(|c| procs::same_in(&procs::all(), c.pid, c.start_us).is_some());
     thread.sync_setup(setup, alive);
-    Ok(thread.session(id, "", None, None))
+    let mut page = thread.session(id, "", None, None);
+    crate::made::live(data, id, &mut page);
+    Ok(page)
 }
 
 /// `read <id> [--follow] [--hash] [--tail N]`: a session's items, one a line.

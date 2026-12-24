@@ -14,6 +14,8 @@ export const system = {
   /** With its default app, or the one named: whether it opened. */
   open: (at: string, app?: string) => ask<boolean>("open", at, app),
   reveal: (at: string) => ask<boolean>("reveal", at),
+  /** A copy of it where the user picks: false if it couldn't be made. */
+  save: (at: string) => ask<boolean>("save", at),
   /** Quick Look's own window, on a Mac. */
   look: (at: string) => ask<boolean>("look", at),
   /** The address of an HTML file as a page. */

@@ -7,7 +7,7 @@ import { readFrom, sourceArgs, useGit } from "../panel/git";
 import { leaveNight, useNight } from "../panel/open";
 import { HOME, openFile, setTabScope } from "../shell/tab-store";
 import { ReviewTab } from "./review-tab";
-import { captured, type FileContents, type PatchContents, type Review, type ReviewFile, type ReviewScope } from "./types";
+import { askedScope, captured, type FileContents, type PatchContents, type Review, type ReviewFile, type ReviewScope } from "./types";
 
 /**
  * The Review tab on Rust's git [D1035, D1036]: the scope's files and counts first, then each file's patch, a large
@@ -132,10 +132,10 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
     panel.current?.querySelector(`[data-slot="review-file"][data-path="${CSS.escape(target)}"]`)?.scrollIntoView({ block: "start" });
   }, [review, contents, target]);
 
-  // A morning opened its night, or something else the tab's own.
+  // A morning opened its night, an answer its turn, or something else the tab's own.
   useEffect(() => {
     if (night) show(night);
-    else if (scope.startsWith("night:")) show(fits(own));
+    else if (askedScope(scope)) show(fits(own));
   }, [night]);
 
   // Another scope's diff isn't shown under this one's loading or error.

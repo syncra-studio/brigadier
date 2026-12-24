@@ -10,7 +10,7 @@ import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 
 import { handleFromApp } from "./browser/appPage";
-import { openers, ranged } from "./captures";
+import { openers, ranged, saveAs } from "./captures";
 import { BrowserWindow, nativeImage, shell } from "electron";
 
 /*
@@ -151,13 +151,17 @@ function servePages(): Promise<Server> {
 }
 
 export function serveFiles(): void {
-  handleFromApp("file", async (event, what: "address" | "picture" | "apps" | "open" | "reveal" | "look" | "page", at: string, app?: string) => {
+  handleFromApp("file", async (event, what: "address" | "picture" | "apps" | "open" | "reveal" | "look" | "save" | "page", at: string, app?: string) => {
     if (typeof at !== "string" || !path.isAbsolute(at)) throw new Error("Not a file's path.");
     if (!existsSync(at)) return null;
     if (what === "address") return `/file/${files.of(at)}/${encodeURIComponent(path.basename(at))}`;
     if (what === "picture") return picture(at);
     if (what === "apps") return (await openers(at)).map(({ name, icon }) => ({ name, icon: icon && !icon.isEmpty() ? icon.toDataURL({ scaleFactor: 2 }) : null }));
     if (what === "reveal") return (shell.showItemInFolder(at), true);
+    if (what === "save") {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      return window !== null && saveAs(window, at).then(() => true, () => false);
+    }
     if (what === "look") return (BrowserWindow.fromWebContents(event.sender)?.previewFile(at), true);
     if (what === "open") {
       if (app === undefined) return (await shell.openPath(at)) === "";

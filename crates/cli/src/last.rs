@@ -1,6 +1,6 @@
 //! `brigadier source <id> review last` and `review-file last <before> <after> <path> [<from>]`:
 //! Review's Last turn [D1000, D1035, D1192], or a finished night's with `night:<since>-<at>` for `last`,
-//! a folder chat's in all its repos;
+//! a folder chat's in all its repos, or an earlier turn's with `turn:<first>[/<last>]`;
 //! and the brief every review carries, risky files and the session's last test or build run
 //! [D1188, D1213].
 
@@ -17,6 +17,12 @@ fn night(scope: &str) -> Option<u64> {
     since.parse().ok()
 }
 
+/// One turn's scope, `turn:<first>[/<last>]`: the first and last of the turns its block took.
+fn turn(scope: &str) -> Option<(&str, &str)> {
+    let ids = scope.strip_prefix("turn:")?;
+    Some(ids.split_once('/').unwrap_or((ids, ids)))
+}
+
 /// Whether another session works in this folder: what it changes is in the diff too [D1078]. The
 /// agent that tries a night's result changes nothing.
 fn shared(data: &Path, id: &str, checkout: &git::Checkout) -> bool {
@@ -30,7 +36,10 @@ pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
     let word = |i: usize| args.get(at + i).map(String::as_str);
     let scope = word(1).unwrap_or_default();
     let since = night(scope);
-    if (scope != "last" && since.is_none()) || !matches!(word(0), Some("review" | "review-file")) {
+    let one = turn(scope);
+    if (scope != "last" && since.is_none() && one.is_none())
+        || !matches!(word(0), Some("review" | "review-file"))
+    {
         return Ok(None);
     }
     let none = |why: &str| {
@@ -83,7 +92,11 @@ pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
     let f = brigadier_core::fold(&spec.dir, true)?.fold;
     let moments = match since {
         Some(since) => last::night(&spec, Some(&checkout), scope, since),
-        None => last::of(&spec, &f, &checkout).map(|turn| vec![turn]),
+        None => match one {
+            Some(ids) => last::turn(&spec, &f, &checkout, scope, ids),
+            None => last::of(&spec, &f, &checkout),
+        }
+        .map(|turn| vec![turn]),
     };
     let mut review = match moments {
         Ok(parts) => last::list(&parts)?,

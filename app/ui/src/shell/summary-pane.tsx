@@ -102,6 +102,13 @@ const toggle = (owner: string) => {
   else setPinned(!card.pinned);
 };
 
+/** Shows the card whatever its layout, for what a press elsewhere has to show in it. */
+export const showSummary = (owner: string) => {
+  const card = cardOf(owner);
+  if (card.layout === "float") setCard(owner, { floating: true });
+  else if (card.layout !== null && !card.pinned) setPinned(true);
+};
+
 /** Whether `owner` has the card: every session but an archived one, whose worktree went with it by design: its page has
  *  Restore, its card would only say "gone" [D180]. None for New chat. */
 export function useHasSummary(owner: string): boolean {

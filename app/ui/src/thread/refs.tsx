@@ -26,7 +26,7 @@ import { commandsByLabel, hitOf, lineOf, prNumber, SESSION_ID } from "../../../s
 
 // Each read of an image's copy gets its own address: the copy's may hold a newer picture.
 let peeks = 0;
-type Hit = { path: string; at: string; folder: boolean; image: boolean; outside?: boolean };
+export type Hit = { path: string; at: string; folder: boolean; image: boolean; outside?: boolean };
 const RefsContext = createContext<((word: string, label?: ReactNode, plain?: ReactNode) => ReactNode) | null>(null);
 const PATH_BATCH = 200;
 const askedFor = new Map<string, Set<string>>();
@@ -71,7 +71,7 @@ function SessionRef({ id, plain, chip }: { id: string; plain: ReactNode; chip: (
  * A file link's click, the same in a lead's thread and a worker's [D290]: an image, wherever it is, in the viewer;
  * any other file or folder outside the checkout in Finder; one in it in a preview tab.
  */
-function openHit(owner: string, hit: Hit, line?: number) {
+export function openHit(owner: string, hit: Hit, line?: number) {
   const failed = (reply: Record<string, any>) => !reply.ok && showToast(String(reply.error ?? `Couldn't open ${hit.path}`), { tone: "error" });
   const reveal = () => void daemonRun(["attach", owner, "reveal", hit.at]).then(failed);
   if (hit.image) {

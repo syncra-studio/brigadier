@@ -12,7 +12,7 @@ import { useKept } from "../thread/kept";
 import { BriefStrip, noTurnWords } from "./brief";
 import type { LineRange } from "./diff-view";
 import { FileSection, type OpenIn } from "./file-section";
-import type { DiffComment, FileContents, PatchContents, Review, ReviewFile, ReviewScope } from "./types";
+import { askedScope, type DiffComment, type FileContents, type PatchContents, type Review, type ReviewFile, type ReviewScope } from "./types";
 
 /**
  * The Review tab (old ReviewTab), a main-area tab (D1032): a scope's diffs, each file under a sticky header, unified
@@ -95,8 +95,9 @@ export function ReviewTab(props: ReviewTabProps) {
     if (loading || !connected) return;
     for (const file of files) if (!file.binary && expanded.has(file.path) && !contents.has(file.path)) props.onLoad(file.path);
   }, [review, contents, loading, connected, expanded]);
-  // A night is offered where its morning opened it.
-  const scopes = scope.startsWith("night:") ? [{ value: scope, label: () => "Overnight" }, ...SCOPES] : SCOPES;
+  // A night is offered where its morning opened it, a turn where its answer did.
+  const asked = askedScope(scope);
+  const scopes = asked ? [{ value: scope, label: () => asked }, ...SCOPES] : SCOPES;
   const label = scopes.find((entry) => entry.value === scope)?.label(review?.base ?? null);
 
   return (

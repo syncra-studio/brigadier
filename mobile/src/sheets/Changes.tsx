@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
 import { branchSince, couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_SCOPES, REVIEW_WORDS } from "../../../app/shared/words";
-import { briefFacts, captured, type Review as Shared, type ReviewScope } from "../../../app/shared/review";
+import { askedScope, briefFacts, captured, type Review as Shared, type ReviewScope } from "../../../app/shared/review";
 import { Branch, ChevronLeft } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { forMac } from "../compose/state";
@@ -86,7 +86,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
       clearTimeout(retryTimer);
     };
   }, [id, scope, reads]);
-  const label = (value: Scope) => (value.startsWith("night:") ? "Overnight" : value === "branch" ? branchSince(review?.base ?? null) : REVIEW_SCOPES[value as keyof typeof REVIEW_SCOPES]);
+  const label = (value: Scope) => (askedScope(value) ?? (value === "branch" ? branchSince(review?.base ?? null) : REVIEW_SCOPES[value as keyof typeof REVIEW_SCOPES]));
   const open = file && review;
   const brief = review && !review.none && (
     <View style={st.facts}>
@@ -114,7 +114,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
             <Text style={group.backText}>All files</Text>
           </Pressable>
         ) : (
-          <Select label="Compare" value={scope} options={(scope.startsWith("night:") ? [scope, ...SCOPES] : SCOPES).map((value) => ({ value, label: label(value) }))} onChange={setScope} />
+          <Select label="Compare" value={scope} options={(askedScope(scope) ? [scope, ...SCOPES] : SCOPES).map((value) => ({ value, label: label(value) }))} onChange={setScope} />
         )}
         {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
         {open ? (

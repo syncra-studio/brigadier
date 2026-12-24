@@ -1,6 +1,6 @@
 //! A turn as its stream reads: which inputs it took, and how it ended.
 
-use super::super::{Event, classify, s, uuid_of};
+use super::super::{Event, classify, pages, s, uuid_of};
 use super::{commands, control, models, tools};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -326,7 +326,14 @@ pub(super) fn parse_with(line: &str, state: &mut Value) -> Vec<Event> {
                     Value::Null => &v["toolUseResult"],
                     r => r,
                 };
-                tools::tool_end(b, result, parent.clone())
+                let mut events = tools::tool_end(b, result, parent.clone());
+                // A search's links, beside the words it wrote on them: titles, and no snippets.
+                let found = result["results"].as_array().into_iter().flatten();
+                let links = found.flat_map(|r| r["content"].as_array().into_iter().flatten());
+                if let Some(Event::ToolEnd(done)) = events.first_mut() {
+                    done.pages = pages(links);
+                }
+                events
             })
             .collect(),
         ("rate_limit_event", _) => models::rate_limit(&v["rate_limit_info"]),

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// Bumped whenever the items, or the fold over them, would change for the same frames; old
 /// checkpoints and `index.db` are then rebuilt.
-pub const VERSION: u32 = 56;
+pub const VERSION: u32 = 57;
 const MAX_LINE: usize = 8 << 20;
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -418,8 +418,12 @@ impl Norm {
         if d.parent.is_none() && !d.changes.is_empty() {
             self.edits.push((d.id.clone(), d.changes.clone()));
         }
-        json!({"kind": "tool_done", "id": d.id, "output": d.output, "ok": d.ok,
-        "exit": d.exit, "cut": d.cut, "changes": d.changes, "child": d.child, "parent": d.parent, "at": d.at})
+        let mut done = json!({"kind": "tool_done", "id": d.id, "output": d.output, "ok": d.ok,
+        "exit": d.exit, "cut": d.cut, "changes": d.changes, "child": d.child, "parent": d.parent, "at": d.at});
+        if !d.pages.is_empty() {
+            done["pages"] = d.pages.into();
+        }
+        done
     }
 
     /// This turn's edits again, each file with its diff from the backend's own record, only when

@@ -228,14 +228,11 @@ pub fn server(v: &Value) -> Option<Vec<Event>> {
                         Event::Background(sh.into(), said.into()),
                         Event::ToolEnd(Done {
                             id: id("id"),
-                            output: String::new(),
                             ok: true,
-                            exit: None,
                             cut: true,
-                            changes: vec![],
                             child: Some(sh.into()),
-                            parent: None,
                             at: v["created"].as_u64(),
+                            ..Default::default()
                         }),
                     ]
                 })
@@ -468,11 +465,10 @@ pub fn tool_use(part: &Value) -> Vec<Event> {
             output,
             ok: status == "completed" && meta["exit"].as_i64().is_none_or(|c| c == 0),
             exit: meta["exit"].as_i64(),
-            cut: false,
             changes,
             child,
-            parent: None,
             at: state["time"]["end"].as_u64(),
+            ..Default::default()
         }));
     }
     events
