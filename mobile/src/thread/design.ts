@@ -18,6 +18,8 @@ import { NOT_CONNECTED } from "../powers/powers";
 const heights = store<ReadonlyMap<string, number>>(new Map());
 /** The design each set shows, by the set: its card and the board's sheet agree. */
 const showing = store<ReadonlyMap<string, string>>(new Map());
+/** How far each set's row of cards is scrolled in the chat: the one it's drawn in hands that on to the finished one. */
+export const rowAt = new Map<string, number>();
 /** What a page keeps for itself, given back as its window's name, while the app runs. */
 const states = new Map<string, string>();
 

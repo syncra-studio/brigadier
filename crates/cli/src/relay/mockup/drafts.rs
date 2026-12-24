@@ -208,8 +208,9 @@ fn slug(name: &str) -> String {
 }
 
 /// What worker `wid`, folded as `f`, does now on the set it draws: `reading`, `drawing`,
-/// `improving` (one the user tries already) or `checking`, and which design where that's known. From
-/// its calls and files, never its words, so it stays true while it thinks or writes with no call at work.
+/// `changing` (one the chat shows already), `improving` (a draft the user tries) or `checking`, and
+/// which design where that's known. From its calls and files, never its words, so it stays true
+/// while it thinks or writes with no call at work.
 pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
     let b = b.having(wid)?;
     let s = b.stage.as_ref()?;
@@ -242,7 +243,13 @@ pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
     } else if at_work.is_some_and(|n| !ready(&n)) {
         ("improving", at_work)
     } else {
-        ("drawing", at_work.or(next))
+        let name = at_work.or(next);
+        let mut shown = b
+            .frames
+            .iter()
+            .filter(|f| f.kind == "direction" && !f.url.is_empty());
+        let again = shown.any(|f| name.map_or(s.names.is_empty(), |n| alike(&f.name, n)));
+        (if again { "changing" } else { "drawing" }, name)
     };
     Some(json!({"kind": kind, "name": name}))
 }

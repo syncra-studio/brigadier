@@ -1,0 +1,117 @@
+{
+  "items": [
+    {
+      "kind": "board",
+      "feature": 1,
+      "title": "Settings page",
+      "screen": "desktop",
+      "card": "set",
+      "version": 2,
+      "designs": [
+        {
+          "name": "Paper",
+          "frame": "f1",
+          "url": "data:text/html,<style>body{margin:0;padding:64px;background:white;color:black;font:32px system-ui}h1{font-size:88px}p{padding:32px;border:2px solid}</style><h1>Settings</h1><p>Appearance</p><p>Notifications</p><p>Sounds</p><script>parent.postMessage({mockup:1,type:'ready',h:900},'*')</script>",
+          "shot": "",
+          "w": 1440,
+          "h": 900,
+          "at": 1
+        },
+        {
+          "name": "Night desk",
+          "frame": "f2",
+          "url": "data:text/html,<style>body{margin:0;padding:64px;background:midnightblue;color:lightgreen;font:32px system-ui}h1{font-size:88px}p{padding:32px;border:2px solid}</style><h1>Settings</h1><p>Appearance</p><p>Notifications</p><p>Sounds</p><script>parent.postMessage({mockup:1,type:'ready',h:900},'*')</script>",
+          "shot": "",
+          "w": 1440,
+          "h": 900,
+          "at": 2,
+          "changed": true
+        },
+        {
+          "name": "Tiles",
+          "frame": "f3",
+          "url": "data:text/html,<style>body{margin:0;padding:64px;background:lavender;color:indigo;font:32px system-ui}h1{font-size:88px}p{padding:32px;border:2px solid}</style><h1>Settings</h1><p>Appearance</p><p>Notifications</p><p>Sounds</p><script>parent.postMessage({mockup:1,type:'ready',h:900},'*')</script>",
+          "shot": "",
+          "w": 1440,
+          "h": 900,
+          "at": 1
+        }
+      ],
+      "id": "board-1"
+    },
+    {
+      "kind": "board",
+      "feature": 1,
+      "title": "Settings page",
+      "screen": "desktop",
+      "card": "stage",
+      "names": [
+        "Paper"
+      ],
+      "id": "board-2"
+    }
+  ],
+  "board": {
+    "session": "samples",
+    "id": 1,
+    "title": "Settings page",
+    "phase": "designed",
+    "level": 2,
+    "screen": "desktop",
+    "version": 2,
+    "frames": [
+      {
+        "id": "f1",
+        "name": "Paper",
+        "kind": "direction",
+        "url": "data:text/html,<style>body{margin:0;padding:64px;background:white;color:black;font:32px system-ui}h1{font-size:88px}p{padding:32px;border:2px solid}</style><h1>Settings</h1><p>Appearance</p><p>Notifications</p><p>Sounds</p><script>parent.postMessage({mockup:1,type:'ready',h:900},'*')</script>",
+        "x": 0,
+        "y": 0,
+        "w": 1440,
+        "h": 900,
+        "state": "ready",
+        "level": 2,
+        "drawn": 1,
+        "at": 1
+      },
+      {
+        "id": "f2",
+        "name": "Night desk",
+        "kind": "direction",
+        "url": "data:text/html,<style>body{margin:0;padding:64px;background:midnightblue;color:lightgreen;font:32px system-ui}h1{font-size:88px}p{padding:32px;border:2px solid}</style><h1>Settings</h1><p>Appearance</p><p>Notifications</p><p>Sounds</p><script>parent.postMessage({mockup:1,type:'ready',h:900},'*')</script>",
+        "x": 0,
+        "y": 0,
+        "w": 1440,
+        "h": 900,
+        "state": "ready",
+        "level": 2,
+        "drawn": 1,
+        "at": 2
+      },
+      {
+        "id": "f3",
+        "name": "Tiles",
+        "kind": "direction",
+        "url": "data:text/html,<style>body{margin:0;padding:64px;background:lavender;color:indigo;font:32px system-ui}h1{font-size:88px}p{padding:32px;border:2px solid}</style><h1>Settings</h1><p>Appearance</p><p>Notifications</p><p>Sounds</p><script>parent.postMessage({mockup:1,type:'ready',h:900},'*')</script>",
+        "x": 0,
+        "y": 0,
+        "w": 1440,
+        "h": 900,
+        "state": "ready",
+        "level": 2,
+        "drawn": 1,
+        "at": 1
+      }
+    ],
+    "agents": [],
+    "pins": [],
+    "startedAt": 0,
+    "stage": {
+      "at": 0,
+      "names": [
+        "Paper"
+      ],
+      "drafts": []
+    }
+  }
+}

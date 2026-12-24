@@ -1,6 +1,6 @@
-// A set of designs, as the desktop's mockup/card.tsx: one live design and one row of controls under it. In the chat they
-// lie on one another and the arrows go between them; in the board's sheet (`swipe`) they lie side by side, the row over them.
-import { type ComponentType, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+// Designs, as the desktop's mockup/card.tsx: one live design and one row of controls. In the chat it's one alone, the row
+// under it (two or more are rows/board.tsx's); in the board's sheet (`swipe`) they lie side by side, the row over them.
+import { type ComponentType, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { type BuildSays, buildOf, features, goneWords } from "../../../app/shared/board";
@@ -165,8 +165,9 @@ function CopyDesign({ design }: { design: BoardDesign }) {
   return <Round icon={copied ? Check : Copy} label={copied ? "Copied" : "Copy as image"} disabled={!picture} onPress={() => void copy()} />;
 }
 
-function BuildButton({ says: board, name, disabled, onBuild, onBuilt }: { says: BuildSays; name: string; disabled: boolean; onBuild: () => Promise<unknown>; onBuilt?: () => void }) {
+export function BuildButton({ says: board, name, small = false, disabled, onBuild, onBuilt }: { says: BuildSays; name: string; /** On its own under a small card, not in the row's capsule. */ small?: boolean; disabled: boolean; onBuild: () => Promise<unknown>; onBuilt?: () => void }) {
   const [asked, setAsked] = useState(false);
+  const capped = useCapped();
   const says = asked ? "Building" : board;
   const still = says === "Building" || says === "Waiting" || (says === "Built" && !onBuilt);
   const press = () => {
@@ -176,11 +177,17 @@ function BuildButton({ says: board, name, disabled, onBuild, onBuilt }: { says: 
     void onBuild().finally(() => setAsked(false));
   };
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${says} ${name}`} accessibilityState={{ disabled: disabled || still, busy: says === "Building" }} disabled={disabled || still} hitSlop={UPDOWN} onPress={press} style={({ pressed }) => [s.build, pressed && s.pressed, disabled && s.off]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${says} ${name}`} accessibilityState={{ disabled: disabled || still, busy: says === "Building" }} disabled={disabled || still} hitSlop={small ? SMALL_SLOP : UPDOWN} onPress={press} style={({ pressed }) => [s.build, small && [s.quiet, s.small], pressed && s.pressed, disabled && s.off]}>
       {says === "Built" ? <Check width={13} height={13} color={color.foreground} /> : null}
-      {says === "Building" ? <Shimmer style={s.strong}>Building</Shimmer> : <Text style={s.strong} maxFontSizeMultiplier={ROW_TEXT}>{says}</Text>}
+      {says === "Building" ? <Shimmer style={small ? [s.strong, capped(text.label)] : s.strong}>Building</Shimmer> : <Text style={s.strong} maxFontSizeMultiplier={ROW_TEXT}>{says}</Text>}
     </Pressable>
   );
+}
+
+/** Words that shimmer take no limit on how large they get: their own size makes up for what's over ROW_TEXT. */
+export function useCapped() {
+  const by = Math.min(1, ROW_TEXT / useWindowDimensions().fontScale);
+  return ({ fontSize, lineHeight }: { fontSize: number; lineHeight?: number }) => ({ fontSize: fontSize * by, lineHeight: lineHeight && lineHeight * by });
 }
 
 type DesignsProps = {
@@ -192,11 +199,13 @@ type DesignsProps = {
   swipe?: boolean;
   /** Opens them side by side; the sheet that already does has none. */
   onSide?: () => void;
-  /** Not shown as a set yet: nothing to do but look through them. */
+  /** Not shown as a set yet: nothing to do but look at it. */
   draft?: boolean;
+  /** Over the design, while it is changed. */
+  over?: ReactNode;
 };
 
-export function Designs({ board, designs, screen, set, swipe = false, onSide, draft = false }: DesignsProps) {
+export function Designs({ board, designs, screen, set, swipe = false, onSide, draft = false, over }: DesignsProps) {
   const { id, mac } = useThreadSession();
   const connected = useConnected();
   const still = useStill();
@@ -236,11 +245,11 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
     const live = <Drawn zoom={zoom} board={board} design={each} size={{ width, height: swipe ? heightOf(each) : Math.max(heightOf(each), chat.height / zoom) }} rounded={screen === "desktop"} live={away <= 1 || away === count - 1} shown={shown} commenting={commenting && shown && !off} page={shown ? page : other} />;
     if (swipe) return <View key={each.name} style={{ width: room, alignItems: "center" }}>{live}</View>;
     return (
-      <Animated.View key={each.name} pointerEvents={shown ? "auto" : "none"} accessibilityElementsHidden={!shown} style={[s.layer, { opacity: shown ? 1 : 0, zIndex: shown ? 1 : 0 }, !still && FADE]}>
+      <View key={each.name} style={s.layer}>
         <ScrollView bounces={false} keyboardShouldPersistTaps="handled" scrollEnabled={heightOf(each) * zoom > chat.height} style={{ maxHeight: chat.height, width: chat.width }}>
           {live}
         </ScrollView>
-      </Animated.View>
+      </View>
     );
   });
 
@@ -285,6 +294,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
             {drawn}
           </ScrollView>
         ) : drawn}
+        {over}
       </Animated.View>
       {swipe ? null : controls}
       {menu ? (
@@ -303,12 +313,13 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   );
 }
 
-const FADE = { transitionProperty: "opacity" as const, transitionDuration: 180 };
 const GROW = { transitionProperty: "height" as const, transitionDuration: 180 };
 /** The row's look is slimmer than a finger: what it takes to press is `touch` all the same. */
 const ROW = 36;
 const SLOP = (touch - ROW) / 2;
 const UPDOWN = { top: SLOP, bottom: SLOP };
+/** A small card's button is as tall as its words, 30 at their usual size. */
+const SMALL_SLOP = (touch - 30) / 2;
 const s = StyleSheet.create({
   fill: { flex: 1 },
   card: { marginTop: space(3), gap: space(3) },
@@ -335,6 +346,7 @@ const s = StyleSheet.create({
   strong: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground },
   line: { width: 1, height: space(4), backgroundColor: color.border },
   build: { minWidth: 56, paddingHorizontal: space(2.5), height: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(1) },
+  small: { height: undefined, paddingVertical: space(1.25) },
   gone: { ...text.label, color: color.mutedForeground, paddingHorizontal: space(3) },
   pin: { position: "absolute", width: PIN, height: PIN, alignItems: "center", justifyContent: "center", borderRadius: PIN / 2, borderBottomLeftRadius: 3, backgroundColor: color.mockupPin, boxShadow: shadow.mockupPin },
   // Not sent yet: its outline alone.

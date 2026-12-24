@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { ApprovalCard, type PendingApproval } from "../components/composer/approval";
 import { type PendingQuestion, QuestionCard } from "../components/composer/question";
 import { WorkingLine } from "../components/thread/work";
+import type { Board } from "../../../shared/mockup";
+import { setBoard } from "../mockup/board";
 import { FakeThread, fakeSession } from "./fake";
 import type { Item, Session, Turn } from "./item";
 import { Thread, type Source, type ThreadHandle } from "./thread";
@@ -35,6 +37,10 @@ const SAMPLES: Source = (() => {
   const session: Session = { id: "samples", title: "Samples", turns, items };
   return { subscribe: () => () => {}, get: () => session };
 })();
+
+// Its designs, one of them being changed for a while. The samples are in no session.
+const { board } = files["../../../shared/samples/board.json"] as unknown as { board: Board };
+setBoard("", { ...board, stage: { ...board.stage!, at: Date.now() - 72_000 } });
 
 /** The cards, as the composer shows them, their answers going nowhere. */
 function SampleCards() {

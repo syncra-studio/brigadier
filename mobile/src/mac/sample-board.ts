@@ -1,7 +1,8 @@
 // `-screen thread-board-<phase>`: the sample thread with a Mockups board at that phase (designing, designed, building,
 // built), its line at the thread's end; `-sheet` after it opens the board's sheet. A set of SETS: designs as a live card,
-// which takes comments and builds, or with `-offline` after it their pictures, the computer out of reach; `stage`: a set
-// being drawn. Then the sheet's states: `loading`, `empty`, `error`, and `offline` (designing, out of reach).
+// which takes comments and builds, or with `-offline` after it their pictures, the computer out of reach; `changed`: one
+// of a set is another than before; `changing`, `onechanging`: one is being changed; `stage`: a set being drawn. Then the
+// sheet's states: `loading`, `empty`, `error`, and `offline` (designing, out of reach).
 import type { Board, BoardEl, BoardFrame } from "../../../app/shared/mockup";
 import { designUrl } from "../../../app/shared/design";
 import { File, Paths } from "expo-file-system";
@@ -51,7 +52,7 @@ const PLANS = [["Free", 0, "One project"], ["Team", 12, "Every project, five peo
 const plan = ([name, price, line]: (typeof PLANS)[number]) => `<label class=plan><input type=radio name=plan value="${name}" ${price === 12 ? "checked" : ""}><b>${name}</b><span>$${price}</span><small>${line}</small></label>`;
 const THREE = ["Calm", "Dense", "Split"], PLAIN = "Plain page with no colours of its own", TABLE = "Wide table made for a big screen";
 /** The sets of designs, by the screen's name: `broken` has one that throws as it starts. */
-const SETS: Record<string, string[]> = { set: THREE, broken: THREE, phone: THREE, one: ["Calm"], five: [...THREE, PLAIN, TABLE] };
+const SETS: Record<string, string[]> = { set: THREE, broken: THREE, phone: THREE, one: ["Calm"], changed: THREE, changing: [PLAIN, "Calm", "Split"], onechanging: ["Calm"], five: [...THREE, PLAIN, TABLE] };
 /** Designs of one page, as an agent draws them: fields that keep, a link out and a button that counts. */
 const PAGE = `<!doctype html><title>Pricing</title><style>
   *{box-sizing:border-box} body{margin:0;font:16px/1.4 system-ui}
@@ -109,8 +110,10 @@ export function loadBoard(screen: string) {
       board.frames = names.map((each, at) => ({ ...board.frames[at % 3]!, id: `f${at + 1}`, name: each, url: designUrl(`mockup://s1/p${name === "broken" && at === 0 ? 2 : 1}/page`, each), ...(name === "phone" && { w: 393, h: 640 }) }));
       if (!screen.endsWith("-offline")) loadDesigns(board);
     }
-    const row = names
-      ? { ...about, card: "set", version: 0, designs: board.frames.map((f) => ({ name: f.name, frame: f.id, url: f.url, shot: f.shot!, w: f.w, h: f.h })) }
+    const change = name.endsWith("changing") && names!.slice(0, 1);
+    if (change) board.stage = { at: Date.now() - 72_000, names: change, drafts: [] };
+    const row = change ? { ...about, card: "stage", names: change } : names
+      ? { ...about, card: "set", version: 0, designs: board.frames.map((f, at) => ({ ...(name === "changed" && at === 1 && { changed: true }), name: f.name, frame: f.id, url: f.url, shot: f.shot!, w: f.w, h: f.h })) }
       : name === "stage" ? { ...about, card: "stage", names: THREE, worker: "d2" } : card;
     thread.set({ id: "s1", status: "ready", session: { ...base, items: [...base.items, row as Item], board } });
   }
