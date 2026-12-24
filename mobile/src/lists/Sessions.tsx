@@ -191,12 +191,16 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const search = useSearch(needle, inView, connectedSet);
   const { hits } = search;
 
+  // Selecting, the bar takes Search's place, unless the pick began in Search: iOS can't drop an open one cleanly.
+  const searchOpen = useRef(false);
+  const selecting = picked !== null;
+  const bare = useMemo(() => selecting && !searchOpen.current, [selecting]);
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerSearchBarOptions: { placeholder: "Search chats", autoCapitalize: "none", hideWhenScrolling: false, onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text) },
+      headerSearchBarOptions: bare ? undefined : { placeholder: "Search chats", autoCapitalize: "none", hideWhenScrolling: false, onFocus: () => (searchOpen.current = true), onCancelButtonPress: () => (searchOpen.current = false), onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text) },
       unstable_headerRightItems: () => [{ type: "button", label: "Settings", icon: barIcon("Settings"), onPress: () => (haptic.soft(), settingsAsk.set({})) }],
     });
-  }, [navigation]);
+  }, [navigation, bare]);
 
   const layoutParams: LayoutParams = useMemo(() => ({
     pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, everyProjects: every.projects, spaces, all: allSpaces, folders: spaceFolders,
@@ -427,7 +431,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       )}
       {picked ? (
         <ListActionBar
-          pickedCount={picked.size} archived={pickedClosed}
+          pickedCount={picked.size} archived={pickedClosed} low={bare}
           onDone={() => setPicked(null)}
           onArchive={[...picked.values()].some((row) => row.archived || !closed(row)) ? archivePicked : undefined} // What a failed delete left has no Unarchive.
           onDelete={() => deletePicked()}

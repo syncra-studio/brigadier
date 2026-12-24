@@ -192,17 +192,19 @@ export function SpaceWelcomeCard({ space, onNewChat, onAddProject }: { space: Sp
   );
 }
 
-export function ListActionBar({ pickedCount, archived: unarchive, onDone, onArchive, onDelete }: {
+export function ListActionBar({ pickedCount, archived: unarchive, low, onDone, onArchive, onDelete }: {
   pickedCount: number;
   /** The picked chats are archived: Archive is Unarchive. */
   archived?: boolean;
+  /** Search is away: the bar sits in its place. */
+  low?: boolean;
   onDone: () => void;
   /** None: nothing picked can be archived or unarchived. */
   onArchive?: () => void;
   onDelete: () => void;
 }) {
   return (
-    <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.wrap}>
+    <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={[s.wrap, low && { bottom: 0 }]}>
       <Glass style={s.actionBar}>
         <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), onDone())}><Text style={s.actionBtn}>Done</Text></Pressable>
         <Text style={s.actionText}>{`${pickedCount} selected`}</Text>

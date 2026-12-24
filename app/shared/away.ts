@@ -11,7 +11,7 @@ export type Via = "wifi" | "tailscale" | "direct" | "relay";
 export type Usage = { month: string; used: number; ceiling: number; until: number; paused: "ceiling" | "budget" | null; paid?: number };
 
 const day = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", timeZone: "UTC" });
-const mb = (bytes: number) => (bytes < 10e6 ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6)));
+export const mb = (bytes: number) => (bytes < 10e6 ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6)));
 
 /** "Used 112 of 150 MB this month"; paid, "Unlimited · Used 112 MB this month". */
 export const used = (u: Usage) => `${u.paid ? "Unlimited · " : ""}${usedOf(u)}`;

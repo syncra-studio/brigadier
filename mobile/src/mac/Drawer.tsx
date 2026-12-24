@@ -9,8 +9,9 @@ import { type DrawerContentComponentProps, useDrawerProgress, useDrawerStatus } 
 import { type ComponentType, type ReactNode, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { haptic } from "../haptics";
+import { TopFade } from "../kit";
 import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/icons/source";
 import { openFeedback } from "../feedback/Feedback";
@@ -19,7 +20,7 @@ import { Favorites } from "./Favorites";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
 import { notesAsk, settingsAsk } from "../lists/Sessions";
-import { ActiveSpaceGround } from "../lists/ground";
+import { ActiveSpaceGround, useActiveGround } from "../lists/ground";
 import { prPage } from "../prs/open";
 import { scheduledPage } from "../scheduled/open";
 import { RelayUse, renameComputer, type Status, useNames, useStanding } from "../macs/Macs";
@@ -49,6 +50,9 @@ export function Pushed({ children }: { children: ReactNode }) {
 export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: DrawerContentComponentProps & { paired: Paired; onConnect: (mac: Mac) => void; onForget: (mac: Mac) => void; onAdd: () => void }) {
   const open = useDrawerStatus() === "open";
   const w = drawerWidth(useWindowDimensions().width);
+  const top = useSafeAreaInsets().top;
+  const ground = useActiveGround();
+  const foot = ground.style.backgroundColor;
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const line = useStanding();
   const names = useNames(paired.macs);
@@ -67,8 +71,8 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   return (
     <View style={{ flex: 1, backgroundColor: color.ground }}>
       <ActiveSpaceGround />
-      <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={st.list}>
+      <SafeAreaView edges={["bottom"]} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={[st.list, { paddingTop: top + 12 }]}>
           <Text accessibilityRole="header" style={st.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>Computers</Text>
           <View style={st.rows}>
             <ComputerCard name="All computers" kind="all" line={`${connected} of ${paired.macs.length} connected`} dot={connected ? color.success : color.faintForeground} width={w - 28} lit={pc === "all"} again={false} onPress={() => pick("all")} />
@@ -104,6 +108,8 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
           <RelayUse macs={paired.macs} status={paired.status} onUnlimited={() => away(() => settingsAsk.set({ at: { page: "unlimited" } }))} />
         </ScrollView>
         <View style={st.dock}>
+          {/* The rows fade out into the dock, within the list's own room under its last card. */}
+          <View pointerEvents="none" style={[st.fade, { experimental_backgroundImage: `linear-gradient(to top, ${foot}, transparent)` }]} />
           <Dock icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />
           <Dock icon={Clock} label="Scheduled" onPress={() => away(() => scheduledPage.set(true))} />
           <Dock icon={StickyNote} label="Notes" onPress={() => away(() => notesAsk.set(true))} />
@@ -111,6 +117,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
           <Dock icon={Settings} label="Settings" onPress={() => away(() => settingsAsk.set({}))} />
         </View>
       </SafeAreaView>
+      <TopFade top={top} head={top} bg={ground.top} />
     </View>
   );
 }
@@ -123,7 +130,7 @@ function Dock({ icon: Icon, label, onPress }: { icon: ComponentType<IconProps>; 
         <>
           <View style={[st.dockRound, pressed && st.addOn]}><Icon width={22} height={22} color={color.foreground} /></View>
           {/* Fixed under Larger Text, as iOS tab bar labels are; the button keeps its spoken name. */}
-          <Text style={st.dockLabel} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1}>{label}</Text>
+          <Text style={st.dockLabel} numberOfLines={2} maxFontSizeMultiplier={1}>{label}</Text>
         </>
       )}
     </Pressable>
@@ -131,16 +138,18 @@ function Dock({ icon: Icon, label, onPress }: { icon: ComponentType<IconProps>; 
 }
 
 const st = StyleSheet.create({
-  list: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16, gap: 10 },
+  list: { paddingHorizontal: 14, paddingBottom: 16, gap: 10 },
   title: { fontSize: 34, fontWeight: "700", color: color.foreground, paddingLeft: 6, paddingBottom: 4 },
   rows: { gap: 8 },
   add: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 18, borderRadius: 20, borderWidth: 1.5, borderStyle: "dashed", borderColor: color.border },
   addOn: { backgroundColor: color.fill },
   addText: { fontSize: 17, color: color.link },
   dock: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 8, paddingTop: 8, paddingBottom: 4 },
+  fade: { position: "absolute", left: 0, right: 0, bottom: "100%", height: 16 },
   dockItem: { alignItems: "center", gap: 6, flex: 1 },
   dockRound: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: color.fillSubtle },
-  dockLabel: { fontSize: 12, color: color.mutedForeground },
+  // One size for all five on the narrowest iPhone: Pull requests takes two lines.
+  dockLabel: { fontSize: 11, textAlign: "center", color: color.mutedForeground },
   behind: { position: "absolute", top: 0, bottom: 0, left: 0, transform: [{ scaleX: -1 }] },
   page: { flex: 1, overflow: "hidden", backgroundColor: color.ground, borderColor: color.border },
 });
