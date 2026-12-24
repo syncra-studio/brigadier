@@ -80,6 +80,7 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
         "spaces" => (spaces::HELP, &[], &[]),
         "preview" => (crate::preview::HELP, &[], &[]),
         "check" => (crate::check::HELP, &[], &[]),
+        "suggest" => (crate::suggest::HELP, &[], &[]),
         "help" => (
             "brigadier help [command]\n\nLists your tools, or shows one command's help.",
             &[],
@@ -197,6 +198,7 @@ pub fn run(
             return crate::relay::worded(data, me, args);
         }
         Some("terminal" | "notes") => return crate::relay::worded(data, me, args),
+        Some("suggest") => return crate::suggest::agent(data, me, &args[1..]),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),

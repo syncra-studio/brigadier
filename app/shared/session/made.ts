@@ -9,9 +9,9 @@ import { shownLink } from "./sources";
 export type Result = { path: string; at?: string; image?: boolean; outside?: boolean; url?: undefined } | { url: string };
 /** The turn's edits; null where no count was reported. `scope`: what Review opens on. */
 export type TurnChanges = { files: number; added: number | null; removed: number | null; scope: ReviewScope };
-export type Made = { results?: Result[]; changes?: TurnChanges; sources?: PageSource[] };
+export type Made = { results?: Result[]; changes?: TurnChanges; sources?: PageSource[]; /** Up to three short replies its agent suggests to its answer, till anything is sent. */ replies?: string[] };
 
-export const MADE_WORDS = { results: "Results", site: "Local site", saveAs: "Save as…", copyPath: "Copy path", copyLink: "Copy link" } as const;
+export const MADE_WORDS = { results: "Results", replies: "Suggested replies", site: "Local site", saveAs: "Save as…", copyPath: "Copy path", copyLink: "Copy link" } as const;
 
 /** How many results show before Show more. */
 export const FIRST_RESULTS = 4;

@@ -78,6 +78,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))
         .filter(|l| spec.told.mockups || !l.starts_with("  brigadier mockup "))
         .filter(|l| spec.told.drawings || !crate::answer::command(l))
+        .filter(|l| !spec.opts.contains_key("schedule") || !l.starts_with("  brigadier suggest "))
         .collect::<Vec<_>>()
         .join("\n");
     // A lead's try-it offer, while its project has a tool left to try [D9].
@@ -155,6 +156,7 @@ pub fn lead_only(line: &str) -> bool {
         "  brigadier start ",
         "  brigadier stop ",
         "  brigadier mockup ",
+        "  brigadier suggest ",
     ]
     .iter()
     .any(|s| line.starts_with(s))

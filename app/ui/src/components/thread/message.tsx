@@ -26,6 +26,7 @@ import { ROW, Words } from "./activity-row";
 import { MoreActions, SourcesButton } from "./answer-actions";
 import { MadeCard } from "./made";
 import { useReading } from "./read-aloud";
+import { Replies } from "./replies";
 import { LiveTurn, SwapIcon } from "./swap";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
@@ -285,7 +286,7 @@ export function AssistantMessage({
   );
 }
 
-/** Under a finished answer: what its turn made, then its actions: copy, save as a note, fork where offered [D1069], its sources, More, and its time [D102]. */
+/** Under a finished answer: what its turn made, then its actions: copy, save as a note, fork where offered [D1069], its sources, More, and its time [D102]; under the latest, the replies its agent suggests. */
 export function AnswerMarks({ id = "", text, time, turn, fork, older = false }: { id?: string; text: string; time?: number; turn?: Turn; fork?: ReactNode; older?: boolean }) {
   const owner = useContext(SessionOfThread)?.id;
   const reading = useReading() === id;
@@ -303,6 +304,7 @@ export function AnswerMarks({ id = "", text, time, turn, fork, older = false }: 
           <span className="ps-1.5 text-xs tabular-nums">{sentAt(time)}</span>
         )}
       </div>
+      {!older && turn?.replies && <Replies replies={turn.replies} />}
     </div>
   );
 }

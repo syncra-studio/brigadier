@@ -59,6 +59,7 @@ pub mod sim;
 mod spaces;
 mod start;
 mod storage;
+mod suggest;
 mod switching;
 mod tabs;
 pub mod usage;

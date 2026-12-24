@@ -62,11 +62,12 @@ pub(super) fn agent(data: &Path, id: &str, args: &[String]) -> Value {
     done.unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
 }
 
-/// Logs the note `make` gives from the chat as it is now, once nothing else was logged in between;
-/// none, when it has nothing left to say.
-fn note(
+/// Logs the `event` note `make` gives from the chat as it is now, once nothing else was logged in
+/// between; none, when it has nothing left to say.
+pub(super) fn note(
     data: &Path,
     spec: &Spec,
+    event: &str,
     make: impl Fn(&Thread) -> io::Result<Option<Value>>,
 ) -> io::Result<bool> {
     let mut saved = core::thread::Saved::view(&spec.dir);
@@ -83,7 +84,7 @@ fn note(
         let Some(mut note) = make(&saved.thread)? else {
             return Ok(false);
         };
-        note["event"] = "draw".into();
+        note["event"] = event.into();
         let note = json!({"op": "note", "data": note, "if_len": ping["len"]});
         let reply = super::owner::call(data, &spec.id, note)?;
         if reply["ok"] == true {
@@ -93,7 +94,7 @@ fn note(
             return wrong(
                 reply["error"]
                     .as_str()
-                    .unwrap_or("Couldn't save the drawing."),
+                    .unwrap_or("Couldn't save it in the chat."),
             );
         }
     }
@@ -101,7 +102,7 @@ fn note(
 }
 
 /// The running turn a drawing goes in.
-fn turn(thread: &Thread) -> io::Result<String> {
+pub(super) fn turn(thread: &Thread) -> io::Result<String> {
     let turn = thread.status_fold().turn.as_ref();
     turn.filter(|t| !t.held && !t.stopping && t.origin != "summary")
         .map(|t| t.id.clone())
@@ -137,7 +138,7 @@ fn start(data: &Path, id: &str, title: &str, ask: Option<&str>) -> io::Result<Va
         }
         n += 1;
     };
-    let logged = note(data, &spec, |thread| {
+    let logged = note(data, &spec, "draw", |thread| {
         let mut note =
             json!({"phase": "start", "turn": turn(thread)?, "id": drawing, "title": title});
         if let Some(ask) = &ask {
@@ -230,7 +231,7 @@ fn show(data: &Path, id: &str, drawing: &str, text: Option<&str>) -> io::Result<
         }
     };
     let logged = copy.write_all(page.as_bytes()).and_then(|()| {
-        note(data, &spec, |thread| {
+        note(data, &spec, "draw", |thread| {
             let row = open(thread)?;
             let mut note =
                 json!({"phase": "show", "turn": turn(thread)?, "id": drawing, "rev": rev});
@@ -330,7 +331,7 @@ fn failed(data: &Path, spec: &Spec, drawing: &str, rev: &str, error: &str) -> io
     };
     let error = Some(draw::line(error, MOST_ERROR)).filter(|e| !e.is_empty());
     let error = error.unwrap_or_else(|| "The page failed to run.".into());
-    let logged = note(data, spec, |thread| {
+    let logged = note(data, spec, "draw", |thread| {
         let Some(row) = thread.drawing(drawing) else {
             return wrong("That drawing is no longer in the chat.");
         };

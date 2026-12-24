@@ -30,6 +30,7 @@ import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
 import { MadeCard } from "./made";
+import { Replies } from "./replies";
 import { Glyph, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 import { workingWord } from "../../../../app/shared/session/turn";
 import { BrigadierMark } from "../../BrandMark";
@@ -213,7 +214,7 @@ export function AssistantMessage({ item, turn, final }: { turn?: Turn; item: Pic
   );
 }
 
-/** Under a finished answer, as the desktop's: what its turn made, then its time, Copy, Fork from here (`at`, its turn), Save as note and its sources. */
+/** Under a finished answer, as the desktop's: what its turn made, then its time, Copy, Fork from here (`at`, its turn), Save as note and its sources, then the replies its agent suggests. */
 export function AnswerMarks({ time, text: words, at, turn }: { time?: number; text: string; at: string; turn?: Turn }) {
   const { id } = useThreadSession();
   const sources = turn?.sources ?? [];
@@ -230,11 +231,13 @@ export function AnswerMarks({ time, text: words, at, turn }: { time?: number; te
       {id && sources.length > 0 ? <DialogButton title={sourcesWords(sources.length)} variant="link-blue" size="inline" onPress={() => sheet.set({ id, kind: "sources", reply: sources })} /> : null}
     </View>
   );
-  if (!turn?.results?.length && !turn?.changes) return marks;
+  const made = turn && (turn.results?.length || turn.changes);
+  if (!made && !turn?.replies) return marks;
   return (
     <View style={{ gap: space(1.5) }}>
-      <MadeCard keep={turn.id} made={turn} />
+      {made ? <MadeCard keep={turn.id} made={turn} /> : null}
       {marks}
+      {turn?.replies && <Replies replies={turn.replies} />}
     </View>
   );
 }
