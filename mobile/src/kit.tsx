@@ -1,7 +1,7 @@
 // The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
-import React, { Children, createContext, Fragment, isValidElement, type ReactNode, type Ref, type RefObject, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { Animated, Dimensions, Easing, type FlatList, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import React, { Children, createContext, Fragment, isValidElement, type ReactNode, type Ref, type RefObject, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Animated, Dimensions, Easing, type FlatList, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
 import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
@@ -127,17 +127,49 @@ export const Reveal = createContext<((field: Placed) => void) | undefined>(undef
 
 /**
  * The thread's `Reveal`: once the keyboard is in, the list scrolls a field it covers, or the composer does, up over
- * them, and one the keyboard's lift took out over the top back under the bar there (`head`). `inset` is the list's at its newest end; `from`, its offset as the thread keeps it (inverted, past the inset).
+ * them, and one the keyboard lifted under the thread's bar (`head`) back down with its question. `inset` is the list's
+ * at its newest end; `from`, its offset as the thread keeps it (inverted, past the inset). `typing`: whether a field
+ * is still typed in, kept in sight as it grows; `leave`: the list goes elsewhere.
  */
 export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>, pad: SharedValue<number>, head: number) {
-  return useCallback((field: Placed) => void setTimeout(() => field.measureInWindow((_x, y, _w, h) => {
-    const under = y + h + space(4) - (Dimensions.get("window").height - inset.current - pad.value);
-    const by = under > 0 ? under : Math.min(0, y - head);
-    if (by === 0) return;
-    follow.current = false;
-    const offset = flat ? Math.max(0, from.current + by) : Math.max(-inset.current, from.current - inset.current - by);
-    list.current?.scrollToOffset({ offset, animated: true });
-  }), 350), [flat, pad, head]);
+  const held = useRef<{ field: Placed; tall: number; input: unknown } | undefined>(undefined);
+  const hold = useMemo(() => {
+    const bring = (field: Placed) => field.measureInWindow((_x, y, _w, h) => {
+      if (held.current?.field === field) {
+        if (held.current.tall === h) return;
+        held.current.tall = h;
+      } else held.current = { field, tall: h, input: TextInput.State.currentlyFocusedInput() };
+      const past = y + h + space(4) - (Dimensions.get("window").height - inset.current - pad.value);
+      // Down for its question's two lines, but never so far that its own foot goes under the composer.
+      const under = Math.max(past, Math.min(0, y - space(16) - head));
+      if (under === 0) return;
+      follow.current = false;
+      const offset = flat ? from.current + under : Math.max(-inset.current, from.current - inset.current - under);
+      list.current?.scrollToOffset({ offset, animated: true });
+    });
+    return {
+      reveal: (field: Placed) => {
+        held.current = undefined;
+        setTimeout(() => bring(field), 350);
+      },
+      typing: () => {
+        // A drawing's field is no input of the app's: another one focused since (the composer) ends it.
+        if (!held.current || !Keyboard.isVisible() || TextInput.State.currentlyFocusedInput() !== held.current.input) return false;
+        bring(held.current.field);
+        return true;
+      },
+      leave: () => void (held.current = undefined),
+    };
+  }, [flat, pad, head]);
+  // The keyboard in late, or taller (emoji): the field again, once the list says where its lift took it.
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () => void setTimeout(() => {
+      if (held.current) held.current.tall = -1;
+      hold.typing();
+    }, 50));
+    return () => shown.remove();
+  }, [hold]);
+  return hold;
 }
 
 /**

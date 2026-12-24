@@ -23,8 +23,8 @@ pub use classify::{classify, temporary};
 pub use event::{Done, Event, Tool};
 pub use files::{
     account_connectors, change, counts, denied, drop_lines, encode, fill_random, home_path,
-    own_file, own_home, question, repeat, s, sha1, stopped, under, up_to_repo, user_hooks, uuid,
-    uuid_of,
+    own_file, own_home, pages, question, repeat, s, sha1, stopped, under, up_to_repo, user_hooks,
+    uuid, uuid_of,
 };
 pub use model::{
     Access, Check, Limit, ModelInfo, Subagents, Who, canonical_effort_rank, family, is_free_plan,

@@ -4,13 +4,18 @@ import { SessionOfThread } from "../../accounts/limit";
 import { daemonRun } from "../../session/composer";
 import { urlOf } from "../../session/files";
 import type { Item } from "../../thread/item";
-import { imageWidthBucket, linkPath } from "../../../../shared/markdown";
+import { imageWidthBucket, linkPath, pictureSize } from "../../../../shared/markdown";
 import { FileRef } from "../../thread/refs";
 import { cx } from "../cx";
 import { ImageContextMenu, ImagePreview } from "../image-viewer";
 import { showToast } from "../toast";
 import { pathOf } from "../../../../shared/markdown";
 import { fileManager } from "../../../../shared/files";
+import type { ToolStep } from "../../../../shared/live-work";
+import { fileName, useSeenWords } from "../../../../shared/thread-rows";
+import { Images } from "../../icons/browser";
+import { useKept } from "../../thread/kept";
+import { Chevron, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
 
 export type Size = { width: number; height: number };
 
@@ -39,6 +44,67 @@ export function SeenImages({ pictures }: { pictures: NonNullable<Extract<Item, {
           <figcaption className="line-clamp-2 text-xs text-muted-foreground">{caption}</figcaption>
         </figure>
       ))}
+    </div>
+  );
+}
+
+type Looked = { name: string; url: string; size: Size; reveal?: () => void };
+/** Each picture the agent looked at once it can be drawn, null when it's gone; kept while the app runs, so a row scrolled back stands still. */
+const looked = new Map<string, Looked | null>();
+async function lookAt(owner: string, step: ToolStep): Promise<Looked | null> {
+  const path = step.input.trim();
+  const url = step.picture ? urlOf(owner, step.picture) : "";
+  const size = url ? await drawable(url) : null;
+  if (size) return { name: fileName(path), url, size, reveal: path.startsWith("/") ? () => revealIn(owner, path) : undefined };
+  // Read before copies were kept, or by a path in its checkout.
+  const found = await pictureOf(`${owner}\n${step.id}\n${path}`, owner, path, false).read;
+  return found.size && { name: found.name, url: found.url, size: found.size, reveal: found.at ? () => revealIn(owner, found.at!) : undefined };
+}
+
+/** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small, the viewer stepping through all. One that's gone is only counted. */
+export function SeenRow({ keep, members }: { keep: string; members: readonly Item[] }) {
+  const owner = useContext(SessionOfThread)?.id ?? "";
+  const { words, live, seen } = useSeenWords(members);
+  const [open, setOpen] = useKept(`${keep}:seen`, true);
+  const [, drawn] = useState(0);
+  const keyOf = (step: ToolStep) => `${owner}\n${step.id}`;
+  useEffect(() => {
+    let on = true;
+    for (const step of seen) {
+      if (looked.has(keyOf(step))) continue;
+      void lookAt(owner, step).catch(() => null).then((picture) => {
+        looked.set(keyOf(step), picture);
+        if (on) drawn((n) => n + 1);
+      });
+    }
+    return () => void (on = false);
+  }, [owner, seen.map((step) => step.id).join("\n")]);
+  const shown = seen.flatMap((step) => {
+    const picture = looked.get(keyOf(step));
+    return picture ? [{ id: step.id, ...picture }] : [];
+  });
+  // Its place is held while one is on its way.
+  const strip = live || shown.length > 0 || seen.some((step) => !looked.has(keyOf(step)));
+  return (
+    <div className="flex min-w-0 flex-col">
+      <button type="button" disabled={!strip} aria-expanded={strip ? open : undefined} onClick={() => setOpen(!open)} className={cx(ROW, strip && TOGGLE)}>
+        <StepIcon icon={Images} />
+        <Words verb={words} live={live} />
+        {strip && <Chevron />}
+      </button>
+      {strip && open && (
+        <div className="ms-2 mt-2 flex h-20 min-w-0 items-start gap-1 overflow-x-auto border-s border-divider ps-3.75 *:shrink-0">
+          {shown.map((image, index) => (
+            <ImagePreview key={image.id} {...image} gallery={{ images: shown, index }}>
+              <ImageContextMenu image={image}>
+                <button type="button" data-step={image.id} aria-label={`Open image: ${image.name}`} className="block cursor-zoom-in overflow-hidden rounded-control focus-visible:focus-ring">
+                  <img src={image.url} alt={image.name} width={image.size.width} height={image.size.height} className="max-h-20 w-auto max-w-none" />
+                </button>
+              </ImageContextMenu>
+            </ImagePreview>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -93,8 +159,11 @@ function pictureOf(key: string, owner: string, src: string, streaming: boolean) 
   return entry;
 }
 
+type Video = { url: string; at?: string };
 /** A video a reply names by its path (a device's recording): played from this Mac's own copy (`attach peek`), read once a place. */
-const videos = new Map<string, Promise<{ url: string; at?: string }>>();
+const videos = new Map<string, { got?: Video; read: Promise<Video> }>();
+/** The size of each picture and video that has loaded, by its URL, so its row scrolled back holds its room. */
+export const sizes = new Map<string, Size>();
 
 /**
  * A thread's video by its path, sized as its image would be, with the platform's own controls. Nothing while it's
@@ -103,20 +172,22 @@ const videos = new Map<string, Promise<{ url: string; at?: string }>>();
 export function ReplyVideo({ src, alt, owner, keep }: { src: string; alt?: string; owner: string; keep: string }) {
   const key = `${owner}\n${keep}\n${src}`;
   const streaming = useContext(Streaming);
-  const [video, setVideo] = useState<{ url: string; at?: string } | null>(null);
-  const [size, setSize] = useState<Size | null>(null);
+  const [video, setVideo] = useState<Video | null>(() => videos.get(key)?.got ?? null);
+  const [size, setSize] = useState<Size | null>(() => (video && sizes.get(video.url)) ?? null);
   const [broken, setBroken] = useState(false);
   useEffect(() => {
-    let read = videos.get(key);
-    if (!read) {
-      read = daemonRun(["attach", owner, "peek", pathOf(src)]).then(
+    let kept = videos.get(key);
+    if (!kept) {
+      const read = daemonRun(["attach", owner, "peek", pathOf(src)]).then(
         (reply) => ({ url: reply.ok ? `${urlOf(owner, reply.id)}?${++reads}` : "", at: reply.at ?? undefined }),
         () => ({ url: "" }),
       );
-      videos.set(key, read);
+      videos.set(key, (kept = { read }));
     }
+    const entry = kept;
     let live = true;
-    void read.then((got) => {
+    void entry.read.then((got) => {
+      entry.got = got;
       if (!got.url) videos.delete(key);
       if (live) {
         setVideo(got);
@@ -136,7 +207,12 @@ export function ReplyVideo({ src, alt, owner, keep }: { src: string; alt?: strin
         playsInline
         preload="metadata"
         aria-label={alt || "Video"}
-        onLoadedMetadata={(event) => setSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
+        {...(size && pictureSize(size))}
+        onLoadedMetadata={(event) => {
+          const got = { width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight };
+          sizes.set(video.url, got);
+          setSize(got);
+        }}
         onError={() => setBroken(true)}
         className="block h-auto max-w-full"
       />
@@ -172,7 +248,7 @@ export function ReplyImage({ src, alt, title, owner, keep }: { src: string; alt?
   const { name, url, size, at } = picture;
   const reveal = at ? () => revealIn(owner, at) : undefined;
   if (!size || broken) return <ImageWords src={src} alt={alt} onOpen={reveal} />;
-  const drawn = <img src={url} alt={alt || name} title={title} width={size.width} height={size.height} onError={() => setBroken(true)} className="block h-auto max-w-full" />;
+  const drawn = <img src={url} alt={alt || name} title={title} {...pictureSize(size)} onError={() => setBroken(true)} className="block h-auto max-w-full" />;
   const look = cx("my-3 block w-fit overflow-hidden rounded-image", widthOf(size));
   if (inLink) return <span data-slot="reply-image" className={look}>{drawn}</span>;
   return (

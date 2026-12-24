@@ -82,3 +82,10 @@
   --pele-font: var(--font-sans);
   --pele-font-mono: var(--font-mono);
 }
+/* A diagram's room: whole however big it is, as its full view is for reading. Written or drawn, it is never lower than a short one's. */
+.diagram-room {
+  @apply flex min-h-30 items-center justify-center px-5 pb-4;
+  & > .pele {
+    @apply h-auto max-h-52 w-auto max-w-full;
+  }
+}

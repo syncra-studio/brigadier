@@ -135,7 +135,7 @@ export function askWords(approval: PendingApproval): AskWords {
 }
 
 /** An approval's one-line subject: its command, host, files or raw input. */
-export const approvalSubject = ({ command, host, paths, input }: PendingApproval) => command || host || paths?.join(", ") || input || undefined;
+export const approvalSubject = ({ action, command, host, paths, input, grant }: PendingApproval) => (action === "app" && grant?.pattern) || command || host || paths?.join(", ") || input || undefined;
 
 /** The approval card's buttons and field; words typed turn Allow to Send. */
 export const APPROVAL_WORDS = {

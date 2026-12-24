@@ -13,6 +13,8 @@ const VARIANTS = {
   default: { backgroundColor: color.primary, color: color.primaryFg, pressed: color.primaryHover },
   secondary: { backgroundColor: color.muted, color: color.foreground, pressed: color.popover },
   ghost: { backgroundColor: undefined, color: color.foreground, pressed: color.fill },
+  /** The way out beside an offer: a ghost in the quiet grey. */
+  quiet: { backgroundColor: undefined, color: color.quietForeground, pressed: color.fill },
   // The phone's own white words on red: the desktop's foreground there reads under 4.5:1.
   destructive: { backgroundColor: color.destructiveFill, color: color.primary, pressed: color.destructiveFillHover },
   soft: { backgroundColor: color.fillSubtle, color: color.foreground, pressed: color.fillHover },
@@ -27,6 +29,8 @@ const SIZES = {
   sm: { minHeight: spacing.controlSm, paddingHorizontal: space(2.5), paddingVertical: space(1), gap: space(1), borderRadius: radius.capsule },
   // h-auto: one line of its text-xs.
   inline: { minHeight: text.xs.lineHeight ?? text.xs.fontSize, gap: space(1) },
+  // The phone's own, on a setup card's line: 36 tall.
+  row: { minHeight: space(9), paddingHorizontal: space(4), paddingVertical: space(1.5), gap: space(1.5), borderRadius: radius.capsule },
   // The phone's own: a card action capsule (42 tall, 15 semibold) and an iOS sheet's capsule (44 tall, 17 semibold).
   card: { minHeight: 42, paddingHorizontal: space(4), paddingVertical: space(2), gap: space(1.5), borderRadius: radius.capsule },
   lg: { minHeight: touch, paddingHorizontal: space(5), paddingVertical: space(2.5), gap: space(2), borderRadius: radius.capsule },
@@ -41,10 +45,10 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
   const box = SIZES[size];
   const off = disabled || busy;
   const under = useUnderSheet() && look.backgroundColor === color.primary;
-  const type = size === "lg" ? styles.lg : size === "card" ? styles.card : size === "inline" ? styles.xs : variant === "soft" ? styles.soft : styles.sm;
+  const type = size === "lg" ? styles.lg : size === "card" ? styles.card : size === "row" ? styles.row : size === "inline" ? styles.xs : variant === "soft" || variant === "quiet" ? styles.soft : styles.sm;
   const tap = () => {
     if (!onPress) return;
-    if (!silent) (variant === "destructive" || variant === "secondary-destructive" ? haptic.rigid : variant === "ghost" || variant === "link-blue" ? haptic.soft : haptic.light)();
+    if (!silent) (variant === "destructive" || variant === "secondary-destructive" ? haptic.rigid : variant === "ghost" || variant === "quiet" || variant === "link-blue" ? haptic.soft : haptic.light)();
     onPress();
   };
   return (
@@ -62,8 +66,9 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
   );
 }
 
-// The desktop's icon-code (a code card's head, 36) and icon-xs (a card's row, 20) icon buttons.
+// The desktop's icon-code (a code card's head, 36) and icon-xs (a card's row, 20) icon buttons, and the phone's own for several in a row, a finger wide.
 const ICON_SIZES = {
+  bar: { box: { width: touch, height: touch, borderRadius: radius.iconButton }, icon: 17 },
   code: { box: { width: space(9), height: space(9), borderRadius: radius.iconButton }, icon: 15 },
   xs: { box: { width: space(5), height: space(5), borderRadius: radius.sm }, icon: 13 },
 };
@@ -106,6 +111,7 @@ const styles = StyleSheet.create({
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center" },
   sm: { ...text.sm, fontWeight: fontWeight.medium },
   card: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.semibold },
+  row: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium },
   lg: { fontSize: 17, fontWeight: fontWeight.semibold },
   soft: { ...text.label, fontWeight: fontWeight.normal },
   xs: { ...text.xs, fontWeight: fontWeight.medium },

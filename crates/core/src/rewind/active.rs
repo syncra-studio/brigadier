@@ -81,7 +81,10 @@ impl Active {
                     | "left"
                     | "worker"
                     | "a2ui"
+                    | "suggest"
+                    | "app"
                     | "draw"
+                    | "offer"
             )
         );
         // One noted after the rewind, as a night's deferred decision is, still names its turn, or

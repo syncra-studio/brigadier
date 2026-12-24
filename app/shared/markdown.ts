@@ -205,6 +205,13 @@ export const imageWidthBucket = (ratio: number | null): "full" | "wide" | "narro
   return shape >= 2 ? "full" : shape > 1.01 ? "wide" : "narrow";
 };
 
+/** A reply's picture or video as it draws, at most 320 high, so its room is held before it loads. */
+export const PICTURE_HIGH = 320;
+export const pictureSize = ({ width, height }: { width: number; height: number }) => {
+  const by = Math.min(1, PICTURE_HIGH / height);
+  return { width: Math.round(width * by), height: Math.round(height * by) };
+};
+
 /** A link's or image's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` URL's `#part` and `?query` left off. */
 export function pathOf(url: string): string {
   const path = (/^file:/i.test(url) ? url.replace(/[?#].*$/s, "") : url).replace(/^file:(\/\/(localhost)?)?(?=\/)/i, "");
@@ -241,13 +248,14 @@ const WRITING = /^(text|txt|plain|plaintext)$/i;
 /**
  * What a reply's fence draws: something to post, as it will look (`preview`) [D446]; a message card once its JSON is
  * whole and fits, its frame while it still arrives (`live`) [D477, D520]; words to paste somewhere, a `text <where>`
- * fence, in the reply's own font [D520]; a finished Mermaid fence as its diagram, code while it arrives [D53]; else code,
+ * fence, in the reply's own font [D520]; a Mermaid fence as its diagram [D53], a display formula's (math.ts) as that; else code,
  * titled by the words after its language, a diff's file. A bare `text` fence is output, logs or an error, so code [D749].
  */
-type Fence = { kind: "preview" | "writing"; title: string } | { kind: "message"; message: Message | null } | { kind: "diagram" } | { kind: "code"; title?: string };
+type Fence = { kind: "preview" | "writing"; title: string } | { kind: "message"; message: Message | null } | { kind: "diagram" } | { kind: "math" } | { kind: "code"; title?: string };
 export function fenceOf(language: string, meta: string | null | undefined, text: string, live: boolean): Fence {
   if (language === "preview") return { kind: "preview", title: meta || "Preview" };
-  if (language === "mermaid" && !live) return { kind: "diagram" };
+  if (language === "mermaid") return { kind: "diagram" };
+  if (language === "math") return { kind: "math" };
   const message = language === MESSAGE_FENCE && !live ? messageOf(text) : null;
   if (language === MESSAGE_FENCE && (live || message)) return { kind: "message", message };
   if (meta && WRITING.test(language)) return { kind: "writing", title: meta };

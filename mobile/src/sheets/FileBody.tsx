@@ -1,0 +1,195 @@
+// A checkout file read only as the Mac has it now, as the desktop's file tab shows it (files/viewer.tsx): a picture in its
+// viewer, a CSV as a table or its text, any other text in the reply's code block, and for one with none (a document, a
+// sound, an archive) what it is, with Open (iOS's QuickLook, which plays and previews) and Share. Phone-only: a table
+// shows its first rows alone, and an HTML file only its code.
+import { useEffect, useMemo, useState } from "react";
+import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { baseName, FILE_WORDS, fileKind, formatBytes, IMAGE_FILE, TABLE_FILE } from "../../../app/shared/files";
+import { failure } from "../../../app/shared/session/run";
+import { isNumeric, parseTable } from "../../../app/shared/table";
+import { ChatCompose } from "../../../app/ui/src/icons";
+import Link from "../../modules/link";
+import { DialogButton } from "../Button";
+import { chipInto, forMac } from "../compose/state";
+import { Segmented } from "../kit";
+import { Spinning } from "../Loader";
+import { CodeBlock } from "../thread/Code";
+import { asFile, forgetImage, imageUri, ThreadImage } from "../thread/Image";
+import { useThreadSession } from "../thread/session-context";
+import { color, fontWeight, radius, space } from "../theme";
+
+/** How much text is shown, so a long log doesn't stall the sheet. */
+const MOST = 256 << 10;
+/** How many of a table's rows and columns are. */
+const ROWS = 200;
+const COLUMNS = 30;
+/** Text only by its bytes. */
+const DOCUMENT = /\.(pdf|rtf)$/i;
+const VIEWS = [
+  { value: "table", label: "Table" },
+  { value: "text", label: "Text" },
+] as const;
+
+type Got = { code: string; size: number; cut: boolean } | { image: string } | { size: number | null } | { error: string; detail?: string };
+
+/** `shut`: one `source` wouldn't read as that same file (a plain folder, a worker's edit folder), which only says so. `onClose` shuts its sheet once it's asked about. */
+export function FileBody({ id, path, line, shut, onClose }: { id: string; path: string; line?: number; shut?: boolean; onClose: () => void }) {
+  const { run } = forMac();
+  // A worker's files open over its lead's thread, which has no message of the worker's to ask in.
+  const asks = useThreadSession().id === id;
+  const [got, setGot] = useState<Got | null>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (shut) return;
+    let live = true;
+    setGot(null);
+    const read: Promise<Got> = IMAGE_FILE.test(path)
+      ? run(["attach", id, "view", path]).then((reply) => (reply.ok ? (forgetImage(id, reply.id), { image: String(reply.id) }) : { error: FILE_WORDS.failed, detail: failure(reply) }))
+      : run(["source", id, "file", path]).then((reply) => {
+          if (!reply.ok || !reply.file) return { error: FILE_WORDS.failed, detail: reply.ok ? undefined : failure(reply) };
+          const { gone, text, size, truncated } = reply.file;
+          if (gone) return { error: FILE_WORDS.gone, detail: FILE_WORDS.goneDetail };
+          return typeof text !== "string" || DOCUMENT.test(path) ? { size } : { code: text.slice(0, MOST), size, cut: truncated || text.length > MOST };
+        });
+    void read.catch((e) => ({ error: FILE_WORDS.failed, detail: String(e?.message ?? e) })).then((next) => live && setGot(next));
+    return () => void (live = false);
+  }, [id, path, shut, tries]);
+  if (shut) return <Text style={st.note}>This file opens only on the computer.</Text>;
+  if (!got) return <Spinning words={FILE_WORDS.opening} />;
+  if ("error" in got)
+    return (
+      <View style={st.body}>
+        <View accessibilityRole="alert" style={st.about}>
+          <Text style={st.title}>{got.error}</Text>
+          {got.detail ? <Text style={st.note}>{got.detail}</Text> : null}
+        </View>
+        <DialogButton title={FILE_WORDS.again} variant="secondary" onPress={() => setTries(tries + 1)} />
+      </View>
+    );
+  const ask = () => {
+    chipInto.set({ id, chip: { kind: "mention", type: "file", id: path, label: path } });
+    onClose();
+  };
+  return (
+    <View style={st.body}>
+      {"image" in got ? (
+        <ThreadImage owner={id} attachment={got.image} label={path} style={st.image} whole />
+      ) : !("code" in got) ? (
+        <Whole id={id} path={path} size={got.size} />
+      ) : got.code === "" ? (
+        <Text style={st.note}>{FILE_WORDS.empty}</Text>
+      ) : (
+        <>
+          <FileText code={got.code} path={path} cut={got.cut} keep={`file:${path}`} line={line} />
+          {got.cut ? (
+            <>
+              <Text style={st.note}>{`This file is too large to show whole: here is the first ${formatBytes(got.code.length)} of ${formatBytes(got.size)}.`}</Text>
+              <Whole id={id} path={path} />
+            </>
+          ) : null}
+        </>
+      )}
+      {asks ? <DialogButton title={FILE_WORDS.ask} variant="secondary" Icon={ChatCompose} onPress={ask} /> : null}
+    </View>
+  );
+}
+
+/** A file's text in the reply's code block, or a CSV as a table, with a switch to its text. */
+export function FileText({ code, path, cut, keep, line }: { code: string; path: string; cut: boolean; keep: string; line?: number }) {
+  const [view, setView] = useState<"table" | "text">(line ? "text" : "table");
+  const name = baseName(path);
+  const table = TABLE_FILE.test(path) && code.trim() !== "";
+  return (
+    <>
+      {table ? <Segmented label="View" value={view} options={VIEWS} onChange={setView} /> : null}
+      {table && view === "table" ? (
+        <Table text={code} path={path} cut={cut} />
+      ) : (
+        <CodeBlock code={code.replace(/\n$/, "")} language={cut || !name.includes(".") ? "" : name.slice(name.lastIndexOf(".") + 1)} keep={keep} live={false} line={line} />
+      )}
+    </>
+  );
+}
+
+/** The whole file, brought over once it's asked for: opened by iOS or shared. `size`: with what it is, for one that shows nothing else. */
+function Whole({ id, path, size }: { id: string; path: string; size?: number | null }) {
+  const { run } = forMac();
+  const [busy, setBusy] = useState<"open" | "share" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const bring = async (what: "open" | "share") => {
+    setBusy(what);
+    setError(null);
+    try {
+      const reply = await run(["attach", id, "view", path]);
+      if (!reply.ok) return setError(failure(reply));
+      // The same id for each reading of it, so an older copy goes first.
+      forgetImage(id, reply.id);
+      const uri = await imageUri(id, reply.id, "application/octet-stream");
+      if (!uri) return setError("Couldn't read this file from your computer.");
+      await asFile(uri, (file) => (what === "open" ? Link.preview!(file.uri) : Share.share({ url: file.uri })), baseName(path));
+    } catch {
+      setError(FILE_WORDS.failed);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <>
+      {size !== undefined ? (
+        <View style={st.about}>
+          <Text style={st.title}>{baseName(path)}</Text>
+          <Text style={st.note}>{[fileKind(path), size !== null && formatBytes(size)].filter(Boolean).join(" · ")}</Text>
+        </View>
+      ) : null}
+      {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
+      {Link.preview ? <DialogButton title={size === undefined ? "Open the whole file" : "Open"} busy={busy === "open"} disabled={busy !== null} onPress={() => void bring("open")} /> : null}
+      <DialogButton title="Share…" variant="secondary" busy={busy === "share"} disabled={busy !== null} onPress={() => void bring("share")} />
+    </>
+  );
+}
+
+/** Drawn a column at a time, so each is as wide as its widest cell. */
+function Table({ text, path, cut }: { text: string; path: string; cut: boolean }) {
+  const { head, rows, all } = useMemo(() => {
+    const [head = [], ...rows] = parseTable(text, path);
+    // A cut file's last row is likely half of one.
+    if (cut && rows.length > 1) rows.pop();
+    return { head, rows: rows.slice(0, ROWS), all: rows.length };
+  }, [text, path, cut]);
+  return (
+    <>
+      <ScrollView horizontal style={st.table} contentContainerStyle={st.wide}>
+        {head.slice(0, COLUMNS).map((title, at, shown) => {
+          const end = isNumeric(rows.map((row) => row[at] ?? "")) && st.end;
+          return (
+            <View key={at} style={at === shown.length - 1 && st.last}>
+              <View style={st.head}><Text style={[st.cell, st.strong, end]} numberOfLines={1}>{title || " "}</Text></View>
+              {rows.map((row, r) => <View key={r} style={r > 0 && st.rule}><Text style={[st.cell, end]} numberOfLines={1}>{row[at] || " "}</Text></View>)}
+            </View>
+          );
+        })}
+      </ScrollView>
+      {all > ROWS || head.length > COLUMNS ? (
+        <Text style={st.note}>{`Showing ${all > ROWS ? `the first ${ROWS} rows` : "every row"}${head.length > COLUMNS ? ` and the first ${COLUMNS} columns` : ""}.`}</Text>
+      ) : null}
+    </>
+  );
+}
+
+const st = StyleSheet.create({
+  body: { gap: space(4) },
+  about: { gap: space(1), alignItems: "center", paddingVertical: space(4) },
+  title: { fontSize: 17, fontWeight: fontWeight.semibold, color: color.foreground, textAlign: "center" },
+  note: { fontSize: 13, color: color.mutedForeground, textAlign: "center" },
+  error: { fontSize: 15, color: color.destructive },
+  image: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.thread },
+  table: { borderWidth: 1, borderColor: color.border, borderRadius: radius.thread },
+  wide: { minWidth: "100%" },
+  // The rest of the box is its, so each row's line runs the whole way.
+  last: { flexGrow: 1 },
+  cell: { fontSize: 15, lineHeight: 20, maxWidth: space(72), paddingHorizontal: space(3), paddingVertical: space(2), color: color.chatForeground },
+  strong: { fontWeight: fontWeight.semibold },
+  head: { borderBottomWidth: 1, borderBottomColor: color.border },
+  rule: { borderTopWidth: 1, borderTopColor: color.tableRule },
+  end: { alignSelf: "flex-end", textAlign: "right", fontVariant: ["tabular-nums"] },
+});

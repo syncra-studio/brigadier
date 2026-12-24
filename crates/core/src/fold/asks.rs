@@ -198,8 +198,8 @@ impl Fold {
         let Some(g) = self.given.as_ref().filter(|g| g["worker"] == true) else {
             return false;
         };
-        // An app of the user's Mac is the user's to allow [D31].
-        if item["request"]["action"] == "computer" {
+        // An app of the user's Mac is the user's to allow [D31]; so is what an app card's page asks.
+        if matches!(item["request"]["action"].as_str(), Some("computer" | "app")) {
             return false;
         }
         // A turn the user started in it is the user's conversation: its asks are theirs [D305].
@@ -227,7 +227,7 @@ impl Fold {
     /// Whether a card its ended turn left up, or one whose agent refused Brigadier's own answer,
     /// waits on the user, not on its parent agent.
     pub fn left_to_user(&self) -> bool {
-        self.kept.values().any(|r| r["to"].is_null()) || self.tried().is_some()
+        self.kept.values().any(|r| r["to"].is_null()) || self.tried().is_some() || self.open_offer()
     }
 
     /// When the running turn's agent first refused an answer Brigadier gave for an away user, its

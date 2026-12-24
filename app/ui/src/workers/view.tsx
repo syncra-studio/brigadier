@@ -1,5 +1,5 @@
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Virtualizer } from "virtua";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Virtualizer, type VirtualizerHandle } from "virtua";
 
 import { cx } from "../components/cx";
 import { Section } from "../components/section";
@@ -13,9 +13,12 @@ import { Body } from "../components/thread/body";
 import { Pictures } from "../components/thread/pictures";
 import { SetupRow } from "../components/thread/setup";
 import type { Item, Setup, Turn, Work } from "../thread/item";
+import { OfferRow } from "../offer/card";
 import { type Line, lineMaker } from "../thread/lines";
+import { drawnAt, onShow, shownRow, takeShown } from "../thread/place";
 import { Markdown } from "../thread/markdown";
 import { AnswerRefs } from "../thread/refs";
+import { AppRow } from "../thread/app-card";
 import { DrawingRow } from "../thread/drawing";
 import { GroupLine } from "../components/thread/body";
 import { LiveLine } from "../components/thread/message";
@@ -200,9 +203,11 @@ function Row({ line, onToggle }: { line: Shown; onToggle: (id: string) => void }
     );
   }
   if (line.pictures) return <Pictures pictures={line.pictures} />;
-  // Its drawings act as the worker's own: live.tsx gives its thread the worker's session.
+  // Its drawings and setup cards act as the worker's own: live.tsx gives its thread the worker's session.
   if (item.kind === "drawing") return <DrawingRow item={item} />;
-  return <Body item={item} turn={line.turn} step={false} />;
+  if (item.kind === "app") return <AppRow item={item} />;
+  if (item.kind === "offer") return <OfferRow items={(line.batch as (typeof item)[]) ?? [item]} />;
+  return <Body item={item} turn={line.turn} step={false} used={line.used} />;
 }
 
 type Shown = Extract<Line, { type: "item" | "group" }>;
@@ -291,6 +296,18 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
     if (content.current) observer.observe(content.current);
     return () => observer.disconnect();
   }, []);
+  // A row asked for from elsewhere (a setup card just put up), the fold it's in opened first.
+  const list = useRef<VirtualizerHandle>(null);
+  const shown = useSyncExternalStore(onShow, () => shownRow(worker.id));
+  useEffect(() => {
+    if (shown === undefined || rows.length === 0) return;
+    const at = drawnAt(rows, items, shown);
+    if (at < folded) return setOpen(true);
+    takeShown(worker.id);
+    pinned.current = false;
+    // The list's first entry is its head.
+    list.current?.scrollToIndex(at - folded + 1, { align: "center" });
+  }, [shown, rows, items, folded, worker.id]);
   return (
     <div
       ref={scroll}
@@ -302,7 +319,7 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
       }}
     >
       <div ref={content} className="mx-auto max-w-reading min-w-0">
-        <Virtualizer scrollRef={scroll} data={data} itemSize={54} onResize={follow}>
+        <Virtualizer ref={list} scrollRef={scroll} data={data} itemSize={54} onResize={follow}>
           {(line, index) =>
             line === HEAD ? (
               <div key={HEAD} className="flex flex-col gap-4 pt-5 pb-4">

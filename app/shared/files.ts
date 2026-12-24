@@ -43,6 +43,50 @@ export const dirName = (path: string) => path.slice(0, Math.max(0, cut(path)));
 export const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
 /** A picture a viewer draws in place of its bytes: an image, or an SVG. */
 export const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
+export const VIDEO_FILE = /\.(mp4|mov|webm)$/i;
+export const SOUND_FILE = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac)$/i;
+export const TABLE_FILE = /\.(csv|tsv)$/i;
+export const PAGE_FILE = /\.html?$/i;
+
+const KINDS: Record<string, string> = {
+  doc: "Word document", docx: "Word document", xls: "Excel spreadsheet", xlsx: "Excel spreadsheet", ppt: "PowerPoint presentation", pptx: "PowerPoint presentation",
+  pages: "Pages document", key: "Keynote presentation", numbers: "Numbers spreadsheet", rtf: "Rich text document", rtfd: "Rich text document",
+  odt: "Text document", ods: "Spreadsheet", odp: "Presentation", pdf: "PDF", epub: "Book",
+  zip: "Zip archive", gz: "Archive", tgz: "Archive", tar: "Archive", "7z": "Archive", rar: "Archive", dmg: "Disk image",
+  ttf: "Font", otf: "Font", woff: "Font", woff2: "Font", sqlite: "Database", db: "Database",
+};
+/** What a file is, by its name, in plain words: "Word document", "MP3 sound", "PSD file". */
+export function fileKind(name: string): string {
+  const base = baseName(name);
+  const ext = base.lastIndexOf(".") > 0 ? base.slice(base.lastIndexOf(".") + 1) : "";
+  if (!ext) return "File";
+  const known = Object.entries(KINDS).find(([each]) => each === ext.toLowerCase())?.[1];
+  const sort = SOUND_FILE.test(name) ? "sound" : VIDEO_FILE.test(name) ? "video" : PICTURE.test(name) ? "picture" : "file";
+  return known ?? `${ext.toUpperCase()} ${sort}`;
+}
+
+export function formatBytes(bytes: number): string {
+  const MB = 1024 * 1024;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < MB) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * MB) return `${(bytes / MB).toFixed(1)} MB`;
+  return `${(bytes / (1024 * MB)).toFixed(1)} GB`;
+}
+
+/** What an open file's view says when it has nothing of its own to show, in both apps. */
+export const FILE_WORDS = {
+  opening: "Opening file…",
+  gone: "This file isn't there anymore",
+  goneDetail: "It was moved, renamed or deleted.",
+  failed: "This file couldn't be opened",
+  empty: "This file is empty",
+  noPreview: "No preview for this kind of file",
+  cantPlay: "This file can't be played here",
+  cantShow: "This picture can't be shown here",
+  again: "Try again",
+  ask: "Ask about this file",
+};
+
 /** The image a step read (Claude's Read, Codex's image_view): its path, drawn in its row, as its CLI gives the model only the picture [D140]. */
 export const readImage = (kind: string | undefined, input: string) => (kind === "read" && IMAGE_FILE.test(input.trim()) ? input.trim() : undefined);
 

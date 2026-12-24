@@ -8,7 +8,7 @@ import { CheckCircle, ExclamationMarkCircle, QuestionMarkCircle, Spinner } from 
 import { DialogButton } from "../../Button";
 import { Spin } from "../../compose/motion";
 import { Card } from "../../kit";
-import { color, container, fontWeight, space, text } from "../../theme";
+import { color, fontWeight, space, text } from "../../theme";
 import { ErrorLine, Glyph, RowIcon, s } from "./parts";
 
 /** A value this long, or of more than one line, goes under its label: shorter than the desktop's, the phone being narrower. */
@@ -43,7 +43,7 @@ export function AnsweredCard({ title, rows, answer, onRetry, onEdit }: {
   const error = state === "failed" ? (
     <View style={{ gap: space(1) }}>
       <ErrorLine error={answer.error} />
-      <View style={{ flexDirection: "row", gap: space(4) }}>
+      <View style={{ flexDirection: "row", gap: space(9) }}>
         <DialogButton title={D.retry} variant="link-blue" size="inline" disabled={!onRetry} onPress={onRetry} />
         <DialogButton title={D.edit} variant="link-blue" size="inline" onPress={onEdit} />
       </View>
@@ -62,7 +62,7 @@ export function AnsweredCard({ title, rows, answer, onRetry, onEdit }: {
     );
   }
   return (
-    <Card style={{ maxWidth: container.cardNarrow }}>
+    <Card>
       <View accessibilityLabel={title} style={r.card}>
         <View style={r.head}>
           {mark}

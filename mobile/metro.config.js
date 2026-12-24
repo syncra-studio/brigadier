@@ -15,7 +15,7 @@ config.resolver.resolveRequest = (context, name, platform) =>
     ? { type: "sourceFile", filePath: SVG_JSX }
     : context.resolveRequest(context, name, platform);
 // A desktop file the phone draws (an icon) takes the phone's own React, never a second copy; app/shared's
-// highlight.ts, the phone's highlight.js.
-config.resolver.extraNodeModules = { react: path.resolve(__dirname, "node_modules/react"), "highlight.js": path.resolve(__dirname, "node_modules/highlight.js") };
+// highlight.ts, the phone's highlight.js; a picture of the desktop's, the phone's own list of them.
+config.resolver.extraNodeModules = { react: path.resolve(__dirname, "node_modules/react"), "react-native": path.resolve(__dirname, "node_modules/react-native"), "highlight.js": path.resolve(__dirname, "node_modules/highlight.js") };
 config.watchFolders = [path.resolve(__dirname, "../app/shared"), path.resolve(__dirname, "../app/ui/src")];
 module.exports = config;

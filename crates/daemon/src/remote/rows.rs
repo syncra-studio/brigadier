@@ -32,14 +32,22 @@ pub(super) fn reference(r: &str) -> Result<(), Fail> {
         .ok_or(REFUSED)
 }
 
-/// Last turn or a night, the scopes read between two captures (`crates/cli/src/last.rs`).
+/// Last turn, an earlier one or a night, the scopes read between two captures (`crates/cli/src/last.rs`).
 fn captured(scope: &str) -> bool {
-    scope == "last" || scope.starts_with("night:")
+    scope == "last" || scope.starts_with("night:") || scope.starts_with("turn:")
 }
 
-/// A review's scope: a ref-like word, or a night by when it began and ended, `night:<ms>-<ms>`.
+/// A review's scope: a ref-like word, a night by when it began and ended, `night:<ms>-<ms>`, or an earlier
+/// turn by its first and last ids, `turn:<id>[/<id>]`.
 fn scope(s: &str) -> Result<(), Fail> {
     let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
+    if let Some(turns) = s.strip_prefix("turn:") {
+        let id = |id: &str| brigadier_core::check_id(id).is_ok();
+        let ok = turns
+            .split_once('/')
+            .map_or(id(turns), |(a, b)| id(a) && id(b));
+        return ok.then_some(()).ok_or(REFUSED);
+    }
     match s.strip_prefix("night:") {
         Some(night) => (night
             .split_once('-')

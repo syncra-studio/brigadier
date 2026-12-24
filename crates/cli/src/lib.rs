@@ -26,6 +26,7 @@ mod host;
 pub mod index;
 mod labels;
 mod last;
+pub mod made;
 pub mod mcp;
 pub mod mention;
 mod models;
@@ -58,6 +59,7 @@ pub mod sim;
 mod spaces;
 mod start;
 mod storage;
+mod suggest;
 mod switching;
 mod tabs;
 pub mod usage;
@@ -215,7 +217,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // Every session id this command names, checked before any path is built from it [D706].
     let ids = match cmd {
         "status" | "up" | "archive" => &args[1..],
-        "draw" => args.get(2..3).unwrap_or_default(),
+        "app" | "draw" => args.get(2..3).unwrap_or_default(),
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
@@ -349,6 +351,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             })
         }
         "draft" => attach::kept(data, args, None),
+        // The live card's small picture, sent by this Mac's window alone.
+        "attach" if matches!(arg(args, 2), Ok("live")) => {
+            let dir = core::load(data, arg(args, 1)?)?.dir;
+            core::images::keep_live(&dir, arg(args, 3)?, arg(args, 4)?)?;
+            Ok(json!({"ok": true}))
+        }
         "attach" | "note" => attach::run(data, args, None),
         "command" => command::run(data, args),
         "commands" => commands::run(data, args),
@@ -388,6 +396,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "sim" => sim::run(data, args),
         "voice" => voice::run(data, args),
         "mods" => mods::run(data, args),
+        "offer" => offer::app(data, args),
         "chips" => chips::run(data, args),
         "queue" if args.get(2).is_some_and(|a| a == "add") => {
             let dir = core::session_dir(data, arg(args, 1)?);
@@ -409,6 +418,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "level" => control::level(data, args),
         "overnight" => overnight::run(data, args),
         "answer" => control::answer(data, args),
+        "app" => mcp::app::run(data, args),
         "draw" => draw::app(data, args),
         "up" => (args[1..].iter())
             .try_for_each(|id| owner::ensure(data, &core::load(data, id)?))

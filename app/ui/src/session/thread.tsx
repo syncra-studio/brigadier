@@ -21,6 +21,7 @@ import { RewindProvider } from "./rewind";
 import { answeringSource } from "./decisions";
 import { PendingModelLine, useModelPick } from "./model";
 import { PendingSideLines, useSidePending } from "./side";
+import { PlanPill } from "../panel/plan-pill";
 import { TabbedMain } from "../shell/tab-views";
 import { useSettings } from "../settings/api";
 import { RunBar, SetupBar } from "../scheduled/bar";
@@ -97,6 +98,7 @@ export function SessionThread({ id }: { id: string }) {
                       )
                     }
                   />
+                  {row?.plan && <PlanPill owner={id} row={row} />}
                   </RewindProvider>
                   </ParentName>
                 )}

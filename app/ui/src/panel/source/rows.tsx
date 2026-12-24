@@ -39,10 +39,11 @@ export function Line({ icon, end, onClick, action, title, className, children }:
   if (!action) return row;
   return (
     // The fill is the whole row's, its action beside the words in place of its end, as a sidebar row's.
-    <div className="group/row flex min-w-0 items-center rounded-row hover:bg-fill has-data-popup-open:bg-fill">
+    <div className="group/row relative flex min-w-0 items-center rounded-row hover:bg-fill has-data-popup-open:bg-fill">
       {row}
-      <span data-slot="summary-row-action" className="hidden shrink-0 items-center gap-0.5 pe-1 group-hover/row:flex group-has-focus-visible/row:flex has-data-popup-open:flex">
-        {action}
+      {/* Out of sight, not `hidden`: Tab couldn't move from the row to it. */}
+      <span data-slot="summary-row-action" className="sr-only shrink-0 group-hover/row:not-sr-only group-has-focus-visible/row:not-sr-only has-data-popup-open:not-sr-only">
+        <span className="flex items-center gap-0.5 pe-1">{action}</span>
       </span>
     </div>
   );

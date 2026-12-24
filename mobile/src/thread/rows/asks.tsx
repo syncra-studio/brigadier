@@ -122,6 +122,7 @@ const ACTIONS: Record<ApprovalAction, IconType> = {
   browser: Globe,
   computer: Cursor,
   simulator: Phone,
+  app: Key,
   other: Tools,
 };
 

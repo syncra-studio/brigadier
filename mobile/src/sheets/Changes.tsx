@@ -3,22 +3,21 @@
 // opened to its diff. Rust sends each side whole and where its hunks sit; the lines of a hunk are matched here.
 // A line tapped takes a comment to the agent (Comments.tsx). Phone-only: one file shows at a time, its header taking
 // it back to the list; no Open in or diff options.
-// And a file a reply names or Files opens, read whole (FileSheet, FileBody), as the desktop's preview tab.
+// And a file a reply names, read whole (FileSheet), as the desktop's preview tab.
 import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
 import { branchSince, couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_SCOPES, REVIEW_WORDS } from "../../../app/shared/words";
-import { briefFacts, captured, type Review as Shared, type ReviewScope } from "../../../app/shared/review";
+import { askedScope, briefFacts, captured, type Review as Shared, type ReviewScope } from "../../../app/shared/review";
 import { Branch, ChevronLeft } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { forMac } from "../compose/state";
-import { baseName, IMAGE_FILE } from "../../../app/shared/files";
-import { CodeBlock } from "../thread/Code";
-import { forgetImage, ThreadImage } from "../thread/Image";
+import { baseName } from "../../../app/shared/files";
 import { color, mono, opacity, touch } from "../theme";
 import { Diff } from "../prs/Diff";
 import { haptic } from "../haptics";
+import { FileBody } from "./FileBody";
 import { Card, chevron, group, icon, ListRow } from "./group";
 import { Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
@@ -87,7 +86,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
       clearTimeout(retryTimer);
     };
   }, [id, scope, reads]);
-  const label = (value: Scope) => (value.startsWith("night:") ? "Overnight" : value === "branch" ? branchSince(review?.base ?? null) : REVIEW_SCOPES[value as keyof typeof REVIEW_SCOPES]);
+  const label = (value: Scope) => (askedScope(value) ?? (value === "branch" ? branchSince(review?.base ?? null) : REVIEW_SCOPES[value as keyof typeof REVIEW_SCOPES]));
   const open = file && review;
   const brief = review && !review.none && (
     <View style={st.facts}>
@@ -115,7 +114,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
             <Text style={group.backText}>All files</Text>
           </Pressable>
         ) : (
-          <Select label="Compare" value={scope} options={(scope.startsWith("night:") ? [scope, ...SCOPES] : SCOPES).map((value) => ({ value, label: label(value) }))} onChange={setScope} />
+          <Select label="Compare" value={scope} options={(askedScope(scope) ? [scope, ...SCOPES] : SCOPES).map((value) => ({ value, label: label(value) }))} onChange={setScope} />
         )}
         {error ? <Text accessibilityRole="alert" style={st.error}>{error}</Text> : null}
         {open ? (
@@ -219,51 +218,14 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
 export function FileSheet({ id, path, line, shut, onClose }: { id: string; path: string; line?: number; shut?: boolean; onClose: () => void }) {
   return (
     <Sheet title={baseName(path)} description={path} onClose={onClose}>
-      <FileBody id={id} path={path} line={line} shut={shut} />
+      <FileBody id={id} path={path} line={line} shut={shut} onClose={onClose} />
     </Sheet>
-  );
-}
-
-/** A checkout file read only as the Mac has it now: an image as its viewer shows it (`attach … view`, its copy in the
- * session's `viewed/`), any other its uncommitted side, whole, in the reply's code block. One `review-file` wouldn't
- * read as that same file (`shut`: a plain folder, a worker's edit folder) only says so. */
-export function FileBody({ id, path, line, shut }: { id: string; path: string; line?: number; shut?: boolean }) {
-  const { run } = forMac();
-  const [got, setGot] = useState<{ code?: string; image?: string; error?: string } | null>(shut ? { error: `This file opens only on the computer.` } : null);
-  useEffect(() => {
-    if (shut) return;
-    let live = true;
-    setGot(null);
-    const read = IMAGE_FILE.test(path)
-      ? run(["attach", id, "view", path]).then((reply) => (reply.ok ? (forgetImage(id, reply.id), { image: String(reply.id) }) : { error: failure(reply) }))
-      : run(["source", id, "file", path]).then((reply) => {
-          if (!reply.ok) return { error: failure(reply) };
-          if (!reply.file) return { error: "nothing came back" };
-          if (reply.file.gone) return { error: "This file is no longer there." };
-          if (reply.file.text === null || reply.file.text === undefined) return { error: REVIEW_WORDS.binaryFile };
-          return { code: String(reply.file.text) };
-        });
-    void read.then((next) => live && setGot(next));
-    return () => void (live = false);
-  }, [id, path, shut]);
-  const name = baseName(path);
-  const raw = got?.code !== undefined ? got.code.replace(/\n$/, "") : undefined;
-  const tooLarge = raw !== undefined && raw.length > 256 * 1024;
-  return got?.image ? (
-    <ThreadImage owner={id} attachment={got.image} label={path} style={st.image} whole />
-  ) : raw !== undefined ? (
-    <CodeBlock code={tooLarge ? `${raw.slice(0, 256 * 1024)}\n… (truncated at 256 KB)` : raw} language={tooLarge ? "" : name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : ""} keep={`file:${path}`} live={false} line={line} />
-  ) : got ? (
-    <Text accessibilityRole="alert" style={st.error}>{got.error}</Text>
-  ) : (
-    <Spinning words="Reading file…" />
   );
 }
 
 const st = StyleSheet.create({
   tab: { gap: 16 },
   error: { fontSize: 15, color: color.destructive },
-  image: { width: "100%", aspectRatio: 4 / 3, borderRadius: 12 },
   // Its size from where it sits: the brief's 13, a row's 15.
   counts: { fontFamily: mono, fontVariant: ["tabular-nums"], flexShrink: 0 },
   file: { flexDirection: "row", alignItems: "center", minHeight: touch, gap: 12, paddingHorizontal: 16, paddingVertical: 10 },

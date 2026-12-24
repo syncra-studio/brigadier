@@ -36,7 +36,7 @@ impl Device {
 pub(super) const NO_IOS: bool = !cfg!(all(target_os = "macos", target_arch = "aarch64"));
 pub(super) const INTEL: &str = "iOS Simulators need an Apple Silicon Mac with Xcode 27.2.";
 /// What simctl can't run without: told with what the agent can do instead.
-const NO_XCODE: &str = "Not sent: iOS Simulators need Xcode, which isn't set up on this Mac. Ask the owner to install it in Extensions › Simulators, then run this again; `brigadier sim boot android` needs no Xcode.";
+const NO_XCODE: &str = "Not sent: iOS Simulators need Xcode, which isn't set up on this Mac. Offer it: `brigadier offer sim ios --why \"…\"`; `brigadier sim boot android` needs no Xcode.";
 
 /// `simctl <args>`'s output, or its words on a failure.
 pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {

@@ -56,10 +56,10 @@ impl Pool {
 
 /// What the user waits on in a chat: never behind a search, a git read or a delete.
 /// `workers`: a worker's Stop, Pause, Land or Retry, which the user waits on as a session's own.
-const URGENT: [&str; 22] = [
+const URGENT: [&str; 23] = [
     "stop", "answer", "queue", "level", "seen", "draft", "rename", "pin", "snooze", "place",
     "join", "label", "command", "tabs", "panel", "side", "chips", "note", "remote", "pick",
-    "workers", "draw",
+    "workers", "draw", "offer",
 ];
 
 /// What reaches or starts an agent, which can take seconds: never ahead of a Stop or an answer.
@@ -158,6 +158,8 @@ pub(super) fn execute(
                 .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
         }
         Some("remote") => super::remote::cli(data, args),
+        // A tool's own page in a chat.
+        Some("app") => run(),
         Some(cmd) if routed.contains(&cmd) => run(),
         _ => json!({"ok": false, "error": format!("not routed: {args:?}")}),
     };
@@ -198,6 +200,7 @@ pub(super) fn execute(
                     | "jobs"
                     | "mockup"
                     | "overnight"
+                    | "offer"
                     | "set"
                     | "level"
                     | "recover"

@@ -190,13 +190,13 @@ export const computerStep = (use: ComputerUse) =>
   use.state === "paused" || use.state === "idle" ? use.state : use.state === "queued" ? ["Waiting for the computer", use.ahead ? `${use.ahead} ahead` : ""].filter(Boolean).join(" · ") : use.step;
 
 /**
- * While the session uses the computer, its one row [4.23]: `[cursor] App · window · Clicking Send · 1m 2s`, Pause
- * (Resume once paused), which holds its next calls, and Stop, the menu bar's, which ends its turn. `chat` names it.
+ * While the session uses the computer, its one row [4.23]: `[cursor] App`, Pause (Resume once paused), which holds its next
+ * calls, and Stop, the menu bar's, which ends its turn. What it does shows on the chat's card; here, only that it's paused
+ * or waits its turn. `chat` names it.
  */
 export function ComputerRow({ id, chat, use }: { id: string; chat: string; use: ComputerUse }) {
   const toggle = useAction();
   const stop = useAction();
-  const now = useSecond(true);
   const paused = use.state === "paused";
   const step = computerStep(use);
   // The app's own icon, main's cached lookup; the cursor till it comes, or where it has none.
@@ -211,16 +211,10 @@ export function ComputerRow({ id, chat, use }: { id: string; chat: string; use: 
     <ul data-slot="computer-strip" className="flex flex-col px-1 py-1">
       <li className="flex min-h-8 min-w-0 items-center gap-1.5 px-2 text-sm" data-slot="computer-strip-row" data-state={use.state}>
         {icon ? <img src={icon} alt="" className="size-4 shrink-0" /> : <Cursor className="size-4 shrink-0 text-row-foreground" />}
-        <span className="max-w-1/3 shrink-0 truncate text-tool-box-text">{use.app || "Computer use"}</span>
-        {use.window && (
-          <>
-            <span aria-hidden className="text-row-object">·</span>
-            <span className="max-w-1/3 shrink-0 truncate text-row-foreground">{use.window}</span>
-          </>
-        )}
-        <span aria-hidden className="text-row-object">·</span>
-        <span className={cx("min-w-0 flex-1 truncate", use.state === "running" ? "shimmer" : "text-row-foreground")}>{step.charAt(0).toUpperCase() + step.slice(1)}</span>
-        {use.since > 0 && <span className="shrink-0 text-faint-foreground tabular-nums">{duration(now - use.since)}</span>}
+        <span className="min-w-0 flex-1 truncate text-tool-box-text">
+          {use.app || "Computer use"}
+          {(paused || use.state === "queued") && <span className="text-row-foreground"> · {step.charAt(0).toUpperCase() + step.slice(1)}</span>}
+        </span>
         <span className="flex h-8 shrink-0 items-center">
           <TooltipIconButton
             tooltip={paused ? "Resume computer use" : "Pause computer use · its next step waits"}

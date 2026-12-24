@@ -14,6 +14,7 @@ impl Thread {
 
     /// Adds a step's row under the open group, starting one when none is open.
     pub(super) fn step(&mut self, row: Value) -> usize {
+        self.part_group(&row);
         // A subagent is its own row, never a step under a group's header [D115].
         let Some(o) = self.open.as_mut().filter(|_| row["kind"] != "childAgent") else {
             self.break_group();
@@ -25,7 +26,7 @@ impl Thread {
                 let id = format!("{}:g{}", o.id, o.groups);
                 o.groups += 1;
                 let g = self.add_as(
-                    json!({"kind": "group", "steps": [], "span": [0, 0]}),
+                    json!({"kind": "group", "steps": [], "span": [0, 0], "seen": super::uses::sees(&row)}),
                     Some(id),
                 );
                 if let Some(o) = self.open.as_mut() {

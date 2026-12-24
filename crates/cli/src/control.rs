@@ -237,15 +237,14 @@ fn answered(
         Some("browser") => return crate::browser::answered(data, id, request, &control),
         Some("computer") => return crate::computer::answered(data, id, request, &control),
         Some("simulator") => return crate::sim::answered(data, id, request, &control),
+        Some("app") => return crate::mcp::app::answered(data, id, request, &control),
         _ => {}
     }
     let decision = control["decision"].as_str().map(String::from);
     let answers = control["answers"].as_array().cloned();
     let req = with(json!({"cid": new_cid()}), &mut control, given);
-    let took = std::cell::RefCell::new(Value::Null);
     deliver(data, id, req, true, |f| {
         let asked = pending(f, request)?;
-        *took.borrow_mut() = asked.clone();
         let wrong = |what: &str| Err(refused("invalid", what.into()));
         match asked["items"].as_array() {
             Some(items) => {
@@ -272,7 +271,6 @@ fn answered(
         msg["beside"] = beside(given, asked);
         Ok(msg)
     })
-    .map(|out| crate::offer::heard(data, id, &took.take(), answers.as_deref(), out))
 }
 
 /// Words that answer `request`, given by someone other than the user's card: a question's answer, or

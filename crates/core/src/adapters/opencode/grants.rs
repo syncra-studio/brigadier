@@ -280,7 +280,7 @@ fn words(r: &str) -> Vec<String> {
         return split();
     };
     match w.get(1).map(String::as_str) {
-        Some("a2ui" | "draw" | "schedule" | "keep" | "search") => vec![],
+        Some("a2ui" | "draw" | "suggest" | "schedule" | "keep" | "search") => vec![],
         // What to draw is words too; a page to `look` at or `show` is a path.
         Some("mockup") if w.get(2).is_some_and(|x| x == "draw") => vec![],
         Some("start" | "send") => (0..w.len())

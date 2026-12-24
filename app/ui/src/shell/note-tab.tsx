@@ -20,7 +20,7 @@ import "../note/page.css";
 import { deletedNotes, keepFirst, openNotes, peekStartProject, setStartProject } from "../notes/route";
 import { Path } from "./path-bar";
 import { CHAT, closeTab, HOME, openTab, replaceTab, selectTab } from "./tab-store";
-import { quoted } from "../note/tools";
+import { quoted } from "../../../shared/chips";
 import { putBack } from "../session/side";
 import type { Chip } from "../components/composer/draft";
 

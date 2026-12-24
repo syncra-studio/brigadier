@@ -5,6 +5,7 @@ import { allowedBy, type PendingApproval } from "../../../../app/shared/cards";
 import type { Item, Progress, StepKind } from "../../../../app/shared/thread";
 import { actionWords, shellEnding, type ToolFix } from "../../../../app/shared/words";
 import { toolFixTarget, toolRowWords } from "../../../../app/shared/thread-rows";
+import type { ToolStep } from "../../../../app/shared/live-work";
 import { readImage } from "../../../../app/shared/files";
 import { InlineImage, ReplyImages } from "../../powers/View";
 import { DialogButton } from "../../Button";
@@ -14,6 +15,8 @@ import { settingsAsk } from "../../lists/Sessions";
 import { sheet } from "../../sheets/open";
 import { color, fontWeight, radius, space, text } from "../../theme";
 import { Check, Mcp, Stop } from "../../../../app/ui/src/icons";
+import { SURFACE_ICONS } from "./live";
+import { RaiseAction } from "./raise";
 import { Box, Capped, ErrorLine, Line, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 
 /** Inside the step it allowed: "Allowed by you" or by Brigadier, and the agent's reason when it gave one [D173]. */
@@ -43,6 +46,7 @@ export function ToolRow({
   approval,
   steps,
   description,
+  uses,
 }: {
   keep: string;
   kind?: StepKind;
@@ -57,12 +61,14 @@ export function ToolRow({
   approval?: PendingApproval;
   steps?: ReactNode;
   description?: string;
+  /** What on screen it uses: its line says what it did there. */
+  uses?: ToolStep["uses"];
 }) {
-  const { command, skill, object, live, verb, what } = toolRowWords({ kind, name, input, progress, line, bare, server, description });
+  const { command, skill, object, live, verb, what } = toolRowWords({ kind, name, input, progress, line, bare, server, description, uses });
   const label = what ? `${verb} ${what}` : verb;
   const head = (
     <>
-      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : server ? Mcp : undefined} />
+      <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : uses ? SURFACE_ICONS[uses.surface] : server ? Mcp : undefined} />
       <Words verb={verb} object={what} live={progress === "running"} />
     </>
   );
@@ -148,21 +154,24 @@ function ToolDetail({ keep, image, name, what, input, output, failed }: { keep: 
 
 /**
  * A failed `brigadier skill run`, `mcp`, `sim` or `computer` under its row, as the desktop's session/tool-fix.tsx [D60]:
- * its plain line and one button. Accounts opens Providers; Install and Turn on the agent's own page, or Computer use;
- * Retry asks the agent to run it again. The Simulators extension's page is the Mac's, so that line stands alone.
+ * its plain line and one button. Accounts opens Providers and Install the agent's own page; for `sim` and `computer`,
+ * Install and Turn on put up their setup card, or run it again once they're ready; Retry asks the agent to run it again.
  */
 export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string }) {
   const { id } = useThreadSession();
   const target = toolFixTarget(fix);
-  const go = () => {
-    if (target !== "retry") return settingsAsk.set({ at: target.page === "providers" ? (target.agent ? { page: "agent", name: target.agent } : { page: "providers" }) : { page: "computerUse" } });
+  const again = () => {
     const { run, sends } = forMac();
     if (id) void sends.sendMessage(run, id, `Run \`${command}\` again.`);
   };
   return (
     <View style={[s.wrap, st.under]}>
       <ErrorLine error={fix.line} />
-      {target !== "retry" && target.page === "simulators" ? null : <DialogButton title={fix.fix} variant="link-blue" size="inline" onPress={go} />}
+      {target !== "retry" && "feature" in target ? (
+        <RaiseAction to={target} label={fix.fix} onReady={again} />
+      ) : (
+        <DialogButton title={fix.fix} variant="link-blue" size="inline" onPress={target === "retry" ? again : () => settingsAsk.set({ at: target.agent ? { page: "agent", name: target.agent } : { page: "providers" } })} />
+      )}
     </View>
   );
 }

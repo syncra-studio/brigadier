@@ -373,8 +373,8 @@ const files = new Map<string, FileRead>();
 export const readFrom = (watched: Target | null, owner?: string): Target | null =>
   watched && "session" in watched ? { session: watched.session.split("@")[0]! } : (watched ?? (owner && owner !== HOME ? { session: owner } : null));
 
-/** A checkout file as the viewer shows it, read again on each watch read that changed something [D1002]. */
-export function useFileRead(owner: string, path: string, active = true): FileRead {
+/** A checkout file as the viewer shows it, read again on each watch read that changed something [D1002], or by `again`. */
+export function useFileRead(owner: string, path: string, active = true): { read: FileRead; again: () => void } {
   const { target: watched, version, error } = useSyncExternalStore(subscribe, () => git);
   const target = readFrom(watched, owner);
   const key = target && `${JSON.stringify(target)}\0${path}`;
@@ -401,10 +401,12 @@ export function useFileRead(owner: string, path: string, active = true): FileRea
   useEffect(() => {
     if (!target) return;
     let live = true;
-    ask({ op: "run", args: sourceArgs(target, "file", path) }, (reply) => {
+    const known = read.state === "read" ? ["--known", read.file.stamp] : [];
+    ask({ op: "run", args: sourceArgs(target, "file", path, "--whole", ...known) }, (reply) => {
       if (!live || reply.error === "disconnected") return;
       if (!reply.ok) return setRead({ state: "failed", error: String(reply.error) });
       if (reply.file.ignored) setIgnored(true);
+      if (reply.file.same) return;
       const next: FileRead = reply.file.gone ? { state: "gone", carried: false } : { state: "read", file: reply.file };
       if (key) keep(files, key, next);
       // The same read keeps its object, so the viewer doesn't draw it again without stringifying full file contents.
@@ -415,7 +417,7 @@ export function useFileRead(owner: string, path: string, active = true): FileRea
           last.state === "read" &&
           next.state === "read" &&
           last.file.text === next.file.text &&
-          last.file.size === next.file.size &&
+          last.file.stamp === next.file.stamp &&
           last.file.truncated === next.file.truncated &&
           last.file.ignored === next.file.ignored
         ) return last;
@@ -424,5 +426,9 @@ export function useFileRead(owner: string, path: string, active = true): FileRea
     });
     return () => void (live = false);
   }, [key, version, tick]);
-  return read;
+  const again = () => {
+    setRead({ state: "loading" });
+    setTick((n) => n + 1);
+  };
+  return { read, again };
 }

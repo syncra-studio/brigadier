@@ -4,6 +4,7 @@ import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
 import { barBox, columnsAt, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
 import type { RewindOffer } from "./rewind";
 import { useKept } from "../../thread/kept";
+import { LinkTurn } from "../../thread/link-card";
 import { Markdown } from "../../thread/markdown";
 import { copiedReply } from "../../../../shared/markdown";
 import { type Attachment, AttachmentsContext, ChipNumbers } from "../composer/attachments";
@@ -18,8 +19,14 @@ import { TooltipIconButton } from "../icon-button";
 import { openChip } from "../../session/commands";
 import { urlOf } from "../../session/files";
 import { useSettings } from "../../settings/api";
+import { SessionOfThread } from "../../accounts/limit";
 import { SaveAsNote } from "../../note/save";
+import type { Turn } from "../../thread/item";
 import { ROW, Words } from "./activity-row";
+import { MoreActions, SourcesButton } from "./answer-actions";
+import { MadeCard } from "./made";
+import { useReading } from "./read-aloud";
+import { Replies } from "./replies";
 import { LiveTurn, SwapIcon } from "./swap";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
@@ -60,6 +67,7 @@ export function UserBubble({
   files,
   owner,
   parts,
+  whole = false,
 }: {
   /** Keeps its fold while it scrolls out of view. */
   keep: string;
@@ -95,6 +103,8 @@ export function UserBubble({
   owner?: string;
   /** The draft it was sent from: its mentions, images and pastes drawn as the composer's chips, in place [D2107]. */
   parts?: Draft["parts"];
+  /** Uncut, over the full width: a queued message read in its popover. */
+  whole?: boolean;
 }) {
   // An attachment its surroundings already hold keeps that look.
   const known = useContext(AttachmentsContext);
@@ -107,7 +117,8 @@ export function UserBubble({
     const open = { onOpen: (kind: OpenKind, id: string, name?: string) => openChip(owner, kind, id, undefined, undefined, name), commands: new Map() };
     return { markdown, numbers: numbersOf(parts), files: new Map(files), open, chip: (n: number) => list[n] && <ComposerChip chip={list[n]} /> };
   }, [owner, parts, known]);
-  const [more, setMore] = useKept(`${keep}:more`);
+  const [unfolded, setMore] = useKept(`${keep}:more`);
+  const more = whole || unfolded;
   const box = useRef<HTMLDivElement>(null);
   const [clipped, setClipped] = useState(false);
   useLayoutEffect(() => {
@@ -136,7 +147,8 @@ export function UserBubble({
     return () => observer.disconnect();
   }, [more]);
   // Stacked: the agent's full column, the bubble kept so it stands apart; files and actions stay left [D914, D915].
-  const stacked = useSettings().value?.message_layout === "stacked";
+  const layout = useSettings().value?.message_layout;
+  const stacked = whole || layout === "stacked";
   // Cut: the text runs to the bubble's foot and fades out under a Show more laid over it, no row of its own [D121].
   const collapsed = clipped && !more;
   const side = stacked ? "items-start" : "items-end";
@@ -160,7 +172,7 @@ export function UserBubble({
                 </ChipNumbers>
               </AttachmentsContext>
             ) : (
-              <Markdown text={text} keep={keep} />
+              <Markdown text={text} keep={keep} plain />
             )}
           </div>
           {collapsed && <ScrollFade surface="bubble" className="rounded-b-thread" />}
@@ -171,7 +183,7 @@ export function UserBubble({
               <ChevronRightAlt className="size-icon-xs" />
             </span>
           )}
-          {(clipped || more) && (
+          {(clipped || unfolded) && (
             <button
               type="button"
               aria-expanded={more}
@@ -247,16 +259,20 @@ export function UserBubble({
  * its actions. Commentary between the turn's steps, a steer's too, has none.
  */
 export function AssistantMessage({
+  id,
   text,
   final,
   time,
+  turn,
   fork,
   older,
   children,
 }: {
+  id?: string;
   text: string;
   final: boolean;
   time?: number;
+  turn?: Turn;
   fork?: ReactNode;
   /** Not the thread's latest answer: its actions only on hover. */
   older?: boolean;
@@ -264,23 +280,31 @@ export function AssistantMessage({
 }) {
   return (
     <div className="group/answer flex flex-col gap-1.5">
-      <div data-chat className="text-chat wrap-break-word text-chat-foreground">{children}</div>
-      {final && <AnswerMarks text={text} time={time} fork={fork} older={older} />}
+      <div data-chat className="text-chat wrap-break-word text-chat-foreground"><LinkTurn value={turn}>{children}</LinkTurn></div>
+      {final && <AnswerMarks id={id} text={text} time={time} turn={turn} fork={fork} older={older} />}
     </div>
   );
 }
 
-/** A finished answer's actions: copy, save as a note, then fork where offered [D1069], and its time [D102]. */
-export function AnswerMarks({ text, time, fork, older = false }: { text: string; time?: number; fork?: ReactNode; older?: boolean }) {
+/** Under a finished answer: what its turn made, then its actions: copy, save as a note, fork where offered [D1069], its sources, More, and its time [D102]; under the latest, the replies its agent suggests. */
+export function AnswerMarks({ id = "", text, time, turn, fork, older = false }: { id?: string; text: string; time?: number; turn?: Turn; fork?: ReactNode; older?: boolean }) {
+  const owner = useContext(SessionOfThread)?.id;
+  const reading = useReading() === id;
   return (
-    // Only the latest answer keeps them in view; an older one's show on hover or focus [D82].
-    <div className={cx("group/answer -ms-1 flex items-center gap-0.5 text-faint-foreground", older && "opacity-0 group-focus-within/answer:opacity-100 group-hover/answer:opacity-100")}>
-      <CopyButton text={copiedReply(text)} tooltip="Copy response" size="icon-answer" />
-      <SaveAsNote text={text} />
-      {fork}
-      {time !== undefined && (
-        <span className="ps-1.5 text-xs tabular-nums">{sentAt(time)}</span>
-      )}
+    <div className="group/answer flex min-w-0 flex-col gap-1.5">
+      {owner && turn && <MadeCard owner={owner} made={turn} />}
+      {/* Only the latest answer keeps them in view; an older one's show on hover or focus [D82], and while its menu is open or it's read aloud. */}
+      <div className={cx("-ms-1 flex items-center gap-0.5 text-faint-foreground", older && !reading && "opacity-0 group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 has-data-popup-open:opacity-100")}>
+        <CopyButton text={copiedReply(text)} tooltip="Copy response" size="icon-answer" />
+        <SaveAsNote text={text} />
+        {fork}
+        {owner && turn?.sources && <SourcesButton owner={owner} turn={turn.id} count={turn.sources.length} />}
+        <MoreActions id={id} text={text} reading={reading} />
+        {time !== undefined && (
+          <span className="ps-1.5 text-xs tabular-nums">{sentAt(time)}</span>
+        )}
+      </div>
+      {!older && turn?.replies && <Replies replies={turn.replies} />}
     </div>
   );
 }

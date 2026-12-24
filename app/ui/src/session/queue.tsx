@@ -71,6 +71,7 @@ export function useQueue({ id, row, source, run, offline, running, stopping, giv
     return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, args, reject));
   };
   const card = {
+    owner: id,
     items,
     ids: [...new Set((row?.queue?.items ?? []).filter((each) => items.some((shown) => shown.id === each.id)).flatMap((each) => [each.to, each.origin?.startsWith("peer:") ? each.origin.slice(5) : undefined].filter((v): v is string => Boolean(v))))],
     itemsWith: (rows: readonly Row[]) => queueWith(rows).items,

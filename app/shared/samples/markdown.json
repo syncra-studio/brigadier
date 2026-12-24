@@ -31,6 +31,14 @@
       "streaming": false,
       "final": true,
       "id": "markdown-3"
+    },
+    {
+      "kind": "message",
+      "role": "assistant",
+      "text": "A plan is $5 to $10 a month, or $50-$90 a year. With $n$ people paying $p_i$ each, the mean is $\\bar{p} = \\frac{1}{n}\\sum_{i=1}^{n} p_i$, so:\n\n$$\n\\int_0^1 \\left( \\sum_{k=0}^{\\infty} \\frac{x^k}{k!} \\right) dx = \\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}\n$$\n\n| Plan | Price | Mean | People | Storage | Support | Projects | Region | Renewal | Contract |\n| :--- | ---: | :--- | ---: | ---: | :--- | ---: | :--- | :--- | :--- |\n| Starter | $5 | $\\bar{p}$ | 1,204 | 5 GB | Community | 3 | Europe and Asia | Every month | None |\n| Team | $10 | $p_2$ | 318 | 50 GB | **Email**, one day | 40 | Everywhere | Every year | Twelve months |\n\n```html Price card\n<!doctype html>\n<style>body { font: 1rem system-ui; padding: 2rem }</style>\n<h1>Starter</h1>\n<p>Pressed <b id=\"n\">0</b> times</p>\n<button onclick=\"n.textContent++\">Choose</button>\n```\n\n```mermaid\nflowchart LR\n  A[Plan] --> B{Paid?}\n  B -->|yes| C[Start]\n  B -->|no| D[Ask again]\n```\n\nThis one can't be drawn: $\\notacommand{x}$.",
+      "streaming": false,
+      "final": true,
+      "id": "markdown-4"
     }
   ]
 }

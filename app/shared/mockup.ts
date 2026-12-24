@@ -202,3 +202,13 @@ export function boardStatus(board: Board): BoardStatus {
   // More directions can be drawn after the build.
   return drawing() ?? { phase: "built", name };
 }
+
+/** The rows a thread shows its designs in. */
+export type BoardRow =
+  /** The Mockups board's card for a feature: its directions, then its build (Rust's board). It comes again where a change
+   *  was asked for, and is "past" where it was before. */
+  | { kind: "board"; card: "live" | "past"; feature?: number | null }
+  /** A set of designs as it was when shown, in the place it was drawn; earlier cards stay as they are. `open`: its worker is still at it. */
+  | { kind: "board"; card: "set"; feature: number; version: number; title: string; screen: BoardScreen; designs: BoardDesign[]; open?: true }
+  /** The set being drawn, till its card takes this row: by `worker`, or null where none could start and this chat's own agent draws. `over`: it ended with none, so nothing shows. */
+  | { kind: "board"; card: "stage"; feature: number; title: string; screen: BoardScreen; names: string[]; worker: string | null; over?: true; stopped?: true };

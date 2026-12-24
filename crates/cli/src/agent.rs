@@ -80,6 +80,8 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
         "spaces" => (spaces::HELP, &[], &[]),
         "preview" => (crate::preview::HELP, &[], &[]),
         "check" => (crate::check::HELP, &[], &[]),
+        "suggest" => (crate::suggest::HELP, &[], &[]),
+        "offer" => (crate::offer::help(), &[], &[]),
         "help" => (
             "brigadier help [command]\n\nLists your tools, or shows one command's help.",
             &[],
@@ -194,10 +196,12 @@ pub fn run(
             return crate::relay::worded(data, me, args);
         }
         Some("terminal" | "notes") => return crate::relay::worded(data, me, args),
+        Some("suggest") => return crate::suggest::agent(data, me, &args[1..]),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("schedule") => return crate::schedules::agent::run(data, me, args),
         Some("spaces") => return spaces::run(data, me, args, &rows()),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
+        Some("offer") if !help => return crate::offer::agent(data, me, args),
         Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
@@ -231,7 +235,7 @@ pub fn run(
             .and_then(|c| crate::mods::exec::help_for(data, me, c));
         let full_help = (call.id.is_none() && call.cmd == "help" && mine.is_none())
             .then(|| list::text(data, me));
-        let schedule = (call.id == Some("schedule")).then(|| crate::schedules::agent::help(data));
+        let features = (call.id == Some("features")).then(|| crate::offer::features(data, me));
         let text: &str = match call.id {
             _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),
             Some("commits" | "commit") => &commits,
@@ -241,7 +245,8 @@ pub fn run(
             Some("repos") => repos.as_deref().unwrap_or(""),
             Some("browser") => crate::browser::HELP,
             Some("overnight") => crate::overnight::agent::HELP,
-            Some("schedule") => schedule.as_deref().unwrap_or(""),
+            Some("schedule") => crate::schedules::agent::HELP,
+            Some("features") => features.as_deref().unwrap_or(""),
             Some("computer") => crate::computer::HELP,
             Some("sim") => crate::sim::HELP,
             Some("a2ui" | "draw") if !core::answer::enabled(data) => core::answer::OFF,

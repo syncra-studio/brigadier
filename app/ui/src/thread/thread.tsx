@@ -10,13 +10,14 @@ import { useTouched } from "../mockup/bridge";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER } from "./follow";
+import { SelectionBar } from "./selection-bar";
 import { KeptHold } from "./kept";
+import { Loading, Newer } from "./loading";
 import { heights, keepHeights, keepOpened, opened, type Heights, type Phase, type Space } from "./left";
 import { arrive, drawnAt, glides, onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { cx } from "../components/cx";
-import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
 import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
@@ -29,43 +30,6 @@ import { useWorkWord } from "../../../shared/thread-rows";
 export type Source = { subscribe(listener: () => void): () => void; get(): Session | null; older?(): void; newer?(): void; latest?(): void };
 /** `sent(id)`: this window sent the message under this row or command id, so it gets the space below and the glide. */
 export type ThreadHandle = { toBottom(): void; toIndex(index: number): void; scrollBy(offset: number): void; sent(id: string): void };
-
-/** Rows on their way, in the old app's shapes [D48]: a message, then a reply's lines. */
-function Placeholder() {
-  return (
-    <div aria-hidden className="flex flex-col gap-2">
-      <Skeleton className="ml-auto h-10 w-2/5 rounded-bubble" />
-      <Skeleton className="mt-4 h-4 w-4/5" />
-      <Skeleton className="h-4 w-3/5" />
-    </div>
-  );
-}
-
-/** A thread still on its way: blank for a moment, as an open is mostly quicker, then its placeholder. */
-function Loading() {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setLate(true), 200);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <div role="status" className={`${COLUMN} pt-8`}>
-      <span className="sr-only">Loading conversation</span>
-      {late && <Placeholder />}
-    </div>
-  );
-}
-
-/** Under an island: the newer rows' place, asking for them whenever it's drawn, near the view. */
-function Newer({ after, newer }: { after: number; newer?: () => void }) {
-  useEffect(() => newer?.(), [after, newer]);
-  return (
-    <div role="status" className="pt-6">
-      <span className="sr-only">Loading newer messages</span>
-      <Placeholder />
-    </div>
-  );
-}
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -359,9 +323,13 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     toLatest.current = false;
     follow.jump(running);
   }, [after, follow, running]);
-  // New rows: placed, followed or taken from the space before the paint.
+  const lastUser = useRef<string>(undefined);
   useLayoutEffect(() => {
-    if (phase === "idle" && after === null && drawnData.current !== data) {
+    // A rewind or retry removed the send itself. Its space and scroll position go with it.
+    const sent = lastUser.current;
+    lastUser.current = after === null ? newest?.id : undefined;
+    if (sent && after === null && sent !== newest?.id && !items?.some((item) => item.id === sent)) follow.jump(true);
+    else if (phase === "idle" && after === null && drawnData.current !== data) {
       const last = lastHeld(drawnData.current, data);
       const came = last < 0 ? undefined : data[last + 1];
       if (came) follow.arrive(came.id);
@@ -374,7 +342,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     else follow.resized();
     if (fresh.length && follow.el) fadeIn(follow.el, fresh);
     fill();
-  }, [follow, data]);
+  }, [follow, data, after, newest?.id]);
 
   // A row asked for from elsewhere (a plan step's Show in chat): there once drawn, its turns loaded first if not held, the fold it's in opened.
   const shown = useSyncExternalStore(onShow, () => shownRow(id));
@@ -474,6 +442,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       <p role="status" className="sr-only">{running ? `${agent} is working` : ran.current ? `${agent} finished` : ""}</p>
       <MessageRail rows={data} items={items ?? []} list={list} scroller={scroller} box={box} away={leaveEnd} />
       <Find id={id} source={source} scroller={scroller} rows={data} items={items ?? []} onOpen={openAll} toIndex={toIndex} away={leaveEnd} />
+      <SelectionBar source={source} scroller={scroller} />
       {/* Over the composer, the old app's: solid up to the jump button's top while it shows, then the text fades out. */}
       <ScrollFade raised={jumps} />
       {/* Kept in place and faded in and out (the old app's look). Centred on the reading column, which the pinned card

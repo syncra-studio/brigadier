@@ -9,7 +9,7 @@ import { useSecond } from "../../thread/words";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { AnswerRefs } from "../../thread/refs";
-import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
+import { Chevron, OpeningRow, ROW, StepIcon, SURFACE_ICONS, TOGGLE, Words } from "./activity-row";
 import { waitsOnWorkers, workHeaderStats } from "../../../../shared/workers";
 import { WorkingMark } from "./message";
 import { LiveTurn, SwapIcon } from "./swap";
@@ -64,12 +64,12 @@ export const PendingHeader = ({ cid }: { cid: string }) => <WorkHeader turn={{ i
  * sessions", with the first kind's icon [D697, D755]. While they go, the same row says the running one, or that the
  * agent thinks (useGroupRow), each change in place. `wait`: no step yet, so nothing to open.
  */
-export function GroupRow({ item, turn, meta: { verb, what, kind, mcp, mark, counts, live, wait }, open, onToggle }: { item: Group; turn: Turn | undefined; meta: GroupMeta; open: boolean; onToggle: (id: string) => void }) {
+export function GroupRow({ item, turn, meta: { verb, what, kind, mcp, uses, mark, counts, live, wait }, open, onToggle }: { item: Group; turn: Turn | undefined; meta: GroupMeta; open: boolean; onToggle: (id: string) => void }) {
   return (
     <LiveTurn value={isLive(turn) ? item.turnId : undefined}>
       <button type="button" disabled={wait} aria-expanded={wait ? undefined : open} onClick={() => onToggle(item.id)} className={cx(ROW, !wait && TOGGLE)}>
         {/* Only MCP tools: the MCP glyph, as their own rows [D666]; only thoughts, the thought's. */}
-        {mark ? <SwapIcon name="mark" live={live} late={wait}><WorkingMark /></SwapIcon> : <StepIcon live={live} kind={kind} icon={!kind ? Lightbulb : mcp ? Mcp : undefined} />}
+        {mark ? <SwapIcon name="mark" live={live} late={wait}><WorkingMark /></SwapIcon> : <StepIcon live={live} kind={kind} icon={!kind ? Lightbulb : uses ? SURFACE_ICONS[uses] : mcp ? Mcp : undefined} />}
         <Words verb={verb} object={what} live={live} counts={counts} late={wait} />
         {!wait && <Chevron />}
       </button>

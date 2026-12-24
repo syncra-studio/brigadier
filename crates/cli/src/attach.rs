@@ -1,10 +1,11 @@
-//! `attach <@home|id> add <aid> <name> --backend B (--path P | --data BASE64) | read <aid> | write <aid> <text> | remove <aid> | list | view <path> | reveal <path>`
+//! `attach <@home|id> add <aid> <name> --backend B (--path P | --data BASE64) | keep <name> --data BASE64 | read <aid> | write <aid> <text> | remove <aid> | list | view <path> | reveal <path>`
 //! and `draft <@home|id> [<json>|""]`: the composer's files and its unsent draft, kept by Rust
 //! under the session's folder (book.rs), or Home's until Send makes its session [D35, D127, D363,
-//! D2022]; and `note`, the session's notes (note.rs). A paired device's own draft and files are
-//! its slot's (`--slot`, slot.rs) [D51].
+//! D2022]; and `note`, the session's notes (note.rs). A paired device's own draft and files are its
+//! slot's (`--slot`, slot.rs) [D51].
 
 pub(crate) mod book;
+mod keep;
 pub(crate) mod note;
 pub(crate) mod slot;
 
@@ -13,9 +14,8 @@ use brigadier_core::git::{self, Target};
 use brigadier_core::message::{self, MAX_BYTES, draft_of, file_in, is_image, sent};
 use brigadier_core::{self as core, adapters, check_id};
 use serde_json::{Value, json};
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 /// `device`: a paired device's, whose files are its slot's alone, never the Mac's [D51].
 pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Value> {
@@ -41,13 +41,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
         "add" => {
             let (id, name) = (arg(args, 3)?, arg(args, 4)?);
             check_id(id)?;
-            let name = Path::new(name)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            if name.is_empty() || name.starts_with('.') {
-                return Err(io::Error::other("This file has no name to keep it by."));
-            }
+            let name = keep::name_in(name)?;
             // The message's other files, as its composer holds them now: 20 a message at most [D2022].
             let others = flag(args, "--in").map_or(0, |ids| {
                 ids.split(',').filter(|i| !i.is_empty() && *i != id).count()
@@ -83,13 +77,15 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             core::write_atomic(&file, &bytes)?;
             Ok(json!({"ok": true, "id": id}))
         }
+        "keep" => keep::run(data, args, device),
         // One opened in its tab, as the Files viewer reads a file: the draft's, a sent one, or a
         // picture `brigadier show` copied under `viewed/` [D2104].
         "read" => {
             let id = arg(args, 3)?;
             check_id(id)?;
             let dir = (owner != HOME_DRAFT).then(|| core::session_dir(data, owner));
-            let kept = dir.iter().flat_map(|d| [sent(d), d.join("viewed")]);
+            let peeked = device.map_or("peeked", |_| "viewed"); // Never a device's to read.
+            let kept = (dir.iter()).flat_map(|d| [sent(d), d.join("viewed"), d.join(peeked)]);
             let found = (file_in(&folder, id).map(|f| (f, folder.clone(), false))).or_else(|| {
                 kept.into_iter()
                     .find_map(|d| Some((file_in(&d, id)?, d, true)))
@@ -137,9 +133,8 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
         // An image a thread's link or reply names, anywhere on disk, copied under the session's own `viewed/` for
         // the page to show from there, so it goes with the session [D35, D290]; for `view`, any file a phone opens
         // read only, a PDF in QuickLook [D146]. `at` is its file, or the copy once that's gone.
-        // `peek` is the same for a link's click on this Mac, under `peeked/`, which only this Mac's page reads: no
-        // file outside the project is handed to a phone; a video too, which its reply plays there. `hover` is its
-        // hover card's: what is there now, kept ten minutes.
+        // `peek` is the same for a click on this Mac, any file, under `peeked/`, which only this Mac's page reads: no
+        // file outside the project is handed to a phone. `hover` is its hover card's: what is there now, kept ten minutes.
         verb @ ("view" | "peek" | "hover") => {
             let asked = arg(args, 3)?;
             if owner == HOME_DRAFT {
@@ -149,7 +144,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             let at = path.as_ref().filter(|p| p.is_file());
             let Some(name) = Path::new(asked).file_name().filter(|n| {
                 let n = Path::new(n);
-                verb == "view" || is_image(n) || svg(n) || (verb == "peek" && video(n))
+                verb != "hover" || is_image(n) || svg(n)
             }) else {
                 return Ok(json!({"ok": false, "error": "This isn't an image to show.", "at": at}));
             };

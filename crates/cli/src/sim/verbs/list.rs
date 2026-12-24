@@ -42,7 +42,7 @@ pub(in crate::sim) fn list(
         })
         .collect();
     match lines.is_empty() {
-        true => "No simulators or emulators: Extensions › Simulators installs them.".into(),
+        true => "No simulators or emulators: `brigadier offer sim ios|android --why \"…\"` sets them up.".into(),
         false => lines.join("\n"),
     }
 }

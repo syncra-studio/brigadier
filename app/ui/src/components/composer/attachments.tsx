@@ -52,7 +52,7 @@ export function FileTypeIcon({ name, className }: { name: string; className?: st
   const extension = name.includes(".") ? (name.split(".").pop()?.toLowerCase() ?? "") : "";
   const Icon = /^(png|jpe?g|gif|webp|svg|heic|bmp|ico)$/.test(extension)
     ? FileImage
-    : /^(md|mdx|txt|rst|pdf|docx?|rtf)$/.test(extension)
+    : /^(md|mdx|txt|rst|pdf|docx?|rtf|odt|pages|epub|xlsx?|ods|numbers|pptx?|odp|keynote)$/.test(extension)
       ? FileDocument
       : !extension || /^(json|ya?ml|toml|lock|ini|env|csv|xml|plist|cfg|conf)$/.test(extension)
         ? File
@@ -360,7 +360,8 @@ export function SentAttachments({
                 hint={file.name}
                 icon={<FileTypeIcon name={file.name} className="size-icon-md" />}
                 title={file.pasted ? "Pasted text" : file.name}
-                detail={`${kindOf(file.name, file.mime)} · ${formatBytes(file.bytes)}`}
+                // One still on its way has no size yet.
+                detail={kindOf(file.name, file.mime) + (file.bytes ? ` · ${formatBytes(file.bytes)}` : "")}
                 remove={null}
               />
             </button>

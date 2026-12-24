@@ -1,15 +1,19 @@
 import type { ReactNode } from "react";
 
-import { copyWords, FOLDED_LINES, wrapWords, foldWords, isProse, languageName, LONG_LINES, linesWords } from "../../../shared/code";
+import { codeFileName, copyWords, FOLDED_LINES, wrapWords, foldWords, isPage, isProse, languageName, LONG_LINES, linesWords, previewWords } from "../../../shared/code";
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code } from "../icons";
+import { ArrowCurvedLeft, Code, Eye } from "../icons";
+import { CodeFile, CodePage } from "./code-tools";
+import { FullView, ShowMore } from "./fold";
 import { useFindSearching } from "./find-text";
 import { useHighlight } from "../../../shared/highlight";
 import { foldedCode } from "../../../shared/markdown";
 import { useKept } from "./kept";
 import "./code.css";
+
+export const PRESSED = "aria-pressed:bg-fill-subtle aria-pressed:text-foreground";
 
 /** A reply's code block, a card [D92], or a file change's diff card: the same drawing, each in its own frame. */
 export const LOOKS = {
@@ -34,13 +38,14 @@ export const LOOKS = {
 /**
  * A fenced code block: its language and copy over the code, coloured once it settles, folded when long.
  * `title` stands in for the language's icon and name; `look` "diff" draws it as a file change's diff card.
- * `live`: still being written, so it offers no copy of half its text, and folded it shows its last lines as they come.
+ * `live`: still being written, so it offers no tool for half its text, and folded it shows its last lines as they come.
  */
 export function CodeBlock({
   code,
   language,
   keep,
   title,
+  name,
   look = "code",
   live = false,
 }: {
@@ -48,13 +53,16 @@ export function CodeBlock({
   language: string;
   keep: string;
   title?: ReactNode;
+  /** The words after its language, which name its file. */
+  name?: string;
   look?: keyof typeof LOOKS;
   live?: boolean;
 }) {
   const frame = LOOKS[look];
   const [open, setOpen] = useKept(keep);
   const count = code.split("\n").length;
-  const long = count > LONG_LINES;
+  // Folded sooner while it's written, or it would grow past the fold and drop back.
+  const long = count > (live ? FOLDED_LINES : LONG_LINES);
   // Folded, only the lines on show are drawn and coloured, so a huge block costs no more than a short one; while
   // find searches, all of them, cut to the fold, so they are found (find.tsx opens it to go to one).
   const searched = useFindSearching();
@@ -68,48 +76,43 @@ export function CodeBlock({
   // A plain-text block, like a draft to copy, wraps instead of scrolling sideways [D248]; code wraps when asked [D525].
   const prose = isProse(language);
   const [wrap, setWrap] = useKept(`${keep}:wrap`);
-  const canWrap = !prose && look === "code";
+  const reply = look === "code" && !live;
+  const [page, setPage] = useKept(`${keep}:page`);
+  const paged = page && reply && isPage(language, code);
+  const canWrap = !prose && look === "code" && !paged;
   return (
-    <div data-look={look} className={cx("relative overflow-clip", frame.border, frame.card)}>
+    <div data-look={look} className={cx("group/code relative overflow-clip", frame.border, frame.card)}>
       <div className={cx("flex items-center", frame.head)}>
         {title ?? (
           <>
-            <Code className="size-icon-sm" />
+            <Code className="size-icon-sm shrink-0" />
             <span className="font-medium">{languageName(language)}</span>
           </>
         )}
-        {long && <span className="font-normal text-muted-foreground">{linesWords(count)}</span>}
-        {canWrap && (
-          <TooltipIconButton
-            tooltip={wrapWords(wrap)}
-            pressed={wrap}
-            size={frame.button}
-            className="ms-auto aria-pressed:bg-fill-subtle aria-pressed:text-foreground"
-            onClick={() => setWrap(!wrap)}
-          >
-            <ArrowCurvedLeft />
-          </TooltipIconButton>
-        )}
-        {!live && <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true, long ? count : undefined)} size={frame.button} className={canWrap ? undefined : "ms-auto"} />}
+        {long && <span className="truncate font-normal text-muted-foreground">{linesWords(count)}</span>}
+        <div className="ms-auto flex shrink-0 items-center">
+          {reply && <CodeFile code={code} name={codeFileName(language, name)} size={frame.button} />}
+          {reply && isPage(language, code) && (
+            <TooltipIconButton tooltip={previewWords(page)} pressed={page} size={frame.button} className={PRESSED} onClick={() => setPage(!page)}>
+              <Eye />
+            </TooltipIconButton>
+          )}
+          {canWrap && (
+            <TooltipIconButton tooltip={wrapWords(wrap)} pressed={wrap} size={frame.button} className={PRESSED} onClick={() => setWrap(!wrap)}>
+              <ArrowCurvedLeft />
+            </TooltipIconButton>
+          )}
+          {!live && <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true, long ? count : undefined)} size={frame.button} />}
+          {paged && <FullView title="Preview"><CodePage code={code} full /></FullView>}
+        </div>
       </div>
-      <div className="relative">
+      {paged ? <CodePage code={code} /> : <div className="relative">
         <pre data-find-clip={cut || undefined} className={cx("overflow-x-auto font-mono", (prose || wrap) && "break-words whitespace-pre-wrap", frame.pre, cut && "max-h-code-folded overflow-y-hidden")}>
           {html === null ? <code>{shown}</code> : <code dangerouslySetInnerHTML={{ __html: html }} />}
         </pre>
         {long && !open && <div aria-hidden className={cx("pointer-events-none absolute inset-x-0 h-11.5", tail ? "top-0 bg-linear-to-b" : "bottom-0 bg-linear-to-t", frame.fade)} />}
-      </div>
-      {long && (
-        <button
-          type="button"
-          aria-expanded={open}
-          data-kept={keep}
-          onClick={() => setOpen(!open)}
-          className="flex h-control-md w-full cursor-pointer items-center gap-1.5 border-t border-divider px-3 text-xs text-muted-foreground transition-colors hover:bg-fill-subtle hover:text-foreground focus-visible:focus-ring"
-        >
-          {open ? <ChevronUp className="size-icon-sm" /> : <ChevronDown className="size-icon-sm" />}
-          {foldWords(open, count, tail)}
-        </button>
-      )}
+      </div>}
+      {long && !paged && <div className="flex border-t border-divider"><ShowMore keep={keep} open={open} onOpen={setOpen} words={foldWords(open, count, tail)} /></div>}
     </div>
   );
 }

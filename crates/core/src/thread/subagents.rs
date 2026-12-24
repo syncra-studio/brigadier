@@ -77,7 +77,7 @@ impl Thread {
 
     /// A fork's copy of its source's rows: the workers its source still waits on aren't the
     /// fork's, so no block of it is held for them.
-    pub(super) fn settled(items: &[Value]) -> Thread {
+    pub(crate) fn settled(items: &[Value]) -> Thread {
         let mut from = Thread::default();
         items.iter().for_each(|item| from.push(item));
         from.fold.workers.clear();
@@ -279,12 +279,22 @@ impl Thread {
             item["id"].as_str().unwrap_or("")
         );
         let turn = row["turnId"].clone();
+        // A skill's steps are the agent's own; a subagent's go on its row alone.
+        let own = row["kind"] == "tool";
         let log = log(row);
         match log.iter_mut().find(|s| s["id"] == id.as_str()) {
             Some(s) => s["input"] = item["input"].clone(),
             None => log.push(json!({"id": id, "turnId": turn, "kind": "tool", "name": item["name"],
                 "input": item["input"], "output": "", "progress": "running", "exitCode": null,
                 "step": item["step"], "server": item["server"], "description": item["description"], "command": item["command"], "startedAt": item["at"].as_u64().unwrap_or(ts), "endedAt": null})),
+        }
+        let step = log.iter_mut().find(|s| s["id"] == id.as_str());
+        if let Some((step, used)) = step
+            .filter(|_| own)
+            .and_then(|s| super::uses::uses(s).map(|u| (s, u)))
+        {
+            step["uses"] = used;
+            self.live_card();
         }
         self.changed_items.insert(at);
         self.heard(at, ts);
@@ -322,7 +332,7 @@ impl Thread {
 /// cards, thinking, what nobody sees. Never the user's words, a question, an approval or a mockup:
 /// text after those is a reply of its own.
 fn passes(row: &Value) -> bool {
-    row["hidden"] == true
+    (row["hidden"] == true || row["kind"] == "app")
         || matches!(
             row["kind"].as_str(),
             Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui" | "drawing")

@@ -140,8 +140,16 @@
       @apply bg-fill-hover;
     }
   }
+  /* A table's box (table.tsx), as wide as the table until that's the whole column. */
+  & .table-frame {
+    @apply relative my-3 w-fit max-w-full first:mt-0 last:mb-0;
+    /* Its tools' room. */
+    & th:last-child {
+      @apply pe-16;
+    }
+  }
   & table {
-    @apply my-3 block w-full overflow-x-auto border-collapse text-sm first:mt-0 last:mb-0;
+    @apply border-collapse text-sm;
   }
   & :is(th, td) {
     @apply min-w-24 px-3 py-2 text-start align-top;
@@ -151,6 +159,30 @@
   }
   & tr {
     @apply border-b border-table-rule last:border-b-0;
+  }
+  /* Its large view, under the sheet's close button too: the header stays as the rows scroll under it. A cell's own border would stay with the rows. */
+  &.table-large {
+    @apply -me-11 px-5 pb-5;
+    & table {
+      @apply min-w-full;
+    }
+    & th {
+      @apply sticky top-0 z-10 border-b-0 bg-popover;
+      &::after {
+        @apply absolute inset-x-0 bottom-0 border-b border-border;
+        content: "";
+      }
+    }
+  }
+  /* A display formula, on its own line: a wide one scrolls sideways. */
+  & .formula-frame {
+    @apply relative my-3.5 first:mt-0 last:mb-0;
+  }
+  & .formula {
+    @apply flex min-h-12 items-center overflow-x-auto overflow-y-hidden scroll-edge-fade-x py-1;
+    & > * {
+      @apply mx-auto;
+    }
   }
   /* Not an image chip's thumbnail in a user's message: that keeps the composer's look [D2107]; nor a thread's
      image, drawn as one the agent makes. */

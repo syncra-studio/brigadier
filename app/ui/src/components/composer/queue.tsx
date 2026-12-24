@@ -1,7 +1,7 @@
 import { Button as BaseButton } from "@base-ui/react/button";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ArrowCurvedRight, ArrowUp, ChevronUpDown, DotsHorizontal, EditPencil, Play, QueueGlyph, Trash } from "../../icons";
 import { Terminal } from "../../icons/thread";
@@ -11,8 +11,13 @@ import { grab } from "../grab";
 import { ErrorLine } from "../error-line";
 import { TooltipIconButton } from "../icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../menu";
-import type { Draft } from "./draft";
+import { Popover, PopoverContent, PopoverTrigger } from "../popover";
+import { UserBubble } from "../thread/message";
+import { SentAttachments } from "./attachments";
+import { type Draft, plainText } from "./draft";
 import { FromPeer } from "../../peers/message";
+import { useSentTiles } from "../../session/files";
+import { openAttachment } from "../../shell/tab-store";
 import { ToWorker } from "../../workers/to-chip";
 import { RailItem } from "./rail";
 
@@ -25,6 +30,7 @@ import { attached, QUEUE_WORDS } from "../../../../shared/session/composer";
  * until resumed. Every action goes to Rust; the row shows it at once and settles by id.
  */
 export function QueueCard({
+  owner,
   items,
   paused = false,
   resuming = false,
@@ -40,6 +46,8 @@ export function QueueCard({
   onMove,
   onAddAgain,
 }: {
+  /** The session it waits in, which keeps its files. */
+  owner: string;
   items: readonly QueuedMessage[];
   paused?: boolean;
   /** Resume was asked and hasn't settled: its button waits. */
@@ -94,6 +102,7 @@ export function QueueCard({
           {shown.map((item, index) => (
             <QueueRow
               key={item.id}
+              owner={owner}
               item={item}
               index={index}
               draggable={movableCount > 1 && movable(item)}
@@ -118,26 +127,50 @@ export function QueueCard({
 
 const ROW = "group/queue-item flex min-h-control-md items-center gap-2 rounded-control ps-1.5 pe-1 text-sm";
 
-/** The row's words, then what rides with them; with no words, only that. The message comes first: short of room, what follows gives way. */
-function Words({ draft, shell }: { draft: Draft; shell?: boolean }) {
+/** The row's words, then what rides with them; with no words, only that. The message comes first: short of room, what follows gives way. A press shows it whole. */
+function Words({ owner, id, draft, shell }: { owner: string; id: string; draft: Draft; shell?: boolean }) {
   const text = preview(draft);
   const files = attached(draft);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <span className={cx("min-w-0 flex-auto truncate", shell && "font-mono text-code")} title={text || undefined}>
-      {text ? (
-        <>
-          {text}
-          {files && <span className="text-muted-foreground"> · {files}</span>}
-        </>
-      ) : (
-        <span className="text-muted-foreground">{files}</span>
-      )}
-    </span>
+    <Popover>
+      <PopoverTrigger ref={trigger} title={QUEUE_WORDS.read} className={cx("min-w-0 flex-auto cursor-pointer truncate rounded-control text-start focus-visible:focus-ring", shell && "font-mono text-code")}>
+        {text ? (
+          <>
+            {text}
+            {files && <span className="text-muted-foreground"> · {files}</span>}
+          </>
+        ) : (
+          <span className="text-muted-foreground">{files}</span>
+        )}
+      </PopoverTrigger>
+      <PopoverContent side="top" anchor={() => trigger.current?.closest("[data-slot=queue-item]") ?? null} aria-label={QUEUE_WORDS.whole} padded={false} className="max-h-available w-anchor overflow-y-auto p-2">
+        <Whole owner={owner} id={id} draft={draft} shell={shell} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** A queued message as it will show once sent, uncut, with its pictures and files. */
+function Whole({ owner, id, draft, shell }: { owner: string; id: string; draft: Draft; shell?: boolean }) {
+  const files = useSentTiles(owner, draft.attachmentIds);
+  const text = plainText(draft.parts);
+  return (
+    <UserBubble
+      whole
+      keep={`queued:${id}`}
+      text={shell ? `\`\`\`sh\n${text}\n\`\`\`` : text}
+      copy={text}
+      owner={owner}
+      parts={draft.parts}
+      files={files.length > 0 && <SentAttachments start files={files} onOpen={(file) => openAttachment(owner, file.id, file.name)} />}
+    />
   );
 }
 
 /** One queued message: glyph (the drag grip on hover), its words, Steer, Delete and ⋯. */
 function QueueRow({
+  owner,
   item,
   index,
   draggable,
@@ -152,6 +185,7 @@ function QueueRow({
   onMove,
   onAddAgain,
 }: {
+  owner: string;
   item: QueuedMessage;
   index: number;
   draggable: boolean;
@@ -222,7 +256,7 @@ function QueueRow({
           </BaseButton>
         </span>
       </span>
-      <Words draft={item.draft} shell={item.shell} />
+      <Words owner={owner} id={item.id} draft={item.draft} shell={item.shell} />
       {item.peer && <FromPeer title={item.peer.title} />}
       {lost ? (
         <span className="shrink-0 text-xs text-muted-foreground">{unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded}</span>

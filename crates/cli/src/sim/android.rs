@@ -50,7 +50,7 @@ pub(super) fn avd_home() -> Option<PathBuf> {
 pub(super) fn adb_exe() -> Result<PathBuf, String> {
     sdk()
         .map(|s| s.join("platform-tools").join(exe("adb")))
-        .ok_or("Not sent: Android emulators need the Android SDK, which isn't installed. Ask the owner to install it in Extensions › Simulators, then run this again.".into())
+        .ok_or("Not sent: Android emulators need the Android SDK, which isn't installed. Offer it: `brigadier offer sim android --why \"…\"`.".into())
 }
 
 /// `adb <args>`'s output, or its words on a failure.

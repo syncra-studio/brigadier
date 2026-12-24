@@ -66,6 +66,19 @@ pub(super) fn id(item: &Value) -> Value {
     }
 }
 
+/// What a card draws a library item's or an entry's own logo from, as Settings › Plugins does.
+// shortcut: the icon goes whole into the card's note; keep its key alone if logs grow by it.
+pub(crate) fn mark(data: &Path, item: &Value) -> Value {
+    let logo = match item["id"].is_string() {
+        true => item["id"].clone(),
+        false => id(item),
+    };
+    let icon = item["icon"]
+        .as_str()
+        .and_then(|k| browse::icon_data(data, k));
+    json!({"kind": item["kind"], "name": item["name"], "detail": str(&item["url"]), "logo": logo, "icon": icon})
+}
+
 /// The catalog, each entry with `installed`, the key of the library's item that is it.
 pub(super) fn page(items: &[Value]) -> Value {
     let mut c = CATALOG.clone();

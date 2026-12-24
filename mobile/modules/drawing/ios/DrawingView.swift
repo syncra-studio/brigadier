@@ -7,10 +7,33 @@ enum Pages {
     private static let most = 6
     private static let views = NSHashTable<DrawingView>.weakObjects()
     private static var timer: Timer?
+    /// An empty one, already started, for the next page: WebKit takes a second or more to start one. It counts as alive.
+    private static var spare: WKWebView?
+
+    static func take() -> WKWebView? {
+        defer { spare = nil }
+        return spare ?? DrawingView.sealed()
+    }
+
+    static func warm() {
+        guard spare == nil, let web = DrawingView.sealed() else { return }
+        // Behind all of the app: its first moment on screen takes a while too.
+        web.frame.size = CGSize(width: 1, height: 1)
+        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.insertSubview(web, at: 0)
+        web.loadHTMLString("", baseURL: nil)
+        spare = web
+    }
+
+    static func cool() {
+        spare?.removeFromSuperview()
+        spare = nil
+    }
 
     static func add(_ view: DrawingView) {
         views.add(view)
         DrawingView.build()
+        // Not at the next tick: it has its size once this pass is done.
+        DispatchQueue.main.async { settle() }
         guard timer == nil else { return }
         let next = Timer(timeInterval: 0.2, repeats: true) { _ in settle() }
         // Also while the thread scrolls.
@@ -18,12 +41,12 @@ enum Pages {
         timer = next
     }
 
-    private static func settle() {
+    static func settle() {
         let shown = views.allObjects.filter { $0.window != nil }
         if shown.isEmpty {
             timer?.invalidate()
             timer = nil
-            return
+            return warm()
         }
         guard UIApplication.shared.applicationState != .background else { return }
         // Those to be seen come before the ones waiting beside them, and a sheet's before what it covers.
@@ -32,6 +55,8 @@ enum Pages {
         // The far ones go first, so no more than these are ever alive.
         for view in shown where !keep.contains(view) { view.drop() }
         for view in keep { view.load() }
+        // Once those have started, or it would slow them.
+        if keep.count == most { cool() } else if !keep.contains(where: \.starting) { warm() }
     }
 }
 
@@ -57,6 +82,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     private var outbox: [String] = []
     private var waiting: ((Any?, String?) -> Void)?
     private var silence: Timer?
+    private var ready = Date.distantFuture
     private var deaths = 0
 
     private static let world = WKContentWorld.world(name: "brigadier")
@@ -71,7 +97,10 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     static func build() {
         guard wall == nil else { return }
-        compile("drawing", ["^https?:", "^wss?:", "^ftps?:"]) { wall = $0 }
+        compile("drawing", ["^https?:", "^wss?:", "^ftps?:"]) {
+            wall = $0
+            Pages.settle()
+        }
         compile("design", ["^http:", "^wss?:", "^ftps?:"] + near.map { "^https://([^/]*@)?\($0)" }) { designWall = $0 }
     }
 
@@ -83,7 +112,24 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         }
     }
 
+    /// A web view with all that seals a page, and none in it yet.
+    static func sealed(design: Bool = false) -> WKWebView? {
+        guard let wall = design ? Self.designWall : Self.wall else { return nil }
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = store
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = design ? .audio : .all
+        // Takes away WebRTC, which no content policy stops from reaching the network. It takes web fonts, WebGL and fast
+        // scripts too, so a design loses WebRTC alone. Never set to false: iOS ends an app that isn't a browser for it.
+        if !design { config.defaultWebpagePreferences.isLockdownModeEnabled = true }
+        config.userContentController.add(wall)
+        return WKWebView(frame: .zero, configuration: config)
+    }
+
     var alive: Bool { web != nil }
+    /// Till a second after it says it's ready: it's still drawing itself.
+    var starting: Bool { ready.timeIntervalSinceNow > -1 }
 
     /// In screen heights: how far it is off the screen, and its middle from the screen's.
     var away: (gap: CGFloat, middle: CGFloat) {
@@ -107,8 +153,10 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        // Its web view holds this view, so one off the window lets go of it here.
-        if window == nil { drop() } else { Pages.add(self) }
+        if window != nil { return Pages.add(self) }
+        // Its web view holds this view, so one off the window lets go of it here; not one that's only being moved, as a
+        // screen does with it when it has slid in.
+        DispatchQueue.main.async { if self.window == nil { self.drop() } }
     }
 
     override func layoutSubviews() {
@@ -135,17 +183,9 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     func load() {
         let isDesign = !design.isEmpty
-        guard web == nil, let wall = isDesign ? Self.designWall : Self.wall, !page.isEmpty, bounds.width > 0 else { return }
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = Self.store
-        config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = isDesign ? .audio : .all
-        // Takes away WebRTC, which no content policy stops from reaching the network. It takes web fonts, WebGL and fast
-        // scripts too, so a design loses WebRTC alone. Never set to false: iOS ends an app that isn't a browser for it.
-        if !isDesign { config.defaultWebpagePreferences.isLockdownModeEnabled = true }
-        let scripts = config.userContentController
-        scripts.add(wall)
+        // The spare is sealed as a drawing's.
+        guard web == nil, !page.isEmpty, bounds.width > 0, let web = isDesign ? Self.sealed(design: true) : Pages.take() else { return }
+        let scripts = web.configuration.userContentController
         scripts.addScriptMessageHandler(self, contentWorld: Self.world, name: "app")
         if isDesign { scripts.addUserScript(WKUserScript(source: Self.designSide, injectionTime: .atDocumentStart, forMainFrameOnly: false)) }
         scripts.addUserScript(WKUserScript(source: Self.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
@@ -157,7 +197,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         if let name = try? JSONEncoder().encode(kept) {
             scripts.addUserScript(WKUserScript(source: "window.name=\(String(decoding: name, as: UTF8.self))", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
-        let web = WKWebView(frame: bounds, configuration: config)
+        web.frame = bounds
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsLinkPreview = false
@@ -190,6 +230,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         addSubview(web)
         self.web = web
         opening = true
+        ready = .distantFuture
         listen()
         // An address of its own that leads nowhere: with none, WebKit hides what the page's errors say.
         web.loadHTMLString(page, baseURL: URL(string: "drawing://\(UUID().uuidString)/\(isDesign ? "#\(design)" : "")"))
@@ -230,6 +271,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         if let said = body["said"] as? String {
             if body["type"] as? String == "ready" {
                 silence?.invalidate()
+                ready = Date()
                 // Once it has painted: shown sooner, it covers its picture with a blank page.
                 if let web, web.alpha == 0 { web.takeSnapshot(with: nil) { _, _ in web.alpha = 1 } }
             }
@@ -308,7 +350,8 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     """
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let own = opening && action.targetFrame?.isMainFrame == true
+        // Not the spare's empty page, when it's still on its way.
+        let own = opening && action.targetFrame?.isMainFrame == true && action.request.url?.scheme == "drawing"
         if own { opening = false }
         // A link to a place in the design itself.
         let bare = { (url: URL?) in url?.absoluteString.components(separatedBy: "#").first }

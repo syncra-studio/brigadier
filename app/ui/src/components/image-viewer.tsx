@@ -312,13 +312,15 @@ function ShownImage({
   const [scale, setScale] = useState<number | null>(null);
   const fit = natural ? Math.min(1, room.width / natural.width, room.height / natural.height) : 1;
   const current = scale ?? fit;
-  const anchor = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  // The point of the picture that stays where it is in the window, as its frame grows around it.
+  const anchor = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
   const [panning, setPanning] = useState(false);
-  const viewWidth = natural ? natural.width * fit : room.width;
-  const viewHeight = natural ? natural.height * fit : room.height;
-  const canPan = !!natural && current > fit;
+  // Zoomed in, it takes the whole room before any of it is out of view.
+  const viewWidth = natural ? Math.min(room.width, natural.width * Math.max(current, fit)) : room.width;
+  const viewHeight = natural ? Math.min(room.height, natural.height * Math.max(current, fit)) : room.height;
+  const canPan = !!natural && (natural.width * current > viewWidth + 0.5 || natural.height * current > viewHeight + 0.5);
   useEffect(() => {
     const resize = () => setRoom({ width: Math.max(1, innerWidth - 128), height: Math.max(1, innerHeight - 240) });
     window.addEventListener("resize", resize);
@@ -329,13 +331,13 @@ function ShownImage({
     if (!box || !natural) return;
     next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next));
     const bounds = box.getBoundingClientRect();
-    const px = x === undefined ? box.clientWidth / 2 : x - bounds.left;
-    const py = y === undefined ? box.clientHeight / 2 : y - bounds.top;
+    const clientX = x ?? bounds.left + box.clientWidth / 2;
+    const clientY = y ?? bounds.top + box.clientHeight / 2;
     anchor.current = {
-      x: (box.scrollLeft + px - Math.max(0, (box.clientWidth - natural.width * current) / 2)) / current,
-      y: (box.scrollTop + py - Math.max(0, (box.clientHeight - natural.height * current) / 2)) / current,
-      left: px,
-      top: py,
+      x: (box.scrollLeft + clientX - bounds.left - Math.max(0, (box.clientWidth - natural.width * current) / 2)) / current,
+      y: (box.scrollTop + clientY - bounds.top - Math.max(0, (box.clientHeight - natural.height * current) / 2)) / current,
+      clientX,
+      clientY,
     };
     setScale(next);
   };
@@ -343,8 +345,9 @@ function ShownImage({
     const box = frame.current;
     const point = anchor.current;
     if (!box || !natural || !point) return;
-    box.scrollLeft = point.x * current + Math.max(0, (box.clientWidth - natural.width * current) / 2) - point.left;
-    box.scrollTop = point.y * current + Math.max(0, (box.clientHeight - natural.height * current) / 2) - point.top;
+    const bounds = box.getBoundingClientRect();
+    box.scrollLeft = point.x * current + Math.max(0, (box.clientWidth - natural.width * current) / 2) - (point.clientX - bounds.left);
+    box.scrollTop = point.y * current + Math.max(0, (box.clientHeight - natural.height * current) / 2) - (point.clientY - bounds.top);
     anchor.current = null;
   }, [current, natural]);
   const stepZoom = (by: number) => {

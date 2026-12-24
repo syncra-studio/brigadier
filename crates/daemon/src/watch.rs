@@ -19,6 +19,14 @@ const FOLLOW: Duration = Duration::from_millis(100);
 
 pub(super) type Shown = Arc<Mutex<Option<(String, Arc<Mutex<Saved>>)>>>;
 
+/// What a page's turns made, as they are now; a phone's (`phone`, put on it by its allowlist) as it may see them.
+pub(super) fn made(data: &Path, id: &str, req: &Value, page: &mut Value) {
+    brigadier::made::live(data, id, page);
+    if req["phone"] == true {
+        super::remote::results(data, id, page);
+    }
+}
+
 /// Sends a session's thread, from the store's copy folded to the log's end [D503], then follows
 /// the log and sends what changed, numbered on from the snapshot and tagged with this watch's
 /// request, until `watching` moves past `mine`. A host that died mid-turn writes no frame, so the
@@ -31,7 +39,7 @@ pub(super) fn watch(
     data: &Path,
     id: &str,
     title: Value,
-    (from, to): (Option<u64>, Option<u64>),
+    req: &Value,
     re: Value,
     out: &Sender<String>,
     mine: Option<u64>,
@@ -86,7 +94,9 @@ pub(super) fn watch(
             }
         };
         interrupted(&mut saved.thread);
-        let session = saved.thread.session(id, title, from, to);
+        let session = saved
+            .thread
+            .session(id, title, req["from"].as_u64(), req["to"].as_u64());
         if !saved.thread.items.broken() || tries > 0 {
             break (saved, session);
         }
@@ -105,6 +115,7 @@ pub(super) fn watch(
     // The session's Mockups board goes with its thread, then again on each write of it.
     let mut board = brigadier::MockupWatch::default();
     let mut session = session;
+    made(data, id, req, &mut session);
     session["board"] = board.changed(data, id, true).unwrap_or_default();
     // Its tabs on the computer go too, then again on each write of its strip, for the phone's Tabs sheet.
     let strip = dir.join("tabs.json");
@@ -176,6 +187,7 @@ pub(super) fn watch(
             }
         };
         if let Some(mut update) = update {
+            made(data, id, req, &mut update);
             n += 1;
             update["n"] = n.into();
             if out.send(tag(update)).is_err() {

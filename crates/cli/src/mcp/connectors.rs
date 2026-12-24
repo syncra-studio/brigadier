@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 pub(super) type On<'a> = Option<(&'a str, &'a str)>;
 
 /// What an agent is told while the user keeps the connectors of their agent accounts off.
-const OFF: &str = "Connectors from the user's agent accounts are off. The user can turn them on in Settings › Permissions.";
+const OFF: &str = "Connectors from the user's agent accounts are off. If the task needs one: `brigadier offer connectors --why \"…\"`.";
 
 /// The connectors `listed` found, as servers.
 #[derive(Default)]
@@ -166,7 +166,10 @@ pub fn run(
         true => {
             let way = match through::pick(data, &cwd.display().to_string(), server) {
                 Ok(w) => w,
-                Err(line) => return Some(json!({"ok": false, "error": line})),
+                Err(line) => {
+                    let error = format!("{line} {}", through::asks(server));
+                    return Some(json!({"ok": false, "error": error}));
+                }
             };
             // Its caller stopped while the sign-ins were checked: nothing starts for it.
             if !here() {
@@ -216,14 +219,15 @@ pub fn run(
     // An account's own connector is signed in to in its agent, a library one on its page [D72].
     let via =
         (server["via"].as_str()).and_then(|v| crate::accounts::agents().find(|a| a.name() == v));
-    let fix = via.map_or(format!("Settings › Plugins › {label}"), |a| {
-        a.label().to_string()
-    });
+    let fix = via.map_or(
+        format!("`brigadier offer mcp \"{label}\" --why \"…\"` asks the user to sign in"),
+        |a| format!("the user checks its sign-in in {}", a.label()),
+    );
     let tool = tool.unwrap_or("");
     let row = v.as_object_mut().and_then(|o| o.remove("row"));
     let out = match (v["stopped"].as_u64(), row) {
         (Some(secs), _) => json!({"ok": false, "error": format!(
-            "{label} didn't answer within {secs} s, so the call was stopped. Check its sign-in in {fix}, then try again."
+            "{label} didn't answer within {secs} s, so the call was stopped. Try again; if it stays so, {fix}."
         )}),
         // The call's answer is its tool's own output, never the helper's words about it.
         (_, Some(r)) if r["progress"] == "done" => {
@@ -235,7 +239,7 @@ pub fn run(
         // One with no such call had no tool to call (its server didn't connect) and may have
         // made an answer up.
         (_, None) if call && v["ok"] == true => json!({"ok": false, "error": format!(
-            "{label} didn't run {tool}: its connector didn't connect for the agent. Check its sign-in in {fix}, then try again."
+            "{label} didn't run {tool}: its connector didn't connect for the agent. Try again; if it stays so, {fix}."
         )}),
         _ => v,
     };

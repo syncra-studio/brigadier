@@ -193,14 +193,14 @@ export const actionWords = (name: string) =>
     .toLowerCase()
     .trim();
 
-/** A `brigadier skill run`, `mcp`, `sim` or `computer` command that failed with its fix last ("… [Install]"): its plain line,
- * the one button, the agent `--on` named [D60], and the extension (`sim`, `computer`) whose page in Extensions fixes it. */
-export type ToolFix = { line: string; fix: "Accounts" | "Install" | "Turn on" | "Retry"; agent: string | null; extension: "sim" | "computer" | null };
+/** A `brigadier skill run`, `mcp`, `sim` or `computer` command that failed with its fix last ("… [Install]"): its plain line, less how the agent offers it,
+ * the one button, the agent `--on` named [D60], and the extension (`sim`, `computer`) whose setup card fixes it, for `sim` with its kind of device. */
+export type ToolFix = { line: string; fix: "Accounts" | "Install" | "Turn on" | "Retry"; agent: string | null; extension: "sim" | "computer" | null; device: "ios" | "android" };
 export function toolFix(command: string, output: string): ToolFix | null {
   if (!/\bbrigadier\s+(skill\s+run|mcp|sim|computer)\b/.test(command)) return null;
   const found = /^(.*) \[(Accounts|Install|Turn on|Retry)\]$/.exec(output.trimEnd().split("\n").pop() ?? "");
   if (!found) return null;
-  return { line: found[1]!.trim(), fix: found[2] as ToolFix["fix"], agent: /--on\s+(\w+)/.exec(command)?.[1] ?? null, extension: (/\bbrigadier\s+(sim|computer)\b/.exec(command)?.[1] as ToolFix["extension"]) ?? null };
+  return { line: found[1]!.replace(/\. [^.`]*`brigadier offer [^`]*`.*$/, ".").trim(), fix: found[2] as ToolFix["fix"], agent: /--on\s+(\w+)/.exec(command)?.[1] ?? null, extension: (/\bbrigadier\s+(sim|computer)\b/.exec(command)?.[1] as ToolFix["extension"]) ?? null, device: /android|emulator/i.test(command) ? "android" : "ios" };
 }
 
 /** How a command's Shell box says it ended; null while it runs. */
@@ -220,7 +220,7 @@ export function groupWords(steps: readonly Item[]): string {
     const kind = step.kind === "fileChange" ? "edit" : step.kind === "childAgent" ? "agent" : step.kind === "tool" ? (step.step ?? "other") : null;
     if (!kind) continue;
     // An MCP server's or a skill's calls say its name: "Used Linear", "Used code-review".
-    const name = step.kind !== "tool" ? null : kind === "skill" ? step.name || "a skill" : kind === "other" && step.server ? connectorName(step.server) : null;
+    const name = step.kind !== "tool" ? null : step.uses ? { browser: "the browser", computer: "apps", sim: "the simulator" }[step.uses.surface] : kind === "skill" ? step.name || "a skill" : kind === "other" && step.server ? connectorName(step.server) : null;
     if (name) {
       if (!used.includes(name)) used.push(name);
       continue;
@@ -494,7 +494,7 @@ export const NO_TURN_WORDS = {
 } as const;
 
 /** What the Review tab says of a scope with nothing in it, and of one file's diff. */
-export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "Binary file not shown", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
+export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "This kind of file has no lines to compare", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
 export const couldntReadDiff = (error: string) => `Couldn't read this diff: ${error}`;
 /** A row from a computer yet to update, which sends no words for it. */
 export const OLD_WIDGET = "An old widget was here.";

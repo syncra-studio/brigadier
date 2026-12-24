@@ -121,6 +121,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("from", &num)?;
             copy("to", &num)?;
             copy("side", &|v| v.is_boolean())?;
+            out.insert("phone".into(), true.into());
             &["from", "to", "side"]
         }
         "thread_older" | "thread_around" | "thread_find" => {
@@ -128,6 +129,7 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
                 copy(key, &num)?;
             }
             copy("query", &text)?;
+            out.insert("phone".into(), true.into());
             &["before", "after", "n", "limit", "query"]
         }
         "mention" => super::lookup::mention(cx, req, &mut out)?,
@@ -437,6 +439,7 @@ fn run(
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
         "workers" | "peers" => *need = super::workers::row(cx, &args)?,
         "voice" => *need = super::voice::row(cx, &args)?,
+        "offer" => *need = super::offer::row(cx, &args)?,
         // Feedback, the desktop's form sent through this computer [phone D43]: writing it starts an
         // agent and filing it posts as the user's own gh, so both are signed afresh. Signing in to
         // GitHub stays the Mac's (`sign-in` opens its code flow there).

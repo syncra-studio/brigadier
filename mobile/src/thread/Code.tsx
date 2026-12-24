@@ -1,27 +1,49 @@
-import { type ReactNode, useMemo } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
-import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords, wrapWords } from "../../../app/shared/code";
+import { Directory, File, Paths } from "expo-file-system";
+import { type ReactNode, useMemo, useState } from "react";
+import { Pressable, ScrollView, Share, StyleSheet, Text, type TextStyle, View } from "react-native";
+import { codeFileName, copyWords, FOLDED_LINES, foldWords, isPage, isProse, languageName, LONG_LINES, linesWords, previewWords, wrapWords } from "../../../app/shared/code";
 import { useHighlight } from "../../../app/shared/highlight";
 import { foldedCode } from "../../../app/shared/markdown";
 import { InView } from "../sheets/Sheet";
 import { CopyButton, ToggleIconButton } from "../Button";
-import { color, fontWeight, mono, space, spacing, syntax } from "../theme";
-import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code, FENCE_ICONS } from "../../../app/ui/src/icons";
+import { color, fontWeight, mono, space, syntax, touch } from "../theme";
+import { ArrowCurvedLeft, ArrowUpRight, ChevronDown, ChevronUp, Code, Eye, FENCE_ICONS } from "../../../app/ui/src/icons";
+import { CodePage } from "./CodePage";
+import { Full, FullButton } from "./Full";
 import { RowIcon, useKept } from "./rows/parts";
+
+/** Code as a file in iOS's share sheet, the phone's Download; in a folder of its own, gone once the sheet closes. */
+async function shareCode(code: string, name: string) {
+  const folder = new Directory(Paths.cache, "share-code");
+  try {
+    folder.create({ idempotent: true });
+    const file = new File(folder, name);
+    file.write(code);
+    await Share.share({ url: file.uri });
+  } finally {
+    if (folder.exists) folder.delete();
+  }
+}
 
 /**
  * A reply's code block, as the desktop's thread/code.tsx draws it: its language (or `title`, the words after it, by
  * its kind's icon) and Copy over the code, coloured once it settles, folded when long; `keep` keeps the fold.
  * `live`: still being written, so no copy of half its text, and folded it shows its last lines as they come. Code
  * wraps when asked, prose always. `line`: a file opened at that line (from 1): unfolded, its lines whole, the line
- * marked and its sheet scrolled to it.
+ * marked and its sheet scrolled to it. `reply`: a reply's, with one button, Copy, or for a long one or a page its full
+ * view, where a press on it leads too; `full`: that view's, whole, which can be shared, and an HTML or SVG one seen as its page.
  */
-export function CodeBlock({ code, language, title, keep, live, line }: { code: string; language: string; title?: string; keep: string; live: boolean; line?: number }) {
+export function CodeBlock({ code, language, title, keep, live, line, reply = false, full = false }: { code: string; language: string; title?: string; keep: string; live: boolean; line?: number; reply?: boolean; full?: boolean }) {
   const [open, setOpen] = useKept(line ? `${keep}:${line}` : keep, !!line);
   const [wrap, setWrap] = useKept(`${keep}:wrap`);
+  const [asked, setPaged] = useKept(`${keep}:page`);
+  const [big, setBig] = useState(false);
+  const page = !live && isPage(language, code);
+  const paged = full && page && asked;
   const prose = isProse(language);
   const count = code.split("\n").length;
-  const long = count > LONG_LINES;
+  // Folded sooner while it's written, or it would grow past the fold and drop back.
+  const long = !full && count > (live ? FOLDED_LINES : LONG_LINES);
   // While it streams, the fold keeps to its newest lines so the writing stays in view; settled, to its first.
   const tail = long && !open && live;
   const shown = long && !open ? foldedCode(code, FOLDED_LINES, tail) : code;
@@ -33,38 +55,65 @@ export function CodeBlock({ code, language, title, keep, live, line }: { code: s
     return shown;
   }, [html, prefix, shown]);
   const at = line && line <= count && open ? line : 0;
+  // Inside what scrolls sideways, or a drag there would end as a press.
   const body = (
-    <>
+    <Pressable disabled={!reply} accessible={false} onPress={() => setBig(true)} style={st.pre}>
       {at ? <View pointerEvents="none" style={[st.mark, { top: (at - 1) * LINE_HEIGHT }]}><InView>{null}</InView></View> : null}
       <Text style={st.code} selectable>{drawn}</Text>
-    </>
+    </Pressable>
   );
   const icon = (title && FENCE_ICONS[language]) || Code;
+  const name = title ?? languageName(language);
+  const pre = (prose || wrap) && !at ? body : <ScrollView horizontal contentContainerStyle={st.wide}>{body}</ScrollView>;
+  const tools = (
+    <>
+      {!prose && !at && !paged ? (
+        <ToggleIconButton label={wrapWords(wrap)} on={wrap} size="bar" onPress={() => setWrap(!wrap)}>
+          <RowIcon icon={ArrowCurvedLeft} tint={wrap ? color.foreground : color.chatForeground} />
+        </ToggleIconButton>
+      ) : null}
+      {full && page ? (
+        <ToggleIconButton label={previewWords(paged)} on={paged} size="bar" onPress={() => setPaged(!paged)}>
+          <RowIcon icon={Eye} tint={paged ? color.foreground : color.chatForeground} />
+        </ToggleIconButton>
+      ) : null}
+      {full && !live ? (
+        <ToggleIconButton label="Share" on={false} size="bar" onPress={() => void shareCode(code, codeFileName(language, title)).catch(() => undefined)}>
+          <RowIcon icon={ArrowUpRight} tint={color.chatForeground} />
+        </ToggleIconButton>
+      ) : null}
+      {!live ? <CopyButton text={code} copied={copyWords(true, count > LONG_LINES ? count : undefined)} size="bar" /> : null}
+    </>
+  );
+  if (full)
+    return (
+      <>
+        <View style={[st.buttons, { justifyContent: "flex-end" }]}>{tools}</View>
+        {paged ? <CodePage code={code} onSilent={() => setPaged(false)} /> : <View style={[st.card, { paddingTop: space(3) }]}>{pre}</View>}
+      </>
+    );
+  const opens = long || page;
   return (
     <View style={st.card}>
       <View style={st.head}>
         <RowIcon icon={icon} tint={color.chatForeground} />
-        <Text style={[st.name, title ? { color: color.foreground } : null]} numberOfLines={1}>{title ?? languageName(language)}</Text>
+        <Text style={[st.name, title ? { color: color.foreground } : null]} numberOfLines={1}>{name}</Text>
         {long ? <Text style={st.lines}>{linesWords(count)}</Text> : null}
         <View style={[st.end, st.buttons]}>
-          {!prose && !at ? (
-            <ToggleIconButton label={wrapWords(wrap)} on={wrap} size="code" onPress={() => setWrap(!wrap)}>
-              <RowIcon icon={ArrowCurvedLeft} tint={wrap ? color.foreground : color.chatForeground} />
-            </ToggleIconButton>
-          ) : null}
-          {!live ? <CopyButton text={code} copied={copyWords(true, long ? count : undefined)} size="code" /> : null}
+          {!reply ? tools : opens ? <FullButton onPress={() => setBig(true)} /> : !live ? <CopyButton text={code} copied={copyWords(true)} size="bar" /> : null}
         </View>
       </View>
       <View>
-        {(prose || wrap) && !at ? <View style={st.pre}>{body}</View> : <ScrollView horizontal contentContainerStyle={st.pre}>{body}</ScrollView>}
+        {pre}
         {long && !open ? <View pointerEvents="none" style={[st.fade, tail && st.fadeTop]} /> : null}
       </View>
-      {long ? (
+      {long && !reply ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={st.fold}>
           <RowIcon icon={open ? ChevronUp : ChevronDown} size={13} />
-          <Text style={st.foldWords}>{foldWords(open, count, tail)}</Text>
+          <Text style={st.foldWords}>{foldWords(open, count)}</Text>
         </Pressable>
       ) : null}
+      {big ? <Full title={name} onClose={() => setBig(false)}><CodeBlock code={code} language={language} title={title} keep={keep} live={live} full /></Full> : null}
     </View>
   );
 }
@@ -103,12 +152,13 @@ const st = StyleSheet.create({
   name: { fontSize: 15, flexShrink: 1, fontWeight: fontWeight.medium, color: color.chatForeground },
   lines: { fontSize: 13, color: color.mutedForeground },
   end: { marginStart: "auto" },
-  buttons: { flexDirection: "row", alignItems: "center" },
-  pre: { minWidth: "100%", paddingHorizontal: space(4), paddingBottom: space(3) },
+  buttons: { flexDirection: "row", alignItems: "center", gap: space(2) },
+  wide: { minWidth: "100%" },
+  pre: { flexGrow: 1, paddingHorizontal: space(4), paddingBottom: space(3) },
   code: { fontSize: 13, lineHeight: LINE_HEIGHT, fontFamily: mono, color: color.chatForeground },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: space(11.5), experimental_backgroundImage: `linear-gradient(to top, ${color.codeCard}, transparent)` },
   fadeTop: { top: 0, bottom: undefined, experimental_backgroundImage: `linear-gradient(to bottom, ${color.codeCard}, transparent)` },
   mark: { position: "absolute", start: 0, end: 0, height: LINE_HEIGHT, backgroundColor: color.fillHover },
-  fold: { flexDirection: "row", alignItems: "center", height: spacing.controlMd, gap: space(1.5), paddingHorizontal: space(3), borderTopWidth: 1, borderTopColor: color.divider },
+  fold: { flexDirection: "row", alignItems: "center", height: touch, gap: space(1.5), paddingHorizontal: space(3), borderTopWidth: 1, borderTopColor: color.divider },
   foldWords: { fontSize: 13, color: color.mutedForeground },
 });

@@ -10,7 +10,7 @@ import { SwitchRow } from "../accounts/limit";
 import { SideLine } from "../session/side";
 import { BangRow } from "../session/bang-row";
 import { ForkAction, ForkedLine } from "../session/fork";
-import { FailedNotice, GoOn, PluginSignIn } from "../session/notices";
+import { FailedNotice, GoOn } from "../session/notices";
 import { SetupRow } from "../components/thread/setup";
 import { DrawBoundary } from "../components/thread/error-state";
 import { Pictures } from "../components/thread/pictures";
@@ -18,6 +18,9 @@ import { PeerRow } from "../peers/live";
 import { OvernightRow } from "../sessions/overnight-row";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
+import { OfferRow } from "../offer/card";
+import { RaiseAction } from "../offer/raise";
+import { AppRow } from "./app-card";
 import { DrawingRow } from "./drawing";
 import { type Gap, isLive, type Line } from "./lines";
 import "./markdown.css";
@@ -46,7 +49,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       {props.type === "setup" ? (
         <SetupRow keep={props.id} setup={props.setup} whole />
       ) : props.type === "marks" ? (
-        <AnswerMarks text={props.item.text} time={props.item.sentAt} fork={fork} older={props.older} />
+        <AnswerMarks id={props.item.id} text={props.item.text} time={props.item.sentAt} turn={props.turn} fork={fork} older={props.older} />
       ) : props.type === "work" ? (
         <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} waiting={props.waiting} open={props.open} onToggle={props.onToggle} />
       ) : props.type === "group" ? (
@@ -54,11 +57,13 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       ) : props.item.kind === "switch" ? (
         <SwitchRow item={props.item} />
       ) : props.item.kind === "childAgent" ? (
-        <SubagentRow items={props.batch ?? [props.item]} />
+        <SubagentRow items={(props.batch as (typeof props.item)[]) ?? [props.item]} />
       ) : props.item.kind === "board_line" ? (
         <BoardLineRow item={props.item} />
       ) : props.item.kind === "board" ? (
         <BoardRow item={props.item} />
+      ) : props.item.kind === "offer" ? (
+        <OfferRow items={(props.batch as (typeof props.item)[]) ?? [props.item]} />
       ) : props.item.kind === "overnight" ? (
         <OvernightRow item={props.item} />
       ) : props.item.kind === "peer" ? (
@@ -73,6 +78,8 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <Pictures pictures={props.pictures} retry />
       ) : props.item.kind === "drawing" ? (
         <DrawingRow item={props.item} />
+      ) : props.item.kind === "app" ? (
+        <AppRow item={props.item} />
       ) : props.item.kind === "notice" && "why" in props.item ? (
         <FailedNotice item={props.item} turn={props.turn} />
       ) : (
@@ -84,11 +91,14 @@ export const LineRow = memo(function LineRow(props: LineProps) {
           older={props.older}
           under={props.under}
           results={props.results}
+          used={props.used}
           actions={props.item.kind !== "message" || !props.item.final || props.actions === true}
           fork={fork}
           again={
             props.item.kind === "notice" && "plugin" in props.item && props.item.plugin ? (
-              <PluginSignIn plugin={props.item.plugin} />
+              <RaiseAction to={{ feature: "mcp", target: props.item.plugin }} done="Signed in">
+                Sign in
+              </RaiseAction>
             ) : (
               props.item.kind === "line" && props.item.reason === "stalled" && <GoOn turn={props.item.turnId} />
             )

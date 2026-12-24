@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// Bumped whenever the items, or the fold over them, would change for the same frames; old
 /// checkpoints and `index.db` are then rebuilt.
-pub const VERSION: u32 = 56;
+pub const VERSION: u32 = 57;
 const MAX_LINE: usize = 8 << 20;
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -147,11 +147,12 @@ impl Norm {
                             .insert(moved.into(), v["turns"].as_u64().unwrap_or(0));
                     }
                 }
-                // Brigadier's own card for a browser action, an app or a simulator, as any agent's approval
+                // Brigadier's own card for a browser action, an app, a simulator or an app card's page, as any agent's approval
                 // [D518, D31]; or its close of a question a limit left up.
                 if (v["event"] == "browser"
                     || v["event"] == "computer"
                     || v["event"] == "simulator"
+                    || v["event"] == "app"
                     || v["event"] == "question")
                     && v["item"].is_object()
                 {
@@ -418,8 +419,12 @@ impl Norm {
         if d.parent.is_none() && !d.changes.is_empty() {
             self.edits.push((d.id.clone(), d.changes.clone()));
         }
-        json!({"kind": "tool_done", "id": d.id, "output": d.output, "ok": d.ok,
-        "exit": d.exit, "cut": d.cut, "changes": d.changes, "child": d.child, "parent": d.parent, "at": d.at})
+        let mut done = json!({"kind": "tool_done", "id": d.id, "output": d.output, "ok": d.ok,
+        "exit": d.exit, "cut": d.cut, "changes": d.changes, "child": d.child, "parent": d.parent, "at": d.at});
+        if !d.pages.is_empty() {
+            done["pages"] = d.pages.into();
+        }
+        done
     }
 
     /// This turn's edits again, each file with its diff from the backend's own record, only when

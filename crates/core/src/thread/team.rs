@@ -22,8 +22,12 @@ impl Thread {
             return;
         }
         let row = match item["id"].as_str() {
-            Some("other_browser") => json!({"kind": "notice", "reason": "other-browser"}),
-            Some("other_sim") => json!({"kind": "notice", "reason": "other-sim"}),
+            Some("other_browser") => {
+                json!({"kind": "notice", "reason": "other-browser", "feature": item["feature"]})
+            }
+            Some("other_sim") => {
+                json!({"kind": "notice", "reason": "other-sim", "target": item["target"]})
+            }
             _ => json!({"kind": "notice", "level": "info", "text": item["text"]}),
         };
         let Some(key) = item["id"].as_str().map(|k| format!("account:{k}")) else {

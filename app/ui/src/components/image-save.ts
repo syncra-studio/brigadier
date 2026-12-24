@@ -1,7 +1,7 @@
 import type { ViewerImage } from "./image-viewer";
 import { showToast } from "./toast";
 
-/** Copies an image as PNG, as the viewer's Copy; whether it did. */
+/** Copies an image as PNG, as the viewer's Copy; false when it couldn't, once a toast says so. */
 export async function copyImage(url: string): Promise<boolean> {
   try {
     // Start the clipboard write during the user gesture; the PNG may finish later.
@@ -27,8 +27,8 @@ export async function copyImage(url: string): Promise<boolean> {
 
 /** Saves a copy of a sent image where the user picks, starting in Downloads, as the old viewer's Download. */
 export async function downloadImage(image: ViewerImage): Promise<void> {
-  // One drawn here (a diagram) is no sent file: the window's own download asks where, as Electron does by default.
-  if (image.url.startsWith("blob:")) return void Object.assign(document.createElement("a"), { href: image.url, download: image.name }).click();
+  // One drawn here (a diagram, a drawing's picture, a reply's code) is no sent file: the window's own download asks where, as Electron does by default.
+  if (/^(blob|data):/.test(image.url)) return void Object.assign(document.createElement("a"), { href: image.url, download: image.name }).click();
   try {
     await window.brigadier?.saveAttachment(new URL(image.url, location.href).pathname, image.name || "image");
   } catch {

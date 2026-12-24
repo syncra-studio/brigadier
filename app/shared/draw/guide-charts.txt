@@ -1,0 +1,53 @@
+CHARTS IN A DRAWING
+
+brigadier.chart gives you scales, axes, width, a tip and arrow keys. What stands between the axes you draw yourself, as SVG,
+so any mark works and marks mix.
+
+  <svg id="sales"></svg>
+  <script>
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"], now = [12, 14, 13, 18, 22, 25], last = [10, 11, 12, 13, 15, 16];
+    brigadier.chart("#sales", {
+      x: months, y: [now, last], right: 56, words: (v) => "$" + v + "k",
+      label: "Sales by month: 12 to 25 thousand this year, 10 to 16 last year",
+      draw(c) {
+        const [a, b] = c.spread([c.y(now.at(-1)), c.y(last.at(-1))]);
+        return `<path class="area-1" d="${c.area(now)}"/><path class="line-rest" d="${c.line(last)}"/><path class="line-1" d="${c.line(now)}"/>
+          <text class="strong" x="${c.right + 8}" y="${a + 4}">2025</text><text x="${c.right + 8}" y="${b + 4}">2024</text>`;
+      },
+      tip: (i) => `<b>${months[i]}</b><ul class="legend"><li><i class="bg-1"></i>2025 <b>$${now[i]}k</b></li><li><i class="bg-rest"></i>2024 <b>$${last[i]}k</b></li></ul>`,
+    });
+  </script>
+
+What you give
+  x       the names, or numbers (years, metres) to place by their size; y  the values, a list or lists of them, from which
+          the axis is made, from 0. For another range: { from: 40, to: 80, ticks: 4 }. Either may be a function that gives it anew.
+  draw(c) returns the SVG; it runs again for each width, pointed place and chart.draw()
+  words   how a value is written on the axis; label  the chart in a sentence, for those who can't see it
+  tip(i)  the HTML shown while place i is pointed at; right, left  room at the sides, for names; height, 160 if none, twice that in the full view
+What c has
+  c.x(i) c.y(value)       where a place and a value are; c.along(n)  where a number lies on an x of numbers
+  c.line(list)  c.area(list, base)       paths; null in a list leaves a gap; base, a list, for stacked areas
+  c.bar(i, value, { from, part, parts })  a bar's path; part 0 of parts 2 for bars side by side; from for stacked ones
+  c.spread(list)          heights moved apart, so names at the ends of lines don't touch
+  c.left c.right c.top c.bottom c.width c.slot (the room of one place), c.at (the pointed place, or null)
+It returns { draw }: call it after your numbers change. To move there: brigadier.glide((list) => { now = list; chart.draw(); }, next).
+
+Which
+- Over time: a line, its area pale under one line. Few periods or sums: bars. Ranking, or long names: HTML bars, a line each:
+    <div class="row" style="flex-wrap: nowrap"><span style="width: 6em">Paris</span><div style="flex: 1"><i class="bg-1" data-ease style="width: 64%"></i></div><b class="num">310</b></div>
+- Parts of a whole: one bar cut in parts, with the names and shares on it or under it. A ring only for two or three parts.
+- Two measures of different size: two charts side by side in .columns, never two scales on one.
+- Two ways to cut it, such as by month and by region: one chart that shows both, or tabs. Not one chart under another.
+- The numbers behind it: a table with class="in-full".
+- One number and its way there: .stat with a small line, no axes: a plain <svg> with a path.
+
+Look
+- The finding first: a .stat or a short sentence over the chart, such as "Up 34% since January". Then the chart, as wide as
+  the page.
+- Colour the series that matters 1, the others "rest". Real equals take 1, 2, 3, 4; over four, group them or draw small ones
+  side by side.
+- Names at the ends of lines, and a word at the one point that needs it (a peak, a launch). A <ul class="legend"> only where
+  names don't fit: <li><i class="bg-1"></i>Site</li>.
+- Round numbers on the axis, units once. Say where the numbers are from, in a .note, if it isn't plain.
+- Timelines: a div for each lane with position: relative and a height. Its parts are <button class="bg-1 on-color"> with
+  position: absolute, left and width in %, each with a data-tip.

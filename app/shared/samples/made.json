@@ -1,0 +1,43 @@
+{
+  "items": [
+    {
+      "kind": "message",
+      "role": "user",
+      "text": "Turn the tide tables into a report I can send, with a chart and a page that shows it.",
+      "streaming": false,
+      "origin": "user",
+      "sentAt": 1793000000000,
+      "id": "made-1"
+    },
+    {
+      "kind": "message",
+      "role": "assistant",
+      "text": "The report is ready. It uses [NOAA's tide predictions](https://tidesandcurrents.noaa.gov/tide_predictions.html) for the harbour.\n\n- `Tide report.pdf` is the one to send.\n- The page runs at http://localhost:5173/.\n- The [station list](https://www.example.org/stations/harbours/north/east/tidal-predictions-by-station-and-by-year-with-every-high-and-low-water?from=2026-01-01&to=2026-12-31&units=metric&datum=MLLW&format=table&session=0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9) has the rest.",
+      "streaming": false,
+      "final": true,
+      "sentAt": 1793000120000,
+      "id": "made-2"
+    }
+  ],
+  "turn": {
+    "results": [
+      { "path": "out/Tide report.pdf", "at": "/tmp/tides/out/Tide report.pdf" },
+      { "path": "out/tides.png", "at": "/tmp/tides/out/tides.png", "image": true },
+      { "path": "out/tides.xlsx", "at": "/tmp/tides/out/tides.xlsx" },
+      { "path": "/tmp/A summary of every high and low tide this year.docx", "at": "/tmp/A summary of every high and low tide this year.docx", "outside": true },
+      { "path": "out/tides.csv", "at": "/tmp/tides/out/tides.csv" },
+      { "url": "http://localhost:5173/" }
+    ],
+    "changes": { "files": 3, "added": 128, "removed": 14, "scope": "turn:made" },
+    "sources": [
+      {
+        "url": "https://tidesandcurrents.noaa.gov/tide_predictions.html",
+        "title": "NOAA Tide Predictions",
+        "snippet": "Tide predictions are available for more than 3,000 water level stations.",
+        "cited": true
+      },
+      { "url": "https://en.wikipedia.org/wiki/Tide", "title": "Tide" },
+      { "url": "https://www.ntslf.org/tides/tidepred" }
+    ]
+  }
+}

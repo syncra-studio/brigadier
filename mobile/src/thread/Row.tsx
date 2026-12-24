@@ -6,6 +6,7 @@ import { datedWords } from "../../../app/shared/words";
 import { space } from "../theme";
 import type { Gap, Line } from "../../../app/shared/lines";
 import { Body } from "./rows/body";
+import { AppRow } from "./rows/app";
 import { DrawingRow } from "./rows/drawing";
 import { AnswerMarks } from "./rows/message";
 import { ErrorState, s } from "./rows/parts";
@@ -29,15 +30,17 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh, session, ma
         {line.type === "setup" ? (
           <SetupRow keep={line.id} setup={line.setup} />
         ) : line.type === "marks" ? (
-          <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} />
+          <AnswerMarks time={line.item.sentAt} text={line.item.text} at={line.item.turnId} turn={line.turn} />
         ) : line.type === "work" ? (
           <WorkHeader turn={line.turn} work={line.work} fold={line.fold} toggleKey={line.toggleKey} waiting={line.waiting} open={line.open} onToggle={onToggle} />
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />
         ) : line.item.kind === "drawing" ? (
           <DrawingRow item={line.item} session={session} mac={mac} />
+        ) : line.item.kind === "app" ? (
+          <AppRow item={line.item} />
         ) : (
-          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} results={line.results} pictures={line.pictures} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
+          <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} results={line.results} pictures={line.pictures} used={line.used} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
         )}
       </DrawBoundary>
     </Reanimated.View>

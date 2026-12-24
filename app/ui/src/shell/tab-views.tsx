@@ -51,7 +51,7 @@ function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boole
 /** A checkout file, read by Rust [D1002]. */
 function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const path = tab.target ?? "";
-  return <FileViewer owner={owner} path={path} read={useFileRead(owner, path, active)} line={tab.line ?? null} reveal={revealOf(tab.id)} active={active} />;
+  return <FileViewer owner={owner} chat={owner} mention={path} path={path} {...useFileRead(owner, path, active)} line={tab.line ?? null} reveal={revealOf(tab.id)} active={active} />;
 }
 
 /** Whether `owner` is in a project: Home's picked one, or the session's (kept while not known yet). */

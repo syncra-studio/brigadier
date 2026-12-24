@@ -49,9 +49,9 @@ pub(super) fn always_kept(r: &Value) -> bool {
         "question" => r["to"].is_null(),
         "approval" => asks_user(r),
         "childAgent" => matches!(r["progress"].as_str(), Some("running" | "pending")),
-        "board" | "board_line" | "a2ui" | "drawing" | "image" | "browser_handoff" | "shell"
-        | "overnight" | "started" | "forked" | "peer" | "team_still" | "line" | "notice"
-        | "switch" => true,
+        "board" | "board_line" | "a2ui" | "app" | "drawing" | "image" | "live"
+        | "browser_handoff" | "shell" | "offer" | "overnight" | "started" | "forked" | "peer"
+        | "team_still" | "line" | "notice" | "switch" => true,
         _ => false,
     }
 }
@@ -73,8 +73,8 @@ fn trigger(r: &Value) -> bool {
         "message" => r["role"] == "user" && r["origin"] != "system",
         "question" => r["to"].is_null(),
         "approval" => matches!(r["to"].as_str(), None | Some("review")),
-        "board" | "a2ui" | "drawing" | "image" | "browser_handoff" | "shell" | "overnight"
-        | "started" | "team" | "fileChange" => true,
+        "board" | "a2ui" | "app" | "drawing" | "image" | "browser_handoff" | "shell" | "offer"
+        | "overnight" | "started" | "team" | "fileChange" => true,
         "notice" => {
             matches!(reason, "failed" | "blocked" | "sign-in" | "untrusted")
                 || r["level"] == "error"
@@ -108,7 +108,7 @@ fn retained(r: &Value, next: Option<&Value>, ends: bool) -> bool {
     let cut = text.ends_with([':', '…']) || text.ends_with("...");
     match kind(n) {
         "question" | "approval" => asks_user(n),
-        "board" | "a2ui" | "drawing" => true,
+        "board" | "a2ui" | "app" | "drawing" | "offer" => true,
         "message" if steer(n) => !text.is_empty() && !(len < 40 && cut),
         "message" => ends && n["role"] == "assistant" && (len >= 80 || text.contains('\n')) && !cut,
         _ => false,
@@ -319,6 +319,9 @@ impl Thread {
         for (at, want) in finals {
             self.items[at]["final"] = want.into();
             self.changed_items.insert(at);
+        }
+        if settled.is_some() {
+            self.made(o, &rows, last.map(|i| start + i));
         }
         if let (Some(at), Some(ms)) = (stop_line, stop_ms) {
             self.items[at]["ms"] = ms;

@@ -18,7 +18,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 pub(crate) fn run_named(data: &Path, args: &[String], name: Option<&str>) -> io::Result<Value> {
     let spec = core::load(data, arg(args, 1)?)?;
     if let Some(at) = flag(args, "--check") {
-        check_id(at)?;
         let s = fork::source(data, &spec, at)?;
         return Ok(fork::offer(data, &spec, &s, at));
     }
@@ -36,7 +35,6 @@ pub(crate) fn run_named(data: &Path, args: &[String], name: Option<&str>) -> io:
     let new = arg(args, 2)?;
     let at = flag(args, "--at").ok_or_else(|| io::Error::other(USAGE))?;
     check_id(new)?;
-    check_id(at)?;
     let mut s = fork::source(data, &spec, at)?;
     // The fork's start is checked against the rules, as every launch is [D376].
     s.src.rules = Some(crate::routing::launch);

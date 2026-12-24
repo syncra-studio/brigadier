@@ -16,6 +16,7 @@ import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { connect } from "./connect";
 import { captureFile, captureResponse, ranged, serveCaptures } from "./captures";
+import { openedFile, serveFiles } from "./files";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
@@ -120,6 +121,11 @@ function serveUi(): void {
       // A device's screenshot or recording (captures.ts); serve ranges so <video> thumbnails seek cleanly.
       const file = captureFile(url.pathname);
       return file ? captureResponse(file, request) : new Response(null, { status: 404 });
+    }
+    if (url.host === APP_ID && url.pathname.startsWith("/file/")) {
+      const file = openedFile(url.pathname);
+      if (!file) return new Response(null, { status: 404 });
+      return /\.svg$/i.test(file) ? locked(ranged(file, request)) : ranged(file, request);
     }
     if (url.host === APP_ID && url.pathname.startsWith("/note-image/")) {
       const file = await noteImage(dataDir, url.pathname);
@@ -484,6 +490,7 @@ void app.whenReady().then(async () => {
   serveScreens(panel, introColours.clear);
   serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire, openLink, openMain: (route) => openWindow(route) });
   serveCaptures(dataDir);
+  serveFiles();
   serveUpdates(dataDir);
   serveUi();
   serveMockupPages(dataDir, uiDist, theme);

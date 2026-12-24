@@ -1,9 +1,14 @@
 // The thread on fake data: `pnpm thread`. Pick a size, stream replies, jump around.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { SessionOfThread } from "../accounts/limit";
 import { ApprovalCard, type PendingApproval } from "../components/composer/approval";
 import { type PendingQuestion, QuestionCard } from "../components/composer/question";
 import { WorkingLine } from "../components/thread/work";
+import { Plan } from "../panel/plan";
+import { PlanPill } from "../panel/plan-pill";
+import { SummaryPane, SURFACE, useCardToggle } from "../shell/summary-pane";
+import type { Row } from "../daemon";
 import type { Board } from "../../../shared/mockup";
 import { setBoard } from "../mockup/board";
 import { FakeThread, fakeSession } from "./fake";
@@ -19,7 +24,7 @@ const LOADING: Source = { subscribe: () => () => {}, get: () => null };
 
 // The shared samples, one file per item kind and card [D58]: each file's rows under a done turn of its own, its `n`
 // counted on from the file before, so a group's span reaches its own steps.
-const files = import.meta.glob<{ items: Item[] }>("../../../shared/samples/*.json", { eager: true, import: "default" });
+const files = import.meta.glob<{ items: Item[]; /** What its turn holds besides. */ turn?: Partial<Turn> }>("../../../shared/samples/*.json", { eager: true, import: "default" });
 const cards = (name: string) => files[`../../../shared/samples/${name}.json`] as unknown as unknown[];
 const SAMPLES: Source = (() => {
   const [turns, items]: [Turn[], Item[]] = [[], []];
@@ -27,7 +32,7 @@ const SAMPLES: Source = (() => {
     if (path.endsWith("-cards.json")) continue;
     const turnId = `sample:${path.slice(path.lastIndexOf("/") + 1, -5)}`;
     const base = items.length;
-    turns.push({ id: turnId, status: "done", startedAt: 0, endedAt: 0 });
+    turns.push({ id: turnId, status: "done", startedAt: 0, endedAt: 0, ...file.turn });
     for (const [at, item] of file.items.entries()) {
       const moved = { ...item, turnId, n: base + at + 1 } as Item;
       if (moved.kind === "group") Object.assign(moved, { span: moved.span.map((n) => n + base), steps: moved.steps.map((step) => ({ ...step, n: step.n + base })) });
@@ -38,6 +43,17 @@ const SAMPLES: Source = (() => {
   return { subscribe: () => () => {}, get: () => session };
 })();
 
+const SAMPLE_SESSION = { id: "samples", offline: true };
+
+/** A plan under way, for its card and the pill that stands in for it. */
+const PLAN = [
+  { text: "Read the tide tables", status: "completed" },
+  { text: "Check every high and low tide against the station's own predictions", status: "in_progress" },
+  { text: "Draw the chart", status: "pending" },
+  { text: "Write the report", status: "pending" },
+  { text: "Make the page", status: "pending" },
+];
+const PLAN_ROW = { id: "samples", plan: PLAN, mark: "working", state: "working" } as unknown as Row;
 // Its designs, one of them being changed for a while. The samples are in no session.
 const { board } = files["../../../shared/samples/board.json"] as unknown as { board: Board };
 setBoard("", { ...board, stage: { ...board.stage!, at: Date.now() - 72_000 } });
@@ -89,6 +105,7 @@ export function Demo() {
   const store = shown?.store;
   useEffect(() => (streaming ? store?.stream(undefined, undefined, sent.id) : undefined), [store, streaming, sent]);
   const source = samples ? SAMPLES : (store ?? LOADING);
+  const summary = useCardToggle("samples");
   const running = useSyncExternalStore(source.subscribe, () => source.get()?.turns.at(-1)?.status === "running");
   return (
     <main className="fixed inset-0 flex flex-col">
@@ -103,6 +120,7 @@ export function Demo() {
         <Toggle on={samples} onClick={() => setSamples(!samples)}>
           Samples
         </Toggle>
+        {samples && <Toggle on={summary.shown} onClick={summary.toggle}>Summary</Toggle>}
         <Toggle on={huge} onClick={() => setHuge(!huge)}>
           Huge outputs
         </Toggle>
@@ -132,17 +150,22 @@ export function Demo() {
         <Toggle onClick={() => thread.current && fling(thread.current)}>Fling</Toggle>
         <div className="app-drag h-full flex-1" />
       </header>
-      <div className="min-h-0 flex-1">
-        <Thread key={samples ? "samples" : shown?.key} source={source} ref={thread} footer={samples ? <SampleCards /> : running && store ? <Working store={store} /> : null} />
-      </div>
-      {/* Stands in for the composer, keeping its height and gap to the window's bottom. */}
-      <div className="mx-auto w-full max-w-reading shrink-0 px-6 pb-3">
-        <textarea
-          aria-label="Message"
-          placeholder="Type here while it streams"
-          className="h-24 w-full resize-none rounded-overlay bg-card px-4 py-3 text-base shadow-raised outline-none"
-        />
-      </div>
+      <SummaryPane owner="samples" card={samples ? <Plan owner="samples" plan={PLAN} working places={undefined} surface={SURFACE} onJump={() => {}} /> : null}>
+        <div className="relative min-h-0 flex-1">
+          <SessionOfThread value={samples ? SAMPLE_SESSION : null}>
+            <Thread key={samples ? "samples" : shown?.key} source={source} ref={thread} footer={samples ? <SampleCards /> : running && store ? <Working store={store} /> : null} />
+          </SessionOfThread>
+          {samples && <PlanPill owner="samples" row={PLAN_ROW} />}
+        </div>
+        {/* Stands in for the composer, keeping its height and gap to the window's bottom. */}
+        <div className="mx-auto w-full max-w-reading shrink-0 px-6 pb-3">
+          <textarea
+            aria-label="Message"
+            placeholder="Type here while it streams"
+            className="h-24 w-full resize-none rounded-overlay bg-card px-4 py-3 text-base shadow-raised outline-none"
+          />
+        </div>
+      </SummaryPane>
     </main>
   );
 }

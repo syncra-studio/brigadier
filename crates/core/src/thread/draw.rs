@@ -57,14 +57,17 @@ impl Thread {
         }
     }
 
-    /// A turn ended: what it, or one it carried on, started to draw and never showed has failed.
+    /// A turn ended: what it, or one it carried on, started to draw and never showed has failed;
+    /// so has a tool's page.
     pub(super) fn undrawn(&mut self) {
-        let rows = (self.named.iter()).filter(|(name, _)| name.starts_with("draw:"));
+        let ours = |name: &str| name.starts_with("draw:") || name.starts_with("app:");
+        let rows = (self.named.iter()).filter(|(name, _)| ours(name));
         let rows: Vec<usize> = rows.map(|(_, at)| *at).collect();
         for at in rows {
             let row = &self.items[at];
-            if row["rev"] == 0 && row["failed"].is_null() {
-                self.items[at]["failed"] = "Its agent stopped before it was drawn.".into();
+            let undone = row["rev"] == 0 || row["kind"] == "app" && row["shown"] != true;
+            if undone && row["failed"].is_null() {
+                self.items[at]["failed"] = "Its agent stopped before it was done.".into();
                 self.changed_items.insert(at);
             }
         }

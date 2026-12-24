@@ -106,9 +106,6 @@ function linkTarget(typed: string): string | null {
 /** Where a selection goes from the toolbar: the note's own chat, or the session's [D913 D921]. */
 export type SendTo = "note" | "chat";
 
-/** The selection as a Markdown quote, for a composer. */
-export const quoted = (text: string) => text.trim().split("\n").map((line) => `> ${line}`).join("\n");
-
 function sameToolbar(a: Toolbar | null, b: Toolbar): boolean {
   if (!a || a.top !== b.top || a.left !== b.left || a.link !== b.link || a.block !== b.block || a.text !== b.text || a.formats.size !== b.formats.size) {
     return false;

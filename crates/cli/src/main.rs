@@ -153,7 +153,7 @@ fn main() {
         } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command).or(copied)
         {
             let hint = match brigadier_core::adapters::guard::steer::is_sim(&hint) {
-                true => brigadier::sim::external_hint(hint),
+                true => brigadier::sim::external_hint(hint, &command),
                 false => hint,
             };
             let hook = json!({"hookEventName": "PreToolUse", "additionalContext": hint});
@@ -348,7 +348,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     let held = sim_setup
         || args
             .first()
-            .is_some_and(|a| a == "computer" || a == "voice" || a == "mods")
+            .is_some_and(|a| a == "computer" || a == "voice" || a == "mods" || a == "offer")
         || args.first().is_some_and(|a| a == "settings")
             && args
                 .get(1)

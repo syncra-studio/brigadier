@@ -2,13 +2,14 @@
 // its box, or the record of its answer.
 import { File } from "expo-file-system";
 import { type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { DRAW_WORDS as D, drawAnswerArgs, drawFailedArgs, type Drawing, drawSkipArgs, type DrawValue, type FromPage } from "../../../../app/shared/draw";
 import { useAnswering } from "../../../../app/shared/draw-answer";
 import { sends } from "../../../../app/shared/session/sent";
 import { liveLine } from "../../../../app/shared/session/turn";
 import type { Item } from "../../../../app/shared/thread";
 import type { DrawingHandle } from "../../../modules/drawing";
+import { Expand } from "../../../../app/ui/src/icons";
 import { DialogButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
 import { Card } from "../../kit";
@@ -16,8 +17,9 @@ import { macNow } from "../../link";
 import { lists } from "../../mac/mac";
 import { refusal } from "../../powers/powers";
 import { settings } from "../../settings/state";
-import { color, container, fontWeight, space, text } from "../../theme";
-import { DrawingPage, heightOf, tell } from "../drawing-page";
+import { Sheet } from "../../sheets/Sheet";
+import { color, fontWeight, space, text, touch } from "../../theme";
+import { DrawingPage, heightOf, Room, stateOf, tell } from "../drawing-page";
 import { usePicture } from "../Image";
 import { useThreadSession } from "../session-context";
 import { AnsweredCard } from "./drawing-answer";
@@ -75,7 +77,7 @@ function Fetched({ session, item, ...page }: Shown & { session: string; item: Dr
     }
   }, [uri]);
   if (fragment) return <DrawingPage fragment={fragment} {...page} />;
-  if (!failed && !uri) return <View accessibilityLabel={item.title} style={[d.loading, { height: heightOf(page.revision) }]}><ActivityIndicator size="small" color={color.mutedForeground} /></View>;
+  if (!failed && !uri) return <Room high={heightOf(page.keptBy)} />;
   return (
     <View style={d.failed}>
       <Text style={s.row}>Couldn’t load</Text>
@@ -96,6 +98,12 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
   const page = useRef<DrawingHandle>(null);
+  const whole = useRef<DrawingHandle>(null);
+  const [full, setFull] = useState(false);
+  // The page in the chat starts anew once the full view has closed, from what was done there, if anything was.
+  const [seen, setSeen] = useState(0);
+  const done = () => JSON.stringify([stateOf(key), filled]);
+  const before = useRef("");
 
   if (answer) {
     const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || D.blank }));
@@ -103,7 +111,7 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   }
   if (item.failed || (rev > 0 && broken === rev)) return off && rev === 0 ? null : <Failed item={item} session={session} mac={mac} able={able !== undefined} />;
   // Turned off while one was being drawn: nothing new shows.
-  if (rev === 0 || !session) return off ? null : <Live>{D.drawing(title, false)}</Live>;
+  if ((rev === 0 || !session) && off) return null;
 
   const fail = (error: string) => {
     setBroken(rev);
@@ -120,11 +128,23 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
       void sending.sendMessage(runner, able, said.text);
     }
   };
-  const shown = <Fetched key={rev} ref={page} session={session} item={item} revision={JSON.stringify([key, rev])} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />;
+  const fetched = session && { session, item, keptBy: key, locked: Boolean(ask && item.inherited), onSaid, onSilent: () => fail(D.silent) };
+  const shown = rev === 0 || !fetched ? <Room /> : (
+    <>
+      <Fetched key={`${rev} ${seen}`} ref={page} {...fetched} />
+      {full && <Sheet title={title} onClose={() => (setFull(false), before.current !== done() && setSeen(seen + 1))}><Fetched key={rev} ref={whole} full {...fetched} /></Sheet>}
+    </>
+  );
+  const head = (
+    <View style={d.head}>
+      <Text accessibilityRole="header" style={d.title}>{title}</Text>
+      {rev > 0 && session && <View style={d.full}><DialogButton title={D.large} variant="ghost" size="sm" Icon={Expand} onPress={() => ((before.current = done()), setFull(true))} /></View>}
+    </View>
+  );
   if (!ask) {
     return (
       <View style={d.reply}>
-        <Text accessibilityRole="header" style={d.title}>{title}</Text>
+        {head}
         {shown}
       </View>
     );
@@ -145,18 +165,18 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
     if (able) send?.({ id, kind: "skipped", args: drawSkipArgs(able, drawing, id) });
   };
   let foot: ReactNode = null;
-  if (able) {
+  if (able && rev > 0) {
     foot = (
       <View style={d.foot}>
-        <DialogButton title={ask} disabled={!now} onPress={submit} />
-        <DialogButton title={D.skip} variant="ghost" onPress={skip} />
+        <DialogButton title={ask} size="card" disabled={!now} onPress={submit} />
+        <DialogButton title={D.skip} variant="ghost" size="card" onPress={skip} />
       </View>
     );
-  } else if (!item.inherited) foot = <Text style={s.small}>{D.reconnect}</Text>;
+  } else if (!able && !item.inherited) foot = <Text style={s.small}>{D.reconnect}</Text>;
   return (
-    <Card style={{ width: "100%", maxWidth: container.cardNarrow }}>
+    <Card style={{ width: "100%" }}>
       <View style={d.box}>
-        <Text accessibilityRole="header" style={d.boxTitle}>{title}</Text>
+        {head}
         {shown}
         <ErrorLine error={missing ? D.required : null} />
         {foot}
@@ -166,12 +186,13 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
 }
 
 const d = StyleSheet.create({
-  reply: { paddingVertical: space(1.5), gap: space(4) },
-  // As a reply's own third heading (Markdown.tsx).
-  title: { fontSize: 17 * 1.125, lineHeight: 17 * 1.125 * 1.5556, fontWeight: fontWeight.semibold, color: color.chatForeground },
-  boxTitle: { ...text.base, fontWeight: fontWeight.medium, color: color.foreground },
+  reply: { paddingBottom: space(1.5), gap: space(2) },
+  // As high as a finger needs for its button, which so stays off the page's own.
+  head: { flexDirection: "row", alignItems: "center", gap: space(4), minHeight: touch },
+  // Its touch capsule reaches past the page's edge, so its words line up with it.
+  full: { marginEnd: -space(2.5) },
+  title: { ...text.base, flex: 1, fontWeight: fontWeight.medium, color: color.foreground },
   failed: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(2) },
-  loading: { alignItems: "center", justifyContent: "center" },
-  box: { padding: space(4), gap: space(3) },
-  foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1) },
+  box: { padding: space(4), paddingTop: space(2), gap: space(2) },
+  foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2.5) },
 });

@@ -9,6 +9,7 @@ import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setBoard } from "./mockup/board";
 import { pruneUncertain } from "./session/uncertain";
 import { pruneDeleting } from "./sessions/archive";
+import { HOME } from "./shell/tab-kinds";
 import { pruneTabs, syncTabs } from "./shell/tab-store";
 import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
@@ -123,7 +124,7 @@ const TIMEOUT_MS = 60_000;
 const UNTIMED_OPS = new Set(["browser", "terminal", "sim_boot", "sim_control", "sim_create", "sim_delete", "sim_launch", "sim_watch"]);
 /** And the commands, by a `run`'s first argument. */
 const UNTIMED_RUNS = new Set([
-  "accounts", "agents", "archive", "attach", "awake", "browser", "computer", "delete", "draft", "feedback", "forges", "fork", "host",
+  "accounts", "agents", "app", "archive", "attach", "awake", "browser", "computer", "delete", "draft", "feedback", "forges", "fork", "host",
   "mockup", "models", "mods", "note", "plugins", "projects", "queue", "rebirth", "reconnect", "recover", "remote", "restore", "rewind", "schedule",
   "send", "setup", "shell", "side", "sim", "source", "start", "stop", "storage", "switch", "terminal", "voice", "warm", "workers",
 ]);
@@ -316,10 +317,9 @@ function onFrame(frame: Record<string, any>): void {
   if (frame.sim !== undefined && frame.re === undefined) return simHandlers.forEach((handler) => handler(frame));
   if (frame.git !== undefined && frame.re === undefined) return onGit?.(frame);
   if (frame.browser !== undefined && frame.re === undefined) return onBrowser?.(frame.browser);
-  // Try it on a computer-use offer card: its page in the Extensions sheet, its switch first on it, even from the
-  // menu-bar item, as Try it may come from the phone [archived-bench D61]. Only the main window asks.
-  if (frame.settings !== undefined && frame.re === undefined) {
-    void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
+  // A page an accepted card was about, over the chat.
+  if (frame.peek !== undefined && frame.re === undefined) {
+    void import("./browser/peek").then(({ openPeek }) => openPeek(frame.peek, frame.session ?? HOME));
     return;
   }
   // Not a reply that came after its request timed out, which may say the same.

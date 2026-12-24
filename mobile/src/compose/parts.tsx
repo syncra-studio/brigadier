@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, designCommentAt, designCommentWords, designPins, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
-import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
+import { Chat, Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
 import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { type ComposerRow, type Kept, type Pulled as Held, showing } from "../../../app/shared/session/queued";
@@ -92,6 +92,8 @@ export const isNew = (part: Draft["parts"][number]) => typeof part !== "string" 
 /** A file or folder named by its whole Mac path (the Mac browser's), not the checkout's: power (e), signed. */
 export const isWide = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "mention" && (part.type === "file" || part.type === "folder") && absolute(part.id);
 
+const LINE = 22;
+
 /**
  * The field, as the desktop's field.tsx: at least 44 tall, a quarter of the screen at most, then it scrolls and fades
  * at its top; each chip in its kind's colour. A command shows without its `!`, in mono after the Terminal icon;
@@ -102,7 +104,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
   const [scrolled, setScrolled] = useState(false);
   const shownText = shell ? words.slice(1) : words;
   // One line of it at the text size the app draws, capped in TextCap.swift; a change while open reports the uncapped one.
-  const line = Math.ceil(22 * Math.min(fontScale, 1.353));
+  const line = Math.ceil(LINE * Math.min(fontScale, 1.353));
   useEffect(() => {
     if (!shownText && scrolled) setScrolled(false);
   }, [shownText, scrolled]);
@@ -264,8 +266,8 @@ function ChipTile({ chip, pin, onRemove }: { chip: PanelChip; /** The number of 
   }
   const words = agentChipWords(chip.chip);
   return (
-    <Card icon={chip.chip.kind === "resolve" ? <Sparkles width={20} height={20} color={color.foreground} /> : <XCircle width={20} height={20} color={color.destructive} />} {...words}>
-      <Remove label={`Remove ${words.title}`} onPress={onRemove} image={false} />
+    <Card icon={chip.chip.kind === "quote" ? <Chat width={20} height={20} color={color.foreground} /> : chip.chip.kind === "resolve" ? <Sparkles width={20} height={20} color={color.foreground} /> : <XCircle width={20} height={20} color={color.destructive} />} {...words}>
+      <Remove label={`Remove ${chip.chip.kind === "quote" ? "quote" : words.title}`} onPress={onRemove} image={false} />
     </Card>
   );
 }
@@ -327,7 +329,7 @@ export const st = StyleSheet.create({
   grow: { flex: 1 },
   inputLine: { minHeight: 36, paddingTop: 8, paddingBottom: 8 },
   shell: { boxShadow: `${shadow.composer}, 0 0 0 1px ${color.link}` },
-  input: { fontSize: 17, lineHeight: 22, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
+  input: { fontSize: 17, lineHeight: LINE, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
   mono: { fontFamily: mono, paddingLeft: 36 },
   terminal: { position: "absolute", left: 8, top: 14, zIndex: 1 },
   fade: { position: "absolute", left: 0, right: 0, top: 0, height: 16 },

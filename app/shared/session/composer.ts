@@ -116,6 +116,8 @@ export const QUEUE_WORDS = {
   label: "Message queue",
   list: "Queued messages",
   actions: "Queued message actions",
+  read: "Read the whole message",
+  whole: "Queued message",
   deleteMessage: "Delete queued message",
   deleteCommand: "Delete queued command",
   steer: "Steer",

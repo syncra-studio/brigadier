@@ -21,6 +21,7 @@ import { putBack } from "../session/side";
 import { newId } from "../session/store";
 import { HOME } from "../shell/tab-store";
 import { Thread } from "../thread/thread";
+import { pageAsks } from "../../../shared/app-card";
 import { modelArgs, noteChatModel } from "../../../shared/notes";
 import { choiceOf, type ModelChoice, type ModelGroup, type ModelRow } from "../../../shared/session/model";
 import { runNote, useNotesProject } from "./run";
@@ -330,7 +331,7 @@ function ChatThread({ id, made, active, offline, error, focusTick }: { id: strin
           </div>
         )}
         {made && !failed && shown && (
-          <SessionOfThread value={{ id, offline }}>
+          <SessionOfThread value={{ id, offline, asking: pageAsks(shown) }}>
             <Thread id={id} source={source} footer={(sending || arriving.length > 0) && <><SentBubbles id={id} source={source} /><ArrivingBubbles list={arriving} /></>} />
           </SessionOfThread>
         )}

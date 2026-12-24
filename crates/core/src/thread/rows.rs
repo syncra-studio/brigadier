@@ -43,6 +43,9 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
+        if kind == "note" && item["event"] == "offer" {
+            return self.offer_note(item);
+        }
         if kind == "plan" {
             self.steps.wrote(&self.fold.plan.shown(), self.items.len());
             self.on_the_way();
@@ -100,6 +103,8 @@ impl Thread {
                         && !step.is_empty()
                     {
                         self.sub_started(at, item, ts);
+                        // Its end may not say what it changed.
+                        self.sub_made(at, item);
                     }
                     return;
                 }
@@ -110,7 +115,8 @@ impl Thread {
                 // still being written).
                 if let Some(&at) = self.keys.get(&key(str_of("id"))) {
                     if super::changes::detailed(&mut self.items[at], item) {
-                        self.changed_items.insert(at);
+                        let now = self.retold(at);
+                        self.keys.insert(key(str_of("id")), now);
                     }
                     return;
                 }
@@ -131,7 +137,7 @@ impl Thread {
                     }
                 };
                 let row = self.asked_first(&turn, &str_of("id"), row);
-                let at = self.step(row);
+                let at = self.call(row);
                 self.keys.insert(key(str_of("id")), at);
                 if step == "agent" {
                     self.children.insert(str_of("id"), at);
@@ -148,6 +154,7 @@ impl Thread {
             "tool_done" => {
                 if let Some(parent) = item["parent"].as_str() {
                     if let Some(at) = self.row_of(&turn, parent) {
+                        self.sub_made(at, item);
                         self.sub_done(at, item, ts);
                     }
                     return;
@@ -169,6 +176,9 @@ impl Thread {
                         row["output"] = item["output"].clone();
                         row["exitCode"] = item["exit"].clone();
                         row["endedAt"] = ended.into();
+                        if item["pages"].is_array() {
+                            row["pages"] = item["pages"].clone();
+                        }
                     }
                     "fileChange" if item["changes"].as_array().is_some_and(|c| !c.is_empty()) => {
                         row["changes"] = item["changes"].clone();
@@ -468,6 +478,7 @@ impl Thread {
         self.agents.extend(from.agents.iter().map(|&at| base + at));
         for mut row in from.items.iter().cloned() {
             row["inherited"] = true.into();
+            super::offer::inherited(&mut row);
             self.changed_items.insert(self.items.len());
             self.items.push(row);
         }

@@ -239,6 +239,25 @@ pub fn change(
     serde_json::json!({"path": path, "change": change, "from": null, "diff": diff, "added": added, "removed": removed})
 }
 
+/// A web page a step found, or `opened`, as its CLI told it [`Done::pages`]: twenty a step, a
+/// snippet's first words.
+pub fn pages<'a>(found: impl Iterator<Item = &'a Value>) -> Vec<Value> {
+    let text = |p: &Value, k: &str, most: usize| -> String {
+        let words = p[k].as_str().unwrap_or("").split_whitespace();
+        words
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(most)
+            .collect()
+    };
+    found
+        .filter(|p| p["url"].as_str().is_some_and(|url| url.starts_with("http")))
+        .take(20)
+        .map(|p| serde_json::json!({"url": p["url"], "title": text(p, "title", 200), "snippet": text(p, "snippet", 300)}))
+        .collect()
+}
+
 /// A unified diff's hunks alone: the file headers (`Index:`, `===`, `---`, `+++`) dropped.
 fn hunks(diff: &str) -> String {
     let mut hunk = false;

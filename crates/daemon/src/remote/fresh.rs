@@ -131,11 +131,12 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     }
 }
 
-/// The ask `request` still waiting in session `id`: what `answer` itself reads
-/// (`crates/cli/src/control.rs` `pending`). One it can't find is refused, never taken as one-time.
+/// The ask `request` still waiting in session `id`, in its turn or up without one (a tool's page
+/// asks between turns). One it can't find is refused, never taken as one-time.
 fn pending(data: &Path, id: &str, request: &str) -> Option<Value> {
     let folded = brigadier_core::fold(&data.join("sessions").join(id), true).ok()?;
-    folded.fold.turn.as_ref()?.asks.get(request).cloned()
+    let asked = (folded.fold.turn.as_ref()).and_then(|t| t.asks.get(request));
+    asked.or_else(|| folded.fold.kept.get(request)).cloned()
 }
 
 /// `challenge {session, request, action}`: a nonce for this stream.

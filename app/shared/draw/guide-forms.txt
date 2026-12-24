@@ -1,0 +1,49 @@
+FORMS IN A DRAWING
+
+brigadier draw start "Book a table" --ask "Book it": the app puts a button with those words, and Skip, under your page.
+A plain form stays plain: the questions, straight in a <form>. The kit puts them side by side over the whole width and one
+above the other when narrow. A <div>, a heading or choices with a line about each take a whole line. Two of about the same
+height after each other leave no hole. Ask only what you can't find out or guess: three to six questions.
+
+Fields
+  <label class="field"><span>Name <small>As on the card</small></span><input name="name"></label>    words left, for short ones
+  <label>Notes<textarea name="notes"></textarea></label>    words above, for long ones
+  <label class="field"><span>Breakfast</span><input type="checkbox" role="switch" name="breakfast"></label>   a switch
+  the slider and the tick are in the guide
+
+One of several
+  Two to four short words, side by side:
+    <fieldset class="field"><legend>Beds</legend><div class="segmented">
+      <label><input type="radio" name="beds" value="double" checked>Double</label>
+      <label><input type="radio" name="beds" value="twin">Twin</label>
+    </div></fieldset>
+  Choices with a line about each, side by side by themselves:
+    <label class="choice"><input type="radio" name="when" value="today"><span><b>Today</b><small>Live by six.</small></span></label>
+  With a picture: <img> first inside the label, and it lies over the words (brigadier draw help pictures).
+  Plain ones: written as a tick, with type="radio".
+  Each group sits in a <fieldset>, the question its <legend>. To choose several: type="checkbox", one name;
+  required on the first asks for at least one.
+  In a tool: buttons with aria-pressed, as class="choice" or in a .segmented.
+
+What is sent
+In a form, each control with a name is sent as its label and the words the user sees: the choice, the slider's output,
+Yes or No for a tick. You do nothing for it.
+- Only what the user can see is sent. Put hidden on a question that doesn't apply, and it is neither asked nor sent.
+  Keep the whole form on one page: no steps, and no question inside a tab.
+- The kit checks required, min, max, pattern and type="email" and writes what is missing under the field. Say
+  "(optional)" in the label of what may be left out. Fill in good guesses.
+- Never ask for a password, a key or a card number.
+  brigadier.value(name, label, value)  adds a result no control holds, such as a total, to the answer
+
+One to copy
+
+<form>
+  <label class="field"><span>Day</span><input type="date" name="day" required></label>
+  <label class="field"><span>People</span><input type="number" name="people" min="1" max="12" value="2" required></label>
+  <fieldset>
+    <legend>Where would you like to sit?</legend>
+    <label class="choice"><input type="radio" name="seat" value="in" required><span><b>Inside</b><small>Quiet, by the fire.</small></span></label>
+    <label class="choice"><input type="radio" name="seat" value="out"><span><b>Outside</b><small>Under cover, dogs welcome.</small></span></label>
+  </fieldset>
+  <label>Anything we should know? (optional)<textarea name="note" rows="2"></textarea></label>
+</form>

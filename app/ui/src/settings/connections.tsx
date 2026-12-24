@@ -113,7 +113,7 @@ export type Done = { phone: string; ask: boolean; choose?: boolean };
  * status at once. The
  * daemon's status, read every second while the page shows; it pushes nothing.
  */
-export function ConnectionsPage({ remote = daemon, embedded = false, enabled }: { detail?: string; remote?: Remote; embedded?: boolean; enabled?: boolean }) {
+export function ConnectionsPage({ remote = daemon, embedded = false, enabled, onPaired }: { detail?: string; remote?: Remote; embedded?: boolean; enabled?: boolean; /** Only the pair dialog, up at once, over whatever asked for it; called as it closes. */ onPaired?: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [failed, setError] = useState<string | null>(null);
   // Refresh's own read: the button spins, and its failure shows at once, as the owner asked.
@@ -121,7 +121,7 @@ export function ConnectionsPage({ remote = daemon, embedded = false, enabled }: 
   // A read that fails once (the daemon busy a moment) keeps the last status; one failing for HOLD_MS says so.
   const error = useSteady(failed, failed !== null && !refreshing, failed === null ? "" : "failed");
   const [wanted, setWanted] = useState<boolean | null>(null);
-  const [pairing, setPairing] = useState(false);
+  const [pairing, setPairing] = useState(!!onPaired);
   const [done, setDone] = useState<Done | null>(null);
   const save = useSave();
   const awakeSave = useSave();
@@ -177,7 +177,7 @@ export function ConnectionsPage({ remote = daemon, embedded = false, enabled }: 
   useEffect(() => {
     if (embedded || !status || failed || opening.current) return;
     opening.current = true;
-    if (none && !status.on) connect();
+    if (onPaired || (none && !status.on)) connect();
   });
   const togglePush = (next: boolean) => {
     setPushing(next);
@@ -224,21 +224,22 @@ export function ConnectionsPage({ remote = daemon, embedded = false, enabled }: 
   };
   const standing = glance && <Standing glance={glance} fixButton={fixButton} error={fixSave.error ?? save.error} extra={unannounced && REACH_WORDS.unannounced} />;
   // Another phone may scan a code still up and wait for Allow.
-  const pairDialog = status && (
+  const pairDialog = (status || onPaired) && (
     <PairDialog
-      open={pairing || (!error && status.pending !== null) || done !== null}
+      open={pairing || (!error && !!status?.pending) || done !== null}
       first={none}
       status={status}
       glance={glance}
       standing={standing}
       done={done}
       setDone={setDone}
-      close={() => (setPairing(false), setDone(null))}
+      close={() => (setPairing(false), setDone(null), onPaired?.())}
       remote={remote}
       load={load}
       error={error}
     />
   );
+  if (onPaired) return pairDialog;
   // Where the phones work now: away too only while a way from away is up.
   const works = glance?.away === true && on;
   const addButton = (

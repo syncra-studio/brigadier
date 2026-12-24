@@ -1,7 +1,10 @@
+import type { Offer } from "./offer";
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
+import type { AppCard } from "./app-card";
 import type { Drawing } from "./draw";
-import type { Board, BoardDesign, BoardScreen } from "./mockup";
+import type { Board, BoardRow } from "./mockup";
+import type { Made } from "./session/made";
 import type { Connections } from "./words";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
@@ -61,7 +64,7 @@ export type SetupStep = {
   minutes?: number | null;
 } & ({ kind: "worktree"; branch: string | null; base: string | null } | { kind: "build"; beside?: boolean } | { kind: "setupScript" } | { kind: "background" } | { kind: "cli"; cli: string | null });
 
-export type Turn = {
+export type Turn = Made & {
   /** Actions turned down, even when none ran and there is no work fold. */
   denied?: number;
   /** Its agent's own safety check gave no verdict on an action, so the rest of the turn asks you instead (D455). */
@@ -129,7 +132,7 @@ export type FileChange = {
 };
 
 /** What an approval asks to do, provider-neutral (the old app's approval kinds). */
-export type ApprovalAction = "command" | "edit" | "network" | "permission" | "plan" | "land" | "message" | "browser" | "computer" | "simulator" | "other";
+export type ApprovalAction = "command" | "edit" | "network" | "permission" | "plan" | "land" | "message" | "browser" | "computer" | "simulator" | "app" | "other";
 
 type Base = {
   id: string;
@@ -176,7 +179,9 @@ export type Item = Base &
      */
     /** `server`: an MCP server's calls, counted apart [D176]. */
     /** `run`: the running turn's latest run, nothing after it yet; shows its live line alongside any ended steps. */
-    | { kind: "group"; steps: { kind: StepKind; n: number; server?: string | null }[]; span: [number, number]; run?: boolean }
+    | { kind: "group"; steps: { kind: StepKind; n: number; server?: string | null }[]; span: [number, number]; run?: boolean; /** Its steps are pictures the agent looked at, and nothing else. */ seen?: boolean }
+    /** A turn's one card for its work in the browser, an app or a simulator, where the first such step came; `picture`: its last one, kept with the session. */
+    | { kind: "live"; picture: string }
     | {
         kind: "reasoning";
         text: string;
@@ -209,6 +214,10 @@ export type Item = Base &
         description?: string;
         /** A shell command's line, whatever its step says it does [D116]. */
         command?: string | null;
+        /** What on screen it uses (`brigadier browser|computer|sim <verb> …`), its verb and what follows it. */
+        uses?: { surface: "browser" | "computer" | "sim"; verb: string; rest: string };
+        /** The copy kept of the picture it looked at, there when the file was. */
+        picture?: string;
       }
     | { kind: "fileChange"; changes: FileChange[]; progress: Progress; approval?: PendingApproval }
     | { kind: "approval"; request: PendingApproval; decision: "approved" | "denied" | "withdrawn" | null; to?: "parent" | "brigadier" | "review"; by?: "parent" | "review" | "relayed"; /** Withdrawn because its agent stopped. */ cut?: true }
@@ -235,13 +244,14 @@ export type Item = Base &
     /** An old widget, as its words; none from a computer yet to update. */
     | { kind: "a2ui"; text?: string }
     | Drawing
+    | AppCard
     | { kind: "notice"; level: "info" | "warning" | "error"; text: string }
     /** A notice Rust sends as structure, its words written here: `untrusted`, trust taken back holds this turn to Ask [D166]. */
     | { kind: "notice"; reason: "untrusted" }
     /** Computer use's first action in one of the user's own browsers, once a chat: Brigadier's browser is the better place [D2032]. */
-    | { kind: "notice"; reason: "other-browser" }
+    | { kind: "notice"; reason: "other-browser"; /** What would help: `browser`, or `browser-import`. */ feature?: string | null }
     /** First outside simulator/emulator run while Brigadier's Simulators extension isn't installed yet. */
-    | { kind: "notice"; reason: "other-sim" }
+    | { kind: "notice"; reason: "other-sim"; target?: "ios" | "android" }
     /** A reply the agent's safety checks withheld, with its CLI's words [D487]. */
     | { kind: "notice"; reason: "blocked"; text: string }
     /**
@@ -339,13 +349,9 @@ export type Item = Base &
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }
-    /** The Mockups board's card for a feature: its directions, then its build (Rust's board). It comes again where a change
-     *  was asked for, and is "past" where it was before. */
-    | { kind: "board"; card: "live" | "past"; feature?: number | null }
-    /** A set of designs as it was when shown, in the place it was drawn; earlier cards stay as they are. `open`: its worker is still at it. */
-    | { kind: "board"; card: "set"; feature: number; version: number; title: string; screen: BoardScreen; designs: BoardDesign[]; open?: true }
-    /** The set being drawn, till its card takes this row: by `worker`, or null where none could start and this chat's own agent draws. `over`: it ended with none, so nothing shows. */
-    | { kind: "board"; card: "stage"; feature: number; title: string; screen: BoardScreen; names: string[]; worker: string | null; over?: true; stopped?: true }
+    | BoardRow
+    /** A setup or suggestion card, one row Rust changes in place. */
+    | { kind: "offer"; offer: Offer }
     /** What a board's designer or builder said as it finished, under its cursor's colour; `frame` is the one it drew. */
     | { kind: "board_line"; name: string; color: string; frame: string; text: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */

@@ -11,6 +11,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod a2ui;
 mod answers;
+mod app;
 mod asks;
 mod board;
 mod changes;
@@ -20,6 +21,8 @@ mod draw;
 mod find;
 mod groups;
 mod live;
+mod made;
+mod offer;
 mod page;
 mod pairs;
 mod peer;
@@ -33,10 +36,12 @@ mod steer;
 mod subagents;
 mod team;
 mod turn;
+mod uses;
 mod waits;
 mod work;
 
 pub use saved::{Rows, Saved};
+pub use uses::uses;
 pub use work::in_block;
 
 /// What a lead's answer to its worker's question starts with, for the agent; its row says who answered [N6].
@@ -192,6 +197,9 @@ pub struct Thread {
     pending: Vec<usize>,
     #[serde(skip)]
     pending_changed: bool,
+    /// Pictures looked at since the last advance, to keep a copy of: its id, the file.
+    #[serde(skip)]
+    looks: Vec<(String, String)>,
     /// A plan sent back, its card kept while its agent revises; its next plan takes its row [D401].
     revising: Option<usize>,
     /// Old widgets as logged, by their row's index (`a2ui`).

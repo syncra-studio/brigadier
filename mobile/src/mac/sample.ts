@@ -14,6 +14,7 @@ import file from "../../../app/shared/samples/file-change.json";
 import group from "../../../app/shared/samples/group.json";
 import markdown from "../../../app/shared/samples/markdown.json";
 import message from "../../../app/shared/samples/message.json";
+import offer from "../../../app/shared/samples/offer.json";
 import shell from "../../../app/shared/samples/shell.json";
 import tool from "../../../app/shared/samples/tool.json";
 import type { Item } from "../../../app/shared/thread";
@@ -67,7 +68,7 @@ export function loadSample(powers = false, reply = false) {
   const hit = (path: string, folder = false) => ({ path, folder, image: false, opens: true });
   const found = { "login.test.ts": hit("tests/login.test.ts"), "session.ts": hit("src/session.ts"), "src/session.ts": hit("src/session.ts"), "tests/": hit("tests", true) };
   if (reply) canned.reply = (args) => (args[0] === "paths" ? { ok: true, found } : undefined);
-  const items = (reply ? markdown.items : [...message.items, ...group.items, ...tool.items, ...file.items, ...(powers ? shell.items : [])]) as Item[];
+  const items = (reply ? markdown.items : [...message.items, ...group.items, ...tool.items, ...file.items, ...offer.items, ...(powers ? shell.items : [])]) as Item[];
   thread.set({ id: "s1", status: "ready", session: { id: "s1", title: "Fix the failing login test", before: null, turns: [], items, work: [], approvals: (reply ? [] : [approvals[0]]) as PendingApproval[], questions: (reply ? [] : [questions[2]]) as PendingQuestion[] } });
 }
 

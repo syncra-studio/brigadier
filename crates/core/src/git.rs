@@ -26,8 +26,11 @@ pub mod recover;
 pub mod risk;
 pub mod sync;
 pub mod truth;
+mod viewed;
 pub mod watch;
 mod watch_fs;
+
+pub use viewed::{read_file, read_shown};
 
 /// Proposed: a read gives up after this, so a hung git never holds its watch.
 const READ_SECS: u64 = 30;
@@ -434,33 +437,4 @@ fn parse(root: &Path, bytes: &[u8]) -> io::Result<Status> {
 fn stamp(path: &Path, index: &str) -> String {
     let file = fs::symlink_metadata(path).map_or("-".into(), |m| crate::os::stamp(&m));
     format!("{file} {index}").trim_end().to_string()
-}
-
-/// Proposed: the viewer reads this much of a file, as the old app did.
-const FILE_MAX: u64 = 1024 * 1024;
-
-/// A checkout file as the viewer shows it [D1002]: `{size, text, truncated}`, text null for a
-/// binary file; `{gone: true}` once it's not there.
-pub fn read_file(checkout: &Checkout, rel: &str) -> io::Result<Value> {
-    read_shown(&inside(checkout, rel)?, rel)
-}
-
-/// Any file as the viewer shows it, `rel` its name in errors: a sent attachment too [D2104].
-pub fn read_shown(path: &Path, rel: &str) -> io::Result<Value> {
-    use std::io::Read;
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(json!({"gone": true})),
-        Err(e) => return Err(e),
-    };
-    let meta = file.metadata()?;
-    if !meta.is_file() {
-        return err(format!("{rel} is not a file"));
-    }
-    let mut bytes = vec![];
-    file.take(FILE_MAX).read_to_end(&mut bytes)?;
-    let binary = bytes[..bytes.len().min(8000)].contains(&0);
-    // A cut can split a character, and a file may not be UTF-8 at all.
-    let text = (!binary).then(|| String::from_utf8_lossy(&bytes).into_owned());
-    Ok(json!({"size": meta.len(), "text": text, "truncated": meta.len() > FILE_MAX}))
 }

@@ -19,12 +19,13 @@ use std::{process, thread};
 
 /// The commands the app runs: those that reach a host, and providers and onboarding [D45]. The
 /// rest of the CLI prints to stdout or never returns.
-const ROUTED: [&str; 68] = [
+const ROUTED: [&str; 69] = [
     // Computer use [D913], Simulators, Voice [D151], Warm [D202], and routed CLI verbs.
     "computer",
     "sim",
     "voice",
     "mods",
+    "offer",
     "plugins",
     "browser",
     "mockup",
@@ -202,7 +203,6 @@ pub(super) fn serve(
                     .rows
                     .get(&id)
                     .map_or(Value::Null, |r| r["title"].clone());
-                let reach = (req["from"].as_u64(), req["to"].as_u64());
                 let mine = if follow {
                     watching.fetch_add(1, Ordering::SeqCst) + 1
                 } else {
@@ -215,7 +215,7 @@ pub(super) fn serve(
                         &data,
                         &id,
                         title,
-                        reach,
+                        &req,
                         re,
                         &out,
                         follow.then_some(mine),
@@ -239,7 +239,7 @@ pub(super) fn serve(
                 };
                 let thread = held(&shown).or_else(|| held(&side_shown));
                 // Off the connection's reads: a find reads the whole thread. Answered under the lock.
-                let op = op.to_string();
+                let (op, id, data) = (op.to_string(), id.to_string(), PathBuf::from(data));
                 run_op(re, &out, move |re, out| {
                     let mut locked = thread.as_ref().map(|t| lock(t));
                     let n = |key: &str| req[key].as_u64();
@@ -270,6 +270,7 @@ pub(super) fn serve(
                         }
                         None => json!({"ok": false, "error": "not_watching"}),
                     };
+                    watch::made(&data, &id, &req, &mut reply);
                     reply["re"] = re;
                     if reply["ok"].is_null() {
                         reply["ok"] = true.into();
