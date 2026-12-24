@@ -34,6 +34,9 @@ pub(super) struct Answers {
     /// Streamed text not shown yet: so far it may be only the marker of no reply.
     #[serde(default)]
     unsaid: String,
+    /// Replies its agent suggests to the answer its running turn ends on.
+    #[serde(default)]
+    pub(super) suggested: Vec<Value>,
 }
 
 impl Open {
@@ -46,6 +49,7 @@ impl Open {
     pub(super) fn woke(&mut self) {
         if !self.cut() {
             self.answers.before = self.answer;
+            self.answers.suggested.clear();
         }
     }
 

@@ -9,7 +9,10 @@ use std::io;
 
 /// The notes these rows fold: their agent's, and a Recover's word on an answer.
 pub(super) fn noted(item: &Value) -> bool {
-    matches!(item["event"].as_str(), Some("a2ui" | "draw" | "confirmed"))
+    matches!(
+        item["event"].as_str(),
+        Some("a2ui" | "draw" | "suggest" | "confirmed")
+    )
 }
 
 impl Thread {
@@ -47,6 +50,7 @@ impl Thread {
         match item["event"].as_str() {
             Some("a2ui") => self.a2ui_note(item),
             Some("draw") => self.draw_note(item),
+            Some("suggest") => self.suggested(item),
             // A Recover's word on an answer: its agent took it, or it went inside another input.
             _ => {
                 let cid = item["cid"].as_str().unwrap_or("");
@@ -77,6 +81,7 @@ impl Thread {
 
     /// The user's answer is on its row once logged, till its agent refuses it (`withdraw_answer`).
     pub(super) fn submission(&mut self, item: &Value) {
+        self.unsuggest();
         let parts = &item["parts"];
         let Some(&at) = answer::target(parts)
             .filter(|_| item["origin"] == "user")

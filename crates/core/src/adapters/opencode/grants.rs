@@ -280,7 +280,7 @@ fn words(r: &str) -> Vec<String> {
         return split();
     };
     match w.get(1).map(String::as_str) {
-        Some("a2ui" | "draw" | "schedule" | "keep" | "search") => vec![],
+        Some("a2ui" | "draw" | "suggest" | "schedule" | "keep" | "search") => vec![],
         // The board's briefs, directions and changes are words too; a designer's `page` is a path.
         Some("mockup")
             if w.get(2)

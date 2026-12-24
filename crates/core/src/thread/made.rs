@@ -317,6 +317,30 @@ impl Thread {
         }
     }
 
+    /// The replies its agent suggests to the running turn's answer; said again, in place of the first.
+    pub(super) fn suggested(&mut self, item: &Value) {
+        if self.showing(item)
+            && let Some(o) = self.open.as_mut()
+        {
+            o.answers.suggested = list(&item["replies"]).cloned().collect();
+        }
+    }
+
+    /// Anything sent, by the user or not, ends the replies suggested before it.
+    pub(super) fn unsuggest(&mut self) {
+        let held = self.held.values_mut().map(|(o, _)| o);
+        for o in (self.open.iter_mut())
+            .chain(held)
+            .chain(self.ended.iter_mut())
+        {
+            o.answers.suggested.clear();
+            let turn = self.turns[o.at].as_object_mut();
+            if turn.is_some_and(|t| t.remove("replies").is_some()) {
+                self.changed_turns.insert(o.at);
+            }
+        }
+    }
+
     /// A settled turn's results, changes and sources, put on it; `last`: its answer's place in `rows`.
     pub(super) fn made(&mut self, o: &Open, rows: &[usize], last: Option<usize>) {
         // Its reply as it reads: a drawing parts it into rows, a step ends it.
@@ -337,10 +361,13 @@ impl Thread {
         // Its clock skips the idle gaps between wakes; a file's date doesn't.
         let idle: u64 = o.idle.iter().map(|&(a, b)| b.saturating_sub(a)).sum();
         let results = results(&edits, &named, o.started.saturating_sub(idle));
+        let done = self.turns[o.at]["status"] == "done";
+        let suggested = o.answers.suggested.clone();
         let fields = [
             ("changes", self.changed(o, &edits, &results)),
             ("sources", Some(self.drew_on(&rows, &named).into())),
             ("results", Some(results.into())),
+            ("replies", last.filter(|_| done).map(|_| suggested.into())),
         ];
         let Some(turn) = self.turns[o.at].as_object_mut() else {
             return;
