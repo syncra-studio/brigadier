@@ -28,6 +28,7 @@ import {
   type Settings,
   VAULT_AGENT_ACCESS,
   VAULT_ROWS,
+  vaultLine,
   WINDOWS_COMPUTER_USE_ROWS,
 } from "../../../app/shared/settings";
 import { DialogButton } from "../Button";
@@ -377,7 +378,7 @@ export function Vault() {
   const { set, failed, sheet } = useSet();
   if (!now) return <Page title="Brigadier Vault">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   return (
-    <Page title="Brigadier Vault" line={VAULT_ROWS.use.description} hero={{ art: <Key width={44} height={44} color={color.foreground} /> }}>
+    <Page title="Brigadier Vault" line={vaultLine("on your computer")} hero={{ art: <Key width={44} height={44} color={color.foreground} /> }}>
       {retry}
       <Section title={VAULT_ROWS.use.section} aside="Saved logins, import/export, and active site grants stay on your computer.">
         <Row label={VAULT_ROWS.use.label} line={VAULT_ROWS.use.description} error={failed.vault_enabled}>
