@@ -84,11 +84,11 @@ export function CodeBlock({
       <div className={cx("flex items-center", frame.head)}>
         {title ?? (
           <>
-            <Code className="size-icon-sm" />
+            <Code className="size-icon-sm shrink-0" />
             <span className="font-medium">{languageName(language)}</span>
           </>
         )}
-        {long && <span className="font-normal text-muted-foreground">{linesWords(count)}</span>}
+        {long && <span className="truncate font-normal text-muted-foreground">{linesWords(count)}</span>}
         <div className="ms-auto flex shrink-0 items-center">
           {reply && <CodeFile code={code} name={codeFileName(language, name)} size={frame.button} />}
           {reply && isPage(language, code) && (
@@ -102,7 +102,7 @@ export function CodeBlock({
             </TooltipIconButton>
           )}
           {!live && <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true, long ? count : undefined)} size={frame.button} />}
-          {paged && <FullView title="Preview" size={frame.button}><CodePage code={code} full /></FullView>}
+          {paged && <FullView title="Preview"><CodePage code={code} full /></FullView>}
         </div>
       </div>
       {paged ? <CodePage code={code} /> : <div className="relative">
@@ -111,7 +111,7 @@ export function CodeBlock({
         </pre>
         {long && !open && <div aria-hidden className={cx("pointer-events-none absolute inset-x-0 h-11.5", tail ? "top-0 bg-linear-to-b" : "bottom-0 bg-linear-to-t", frame.fade)} />}
       </div>}
-      {long && !paged && <ShowMore keep={keep} open={open} onOpen={setOpen} words={foldWords(open, count, tail)} />}
+      {long && !paged && <div className="flex border-t border-divider"><ShowMore keep={keep} open={open} onOpen={setOpen} words={foldWords(open, count, tail)} /></div>}
     </div>
   );
 }

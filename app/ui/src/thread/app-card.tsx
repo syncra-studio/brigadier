@@ -6,12 +6,11 @@ import { OFFER_WORDS, useRaise } from "../../../shared/offer-state";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { TooltipIconButton } from "../components/icon-button";
 import { threadSource } from "../daemon";
-import { Expand } from "../icons";
 import { daemonRun } from "../session/composer";
 import { speakWith, type Stopped } from "./app-page";
 import { DrawingFrame, Room } from "./drawing-frame";
+import { FullButton } from "./fold";
 import { KeptHold } from "./kept";
 
 const Quiet = ({ children }: { children: ReactNode }) => (
@@ -114,7 +113,7 @@ export function AppRow({ item }: { item: AppCard }) {
             {item.title} <span className="text-sm font-normal text-muted-foreground">{item.server}</span>
           </h3>
           {opened && fits && (
-            <TooltipIconButton tooltip={D.large} className="-my-1" onClick={() => show(true)}><Expand /></TooltipIconButton>
+            <FullButton onClick={() => show(true)} />
           )}
         </div>
         {page}

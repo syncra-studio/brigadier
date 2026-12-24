@@ -40,29 +40,34 @@ function Scroller({ children, className }: { children: ReactNode; className?: st
 
 /**
  * A reply's table, a long one cut to its first rows. Once written (`live` over) it offers Copy, as cells and as its
- * Markdown (`source`), and its full view, in the room its last header cell always keeps for them (markdown.css), so
- * nothing moves as they come.
+ * Markdown (`source`), and its full view: in a long one's last row, else over its last header cell, in the room that
+ * always keeps for them (markdown.css), so nothing moves as they come.
  */
 export function Table({ children, source, live, keep }: { children: ReactNode; source: string; live: boolean; keep: string }) {
   const table = useRef<HTMLTableElement>(null);
   const copy = <CopyButton text={source} write={() => navigator.clipboard.write([new ClipboardItem({ "text/plain": source, "text/html": cells(table.current!) })])} tooltip={copyWords(false)} copiedTooltip={copyWords(true)} size="icon-sm" />;
+  const tools = (whole: boolean) => (
+    <>
+      {copy}
+      <FullView title="Table" tools={copy} whole={whole}>
+        <Scroller className="markdown table-large min-h-0 flex-1 overflow-auto">
+          <table>{children}</table>
+        </Scroller>
+      </FullView>
+    </>
+  );
   return (
     <div className="table-frame group/table">
-      <Fold keep={keep} rows={source.trim().split("\n").length - 2}>
+      <Fold
+        keep={keep}
+        rows={source.trim().split("\n").length - 2}
+        tools={!live && tools(false)}
+        corner={!live && <div className="absolute end-0 top-1 flex rounded-icon-button bg-background opacity-0 transition-opacity group-focus-within/table:opacity-100 group-hover/table:opacity-100">{tools(true)}</div>}
+      >
         <Scroller className="overflow-x-auto">
           <table ref={table}>{children}</table>
         </Scroller>
       </Fold>
-      {!live && (
-        <div className="absolute end-0 top-1 flex rounded-icon-button bg-background">
-          <span className="opacity-0 transition-opacity group-focus-within/table:opacity-100 group-hover/table:opacity-100">{copy}</span>
-          <FullView title="Table" tools={copy}>
-            <Scroller className="markdown table-large min-h-0 flex-1 overflow-auto">
-              <table>{children}</table>
-            </Scroller>
-          </FullView>
-        </div>
-      )}
     </div>
   );
 }
