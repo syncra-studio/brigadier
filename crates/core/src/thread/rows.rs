@@ -103,6 +103,8 @@ impl Thread {
                         && !step.is_empty()
                     {
                         self.sub_started(at, item, ts);
+                        // Its end may not say what it changed.
+                        self.sub_made(at, item);
                     }
                     return;
                 }

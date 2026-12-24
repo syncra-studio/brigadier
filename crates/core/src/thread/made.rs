@@ -95,6 +95,30 @@ impl Named {
             let at = word.find("https://").or_else(|| word.find("http://"));
             self.add(&word[at.unwrap_or(0)..], "");
         }
+        self.spaced(text);
+    }
+
+    /// A whole path with spaces in it, up to the first of its words that ends as a file does.
+    fn spaced(&mut self, text: &str) {
+        for part in text.split(|c| "<>()\"'`]|“”‘’".contains(c)) {
+            let starts = part.match_indices('/').map(|(at, _)| at).filter(|&at| {
+                let before = part[..at].strip_suffix('~').unwrap_or(&part[..at]);
+                before.is_empty() || before.ends_with(char::is_whitespace)
+            });
+            for at in starts {
+                let path = &part[at - part[..at].ends_with('~') as usize..];
+                let ends = path.match_indices(' ').map(|(end, _)| end);
+                let found = ends.chain([path.len()]).find_map(|end| {
+                    let path = path[..end].trim_end_matches(|c| "*_,;!.:?".contains(c));
+                    Some((path, file(path)?))
+                });
+                if let Some((path, file)) = found
+                    && path.contains(' ')
+                {
+                    self.files.push(file);
+                }
+            }
+        }
     }
 
     fn line(&mut self, mut text: &str) {
@@ -207,10 +231,8 @@ impl Thread {
         if (files.iter()).all(|f| results.iter().any(|r| r["path"] == *f)) {
             return None;
         }
-        let sum = |k: &str| {
-            let known: Vec<u64> = edits.iter().filter_map(|c| c[k].as_u64()).collect();
-            (!known.is_empty()).then(|| known.iter().sum::<u64>())
-        };
+        // No total where one edit's count is unknown.
+        let sum = |k: &str| edits.iter().map(|c| c[k].as_u64()).sum::<Option<u64>>();
         let mut turns = (self.starts.iter())
             .filter(|(_, block, ..)| *block == o.id)
             .map(|(id, ..)| id);

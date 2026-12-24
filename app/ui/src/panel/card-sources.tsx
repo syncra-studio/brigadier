@@ -38,7 +38,10 @@ const GroupTitle = ({ children }: { children: string }) => <h4 className="px-2 p
 /** One reply's sources, with what is known of each page: the links it gives, then apart from them what the agent only opened. */
 function ReplySources({ owner, sources }: { owner: string; sources: readonly PageSource[] }) {
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => root.current?.closest("section")?.scrollIntoView({ block: "nearest" }), []);
+  // In braces: scrolling gives a promise back, which React would call as the effect's cleanup.
+  useEffect(() => {
+    root.current?.closest("section")?.scrollIntoView({ block: "nearest" });
+  }, []);
   const group = (title: string, pages: readonly PageSource[]) =>
     pages.length > 0 && (
       <>
