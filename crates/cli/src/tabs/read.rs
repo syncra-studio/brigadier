@@ -96,7 +96,8 @@ fn normalize(tabs: &mut Tabs) {
 
 /// Session `id`'s tabs as the phone lists them: the open ones in the strip's order, then those
 /// closed, newest first. The phone writes their words; a New tab shows nothing yet, so it's left out.
-pub fn phone(data: &Path, id: &str) -> Value {
+/// With `running`, each open terminal says whether its shell runs (`live`), which asks its host.
+pub fn phone(data: &Path, id: &str, running: bool) -> Value {
     let tabs = read(data, id);
     let shown = |t: &Tab| t.kind != NEW;
     let row = |t: &Tab| {
@@ -106,7 +107,15 @@ pub fn phone(data: &Path, id: &str) -> Value {
             json!({"id": t.id, "kind": t.kind, "target": t.target, "driver": t.driver, "scope": t.scope})
         }
     };
-    let open: Vec<Value> = tabs.tabs.iter().filter(|t| shown(t)).map(row).collect();
+    let open: Vec<Value> = (tabs.tabs.iter().filter(|t| shown(t)))
+        .map(|t| {
+            let mut open = row(t);
+            if running && t.kind == TERMINAL {
+                open["live"] = super::terminal::known_live(data, &t.id).into();
+            }
+            open
+        })
+        .collect();
     let closed: Vec<Value> = (tabs.closed.iter().rev())
         .filter(|c| shown(&c.tab) && !tabs.exists(&c.tab.id))
         .map(|c| {

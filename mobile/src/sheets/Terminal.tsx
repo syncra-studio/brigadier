@@ -25,6 +25,7 @@ import { ErrorLine, ErrorState } from "../thread/rows/parts";
 import { chevron, Card, icon } from "./group";
 import { Line, Sheet, st as sheet } from "./Sheet";
 import { useSheetHold } from "./hold";
+import { control, KEYS, keysOf } from "./terminal-keys";
 import type { IBufferCell, Terminal as Term } from "@xterm/headless";
 
 // xterm reads the browser's name as it loads; React Native has none.
@@ -133,26 +134,6 @@ function screenOf(t: Term, cursor: boolean): Run[][] {
   return lines;
 }
 
-const arrow = (t: Term, key: string) => (t.modes.applicationCursorKeysMode ? `\x1bO${key}` : `\x1b[${key}`);
-type KeySpec = { label: string; send: (t: Term) => string; raw?: boolean };
-const KEYS: KeySpec[] = [
-  { label: "Esc", send: () => "\x1b", raw: true },
-  { label: "Tab", send: () => "\t", raw: true },
-  { label: "^C", send: () => "\x03", raw: true },
-  { label: "^D", send: () => "\x04", raw: true },
-  { label: "^Z", send: () => "\x1a", raw: true },
-  { label: "←", send: (t) => arrow(t, "D"), raw: true },
-  { label: "↑", send: (t) => arrow(t, "A"), raw: true },
-  { label: "↓", send: (t) => arrow(t, "B"), raw: true },
-  { label: "→", send: (t) => arrow(t, "C"), raw: true },
-  { label: "/", send: () => "/" },
-  { label: "|", send: () => "|" },
-  { label: "~", send: () => "~" },
-  { label: "-", send: () => "-" },
-];
-
-const control = (typed: string) => (/^[@-_a-z]$/i.test(typed) ? String.fromCharCode(typed.toUpperCase().charCodeAt(0) & 0x1f) : typed);
-
 const TermRow = memo(function TermRow({ runs, onFocus }: { runs: Run[]; onFocus: () => void }) {
   return (
     <Pressable onPress={onFocus}>
@@ -181,7 +162,16 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   const [screen, setScreen] = useState<Run[][]>([]);
   const [state, setState] = useState<"loading" | "closed" | "live" | "exited">("loading");
   const [error, setError] = useState<string | null>(null);
-  const [ctrl, setCtrl] = useState(false);
+  const [ctrl, showCtrl] = useState(false);
+  const ctrlOn = useRef(false);
+  const setCtrl = (on: boolean) => showCtrl((ctrlOn.current = on));
+  // The keyboard stays up through a cut. A key that may not have arrived sets `lost`: no more go until Continue, so a
+  // line with a gap in it never runs.
+  const [open, setOpen] = useState(false);
+  const [lost, showLost] = useState(false);
+  const isLost = useRef(false);
+  const setLost = (on: boolean) => showLost((isLost.current = on));
+  const held = useRef({ text: "", caret: 0 });
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -222,6 +212,8 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
       replayEnded = false;
       spawn.current = undefined;
       setState("exited");
+      setOpen(false);
+      setLost(false);
     };
     const watch = () => {
       try {
@@ -242,12 +234,14 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
       error: (frame) => {
         spawn.current = undefined;
         setState("loading");
+        setOpen(false);
         setError(frame.error === "not_found" ? TERMINAL_WORDS.gone : refusal(frame));
       },
       start: (started, cols, rows) => {
         if (replayEnded) return exited();
         spawn.current = started;
         setState("live");
+        setOpen(true);
         const want = sizeRef.current;
         if (cols !== want.cols || rows !== want.rows) {
           void ask({ op: "resize", session: term, spawn: started, cols: want.cols, rows: want.rows }).catch(() => {});
@@ -269,7 +263,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         ? await signed(terminalStart(id, tab, sizeRef.current), undefined, link.pk)
         : answer;
       if (!current()) return;
-      if (!reply.ok) return setError(refusal(reply));
+      if (!reply.ok) return setOpen(false), setError(refusal(reply));
       replayEnded = reply.live === false;
       frames.open();
     };
@@ -284,21 +278,28 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   }, [id, term, xterm, stream, attempt]);
 
   const type = (bytes: string) => {
-    if (!connected() || spawn.current === undefined || !bytes) return;
-    void ask({ op: "keys", session: term, spawn: spawn.current, bytes }).then(
-      (reply) => connected() && setError(reply.ok ? null : refusal(reply)),
-      () => connected() && setError(refusal({ error: "closed" })),
-    );
+    if (!bytes || isLost.current) return;
+    if (!connected() || spawn.current === undefined) return setLost(true);
+    void ask({ op: "keys", session: term, spawn: spawn.current, bytes }).then((reply) => {
+      if (reply.error === "closed" || reply.error === "timeout") setLost(true);
+      else if (connected()) setError(reply.ok ? null : refusal(reply));
+    }, () => setLost(true));
   };
-  const typed = (words: string) => {
-    if (!ctrl) return type(words);
-    setCtrl(false);
-    type(control(words[0] ?? "") + words.slice(1));
+  const typed = (text: string, caret: number) => {
+    let { gone, came } = keysOf(held.current.text, text, caret);
+    held.current = { text, caret };
+    if (ctrlOn.current && came) {
+      setCtrl(false);
+      came = control(came[0]!) + came.slice(1);
+    }
+    type("\x7f".repeat(gone) + came);
   };
   const paste = async () => {
+    const to = spawn.current;
     const text = await Clipboard.getStringAsync();
     if (!text) return;
     void Haptics.selectionAsync();
+    if (to !== spawn.current) return setLost(true);
     type(text);
   };
   const copyAll = () => {
@@ -372,7 +373,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
                 onContentSizeChange={() => { if (sticky.current) vList.current?.scrollToEnd({ animated: false }); }}
               />
             </ScrollView>
-            {!error && (state === "closed" || state === "loading") ? <Spinning style={st.over} words={stream < 0 ? "Connecting to your computer…" : "Opening the terminal…"} /> : null}
+            {!error && (state === "closed" || state === "loading") ? <Spinning style={[st.over, screen.length > 0 && st.overText]} words={stream < 0 ? "Connecting to your computer…" : "Opening the terminal…"} /> : null}
           </View>
 
           {error ? <View style={st.padH}>{state === "loading" ? <ErrorState summary={error} onRetry={() => setAttempt((n) => n + 1)} /> : <ErrorLine error={error} />}</View> : null}
@@ -383,10 +384,17 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
             </View>
           ) : null}
 
+          {lost ? (
+            <View style={st.exitedBar}>
+              <Text style={[sheet.muted, st.fill]}>The connection dropped. Your last keys may not have arrived, so check the line.</Text>
+              <DialogButton title="Continue" size="sm" disabled={!live} onPress={() => setLost(false)} />
+            </View>
+          ) : null}
+
           {/* Pinned iOS accessory keybar + direct input line */}
           <View style={st.dock}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={st.keys}>
-              <Pressable accessibilityRole="button" disabled={!live} onPress={() => { void Haptics.selectionAsync(); setCtrl((c) => !c); }} style={[st.key, ctrl && st.keyActive, !live && st.keyOff]}>
+              <Pressable accessibilityRole="button" disabled={!live} onPress={() => { void Haptics.selectionAsync(); setCtrl(!ctrlOn.current); }} style={[st.key, ctrl && st.keyActive, !live && st.keyOff]}>
                 <Text style={[st.keyText, ctrl && st.keyTextActive]}>Ctrl</Text>
               </Pressable>
               {KEYS.map((spec) => (
@@ -415,17 +423,21 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
               </Pressable>
             </ScrollView>
             <View style={st.inputRow}>
+              {/* Never cleared from here: a clear meets the next key on its way, and a letter goes twice or not at all.
+                  So its text is kept, unseen, and the words over it are ours.
+                  shortcut: it holds all typed until this screen closes; empty it on blur if that ever grows slow. */}
               <TextInput
                 ref={input}
                 style={st.input}
-                placeholder={`Type into ${name}…`}
-                placeholderTextColor={color.placeholder}
+                accessibilityLabel={`Type into ${name}`}
                 keyboardAppearance="dark"
-                selectionColor={color.link}
-                value=""
-                editable={live}
-                onChangeText={(words) => (input.current?.clear(), typed(words))}
-                onKeyPress={({ nativeEvent }) => nativeEvent.key === "Backspace" && type("\x7f")}
+                selectionColor="transparent"
+                caretHidden
+                editable={open}
+                onChange={({ nativeEvent: { text, selection } }) => typed(text, selection?.end ?? text.length)}
+                onSelectionChange={({ nativeEvent: { selection } }) => (held.current.caret = selection.end)}
+                // With nothing before the caret no change follows.
+                onKeyPress={({ nativeEvent }) => nativeEvent.key === "Backspace" && held.current.caret === 0 && type("\x7f")}
                 onSubmitEditing={() => type("\r")}
                 submitBehavior="submit"
                 autoCapitalize="none"
@@ -433,7 +445,9 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
                 spellCheck={false}
                 keyboardType="ascii-capable"
                 returnKeyType="send"
+                smartInsertDelete={false}
               />
+              <Text style={st.hint} numberOfLines={1} pointerEvents="none" accessible={false}>{`Type into ${name}…`}</Text>
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -457,6 +471,7 @@ const st = StyleSheet.create({
   lines: { padding: space(3), minHeight: 200 },
   line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.foreground },
   over: { position: "absolute", top: space(6), alignSelf: "center" },
+  overText: { paddingHorizontal: space(3), paddingVertical: space(1.5), borderRadius: radius.control, backgroundColor: color.card },
   padH: { paddingHorizontal: space(3), paddingBottom: space(1) },
   exitedBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space(4), paddingVertical: space(2), borderTopWidth: 1, borderTopColor: color.border },
   dock: { borderTopWidth: 1, borderTopColor: color.border, backgroundColor: color.background, paddingTop: space(1.5), paddingBottom: space(1.5), gap: space(1.5) },
@@ -468,5 +483,6 @@ const st = StyleSheet.create({
   keyText: { fontFamily: mono, fontSize: 13, fontWeight: fontWeight.medium, color: color.foreground },
   keyTextActive: { color: color.primaryFg },
   inputRow: { paddingHorizontal: space(3) },
-  input: { height: 38, paddingHorizontal: space(3), borderRadius: radius.control, backgroundColor: color.composer, color: color.foreground, fontFamily: mono, fontSize: 14 },
+  input: { height: 38, paddingHorizontal: space(3), borderRadius: radius.control, backgroundColor: color.composer, color: "transparent", fontFamily: mono, fontSize: 14 },
+  hint: { position: "absolute", left: space(6), right: space(6), lineHeight: 38, color: color.placeholder, fontFamily: mono, fontSize: 14 },
 });

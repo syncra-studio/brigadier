@@ -192,7 +192,9 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
           {shown.map((tab) => {
             const [name, rest] = title(tab, shown);
             const Icon = ICONS[tab.kind] ?? Globe;
-            const live = tab.kind === "browser" || tab.kind === "terminal" || tab.kind === "device";
+            // A terminal's comes from the computer: nothing is claimed until it's known, or from an older one.
+            const shell = tab.kind === "terminal" ? (tab as SessionTab & { live?: boolean | null }).live : undefined;
+            const live = tab.kind === "browser" || shell === true || tab.kind === "device";
             const supported = destination(id, tab) !== null;
             return (
               <Pressable
@@ -221,6 +223,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
                 {rest ? <Text style={styles.tileDetail} numberOfLines={1}>{rest}</Text> : null}
                 <View style={styles.tileFoot}>
                   {live ? <View style={styles.liveRow}><View style={styles.dot} /><Text style={styles.liveText}>Live</Text></View> : null}
+                  {shell === false ? <Text style={styles.tag}>Ended</Text> : null}
                   {tab.driver ? <Text style={styles.tag}>Agent</Text> : null}
                   {!supported ? <Text style={styles.tag}>Desktop</Text> : null}
                 </View>

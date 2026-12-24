@@ -138,6 +138,22 @@ fn live(data: &Path, id: &str) -> bool {
         && owner::call(data, id, json!({"op": "ping"})).is_ok_and(|p| !p["child"].is_null())
 }
 
+/// Whether tab `tab`'s shell runs, or None where that can't be said: not started yet, or its host
+/// stopped or not answering.
+pub(super) fn known_live(data: &Path, tab: &str) -> Option<bool> {
+    let id = format!("{TERM}{tab}");
+    if !core::session_dir(data, &id).join("session.json").exists() {
+        return None;
+    }
+    match owner::state(data, &id) {
+        core::fold::Owner::Dead => Some(false),
+        core::fold::Owner::Frozen => None,
+        core::fold::Owner::Alive => (owner::call(data, &id, json!({"op": "ping"})).ok())
+            .filter(|p| p["ok"] == true)
+            .map(|p| !p["child"].is_null()),
+    }
+}
+
 /// Every terminal an open tab of a live owner holds: a session not archived or going, Home's
 /// draft, a project's draft while the project is there. Then the `!` commands of a retired one,
 /// whose output its agent was pointed to.
