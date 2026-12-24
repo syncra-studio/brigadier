@@ -1,5 +1,5 @@
 // The sessions list's rows (Sessions.tsx): projects, sessions and their shared styles.
-import { memo, type ReactNode, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
@@ -196,11 +196,11 @@ export const ProjectRow = memo(function ProjectRow({ project, computer, count, o
     </View>
   );
   return (
-    <Host matchContents={{ vertical: true }}>
+    <Host ignoreSafeArea="all">
       <ContextMenu modifiers={[disabled(!menu)]}>
         <ContextMenu.Items>{menuOf(menu ?? [])}</ContextMenu.Items>
         <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
+          <RNHostView matchContents boundedByHost>{line}</RNHostView>
         </ContextMenu.Trigger>
       </ContextMenu>
     </Host>
@@ -219,7 +219,13 @@ type ChatProps = {
   pickedClosed?: boolean;
   onOpen: (row: Listed) => void; onFork: (row: Listed) => void; projectSettings: (row: Listed) => void; pick: (row: Listed) => void;
 };
+
+// The card lives in the menu overlay. Keep its height out of the list cell's Yoga layout.
+const previewHost = { matchContents: true, style: { position: "absolute" } } as const;
+
 export const SessionRow = memo(function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, labels, spaces, folders, onOpen, onFork, projectSettings, picked, pickedClosed, pick }: ChatProps) {
+  // iOS needs the trigger immediately, but the menu and card only when a finger lands.
+  const [touched, setTouched] = useState(false);
   const opens: Opens = { fork: () => onFork(row), projectSettings: () => projectSettings(row) };
   const onSelect = () => pick(row);
   const picking = picked === undefined ? undefined : { on: picked, toggle: onSelect };
@@ -236,7 +242,7 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
   const mark = staleWorking ? null : marked;
   const words = staleWorking ? undefined : statusWords({ ...row, mark: marked, state: marked === "working" && row.state === "waiting_answer" ? "working" : row.state });
   const line = (
-    <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
+    <Pressable onTouchStart={onActions && !picking && !touched ? () => setTouched(true) : undefined} accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
       {picking ? picking.on ? <CheckCircle width={22} height={22} color={color.link} /> : <View style={{ width: 18, height: 18, margin: 2, borderRadius: 9, borderWidth: 2, borderColor: color.faintForeground }} /> : null}
       {badged && <ProjectBadge project={project} />}
@@ -259,18 +265,20 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
       </View>
     </Pressable>
   );
-  const items = mac === undefined || picking ? [] : menuOf(choices(mac));
-  const left = leftWords(row);
+  // Disabling the SwiftUI menu also disables taps on its trigger, including the checkbox.
+  if (mac === undefined || picking) return line;
+  const items = touched && menuOf(choices(mac));
+  const left = touched && leftWords(row);
   // Held, iOS's own context menu lifts a card of the row (the desktop's hover card) over its actions.
   return (
-    <Host matchContents={{ vertical: true }}>
-      <ContextMenu modifiers={[disabled(mac === undefined || Boolean(picking))]}>
+    <Host ignoreSafeArea="all">
+      <ContextMenu>
         <ContextMenu.Items>{left ? <UISection title={left}>{items}</UISection> : items}</ContextMenu.Items>
         <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
+          <RNHostView matchContents boundedByHost>{line}</RNHostView>
         </ContextMenu.Trigger>
         <ContextMenu.Preview>
-          <RNHostView matchContents>
+          {touched && <RNHostView {...previewHost}>
             <View style={st.preview}>
               <Text style={st.previewTitle} numberOfLines={3}>{title}</Text>
               {project || computer ? (
@@ -281,7 +289,7 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
               ) : null}
               <Text style={st.snippet}>{words ?? `Last message ${sentAt(row.sent)}`}</Text>
             </View>
-          </RNHostView>
+          </RNHostView>}
         </ContextMenu.Preview>
       </ContextMenu>
     </Host>
@@ -291,14 +299,14 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
   return prev === next || (Array.isArray(prev) && Array.isArray(next) && prev.length === next.length && prev.every((v, i) => v === next[i]));
 }));
 
-/** A row with its menu, held in iOS's own; with none, the row alone. */
+/** As in Expo's MenuView, Yoga sizes the trigger in one pass, including wrapped text. */
 export const Held = ({ menu, children }: { menu?: Choice[]; children: ReactNode }) =>
   !menu?.length ? children : (
-    <Host matchContents={{ vertical: true }}>
+    <Host ignoreSafeArea="all">
       <ContextMenu>
         <ContextMenu.Items>{menuOf(menu)}</ContextMenu.Items>
         <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}><View>{children}</View></RNHostView>
+          <RNHostView matchContents boundedByHost><View>{children}</View></RNHostView>
         </ContextMenu.Trigger>
       </ContextMenu>
     </Host>

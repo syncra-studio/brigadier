@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { SectionList, Text, useWindowDimensions, View } from "react-native";
+import { SectionList, type SectionListProps, Text, useWindowDimensions, View } from "react-native";
 import Reanimated, { runOnJS, useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useDrawerStatus } from "@react-navigation/drawer";
@@ -26,8 +26,8 @@ import { Trouble } from "../pair/PairCard";
 import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { starts } from "../start/starting";
-import { color, opacity, space } from "../theme";
-import { actionsOf, archiveFilter, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone, restoreRows } from "./actions";
+import { color, opacity, space, touch } from "../theme";
+import { actionsOf, archived, archiveFilter, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone, restoreRows } from "./actions";
 import { useBegin } from "./begin";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager, useAllSpaces } from "./ground";
@@ -48,6 +48,18 @@ export function reconcileShowing(macs: readonly { pk: string }[]) {
 /** Notes, or one favorite note in its project's. */
 export const notesAsk = store<boolean | { project: string; note: string }>(false);
 export const settingsAsk = store<{ at?: SettingsAt; mac?: string } | null>(null);
+
+// Let Undo extend the scroll range above New chat without changing any row's position.
+function SlideList(props: SectionListProps<Line, Section>) {
+  const list = useRef<SectionList<Line, Section>>(null);
+  const offset = useRef(0);
+  const undo = useSyncExternalStore(archived.subscribe, () => !!archived.get());
+  const top = undo && props.sections[0]?.data[0]?.kind === "newchat" ? touch + space(4) : 0;
+  useLayoutEffect(() => {
+    if (offset.current < (top ? touch : 0)) list.current?.getScrollResponder()?.scrollTo({ y: -top, animated: true });
+  }, [top]);
+  return <SectionList {...props} ref={list} contentInset={{ top }} onScroll={(event) => { offset.current = event.nativeEvent.contentOffset.y; }} />;
+}
 
 export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: { onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void; paired?: { macs: Mac[]; status: Record<string, Status> }; onConnect?: (mac: Mac) => void }) {
   const notesOpen = useSyncExternalStore(notesAsk.subscribe, notesAsk.get);
@@ -204,7 +216,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const progress = useSharedValue(activeIndex);
   const lastCrossed = useSharedValue(activeIndex);
   const targetSlide = useSharedValue(-1);
-  const didInit = useRef(false);
+
   const slidesRef = useRef(slides);
   slidesRef.current = slides;
 
@@ -214,6 +226,8 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     if (target && activeSpace.get() !== target.key) activeSpace.set(target.key);
   }, []);
 
+  // Capture the count on the UI thread, leaving the slides and their rows in React.
+  const lastSlide = slides.length - 1;
   const scrollHandler = useAnimatedScrollHandler({
     onBeginDrag: () => { targetSlide.value = -1; },
     onScroll: (e) => {
@@ -221,37 +235,38 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       const p = e.contentOffset.x / width;
       progress.value = p;
       if (targetSlide.value >= 0) { if (Math.abs(p - targetSlide.value) < 0.02) targetSlide.value = -1; return; }
-      const nearest = Math.max(0, Math.min(slides.length - 1, Math.round(p)));
+      const nearest = Math.max(0, Math.min(lastSlide, Math.round(p)));
       if (nearest !== lastCrossed.value) { lastCrossed.value = nearest; runOnJS(fireTick)(); }
     },
     onMomentumEnd: (e) => {
       targetSlide.value = -1;
       if (width <= 0) return;
-      const idx = Math.max(0, Math.min(slides.length - 1, Math.round(e.contentOffset.x / width)));
+      const idx = Math.max(0, Math.min(lastSlide, Math.round(e.contentOffset.x / width)));
       lastCrossed.value = idx;
       runOnJS(commitSlide)(idx);
     },
     onEndDrag: (e) => {
       if (width <= 0 || Math.abs(e.velocity?.x ?? 0) > 0.1) return;
       targetSlide.value = -1;
-      const idx = Math.max(0, Math.min(slides.length - 1, Math.round(e.contentOffset.x / width)));
+      const idx = Math.max(0, Math.min(lastSlide, Math.round(e.contentOffset.x / width)));
       lastCrossed.value = idx;
       runOnJS(commitSlide)(idx);
     },
   });
 
-  // Initial scroll placement once on mount (never re-passed as dynamic contentOffset prop, preventing mid-swipe jumps!)
-  useEffect(() => {
-    if (didInit.current || width <= 0 || needle) return;
-    didInit.current = true;
+  // Search unmounts the pager. Give each mount its starting offset, then leave swipes alone.
+  const searching = Boolean(needle);
+  const initialOffset = useMemo(() => ({ x: activeIndex * width, y: 0 }), [searching, width]);
+  useLayoutEffect(() => {
+    if (searching || width <= 0) return;
+    targetSlide.value = -1;
     progress.value = activeIndex;
     lastCrossed.value = activeIndex;
-    if (activeIndex > 0) requestAnimationFrame(() => pagerRef.current?.scrollTo({ x: activeIndex * width, animated: false }));
-  }, [activeIndex, width, needle, progress, lastCrossed]);
+  }, [searching, width]);
 
   // Smoothly scroll when activeSpace changes externally (e.g. creating or deleting a Space)
   useEffect(() => {
-    if (!didInit.current || needle || width <= 0) return;
+    if (needle || width <= 0) return;
     if (targetSlide.value !== activeIndex && Math.round(progress.value) !== activeIndex) {
       targetSlide.value = activeIndex;
       lastCrossed.value = activeIndex;
@@ -294,7 +309,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const renderSlideList = (slideKey: string, slideSpace: ListedSpace | null) => {
     const { sections, isEmptySpace } = buildSlideSections(slideKey, meta, layoutParams, live);
     return (
-      <SectionList
+      <SlideList
         style={[st.page, { width }]}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
@@ -368,7 +383,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           )
         }
         ListEmptyComponent={
-          needle ? (
+          cover ? undefined : needle ? (
             search.settled ? <Text style={st.empty}>{`Nothing matches “${needle}”.`}</Text> : undefined
           ) : isEmptySpace && slideSpace ? (
             <SpaceWelcomeCard space={slideSpace} onNewChat={() => startNewInSpace(slideSpace)} onAddProject={() => addProjectTo(slideSpace)} />
@@ -393,6 +408,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       ) : (
         <Reanimated.ScrollView
           ref={pagerRef}
+          contentOffset={initialOffset}
           horizontal
           pagingEnabled
           directionalLockEnabled
