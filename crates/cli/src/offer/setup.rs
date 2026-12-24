@@ -68,6 +68,15 @@ fn loads(done: &Value, size: &Value) -> At {
     At::Going(json!({"state": "running", "progress": share}))
 }
 
+/// The setting a browser step turns to Brigadier's.
+fn browse(id: &str) -> &'static str {
+    match id {
+        "links-on" => "web_links_in",
+        "local-on" => "local_links_in",
+        _ => "agent_browser",
+    }
+}
+
 /// Whether step `id` of a card on `target` is one of its own.
 pub(super) fn applies(id: &str, target: &str) -> bool {
     match id {
@@ -156,7 +165,9 @@ pub(super) fn check(job: &Job, id: &str, acted: bool) -> At {
             let s = crate::sim::run(data, &words(&["sim", "status"])).unwrap_or_default();
             sim(&s, id)
         }
-        "browser-on" => yes(crate::settings::get(data, "agent_browser") == "brigadier"),
+        "browser-on" | "links-on" | "local-on" => {
+            yes(crate::settings::get(data, browse(id)) == "brigadier")
+        }
         "browser-import" if crate::browser::imported(data) > job.since && job.since > 0 => At::Done,
         "browser-import" => waits("Pick a browser and what to bring.", "dialog", id, "Choose"),
         "github" | "gitlab" => connects(&forge(data, id), acted),
@@ -320,9 +331,9 @@ pub(super) fn act(job: &Job, id: &str) -> Result<Value, At> {
             crate::voice::install(data)?;
             Value::Null
         }
-        "browser-on" => {
-            let was = crate::settings::get(data, "agent_browser");
-            setting(data, "agent_browser", "brigadier")?;
+        "browser-on" | "links-on" | "local-on" => {
+            let was = crate::settings::get(data, browse(id));
+            setting(data, browse(id), "brigadier")?;
             json!({"was": was})
         }
         "connectors-on" => setting(data, "account_connectors", "true").map(|_| one)?,
@@ -406,8 +417,12 @@ pub(super) fn undo(job: &Job, id: &str, did: &Value) -> io::Result<()> {
         "sim-on" => mods(data, "simulators", false).map(drop),
         "mockups-on" => mods(data, "mockups", false).map(drop),
         "dictation-on" => crate::voice::set_on(data, false),
-        "browser-on" if crate::settings::get(data, "agent_browser") != "brigadier" => changed(),
-        "browser-on" => setting(data, "agent_browser", word("was")).map(drop),
+        "browser-on" | "links-on" | "local-on" => {
+            match crate::settings::get(data, browse(id)) == "brigadier" {
+                true => setting(data, browse(id), word("was")).map(drop),
+                false => changed(),
+            }
+        }
         "connectors-on" => setting(data, "account_connectors", "false").map(drop),
         "awake-on" if core::awake_mode(data) != word("set") => changed(),
         "awake-on" => setting(data, "awake", word("was")).map(drop),

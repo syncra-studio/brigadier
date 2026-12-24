@@ -244,12 +244,12 @@ function RailRow({ children }: { children: ReactNode }) {
 }
 
 /** What a decision put aside with ✕ leaves on the rail, so it stays one click away. */
-export function WaitingRow({ count, onShow }: { count: number; onShow: () => void }) {
+export function WaitingRow({ count, card, onShow }: { count: number; /** A setup card instead, scrolled away: its badge and words. */ card?: { badge: ReactNode; words: string }; onShow: () => void }) {
   return (
     <RailItem label={WAITING_FOR_YOU}>
       <RailRow>
-        <QuestionMarkCircle className="size-icon-sm shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{count === 1 ? "A decision waits for you" : `${count} decisions wait for you`}</span>
+        {card?.badge ?? <QuestionMarkCircle className="size-icon-sm shrink-0" />}
+        <span className="min-w-0 flex-1 truncate">{card?.words ?? (count === 1 ? "A decision waits for you" : `${count} decisions wait for you`)}</span>
         <Button size="xs" variant="ghost" onClick={onShow}>
           Show
         </Button>

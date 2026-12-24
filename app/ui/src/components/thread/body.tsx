@@ -35,7 +35,7 @@ import { GroupRow, ThoughtRow } from "./work";
 import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, OLD_WIDGET, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
 import { RaiseAction } from "../../offer/raise";
 import { ToolFixLine } from "../../session/tool-fix";
-import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
+import { otherBrowser } from "../../../../shared/settings";
 import type { Used } from "../../../../shared/live-work";
 import { SIMULATOR_WORDS } from "../../../../shared/device";
 import { toolFixTarget, useGroupRow, userMessageText } from "../../../../shared/thread-rows";
@@ -253,13 +253,14 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
       }
       if (item.reason === "untrusted") return <NoticeRow level="info" text={NOTICE_WORDS.untrusted} />;
       if (item.reason === "other-browser") {
+        const { text, feature, label } = otherBrowser(item.feature);
         return (
           <NoticeRow
             level="info"
-            text={COMPUTER_USE_ROWS.browser.label}
+            text={text}
             link={
               <span className="ms-1.5">
-                <RaiseAction to={{ feature: "browser-import" }}>{COMPUTER_USE_WORDS.importSignIns}</RaiseAction>
+                <RaiseAction to={{ feature }}>{label}</RaiseAction>
               </span>
             }
           />

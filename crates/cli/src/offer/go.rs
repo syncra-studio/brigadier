@@ -98,7 +98,9 @@ pub(super) fn finish(job: &Job, n: u64, end: Result<(Value, String), At>) -> io:
                     note["made"]["did"]["it"] = did;
                 }
                 let undo = undo_word(job.feature, &note["made"]["did"]);
+                let next = next(job);
                 let o = &mut note["offer"];
+                o["next"] = next;
                 o["undo"] = undo.into();
                 o["state"] = "done".into();
                 o["result"] = result.into();
@@ -113,6 +115,20 @@ pub(super) fn finish(job: &Job, n: u64, end: Result<(Value, String), At>) -> io:
         job.card.tell(&note);
     }
     Ok(())
+}
+
+/// What helps after it, once: sign-ins for a browser just turned on, unless the user brought some
+/// or keeps saying no.
+fn next(job: &Job) -> Value {
+    let data = job.card.data.as_path();
+    let id = "browser-import";
+    match job.feature.id == "browser"
+        && crate::browser::imported(data) == 0
+        && !core::offer::declined(data, id)
+    {
+        true => json!({"feature": id, "label": "Import your sign-ins"}),
+        false => Value::Null,
+    }
 }
 
 /// What Undo's button says it does to `did`, none when there's nothing to take back.

@@ -61,13 +61,11 @@ fn when(values: &Map<String, Value>) -> io::Result<When> {
             time,
         },
         "monthly" => When::Monthly {
-            day: v("date").trim().parse().unwrap_or(0),
+            day: v("day").trim().parse().unwrap_or(0),
             time,
         },
         "hourly" => When::Hourly {
-            minute: (time.split_once(':'))
-                .and_then(|(_, m)| m.parse().ok())
-                .ok_or_else(|| no("Pick a time."))?,
+            minute: (v("minute").trim().parse()).map_err(|_| no("Write the minutes, 0 to 59."))?,
         },
         _ => When::Once {
             at: at(v("date"), &time).ok_or_else(|| no("Write the date like 2026-01-31."))?,

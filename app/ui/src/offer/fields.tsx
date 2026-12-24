@@ -12,11 +12,11 @@ import { DaysPick, TimePick } from "../scheduled/when";
 
 type Control = { field: OfferField; value: string; onChange: (next: string) => void };
 
-export function Fields({ fields, of, disabled }: { fields: OfferField[]; of: OfferFields; disabled: boolean }) {
+export function Fields({ of, disabled }: { of: OfferFields; disabled: boolean }) {
   return (
     // The fieldset stops every control in it at once.
     <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-3 @card-narrow:gap-2">
-      {fields.map((field) => (
+      {of.asked.map((field) => (
         <Field key={field.key} field={field} value={of.value(field)} onChange={(next) => of.set(field, next)} />
       ))}
     </fieldset>
@@ -54,6 +54,12 @@ function FieldControl({ field, value, onChange, hint }: Control & { hint?: strin
       return <DaysPick value={value.split(",").filter(Boolean)} onChange={(days) => onChange(days.sort().join(","))} />;
     case "choice":
       return <Select label={field.label} align="start" value={value} options={field.options ?? []} onChange={onChange} />;
+    case "date":
+      return (
+        <div className="w-36">
+          <Input {...named} type="date" value={value} onValueChange={onChange} />
+        </div>
+      );
     case "long":
       return (
         <div className="w-full">

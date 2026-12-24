@@ -13,6 +13,8 @@ const VARIANTS = {
   default: { backgroundColor: color.primary, color: color.primaryFg, pressed: color.primaryHover },
   secondary: { backgroundColor: color.muted, color: color.foreground, pressed: color.popover },
   ghost: { backgroundColor: undefined, color: color.foreground, pressed: color.fill },
+  /** The way out beside an offer: a ghost in the quiet grey. */
+  quiet: { backgroundColor: undefined, color: color.quietForeground, pressed: color.fill },
   // The phone's own white words on red: the desktop's foreground there reads under 4.5:1.
   destructive: { backgroundColor: color.destructiveFill, color: color.primary, pressed: color.destructiveFillHover },
   soft: { backgroundColor: color.fillSubtle, color: color.foreground, pressed: color.fillHover },
@@ -41,10 +43,10 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
   const box = SIZES[size];
   const off = disabled || busy;
   const under = useUnderSheet() && look.backgroundColor === color.primary;
-  const type = size === "lg" ? styles.lg : size === "card" ? styles.card : size === "inline" ? styles.xs : variant === "soft" ? styles.soft : styles.sm;
+  const type = size === "lg" ? styles.lg : size === "card" ? styles.card : size === "inline" ? styles.xs : variant === "soft" || variant === "quiet" ? styles.soft : styles.sm;
   const tap = () => {
     if (!onPress) return;
-    if (!silent) (variant === "destructive" || variant === "secondary-destructive" ? haptic.rigid : variant === "ghost" || variant === "link-blue" ? haptic.soft : haptic.light)();
+    if (!silent) (variant === "destructive" || variant === "secondary-destructive" ? haptic.rigid : variant === "ghost" || variant === "quiet" || variant === "link-blue" ? haptic.soft : haptic.light)();
     onPress();
   };
   return (

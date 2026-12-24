@@ -49,19 +49,26 @@ pub(super) fn named(app: &str) -> bool {
 }
 
 /// Notes the chat of `me` the first time computer use acts in a browser app, one by its name or
-/// whose window has an address bar, once ever and only before any sign-in import. Never waits.
+/// whose window has an address bar, once ever, with what's off: agents don't use Brigadier's
+/// browser, or they do and no sign-in came over yet. Never waits.
 pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
     if !(named(app) || address) {
         return;
     }
-    // Told once on this computer, or the user imported sign-ins already: no note.
+    // Told once on this computer, the user imported sign-ins already, or said Not now: no note.
     let told = data.join("computer").join("browser-hint");
     let imports = std::fs::read(data.join("browser").join("browser-imports.json"));
     let imports: serde_json::Value = (imports.ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let full = |k: &str| imports[k].as_object().is_some_and(|m| !m.is_empty());
-    if told.exists() || imports["noticed"] == true || full("sources") || full("browsers") {
+    let has = imports["noticed"] == true || full("sources") || full("browsers");
+    let feature = match crate::settings::get(data, "agent_browser") == "brigadier" {
+        true if has => return,
+        true => "browser-import",
+        false => "browser",
+    };
+    if told.exists() || brigadier_core::offer::declined(data, feature) {
         return;
     }
     let (chat, _) = crate::workers::place(data, me);
@@ -70,7 +77,7 @@ pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
         return;
     }
     // The thread draws it once by its id, a daemon's restart writing it again included.
-    let note = json!({"op": "note", "data": {"event": "account", "id": "other_browser"}});
+    let note = json!({"op": "note", "data": {"event": "account", "id": "other_browser", "feature": feature, "app": app}});
     let data = data.to_path_buf();
     std::thread::spawn(move || {
         // Unwritten, the next action tries again.

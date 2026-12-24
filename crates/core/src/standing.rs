@@ -126,7 +126,9 @@ fn capabilities(t: &Told, naked: bool) -> String {
         true => {
             "Brigadier's. Use `brigadier browser` for every web or local page, screenshot and UI check, unless the user asks for another browser"
         }
-        false => "the user's default one",
+        false => {
+            "the user's default one. If a page must be read, clicked or checked, `brigadier offer browser --why \"<why>\"`, once"
+        }
     };
     let computer = match t.computer {
         true => "on",

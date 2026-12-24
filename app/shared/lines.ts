@@ -21,9 +21,9 @@ export type Line =
   | { type: "setup"; id: string; gap: Gap; setup: NonNullable<Session["setup"]> }
   /** A finished answer's actions, after the turn's rows. */
   | { type: "marks"; id: string; gap: Gap; item: Extract<Item, { kind: "message" }>; turn: Turn | undefined }
-  /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started together, its item first; `results`, how each of
+  /** An item: `step` when it is one of an opened group's steps; `batch`, subagents started or cards put up together, its item first; `results`, how each of
    * several workers ended, one after another, its item first. */
-  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" }>[]; results?: TeamItem[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** What a turn's live card shows. */ used?: Used; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
+  | { type: "item"; id: string; gap: Gap; item: Item; turn: Turn | undefined; step: boolean; actions?: boolean; batch?: Extract<Item, { kind: "childAgent" | "offer" }>[]; results?: TeamItem[]; /** Every picture its turn made, in one row, and the row it came under. */ pictures?: Picture[]; over?: Line; /** What a turn's live card shows. */ used?: Used; /** The user's message with another right under it: its actions take no row of their own [D193]. */ under?: boolean }
   /**
    * A group row. `steps`: what it shows opened, in one capped box; `live`: its running step or thinking, drawn under its line;
    * `members`: every step it holds, which its words say [D755].
@@ -445,10 +445,10 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
     }
     // Over the reply, still being written too.
     if (item.kind === "message" && item.role === "assistant" && (item.final || (live && at === items.length - 1))) together();
-    // The CLI's subagents started one after another are one row [D103].
+    // The CLI's subagents started one after another are one row [D103]; so are setup cards.
     const last = out.at(-1);
-    if (item.kind === "childAgent" && last?.type === "item" && last.item.kind === "childAgent" && last.item.turnId === item.turnId) {
-      last.batch = [...(last.batch ?? [last.item]), item];
+    if ((item.kind === "childAgent" || item.kind === "offer") && last?.type === "item" && last.item.kind === item.kind && last.item.turnId === item.turnId) {
+      last.batch = [...(last.batch ?? [last.item as typeof item]), item];
       continue;
     }
     if (isResult(item)) results = resultsFrom(items, at);

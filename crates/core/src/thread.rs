@@ -41,6 +41,7 @@ mod waits;
 mod work;
 
 pub use saved::{Rows, Saved};
+pub use uses::uses;
 pub use work::in_block;
 
 /// What a lead's answer to its worker's question starts with, for the agent; its row says who answered [N6].

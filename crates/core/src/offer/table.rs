@@ -13,6 +13,7 @@ const fn field(key: &'static str, label: &'static str, kind: &'static str) -> Fi
         hint: "",
         options: &[],
         optional: false,
+        only: ("", &[]),
     }
 }
 
@@ -83,8 +84,26 @@ pub static FEATURES: &[Feature] = &[
         id: "browser",
         title: "Let agents use Brigadier's browser",
         explain: "Agents open, read and check web pages in a tab beside the chat.",
-        when: "a page must be opened or checked and yours is the default browser",
+        when: "a page must be read, clicked or checked and you have only the user's default browser",
         steps: &[("browser-on", "Use Brigadier's browser")],
+        undo: "Undo",
+        ..SETUP
+    },
+    Feature {
+        id: "browser-links",
+        title: "Open web links in Brigadier's browser",
+        explain: "Links in answers, search results and pull requests open in a tab beside the chat.",
+        when: "the user wants web links from the chat beside it, and theirs open in another browser",
+        steps: &[("links-on", "Open web links here")],
+        undo: "Undo",
+        ..SETUP
+    },
+    Feature {
+        id: "browser-local",
+        title: "Open local pages in Brigadier's browser",
+        explain: "Sites running on this computer, such as a preview, open in a tab beside the chat.",
+        when: "the user wants the site you run beside the chat, and local pages open in another browser",
+        steps: &[("local-on", "Open local pages here")],
         undo: "Undo",
         ..SETUP
     },
@@ -245,18 +264,32 @@ pub static FEATURES: &[Feature] = &[
                 ..field("repeat", "How often", "choice")
             },
             Field {
-                value: "09:00",
-                ..field("time", "Time", "time")
-            },
-            Field {
-                hint: "For some days of the week.",
-                optional: true,
+                only: ("repeat", &["weekly"]),
                 ..field("days", "Days", "days")
             },
             Field {
-                hint: "For once, as 2026-01-31. For every month, the day, 1 to 28.",
-                optional: true,
-                ..field("date", "Date", "text")
+                value: "1",
+                hint: "1 to 28",
+                only: ("repeat", &["monthly"]),
+                ..field("day", "Day of the month", "text")
+            },
+            Field {
+                only: ("repeat", &["once"]),
+                ..field("date", "Date", "date")
+            },
+            Field {
+                value: "0",
+                hint: "0 to 59",
+                only: ("repeat", &["hourly"]),
+                ..field("minute", "Minutes past", "text")
+            },
+            Field {
+                value: "09:00",
+                only: (
+                    "repeat",
+                    &["daily", "weekdays", "weekly", "monthly", "once"],
+                ),
+                ..field("time", "Time", "time")
             },
             field("task", "What each run does", "long"),
         ],

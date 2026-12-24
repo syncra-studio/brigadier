@@ -266,6 +266,12 @@ export const COMPUTER_USE_WORDS = {
   },
 } as const;
 
+/** What a chat says when an agent used another browser, by what would help. */
+export const otherBrowser = (feature?: string | null) =>
+  feature === "browser"
+    ? { text: "Agents can open web pages in Brigadier's own browser, beside the chat.", feature, label: "Use Brigadier's browser" }
+    : { text: COMPUTER_USE_ROWS.browser.label, feature: "browser-import", label: COMPUTER_USE_WORDS.importSignIns };
+
 /** The Brigadier Vault page's rows, for the page and for Settings search. */
 export const VAULT_ROWS = {
   use: { label: "Use Brigadier Vault", description: "Let your agent sign in and get work done, without ever seeing your passwords", section: "Vault" },

@@ -4,7 +4,7 @@
 
 mod browse;
 pub(crate) mod catalog;
-pub(crate) use catalog::label;
+pub(crate) use catalog::{label, mark};
 mod found;
 mod profiles;
 pub use profiles::servers;
