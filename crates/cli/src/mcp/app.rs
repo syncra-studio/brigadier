@@ -321,7 +321,8 @@ impl Drop for Place {
 /// The server a card's page came from, by its row and never by the page's word.
 fn own(data: &Path, spec: &Spec, card: &str) -> Result<(Value, std::path::PathBuf, String), Stop> {
     // A card's server never changes, and reading a long chat for each call of a busy page is slow.
-    static KNOWN: Mutex<Option<HashMap<(String, String), (String, String)>>> = Mutex::new(None);
+    type Pair = (String, String);
+    static KNOWN: Mutex<Option<HashMap<Pair, Pair>>> = Mutex::new(None);
     let at = (spec.id.clone(), card.to_string());
     let known = (KNOWN.lock().unwrap().as_ref()).and_then(|all| all.get(&at).cloned());
     let (name, was) = match known {
