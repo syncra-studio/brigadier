@@ -12,6 +12,7 @@ import { ChevronRight, ChevronUp, PR_LOOK } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { Input } from "../kit";
 import { forMac } from "../compose/state";
+import { macNow } from "../link";
 import { lists } from "../mac/mac";
 import type { Power } from "../powers/powers";
 import { Toggle } from "../settings/parts";
@@ -113,6 +114,18 @@ export function AttachPr({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
+/** What's typed into Create PR, by computer and chat, till the computer says the pull request is there: its confirm
+ *  takes the form's place, and a cancel or a refusal (`error`) comes back to it. */
+type PrDraft = { commit: boolean; title: string; message: string; error: string | null };
+const prDrafts = new Map<string, PrDraft>();
+const prKey = (id: string) => `${macNow()}\n${id}`;
+/** Create PR's `id` was refused with `error`, or is done (null). */
+export const prCreated = (id: string, error: string | null) => {
+  const was = prDrafts.get(prKey(id));
+  if (error === null) prDrafts.delete(prKey(id));
+  else if (was) prDrafts.set(prKey(id), { ...was, error });
+};
+
 /**
  * Create PR: Commit and push when there are changes, Title and Message, then Create PR or Create draft PR, each the
  * confirm sheet of exactly what is published.
@@ -121,9 +134,14 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
   const { run } = forMac();
   // undefined while it's asked; null: no one could name it.
   const [at, setAt] = useState<{ base: string | null; repo: string | null; branch: string | null; changed: boolean } | null | undefined>(undefined);
-  const [commit, setCommit] = useState(true);
-  const [title, setTitle] = useState("");
-  const [message, setMessage] = useState("");
+  const [key] = useState(() => prKey(id));
+  const [draft, setDraft] = useState<PrDraft>(() => prDrafts.get(key) ?? { commit: true, title: "", message: "", error: null });
+  const { commit, title, message } = draft;
+  const change = (next: Partial<PrDraft>) => {
+    const now = { ...(prDrafts.get(key) ?? draft), ...next };
+    prDrafts.set(key, now);
+    setDraft(now);
+  };
   useEffect(() => {
     void Promise.all([run(["host", id, "base"]), run(["source", id, "status"])]).then(([base, status]) =>
       setAt(base.ok === false ? null : { base: base.base || null, repo: base.repo ?? null, branch: status.git?.head?.branch ?? null, changed: (status.git?.files?.length ?? 0) > 0 }),
@@ -132,11 +150,12 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
   const onBase = !at?.branch || at.branch === at.base;
   const head = at?.branch ?? "-";
   const blocked = !at?.base || !at.repo || onBase || !title.trim();
-  const ask = (draft: boolean) => {
+  const ask = (asDraft: boolean) => {
     if (!at?.base || !at.repo) return;
     const doCommit = commit && at.changed;
-    const args = ["host", id, "create", ...(doCommit ? ["--commit"] : []), "--title", title.trim(), "--message", message.trim(), "--as-is", ...(draft ? ["--draft"] : []), "--base", at.base, "--head", head, "--repo", at.repo];
-    const lines = [at.repo, `${head} → ${at.base}`, `${draft ? "Draft: " : ""}${title.trim()}`, ...(doCommit ? [PR_WORDS.commit] : []), ...(message.trim() ? ["", message.trim()] : [])];
+    const args = ["host", id, "create", ...(doCommit ? ["--commit"] : []), "--title", title.trim(), "--message", message.trim(), "--as-is", ...(asDraft ? ["--draft"] : []), "--base", at.base, "--head", head, "--repo", at.repo];
+    const lines = [at.repo, `${head} → ${at.base}`, `${asDraft ? "Draft: " : ""}${title.trim()}`, ...(doCommit ? [PR_WORDS.commit] : []), ...(message.trim() ? ["", message.trim()] : [])];
+    change({ error: null });
     onAsk({ title: PR_WORDS.ask, body: PR_WORDS.askBody, shown: lines.join("\n"), args, confirm: PR_WORDS.create });
   };
   return (
@@ -154,14 +173,15 @@ export function CreatePr({ id, onClose, onAsk }: { id: string; onClose: () => vo
     >
       {at?.changed ? (
         <Card>
-          <Line end={<Toggle label={PR_WORDS.commit} on={commit} onChange={setCommit} />}>
+          <Line end={<Toggle label={PR_WORDS.commit} on={commit} onChange={(commit) => change({ commit })} />}>
             <Text style={st.lineText}>{PR_WORDS.commit}</Text>
           </Line>
         </Card>
       ) : null}
-      <Input label={PR_WORDS.titleField} value={title} onChange={setTitle} />
-      <Input label={PR_WORDS.message} placeholder={PR_WORDS.messageHint} textStyle={{ minHeight: space(30) }} multiline value={message} onChange={setMessage} />
+      <Input label={PR_WORDS.titleField} value={title} onChange={(title) => change({ title })} />
+      <Input label={PR_WORDS.message} placeholder={PR_WORDS.messageHint} textStyle={{ minHeight: space(30) }} multiline value={message} onChange={(message) => change({ message })} />
       <Text style={css.mono} numberOfLines={1}>{`${at?.repo ? `${at.repo} · ` : ""}${head} → ${at?.base ?? "-"}`}</Text>
+      <ErrorLine error={draft.error} xs />
     </Sheet>
   );
 }

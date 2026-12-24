@@ -25,7 +25,7 @@ import { BoardSheet } from "./Board";
 import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { openTerminal, Tabs } from "./Tabs";
-import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
+import { AttachPr, CreatePr, prCreated, Prs, PrView } from "./Prs";
 import { MenuItem, MenuLabel, MenuSheet, SheetFlow } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Servers } from "./Servers";
@@ -220,11 +220,14 @@ export function Sheets({ id: lead, onOpen }: { id: string; onOpen: (id: string, 
           {...open.power}
           onDone={(reply) => {
             const back = () => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs });
-            if (!reply) return open.kind === "pr-sign" ? sheet.set({ id, kind: "pr-create", fromTabs: open.fromTabs }) : back();
-            if (!reply.ok) return Alert.alert("Couldn't create the pull request", refusal(reply), [{ text: "OK", onPress: back }]);
+            // Cancelled or refused: the form again as it was written, why under it.
+            const form = () => sheet.set({ id, kind: "pr-create", fromTabs: open.fromTabs });
+            if (!reply) return form();
+            if (!reply.ok) return (prCreated(id, refusal(reply)), form());
             // Refused as after a rebase: Force push with lease, pinned to the branch and remote named, behind its own confirm [D13].
             if (reply.rebased) return sheet.set({ id, kind: "pr-force", power: forcePower(open.power, reply), fromTabs: open.fromTabs });
             if (reply.existing) return Alert.alert("A pull request already exists for this branch", String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
+            prCreated(id, null);
             Alert.alert(`Created PR #${reply.number}`, String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
           }}
         />
