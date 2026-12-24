@@ -14,6 +14,7 @@ import { useFilesOver } from "../shell/folder-drop";
 import { openAttachment } from "../shell/tab-store";
 import { giveChipTabs } from "../browser/give";
 import type { SentFile } from "../thread/item";
+import { saidDraft as said } from "../../../shared/cards-state";
 import { attachState } from "../../../shared/files";
 import { store as kept } from "../../../shared/store";
 import { daemonRun, type Runner } from "./composer";
@@ -52,17 +53,7 @@ export function forgetTiles(session: string, keep: ReadonlySet<string>): void {
 }
 
 /** `draft`'s files as Rust keeps a sent message's, and its words as Rust's row shows them, `from` images before its first. */
-export function saidDraft(owner: string, draft: Draft, from: number): { text: string; files: SentFile[]; images: number } {
-  const all = filesOf(owner).all;
-  let n = from;
-  const image = () => `[Image #${++n}]`;
-  let text = draft.parts.map((part) => (typeof part === "string" ? part : part.kind === "image" ? image() : "label" in part ? part.label : (part.preview ?? ""))).join("");
-  const tiles = draft.attachmentIds.flatMap((id) => all.get(id) ?? []);
-  const isImage = (each: Attachment) => each.mime.startsWith("image/");
-  for (const each of [...tiles.filter(isImage), ...tiles.filter((one) => !isImage(one))]) text += `${text && !/\s$/.test(text) ? " " : ""}${isImage(each) ? image() : `[${each.name}]`}`;
-  const ids = [...draft.parts.flatMap((part) => (typeof part !== "string" && "attachmentId" in part ? [part.attachmentId] : [])), ...draft.attachmentIds];
-  return { text, images: n, files: [...new Set(ids)].flatMap((id) => all.get(id) ?? []).map(({ id, name, mime }) => ({ id, name, mime, bytes: 0, pasted: mime === "text/plain" && !draft.attachmentIds.includes(id) })) };
-}
+export const saidDraft = (owner: string, draft: Draft, from: number) => said(filesOf(owner).all, draft, from);
 
 /** The tiles above a message on its way, as its row will have them. */
 export const sentTiles = (owner: string, attachmentIds: string[] = []) => saidDraft(owner, { parts: [], attachmentIds }, 0).files.map((file) => ({ ...file, url: urlOf(owner, file.id) }));

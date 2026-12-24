@@ -108,27 +108,27 @@ function fileState(run: Runner) {
   }
   // One store at a time, so a phone's link carries one file's bytes.
   let storing: Promise<void> = Promise.resolve();
-  /** Shows `picked` at once and hands it to Rust; its copy in the cache goes once it has been read and sent. */
-  function attach(owner: string, picked: Picked, backend: string | undefined) {
+  /** Shows `picked` at once and hands it to Rust; its copy in the cache goes once it has been read and sent. `draft`: whose tile it is (a question card's). */
+  function attach(owner: string, picked: Picked, backend: string | undefined, draft = owner) {
     const id = newId();
     // Rust keeps it by a name with no folder in it, not hidden, never read as a flag.
     const name = picked.name.replace(/\//g, "_").replace(/^[.-]+/, "") || "File";
     const mime = picked.mime || "application/octet-stream";
     const fail = (error: string) => {
       set(owner, { id, name, mime, state: "failed", error });
-      if (of(owner).tiles.includes(id)) sayProblem(error);
+      if (of(draft).tiles.includes(id)) sayProblem(error);
     };
     const isImg = mime.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(name);
     if (isImg) keepImage(owner, id, picked.uri);
     began.set(id, ++tick);
     set(owner, { id, name, mime, state: "uploading" });
-    files.add(owner, [id]);
+    files.add(draft, [id]);
     const origFile = new File(picked.uri);
     const job = (storing = storing.then(async () => {
       let uploadFile = origFile;
       try {
         // Taken out before its turn: not stored.
-        if (!of(owner).tiles.includes(id)) return;
+        if (!of(draft).tiles.includes(id)) return;
         const prepped = isImg ? await prepareImage(picked, picked.size ?? origFile.size ?? 0) : picked;
         uploadFile = prepped.uri === picked.uri ? origFile : new File(prepped.uri);
         const upName = prepped.name.replace(/\//g, "_").replace(/^[.-]+/, "") || name;
@@ -137,8 +137,8 @@ function fileState(run: Runner) {
         if ((prepped.size ?? uploadFile.size) > MAX_ATTACH_BYTES) return fail(TOO_LARGE);
         const data = await uploadFile.base64();
         // Taken out while it was read.
-        if (!of(owner).tiles.includes(id)) return;
-        const reply = await files.admit(run, owner, id, (others) => run(["attach", owner, "add", id, upName, ...(backend ? ["--backend", backend] : []), ...(others.length > 0 ? ["--in", others.join(",")] : []), "--data", data]));
+        if (!of(draft).tiles.includes(id)) return;
+        const reply = await files.admit(run, owner, id, (others) => run(["attach", owner, "add", id, upName, ...(backend ? ["--backend", backend] : []), ...(others.length > 0 ? ["--in", others.join(",")] : []), "--data", data]), { draft });
         if (!reply) return;
         if (!reply.ok) return fail(String(reply.message ?? reply.error ?? "Couldn't attach this file"));
         if (upMime.startsWith("image/")) keepImage(owner, id, `data:${upMime};base64,${data}`);
@@ -181,11 +181,11 @@ function fileState(run: Runner) {
     attach(owner, { uri: file.uri, name, mime, size: file.size }, backend);
     return true;
   }
-  const remove = (owner: string, id: string) => files.remove(run, owner, id);
+  const remove = (owner: string, id: string, draft = owner) => files.remove(run, owner, id, draft);
   /** The shared `restore`; ones not listed yet are read. */
-  const restore = (owner: string, tiles: readonly string[]) => {
+  const restore = (owner: string, tiles: readonly string[], draft = owner) => {
     if (tiles.length === 0) return;
-    files.restore(owner, tiles);
+    files.restore(draft, tiles);
     if (tiles.some((id) => !of(owner).all.has(id))) {
       listed.delete(owner);
       load(owner);
