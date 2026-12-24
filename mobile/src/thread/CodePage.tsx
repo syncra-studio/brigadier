@@ -1,8 +1,8 @@
 // A reply's HTML or SVG as the page it makes, sealed as a drawing is (modules/drawing): it reaches no network, no file
 // and nothing of the app's, and what it says is not heard.
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { DrawingView } from "../../modules/drawing";
-import { color, space } from "../theme";
+import { color } from "../theme";
 
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 /** Light, as a browser shows a page that asks for nothing else. The view never scrolls the page, so its body does, in the room its margins leave. */
@@ -15,11 +15,12 @@ const pageOf = (code: string) =>
 
 /** `onSilent`: it never started. */
 export function CodePage({ code, onSilent }: { code: string; onSilent: () => void }) {
+  const { height } = useWindowDimensions();
   return (
-    <View style={st.page}>
+    <View style={[st.page, { height: height * 0.7 }]}>
       <DrawingView page={pageOf(code)} kept="" style={StyleSheet.absoluteFill} onSaid={() => {}} onField={() => {}} onSilent={onSilent} />
     </View>
   );
 }
 
-const st = StyleSheet.create({ page: { height: space(96), borderTopWidth: 1, borderTopColor: color.divider } });
+const st = StyleSheet.create({ page: { borderRadius: 14, overflow: "hidden", backgroundColor: color.codeCard } });

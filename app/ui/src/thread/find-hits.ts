@@ -53,7 +53,7 @@ export function clippedBy(range: Range): HTMLButtonElement | null {
   const bottom = range.getBoundingClientRect().bottom;
   for (let clip = range.startContainer.parentElement?.closest<HTMLElement>(CLIPS); clip; clip = clip.parentElement?.closest<HTMLElement>(CLIPS)) {
     const holder = clip.matches("[data-bubble]") ? clip.parentElement : clip.closest("[data-look]");
-    const more = holder?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="false"]');
+    const more = holder?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="false"], :scope > div > button[data-kept][aria-expanded="false"]');
     // A cut bubble's text fades out under its Show more (a ScrollFade): a match there counts as hidden [D107, D121].
     const edge = holder?.querySelector(':scope > [data-slot="scroll-fade"]')?.getBoundingClientRect().top ?? clip.getBoundingClientRect().bottom;
     if (more && bottom > edge + 1) return more;

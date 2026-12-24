@@ -1,18 +1,17 @@
 import DOMPurify from "dompurify";
 import { useEffect, useRef, useState } from "react";
 
-import { COPY_PICTURE, copyWords, DOWNLOAD, DRAWING_DIAGRAM, languageName, sourceWords, undrawnWords } from "../../../shared/code";
-import { DRAW_WORDS as D } from "../../../shared/draw";
+import { copyWords, DRAWING_DIAGRAM, languageName, sourceWords, undrawnWords } from "../../../shared/code";
 import { fixedColors } from "../../../shared/markdown";
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
-import { copyImage, downloadImage } from "../components/image-save";
 import { viewImage } from "../components/image-viewer";
-import { Code, DownloadSimple, Expand, ImageSquare, Nodes } from "../icons";
+import { Code, Nodes } from "../icons";
 import { LOOKS, PRESSED } from "./code";
 import { QUIET } from "./code-tools";
+import { FullButton } from "./fold";
 import { useKept } from "./kept";
 
 type Drawn = { svg: string } | { error: string };
@@ -42,8 +41,8 @@ async function draw(code: string, keep: string, font: string): Promise<Drawn> {
 }
 
 /**
- * A Mermaid fence drawn small as its diagram, on the code card, a click on it opening the full view, with its code, copy
- * and a picture; one that can't be drawn says why over its code [D53]. Still being written (`live`), quiet words hold a
+ * A Mermaid fence drawn small as its diagram, on the code card, a click on it opening the full view, its picture copied
+ * and saved there, with its code and copy here; one that can't be drawn says why over its code [D53]. Still being written (`live`), quiet words hold a
  * short one's room.
  */
 export function Diagram({ code, keep, live: writing }: { code: string; keep: string; live: boolean }) {
@@ -64,17 +63,16 @@ export function Diagram({ code, keep, live: writing }: { code: string; keep: str
   const svg = !writing && done && "svg" in done ? done.svg : null;
   const error = !writing && done && "error" in done ? done.error : null;
   const source = !writing && (shown || !!error);
-  // Outside the page its colours go in fixed, and it stands on the card's own ground; `scale`: sharp as a bitmap.
-  const picture = (scale = 1) => {
+  // Outside the page its colours go in fixed, and it stands on the card's own ground, twice its size: sharp as a bitmap.
+  const picture = () => {
     const root = box.current!.querySelector(".pele")!;
     const drawing = getComputedStyle(root);
     const own = root.cloneNode(true) as Element;
-    for (const side of ["width", "height"]) own.setAttribute(side, String(Number(root.getAttribute(side)) * scale));
+    for (const side of ["width", "height"]) own.setAttribute(side, String(Number(root.getAttribute(side)) * 2));
     own.setAttribute("style", `${root.getAttribute("style") ?? ""};background:var(--pele-bg)`);
     // As XML, with its namespace, which an image needs and the sanitizer's HTML drops.
     return fixedColors(new XMLSerializer().serializeToString(own), (name) => drawing.getPropertyValue(name).trim() || undefined);
   };
-  const url = (scale?: number) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(picture(scale))}`;
   const enlarge = () => {
     if (!svg) return;
     if (enlarged) URL.revokeObjectURL(enlarged);
@@ -85,29 +83,17 @@ export function Diagram({ code, keep, live: writing }: { code: string; keep: str
   return (
     <div ref={box} data-look="code" className={cx("diagram group/code relative overflow-clip", frame.border, frame.card)}>
       <div className={cx("flex items-center", frame.head)}>
-        <Nodes className="size-icon-sm" />
+        <Nodes className="size-icon-sm shrink-0" />
         <span className="font-medium">{languageName("mermaid")}</span>
         {!writing && (
           <div className="ms-auto flex shrink-0 items-center">
-            {svg && !shown && (
-              <>
-                <CopyButton text={code} write={() => copyImage(url(2))} icon={<ImageSquare />} tooltip={COPY_PICTURE} copiedTooltip={copyWords(true)} size={frame.button} className={QUIET} />
-                <TooltipIconButton tooltip={DOWNLOAD} size={frame.button} className={QUIET} onClick={() => void downloadImage({ name: "diagram.svg", url: url() })}>
-                  <DownloadSimple />
-                </TooltipIconButton>
-              </>
-            )}
             {!error && (
               <TooltipIconButton tooltip={sourceWords(shown)} pressed={shown} size={frame.button} className={shown ? PRESSED : QUIET} onClick={() => setShown(!shown)}>
                 <Code />
               </TooltipIconButton>
             )}
             <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true)} size={frame.button} className={cx(!source && QUIET)} />
-            {svg && !shown && (
-              <TooltipIconButton tooltip={D.large} size={frame.button} onClick={enlarge}>
-                <Expand />
-              </TooltipIconButton>
-            )}
+            {svg && !shown && <FullButton onClick={enlarge} />}
           </div>
         )}
       </div>

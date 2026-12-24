@@ -61,7 +61,8 @@ export function CodeBlock({
   const frame = LOOKS[look];
   const [open, setOpen] = useKept(keep);
   const count = code.split("\n").length;
-  const long = count > LONG_LINES;
+  // Folded sooner while it's written, or it would grow past the fold and drop back.
+  const long = count > (live ? FOLDED_LINES : LONG_LINES);
   // Folded, only the lines on show are drawn and coloured, so a huge block costs no more than a short one; while
   // find searches, all of them, cut to the fold, so they are found (find.tsx opens it to go to one).
   const searched = useFindSearching();
@@ -84,11 +85,11 @@ export function CodeBlock({
       <div className={cx("flex items-center", frame.head)}>
         {title ?? (
           <>
-            <Code className="size-icon-sm" />
+            <Code className="size-icon-sm shrink-0" />
             <span className="font-medium">{languageName(language)}</span>
           </>
         )}
-        {long && <span className="font-normal text-muted-foreground">{linesWords(count)}</span>}
+        {long && <span className="truncate font-normal text-muted-foreground">{linesWords(count)}</span>}
         <div className="ms-auto flex shrink-0 items-center">
           {reply && <CodeFile code={code} name={codeFileName(language, name)} size={frame.button} />}
           {reply && isPage(language, code) && (
@@ -102,7 +103,7 @@ export function CodeBlock({
             </TooltipIconButton>
           )}
           {!live && <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true, long ? count : undefined)} size={frame.button} />}
-          {paged && <FullView title="Preview" size={frame.button}><CodePage code={code} full /></FullView>}
+          {paged && <FullView title="Preview"><CodePage code={code} full /></FullView>}
         </div>
       </div>
       {paged ? <CodePage code={code} /> : <div className="relative">
@@ -111,7 +112,7 @@ export function CodeBlock({
         </pre>
         {long && !open && <div aria-hidden className={cx("pointer-events-none absolute inset-x-0 h-11.5", tail ? "top-0 bg-linear-to-b" : "bottom-0 bg-linear-to-t", frame.fade)} />}
       </div>}
-      {long && !paged && <ShowMore keep={keep} open={open} onOpen={setOpen} words={foldWords(open, count, tail)} />}
+      {long && !paged && <div className="flex border-t border-divider"><ShowMore keep={keep} open={open} onOpen={setOpen} words={foldWords(open, count, tail)} /></div>}
     </div>
   );
 }

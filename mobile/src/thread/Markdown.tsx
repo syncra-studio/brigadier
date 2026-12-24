@@ -280,15 +280,15 @@ function Pre({ node }: { node?: Node }) {
   const at = `${keep}:${chunk}:${node.position?.start.offset ?? 0}`;
   if (fence.kind === "preview") {
     return (
-      <Draft keep={at} icon={<RowIcon icon={Eye} />} title={fence.title} text={said} live={live}>
+      <Draft icon={<RowIcon icon={Eye} />} title={fence.title} text={said} live={live}>
         <View style={st.preview}>
           <Markdown text={said} style={base} keep={at} streaming={live} />
         </View>
       </Draft>
     );
   }
-  if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} base={base} keep={at} /> : <MessageFrame />;
-  if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} base={base} keep={at} live={live} />;
+  if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} base={base} /> : <MessageFrame />;
+  if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} base={base} live={live} />;
   if (fence.kind === "diagram") return <Diagram code={said} keep={at} live={live} />;
   if (fence.kind === "math") return <DisplayFormula tex={said} live={live} />;
   return <CodeBlock code={said} language={language} title={fence.title} keep={at} live={live} reply />;

@@ -66,7 +66,7 @@ export function SeenRow({ keep, members }: { keep: string; members: readonly Ite
         <Words verb={words} live={live} />
       </Toggle>
       {open && pictures.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.strip} contentContainerStyle={{ gap: space(1) }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.strip} contentContainerStyle={{ gap: space(2) }}>
           {pictures.map((picture) => (
             <Seen key={picture.attachment} picture={picture} set={pictures} onGone={() => setGone((was) => [...was, picture.attachment])} />
           ))}

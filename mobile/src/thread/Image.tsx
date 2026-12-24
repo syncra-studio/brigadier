@@ -10,7 +10,7 @@ import { ActivityIndicator, Alert, FlatList, Image as Native, type ImageStyle, M
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { imageWidthBucket } from "../../../app/shared/markdown";
+import { PICTURE_HIGH } from "../../../app/shared/markdown";
 import { ArrowUpRight as ShareIcon, Copy, Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass, ToastLayer } from "../Glass";
 import { macNow } from "../link";
@@ -98,6 +98,8 @@ export function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
   return { uri, from, failed, retry };
 }
 
+// Kept, so one scrolled back into view has its room at once.
+const shapes = new Map<string, number>();
 /** An image in the thread or composer: loads from disk cache or Mac with spinner + retry, tap opens full-screen Viewer. */
 export const ThreadImage = memo(function ThreadImage({
   set,
@@ -109,9 +111,9 @@ export const ThreadImage = memo(function ThreadImage({
   const { uri, from, failed, retry } = usePicture(picture);
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false);
-  const [shape, setShape] = useState<number | null>(null);
+  const [shape, setShape] = useState(() => shapes.get(picture.attachment) ?? null);
   useEffect(() => setBroken(false), [uri]);
-  const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: { full: "100%" as const, wide: space(120), narrow: space(100) }[imageWidthBucket(shape)] }] : style;
+  const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: PICTURE_HIGH * shape }] : style;
 
   if (failed || broken) {
     return (
@@ -144,7 +146,15 @@ export const ThreadImage = memo(function ThreadImage({
           style={{ width: "100%", height: "100%" }}
           resizeMode={whole ? "contain" : "cover"}
           onError={() => setBroken(true)}
-          onLoad={fit ? (e) => setShape(e.nativeEvent.source.width / e.nativeEvent.source.height || null) : undefined}
+          onLoad={
+            fit
+              ? ({ nativeEvent: { source } }) => {
+                  const shape = source.width / source.height || null;
+                  if (shape) shapes.set(picture.attachment, shape);
+                  setShape(shape);
+                }
+              : undefined
+          }
         />
       </Pressable>
       {open ? <Viewer images={images} index={Math.max(0, images.findIndex((each) => each.attachment === picture.attachment))} onClose={() => setOpen(false)} /> : null}

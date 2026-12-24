@@ -8,16 +8,18 @@ import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withS
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type JsxAST, parse, Rect, Svg, SvgAst, type XmlAST } from "react-native-svg";
 import { COPY_PICTURE, copyWords, DRAWING_DIAGRAM, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
-import { DRAW_WORDS as D } from "../../../app/shared/draw";
 import { fixedColors } from "../../../app/shared/markdown";
-import { CopyButton, ToggleIconButton } from "../Button";
 import { haptic } from "../haptics";
 import { color, diagram, fontWeight, mono, space } from "../theme";
-import { ArrowUpRight, Check, Code, Copy, Expand, ImageSquare, Nodes, X } from "../../../app/ui/src/icons";
+import { ArrowUpRight, Check, Code, Copy, ImageSquare, Nodes, X } from "../../../app/ui/src/icons";
+import { CodeBlock } from "./Code";
+import { FullButton } from "./Full";
 import { asFile, Round } from "./Image";
-import { RowIcon, useKept } from "./rows/parts";
+import { RowIcon } from "./rows/parts";
 
 const FONT = 16;
+/** The most a drawing takes in the chat, 272 with its head. */
+const HIGH = space(52);
 /** The enlarged diagram's ✕ bar, in points. */
 const BAR = 64;
 
@@ -71,7 +73,7 @@ function draw(code: string, keep: string): Drawn {
   return drawn.get(at)!;
 }
 
-/** The desktop's thread/diagram.tsx: a Mermaid fence drawn on the code card once it's written (`live` over), its code a tap away, copy and enlarge [D53]. */
+/** The desktop's thread/diagram.tsx: a Mermaid fence drawn on the code card once it's written (`live` over), small; a press opens it whole, where its code, Copy and Share are [D53]. */
 export function Diagram({ code, keep, live }: { code: string; keep: string; live: boolean }) {
   if (live)
     return (
@@ -89,66 +91,29 @@ export function Diagram({ code, keep, live }: { code: string; keep: string; live
 }
 
 function Finished({ code, keep }: { code: string; keep: string }) {
-  const [shown, setShown] = useKept(`${keep}:source`);
   const [big, setBig] = useState(false);
-  const [taking, setTaking] = useState<"copy" | "share" | null>(null);
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
   const done = useMemo(() => draw(code, keep), [code, keep]);
-  const error = "error" in done ? done.error : null;
-  const taken = async (png: string) => {
-    setTaking(null);
-    if (taking === "share") return asFile(`data:image/png;base64,${png}`, (file) => Share.share({ url: file.uri }), "diagram.png");
-    await Clipboard.setImageAsync(png);
-    clearTimeout(timer.current);
-    haptic.success();
-    setCopied(true);
-    AccessibilityInfo.announceForAccessibility(copyWords(true));
-    timer.current = setTimeout(() => setCopied(false), 3000);
-  };
+  if ("error" in done)
+    return (
+      <View style={{ gap: space(2) }}>
+        <CodeBlock code={code} language="mermaid" keep={keep} live={false} reply />
+        <Text style={st.error}>{done.error}</Text>
+      </View>
+    );
   return (
     <View style={st.card}>
       <View style={st.head}>
         <RowIcon icon={Nodes} tint={color.chatForeground} />
         <Text style={st.name}>{languageName("mermaid")}</Text>
-        <View style={st.buttons}>
-          {!error ? (
-            <ToggleIconButton label={sourceWords(shown)} on={shown} size="code" onPress={() => setShown(!shown)}>
-              <RowIcon icon={Code} tint={shown ? color.foreground : color.chatForeground} />
-            </ToggleIconButton>
-          ) : null}
-          {!error && !shown ? (
-            <>
-              <ToggleIconButton label={copied ? copyWords(true) : COPY_PICTURE} on={false} size="code" onPress={() => setTaking("copy")}>
-                <RowIcon icon={copied ? Check : ImageSquare} tint={color.chatForeground} />
-              </ToggleIconButton>
-              <ToggleIconButton label="Share" on={false} size="code" onPress={() => setTaking("share")}>
-                <RowIcon icon={ArrowUpRight} tint={color.chatForeground} />
-              </ToggleIconButton>
-              <ToggleIconButton label={D.large} on={false} size="code" onPress={() => setBig(true)}>
-                <RowIcon icon={Expand} tint={color.chatForeground} />
-              </ToggleIconButton>
-            </>
-          ) : null}
-          <CopyButton text={code} copied={copyWords(true)} size="code" />
-        </View>
+        <View style={st.end}><FullButton onPress={() => setBig(true)} /></View>
       </View>
-      {error ? <Text style={st.error}>{error}</Text> : null}
-      {"error" in done || shown ? (
-        <ScrollView horizontal contentContainerStyle={st.pre}>
-          <Text style={st.code} selectable>{code}</Text>
-        </ScrollView>
-      ) : (
-        <Pressable accessibilityRole="imagebutton" accessibilityLabel={D.large} onPress={() => setBig(true)} style={st.drawing}>
-          {/* The height is worked out from the whole width before `maxWidth` narrows it: held to the chart's own. */}
-          <View style={{ width: "100%", maxWidth: done.width, maxHeight: done.height, aspectRatio: done.width / done.height }}>
-            <SvgAst ast={done.ast} override={{ width: "100%", height: "100%" }} />
-          </View>
-        </Pressable>
-      )}
-      {taking && "ast" in done && done.ast ? <Picture {...done} ast={done.ast} onDrawn={(png) => void taken(png).catch(() => undefined)} /> : null}
-      {big && "ast" in done ? <Enlarged {...done} code={code} onClose={() => setBig(false)} /> : null}
+      <Pressable accessible={false} onPress={() => setBig(true)} style={st.drawing}>
+        {/* The height is worked out from the whole width before `maxWidth` narrows it: held to the drawing's own. */}
+        <View style={{ width: "100%", maxWidth: Math.min(done.width, (HIGH * done.width) / done.height), maxHeight: Math.min(done.height, HIGH), aspectRatio: done.width / done.height }}>
+          <SvgAst ast={done.ast} override={{ width: "100%", height: "100%" }} />
+        </View>
+      </Pressable>
+      {big ? <Enlarged {...done} code={code} onClose={() => setBig(false)} /> : null}
     </View>
   );
 }
@@ -173,11 +138,30 @@ function Picture({ ast, width, height, onDrawn }: { ast: JsxAST; width: number; 
 }
 
 /**
- * Full-screen diagram viewer with pinch-to-zoom, double-tap zoom, finger-tracking swipe-down dismiss, and Copy Mermaid.
+ * Full-screen diagram viewer with pinch-to-zoom, double-tap zoom, finger-tracking swipe-down dismiss, and what can be
+ * done with a diagram: its code shown, copied as a picture or its code, shared.
  */
 function Enlarged({ ast, width, height, code, onClose }: { ast: JsxAST | null; width: number; height: number; code: string; onClose: () => void }) {
   const screen = useWindowDimensions();
   const fit = Math.min((screen.width - 4 * space(4)) / width, (screen.height - 4 * space(4) - 2 * BAR) / height);
+  // Laid out near its own size and scaled down to fit, so a zoomed one's words stay sharp.
+  const drawnAt = Math.max(fit, Math.min(1, MOST / Math.max(width, height)));
+  const near = Math.max(5, 2 / fit);
+  const [shown, setShown] = useState(false);
+  const [taking, setTaking] = useState<"copy" | "share" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const taken = async (png: string) => {
+    setTaking(null);
+    if (taking === "share") return asFile(`data:image/png;base64,${png}`, (file) => Share.share({ url: file.uri }), "diagram.png");
+    await Clipboard.setImageAsync(png);
+    clearTimeout(timer.current);
+    haptic.success();
+    setCopied(true);
+    AccessibilityInfo.announceForAccessibility(copyWords(true));
+    timer.current = setTimeout(() => setCopied(false), 3000);
+  };
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const tx = useSharedValue(0);
@@ -187,7 +171,7 @@ function Enlarged({ ast, width, height, code, onClose }: { ast: JsxAST | null; w
   const dragY = useSharedValue(0);
 
   const pinch = Gesture.Pinch()
-    .onUpdate((e) => { scale.value = Math.max(1, Math.min(5, savedScale.value * e.scale)); })
+    .onUpdate((e) => { scale.value = Math.max(1, Math.min(near, savedScale.value * e.scale)); })
     .onEnd(() => {
       if (scale.value <= 1.05) {
         scale.value = withSpring(1);
@@ -223,7 +207,7 @@ function Enlarged({ ast, width, height, code, onClose }: { ast: JsxAST | null; w
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
     .onEnd(() => {
-      const next = savedScale.value > 1.05 ? 1 : 2.2;
+      const next = savedScale.value > 1.05 ? 1 : Math.max(2.2, 1 / fit);
       scale.value = withSpring(next);
       tx.value = withSpring(0);
       ty.value = withSpring(0);
@@ -232,22 +216,41 @@ function Enlarged({ ast, width, height, code, onClose }: { ast: JsxAST | null; w
       savedTy.value = 0;
     });
   const bgStyle = useAnimatedStyle(() => ({ opacity: interpolate(Math.max(0, dragY.value), [0, 260], [1, 0.1], "clamp") }));
-  const cardStyle = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }] }));
+  const cardStyle = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: (scale.value * fit) / drawnAt }] }));
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={onClose}>
       <GestureHandlerRootView style={{ flex: 1 }}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color.imageViewer }, bgStyle]} />
-        <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
-          <View style={st.whole}>
-            <Animated.View style={[st.sheet, cardStyle]}>
-              <SvgAst ast={ast} override={{ width: width * fit, height: height * fit }} />
-            </Animated.View>
-          </View>
-        </GestureDetector>
+        {shown ? (
+          <SafeAreaView style={{ flex: 1, paddingTop: BAR }}>
+            <ScrollView contentContainerStyle={st.source}>
+              <ScrollView horizontal><Text style={st.code} selectable>{code}</Text></ScrollView>
+            </ScrollView>
+          </SafeAreaView>
+        ) : (
+          <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
+            <View style={st.whole}>
+              <Animated.View style={[st.sheet, { padding: (space(4) * drawnAt) / fit, borderRadius: (14 * drawnAt) / fit }, cardStyle]}>
+                <SvgAst ast={ast} override={{ width: width * drawnAt, height: height * drawnAt }} />
+              </Animated.View>
+            </View>
+          </GestureDetector>
+        )}
+        {taking && ast ? <Picture ast={ast} width={width} height={height} onDrawn={(png) => void taken(png).catch(() => undefined)} /> : null}
         <SafeAreaView edges={["top", "left", "right"]} style={st.bar} pointerEvents="box-none">
           <Round icon={X} label="Close" onPress={onClose} />
-          <Round icon={Copy} label="Copy diagram source" onPress={() => { void Clipboard.setStringAsync(code); void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); }} />
+          <View style={st.tools}>
+            <Round icon={shown ? Nodes : Code} label={sourceWords(shown)} onPress={() => setShown(!shown)} />
+            {shown ? (
+              <Round icon={Copy} label="Copy diagram source" onPress={() => { void Clipboard.setStringAsync(code); void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); }} />
+            ) : (
+              <>
+                <Round icon={copied ? Check : ImageSquare} label={copied ? copyWords(true) : COPY_PICTURE} onPress={() => setTaking("copy")} />
+                <Round icon={ArrowUpRight} label="Share" onPress={() => setTaking("share")} />
+              </>
+            )}
+          </View>
         </SafeAreaView>
       </GestureHandlerRootView>
     </Modal>
@@ -258,15 +261,16 @@ const st = StyleSheet.create({
   card: { overflow: "hidden", borderRadius: 14, backgroundColor: color.codeCard },
   head: { flexDirection: "row", alignItems: "center", height: 44, gap: space(2), paddingStart: space(4), paddingEnd: space(1) },
   name: { fontSize: 15, flexShrink: 1, fontWeight: fontWeight.medium, color: color.chatForeground },
-  buttons: { flexDirection: "row", alignItems: "center", marginStart: "auto" },
-  pre: { paddingHorizontal: space(4), paddingBottom: space(3) },
+  end: { marginStart: "auto" },
+  tools: { flexDirection: "row", gap: space(2) },
+  source: { padding: space(4) },
   code: { fontSize: 13, lineHeight: 20, fontFamily: mono, color: color.chatForeground },
-  error: { fontSize: 13, color: color.destructive, paddingHorizontal: space(4), paddingBottom: space(2) },
+  error: { fontSize: 13, color: color.destructive },
   drawing: { alignItems: "center", justifyContent: "center", paddingHorizontal: space(4), paddingBottom: space(4) },
   // The room held for a diagram while it's written.
-  coming: { minHeight: space(48) },
+  coming: { minHeight: space(30) },
   comingWords: { fontSize: 13, color: color.mutedForeground },
-  sheet: { padding: space(4), borderRadius: 14, backgroundColor: color.codeCard },
+  sheet: { backgroundColor: color.codeCard },
   unseen: { position: "absolute", top: "100%", left: 0 },
   whole: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
   bar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space(4), paddingTop: space(2) },
