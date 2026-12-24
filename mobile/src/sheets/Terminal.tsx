@@ -452,14 +452,14 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
                 onKeyPress={({ nativeEvent }) => nativeEvent.key === "Backspace" && held.current.caret === 0 && type("\x7f")}
                 onSubmitEditing={() => type("\r")}
                 submitBehavior="submit"
-                autoCapitalize="none"
-                autoCorrect={false}
-                spellCheck={false}
+                autoCapitalize="none" autoCorrect={false} spellCheck={false}
                 keyboardType="ascii-capable"
                 returnKeyType="send"
                 smartInsertDelete={false}
               />
               <Text style={st.hint} numberOfLines={1} pointerEvents="none" accessible={false}>{`Type into ${name}…`}</Text>
+              {/* Takes every touch, so a double tap or a hold never selects the text kept unseen. */}
+              <Pressable accessible={false} disabled={!open} onPress={() => input.current?.focus()} style={StyleSheet.absoluteFill} />
             </View>
           </View>
         </KeyboardAvoidingView>

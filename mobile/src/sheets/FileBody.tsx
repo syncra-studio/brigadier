@@ -3,7 +3,7 @@
 // and for one with none (a document, a sound, an archive) what it is, with Open (iOS's QuickLook, which plays and
 // previews) and Share. Its text is found in with a bar in its sheet's foot (`useFileFind`). Phone-only: a table shows
 // its first rows alone, and an HTML file only its code.
-import { type ContextType, type ReactNode, useCallback, useContext, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { type ContextType, type ReactNode, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { baseName, FILE_WORDS, fileKind, formatBytes, IMAGE_FILE, TABLE_FILE } from "../../../app/shared/files";
 import { lower, positions } from "../../../app/shared/find";
@@ -79,17 +79,20 @@ export function useFileFind() {
 }
 type FileFind = ReturnType<typeof useFileFind>;
 
-/** `shut`: one `source` wouldn't read as that same file (a plain folder, a worker's edit folder), which only says so. `onClose` shuts its sheet once it's asked about. `pk`: the computer it's on, by default the one in front as it opens. */
-export function FileBody({ id, pk: opened, path, line, shut, find, onClose }: { id: string; pk?: string; path: string; line?: number; shut?: boolean; find?: FileFind; onClose: () => void }) {
+/** `shut`: one `source` wouldn't read as that same file (a plain folder, a worker's edit folder), which only says so. `onClose` shuts its sheet once it's asked about. `pk`: the computer it's on, by default the one in front as it opens. `pull`: counts its sheet's pulls, each reading it again; `onRead`: it was read. */
+export function FileBody({ id, pk: opened, path, line, shut, pull = 0, onRead, find, onClose }: { id: string; pk?: string; path: string; line?: number; shut?: boolean; pull?: number; onRead?: () => void; find?: FileFind; onClose: () => void }) {
   const [pk] = useState(() => opened ?? macNow());
   // A worker's files open over its lead's thread, which has no message of the worker's to ask in.
   const asks = useThreadSession().id === id;
   const [got, setGot] = useState<Got | null>(null);
   const [tries, setTries] = useState(0);
+  const pulled = useRef(pull);
   useEffect(() => {
     if (shut) return;
     let live = true;
-    setGot(null);
+    // Pulled, its text stays till the new one is read; a picture is drawn again only from none.
+    if (pulled.current === pull || IMAGE_FILE.test(path)) setGot(null);
+    pulled.current = pull;
     const read: Promise<Got> = IMAGE_FILE.test(path)
       ? readView(["attach", id, "view", path], pk).then((reply) => (reply.ok ? (forgetImage(id, reply.id, "", pk), { image: String(reply.id) }) : { error: FILE_WORDS.failed, detail: failure(reply) }))
       : readView(["source", id, "file", path], pk).then((reply) => {
@@ -98,9 +101,9 @@ export function FileBody({ id, pk: opened, path, line, shut, find, onClose }: { 
           if (gone) return { error: FILE_WORDS.gone, detail: FILE_WORDS.goneDetail };
           return typeof text !== "string" || DOCUMENT.test(path) ? { size } : { code: text.slice(0, MOST), size, cut: truncated || text.length > MOST };
         });
-    void read.catch((e) => ({ error: FILE_WORDS.failed, detail: String(e?.message ?? e) })).then((next) => live && setGot(next));
+    void read.catch((e) => ({ error: FILE_WORDS.failed, detail: String(e?.message ?? e) })).then((next) => live && (setGot(next), onRead?.()));
     return () => void (live = false);
-  }, [id, path, shut, tries, pk]);
+  }, [id, path, shut, tries, pk, pull]); // eslint-disable-line react-hooks/exhaustive-deps
   if (shut) return <Text style={st.note}>This file opens only on the computer.</Text>;
   if (!got) return <Spinning words={FILE_WORDS.opening} />;
   if ("error" in got)

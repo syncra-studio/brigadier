@@ -2,6 +2,7 @@
 // (app/shared/sidebar.ts): All spaces first while it's on, then one slide a space, each computer's spaces in turn. A slide is New chat, its pinned over a hairline,
 // its Pull requests and Scheduled, its folders, then its chats as its view has them (the Inbox view by what needs you,
 // works and is quiet, or the Projects view with Chats and each project a group), Snoozed and Archived at its foot.
+import { unmarked } from "../../../app/shared/find";
 import { attentionOf, isHelper, needsYou } from "../../../app/shared/rows";
 import { rankRuns } from "../../../app/shared/live-folders";
 import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
@@ -148,7 +149,7 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
       .filter((hit) => !seen.has(`${hit.mac}:${hit.id}`))
       .flatMap((hit) => {
         const row = byId.get(`${hit.mac}:${hit.id}`);
-        return row && found(row) ? [{ kind: "row" as const, row, indent: 0, badged: true, dim: Boolean(row.archived), snippet: hit.snippet }] : [];
+        return row && found(row) ? [{ kind: "row" as const, row, indent: 0, badged: true, dim: Boolean(row.archived), snippet: unmarked(hit.snippet) || hit.snippet }] : [];
       });
     const sections: Section[] = [];
     if (titled.length) sections.push({ key: "found", title: "Chats", open: true, noFold: true, data: titled.map((row) => ({ kind: "row", row, indent: 0, badged: true, dim: Boolean(row.archived) })) });
