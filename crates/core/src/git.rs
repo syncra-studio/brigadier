@@ -11,6 +11,7 @@ use std::io;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
@@ -126,6 +127,13 @@ fn plain_in(folder: &Path) -> io::Result<Checkout> {
     })
 }
 
+const NOT_REPO: &str = "This folder isn't a git repository.";
+
+/// Whether `at` failed only because the folder is in no repository.
+pub fn not_repo(e: &io::Error) -> bool {
+    e.to_string() == NOT_REPO
+}
+
 /// The checkout in `folder`, as `checkout` finds it.
 pub fn at(data: &Path, folder: &Path) -> io::Result<Checkout> {
     if !folder.is_dir() {
@@ -136,11 +144,17 @@ pub fn at(data: &Path, folder: &Path) -> io::Result<Checkout> {
         ));
     }
     let never = AtomicBool::new(false);
-    let out = read(
-        folder,
-        &["rev-parse", "--show-toplevel", "--absolute-git-dir"],
-        &never,
-    )?;
+    let mut command = worktrees::command(folder);
+    // English, so "not a git repository" is read whatever the user's language.
+    command.env("LC_ALL", "C");
+    let args = ["rev-parse", "--show-toplevel", "--absolute-git-dir"];
+    // "(or any": a broken worktree's own "not a git repository: <path>" keeps its reason.
+    let out = read_by(command, &args, &never).map_err(|e| {
+        match e.to_string().contains("not a git repository (or any") {
+            true => io::Error::other(NOT_REPO),
+            false => e,
+        }
+    })?;
     let text = String::from_utf8(out).map_err(io::Error::other)?;
     match text.lines().collect::<Vec<_>>()[..] {
         [root, git_dir] => {
@@ -186,7 +200,10 @@ pub fn folder(data: &Path, target: &Target) -> io::Result<PathBuf> {
 /// A read-only git in `dir`, ended early by `stop`: it takes no optional lock (so never the index
 /// lock from under the agent's own git), and paths are read literally, never as patterns.
 pub(crate) fn read(dir: &Path, args: &[&str], stop: &AtomicBool) -> io::Result<Vec<u8>> {
-    let mut command = worktrees::command(dir);
+    read_by(worktrees::command(dir), args, stop)
+}
+
+fn read_by(mut command: Command, args: &[&str], stop: &AtomicBool) -> io::Result<Vec<u8>> {
     command
         .env("GIT_LITERAL_PATHSPECS", "1")
         .env("GIT_OPTIONAL_LOCKS", "0")

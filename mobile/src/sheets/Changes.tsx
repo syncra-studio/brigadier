@@ -50,6 +50,8 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
   const [prError, setPrError] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>(first ?? "last");
   const [review, setReview] = useState<Review | null>(null);
+  // No git in its folder: the review's own line says so, with no branch, base or pull request rows. Kept as scopes change.
+  const [plain, setPlain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   // The file it opens on, till a read has it or it is sought no further.
@@ -96,6 +98,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
         if (!reply.ok) return setError(failure(reply));
         setError(null);
         setReview(reply.review);
+        setPlain(Boolean(reply.review.plain));
         const found = target === null ? undefined : (reply.review as Review).files.find((each) => each.path === target);
         if (found) (setFile(found), setTarget(null));
         else if (target !== null && captured(scope)) show("uncommitted");
@@ -129,13 +132,13 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
   return (
     // One sheet throughout, its file's diff in place of the list: a sheet can't give way to another as it goes.
     <Sheet title="Changes" onClose={onClose}>
-      {repos.folder ? null : <Branches id={id} onChanged={again} onCompare={() => (setPrSource(false), show("branch"))} />}
+      {repos.folder || plain ? null : <Branches id={id} onChanged={again} onCompare={() => (setPrSource(false), show("branch"))} />}
       {prSource ? <>
         <Select label="Pull request" value={sourcePr?.ref ?? ""} options={[{ value: "", label: "Choose a pull request" }, ...prs.map((pr) => ({ value: pr.ref, label: `#${pr.number} ${pr.head} → ${pr.base}` }))]} onChange={(ref) => setSourcePr(prs.find((pr) => pr.ref === ref) ?? null)} />
         {sourcePr ? <PrFiles key={sourcePr.ref} id={id} target={sourcePr.ref} toAgent /> : <Text style={sheet.muted}>{prs.length ? "Choose a pull request to review its files." : "No open pull requests."}</Text>}
         {prError ? <ErrorState summary={prError} onRetry={findPrs} /> : null}
       </> : picking ? <Repos {...repos} onPick={pickRepo} onRetry={again} /> : <>
-      {repos.folder ? <Back title="All repos" onPress={() => pickRepo(null)} /> : <Update id={id} onAsked={onClose} onUpdated={again} />}
+      {repos.folder ? <Back title="All repos" onPress={() => pickRepo(null)} /> : plain ? null : <Update id={id} onAsked={onClose} onUpdated={again} />}
       {repo ? <Text style={group.heading}>{repo}</Text> : null}
       <View style={st.tab}>
         <View style={st.top}>
@@ -165,14 +168,14 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
         )}
       </View>
       </>}
-      <Card>
+      {plain && !prSource ? null : <Card>
         <ListRow icon={icon(Branch)} title={prSource ? "Review this chat's changes" : "Review a pull request"} line={prSource ? undefined : "Open ones on this repository"} end={chevron} onPress={() => {
           setPrSource(!prSource);
           setSourcePr(null);
           setPrError(null);
           if (!prSource) findPrs();
         }} />
-      </Card>
+      </Card>}
     </Sheet>
   );
 }
