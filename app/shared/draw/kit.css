@@ -368,9 +368,13 @@ label.field:has(> *) {
   min-inline-size: 0;
   flex: 1 1 calc(var(--spacing) * 24);
 }
-.field > :is(select, textarea, .segmented, input:not([type="checkbox"], [type="radio"], [type="color"])) {
+.field > :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="color"])) {
   inline-size: auto;
   flex: 2 1 calc(var(--spacing) * 36);
+}
+/* Under its label before its own choices would wrap. */
+.field > .segmented {
+  flex: 2 1 auto;
 }
 .field > output {
   min-inline-size: calc(var(--spacing) * 5);

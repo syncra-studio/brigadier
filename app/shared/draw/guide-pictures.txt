@@ -19,8 +19,8 @@ First look at the pictures: how many, what shape, what the user wants from them.
   size. A press on the picture opens it, on the words chooses. Name the one you would take.
 
 Look
-- Screenshots and art whole: object-fit: contain, or their own shape. Photos may be cropped to one shape: aspect-ratio: 4 / 3
-  and object-fit: cover, so rows line up.
+- A few screenshots or pieces of art: whole, object-fit: contain or their own shape. Photos, and many of anything: one shape,
+  the one most of them have, with object-fit: cover, so rows line up with no bars beside a picture.
 - One row, one shape: a wide one among square ones is cropped like them, so none looks lost. The large view shows it whole.
 - Always give an aspect-ratio (or width and height), so nothing jumps while they load. Words under a picture: a name in
   <figcaption>, or none when there are many; the large view shows it.

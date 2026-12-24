@@ -10,7 +10,7 @@ import { liveLine } from "../../../../app/shared/session/turn";
 import type { Item } from "../../../../app/shared/thread";
 import type { DrawingHandle } from "../../../modules/drawing";
 import { Expand } from "../../../../app/ui/src/icons";
-import { DialogButton, ToggleIconButton } from "../../Button";
+import { DialogButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
 import { Card } from "../../kit";
 import { macNow } from "../../link";
@@ -23,7 +23,7 @@ import { DrawingPage, heightOf, Room, tell } from "../drawing-page";
 import { usePicture } from "../Image";
 import { useThreadSession } from "../session-context";
 import { AnsweredCard } from "./drawing-answer";
-import { ErrorLine, Live, RowIcon, s } from "./parts";
+import { ErrorLine, Live, s } from "./parts";
 
 const LOST = "Your answer may not have reached your computer";
 
@@ -136,7 +136,7 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   const head = (
     <View style={d.head}>
       <Text accessibilityRole="header" style={d.title}>{title}</Text>
-      {rev > 0 && session && <ToggleIconButton label={D.large} on={false} size="xs" onPress={() => setFull(true)}><RowIcon icon={Expand} /></ToggleIconButton>}
+      {rev > 0 && session && <View style={d.full}><DialogButton title={D.large} variant="ghost" size="sm" Icon={Expand} onPress={() => setFull(true)} /></View>}
     </View>
   );
   if (!ask) {
@@ -186,6 +186,8 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
 const d = StyleSheet.create({
   reply: { paddingVertical: space(1.5), gap: space(2.5) },
   head: { flexDirection: "row", alignItems: "flex-start", gap: space(4) },
+  // Its touch capsule reaches past the title's line and the page's edge, so its words line up with both.
+  full: { marginVertical: -space(1), marginEnd: -space(2.5) },
   title: { ...text.base, flex: 1, fontWeight: fontWeight.medium, color: color.foreground },
   failed: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(2) },
   box: { padding: space(4), gap: space(3) },

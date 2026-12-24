@@ -6,7 +6,6 @@ import { liveLine } from "../../../shared/session/turn";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
-import { TooltipIconButton } from "../components/icon-button";
 import { viewImage } from "../components/image-viewer";
 import { SettingsCard } from "../components/settings-card";
 import { useRowState } from "../daemon";
@@ -129,7 +128,7 @@ export function DrawingRow({ item }: Row) {
     setLarge(open);
   };
   const expand = rev > 0 && (
-    <TooltipIconButton tooltip={D.large} className="-my-1" onClick={() => show(true)}><Expand /></TooltipIconButton>
+    <Button variant="ghost" size="xs" className="-me-2 text-muted-foreground" onClick={() => show(true)}><Expand />{D.large}</Button>
   );
   const page = rev === 0 || !session ? <Room /> : (
     <DrawingFrame key={rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
