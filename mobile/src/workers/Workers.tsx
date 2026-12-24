@@ -1,12 +1,14 @@
 // A session's team as the desktop's Workers and Subagents tabs and strip (workers/{list,strip,subagents,live,view}.tsx)
-// [D80, D3010, D3041]: its own workers, at work first, each opening its thread here (read only, live) under its brief,
-// with Pause or Resume and End, a review's End review, its details and a field to message it; Pause all and End all
+// [D80, D3010, D3041]: its own workers, at work first, each opening its thread here (live) under its brief,
+// with Pause or Resume and End, a review's End review, its details and its composer; Pause all and End all
 // while two or more are on hand; then its agent CLI's own subagents, each opening its steps and answer here.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row as ListRow } from "../../../app/shared/rows";
+import { store } from "../../../app/shared/store";
 import type { Item, Session } from "../../../app/shared/thread";
 import { failure } from "../../../app/shared/session/run";
+import { messageTo } from "../../../app/shared/session/composer";
 import { duration, hhmm } from "../../../app/shared/words";
 import { ago, asWorker, familyOf, finished, onHand, pauseResumeTargets, reviewer, reviewerModel, reviewersOf, reviewTime, reviewWork, subagentItems, subagentOf, type Worker, workersOf, workerThread } from "../../../app/shared/workers";
 import { PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
@@ -14,14 +16,16 @@ import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { type Line as RowLine, lineMaker } from "../../../app/shared/lines";
 import { DialogButton } from "../Button";
 import { actOn, type How } from "./act";
-import { followSide, lists, side, sideOlder, thread } from "../mac/mac";
-import { ask, macNow } from "../link";
-import { forMac, newId } from "../compose/state";
+import { useLive } from "./live";
+import { followSide, lists, type Thread, thread } from "../mac/mac";
+import { macNow } from "../link";
+import { answering, overlay } from "../cards/answers";
+import { Composer } from "../compose/Composer";
 import { Card, group } from "../sheets/group";
-import { Line, Sheet, st } from "../sheets/Sheet";
+import { BAR, Line, Sheet, SheetScroll, st } from "../sheets/Sheet";
 import { color, radius, space, touch } from "../theme";
-import { CardInput } from "../thread/CardParts";
 import { Row } from "../thread/Row";
+import { SentBubbles } from "../thread/rows/message";
 import { SessionOfThread } from "../thread/session-context";
 import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
@@ -98,7 +102,7 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
   const shown = agents.find((each) => each.id === agent);
   if (shown) return <Subagent item={shown} onBack={() => setAgent(undefined)} onClose={onClose} />;
   const opened = family.find((worker) => worker.id === open);
-  if (opened) return <WorkerPage lead={id} worker={opened} onBack={() => setOpen(undefined)} onClose={onClose} />;
+  if (opened) return <WorkerPage key={opened.id} lead={id} worker={opened} onBack={() => setOpen(undefined)} onClose={onClose} />;
   const workers = all.filter((worker) => !reviewer(worker));
   // A review on hand sits in its worker's line, End review its only control; Pause all leaves a worker under review be.
   const { regular, reviewOf, ordered, resuming, toggled } = pauseResumeTargets(all);
@@ -197,19 +201,28 @@ const Act = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: IconT
 );
 
 /**
- * A worker's own thread, read only and live, as the desktop's WorkerView: its line, its brief, what routing picked, its
- * reviews in place with End review, its rows without what the reviews already show, and a field to message it
- * [D293]; its name opens its details. ‹ back to the list [mobile-fixes D7 D8]. Followed beside its lead's thread
- * while it's open, so the lead's stays live under it. Its newest rows, the earlier a tap away.
+ * A worker's own thread, live, as the desktop's WorkerView: its line, its brief, what routing picked, its reviews in
+ * place with End review, its rows without what the reviews already show, and the lead's own composer to message it and
+ * answer its asks [D293, D305]; its name opens its details. ‹ back to the list [mobile-fixes D7 D8]. Followed beside its
+ * lead's thread while it's open, so the lead's stays live under it. Its newest rows, the earlier a tap away.
  */
 function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: Worker; onBack: () => void; onClose: () => void }) {
-  useEffect(() => (followSide(worker.id), () => followSide(null)), [worker.id]);
-  const now = useSyncExternalStore(side.subscribe, side.get);
-  const session = now?.id === worker.id ? now.session : null;
-  const problem = now?.id === worker.id ? now.error : undefined;
+  const reviewers = useReviewers(worker.id);
+  // One thread streams beside the open one: its newest review's while one runs, which is what it waits on.
+  const reviewing = reviewers.findLast(onHand)?.id;
+  const following = reviewing ?? worker.id;
+  useEffect(() => followSide(following), [following]);
+  useEffect(() => () => followSide(null), []);
+  const { session: held, error: problem, retry, older } = useLive(worker.id, reviewing === undefined);
+  // An answer given here shows in its row at once, as the thread's.
+  const answers = useSyncExternalStore(answering.subscribe, () => answering.get().get(worker.id));
+  const session = useMemo(() => held && overlay(held), [held, answers]);
+  // The composer reads it as it reads the open thread: its own asks, turns and messages, never the lead's.
+  const [source] = useState(() => store<Thread | null>(null));
+  useLayoutEffect(() => source.set(session && { id: worker.id, status: "ready", session }), [source, worker.id, session]);
+  const composer = useMemo(() => <View style={styles.composer}><Composer id={worker.id} source={source} placeholder={messageTo(worker.name)} bar={AROUND} /></View>, [worker.id, worker.name, source]);
   const { busy, error, act } = useAct(lead);
   const [details, setDetails] = useState(false);
-  const reviewers = useReviewers(worker.id);
   const review = reviewers.find(onHand);
   const items = useMemo(() => (session ? workerThread(session.items, new Set(reviewers.map((each) => each.id))).rest : []), [session?.items, reviewers]);
   const { lines, toggle } = useLines(items, session);
@@ -224,9 +237,9 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
     return at < 0 ? lines.length : at;
   });
   // One placed before the rows drawn shows over the first of them: no review is left out.
-  const reviewsAt = (index: number) => reviewers.map((each, k) => (place[k] === index || (index === from && place[k] < from)) && <ReviewBlock key={each.id} reviewer={each} busy={busy.has(each.id)} onEnd={() => act("stop", [each.id], each.id)} />);
+  const reviewsAt = (index: number) => reviewers.map((each, k) => (place[k] === index || (index === from && place[k] < from)) && <ReviewBlock key={each.id} reviewer={each} follow={each.id === reviewing} busy={busy.has(each.id)} onEnd={() => act("stop", [each.id], each.id)} />);
   return (
-    <Sheet title={worker.name} follow onBack={details ? () => setDetails(false) : onBack} onClose={onClose} footer={details ? undefined : <WorkerMessage id={worker.id} name={worker.name} />}>
+    <Sheet title={worker.name} follow pin onBack={details ? () => setDetails(false) : onBack} onClose={onClose} footer={details ? undefined : composer}>
       <Card><WorkerLine worker={worker} review={review} busy={busy.has(worker.id)} onOpen={() => setDetails(!details)} onAct={(how, target) => act(how, [target], worker.id)} /></Card>
       <ErrorLine error={error} />
       {details ? (
@@ -236,24 +249,27 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
           {worker.brief ? <WorkerBrief text={worker.brief} /> : null}
           {worker.receipt ? <Text style={st.muted}>{worker.receipt}</Text> : null}
           {problem ? <ErrorLine error={problem === "not_found" ? "This worker is no longer on your computer." : "Couldn't open this worker."} /> : null}
-          {problem && problem !== "not_found" ? <DialogButton title="Try again" variant="soft" size="sm" onPress={() => followSide(worker.id)} /> : null}
-          {!session ? (
-            problem ? null : <Text style={st.muted}>Opening…</Text>
-          ) : (
-            <SessionOfThread.Provider value={ctx}>
-              <View>
-                {/* The rows held first, then older pages from the computer. */}
-                {from > 0 || session.before != null ? <Text accessibilityRole="button" style={styles.more} onPress={() => (from > 0 || sideOlder()) && setPages(pages + 1)}>Show earlier</Text> : null}
-                {lines.slice(from).map((line, at) => [reviewsAt(from + at), <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />])}
-                {reviewsAt(lines.length)}
-                {lines.length === 0 && reviewers.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : null}
-              </View>
-            </SessionOfThread.Provider>
-          )}
+          {problem && problem !== "not_found" ? <DialogButton title="Try again" variant="soft" size="sm" onPress={retry} /> : null}
+          <SessionOfThread.Provider value={ctx}>
+            <View>
+              {/* The rows held first, then older pages from the computer. */}
+              {from > 0 || session?.before != null ? <Text accessibilityRole="button" style={styles.more} onPress={() => (from > 0 || older()) && setPages(pages + 1)}>Show earlier</Text> : null}
+              {lines.slice(from).map((line, at) => [reviewsAt(from + at), <Row key={line.id} line={line} onToggle={toggle} session={worker.id} mac={macNow()} />])}
+              {session ? reviewsAt(lines.length) : problem ? null : <Text style={st.muted}>Opening…</Text>}
+              {session && lines.length === 0 && reviewers.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : null}
+              <Sent id={worker.id} session={session} tail={lines.at(-1)} />
+            </View>
+          </SessionOfThread.Provider>
         </>
       )}
     </Sheet>
   );
+}
+
+/** The messages on their way to it, one just sent brought into view. */
+function Sent(props: { id: string; session: Session | null; tail?: RowLine }) {
+  const scroll = useContext(SheetScroll);
+  return <SentBubbles {...props} onSent={() => requestAnimationFrame(() => scroll?.current?.scrollToEnd())} />;
 }
 
 /** A thread's rows as the sheet draws them, each group opening on its own. shortcut: the rows the phone holds (the newest page). */
@@ -299,16 +315,8 @@ function WorkerDetails({ worker }: { worker: Worker }) {
 }
 
 /** A review in its worker's thread: "Review by ‹model› · Reviewing for 1m 2s" and End review while it runs; under it its own rows. */
-function ReviewBlock({ reviewer, busy, onEnd }: { reviewer: Worker; busy: boolean; onEnd: () => void }) {
-  const [session, setSession] = useState<Session | null>(null);
-  // While it runs, at most once per PEEK_MS however often its row moves; once over, once more for how it went.
-  useEffect(() => {
-    let live = true;
-    void ask({ op: "peek", session: reviewer.id }).then((reply) => live && reply.ok && setSession(reply.session)).catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [reviewer.id, onHand(reviewer) ? Math.floor((reviewer.heardAt ?? 0) / PEEK_MS) : reviewer.kind]);
+function ReviewBlock({ reviewer, follow, busy, onEnd }: { reviewer: Worker; /** Its thread is the one streamed; else it's read as it starts and ends. */ follow: boolean; busy: boolean; onEnd: () => void }) {
+  const { session, error, retry } = useLive(reviewer.id, follow);
   const work = useMemo(() => reviewWork(session?.items ?? []), [session?.items]);
   const { lines, toggle } = useLines(work, session);
   const ctx = useMemo(() => ({ id: reviewer.id, mac: macNow(), session }), [reviewer.id, session]);
@@ -321,36 +329,11 @@ function ReviewBlock({ reviewer, busy, onEnd }: { reviewer: Worker; busy: boolea
         <Text style={[styles.reviewWords, styles.shrink]} numberOfLines={1}>{`Review by ${reviewerModel(reviewer)} · ${reviewTime(reviewer, now)}`}</Text>
         {live ? <DialogButton title="End review" Icon={X} variant="ghost" size="inline" disabled={busy} onPress={onEnd} /> : null}
       </View>
+      {error ? <ErrorLine error="Couldn't load this review." /> : null}
+      {error ? <DialogButton title="Try again" variant="soft" size="sm" onPress={retry} /> : null}
       <SessionOfThread.Provider value={ctx}>
         {lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} session={reviewer.id} mac={macNow()} />)}
       </SessionOfThread.Provider>
-    </View>
-  );
-}
-
-/** A message to the worker straight from its page, as the desktop's composer under it [D293]; refused, the words stay. */
-function WorkerMessage({ id, name }: { id: string; name: string }) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const send = () => {
-    const words = text.trim();
-    if (!words || sending) return;
-    setSending(true);
-    setError(null);
-    void forMac().run(["send", id, words, "--cid", newId()]).then((reply) => {
-      setSending(false);
-      if (!reply.ok) return setError(failure(reply));
-      setText("");
-    });
-  };
-  return (
-    <View style={styles.message}>
-      <ErrorLine error={error} />
-      <View style={styles.top}>
-        <CardInput label={`Message ${name}`} placeholder={`Message ${name}`} value={text} onChange={setText} marker={false} style={styles.shrink} />
-        <DialogButton title="Send" size="card" disabled={!text.trim()} busy={sending} onPress={send} />
-      </View>
     </View>
   );
 }
@@ -376,7 +359,8 @@ function Subagent({ item, onBack, onClose }: { item: Agent; onBack: () => void; 
 
 const SLOP = 4;
 const PAGE = 60;
-const PEEK_MS = 3000;
+// What a sheet takes of the screen's height round the composer: its bar, the gap over it, and the foot under it.
+const AROUND = BAR + 68;
 const NO_TURNS = new Map();
 const NO_WORK = new Map();
 
@@ -398,7 +382,8 @@ const styles = StyleSheet.create({
   part: { gap: space(1) },
   review: { gap: space(1), paddingVertical: space(2) },
   reviewWords: { fontSize: 14, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
-  message: { gap: space(1) },
+  // It has its own sides: the sheet's come off.
+  composer: { marginHorizontal: -16 },
   shrink: { flexShrink: 1, flex: 1 },
   time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
 });
