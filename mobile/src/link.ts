@@ -67,6 +67,8 @@ function make(pk: string) {
   let stream = -1;
   let received = 0;
   let heartbeat = 0;
+  /** When a ping last timed out behind an upload still leaving. */
+  let uploadedAt = 0;
   let silentRelay = false;
   let checking = false;
   const pending = new Set<number>();
@@ -235,7 +237,10 @@ function make(pk: string) {
       try {
         request({ op: "hello", proto: PROTO, build: Link.build, ping: true }, async (r) => {
           if (!current()) return;
-          const alone = r.error === "timeout" && silent() && !(await uploading(32_768)) && silent();
+          const late = r.error === "timeout" && silent();
+          if (late && (await uploading(32_768))) uploadedAt = Date.now();
+          // Its last bytes can sit in a slow network, the ping behind them, after all has left the phone: one more heartbeat.
+          const alone = late && Date.now() - uploadedAt > 20_000 && silent();
           if (!current()) return;
           checking = false;
           if (r.ok || (r.error === "timeout" && !alone)) {
