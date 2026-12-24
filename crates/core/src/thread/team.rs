@@ -22,7 +22,9 @@ impl Thread {
             return;
         }
         let row = match item["id"].as_str() {
-            Some("other_browser") => json!({"kind": "notice", "reason": "other-browser"}),
+            Some("other_browser") => {
+                json!({"kind": "notice", "reason": "other-browser", "feature": item["feature"]})
+            }
             Some("other_sim") => {
                 json!({"kind": "notice", "reason": "other-sim", "target": item["target"]})
             }

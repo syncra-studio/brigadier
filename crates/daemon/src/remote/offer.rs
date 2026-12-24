@@ -34,7 +34,9 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let fold = brigadier_core::fold(&dir, true).map_err(|_| REFUSED)?.fold;
     let card = fold.offers.get(id).ok_or(REFUSED)?;
     match card["offer"]["feature"].as_str().ok_or(REFUSED)? {
-        "awake" | "browser" | "connectors" => Ok(fresh::power("settings", args)),
+        "awake" | "browser" | "browser-links" | "browser-local" | "connectors" => {
+            Ok(fresh::power("settings", args))
+        }
         "overnight" => Ok(fresh::power("overnight", args)),
         "pin" | "folder" => Ok(fresh::signed(args)),
         // Only while no link is in its folder, as the phone's own note writes.

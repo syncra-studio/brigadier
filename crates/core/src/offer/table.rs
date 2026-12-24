@@ -83,8 +83,26 @@ pub static FEATURES: &[Feature] = &[
         id: "browser",
         title: "Let agents use Brigadier's browser",
         explain: "Agents open, read and check web pages in a tab beside the chat.",
-        when: "a page must be opened or checked and yours is the default browser",
+        when: "a page must be read, clicked or checked and you have only the user's default browser",
         steps: &[("browser-on", "Use Brigadier's browser")],
+        undo: "Undo",
+        ..SETUP
+    },
+    Feature {
+        id: "browser-links",
+        title: "Open web links in Brigadier's browser",
+        explain: "Links in answers, search results and pull requests open in a tab beside the chat.",
+        when: "the user wants web links from the chat beside it, and theirs open in another browser",
+        steps: &[("links-on", "Open web links here")],
+        undo: "Undo",
+        ..SETUP
+    },
+    Feature {
+        id: "browser-local",
+        title: "Open local pages in Brigadier's browser",
+        explain: "Sites running on this computer, such as a preview, open in a tab beside the chat.",
+        when: "the user wants the site you run beside the chat, and local pages open in another browser",
+        steps: &[("local-on", "Open local pages here")],
         undo: "Undo",
         ..SETUP
     },

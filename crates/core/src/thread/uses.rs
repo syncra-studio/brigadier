@@ -24,7 +24,7 @@ const ASIDE: [&str; 12] = [
 
 /// What a step's `brigadier browser|computer|sim <verb> …` uses, where a command starts: never as
 /// another command's words (a grep for it).
-pub(super) fn uses(step: &Value) -> Option<Value> {
+pub fn uses(step: &Value) -> Option<Value> {
     let line = (step["command"].as_str()).or_else(|| step["input"].as_str())?;
     (line.match_indices("brigadier")).find_map(|(at, name)| {
         let mut before = &line[..at];

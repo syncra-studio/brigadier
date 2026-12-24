@@ -7,6 +7,7 @@ mod go;
 mod guide;
 mod log;
 mod press;
+mod reason;
 mod setup;
 mod signs;
 
@@ -210,6 +211,9 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
         return Err(format!("{why} Do without it."));
     }
     let (target, name) = aim(data, f, target)?;
+    if f.id == "browser-import" && elsewhere(data) {
+        return Err("Agents don't use Brigadier's browser here, so sign-ins there help nothing yet. If the task needs a page read, clicked or checked, `brigadier offer browser` first.".into());
+    }
     // A worker has no chat of its own with the user: what its task needs shows in its lead's.
     let chat = crate::workers::place(data, me).0;
     if chat != me && !f.setup {
@@ -311,17 +315,20 @@ fn standing<'a>(
     })
 }
 
-/// The card in the words of what it does, when its server or extension is here already: turns it on
-/// or signs in to it, not adds it.
+/// The card with its server's or extension's own logo, and in the words of what it does when that's here
+/// already: turns it on or signs in to it, not adds it.
 fn here(data: &Path, mut offer: Value) -> Value {
     let target = offer["target"].as_str().unwrap_or("");
+    let entry = (offer["feature"] == "extension")
+        .then(|| setup::entry(data, target))
+        .flatten();
     let item = match offer["feature"].as_str() {
         Some("mcp") => setup::server(data, target),
-        Some("extension") => {
-            setup::entry(data, target).and_then(|e| setup::held(data, &e["installed"]))
-        }
-        _ => None,
+        _ => (entry.as_ref()).and_then(|e| setup::held(data, &e["installed"])),
     };
+    if let Some(it) = entry.as_ref().or(item.as_ref()) {
+        offer["mark"] = crate::plugins::mark(data, it);
+    }
     let (Some(item), Some(sign_in)) = (item, find("mcp")) else {
         return offer;
     };
@@ -341,8 +348,24 @@ fn here(data: &Path, mut offer: Value) -> Value {
     offer
 }
 
+/// Whether agents browse outside Brigadier's browser.
+fn elsewhere(data: &Path) -> bool {
+    crate::settings::get(data, "agent_browser") != "brigadier"
+}
+
 fn put(card: &Card, by: &str, offer: Value) -> Result<(), String> {
     let offer = here(&card.data, offer);
+    // A done card's next step is this one now.
+    let fold = core::fold(&card.dir(), true).map_err(|e| e.to_string())?;
+    for (id, n) in &fold.fold.offers {
+        if n["offer"]["next"]["feature"] == offer["feature"] {
+            let done = Card::new(&card.data, &card.chat, id);
+            let _ = done.change(|n| {
+                n["offer"]["next"] = Value::Null;
+                true
+            });
+        }
+    }
     let up = card.change(|n| {
         *n = json!({"offer": offer, "made": {"by": by}});
         true
@@ -353,6 +376,11 @@ fn put(card: &Card, by: &str, offer: Value) -> Result<(), String> {
 /// `offer <session> raise <feature> [target]`: the user's press on a red step puts up the setup
 /// card it lacks. They asked for it, so an earlier Not now doesn't count.
 fn raise(data: &Path, chat: &str, id: &str, target: &str) -> Result<Value, String> {
+    // Sign-ins help once agents use the browser they're brought into.
+    let id = match id {
+        "browser-import" if elsewhere(data) => "browser",
+        id => id,
+    };
     let f = find(id)
         .filter(|f| f.setup)
         .ok_or("There's no such setup.")?;
@@ -378,11 +406,11 @@ fn raise(data: &Path, chat: &str, id: &str, target: &str) -> Result<Value, Strin
     if let Some(n) = standing(&fold.offers, f, &target, &UP).next() {
         return Ok(json!({"ok": true, "id": n["offer"]["id"]}));
     }
-    let why = "A step in this chat needed it.";
+    let why = reason::needed(data, chat, f, &target, &name);
     put(
         &card,
         chat,
-        shown(f, &card.id, &target, &name, why, &values, &steps),
+        shown(f, &card.id, &target, &name, &why, &values, &steps),
     )?;
     Ok(json!({"ok": true, "id": card.id}))
 }
@@ -407,11 +435,8 @@ fn shown(
     let steps: Vec<Value> = (steps.iter())
         .map(|(id, label)| json!({"id": id, "label": label, "state": "todo"}))
         .collect();
-    let mut explain = f.explain.to_string();
     // Said even with it there now: it may be gone, and be got again, by the time they accept.
-    if f.id == "sim" && target == "android" {
-        explain += " Setting it up accepts Google's licence for its tools: https://developer.android.com/studio/terms";
-    }
+    let terms = (f.id == "sim" && target == "android").then_some("Setting it up accepts Google's licence for its tools: https://developer.android.com/studio/terms");
     json!({
         "id": id,
         "feature": f.id,
@@ -419,7 +444,8 @@ fn shown(
         "need": if f.setup { "setup" } else { "suggestion" },
         "title": f.title.replace("{}", name),
         "why": why,
-        "explain": explain,
+        "explain": f.explain,
+        "terms": terms,
         "fields": fields,
         "steps": steps,
         "state": "open",
