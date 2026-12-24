@@ -33,6 +33,7 @@ mod push;
 mod relay;
 mod route;
 mod rows;
+mod schedule;
 mod screen;
 mod send;
 mod settings;

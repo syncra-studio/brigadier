@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 
 import { cx } from "../components/cx";
 import { ArrowRight, Branch } from "../icons";
-import { runTime, SCHEDULE_WORDS as W, tookWords } from "../../../shared/scheduled";
+import { runKey, runTime, SCHEDULE_WORDS as W, tookWords, unmergedIn } from "../../../shared/scheduled";
 import { endName, type Held, Mark, type Ran } from "./state";
 
 /** What sets a run apart from one that simply finished. */
@@ -17,13 +17,6 @@ export const RunMarks = ({ end, unmerged }: { end: Ran["end"]; unmerged: boolean
     {end !== "done" && <Mark end={end} />}
   </>
 );
-
-/** Whether its chat holds unmerged work; in a chat its runs share, the last one says it. */
-export const unmergedIn = (held: Held[] | null, ran: Ran[], each: Ran) =>
-  Boolean(held?.some((one) => one.chat === each.run.session && one.unmerged)) && ran.find((one) => one.run.session === each.run.session) === each;
-
-/** A run's own key: a chat's runs share its id. */
-export const runKey = ({ run }: Ran) => `${run.due} ${run.ran}`;
 
 const LATEST = 5;
 const ROW = "flex w-full items-center gap-4 rounded-control px-2 py-1.5 text-start text-label";

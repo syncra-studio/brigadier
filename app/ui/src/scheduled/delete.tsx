@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
 import type { Schedule } from "../../../shared/schedules";
-import { gb } from "../../../shared/storage";
+import { deletes } from "../../../shared/scheduled";
 import type { Held, Ran } from "./state";
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
@@ -13,13 +13,7 @@ export function DeleteAsk({ schedule, name, ran, held, onCancel, onDelete }: { s
   const [too, setToo] = useState<string[]>([]);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => void cancel.current?.focus(), []);
-  const kept = held?.filter((each) => each.unmerged) ?? [];
-  const goes = held?.filter((each) => !each.unmerged || too.includes(each.chat)) ?? [];
-  const size = gb(goes.reduce((sum, each) => sum + each.bytes, 0));
-  // Only what goes: not the chat that set it up, whose run has no turn; a chat with unmerged work stays whole, runs and all, unless it's told to go too.
-  const gone = ran.filter((each) => each.row && each.run.turn && !kept.some(({ chat }) => chat === each.row!.id && !too.includes(chat)));
-  const chats = new Set(gone.map((each) => each.row!.id));
-  const started = gone.length;
+  const { kept, goes, size, chats, runs: started, stops } = deletes(ran, held, too);
   const stays = kept.length - too.length;
   const said = `${name} deleted${goes.length ? `, ${size} freed` : ""}.${stays ? ` Its unmerged work is in Recents.` : ""}`;
   return (
@@ -28,16 +22,16 @@ export function DeleteAsk({ schedule, name, ran, held, onCancel, onDelete }: { s
       <ul className="flex list-disc flex-col gap-1 ps-4.5 marker:text-faint-foreground">
         <li>
           The schedule. It won't run again.
-          {ran.some((each) => each.end === "working") && " The run going on now stops."}
+          {stops && " The run going on now stops."}
         </li>
-        {chats.size > 0 && (
+        {chats > 0 && (
           <li>
-            {chats.size === 1 ? "Its chat" : `Its ${plural(chats.size, "chat")}`}, with what {started === 1 ? "its run" : `all ${started} runs`} said.
+            {chats === 1 ? "Its chat" : `Its ${plural(chats, "chat")}`}, with what {started === 1 ? "its run" : `all ${started} runs`} said.
           </li>
         )}
-        {chats.size > 0 && (
+        {chats > 0 && (
           <li>
-            {chats.size === 1 ? "Its" : "Their"} files, {held ? size : "being measured"}.
+            {chats === 1 ? "Its" : "Their"} files, {held ? size : "being measured"}.
           </li>
         )}
       </ul>

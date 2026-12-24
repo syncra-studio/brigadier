@@ -19,13 +19,13 @@ import { run as daemonRun } from "../onboarding/api";
 import { SessionApprovals, SessionQuestions, useDecisions, withAnswers } from "../session/decisions";
 import { Path, PathBar } from "../shell/path-bar";
 import { sideSource } from "../thread/side";
-import { atWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
+import { nextLine, runKey, SCHEDULE_STARTERS, SCHEDULE_WORDS as W, takes, toSend, type Unsent, withText } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { DeleteAsk } from "./delete";
 import { MoreOptions, ProjectPick } from "./options";
 import { blankSchedule, scheduleDraft, schedulePlace } from "./route";
-import { RunList, runKey } from "./runs";
-import { draftOfStart, withPicks, withText } from "./start";
+import { RunList } from "./runs";
+import { draftOfStart, withPicks } from "./start";
 import { type Held, nameOf, projectOf, type Ran, textOf } from "./state";
 import { addSchedule, deleteSchedule, editSchedule, type Given, runSchedule, setScheduleOn, useScheduled } from "./store";
 import { WhenSentence } from "./when";
@@ -37,9 +37,6 @@ type Change = Partial<Given & Pick<Schedule, "on">>;
 
 const EXAMPLES = SCHEDULE_STARTERS.filter((each) => each.when);
 const SAME_STEP = 2000;
-
-/** Whether Rust would take it: a time still to come, words to send. */
-const takes = { when: (when: Schedule["when"]) => (when.kind === "once" ? when.at > Date.now() : when.kind !== "weekly" || when.days.length > 0), start: (start: string[]) => textOf(start).trim() !== "" };
 
 /** When a schedule not saved yet would first run, as Rust says; asked again once that passes. */
 function useFirstRun(when: string | null): number | null {
@@ -66,7 +63,7 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
   const offline = useDaemonStatus().daemon === null;
   const { saving, failed } = useScheduled();
   // What Rust wouldn't take yet, and the name as it's typed, are kept here till they can go.
-  const [local, setLocal] = useState<Partial<Pick<Schedule, "name" | "when" | "start">>>({});
+  const [local, setLocal] = useState<Unsent>({});
   const each = { ...saved, ...local };
   const [step, setStep] = useState<{ before: Schedule; field: string; at: number } | null>(null);
   const [said, setSaid] = useState("");
@@ -95,13 +92,8 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
   const send = ({ on, ...given }: Change, typed: boolean) => {
     if (fresh) return scheduleDraft.set({ ...saved, ...given });
     if (on !== undefined) setScheduleOn(saved.id, on);
-    const next = { ...local, ...given };
-    const kept: typeof local = {};
-    if (next.when && !takes.when(next.when)) kept.when = next.when;
-    if (next.start && !takes.start(next.start)) kept.start = next.start;
-    if (typed && given.name !== undefined) kept.name = given.name;
+    const { kept, goes } = toSend(local, given, typed);
     setLocal(kept);
-    const goes = Object.fromEntries(Object.entries(next).filter(([key, value]) => (key === "name" ? String(value).trim() : !(key in kept))));
     if (Object.keys(goes).length) editSchedule(saved.id, goes, typed);
   };
   const change = (given: Change, typed = false) => {
@@ -128,7 +120,7 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
   const next = fresh ? first : each.next;
   const running = ran.some((run) => run.end === "working");
   const asking = ran.find((run) => run.end === "needs");
-  const line = !live ? "Paused. It runs again once you turn it on." : !timed ? (each.when.kind === "weekly" ? "Pick a day or more." : "Pick a time that's still to come.") : next === null ? "\u00a0" : `${ran.length ? "Next" : "First"} run ${atWords(next)}`;
+  const line = nextLine(each, next);
   const writeOn = (event: KeyboardEvent) => event.key === "Enter" && !event.metaKey && !event.ctrlKey && (event.preventDefault(), task.current?.focus());
   const draft = useMemo(() => draftOfStart(each.start), [each.start]);
 
