@@ -1,7 +1,7 @@
 brigadier: your tools for your own session and workers, the other sessions in Brigadier, the user's apps and your models.
 
   brigadier sessions  yours and your workers first, with where each stands, then the other sessions
-  brigadier read <id>[#n]  a session's last messages, or around one reference; --user for only the user's own words
+  brigadier read <id>[#n]  a session's last messages, or around one reference; --user: only the user's words
   brigadier send <id> "…"  message another session; --wait for its answer; a question for your user or lead: your question tool
   brigadier wait [<id>]  wait until a session, else one of your workers, stops working, up to a timeout, then by message
   brigadier start --title "<name>" "<task>" [--brief "…"]  start a worker in its own worktree; --brief once, for all
@@ -10,19 +10,19 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier new "<message>"  only when the user asks for a new session, or a fork: starts theirs, not a worker
   brigadier models  the agents, models and efforts you may use
   brigadier skill [name]  the user's skills and the agents' own commands, or one whole
-  brigadier skill run <name>  run one on the agent that has it, in your folder, and wait for its result
+  brigadier skill run <name>  run one in your folder on the agent that has it, and wait
   brigadier notes [id|add]  the user's notes in your project: read, or add when asked
   brigadier schedule …  the user's scheduled chats: list, add or change when asked
-  brigadier spaces  the user's spaces, projects, folders and chats; change them only when asked
+  brigadier spaces  the user's spaces, projects, folders and chats; change only when asked
   brigadier keep "<line>"  keep a goal change or a decision for good; it starts every fresh conversation
-  brigadier search "…"  every session's past: messages, tool calls, errors holding these words
+  brigadier search "…"  any session's messages, tool calls, errors with these words
   brigadier show <target>  show a file, url, review, terminal or tab in your session; alone lists tabs
   brigadier context  what the user sees in the app: view, tabs, devices, git
   brigadier draw start "<title>" [--ask "<send button>"]  draw a chart, table, tool or, with --ask, a form in your reply
-  brigadier suggest "<reply>" …  replies the user can press next, only if useful
-  brigadier check "<cmd>"  a test or build once per tree: reused at the same snapshot, not run again
-  brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while it runs
-  brigadier terminal …  the user's terminal tabs and ! commands: list, read their output; open one for the user
+  brigadier suggest "<reply>" …  next replies to offer, only if useful
+  brigadier check "<cmd>"  a test or build, run once per snapshot, then reused
+  brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while running
+  brigadier terminal …  the user's terminal tabs and ! commands: list, read output, open one for them
   brigadier mcp list|tools|call  the user's MCP servers, account connectors if on, and their tools
   brigadier browser …  your own tab in Brigadier's browser: open a page, read it, take a screenshot
   brigadier computer …  the user's desktop apps, in the background, when files, shell and CLIs can't
