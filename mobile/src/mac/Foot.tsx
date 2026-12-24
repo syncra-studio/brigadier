@@ -4,10 +4,10 @@
 // agents work, a tap choosing when. That computer's kept values show on the tap's frame; live ones fill in place.
 import { pick } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Switch } from "../kit";
 import { countdown, type UsageEntry as Entry, usageEntries } from "../../../app/shared/accounts";
-import { KEEP_AWAKE, keptAwakeTip, type Settings } from "../../../app/shared/settings";
+import { KEEP_AWAKE, type Settings } from "../../../app/shared/settings";
 import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { cached, keep } from "../cache";
@@ -65,7 +65,9 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
   const mode = settings?.awake;
   const on = night || mode === "always" || (mode !== undefined && mode !== "off" && working > 0);
   const option = KEEP_AWAKE.find((each) => each.value === mode);
-  const awake = (mode ? keptAwakeTip(mode, working, night) : null) ?? (on ? "Awake" : "Sleeps");
+  const awake = on ? "Awake" : "Sleeps";
+  // Its word whole beside the bulb and switch: too narrow a drawer or too large a text puts the chip on its own line.
+  const awakeWidth = 88 + 48 * Math.min(ROW_TEXT, useWindowDimensions().fontScale);
   // Keep awake is set on the computer in front, which must still be this one.
   const set = (value: Settings["awake"]) =>
     macNow() === pk && void signed(["awake", value]).then((reply) => {
@@ -90,7 +92,7 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
         {top?.limit ? <View style={f.bar}><View style={[f.fill, { width: `${Math.min(100, used)}%` }, alert ? { backgroundColor: alert } : null]} /></View> : null}
         {resets ? <Text style={f.resets} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT} adjustsFontSizeToFit minimumFontScale={0.8}>{resets}</Text> : null}
       </Chip>
-      <Chip label={["Keep awake", awake, option?.label].filter(Boolean).join(", ")} onPress={choose}>
+      <Chip label={["Keep awake", awake, option?.label].filter(Boolean).join(", ")} minWidth={awakeWidth} onPress={choose}>
         <Lightbulb width={16} height={16} color={on ? color.success : color.mutedForeground} />
         <Text style={[f.value, { flex: 1 }]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT} adjustsFontSizeToFit minimumFontScale={0.8}>{awake}</Text>
         {mode !== undefined ? <Switch label="Keep awake" on={mode !== "off"} onChange={(next) => set(next ? "work" : "off")} /> : null}
