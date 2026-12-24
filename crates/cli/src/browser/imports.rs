@@ -60,6 +60,12 @@ fn read_saved(data: &Path) -> Saved {
         .unwrap_or_default()
 }
 
+/// When sign-ins were last brought in (ms), 0 for never.
+pub(crate) fn imported(data: &Path) -> u64 {
+    let newest = read_saved(data).sources.values().map(|p| p.at_ms).max();
+    newest.unwrap_or(0).max(0) as u64
+}
+
 fn change_saved(data: &Path, change: impl FnOnce(&mut Saved)) -> io::Result<()> {
     let mut saved = read_saved(data);
     change(&mut saved);

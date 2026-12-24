@@ -7,10 +7,18 @@ The user's scheduled chats: each sends a saved message at its time, in the compu
 `list` gives each one's id, name, timing, whether it's on and its next run, its time limit and how long
 a question waits; this chat's is marked. Change one only when the user asks ("make this weekly",
 "pause this"): `off` pauses it, `on` resumes it, `run` runs it now, `delete` removes it.
-`add` (leads only) saves a new one when the user asks: each run runs in this chat's place, model and
-effort. {confirm}Its JSON takes "name", "when", and "message" (what each run sends; optional in a New schedule chat,
-which defaults to its first message), and may take "same": true (every run goes on in one chat),
-"limit" and "decide", as below.
+A new one (leads only) goes up as a card, every detail filled in; the user's Schedule on it saves it:
+  brigadier offer schedule --why "You asked for this every weekday" --fields '{"name":"Morning check-in","repeat":"weekdays","time":"09:00","task":"Summarize my inbox"}'
+"repeat" is daily, weekdays, weekly (with "days", as "1,3", Sunday 0), monthly (with "date", the day
+1 to 28), hourly (at the minutes of "time") or once (with "date", as 2026-01-31). "task" is what each
+run sends; a New schedule chat has its first message there already. Each run runs in this chat's
+place, model and effort. Never ask for the yes another way, and write no script or file for it (escape
+' in single-quoted JSON as \u0027 or '\'').
+`add` saves one with no card. Use it only for what the card can't say (every few hours, one chat for
+all runs, limit, decide), and only after the user said yes to its name, timing and task: a run
+spends their plan unattended. Its JSON takes "name", "when" and "message" (what each run sends; a New
+schedule chat's first message if left out), and may take "same": true (every run goes on in one
+chat), "limit" and "decide", as below.
 `edit` takes what changes, as JSON:
   "name": "…"
   "when": {"kind": "once", "at": <unix ms>} | {"kind": "hourly", "minute": 0-59}

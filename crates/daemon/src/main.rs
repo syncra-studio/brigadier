@@ -233,6 +233,7 @@ fn main() -> io::Result<()> {
     brigadier::sim::started(&data);
     brigadier::voice::started(&data);
     brigadier::mockups_started(&data);
+    brigadier::offer::started(&data);
     // Terminals nothing holds any more, from a cleanup cut short [repo D35].
     let _ = brigadier::run(&data, &["terminal".into(), "sweep".into()]);
     let _ = brigadier::run(&data, &["shell".into(), "settle".into()]);

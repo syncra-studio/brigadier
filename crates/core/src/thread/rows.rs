@@ -43,6 +43,9 @@ impl Thread {
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
+        if kind == "note" && item["event"] == "offer" {
+            return self.offer_note(item);
+        }
         if kind == "plan" {
             self.steps.wrote(&self.fold.plan.shown(), self.items.len());
             self.on_the_way();
@@ -473,6 +476,7 @@ impl Thread {
         self.agents.extend(from.agents.iter().map(|&at| base + at));
         for mut row in from.items.iter().cloned() {
             row["inherited"] = true.into();
+            super::offer::inherited(&mut row);
             self.changed_items.insert(self.items.len());
             self.items.push(row);
         }

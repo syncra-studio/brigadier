@@ -447,9 +447,7 @@ pub fn reach(
         ) {
             Ok(t) => headers.insert("Authorization".into(), format!("Bearer {t}").into()),
             Err(Need::SignIn) => {
-                return Err(format!(
-                    "{title} needs sign-in in Brigadier (Settings › Plugins)."
-                ));
+                return Err(format!("{title} needs sign-in."));
             }
             Err(Need::Unreachable) => {
                 return Err(format!(

@@ -101,7 +101,7 @@ fn server(sdk: &Path) {
 }
 
 fn start(data: &Path, here: &dyn Fn() -> bool, avd: &str, gpu: &str) -> Result<String, BootError> {
-    let sdk = sdk().ok_or("Not sent: Android emulators need the Android SDK, which isn't installed. Ask the owner to install it in Extensions › Simulators, then run this again.")?;
+    let sdk = sdk().ok_or("Not sent: Android emulators need the Android SDK, which isn't installed. Offer it: `brigadier offer sim android --why \"…\"`.")?;
     server(&sdk);
     // Ports are picked one boot at a time and held till this emulator has bound them: free()
     // lets go of each at once, so a second boot meanwhile would pick the same ones.

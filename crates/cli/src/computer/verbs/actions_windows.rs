@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub(crate) const HELP: &str = "brigadier computer <command> [--json]: use Windows apps in the background.
 
 Use it when files, the shell or the app's CLI can't do the job. For web pages prefer `brigadier browser`
-(the user's sign-ins come over in Settings › Browser); computer use can act in other browsers too.
+(the user's sign-ins come over with `brigadier offer browser-import`); computer use can act in other browsers too.
 
   apps                          lists the apps and marks the one in front
   open <app> [<url>|<path>]      opens an app in the background and reads its window

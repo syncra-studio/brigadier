@@ -1,0 +1,12 @@
+brigadier offer <feature> [target] --why "<one line>" [--fields '<json>'] [--asked "<their words>"]
+
+Puts a card in the chat that sets the thing up, or adds it, when the user accepts, and lets them
+change its details first. `brigadier help features` lists the features. Offer one only when the talk
+shows a real need, once, never as an ad.
+--why is for the user: what it does for this task, in plain words. The call returns at once: go on
+with other work. What the user chose and how it went come to you as a message; don't ask or poll.
+After a Not now, go on without it. Only when the user asks for it since, add --asked with their exact
+words. Never pass a password or token: the user types it on the card.
+A worker offers only what its task needs, and the card shows in its lead's chat.
+
+The details --fields can fill in, each as text:

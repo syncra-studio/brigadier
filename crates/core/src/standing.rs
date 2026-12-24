@@ -65,11 +65,8 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
     };
     // New schedule's chat: its agent sets the schedule up with the user.
     let repos = match spec.opts.contains_key("scheduling") {
-        true if !spec.told.drawings => format!(
-            "{repos}This chat sets up a scheduled task from the user's first message. Ask only for what it leaves out (when and how often it runs, anything unclear), with your question tool or in plain words. Then do the task once now, so the user sees a real result. Then say its name, its timing and what runs, and ask for their yes the same way. Once they give it, save it with one plain `brigadier schedule add '<json>'` command (`brigadier schedule --help`): each run sends this chat's first message, in its place, model and effort. Never write a script, heredoc or file for a schedule, and never pipe into `brigadier` (plain `brigadier` commands run without an approval popup; escape an apostrophe in single-quoted JSON as `\\u0027` or `'\\''`).\n\n"
-        ),
         true => format!(
-            "{repos}This chat sets up a scheduled task from the user's first message. Ask only for what it leaves out (when and how often it runs, anything unclear), with one form (`brigadier draw start \"<title>\" --ask \"<send button>\"`) or your question tool. Then do the task once now, so the user sees a real result. Then show the confirmation, a small form: `brigadier draw start \"<name>\" --ask \"Schedule\"`, its page only When (the timing) and Task (what runs). Only once its answer comes back as sent, never on a skip, save it with one plain `brigadier schedule add '<json>'` command (`brigadier schedule --help`): each run sends this chat's first message, in its place, model and effort. Never write a script, heredoc or file for a schedule, and never pipe into `brigadier` (plain `brigadier` commands run without an approval popup; escape an apostrophe in single-quoted JSON as `\\u0027` or `'\\''`). A form locks and shows the user's answer itself: never redraw it or repeat the answer back.\n\n"
+            "{repos}This chat sets up a scheduled task from the user's first message. Ask only for what it leaves out (when and how often it runs, anything unclear), with your question tool or in plain words. Then do the task once now, so the user sees a real result. Then put up its card, every detail filled in, as `brigadier schedule --help` shows: `brigadier offer schedule --why \"<one line>\" --fields '<json>'`. The user's Schedule on it saves it, and each run sends this chat's first message, in its place, model and effort. Never save it any other way, write a script or file for it, or ask for their yes in words (escape an apostrophe in single-quoted JSON as `\\u0027`).\n\n"
         ),
         false => repos,
     };
@@ -81,11 +78,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         .filter(|l| !spec.opts.contains_key("schedule") || !l.starts_with("  brigadier suggest "))
         .collect::<Vec<_>>()
         .join("\n");
-    // A lead's try-it offer, while its project has a tool left to try [D9].
-    let offer = (!spec.naked)
-        .then(|| crate::offer::line(&spec.dir))
-        .flatten();
-    let offer = offer.unwrap_or_default();
+    let offer = if spec.naked { "" } else { crate::offer::LINE };
     // Startable routing jobs so leads discover custom and default jobs without running `models`.
     let jobs = if !spec.naked && !spec.told.jobs.is_empty() {
         let lines: Vec<String> = (spec.told.jobs.iter())
@@ -138,7 +131,7 @@ fn capabilities(t: &Told, naked: bool) -> String {
     let computer = match t.computer {
         true => "on",
         false => {
-            "off. Ask the user to turn it on in Settings › Computer use; never osascript or other tools instead"
+            "off. If the task needs it, `brigadier offer computer --why \"<why>\"`; never osascript or other tools instead"
         }
     };
     let simulators = if t.simulators { "on" } else { "off" };

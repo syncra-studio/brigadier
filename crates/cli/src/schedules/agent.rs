@@ -9,14 +9,7 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// How the user confirms a new one: on a drawing, or in words while those are off.
-pub(crate) fn help(data: &Path) -> String {
-    let confirm = match core::answer::enabled(data) {
-        true => include_str!("confirm-card.txt"),
-        false => include_str!("confirm-plain.txt"),
-    };
-    include_str!("help.txt").replace("{confirm}", confirm)
-}
+pub(crate) const HELP: &str = include_str!("help.txt");
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS: [&str; 12] = [
@@ -25,7 +18,7 @@ const MONTHS: [&str; 12] = [
 
 pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     if args.iter().any(|a| a == "--help") {
-        return json!({"ok": true, "text": help(data)});
+        return json!({"ok": true, "text": HELP});
     }
     let words: Vec<&String> = args[1..].iter().filter(|a| *a != "--json").collect();
     let verb = words.first().map_or("list", |v| v.as_str());
@@ -167,7 +160,7 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
 
 /// Replaces `--text`'s value in `start`, or appends it if missing; the old message's `--parts`
 /// go, for a run sends those over its text.
-fn set_text(start: &mut Vec<String>, message: String) {
+pub(super) fn set_text(start: &mut Vec<String>, message: String) {
     if let Some(i) = start.iter().position(|a| a == "--parts") {
         start.drain(i..start.len().min(i + 2));
     }
@@ -185,7 +178,7 @@ fn set_text(start: &mut Vec<String>, message: String) {
 /// `start` options for a schedule added from an ordinary lead chat: this chat's place, current
 /// agent, account, model, effort and permission level, and the given message. In a project's own
 /// folder one chat works at a time [D306], so from there each run gets a new worktree.
-fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::Result<Vec<String>> {
+pub(super) fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::Result<Vec<String>> {
     let f = core::fold(&spec.dir, true)?.fold;
     let run = crate::side::next_run(spec, &f);
     // Only one the user chose: with none, each run starts where there's room.
@@ -233,7 +226,7 @@ fn start_from(data: &Path, spec: &core::Spec, message: &str) -> io::Result<Vec<S
 
 /// The chat that set schedule `id` up is its first run from here on: it did the task once, and it
 /// leaves its space for Scheduled as every run does. With one chat for all runs, it's that chat.
-fn adopt(data: &Path, me: &str, id: &str) -> io::Result<()> {
+pub(super) fn adopt(data: &Path, me: &str, id: &str) -> io::Result<()> {
     super::change(data, |saved| {
         let now = log::now_ms();
         let s = super::find(saved, id)?;
@@ -247,9 +240,18 @@ fn adopt(data: &Path, me: &str, id: &str) -> io::Result<()> {
         });
         Ok((true, ()))
     })?;
+    mark(data, me, "scheduling", "schedule", id)
+}
+
+/// Takes `adopt` back once its schedule is gone: the chat sets one up again, from `start`.
+pub(super) fn unadopt(data: &Path, me: &str, start: &str) -> io::Result<()> {
+    mark(data, me, "schedule", "scheduling", start)
+}
+
+fn mark(data: &Path, me: &str, from: &str, to: &str, value: &str) -> io::Result<()> {
     let mut spec = core::load(data, me)?;
-    spec.opts.remove("scheduling");
-    spec.opts.insert("schedule".into(), id.into());
+    spec.opts.remove(from);
+    spec.opts.insert(to.into(), value.into());
     core::write_atomic(
         &spec.dir.join("session.json"),
         serde_json::to_string_pretty(&spec)?.as_bytes(),
@@ -277,7 +279,7 @@ fn line(s: &Schedule, me: &str) -> String {
     out
 }
 
-fn when(w: &When) -> String {
+pub(super) fn when(w: &When) -> String {
     match w {
         When::Once { at } => format!("once, {}", date(*at)),
         When::Hourly { minute } => format!("hourly at :{minute:02}"),

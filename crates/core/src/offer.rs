@@ -1,46 +1,89 @@
-//! The try-it offer [archived-bench D34; D9]: a tool this project never used (computer use, sim) is
-//! offered by its lead once when a task fits it, until the user tries it or says Not now twice.
-//! The browser isn't offered: a lead whose task fits it takes a quick look in its own tab and says
-//! so [archived-bench D95]. `data/projects/<id>/offers.json` keeps each: "tried", or how many Not
-//! nows. The line is in the lead's launch text; Brigadier keeps the card's answer itself.
+//! What an agent can offer the user on a card in the chat: one table, for the check of a call, the
+//! card's words, `brigadier help features` and a lead's launch line. The steps and the undo behind
+//! each id are `crates/cli/src/offer`'s.
+
+mod table;
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+pub use table::FEATURES;
 
-pub const TOOLS: [&str; 2] = ["computer", "sim"];
-
-/// Session `me`'s project's offers file.
-pub fn file(data: &Path, me: &str) -> Option<PathBuf> {
-    let project = crate::load(data, me).ok()?.project?;
-    Some(crate::projects::dir(data, &project).join("offers.json"))
+/// A detail the user can change before they accept.
+pub struct Field {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// `text`, `long`, `time`, `choice`, `days` or `secret` (`app/shared/offer.ts`).
+    pub kind: &'static str,
+    pub value: &'static str,
+    pub hint: &'static str,
+    pub options: &'static [(&'static str, &'static str)],
+    pub optional: bool,
 }
 
-pub fn read(path: &Path) -> Value {
-    (std::fs::read(path).ok())
+pub struct Feature {
+    pub id: &'static str,
+    /// The card's title, `{}` its target.
+    pub title: &'static str,
+    pub explain: &'static str,
+    /// The task needs it, so its card marks the chat as waiting; else it's only a suggestion.
+    pub setup: bool,
+    /// When it fits, for the agent.
+    pub when: &'static str,
+    /// What the agent names after the id, if anything: `ios|android`, or `<server>`.
+    pub target: &'static str,
+    /// Why this computer can't have it, if it can't.
+    pub cannot: fn(target: &str) -> Option<&'static str>,
+    pub fields: &'static [Field],
+    /// Each thing that may be missing, `(id, words)`, in the order it's done; none for one act.
+    pub steps: &'static [(&'static str, &'static str)],
+    pub accept: &'static str,
+    /// How it went, once done.
+    pub done: &'static str,
+    /// The word that takes it back, empty where Brigadier can't.
+    pub undo: &'static str,
+    /// What stays after that.
+    pub keeps: &'static str,
+}
+
+pub fn find(id: &str) -> Option<&'static Feature> {
+    FEATURES.iter().find(|f| f.id == id)
+}
+
+/// Times the user said Not now to a suggestion before it's never made again.
+pub const NO_MORE: u64 = 2;
+
+/// The whole app's record: `no`, Not nows by feature; `up`, cards not over yet, by id: their chat.
+pub fn file(data: &Path) -> PathBuf {
+    data.join("offers.json")
+}
+
+pub fn read(data: &Path) -> Value {
+    (std::fs::read(file(data)).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_else(|| json!({}))
 }
 
-/// A lead's line in its launch text, while a tool is still untried and not declined twice.
-pub fn line(session: &Path) -> Option<String> {
-    let (me, data) = (session.file_name()?.to_str()?, session.parent()?.parent()?);
-    let v = read(&file(data, me)?);
-    let left: Vec<&str> = (TOOLS.iter().copied())
-        .filter(|t| v[*t] != "tried" && v[*t].as_u64().unwrap_or(0) < 2)
-        // Linux has no computer use to try.
-        .filter(|t| *t != "computer" || !cfg!(target_os = "linux"))
-        // Simulators already set up are there to use, not to try.
-        .filter(|t| *t != "sim" || !crate::mods::simulators_ready(data))
-        .collect();
-    let mut out = String::new();
-    if v["browser"] != "tried" {
-        out += "\n\nThe browser isn't used in this project yet: when a task fits a quick look, check the page in your own tab and say so in one line.";
-    }
-    if !left.is_empty() {
-        out += &format!(
-            "\n\nNot yet tried in this project: {}. When a task fits one, offer it once in your reply: one line on what you'd check with it, and a card with Try it / Not now. Brigadier keeps the answer; Try it on computer use opens its Settings switch, on sim Extensions › Simulators.",
-            left.join(", ")
-        );
-    }
-    (!out.is_empty()).then_some(out)
+/// Whether the user said Not now to it often enough, wherever that was.
+pub fn declined(data: &Path, feature: &str) -> bool {
+    read(data)["no"][feature].as_u64().unwrap_or(0) >= NO_MORE
 }
+
+/// A card's id for a row or a request: the thread keeps one row for each.
+pub fn named(id: &str) -> String {
+    format!("offer:{id}")
+}
+
+/// Whether a card waits on the user: only one the task needs marks its chat.
+pub fn waits(offer: &Value) -> bool {
+    offer["need"] == "setup"
+        && match offer["state"].as_str() {
+            Some("open" | "failed") => true,
+            Some("running") => {
+                (offer["steps"].as_array().into_iter().flatten()).any(|s| s["state"] == "waiting")
+            }
+            _ => false,
+        }
+}
+
+/// A lead's line in its launch text.
+pub const LINE: &str = "\n\nWhen the talk shows a real need a Brigadier tool fits (one that's off, a sign-in, something to repeat), offer it once with `brigadier offer`, never as an ad: `brigadier help features`. Never send the user to Settings for it.";

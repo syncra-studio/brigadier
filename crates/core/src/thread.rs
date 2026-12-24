@@ -21,6 +21,7 @@ mod find;
 mod groups;
 mod live;
 mod made;
+mod offer;
 mod page;
 mod pairs;
 mod peer;

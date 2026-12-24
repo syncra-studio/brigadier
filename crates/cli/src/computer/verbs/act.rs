@@ -381,7 +381,7 @@ pub(super) fn need(data: &Path, screen: bool) -> Result<(), Value> {
     };
     let ask = |what: &str| {
         refuse(&format!(
-            "Computer use isn't set up: {what} isn't allowed for Brigadier Computer Use. Ask the user to open Extensions › Computer Use."
+            "Computer use isn't set up: {what} isn't allowed for Brigadier Computer Use. Offer it: `brigadier offer computer --why \"…\"`."
         ))
     };
     match (ax, sr || !screen) {
