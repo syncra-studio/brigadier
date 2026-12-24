@@ -82,3 +82,10 @@
   --pele-font: var(--font-sans);
   --pele-font-mono: var(--font-mono);
 }
+/* A diagram's room, the same while it's written and once drawn unless it is taller. Auto margins, so a wide one scrolls from its start. */
+.diagram-room {
+  @apply flex min-h-48 px-5 pb-4;
+  & > .pele {
+    @apply m-auto;
+  }
+}

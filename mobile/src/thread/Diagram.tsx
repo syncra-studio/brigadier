@@ -7,7 +7,7 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-g
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type JsxAST, parse, SvgAst, type XmlAST } from "react-native-svg";
-import { copyWords, ENLARGE, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
+import { copyWords, DRAWING_DIAGRAM, ENLARGE, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
 import { fixedColors } from "../../../app/shared/markdown";
 import { CopyButton, ToggleIconButton } from "../Button";
 import { color, diagram, fontWeight, mono, space } from "../theme";
@@ -69,8 +69,24 @@ function draw(code: string, keep: string): Drawn {
   return drawn.get(at)!;
 }
 
-/** The desktop's thread/diagram.tsx: a finished Mermaid fence drawn on the code card, its code a tap away, copy and enlarge [D53]. */
-export function Diagram({ code, keep }: { code: string; keep: string }) {
+/** The desktop's thread/diagram.tsx: a Mermaid fence drawn on the code card once it's written (`live` over), its code a tap away, copy and enlarge [D53]. */
+export function Diagram({ code, keep, live }: { code: string; keep: string; live: boolean }) {
+  if (live)
+    return (
+      <View style={st.card}>
+        <View style={st.head}>
+          <RowIcon icon={Nodes} tint={color.chatForeground} />
+          <Text style={st.name}>{languageName("mermaid")}</Text>
+        </View>
+        <View style={st.drawing}>
+          <Text style={st.comingWords}>{DRAWING_DIAGRAM}</Text>
+        </View>
+      </View>
+    );
+  return <Finished code={code} keep={keep} />;
+}
+
+function Finished({ code, keep }: { code: string; keep: string }) {
   const [shown, setShown] = useKept(`${keep}:source`);
   const [big, setBig] = useState(false);
   const done = useMemo(() => draw(code, keep), [code, keep]);
@@ -201,7 +217,9 @@ const st = StyleSheet.create({
   pre: { paddingHorizontal: space(4), paddingBottom: space(3) },
   code: { fontSize: 13, lineHeight: 20, fontFamily: mono, color: color.chatForeground },
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: space(4), paddingBottom: space(2) },
-  drawing: { alignItems: "center", paddingHorizontal: space(4), paddingBottom: space(4) },
+  // The least room a diagram takes, the same while it's written and once drawn.
+  drawing: { minHeight: space(48), alignItems: "center", justifyContent: "center", paddingHorizontal: space(4), paddingBottom: space(4) },
+  comingWords: { fontSize: 13, color: color.mutedForeground },
   sheet: { padding: space(4), borderRadius: 14, backgroundColor: color.codeCard },
   whole: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
   bar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space(4), paddingTop: space(2) },

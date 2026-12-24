@@ -160,7 +160,7 @@ export function UserBubble({
                 </ChipNumbers>
               </AttachmentsContext>
             ) : (
-              <Markdown text={text} keep={keep} />
+              <Markdown text={text} keep={keep} plain />
             )}
           </div>
           {collapsed && <ScrollFade surface="bubble" className="rounded-b-thread" />}

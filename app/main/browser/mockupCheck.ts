@@ -208,11 +208,16 @@ const HTML = "text/html; charset=utf-8";
 const WHEEL = '<script>addEventListener("wheel", (e) => e.defaultPrevented || e.ctrlKey || e.shiftKey || (e.deltaY < 0 && e.composedPath().some((n) => n.scrollTop > 0)) || parent.postMessage({ brigadier: 1, type: "wheel", x: e.deltaX, y: e.deltaY }, "*"), { passive: true })</script>';
 const DRAWING_HEAD = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script>' + WHEEL + "</head><body>";
 
+// A reply's HTML or SVG the user pressed Preview on (thread/code-preview.tsx): the app hands it over once per load, and it
+// takes this page's place, under the same headers.
+const PREVIEW = '<!doctype html><script>addEventListener("message", function take(e) { if (e.source !== parent || typeof e.data !== "string") return; removeEventListener("message", take); document.open(); document.write(e.data); document.close() })</script>';
+
 /**
  * Serves a board frame's standalone page at `mockup://<session>/<frame>/page` from
  * `sessions/<session>/board/<frame>/page.html`, and the files beside it at `mockup://<session>/<frame>/<name>`, with a
  * strict sandboxed no-network CSP. A drawing's page is at `mockup://<session>/<drawing>/<revision>`: the kit and the
- * theme's tokens, then the fragment kept at `sessions/<session>/drawings/<drawing>/<revision>.html`.
+ * theme's tokens, then the fragment kept at `sessions/<session>/drawings/<drawing>/<revision>.html`. A reply's code
+ * previews in `mockup://<any>/preview/page`, which reads no file.
  */
 export function serveMockupPages(dataDir: string, uiDist: string, theme: string): void {
   const tokens = `:root {\n  color-scheme: ${/^:root \{\s*color-scheme: (\w+);/m.exec(theme)![1]};${/^@theme static \{([\s\S]*?)^\}/m.exec(theme)![1]}}`;
@@ -229,6 +234,7 @@ export function serveMockupPages(dataDir: string, uiDist: string, theme: string)
     const url = new URL(request.url);
     const [, frame = "", name = "", ...rest] = url.pathname.split("/");
     if (rest.length > 0 || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host)) return new Response(null, { status: 404 });
+    if (frame === "preview" && name === "page") return new Response(PREVIEW, { headers: { ...HEADERS, "Content-Type": HTML } });
     if (/^d\d{1,9}$/.test(frame)) return drawn(url.host, frame, name);
     const page = name === "page";
     const type = page ? HTML : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
