@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { KeyboardChatScrollView } from "react-native-keyboard-controller";
 import Reanimated, { type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown } from "../../../app/ui/src/icons";
 import { Skeleton, Spinning } from "../Loader";
 import { DialogButton } from "../Button";
@@ -59,6 +59,9 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
     pad.value = height;
     if (!find) pads.set(key, height);
   }, [find, key, pad]);
+  // Scrolled up: the way back to the newest row.
+  const [jump, setJump] = useState<(() => void) | null>(null);
+  const onAway = useCallback((back: (() => void) | null) => setJump(() => back), []);
   const top = useSafeAreaInsets().top;
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
@@ -100,7 +103,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
           </View>
         )}
         {session ? (
-          <Rows key={key} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} />
+          <Rows key={key} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} onAway={onAway} />
         ) : status === "loading" ? (
           <View style={[styles.fill, { paddingTop: head }]}>
             {start ? null : <Skeleton words="Opening chat" />}
@@ -114,14 +117,26 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         {problem ? null : <TopFade top={top} head={head} bg={bg} />}
         {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
         {status !== "missing" && (
-          <Sticky style={styles.float} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
-            {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
-            {find && session && <FindBar id={id} />}
-            <View style={find ? { display: "none" } : undefined}>
-              <DrawBoundary summary="The composer couldn’t be shown">
-                <Composer key={key} id={id} onHeight={find ? undefined : measured} />
-              </DrawBoundary>
+          <Sticky style={[styles.float, styles.foot]} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
+            <View style={styles.fill}>
+              {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
+              {find && session && <FindBar id={id} />}
+              <View style={find ? { display: "none" } : undefined}>
+                <DrawBoundary summary="The composer couldn’t be shown">
+                  <Composer key={key} id={id} onHeight={find ? undefined : measured} />
+                </DrawBoundary>
+              </View>
             </View>
+            {/* Beside the composer, not over the rows: there it would cover what's typed in or pressed. */}
+            {jump && (
+              <SafeAreaView edges={{ bottom: "maximum" }} style={styles.jump}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={() => (haptic.soft(), jump())}>
+                  <Glass interactive style={styles.round}>
+                    <ArrowDown width={17} height={17} color={color.foreground} />
+                  </Glass>
+                </Pressable>
+              </SafeAreaView>
+            )}
           </Sticky>
         )}
         {/* A sheet that throws leaves the thread standing (it draws nothing of its own while shut). */}
@@ -145,7 +160,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
  * its top draws a page more, then asks the computer for the page before. A spacer over the first row keeps a short
  * chat at the bottom; the list anchors on the row being read only once its rows overflow it.
  */
-function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: string; session: Session; /** The computer's own read, not only the rows kept on the phone. */ ready: boolean; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number }) {
+function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: { mac: string; session: Session; /** The computer's own read, not only the rows kept on the phone. */ ready: boolean; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number; /** The reader far from the newest row, with the way back to it; null once there. */ onAway: (back: (() => void) | null) => void }) {
   const make = useMemo(lineMaker, []);
   // A place kept by the old flipped list measured from the other end: opened at the newest instead.
   const [back] = useState(() => {
@@ -313,8 +328,8 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
     ),
     [sent, room],
   );
-  const gap = space(2);
-  const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
+  const far = away || session.after != null;
+  useEffect(() => onAway(far ? newest : null), [far, newest, onAway]);
   const planAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - 4 }] }));
   const keyOf = useCallback((line: Line) => line.id, []);
   const freshRef = useRef(fresh);
@@ -397,19 +412,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
         ListHeaderComponentStyle={styles.grow}
         ListFooterComponent={newestRows}
       /></Reveal>
-      {(away || session.after != null) && (
-        <Sticky style={styles.jump}>
-          {/* Just over the composer, as it grows. */}
-          <Reanimated.View style={jumpAt}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={() => (haptic.soft(), newest())}>
-              <Glass interactive style={styles.round}>
-                <ArrowDown width={17} height={17} color={color.foreground} />
-              </Glass>
-            </Pressable>
-          </Reanimated.View>
-        </Sticky>
-      )}
-      {/* In the room under the newest row, clear of the jump button. */}
+      {/* In the room under the newest row. */}
       <Sticky style={styles.plan}>
         <Reanimated.View style={planAt}><PlanPill id={session.id} /></Reanimated.View>
       </Sticky>
@@ -482,8 +485,10 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
   plan: { position: "absolute", left: space(4), bottom: 0 },
-  jump: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
-  round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  foot: { flexDirection: "row", alignItems: "flex-end" },
+  // The composer's own side and foot (its `column`), 8 from it, and as tall as it is at rest.
+  jump: { marginLeft: -space(1), paddingRight: space(3), paddingBottom: space(2) },
+  round: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // The desktop's COLUMN, px-4. Each row's gap is above it (Row.tsx).
   content: { paddingHorizontal: space(4), paddingTop: space(8) },
   // The list's: the thread's pb-8 under the newest row, filling the list so a short chat sits at the bottom.
