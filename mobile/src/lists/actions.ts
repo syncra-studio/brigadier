@@ -1,6 +1,6 @@
 // A session row's and a project row's own actions, held in the list, as the desktop's menus by projects word them
 // (sidebar/menu.tsx, project-row.tsx, sessions/archive.tsx, sessions/archived.tsx), which pin no session there [D808]:
-// a session's Rename, Fork, Label, Copy, Project settings, Archive and Delete (an archived one's Restore and Delete); a
+// a session's Rename, Fork, Label, Copy, Project settings, Archive and Delete (an archived one's Unarchive and Delete); a
 // project's New chat, Settings, Pin, Rename, Archive chats and Remove [D28]. Not here: Reveal in Finder, a Mac's own.
 // Delete removes a worktree, so it is confirmed, then signed (remote/rows.rs); Remove too.
 import { askText, choose, confirm } from "../ask";
@@ -8,7 +8,7 @@ import * as Clipboard from "expo-clipboard";
 import { Alert } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Project, Row } from "../../../app/shared/rows";
-import { closed, deleteFailed, deleteFailureReason, listed, type Lost, lostText, sessionActions } from "../../../app/shared/session/actions";
+import { closed, deleteFailed, deleteStops, keptWords, type Lost, lostText, sessionActions } from "../../../app/shared/session/actions";
 import { failure } from "../../../app/shared/session/run";
 import { snoozeTimes } from "../../../app/shared/snooze";
 import { store } from "../../../app/shared/store";
@@ -19,15 +19,19 @@ import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { focus, linkOf, macNow, onClosed } from "../link";
 import { haptic } from "../haptics";
-import { closeThread, computers, showProject, thread, threadMacNow } from "../mac/mac";
+import { closeThread, computers, type Listed, showProject, thread, threadMacNow } from "../mac/mac";
 
 /** A change the computer refused, put back, with why: a few seconds over the list, as Archive's Undo [D98]. */
 export const noted = store<string | null>(null);
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
-export const say = (words: string) => {
+let buzzed = false;
+export const say = (words: string, error = false) => {
+  // One buzz while the note shows, however many of a batch were refused.
+  if (error && !buzzed) haptic.error();
+  buzzed ||= error;
   clearTimeout(noteTimer);
   noted.set(words);
-  noteTimer = setTimeout(() => noted.set(null), 5000);
+  noteTimer = setTimeout(() => { buzzed = false; noted.set(null); }, 5000);
 };
 
 // A local signing problem needs the user's attention, but the Mac never refused.
@@ -114,14 +118,14 @@ export function rowChoices(row: Row, mac: string, opens?: Opens, knownLabels?: r
     { label: "Label", icon: "Tag", run: () => {}, sub: label },
     { label: "Copy", icon: "Copy", run: () => {}, sub: copy },
     ...(opens && row.project ? [{ label: "Project settings", icon: "Settings", run: act(() => opens.projectSettings()) }] : []),
-    ...(closed(row) ? [] : [{ label: "Archive", icon: "Archive", run: act(() => void archive(row, mac)), cut: true }]),
-    ...(row.archived ? [{ label: "Restore", icon: "Unarchive", run: act(({ actions }) => actions.restore(row)), cut: true }] : []),
+    ...(closed(row) ? [] : [{ label: "Archive", icon: "Archive", run: () => archiveRows([{ ...row, mac }]), cut: true }]),
+    ...(row.archived ? [{ label: "Unarchive", icon: "Unarchive", run: () => restoreRows([{ ...row, mac }]), cut: true }] : []),
     { label: "Delete", icon: "Trash", run: act(() => void askDelete([row], mac)), destructive: true },
   ];
 }
 
 /** A held project's actions, the desktop's project menu: its chats are `chats`, its New chat and Settings `open`. */
-export function projectChoices(project: Project, chats: Row[], mac: string, open: { chat: () => void; settings: () => void }): Choice[] {
+export function projectChoices(project: Project, chats: Listed[], mac: string, open: { chat: () => void; settings: () => void }): Choice[] {
   // Shown at once, signed silently; refused, it's put back with why [D98, D40].
   const sign = (args: string[], to: Partial<Project>) => () => {
     if (!computers.get()[mac]) return;
@@ -143,7 +147,7 @@ export function projectChoices(project: Project, chats: Row[], mac: string, open
           if (name !== project.name) sign(["projects", "set", project.id, "--name", name], { name })();
         }),
     },
-    ...(chats.length ? [{ label: "Archive chats", icon: "Archive", run: () => archiveRows(chats, mac), cut: true }] : []),
+    ...(chats.length ? [{ label: "Archive chats", icon: "Archive", run: () => archiveRows(chats), cut: true }] : []),
     { label: "Remove…", icon: "X", run: () => void askRemove(project, mac), cut: !chats.length, destructive: true },
   ];
 }
@@ -195,9 +199,9 @@ function newLabel(row: Row, mac: string) {
 /** What a failed delete left behind, said over a held row's actions. */
 export const leftWords = (row: Row) => (row.lifecycle?.left ? `Couldn't delete everything: ${row.lifecycle.left[0]}` : undefined);
 
-/** A held row's actions from the bottom, for VoiceOver's Actions (the row's own menu is iOS's context menu). */
-export function rowMenu(row: Row, mac: string, opens?: Opens) {
-  const choices = rowChoices(row, mac, opens).flatMap((each) => each.sub?.map((sub) => ({ ...sub, label: `${each.label} ${sub.label}${sub.on ? " ✓" : ""}` })) ?? [each]);
+/** A held row's menu (`its`) from the bottom, for VoiceOver's Actions (the row's own menu is iOS's context menu). */
+export function rowMenu(row: Row, its: Choice[]) {
+  const choices = its.flatMap((each) => each.sub?.map((sub) => ({ ...sub, label: `${each.label} ${sub.label}${sub.on ? " ✓" : ""}` })) ?? [each]);
   choose(row.title || "New chat", choices.map((each) => each.label), { message: leftWords(row), destructiveButtonIndex: choices.length - 1 }).then((at) => at !== null && choices[at]?.run());
 }
 
@@ -220,24 +224,29 @@ async function renamed(row: Row, mac: string, value: string) {
   m.actions.rename(row, title, preview.branch ?? "-");
 }
 
-const archive = (row: Row, mac: string) => archiveRows([row], mac);
-
 /** What was just archived, with Undo over the list a few seconds, as the desktop's toast [D198]. */
-export const archived = store<{ batches: { mac: string; rows: Row[] }[]; rows: Row[] } | null>(null);
+export const archived = store<{ rows: Listed[] } | null>(null);
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
+/** The rows whose computer is still paired: each one's change goes on its own computer's link, whichever is in front. */
+const reachable = (rows: readonly Listed[]) => rows.filter((row) => computers.get()[row.mac]);
 
-/** Archives at once with Undo, as the desktop: ignored files stay in the folder until delete. */
-export function archiveRows(rows: Row[], mac: string, append = false) {
-  front(mac);
-  const m = onMac(mac);
-  if (!m || rows.length === 0) return;
+/** Archives at once with Undo, as the desktop: ignored files stay in the folder until delete. One batch, however many computers: one buzz, one Undo. */
+export function archiveRows(rows: readonly Listed[]) {
+  const going = reachable(rows);
+  if (!going.length) return;
   haptic.medium();
-  for (const row of rows) m.actions.archive(row);
+  for (const row of going) actionsOf(row.mac).archive(row);
   clearTimeout(undoTimer);
-  const prev = append ? archived.get() : null;
-  const batches = prev ? [...prev.batches, { mac, rows }] : [{ mac, rows }];
-  archived.set({ batches, rows: batches.flatMap((b) => b.rows) });
+  archived.set({ rows: going });
   undoTimer = setTimeout(() => archived.set(null), 5000);
+}
+
+/** Unarchives at once, one batch as Archive's. */
+export function restoreRows(rows: readonly Listed[]) {
+  const going = reachable(rows).filter((row) => row.archived);
+  if (!going.length) return;
+  haptic.medium();
+  for (const row of going) actionsOf(row.mac).restore(row);
 }
 
 /** Undo: what was just archived comes back across every computer in the batch. */
@@ -246,12 +255,15 @@ export function undoArchive() {
   archived.set(null);
   if (!was) return;
   haptic.soft();
-  for (const batch of was.batches) {
-    // Undo can outlive the list. Restore on the original computer without switching the open chat.
-    const actions = actionsOf(batch.mac);
-    batch.rows.forEach((row) => actions.restore(row));
-  }
+  for (const row of was.rows) actionsOf(row.mac).restore(row);
 }
+
+// The desktop's Archived page's menus, in its words (settings/archived-toolbar.tsx). Not here: Created, which no row sent to a phone carries.
+export const ARCHIVE_KINDS = [{ value: "all", label: "All chats" }, { value: "session", label: "Project chats" }, { value: "chat", label: "Chats" }] as const;
+export const ARCHIVE_ORDERS = [{ value: "updated", label: "Updated" }, { value: "alphabetical", label: "Alphabetical" }] as const;
+/** `project`: "all", or a project's id. */
+export type ArchiveFilter = { kind: (typeof ARCHIVE_KINDS)[number]["value"]; project: string; order: (typeof ARCHIVE_ORDERS)[number]["value"] };
+export const archiveFilter = store<ArchiveFilter>({ kind: "all", project: "all", order: "updated" });
 
 /** Desktop shows the confirm immediately. The check only adds the running worker count. */
 export async function askDelete(rows: Row[], mac: string) {
@@ -265,7 +277,7 @@ export async function askDelete(rows: Row[], mac: string) {
     ? [await m.run(["delete", ...ids, "--check"])]
     : await Promise.all([...ids].map((id) => m.run(["delete", id, "--check"])));
   if (deleting.get() !== asked) return;
-  const running = new Set(checks.flatMap((check) => (check.running ?? []) as string[]).filter((id) => !ids.has(id))).size;
+  const running = deleteStops(checks, ids);
   if (running) deleting.set({ ...asked, running });
 }
 
@@ -312,8 +324,7 @@ export async function deleteRows(rows: readonly Row[], mac: string): Promise<Fra
   if (open && threadMacNow() === mac && rows.some((row) => row.id === open.id)) closeThread();
   hide(mac, rows, true);
   const kept = new Set<string>();
-  const failed: Row[] = [];
-  let first: Frame | undefined;
+  const failed: { row: Row; reply: Frame }[] = [];
   let uncertain: Frame | undefined;
   const link = linkOf(mac);
   for (const row of rows) {
@@ -326,19 +337,15 @@ export async function deleteRows(rows: readonly Row[], mac: string): Promise<Fra
     if (reply.ok) continue;
     hide(mac, [row], false);
     if (noDecision(reply)) uncertain = reply;
-    else {
-      failed.push(row);
-      first ??= reply;
-    }
+    else failed.push({ row, reply });
   }
-  if (kept.size) say(`Kept ${kept.size === 1 ? "branch" : `${kept.size} branches`} with unlanded work: ${listed([...kept])}`);
-  if (!first) return uncertain ?? { ok: true };
-  const words = failed.length === 1 ? deleteFailed(failed[0]!, first) : `Couldn't delete ${failed.length} chats: ${deleteFailureReason(first)}`;
-  Alert.alert(words, undefined, [
+  if (kept.size) say(keptWords(kept));
+  if (!failed.length) return uncertain ?? { ok: true };
+  Alert.alert(deleteFailed(failed), undefined, [
     { text: "Cancel", style: "cancel" },
-    { text: "Retry", onPress: () => void deleteRows(failed, mac).then((again) => (again.ok ? haptic.success : haptic.error)()) },
+    { text: "Retry", onPress: () => void deleteRows(failed.map((each) => each.row), mac).then((again) => (again.ok ? haptic.success : haptic.error)()) },
   ]);
-  return first;
+  return failed[0]!.reply;
 }
 
 /** Remove keeps unmerged work first; deleting those branches is a second, explicit choice with Undo. */

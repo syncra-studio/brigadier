@@ -3,9 +3,10 @@ import { memo, type ReactNode, useEffect, useMemo, useReducer, useRef, useSyncEx
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
-import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
+import { accessibilityLabel, ContextMenu, frame, Host, Image as UIImage, Menu, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { type Project, projectInitials, resetAhead, type Row, statusWords } from "../../../app/shared/rows";
-import { effectiveMark, iconOf, liveTurnOf, markGlyph, RESET_POLL_MS, rolledMark, tintOf } from "../../../app/shared/sidebar";
+import { effectiveMark, iconOf, type LiveTurn, liveTurnOf, markGlyph, RESET_POLL_MS, rolledMark, tintOf } from "../../../app/shared/sidebar";
+import { answering, answerOf, overlay } from "../../../app/shared/cards-state";
 import { closed } from "../../../app/shared/session/actions";
 import { snoozedWords } from "../../../app/shared/snooze";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
@@ -15,7 +16,8 @@ import { Spin } from "../compose/motion";
 import { computers, type Listed, type ListedSpace, type ListedFolder, thread, threadMacNow } from "../mac/mac";
 import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
-import { type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
+import { ARCHIVE_KINDS, ARCHIVE_ORDERS, type ArchiveFilter, archiveFilter, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
+import type { ArchiveShown } from "./layout";
 import { getProjectLogo, logoSvg, logoUri, macOf, SHARED_PX, subscribeLogos, svgShot, svgShots } from "./logos";
 import { rowSpaceChoices } from "./spaces";
 import { Tilt, Turn } from "./motion";
@@ -138,15 +140,28 @@ export function Rolled({ rows }: { rows: Row[] }) {
   return rolled ? <SidebarMark mark={rolled.top.mark} label={`${rolled.hidden} hidden`} row={rolled.top} /> : null;
 }
 
+/** What `row`'s thread shows of its turn where it's the chat open on this phone, its answers on their way already in. */
+function liveOf(row: Listed): LiveTurn {
+  const open = thread.get();
+  return open?.id === row.id && threadMacNow() === row.mac && open.session ? liveTurnOf(overlay(open.session, answering.get().get(row.id))) : "";
+}
+const onLive = (heard: () => void) => {
+  const offs = [thread.subscribe(heard), answering.subscribe(heard)];
+  return () => offs.forEach((off) => off());
+};
+/** Whether the card `row` waits on, the one Rust's notice names, is answered here with none left; refused, it isn't. */
+export function cardAnswered(row: Listed) {
+  const notice = (row as { notice?: { id?: string } | null }).notice?.id;
+  const answer = notice?.startsWith("ask:") ? answerOf(row.id, notice.slice(4)) : undefined;
+  return answer !== undefined && answer.error === undefined && liveOf(row) !== "card";
+}
+
 /**
  * The mark a row draws, the desktop's useMark: Rust's, and for the chat open on this phone what its thread already shows
- * (shared effectiveMark). Waiting on a usage limit, it draws again till the reset has passed: a poll, as timers sleep.
+ * (shared effectiveMark). A send or an answer on its way is in the row already (Sessions.tsx). Waiting on a usage limit, it draws again till the reset has passed: a poll, as timers sleep.
  */
 function useMark(row: Listed): Row["mark"] {
-  const live = useSyncExternalStore(thread.subscribe, () => {
-    const open = thread.get();
-    return open?.id === row.id && threadMacNow() === row.mac ? liveTurnOf(open.session) : "";
-  });
+  const live = useSyncExternalStore(onLive, () => liveOf(row));
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const ahead = resetAhead(row.resets);
   useEffect(() => {
@@ -200,24 +215,26 @@ export const ProjectRow = memo(function ProjectRow({ project, computer, count, o
 type ChatProps = {
   row: Listed; badged?: boolean; project?: Project; computer?: string; named?: boolean; indent: number; snippet?: string; mac?: string;
   labels?: readonly string[]; spaces: ListedSpace[]; folders: ListedFolder[]; picked?: boolean;
+  /** Selecting, whether the chats picked are archived ones: only their like is picked with them, as on the desktop. */
+  pickedClosed?: boolean;
   onOpen: (row: Listed) => void; onFork: (row: Listed) => void; projectSettings: (row: Listed) => void; pick: (row: Listed) => void;
 };
-export const SessionRow = memo(function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, labels, spaces, folders, onOpen, onFork, projectSettings, picked, pick }: ChatProps) {
+export const SessionRow = memo(function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, labels, spaces, folders, onOpen, onFork, projectSettings, picked, pickedClosed, pick }: ChatProps) {
   const opens: Opens = { fork: () => onFork(row), projectSettings: () => projectSettings(row) };
   const onSelect = () => pick(row);
   const picking = picked === undefined ? undefined : { on: picked, toggle: onSelect };
-  // Selecting, a tap picks a live row; an archived one isn't picked.
-  const pickable = picking && mac !== undefined && !closed(row);
+  const pickable = picking && mac !== undefined && (pickedClosed ?? closed(row)) === closed(row);
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
   const kept = mac !== undefined || hasCached(row.mac, `thread:${row.id}`);
   const onPress = picking ? (pickable ? picking.toggle : undefined) : kept ? () => (haptic.soft(), onOpen(row)) : undefined;
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
-  const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
+  const choices = (at: string): Choice[] => [{ label: "Select", icon: "CheckCircle", run: onSelect }, ...rowSpaceChoices(row, spaces, folders), ...rowChoices(row, at, opens, labels)];
+  const onActions = mac === undefined ? undefined : () => rowMenu(row, choices(mac));
   const title = row.title || SIDEBAR_WORDS.untitled;
   const marked = useMark(row);
   const staleWorking = mac === undefined && marked === "working";
   const mark = staleWorking ? null : marked;
-  const words = staleWorking ? undefined : statusWords({ ...row, mark: marked });
+  const words = staleWorking ? undefined : statusWords({ ...row, mark: marked, state: marked === "working" && row.state === "waiting_answer" ? "working" : row.state });
   const line = (
     <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
@@ -242,7 +259,7 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
       </View>
     </Pressable>
   );
-  const items = mac === undefined || picking ? [] : menuOf([{ label: "Select", icon: "CheckCircle", run: onSelect }, ...rowSpaceChoices(row, spaces, folders), ...rowChoices(row, mac, opens, labels)]);
+  const items = mac === undefined || picking ? [] : menuOf(choices(mac));
   const left = leftWords(row);
   // Held, iOS's own context menu lifts a card of the row (the desktop's hover card) over its actions.
   return (
@@ -347,7 +364,7 @@ export const SpaceDivider = () => <View style={st.spaceDivider} />;
 
 /** Section header for Inbox groups (Needs you, Working, Quiet, Snoozed, Archived). */
 export const SectionHeader = ({ title, open, noFold, trailing, onToggle }: { title: string; open: boolean; noFold?: boolean; trailing?: ReactNode; onToggle: () => void }) => (
-  <View style={st.headRow}>
+  <View style={[st.headRow, trailing != null && st.headMenu]}>
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} disabled={noFold} onPress={onToggle} style={st.head}>
       <Text style={st.sectionTitle} numberOfLines={1}>{title}</Text>
       {!noFold && <Fold open={open} />}
@@ -355,6 +372,27 @@ export const SectionHeader = ({ title, open, noFold, trailing, onToggle }: { tit
     {trailing ?? null}
   </View>
 );
+
+/** Archived's "…": which chats show and in what order, the desktop's Archived page's menus, and Select all of them. */
+export function ArchiveMenu({ of, onSelect }: { of: ArchiveShown; onSelect: (rows: Listed[]) => void }) {
+  const { filter, projects, rows } = of;
+  const set = (to: Partial<ArchiveFilter>) => archiveFilter.set({ ...archiveFilter.get(), ...to });
+  const one = <K extends keyof ArchiveFilter>(label: string, key: K, choices: readonly { value: ArchiveFilter[K]; label: string }[]): Choice => ({
+    label, run: () => {}, sub: choices.map((each) => ({ label: each.label, on: filter[key] === each.value, run: () => set({ [key]: each.value }) })),
+  });
+  return (
+    <Host matchContents>
+      <Menu label={<UIImage systemName="ellipsis" size={15} color={color.mutedForeground} modifiers={[frame({ width: 36, height: touch }), accessibilityLabel("Filter archived chats")]} />}>
+        {menuOf([
+          ...(rows.length ? [{ label: "Select all", icon: "CheckCircle", run: () => onSelect(rows) }] : []),
+          one("Type", "kind", ARCHIVE_KINDS),
+          ...(projects.length ? [one("Project", "project", [{ value: "all", label: "All projects" }, ...projects])] : []),
+          one("Sort by", "order", ARCHIVE_ORDERS),
+        ])}
+      </Menu>
+    </Host>
+  );
+}
 
 /** Compact "N more" expander row inside a collapsed/capped group. */
 export const MoreRow = ({ count, onPress }: { count: number; onPress: () => void }) => (
@@ -383,6 +421,8 @@ export const st = StyleSheet.create({
   previewLine: { flexDirection: "row", alignItems: "center", gap: 8 },
   // NavSection's title row, a section's gap (gap-4) over it.
   headRow: { flexDirection: "row", alignItems: "center", gap: space(2), marginTop: space(4), marginBottom: space(1), paddingRight: space(1.5) },
+  // With a menu, as tall as a finger needs, out of its margins: the title stays where it was.
+  headMenu: { marginTop: space(4) - (touch - spacing.sectionTitle) / 2, marginBottom: space(1) - (touch - spacing.sectionTitle) / 2 },
   head: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1), minHeight: spacing.sectionTitle, paddingLeft: space(2) },
   sectionTitle: { fontSize: 15, fontWeight: fontWeight.medium, color: color.faintForeground, flexShrink: 1 },
   sectionUpper: { fontSize: 12, fontWeight: fontWeight.semibold, letterSpacing: 0.65, textTransform: "uppercase", color: color.faintForeground, flexShrink: 1 },

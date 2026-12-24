@@ -30,9 +30,9 @@ export function useSeen(id: string | undefined, pk: string) {
   const under = useUnderSheet();
   const looked = focused && !under && !covered && active;
   // Read at `finished` while here: unread again at the same end is the user's own mark.
-  const kept = useRef<{ id?: string; read?: number; unread: boolean }>({ unread: false });
+  const kept = useRef<{ id?: string; pk?: string; read?: number; unread: boolean }>({ unread: false });
   useEffect(() => {
-    if (kept.current.id !== id) kept.current = { id, unread: false };
+    if (kept.current.id !== id || kept.current.pk !== pk) kept.current = { id, pk, unread: false };
     if (!unread) kept.current.read = finished;
     else if (kept.current.read === finished) kept.current.unread = true;
     if (id && finished >= 0 && conn >= 0 && looked && !kept.current.unread) actionsOf(pk).seen(id, finished);

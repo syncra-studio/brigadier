@@ -10,7 +10,8 @@ import { showToast } from "../components/toast";
 import { ask, view } from "../daemon";
 import { Archive, Trash } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
-import { ARCHIVING, RESTORE_WAITS, deleteAsk, deleteFailed, deleteFailureReason, listed } from "../../../shared/session/actions";
+import { ARCHIVING, RESTORE_WAITS, deleteAsk, deleteFailed, deleteStops, keptWords } from "../../../shared/session/actions";
+import type { Frame } from "../../../shared/client";
 import type { SessionRow } from "../sidebar/words";
 import { hideDeleting, leaveIfOpen, usePicked } from "./archive";
 
@@ -52,7 +53,7 @@ export function DeleteForm({ rows, onClose, onDeleted }: { rows: Deleted[]; onCl
     let live = true;
     const mine = new Set(rows.map((row) => row.id));
     run(["delete", ...mine, "--check"]).then(
-      (reply) => live && setRunning((reply.running as string[]).filter((id) => !mine.has(id)).length),
+      (reply) => live && setRunning(deleteStops([reply as Frame], mine)),
       () => {},
     );
     return () => {
@@ -88,27 +89,14 @@ export function deleteRows(rows: Deleted[]) {
   // Their workers leave with them, and come back with a parent whose delete fails.
   const workersOf = (id: string) => (view.rows ?? []).filter((w) => w.worker && (w.worker.parent === id || w.worker.root === id)).map((w) => w.id);
   for (const row of rows) for (const w of workersOf(row.id)) hideDeleting(w, true);
-  const failed: { row: Deleted; reply: Record<string, any> }[] = [];
+  const failed: { row: Deleted; reply: Frame }[] = [];
   const kept = new Set<string>();
   let cursor = 0;
   let remaining = rows.length;
   const finish = () => {
-    const keptList = [...kept];
-    if (keptList.length > 0) {
-      const noun = keptList.length === 1 ? "branch" : `${keptList.length} branches`;
-      showToast(`Kept ${noun} with unlanded work: ${listed(keptList)}`);
-    }
+    if (kept.size > 0) showToast(keptWords(kept));
     if (failed.length === 0) return;
-    if (failed.length === 1) {
-      const { row, reply } = failed[0]!;
-      showToast(deleteFailed(row, reply), { tone: "error", actions: [{ label: "Retry", run: () => deleteRows([row]) }] });
-      return;
-    }
-    const retryRows = failed.map((f) => f.row);
-    showToast(`Couldn't delete ${failed.length} chats: ${deleteFailureReason(failed[0]!.reply)}`, {
-      tone: "error",
-      actions: [{ label: "Retry", run: () => deleteRows(retryRows) }],
-    });
+    showToast(deleteFailed(failed), { tone: "error", actions: [{ label: "Retry", run: () => deleteRows(failed.map((each) => each.row)) }] });
   };
   const pump = () => {
     const row = rows[cursor++];

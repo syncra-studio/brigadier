@@ -9,6 +9,7 @@ import { archivedOf, deleting } from "../../../app/shared/session/actions";
 import { type FolderEntry, type Laid, lay, placing, SECTIONS, type Slide, spaceSlides } from "../../../app/shared/sidebar";
 import type { Space } from "../../../app/shared/spaces";
 import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, shown } from "../mac/mac";
+import type { ArchiveFilter } from "./actions";
 import { autoAt, keptAt, type ListedPull, type LiveMark, type LiveReads, type PullsAt, stays, troubled } from "./LiveFolders";
 
 export type Hit = { id: string; snippet: string };
@@ -26,7 +27,27 @@ export type Line =
   | { kind: "row"; key?: string; row: Listed; indent: number; badged: boolean; named?: boolean; dim?: boolean; snippet?: string }
   | { kind: "more"; groupKey: string; count: number };
 
-export type Section = { key: string; title: string; data: Line[]; open: boolean; noFold?: boolean };
+/** Archived's section open: its filter as it applies there, the projects to pick from, and the chats shown that can be picked. */
+export type ArchiveShown = { filter: ArchiveFilter; projects: { value: string; label: string }[]; rows: Listed[] };
+export type Section = { key: string; title: string; data: Line[]; open: boolean; noFold?: boolean; archive?: ArchiveShown };
+
+/** The Archived section of `rows`, as the filter has them; a project with none archived here filters nothing. */
+function archiveSection(rows: Listed[], open: boolean, set: ArchiveFilter, projectOf: ReadonlyMap<string, ListedProject>, connected: ReadonlySet<string>): Section {
+  const title = `Archived  ${rows.length}`;
+  if (!open) return { key: "archived", title, open, data: [] };
+  const projects = [...new Set(rows.flatMap((r) => (r.project ? [r.project] : [])))]
+    .map((id) => ({ value: id, label: projectOf.get(`${rows[0]!.mac}:${id}`)?.name ?? id }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const filter = projects.some((each) => each.value === set.project) ? set : { ...set, project: "all" };
+  const found = rows
+    .filter((r) => (filter.kind === "all" || (filter.kind === "session") === Boolean(r.project)) && (filter.project === "all" || r.project === filter.project))
+    .sort((a, b) => (filter.order === "alphabetical" ? a.title.localeCompare(b.title) : (b.updated ?? 0) - (a.updated ?? 0)));
+  return {
+    key: "archived", title, open,
+    data: found.length ? found.map((each) => ({ kind: "row", row: each, indent: 0, badged: true, dim: true })) : [{ kind: "quiet", key: "quiet:archived", words: "No archived chats match", indent: 0 }],
+    archive: { filter, projects, rows: found.filter((r) => connected.has(r.mac)) },
+  };
+}
 
 /** A space's slide: its key (`mac:space`), the chats and projects it shows, and whether any of its chats wants you. */
 export type SlideMeta = { key: string; space: ListedSpace; slide: Slide<Listed, ListedProject>; attention: boolean };
@@ -46,6 +67,7 @@ export type LayoutParams = {
   /** The groups whose "N more" was pressed, `slide|group`. */
   expandedGroups: readonly string[];
   dockOpen: boolean;
+  archive: ArchiveFilter;
   needle: string;
   hits: { q: string; hits: (Hit & { mac: string })[] };
   ready: boolean;
@@ -196,7 +218,7 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   const groups = laid.groups.flatMap(groupLines);
   if (groups.length) sections.push({ key: `groups:${slideKey}`, title: "", open: true, noFold: true, data: groups });
   if (laid.snoozed.length) sections.push({ key: `snoozed:${slideKey}`, title: SECTIONS.snoozed, open: true, noFold: true, data: laid.snoozed.map((each) => row(each, 0, true)) });
-  if (archived.length) sections.push({ key: "archived", title: `Archived  ${archived.length}`, open: dockOpen, data: dockOpen ? archived.map((each) => ({ ...row(each, 0, true), dim: true })) : [] });
+  if (archived.length) sections.push(archiveSection(archived, dockOpen, params.archive, meta.projectOf, connectedSet));
   return { sections, isEmptySpace: false };
 }
 

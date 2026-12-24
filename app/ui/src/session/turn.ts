@@ -1,17 +1,17 @@
 import { useSyncExternalStore } from "react";
 
-import { hasBackground } from "../../../shared/rows";
 import { turnState } from "../../../shared/session/turn";
+import { answeredRow, effectiveMark, type LiveTurn, liveTurnOf } from "../../../shared/sidebar";
 import { CHAT, useTabs } from "../shell/tab-store";
 import type { Mark, SessionRow } from "../sidebar/words";
 import type { Source } from "../thread/thread";
 import type { ComposerRow } from "./composer";
-import { answeringSource, hasAnsweredCards, hasLiveCard } from "./decisions";
+import { answeringSource, hasAnsweredCards } from "./decisions";
 import { sends } from "../../../shared/session/sent";
 import { goingOf, uncertain } from "./uncertain";
 
 const NOOP_SUBSCRIBE = () => () => {};
-const NO_SNAP = () => undefined;
+const NO_LIVE = (): LiveTurn => "";
 const FALSE = () => false;
 
 /** The thread's newest turn when the thread is session `id`'s and holds its newest turns. */
@@ -47,12 +47,9 @@ export function useMark(row: SessionRow, active: boolean): Mark {
     active
       ? () => {
           const thread = answeringSource.get();
-          if (!thread || thread.id !== row.id || thread.after !== null) return "";
-          if (hasLiveCard(thread)) return "card";
-          const turn = thread.turns.at(-1);
-          return turn && !turn.quiet ? (turn.status === "running" || turn.held ? "running" : "ended") : "";
+          return thread?.id === row.id ? liveTurnOf(thread) : "";
         }
-      : NO_SNAP,
+      : NO_LIVE,
   );
   const sending = useSyncExternalStore(
     active ? uncertain.subscribe : NOOP_SUBSCRIBE,
@@ -61,26 +58,5 @@ export function useMark(row: SessionRow, active: boolean): Mark {
   const tabs = useTabs(active ? row.id : "");
   const chatInFront = tabs.active === CHAT || tabs.tabs.find((tab) => tab.id === tabs.active)?.kind === "mockups";
   if (!active) return row.mark;
-  if (sending) return "working";
-  if (live === "card") return "needs";
-  const answered = row.mark === "needs" && row.state === "waiting_answer" && !row.workerNeeds && hasAnsweredCards(row.id);
-  if (row.mark === "needs" && !answered) return "needs";
-  if (live === "running") return "working";
-  if (row.mark === "working") {
-    // Lead's own turn ended in the thread before Rust's row updated; never suppress while subagents, workers or auto-switch run.
-    const endedOwn =
-      live === "ended" &&
-      row.running === true &&
-      !row.holding &&
-      !row.workersBusy &&
-      !["limited", "out_of_credits", "unresumable"].includes(row.state);
-    return endedOwn ? (hasBackground(row) ? "background" : null) : "working";
-  }
-  if (row.mark === "amber") return "amber";
-  if (row.mark === "unread") {
-    if (chatInFront) return hasBackground(row) ? "background" : null;
-    return "unread";
-  }
-  if (answered) return hasBackground(row) ? "background" : null;
-  return row.mark;
+  return effectiveMark(row, { live, sending, answered: answeredRow(row, () => hasAnsweredCards(row.id)) !== row, inFront: chatInFront });
 }

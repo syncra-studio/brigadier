@@ -151,9 +151,6 @@ export const deleting = (row: Pick<Row, "lifecycle">) => row.lifecycle?.op === "
 
 const titleOf = (row: { title: string }) => `“${row.title || "New chat"}”`;
 
-/** Names in a line: five, then how many more. */
-/** Names in a line, the first five and "and N more". */
-export { listed };
 /** Per folder an archive or delete frees, what it loses for good; `repos`, a delete's repositories in it. */
 export type Lost = { ids: string[]; files?: string[]; repos?: string[]; error?: string };
 /** What one folder loses for good, before the names that follow it: a delete's repositories, else its ignored files. */
@@ -176,6 +173,13 @@ export function deleteAsk(rows: { title: string }[], running: number) {
   return { title: one ? `Delete ${titleOf(one)}?` : `Delete ${many}?`, description: `This can't be undone.${stop}`, confirm: one ? "Delete chat" : `Delete ${many}` };
 }
 /** Why a delete didn't go: what stayed first, else Rust's reason. */
-export const deleteFailureReason = (reply: Frame) =>
+const deleteFailureReason = (reply: Frame) =>
   String(reply.left?.[0] ?? (reply.error === "disconnected" ? "Brigadier isn't running" : (reply.message ?? reply.error ?? "it failed")));
-export const deleteFailed = (row: { title: string }, reply: Frame) => `Couldn't delete ${titleOf(row)}: ${deleteFailureReason(reply)}`;
+/** Those that didn't go, in one line: the one by name, several by the first's reason. */
+export const deleteFailed = (failed: readonly { row: { title: string }; reply: Frame }[]) =>
+  `Couldn't delete ${failed.length === 1 ? titleOf(failed[0]!.row) : `${failed.length} chats`}: ${deleteFailureReason(failed[0]!.reply)}`;
+/** The running workers Rust's checks say a delete stops, beside those deleted (`ids`). */
+export const deleteStops = (checks: readonly Frame[], ids: ReadonlySet<string>) =>
+  new Set(checks.flatMap((check) => (check.running ?? []) as string[]).filter((id) => !ids.has(id))).size;
+/** The branches a delete kept, however many chats it took. */
+export const keptWords = (kept: ReadonlySet<string>) => `Kept ${kept.size === 1 ? "branch" : `${kept.size} branches`} with unlanded work: ${listed([...kept])}`;

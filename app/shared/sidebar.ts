@@ -256,5 +256,12 @@ export function effectiveMark(row: Marked, { live, sending, answered, inFront }:
   return row.mark;
 }
 
+/**
+ * A row waiting on a card answered here (`answered`) works on at once, out of Needs you, until Rust's row catches up; a
+ * refusal brings it back. One whose worker needs you still does.
+ */
+export const answeredRow = <R extends Pick<Row, "id" | "mark" | "state" | "workerNeeds">>(row: R, answered: (row: R) => boolean): R =>
+  row.mark === "needs" && row.state === "waiting_answer" && !row.workerNeeds && answered(row) ? { ...row, mark: "working" } : row;
+
 /** How often a row waiting on a usage limit redraws its words, while its reset is ahead. */
 export const RESET_POLL_MS = 10_000;
