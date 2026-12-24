@@ -60,8 +60,24 @@ export const onShowing = subscribe;
 export const useTouched = () => useSyncExternalStore(subscribe, () => touched);
 export const touch = (row: string) => void (touched.has(row) || ((touched = new Set(touched).add(row)), notify()));
 
-type Frame = { key: string; address: string; el: HTMLIFrameElement; hear: (message: PageMessage) => void; second: number; count: number; /** It threw as it started: the height it says is of nothing. */ threw?: boolean };
-const frames = new Set<Frame>();
+type Hear = (message: PageMessage) => void;
+/** A design's running page, in its place or parked. */
+export type Page = {
+  key: string;
+  address: string;
+  /** In the Mockups tab's canvas, whose keys and drags the page then tells; else in the chat. */
+  canvas: boolean;
+  el: HTMLIFrameElement;
+  hear: Hear;
+  second: number;
+  count: number;
+  /** What it started from, then what it last kept. */
+  state: string;
+  ready?: boolean;
+  /** One that threw as it started says it's ready all the same, with nothing in it. */
+  threw?: boolean;
+};
+const pages = new Set<Page>();
 const post = (el: HTMLIFrameElement, message: AppMessage) => el.contentWindow?.postMessage({ mockup: 1, ...message }, "*");
 
 /** The message, once it's small enough and well formed; the page may send anything. */
@@ -75,17 +91,19 @@ function read(data: unknown): PageMessage | null {
 
 addEventListener("message", (event) => {
   if (!event.source) return;
-  for (const frame of frames) {
-    if (frame.el.contentWindow !== event.source) continue;
+  for (const page of pages) {
+    if (page.el.contentWindow !== event.source) continue;
     const second = Math.floor(performance.now() / 1000);
-    if (frame.second !== second) Object.assign(frame, { second, count: 0 });
-    if (++frame.count > LIMITS.perSecond) return;
+    if (page.second !== second) Object.assign(page, { second, count: 0 });
+    if (++page.count > LIMITS.perSecond) return;
     const message = read(event.data);
     if (!message) return;
-    if (message.type === "state") keep(frame.key, message.state);
-    if (message.type === "error" && !heights.has(frame.address)) frame.threw = true;
-    if ((message.type === "ready" || message.type === "size") && !frame.threw) heights.set(frame.address, message.h);
-    return frame.hear(message);
+    if (message.type === "state") keep(page.key, (page.state = message.state));
+    if (page.threw) return;
+    if (message.type === "error" && !page.ready) page.threw = true;
+    if (message.type === "ready") page.ready = true;
+    if (message.type === "ready" || message.type === "size") heights.set(page.address, message.h);
+    return page.hear(message);
   }
 });
 
@@ -99,12 +117,67 @@ export async function pressed(): Promise<boolean> {
   return presses > was;
 }
 
-/** Joins a design's frame to the state its key names, until the returned stop. */
-export function connect(key: string, address: string, el: HTMLIFrameElement, hear: Frame["hear"]): () => void {
-  const frame: Frame = { key, address, el, hear, second: 0, count: 0 };
-  frames.add(frame);
+/** How many pages run on out of sight: about two chats' worth, each with its cards and its tab. */
+const PARKED = 12;
+/** Oldest first. */
+const parked: Page[] = [];
+const parking = Object.assign(document.createElement("div"), { className: "design-parking", inert: true, ariaHidden: "true" });
+document.body.append(parking);
+// `inert` doesn't stop a page that takes the keyboard by itself: it goes back to what had it.
+let left: EventTarget | null = null;
+addEventListener("focusout", ({ target }) => {
+  left = target;
+  setTimeout(() => (left = null));
+});
+addEventListener("blur", () => {
+  if (!parking.contains(document.activeElement)) return;
+  const back = left;
+  setTimeout(() => {
+    window.focus();
+    if (back instanceof HTMLElement) back.focus({ preventScroll: true });
+  });
+});
+
+const end = (page: Page) => (pages.delete(page), page.el.remove());
+
+/** The design's page in `box`: the one parked from the same kind of place, as it was left, else a new one. */
+export function openPage(key: string, address: string, box: HTMLElement, hear: Hear): Page {
   void countPresses().then((count) => (presses = count));
-  return () => void frames.delete(frame);
+  const canvas = !!box.closest(".board-stage");
+  const state = stateOf(key);
+  // Not one whose design was used in its other place since: a new one starts from there.
+  const at = parked.findLastIndex((page) => page.address === address && page.canvas === canvas && page.state === state);
+  if (at >= 0) {
+    try {
+      box.moveBefore(parked[at]!.el, null);
+      return Object.assign(parked.splice(at, 1)[0]!, { key, hear });
+    } catch {
+      // The box isn't in the document yet: a new page.
+    }
+  }
+  const el = Object.assign(document.createElement("iframe"), { name: state, sandbox: "allow-scripts allow-forms", src: address });
+  const page: Page = { key, address, canvas, el, hear, second: 0, count: 0, state };
+  pages.add(page);
+  box.append(el);
+  return page;
+}
+
+/** Its place goes: the page runs on, parked, for when the place comes back. Called while it's still in the document. */
+export function leavePage(page: Page): void {
+  page.hear = () => {};
+  const { el } = page;
+  if (!page.ready || page.state !== stateOf(page.key)) return end(page);
+  el.blur();
+  el.inert = false;
+  // As large as it was: another size would lay it out anew. In a hidden pane it has none.
+  if (el.offsetWidth) Object.assign(el.dataset, { w: el.offsetWidth, h: el.offsetHeight });
+  try {
+    parking.moveBefore(el, null);
+  } catch {
+    return end(page);
+  }
+  parked.push(page);
+  if (parked.length > PARKED) end(parked.shift()!);
 }
 
 /** What lies under a point of the page, its silent hint for the agent; "" when it doesn't answer in time. */
