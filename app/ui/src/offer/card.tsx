@@ -30,7 +30,7 @@ export function OfferRow({ items }: { items: Extract<Item, { kind: "offer" }>[] 
   const session = useContext(SessionOfThread)?.id ?? "";
   const boxed = useOfferStates(session, items.map((item) => item.offer)).some(isCard);
   return (
-    <div data-slot="offers" className={cx("@container flex min-w-0 flex-col", boxed && CARD_SURFACE, boxed && "settings-rows")}>
+    <div data-slot="offers" className={cx("@container flex min-w-0 flex-col", boxed && CARD_SURFACE, boxed && "settings-rows max-w-card-one-row")}>
       {items.map((item) => (
         <OfferCard key={item.id} offer={item.offer} boxed={boxed} />
       ))}
@@ -88,9 +88,12 @@ function Past({ offer, boxed, words, busy, error, offline, press }: { offer: Off
     </Button>
   );
   return (
-    <div className={cx(boxed && "px-4 py-1.5")}>
-      <div className="flex min-h-control-xs min-w-0 items-center gap-2.5 text-label text-quiet-foreground">
-        <OfferMark offer={offer} small />
+    <div className={cx(boxed && "px-4 py-2")}>
+      <div className={cx("flex min-h-control-xs min-w-0 items-center text-label text-quiet-foreground", boxed ? "gap-3" : "gap-2.5")}>
+        {/* In the box, its words start where the other rows' do. */}
+        <span className={cx("flex shrink-0 justify-center", boxed && "w-9")}>
+          <OfferMark offer={offer} small />
+        </span>
         <span className={cx("min-w-0 truncate", boxed && "flex-1")} title={`${offer.title} · ${words}`}>
           {offer.title} · {words}
         </span>
@@ -109,7 +112,7 @@ function Past({ offer, boxed, words, busy, error, offline, press }: { offer: Off
             undo
           ))}
       </div>
-      <ErrorLine error={error} className="ps-7.5" />
+      <ErrorLine error={error} className={boxed ? "ps-12" : "ps-7.5"} />
     </div>
   );
 }
@@ -136,13 +139,13 @@ function Card({ onDialog, ...live }: Live & { onDialog: (name: OfferDialog | nul
           {main?.code && <Code code={main.code} />}
           <Quiet {...live} act={failed ? "decline" : "cancel"} words={failed ? W.notNow : W.cancel} />
           {failed && (
-            <Button size="xs" disabled={locked} aria-busy={busy === "retry"} onClick={() => press("retry")}>
+            <Button size="sm" disabled={locked} aria-busy={busy === "retry"} onClick={() => press("retry")}>
               {busy === "retry" && <Spinner aria-hidden className="animate-spin" />}
               {W.retry}
             </Button>
           )}
           {main?.open && (
-            <Button size="xs" disabled={locked} onClick={() => open(main.open!)}>
+            <Button size="sm" disabled={locked} onClick={() => open(main.open!)}>
               {main.open.label}
             </Button>
           )}
@@ -155,29 +158,29 @@ function Card({ onDialog, ...live }: Live & { onDialog: (name: OfferDialog | nul
 }
 
 /**
- * One slim row: its badge, its title, its reason muted on the same line and cut there, its buttons at the end. In a
- * narrow thread the reason wraps under the title. `more`, the press that shows `children` under it.
+ * One row, as Settings': its tile, its title over its reason, its buttons at the end; in a narrow thread they go under
+ * it. `more`, the press beside the title that shows `children` under it all.
  */
 function Row({ offer, line, error, terms, opened, onOpened, more, buttons, children }: { offer: Offer; line: ReactNode; error?: string | null; terms?: ReactNode; opened: boolean; onOpened: (opened: boolean) => void; more: ReactNode; buttons: ReactNode; children: ReactNode }) {
   return (
     <Collapsible open={opened} onOpenChange={onOpened}>
-      <div className="flex min-h-10 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 px-4 py-1.5 @card-narrow:flex-nowrap">
-        <OfferMark offer={offer} small />
-        <div className="flex min-w-40 flex-1 flex-col gap-x-2 @card-narrow:flex-row @card-narrow:items-baseline">
-          <span className="min-w-0 text-label font-medium wrap-anywhere @card-narrow:truncate">{offer.title}</span>
-          <div className="min-w-0 text-xs text-quiet-foreground @card-narrow:flex-1 @card-narrow:truncate" title={error ? undefined : [offerLine(offer), offer.why && offer.explain].filter(Boolean).join("\n")}>
-            {error ? <ErrorLine error={error} actions={null} /> : line}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 @card-narrow:flex-nowrap">
+        <OfferMark offer={offer} />
+        <div className="flex min-w-40 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+            <span className="min-w-0 text-base font-medium wrap-anywhere">{offer.title}</span>
+            {more}
+          </div>
+          <div className="min-w-0 text-label wrap-anywhere text-muted-foreground">
+            {error ? <ErrorLine error={error} actions={null} /> : <span className="line-clamp-2">{line}</span>}
           </div>
           {terms}
         </div>
-        <div className="ms-auto flex shrink-0 items-center gap-1">
-          {more}
-          {buttons}
-        </div>
+        <div className="ms-auto flex shrink-0 items-center gap-1.5">{buttons}</div>
       </div>
       {more && (
         <CollapsibleContent>
-          <div className="ps-11.5 pe-4 pt-1 pb-3">{children}</div>
+          <div className="ps-16 pe-4 pt-1 pb-4">{children}</div>
         </CollapsibleContent>
       )}
     </Collapsible>
@@ -189,7 +192,7 @@ const More = ({ label, words }: { label: string; words?: string }) => (
   <CollapsibleTrigger
     render={
       <Button variant="ghost" size="xs" aria-label={words ? `${label}: ${words}` : label} className="group/more min-w-0 font-normal text-muted-foreground">
-        {words && <span className="max-w-48 truncate">{words}</span>}
+        <span className="max-w-48 truncate">{words || label}</span>
         <ChevronDown aria-hidden className="transition-transform group-data-panel-open/more:rotate-180" />
       </Button>
     }
@@ -198,7 +201,7 @@ const More = ({ label, words }: { label: string; words?: string }) => (
 
 /** The way out, as quiet as a button gets. */
 const Quiet = ({ busy, offline, press, act, words }: Live & { act: OfferAct; words: string }) => (
-  <Button variant="ghost" size="xs" className="font-normal text-quiet-foreground" disabled={busy !== null || offline} aria-busy={busy === act} onClick={() => press(act)}>
+  <Button variant="ghost" size="sm" className="font-normal text-muted-foreground" disabled={busy !== null || offline} aria-busy={busy === act} onClick={() => press(act)}>
     {words}
   </Button>
 );
@@ -229,7 +232,7 @@ function OpenForm(live: Live) {
         error={error ?? offer.error}
         terms={
           terms && (
-            <a href={terms.url} className="shrink-0 text-xs text-link hover:underline">
+            <a href={terms.url} className="self-start text-xs text-link hover:underline">
               {terms.words}
             </a>
           )
@@ -240,7 +243,7 @@ function OpenForm(live: Live) {
         buttons={
           <>
             <Quiet {...live} act="decline" words={W.notNow} />
-            <Button type="submit" size="xs" disabled={locked || (opened && fields.missing)} aria-busy={busy === "accept"}>
+            <Button type="submit" size="sm" disabled={locked || (opened && fields.missing)} aria-busy={busy === "accept"}>
               {busy === "accept" && <Spinner aria-hidden className="animate-spin" />}
               {offer.accept}
             </Button>
