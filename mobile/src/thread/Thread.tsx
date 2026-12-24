@@ -61,7 +61,6 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   }, [find, key, pad]);
   // Scrolled up: the way back to the newest row.
   const [jump, setJump] = useState<(() => void) | null>(null);
-  const onAway = useCallback((back: (() => void) | null) => setJump(() => back), []);
   const top = useSafeAreaInsets().top;
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
@@ -103,7 +102,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
           </View>
         )}
         {session ? (
-          <Rows key={key} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} onAway={onAway} />
+          <Rows key={key} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} onAway={setJump} />
         ) : status === "loading" ? (
           <View style={[styles.fill, { paddingTop: head }]}>
             {start ? null : <Skeleton words="Opening chat" />}
@@ -160,7 +159,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
  * its top draws a page more, then asks the computer for the page before. A spacer over the first row keeps a short
  * chat at the bottom; the list anchors on the row being read only once its rows overflow it.
  */
-function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: { mac: string; session: Session; /** The computer's own read, not only the rows kept on the phone. */ ready: boolean; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number; /** The reader far from the newest row, with the way back to it; null once there. */ onAway: (back: (() => void) | null) => void }) {
+function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: { mac: string; session: Session; /** The computer's own read, not only the rows kept on the phone. */ ready: boolean; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number; /** The reader far from the newest row, with the way back to it; null once there. */ onAway: (back: () => (() => void) | null) => void }) {
   const make = useMemo(lineMaker, []);
   // A place kept by the old flipped list measured from the other end: opened at the newest instead.
   const [back] = useState(() => {
@@ -328,8 +327,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
     ),
     [sent, room],
   );
-  const far = away || session.after != null;
-  useEffect(() => onAway(far ? newest : null), [far, newest, onAway]);
+  useEffect(() => onAway(() => (away || session.after != null ? newest : null)), [away, session.after, newest, onAway]);
   const planAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - 4 }] }));
   const keyOf = useCallback((line: Line) => line.id, []);
   const freshRef = useRef(fresh);
