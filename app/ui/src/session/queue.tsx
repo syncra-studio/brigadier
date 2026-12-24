@@ -83,7 +83,8 @@ export function useQueue({ id, row, source, run, offline, running, stopping, giv
     onSteer: steerQueued,
     onRemove: (qid: string) => (lost(qid) ? discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid], undefined, forgetQueued(qid))),
     onAddAgain: (qid: string) => void again(run, id, lost(qid)!),
-    onToSession: (qid: string) => act({ kind: "add", qid, text: text(qid) }, addArgs(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))),
+    // Only while Rust still has it, as an edited one: deleted from another client meanwhile, it never comes back.
+    onToSession: (qid: string) => act({ kind: "add", qid, text: text(qid) }, [...addArgs(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts)), "--edited"]),
     onMove: move,
   };
   return { items, paused, act, error, setError, canSteer, commands, resume, resuming, steerQueued, lost, card };

@@ -7,6 +7,7 @@ import type { Session } from "../thread";
 import { QUEUE_WORDS } from "./composer";
 import type { ModelRow } from "./model";
 import { failure } from "./run";
+import { addArgs } from "./sent";
 import { flagOf, type Going } from "./uncertain";
 
 // Rust's queue as a session's rows show it, for both apps [D58].
@@ -81,11 +82,11 @@ function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): QueuedMes
 /**
  * The command for the user's message to `worker`, one of session `id`'s: steered, into the worker's turn; else to
  * Rust, which gives it at once or holds it in the session's queue until that worker's turn is over, an edited one in
- * its slot (`at`) [D3006, D3050].
+ * its slot (`at`), only while Rust still holds it, as `queueAdd` [D3006, D3050].
  */
 export function toArgs(id: string, worker: string, message: string, slot: { qid: string; slot?: number }, steer: boolean, draft?: string): string[] {
   if (steer) return ["send", worker, message, "--cid", slot.qid, "--steer", ...(draft ? ["--parts", draft, "--from", id] : [])];
-  const at = slot.slot === undefined ? [] : ["--at", String(slot.slot)];
+  const at = slot.slot === undefined ? [] : ["--at", String(slot.slot), "--edited"];
   return ["queue", id, "add", message, "--qid", slot.qid, "--to", worker, ...at, ...(draft ? ["--parts", draft] : [])];
 }
 
@@ -319,6 +320,15 @@ export const changedFrom = (pulled: Pulled, parts: Draft["parts"], tiles: readon
   const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
   return !asIs(parts, pulled) || !same([...tiles, ...inlineFiles(parts)], pulled.tiles ?? []);
 };
+
+/**
+ * A queue add's command after `queue <id>`. An edited one (`pulled`) goes in its slot only while Rust still holds it: sent
+ * or deleted from another client meanwhile, Rust answers `gone` and it isn't made again [D363].
+ */
+export const queueAdd = (message: string, qid: string, pulled: Pulled | null | undefined, parts?: string, chips?: readonly Chip[]) => [...addArgs(message, qid, pulled?.slot, parts, chips), ...(pulled ? ["--edited"] : [])];
+
+/** Whether an edited message's words come back as a new draft: it went elsewhere meanwhile (`gone`), and they were changed. */
+export const wordsBack = (reply: Record<string, any>, pulled: Pulled | null | undefined, parts: Draft["parts"], tiles: readonly string[]): boolean => reply.gone === true && pulled != null && changedFrom(pulled, parts, tiles);
 
 /** The queue card's rows in the order the user made, held by id until every move has settled, so Rust's order never
  * undoes one in flight. `onMove` settles when Rust has it; its failure comes back as the card's error. */

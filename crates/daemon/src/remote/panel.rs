@@ -78,11 +78,14 @@ fn mockup(verb: &str, json: &str) -> Result<(), Fail> {
         "build" => &["frame"],
         "failed" => &["frame", "url", "error"],
         "seen" => &["feature"],
+        // Every design's, never only the one in front on the Mac.
+        "stop" => &["all"],
         _ => return Err(REFUSED),
     };
     let ok = |k: &str, v: &Value| match k {
         "frame" => design(v),
         "feature" => v.is_u64(),
+        "all" => *v == Value::Bool(true),
         _ => v.is_string(),
     };
     let given = v.as_object().ok_or(REFUSED)?;

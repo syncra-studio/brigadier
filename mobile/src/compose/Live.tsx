@@ -1,11 +1,12 @@
 // Live work on the composer rail and a prolonged outage in the chat header.
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { failure } from "../../../app/shared/session/run";
+import { failure, type Runner } from "../../../app/shared/session/run";
 import type { Item } from "../../../app/shared/thread";
-import { jobName } from "../../../app/shared/rows";
+import { jobName, QUIT_WORDS } from "../../../app/shared/rows";
 import { liveBackground, onHand, pauseResumeTargets, stripWords, subagentItems, subagentOf } from "../../../app/shared/workers";
-import { ChevronRight } from "../../../app/ui/src/icons";
+import { ChevronRight, X } from "../../../app/ui/src/icons";
+import { choose } from "../ask";
 import { Terminal } from "../../../app/ui/src/icons/thread";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { lists, thread } from "../mac/mac";
@@ -14,6 +15,7 @@ import { say } from "../lists/actions";
 import { sheet } from "../sheets/open";
 import { color, space, touch } from "../theme";
 import { Link } from "./parts";
+import { sayProblem } from "./state";
 import type { Mac } from "../../modules/link";
 import { type Status, useStanding } from "../macs/Macs";
 import { actOn, type How } from "../workers/act";
@@ -87,6 +89,42 @@ export function LiveWork({ id, workers: live }: { id: string; workers: readonly 
   );
 }
 
+/** This computer's chats its quit stopped. */
+const quitRows = () => lists.get().rows.filter((row) => row.quit && !row.archived);
+
+/**
+ * That Brigadier's quit stopped this chat (`shown`), as the desktop's notice: Resume carries it on, and Resume all every
+ * chat the quit stopped, once its sheet says how many. ✕ hides it for this view.
+ */
+export function useQuit(id: string, shown: boolean, run: Runner, onResume: () => void): ReactNode {
+  const [gone, setGone] = useState(false);
+  const count = useSyncExternalStore(lists.subscribe, () => (shown ? quitRows().length : 0));
+  if (!shown || gone) return null;
+  const all = async () => {
+    const asked = new Set(quitRows().map((row) => row.id));
+    if ((await choose(QUIT_WORDS, [`Resume all ${asked.size}`], { message: `${asked.size} chats` })) !== 0) return;
+    // Those still stopped: one resumed or stopped elsewhere while the sheet was up is left alone.
+    const rows = quitRows().filter((row) => asked.has(row.id));
+    if (rows.some((row) => row.id === id)) onResume();
+    const replies = await Promise.all(rows.filter((row) => row.id !== id).map((row) => run(["queue", row.id, "resume"])));
+    const refused = replies.find((reply) => !reply.ok);
+    if (refused) sayProblem(failure(refused));
+  };
+  return (
+    <View style={st.quit}>
+      {/* Its words are never cut: larger type wraps them, its actions then under them. */}
+      <View style={st.quitWords}>
+        <Text style={st.quitText}>{QUIT_WORDS}</Text>
+        <Link title="Resume" onPress={onResume} />
+        {count > 1 ? <Link title={`Resume all ${count}`} onPress={() => void all()} /> : null}
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setGone(true)} style={st.close}>
+        <X width={14} height={14} color={color.mutedForeground} />
+      </Pressable>
+    </View>
+  );
+}
+
 /** The title stays put through a short break. Show the reason and Retry only once
  * the computer is known to be unavailable, and never for a different computer. */
 export function useDown(_id: string, pk: string, paired: { macs: Mac[]; status: Record<string, Status> }, onConnect: (mac: Mac) => void) {
@@ -99,9 +137,11 @@ export function useDown(_id: string, pk: string, paired: { macs: Mac[]; status: 
   const trying = status === "connecting" || status === "lost";
   // App also retries unreachable, last-seen and paused computers in the background.
   const automatic = trying || status === "unreachable" || typeof status === "object";
+  const words = trying ? "Reconnecting…" : line(status, mac);
   return (
     <View style={st.row}>
-      <Text accessibilityRole="header" style={st.words} numberOfLines={1}>{trying ? "Reconnecting…" : line(status, mac)}</Text>
+      {/* Two lines are what the bar has room for; a tap says the whole of it, at any type size. */}
+      <Text accessibilityRole="header" style={st.words} numberOfLines={2} maxFontSizeMultiplier={1.2} onPress={() => say(words)}>{words}</Text>
       {!automatic && <Link title="Try again" onPress={() => onConnect(mac)} />}
     </View>
   );
@@ -110,6 +150,10 @@ export function useDown(_id: string, pk: string, paired: { macs: Mac[]; status: 
 const st = StyleSheet.create({
   row: { flexDirection: "row", flexShrink: 1, alignItems: "center", gap: space(2), minHeight: touch },
   words: { flexShrink: 1, fontSize: 15, color: color.mutedForeground },
+  quit: { flexDirection: "row", alignItems: "center", paddingLeft: space(3) },
+  quitWords: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space(3), rowGap: space(2), paddingVertical: space(2) },
+  quitText: { flexGrow: 1, flexShrink: 1, fontSize: 14, color: color.foreground },
+  close: { width: touch, height: touch, alignItems: "center", justifyContent: "center" },
   workersRow: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3), paddingVertical: space(1.5), minHeight: 38 },
   workersWords: { flex: 1, fontSize: 14, color: color.foreground },
 });

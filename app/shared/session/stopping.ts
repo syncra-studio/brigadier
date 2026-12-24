@@ -1,7 +1,11 @@
 // The user's Stop, drawn at once, for both apps: the open thread's running turn and its live rows read stopped till
 // Rust's own end of the turn comes, or Rust refuses the Stop [D30, D693].
+import type { Board } from "../mockup";
 import { store } from "../store";
 import type { Item, Session } from "../thread";
+
+/** Whether a session's boards (`features`) are at work for it: its Stop stops them too. */
+export const boardsAtWork = (all: readonly Board[]) => all.some((board) => board.agents.some((a) => a.state === "working" || a.state === "waiting") || board.frames.some((f) => f.state === "drawing"));
 
 /** The Stop on its way: session `id`'s turn `turn`, stopped at `at`; `ended` once its thread has shown that end. Each app redraws its thread when it changes. */
 export const stopping = store<{ id: string; turn: string; at: number; ended?: boolean } | null>(null);

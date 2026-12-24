@@ -10,6 +10,8 @@ import { turnState } from "../../../app/shared/session/turn";
 import { modelScope } from "../../../app/shared/session/model";
 import { sends } from "../../../app/shared/session/sent";
 import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
+import { features } from "../../../app/shared/board";
+import { boardsAtWork } from "../../../app/shared/session/stopping";
 import { signed } from "../act/act";
 import { shownStream } from "../link";
 import { lists, thread } from "../mac/mac";
@@ -29,6 +31,7 @@ import { PlusButton, PlusSheet } from "./Plus";
 import { useModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { RailCard, useRail } from "./Rail";
+import { useQuit } from "./Live";
 import { Chips, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions, toOf } from "./send";
@@ -189,12 +192,15 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
 
   const onItsWay = sends(going).some((each) => each.stuck === undefined);
   const { running, turning, busy, waits: resetWaits, resumable, stopping: stopShown } = turnState(turn, row, onItsWay);
+  // The chat's mockups work for it: its Stop stops them too, as the desktop's.
+  const boardBusy = useSyncExternalStore(source.subscribe, () => !worker && source.get()?.id === id && boardsAtWork(features(source.get()?.session?.board)));
+  const stoppable = busy || resetWaits;
   useEffect(() => {
-    if (!busy && !resetWaits) setStopping(false);
-  }, [busy, resetWaits]);
+    if (!stoppable && !boardBusy) setStopping(false);
+  }, [stoppable, boardBusy]);
   const stopping = stopAsked || stopShown;
   const canSteer = row?.steer === true;
-  const canStop = (busy || resetWaits) && connected && !worker;
+  const canStop = (stoppable || boardBusy) && connected && !worker;
   const night = useNight(id, row);
   const inProject = Boolean(row?.project) && !worker;
   const { listed, chats } = useCommands(id, running, opened);
@@ -229,8 +235,8 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.picked?.backend ?? target?.backend, target?.picked?.model ?? target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
     return undefined;
   };
-  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, sign, setToSending, setTo, setStopping };
-  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions(scope);
+  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, stoppable, boardBusy, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, sign, setToSending, setTo, setStopping };
+  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo, again } = sendActions(scope);
   const submit = (other: boolean) => {
     // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
     if (!shell && !to && !toWorker && own.typed(partsNow(), setField)) return;
@@ -366,14 +372,16 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
         onAddAgain={(qid) => void sending.again(run, id, lost(qid)!)}
         onToSession={(qid) => {
           const parts = row?.queue?.items.find((each) => each.id === qid)?.parts;
-          act({ kind: "add", qid, text: textOf(qid) }, ["add", textOf(qid), "--qid", qid, ...(parts ? ["--parts", JSON.stringify(parts)] : [])]);
+          // Only while the Mac still has it, as an edited one: deleted from another device meanwhile, it never comes back.
+          again(qid, ["add", textOf(qid), "--qid", qid, ...(parts ? ["--parts", JSON.stringify(parts)] : []), "--edited"]);
         }}
         onMove={move}
         pulled={pulled}
       />
     ) : null;
   const waitsObj = useMemo(() => (approvals || questions ? { approvals, questions } : null), [approvals, questions]);
-  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue, bar });
+  const quit = useQuit(id, row?.quit === true && connected && !worker && !resuming && !stopping, run, resume);
+  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue: quit && queue ? <>{quit}<View style={st.ruled}>{queue}</View></> : (quit ?? queue), bar });
   const look = shell ? st.shell : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
