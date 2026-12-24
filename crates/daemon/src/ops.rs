@@ -48,6 +48,7 @@ const ROUTED: [&str; 69] = [
     "join",
     "label",
     "send",
+    "app",
     "draw",
     "stop",
     "answer",

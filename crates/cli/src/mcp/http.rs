@@ -8,6 +8,7 @@ use std::time::Duration;
 
 /// A server's refusal of what it was sent with; a library one's sign-in is retried once on it.
 pub(super) const REFUSED: &str = "it needs a sign-in that only its own agent holds";
+pub(super) const SIGN_IN: &str = " needs sign-in: ";
 
 /// One Streamable HTTP POST through the system's curl (its TLS; no client of our own): the answers
 /// in its JSON or event-stream body, its session id kept.
@@ -43,7 +44,7 @@ fn post(
     if let Some(s) = session.as_ref() {
         c.args(["-H".into(), format!("Mcp-Session-Id: {s}")]);
     }
-    // The revision's headers: its version, the method, the tool a call names, and each argument
+    // The revision's headers: its version, the method, the tool or resource it names, and each argument
     // its schema marks with `x-mcp-header` (2026-07-28 Streamable HTTP).
     if let Some(schema) = stateless {
         let method = msg["method"].as_str().unwrap_or("");
@@ -52,10 +53,12 @@ fn post(
             format!("MCP-Protocol-Version: {}", super::STATELESS),
         ]);
         c.args(["-H".into(), format!("Mcp-Method: {method}")]);
-        if let Some(name) = msg["params"]["name"]
-            .as_str()
-            .filter(|_| method == "tools/call")
-        {
+        let named = match method {
+            "tools/call" => &msg["params"]["name"],
+            "resources/read" => &msg["params"]["uri"],
+            _ => &Value::Null,
+        };
+        if let Some(name) = named.as_str() {
             c.args(["-H".into(), format!("Mcp-Name: {}", field(name))]);
             let mut mirrored = vec![];
             mirror(schema, &msg["params"]["arguments"], &mut mirrored);
@@ -182,9 +185,9 @@ pub(super) fn send(
     let (h, title) = reach(data, key, used.as_deref())?;
     renew(headers, used, &h)?;
     post(url, headers.as_deref(), session, msg, wait, stateless).map_err(|e| match e == REFUSED {
-        true => format!(
-            "{title} needs sign-in: `brigadier offer mcp \"{title}\" --why \"…\"` asks the user."
-        ),
+        true => {
+            format!("{title}{SIGN_IN}`brigadier offer mcp \"{title}\" --why \"…\"` asks the user.")
+        }
         false => e,
     })
 }

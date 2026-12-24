@@ -82,6 +82,7 @@ impl Active {
                     | "worker"
                     | "a2ui"
                     | "suggest"
+                    | "app"
                     | "draw"
                     | "offer"
             )

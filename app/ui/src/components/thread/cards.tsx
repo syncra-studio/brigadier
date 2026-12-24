@@ -32,6 +32,7 @@ const ACTIONS: Record<ApprovalAction, ComponentType<IconProps>> = {
   browser: Globe,
   computer: Cursor,
   simulator: Phone,
+  app: Key,
   other: Tools,
 };
 

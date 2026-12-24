@@ -101,12 +101,29 @@ pub(super) fn note(
     wrong("The session kept changing. Try the same command again.")
 }
 
-/// The running turn a drawing goes in.
+/// The running turn a drawing, or a tool's page, goes in.
 pub(super) fn turn(thread: &Thread) -> io::Result<String> {
     let turn = thread.status_fold().turn.as_ref();
     turn.filter(|t| !t.held && !t.stopping && t.origin != "summary")
         .map(|t| t.id.clone())
         .ok_or_else(|| io::Error::other("A drawing needs a running turn in this session."))
+}
+
+/// The first free id under `root`, by its folder made: a rewound or a copied one's is never used again.
+pub(super) fn claim(root: &Path, letter: char, taken: impl Fn(&str) -> bool) -> io::Result<String> {
+    fs::create_dir_all(root)?;
+    let mut n = 1;
+    loop {
+        let id = format!("{letter}{n}");
+        if !taken(&id) {
+            match fs::create_dir(root.join(&id)) {
+                Ok(()) => return Ok(id),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
+        n += 1;
+    }
 }
 
 fn start(data: &Path, id: &str, title: &str, ask: Option<&str>) -> io::Result<Value> {
@@ -124,20 +141,7 @@ fn start(data: &Path, id: &str, title: &str, ask: Option<&str>) -> io::Result<Va
     let thread = answers::read(&spec.dir)?;
     turn(&thread)?;
     let root = draw::dir(&spec.dir);
-    fs::create_dir_all(&root)?;
-    let mut n = 1;
-    // Its folder is the claim: a rewound or a copied one's is never used again.
-    let drawing = loop {
-        let drawing = format!("d{n}");
-        if thread.drawing(&drawing).is_none() {
-            match fs::create_dir(root.join(&drawing)) {
-                Ok(()) => break drawing,
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
-            }
-        }
-        n += 1;
-    };
+    let drawing = claim(&root, 'd', |id| thread.drawing(id).is_some())?;
     let logged = note(data, &spec, "draw", |thread| {
         let mut note =
             json!({"phase": "start", "turn": turn(thread)?, "id": drawing, "title": title});

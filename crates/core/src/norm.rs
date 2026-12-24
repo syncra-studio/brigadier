@@ -147,11 +147,12 @@ impl Norm {
                             .insert(moved.into(), v["turns"].as_u64().unwrap_or(0));
                     }
                 }
-                // Brigadier's own card for a browser action, an app or a simulator, as any agent's approval
+                // Brigadier's own card for a browser action, an app, a simulator or an app card's page, as any agent's approval
                 // [D518, D31]; or its close of a question a limit left up.
                 if (v["event"] == "browser"
                     || v["event"] == "computer"
                     || v["event"] == "simulator"
+                    || v["event"] == "app"
                     || v["event"] == "question")
                     && v["item"].is_object()
                 {

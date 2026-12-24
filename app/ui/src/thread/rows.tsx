@@ -19,6 +19,7 @@ import { OvernightRow } from "../sessions/overnight-row";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
 import { OfferRow } from "../offer/card";
+import { AppRow } from "./app-card";
 import { DrawingRow } from "./drawing";
 import { type Gap, isLive, type Line } from "./lines";
 import "./markdown.css";
@@ -76,6 +77,8 @@ export const LineRow = memo(function LineRow(props: LineProps) {
         <Pictures pictures={props.pictures} retry />
       ) : props.item.kind === "drawing" ? (
         <DrawingRow item={props.item} />
+      ) : props.item.kind === "app" ? (
+        <AppRow item={props.item} />
       ) : props.item.kind === "notice" && "why" in props.item ? (
         <FailedNotice item={props.item} turn={props.turn} />
       ) : (

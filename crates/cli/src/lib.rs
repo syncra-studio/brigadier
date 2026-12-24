@@ -217,7 +217,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // Every session id this command names, checked before any path is built from it [D706].
     let ids = match cmd {
         "status" | "up" | "archive" => &args[1..],
-        "draw" => args.get(2..3).unwrap_or_default(),
+        "app" | "draw" => args.get(2..3).unwrap_or_default(),
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
@@ -418,6 +418,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "level" => control::level(data, args),
         "overnight" => overnight::run(data, args),
         "answer" => control::answer(data, args),
+        "app" => mcp::app::run(data, args),
         "draw" => draw::app(data, args),
         "up" => (args[1..].iter())
             .try_for_each(|id| owner::ensure(data, &core::load(data, id)?))

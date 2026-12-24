@@ -335,7 +335,16 @@ fn passes(row: &Value) -> bool {
     row["hidden"] == true
         || matches!(
             row["kind"].as_str(),
-            Some("reasoning" | "compaction" | "line" | "notice" | "switch" | "a2ui" | "drawing")
+            Some(
+                "reasoning"
+                    | "compaction"
+                    | "line"
+                    | "notice"
+                    | "switch"
+                    | "a2ui"
+                    | "app"
+                    | "drawing"
+            )
         )
         || (row["kind"] == "group" && row["steps"].as_array().is_some_and(Vec::is_empty))
 }

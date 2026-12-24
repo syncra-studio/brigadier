@@ -4,12 +4,13 @@
 //! server is kept while it is used, so what a server holds for its client stays good for the next
 //! call; it closes after `IDLE` unused.
 
+pub(crate) mod app;
 pub(crate) mod connectors;
 mod http;
 mod list;
 mod reach;
 pub(crate) mod through;
-use list::{list, missing};
+use list::{list, missing, tools};
 use reach::reach;
 
 use brigadier_core::{self as core, adapters, projects};
@@ -27,10 +28,13 @@ use std::time::{Duration, Instant};
 const IDLE: Duration = Duration::from_secs(10 * 60);
 /// A server's start and handshake (`npx` may download it first).
 const START: Duration = Duration::from_secs(60);
+/// A page of its tools, listed before a call; one that takes longer is called without.
+const LIST: Duration = Duration::from_secs(15);
 /// One tool call.
 const CALL: Duration = Duration::from_secs(10 * 60);
 /// At most this many pages of a server's tools.
 const PAGES: usize = 32;
+const ENDED: &str = "it ended";
 const VERSION: &str = "2025-06-18";
 /// The revision without `initialize`, every request saying its version itself (SEP-2575) [D62].
 pub(super) const STATELESS: &str = "2026-07-28";
@@ -57,8 +61,11 @@ struct Conn {
     used: Instant,
     /// It speaks `STATELESS`: no handshake, its version and ours on each request.
     stateless: bool,
-    /// Its tools' input schemas by name, for the headers a call mirrors over HTTP.
-    schemas: HashMap<String, Value>,
+    /// Its tools by name as they were last listed, and whether a call has had them listed.
+    tools: HashMap<String, Value>,
+    listed: bool,
+    /// What it's told Brigadier can do.
+    offers: Value,
 }
 
 impl Drop for Conn {
@@ -229,64 +236,19 @@ fn str(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
 
-/// A server's tools by name and first line; with `only`, that tool whole, its input schema too:
-/// every schema at once ran past the reply's cap.
-fn tools(data: &Path, me: &str, server: &Value, cwd: &Path, only: Option<&str>) -> Value {
-    let mut all: Vec<Value> = vec![];
-    let mut cursor = Value::Null;
-    for _ in 0..PAGES {
-        let params = match &cursor {
-            Value::Null => json!({}),
-            c => json!({"cursor": c}),
-        };
-        match request(data, me, server, cwd, "tools/list", params, START) {
-            Ok(r) => {
-                all.extend(r["tools"].as_array().cloned().unwrap_or_default());
-                cursor = r["nextCursor"].clone();
-                if !cursor.is_string() {
-                    break;
-                }
-            }
-            Err(e) => return refuse(&e),
-        }
-    }
-    let name = str(&server["name"]);
-    if let Some(only) = only {
-        let Some(t) = all.iter().find(|t| t["name"] == only) else {
-            return refuse(&format!(
-                "{name} has no tool {only:?}. `brigadier mcp tools {name}` lists them."
-            ));
-        };
-        let text = format!(
-            "{only}  {}\n  input: {}\n",
-            str(&t["description"]),
-            t["inputSchema"]
-        );
-        return json!({"ok": true, "tools": [t], "text": text});
-    }
-    let line = |t: &Value| -> String {
-        (str(&t["description"])
-            .lines()
-            .next()
-            .unwrap_or("")
-            .chars()
-            .take(200))
-        .collect()
-    };
-    let text: String = (all.iter())
-        .map(|t| format!("{}  {}\n", str(&t["name"]), line(t)))
-        .collect();
-    let text =
-        text + &format!("`brigadier mcp tools {name} <tool>` prints one tool's input schema.");
-    let all: Vec<Value> = (all.iter())
-        .map(|t| json!({"name": t["name"], "description": line(t)}))
-        .collect();
-    json!({"ok": true, "tools": all, "text": text})
-}
-
 fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Value) -> Value {
+    let entry = match about(data, me, server, cwd, tool) {
+        Ok(entry) => entry,
+        Err(e) => return refuse(&e),
+    };
+    if !app::takes(&entry, "model") {
+        return refuse(&format!("{tool} is only for the page it belongs to."));
+    }
+    let card = app::start(data, me, server, &entry);
     let params = json!({"name": tool, "arguments": args});
-    let r = match request(data, me, server, cwd, "tools/call", params, CALL) {
+    let r = request(data, me, server, cwd, "tools/call", params, CALL);
+    let shown = card.is_some_and(|card| card.end(data, server, cwd, &args, &r));
+    let r = match r {
         Ok(r) => r,
         Err(e) => return refuse(&e),
     };
@@ -310,6 +272,9 @@ fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Val
     let mut text = parts.join("\n");
     if text.is_empty() && !r["structuredContent"].is_null() {
         text = r["structuredContent"].to_string();
+    }
+    if shown {
+        text += app::SHOWN;
     }
     match r["isError"] == true {
         true => refuse(&text),
@@ -335,27 +300,6 @@ fn request(
         *held = Some(open(data, me, server, cwd)?);
     }
     let conn = held.as_mut().unwrap();
-    // A stateless HTTP call mirrors the arguments its tool's schema marks into headers, so its
-    // schema is listed first.
-    let tool = params["name"].as_str().unwrap_or("");
-    let http = matches!(conn.way, Way::Http { .. }) && conn.stateless;
-    if http && method == "tools/call" && !conn.schemas.contains_key(tool) {
-        let mut cursor = Value::Null;
-        for _ in 0..PAGES {
-            let page = match &cursor {
-                Value::Null => json!({}),
-                c => json!({"cursor": c}),
-            };
-            let Ok(Ok(r)) = ask(conn, "tools/list", page, START) else {
-                break;
-            };
-            known(conn, &r);
-            cursor = r["nextCursor"].clone();
-            if !cursor.is_string() {
-                break;
-            }
-        }
-    }
     // Only a broken connection is dropped; the server's own error keeps it.
     let r = match ask(conn, method, params, wait) {
         Ok(answer) => {
@@ -373,12 +317,49 @@ fn request(
     r.map_err(|e| format!("{name}: {e}"))
 }
 
-/// Keeps a `tools/list` page's input schemas.
+/// Keeps a `tools/list` page's tools.
 fn known(conn: &mut Conn, page: &Value) {
     for t in page["tools"].as_array().into_iter().flatten() {
-        let name = str(&t["name"]).to_string();
-        conn.schemas.insert(name, t["inputSchema"].clone());
+        conn.tools.insert(str(&t["name"]).to_string(), t.clone());
     }
+}
+
+/// What `server` says of its `tool`, null where it lists none by that name: it may bring a page, and
+/// a stateless HTTP call mirrors the arguments its schema marks into headers. Err: it can't be reached.
+fn about(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str) -> Result<Value, String> {
+    let slot = slot(me, str(&server["name"]));
+    let mut held = slot.lock().unwrap();
+    if held.is_none() {
+        *held = Some(open(data, me, server, cwd)?);
+    }
+    let conn = held.as_mut().unwrap();
+    let http = matches!(conn.way, Way::Http { .. }) && conn.stateless;
+    if !conn.tools.contains_key(tool) && (http || !conn.listed) {
+        conn.listed = true;
+        let mut cursor = Value::Null;
+        for _ in 0..PAGES {
+            let page = match &cursor {
+                Value::Null => json!({}),
+                c => json!({"cursor": c}),
+            };
+            match ask(conn, "tools/list", page, LIST) {
+                Ok(Ok(r)) => {
+                    known(conn, &r);
+                    cursor = r["nextCursor"].clone();
+                }
+                // The call itself still goes, on a fresh one where this one ended.
+                Err(e) if e == ENDED => {
+                    *held = None;
+                    return Ok(Value::Null);
+                }
+                _ => break,
+            }
+            if !cursor.is_string() {
+                break;
+            }
+        }
+    }
+    Ok(conn.tools.get(tool).cloned().unwrap_or_default())
 }
 
 /// Starts or reaches a server and greets it: `server/discover` first, then, from a server that
@@ -392,7 +373,9 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
             next: 1,
             used: Instant::now(),
             stateless,
-            schemas: HashMap::new(),
+            tools: HashMap::new(),
+            listed: false,
+            offers: app::offers(data),
         })
     };
     let mut conn = fresh(true)?;
@@ -407,7 +390,7 @@ fn open(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result<Conn, Strin
         Ok(_) => conn.stateless = false,
         Err(_) => conn = fresh(false)?,
     }
-    let hello = json!({"protocolVersion": VERSION, "capabilities": {},
+    let hello = json!({"protocolVersion": VERSION, "capabilities": conn.offers,
         "clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")}});
     ask(&mut conn, "initialize", hello, START)??;
     send(
@@ -432,7 +415,7 @@ fn ask(
     if conn.stateless {
         params["_meta"] = json!({
             "io.modelcontextprotocol/protocolVersion": STATELESS,
-            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientCapabilities": conn.offers,
             "io.modelcontextprotocol/clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")},
         });
     }
@@ -468,7 +451,7 @@ fn ask(
             Err(RecvTimeoutError::Timeout) => {
                 return Err(format!("no answer in {}s", wait.as_secs()));
             }
-            Err(RecvTimeoutError::Disconnected) => return Err("it ended".into()),
+            Err(RecvTimeoutError::Disconnected) => return Err(ENDED.into()),
         }
     }
 }
@@ -479,7 +462,7 @@ fn send(conn: &mut Conn, msg: &Value, wait: Duration) -> Result<Vec<Value>, Stri
         Way::Pipe { stdin, .. } => {
             writeln!(stdin, "{msg}")
                 .and_then(|_| stdin.flush())
-                .map_err(|_| "it ended".to_string())?;
+                .map_err(|_| ENDED.to_string())?;
             Ok(vec![])
         }
         Way::Http {
@@ -490,7 +473,10 @@ fn send(conn: &mut Conn, msg: &Value, wait: Duration) -> Result<Vec<Value>, Stri
         } => {
             // A stateless one's call: its tool's schema, for the headers it mirrors.
             let tool = msg["params"]["name"].as_str().unwrap_or("");
-            let schema = (conn.schemas.get(tool)).unwrap_or(&Value::Null);
+            let schema = conn
+                .tools
+                .get(tool)
+                .map_or(&Value::Null, |t| &t["inputSchema"]);
             let stateless = conn.stateless.then_some(schema);
             http::send(url, headers, session, signed, msg, wait, stateless)
         }

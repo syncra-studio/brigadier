@@ -1,6 +1,7 @@
 import type { Offer } from "./offer";
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
+import type { AppCard } from "./app-card";
 import type { Drawing } from "./draw";
 import type { Board } from "./mockup";
 import type { Made } from "./session/made";
@@ -131,7 +132,7 @@ export type FileChange = {
 };
 
 /** What an approval asks to do, provider-neutral (the old app's approval kinds). */
-export type ApprovalAction = "command" | "edit" | "network" | "permission" | "plan" | "land" | "message" | "browser" | "computer" | "simulator" | "other";
+export type ApprovalAction = "command" | "edit" | "network" | "permission" | "plan" | "land" | "message" | "browser" | "computer" | "simulator" | "app" | "other";
 
 type Base = {
   id: string;
@@ -243,6 +244,7 @@ export type Item = Base &
     /** An old widget, as its words; none from a computer yet to update. */
     | { kind: "a2ui"; text?: string }
     | Drawing
+    | AppCard
     | { kind: "notice"; level: "info" | "warning" | "error"; text: string }
     /** A notice Rust sends as structure, its words written here: `untrusted`, trust taken back holds this turn to Ask [D166]. */
     | { kind: "notice"; reason: "untrusted" }
