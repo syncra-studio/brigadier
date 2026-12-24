@@ -18,6 +18,7 @@ One drawing answers one question: leave out the rest.
 
 1) Start:   brigadier draw start "Loan calculator"
    A form:  brigadier draw start "Book a room" --ask "Book it"
+   Only once you have your facts and will draw: one started and never shown stays in the chat as failed.
    It prints an id, such as d1, and the file to write. With --ask, the app puts a button with those words, and Skip,
    under your page. The answers come as the user's message.
 2) Read the part your drawing needs, only that one:
