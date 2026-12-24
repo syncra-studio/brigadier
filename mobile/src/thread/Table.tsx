@@ -1,0 +1,91 @@
+// A reply's table and what can be done with it, as the desktop's thread/table.tsx: copied, and enlarged to the whole screen.
+import { type ReactNode, useContext, useMemo, useState } from "react";
+import { Modal, ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { copyWords, ENLARGE } from "../../../app/shared/code";
+import { Expand, X } from "../../../app/ui/src/icons";
+import { CopyButton, ToggleIconButton } from "../Button";
+import { color, fontWeight, space } from "../theme";
+import { Words } from "./Formula";
+import { Round } from "./Image";
+import { elements, Look, tagOf } from "./markdown-tree";
+import { RowIcon } from "./rows/parts";
+
+/**
+ * A table, sideways when wider than the screen: a column is as wide as its widest cell, measured once drawn. `source`:
+ * its Markdown, what Copy takes. While it's `live` its tools' room is kept empty.
+ * shortcut: a cell is at most 288 wide (the desktop's wraps to the chat's width), and a column never narrows while the reply streams.
+ * shortcut: Copy gives Markdown, not cells, as the phone's clipboard takes one form at a time; both once expo-clipboard can.
+ */
+export function Table({ source, live, children }: { source: string; live: boolean; children: ReactNode }) {
+  const look = useContext(Look);
+  const [widths, setWidths] = useState<number[]>([]);
+  const [big, setBig] = useState(false);
+  const cells = useMemo(() => ({ ...look, base: { ...look.base, ...st.cellText }, room: CELL - 2 * space(3) }), [look]);
+  const head = elements(children).some((part) => tagOf(part) === "thead");
+  const rows = elements(children)
+    .flatMap((part) => elements(part.props.children))
+    .map((row, r) => (
+      <View key={r} style={[st.row, r > 0 && { borderTopWidth: 1, borderTopColor: head && r === 1 ? color.border : color.tableRule }]}>
+        {elements(row.props.children).map((cell, c) => (
+          <View
+            key={c}
+            style={[st.cell, widths[c] ? { width: widths[c] } : null]}
+            onLayout={({ nativeEvent }) => {
+              const width = Math.ceil(nativeEvent.layout.width);
+              setWidths((now) => ((now[c] ?? 0) >= width ? now : Object.assign([...now], { [c]: width })));
+            }}
+          >
+            <Words style={[tagOf(cell) === "th" && st.strong, { textAlign: cell.props.style?.textAlign }]}>{cell.props.children}</Words>
+          </View>
+        ))}
+      </View>
+    ));
+  const copy = <CopyButton text={source} copied={copyWords(true)} size="code" />;
+  return (
+    <Look.Provider value={cells}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <View>{rows}</View>
+      </ScrollView>
+      <View style={st.tools}>
+        {live ? null : (
+          <>
+            {copy}
+            <ToggleIconButton label={ENLARGE} on={false} size="code" onPress={() => setBig(true)}>
+              <RowIcon icon={Expand} tint={color.chatForeground} />
+            </ToggleIconButton>
+          </>
+        )}
+      </View>
+      {big ? (
+        <Modal visible animationType="fade" supportedOrientations={["portrait", "landscape"]} onRequestClose={() => setBig(false)}>
+          <SafeAreaView edges={["top", "left", "right"]} style={st.whole}>
+            <View style={st.bar}>
+              <Round icon={X} label="Close" onPress={() => setBig(false)} />
+              {copy}
+            </View>
+            <ScrollView horizontal contentContainerStyle={st.wide}>
+              <ScrollView stickyHeaderIndices={head ? [0] : undefined} contentContainerStyle={st.tall}>
+                {rows.map((row, r) => (r ? row : <View key="head" style={st.head}>{row}</View>))}
+              </ScrollView>
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+      ) : null}
+    </Look.Provider>
+  );
+}
+
+const CELL = space(72);
+const st = StyleSheet.create({
+  row: { flexDirection: "row" },
+  cellText: { fontSize: 15, lineHeight: 20 },
+  strong: { fontWeight: fontWeight.semibold },
+  cell: { minWidth: space(24), maxWidth: CELL, paddingHorizontal: space(3), paddingVertical: space(2) },
+  tools: { flexDirection: "row", justifyContent: "flex-end", height: space(9) },
+  whole: { flex: 1, backgroundColor: color.background },
+  bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space(4), paddingVertical: space(2) },
+  wide: { minWidth: "100%", paddingHorizontal: space(1) },
+  tall: { paddingBottom: space(10) },
+  head: { backgroundColor: color.background },
+});

@@ -1,16 +1,18 @@
 // A reply's markdown through the desktop's own pipeline (thread/markdown.tsx: react-markdown, remark-gfm, remark-breaks,
 // its refs and callouts), each element drawn as thread/markdown.css draws it, each fence as the card it is [D98, D102].
-import { Children, createContext, Fragment, isValidElement, memo, type ReactElement, type ReactNode, useContext, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
+import { Children, createContext, Fragment, memo, type ReactNode, useContext, useMemo } from "react";
+import { StyleSheet, Text, type TextStyle, View } from "react-native";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
-import { mathInText, mathOf } from "../../../app/shared/math";
+import { mathInText, mathOf, writtenMath } from "../../../app/shared/math";
 import { holdLink, openLink } from "../browser/links";
 import { color, fontWeight, leading, mono, radius, space, spacing, text as type } from "../theme";
 import { CodeBlock } from "./Code";
 import { Diagram } from "./Diagram";
+import { DisplayFormula, Formula, Words } from "./Formula";
+import { Table } from "./Table";
 import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
 import { RowIcon } from "./rows/parts";
 import { CommandIcon, MentionSymbol } from "../compose/KindIcons";
@@ -24,16 +26,15 @@ import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
 import { ViewImage } from "./view-image";
-import { box, boxOf, collapse, splitBlocks } from "./markdown-tree";
+import { box, boxOf, collapse, Depth, elements, Look, splitBlocks, tagOf } from "./markdown-tree";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
-/** The text a block's words take and whether they sit on the user's bubble. */
-const Look = createContext<{ base: TextStyle; bubble: boolean; keep: string; onLink?: (url: string) => void; chips?: readonly Named[] }>({ base: {}, bubble: false, keep: "" });
 /** Where a fence still being written ends inside the active chunk (-1: none), isolated so finished blocks never re-render on tokens. */
 const OpenEnd = createContext(-1);
 /** Chunk index in a split reply so code/card fold keys stay unique and stable from streaming through completion. */
 const ChunkIndex = createContext(0);
-/** How deep a list is (a child bullet list draws circles) and the marker of the item being drawn. */
-const Depth = createContext(0);
+/** The chunk's own Markdown, and whether it's the end of a reply still being written. */
+const Written = createContext({ source: "", tail: false });
+/** The marker of the item being drawn. */
 const Marker = createContext("");
 /** Inside a link: a tap there is the link's, so an inline code in it is the link's words, never a ref of its own. */
 const InLink = createContext(false);
@@ -66,10 +67,10 @@ function InlineCode({ text }: { text: string }) {
       return chip ? <ChipWord key={at} chip={chip} /> : at % 2 || !piece ? null : <Fragment key={at}><Code text={piece} /></Fragment>;
     });
   }
-  // A formula shows as it was written: nothing here draws one.
   const math = mathOf(text);
   const code = <Code text={math?.source ?? text} />;
-  return math || inLink ? code : <RefWord word={codeWord(text)} plain={code} />;
+  if (math) return <Formula {...math} plain={code} />;
+  return inLink ? code : <RefWord word={codeWord(text)} plain={code} />;
 }
 
 /** A sent command or mention, in place as the desktop's ComposerChip: its kind's icon and its name, in its tone. */
@@ -111,12 +112,6 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
   );
 }
 
-type Tagged = ReactElement<{ node?: Node; className?: string; children?: ReactNode; style?: TextStyle }>;
-const tagOf = (child: ReactNode) => (isValidElement(child) ? ((child as Tagged).props.node?.tagName ?? (typeof child.type === "string" ? child.type : undefined)) : undefined);
-const elements = (children: ReactNode) => Children.toArray(children).filter(isValidElement) as Tagged[];
-// A long press on selectable text always shows iOS's Copy over a link's own sheet, so text holding a link isn't selectable [D176].
-const holdsLink = (children: ReactNode): boolean => elements(children).some((child) => tagOf(child) === "a" || holdsLink(child.props.children));
-
 // markdown.css's margins, top and bottom, by block: a paragraph's gap, a heading's own, a table's, a code card's.
 const PARAGRAPH: [number, number] = [space(3.5), space(3.5)];
 const MARGINS: Record<string, [number, number]> = {
@@ -135,6 +130,7 @@ const MARGINS: Record<string, [number, number]> = {
   table: [space(3), space(3)],
   figure: [space(3), space(3)],
   pre: [space(4.5), space(4.5)],
+  math: [space(3.5), space(3.5)],
   // A reply's card, the code card's frame (reply-cards.tsx FRAME).
   card: [space(3), space(3)],
 };
@@ -151,21 +147,22 @@ function gap(before: string, after: string, inItem: boolean): number {
 
 /** Blocks one under another at markdown.css's gaps; the words between them (a tight list item's) are one text. */
 function Flow({ children, inItem = false, style }: { children: ReactNode; inItem?: boolean; style?: object }) {
-  const { base } = useContext(Look);
   const openEnd = useContext(OpenEnd);
   const out: { tag: string; node: ReactNode }[] = [];
   let run: ReactNode[] = [];
   const flush = () => {
-    if (run.some((child) => typeof child !== "string" || child.trim())) out.push({ tag: "", node: <Text style={base} selectable={!holdsLink(run)}>{run}</Text> });
+    if (run.some((child) => typeof child !== "string" || child.trim())) out.push({ tag: "", node: <Words>{run}</Words> });
     run = [];
   };
   for (const child of Children.toArray(children)) {
     const tag = tagOf(child);
     if (tag && (tag in MARGINS || tag === "div")) {
       flush();
-      const node = (child as Tagged).props.node;
+      const [{ props }] = elements(child) as [ReturnType<typeof elements>[number]];
+      const { node } = props;
+      const kind = tag === "pre" && node ? fenceIn(node, openEnd).fence.kind : "code";
       // GFM's footnotes heading is for screen readers only.
-      if (!(child as Tagged).props.className?.includes("sr-only")) out.push({ tag: tag === "pre" && node && !["code", "diagram"].includes(fenceIn(node, openEnd).fence.kind) ? "card" : tag, node: child });
+      if (!props.className?.includes("sr-only")) out.push({ tag: kind === "code" || kind === "diagram" ? tag : kind === "math" ? kind : "card", node: child });
     } else run.push(child);
   }
   flush();
@@ -183,14 +180,15 @@ function Flow({ children, inItem = false, style }: { children: ReactNode; inItem
 /** A heading in the text's own face, 1.5, 1.25 and 1.125 of its size, at the desktop's line heights [D88]. */
 const HEADINGS: Record<number, [number, number]> = { 1: [1.5, 1.3333], 2: [1.25, 1.4], 3: [1.125, 1.5556], 4: [1, leading.normal] };
 function Heading({ level, children }: { level: number; children: ReactNode }) {
-  const { base } = useContext(Look);
+  const look = useContext(Look);
+  const { base } = look;
   const [scale, line] = HEADINGS[level] ?? [0, 0];
   const em = (base.fontSize ?? 17) * scale;
   const size = scale ? { fontSize: em, lineHeight: em * line } : { fontSize: 15, lineHeight: 20 };
   return (
-    <Text accessibilityRole="header" style={[base, size, { fontWeight: level === 6 ? fontWeight.medium : fontWeight.semibold }]} selectable={!holdsLink(children)}>
-      {children}
-    </Text>
+    <Look.Provider value={{ ...look, base: { ...base, ...size, fontWeight: level === 6 ? fontWeight.medium : fontWeight.semibold } }}>
+      <Words accessibilityRole="header">{children}</Words>
+    </Look.Provider>
   );
 }
 
@@ -265,46 +263,6 @@ function Quote({ node, children }: { node?: Node; children: ReactNode }) {
   );
 }
 
-/**
- * A table, sideways when wider than the screen: a column is as wide as its widest cell, measured once drawn.
- * shortcut: a cell is at most 288 wide (the desktop's wraps to the chat's width), and a column never narrows while the reply streams.
- */
-function Table({ children }: { children: ReactNode }) {
-  const { base } = useContext(Look);
-  const [widths, setWidths] = useState<number[]>([]);
-  const head = elements(children).some((part) => tagOf(part) === "thead");
-  const rows = elements(children).flatMap((part) => elements(part.props.children));
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-      <View>
-        {rows.map((row, r) => (
-          <View key={r} style={[st.row, r > 0 && { borderTopWidth: 1, borderTopColor: head && r === 1 ? color.border : color.tableRule }]}>
-            {elements(row.props.children).map((cell, c) => (
-              <View
-                key={c}
-                style={[st.cell, widths[c] ? { width: widths[c] } : null]}
-                onLayout={({ nativeEvent }) => {
-                  const width = Math.ceil(nativeEvent.layout.width);
-                  setWidths((now) => ((now[c] ?? 0) >= width ? now : Object.assign([...now], { [c]: width })));
-                }}
-              >
-                <Text style={[base, st.cellText, tagOf(cell) === "th" && st.strong, { textAlign: cell.props.style?.textAlign }]} selectable={!holdsLink(cell.props.children)}>
-                  {cell.props.children}
-                </Text>
-              </View>
-            ))}
-          </View>
-        ))}
-      </View>
-    </ScrollView>
-  );
-}
-
-const Words = ({ children }: { children?: ReactNode }) => {
-  const { base } = useContext(Look);
-  return <Text style={base} selectable={!holdsLink(children)}>{children}</Text>;
-};
-
 /** A fence's language, code and what it draws; past `openEnd`, the text ends inside it: it's still being written [D520]. */
 function fenceIn(pre: Node, openEnd: number) {
   const live = openEnd >= 0 && (pre.position?.end.offset ?? 0) >= openEnd;
@@ -332,7 +290,16 @@ function Pre({ node }: { node?: Node }) {
   if (fence.kind === "message") return fence.message ? <MessageCard {...fence.message} base={base} keep={at} /> : <MessageFrame />;
   if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} base={base} keep={at} live={live} />;
   if (fence.kind === "diagram") return <Diagram code={said} keep={at} live={live} />;
-  return <CodeBlock code={said} language={fence.kind === "math" ? "latex" : language} title={fence.kind === "code" ? fence.title : undefined} keep={at} live={live} />;
+  if (fence.kind === "math") return <DisplayFormula tex={said} live={live} />;
+  return <CodeBlock code={said} language={language} title={fence.title} keep={at} live={live} reply />;
+}
+
+/** A table with its Markdown as it was written, and whether it's still being written. */
+function Sheet({ node, children }: { node?: Node; children: ReactNode }) {
+  const { source, tail } = useContext(Written);
+  const { start, end } = node?.position ?? {};
+  const written = writtenMath(source.slice(start?.offset ?? 0, end?.offset)).replace(/^[ \t>]+/gm, "");
+  return <Table source={written} live={tail && (end?.offset ?? 0) >= source.trimEnd().length}>{children}</Table>;
 }
 
 const components: Components = {
@@ -360,7 +327,7 @@ const components: Components = {
   li: ({ node, children }) => <Item node={node as Node | undefined}>{children}</Item>,
   blockquote: ({ node, children }) => <Quote node={node as Node | undefined}>{children}</Quote>,
   hr: () => <View style={st.rule} />,
-  table: ({ children }) => <Table>{children}</Table>,
+  table: ({ node, children }) => <Sheet node={node as Node | undefined}>{children}</Sheet>,
   pre: ({ node }) => <Pre node={node as Node | undefined} />,
   // A word or whole inline code the session knows is its ref (Refs.tsx).
   span: ({ node, children }) => {
@@ -392,12 +359,15 @@ const [ROWS, OPEN_ROWS] = [false, true].map((open) => [callouts, collapse, pictu
 
 const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail }: { source: string; index: number; openEnd: number; tail: boolean }) {
   const rows = useContext(Inline) && (tail ? OPEN_ROWS : ROWS);
+  const written = useMemo(() => ({ source, tail }), [source, tail]);
   return (
     <ChunkIndex.Provider value={index}>
       <OpenEnd.Provider value={openEnd}>
+        <Written.Provider value={written}>
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rows ?? REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
           {source}
         </ReactMarkdown>
+        </Written.Provider>
       </OpenEnd.Provider>
     </ChunkIndex.Provider>
   );
@@ -462,9 +432,6 @@ const st = StyleSheet.create({
   callout: { flexDirection: "row", gap: space(2) },
   bar: { position: "absolute", top: 0, bottom: 0, start: 0, width: space(1), borderRadius: radius.capsule, backgroundColor: color.quoteEdge },
   rule: { borderTopWidth: 1, borderTopColor: color.proseRule },
-  row: { flexDirection: "row" },
-  cellText: { fontSize: 15, lineHeight: 20 },
-  cell: { minWidth: space(24), maxWidth: space(72), paddingHorizontal: space(3), paddingVertical: space(2) },
   check: { width: space(3.5), height: space(3.5), borderRadius: radius.xs, borderWidth: 1, borderColor: color.border, alignItems: "center", justifyContent: "center" },
   checked: { backgroundColor: color.foreground, borderColor: color.foreground },
   grow: { flex: 1 },

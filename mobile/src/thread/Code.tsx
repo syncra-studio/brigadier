@@ -1,24 +1,42 @@
+import { Directory, File, Paths } from "expo-file-system";
 import { type ReactNode, useMemo } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
-import { copyWords, FOLDED_LINES, foldWords, isProse, languageName, LONG_LINES, linesWords, wrapWords } from "../../../app/shared/code";
+import { Pressable, ScrollView, Share, StyleSheet, Text, type TextStyle, View } from "react-native";
+import { codeFileName, copyWords, FOLDED_LINES, foldWords, isPage, isProse, languageName, LONG_LINES, linesWords, previewWords, wrapWords } from "../../../app/shared/code";
 import { useHighlight } from "../../../app/shared/highlight";
 import { foldedCode } from "../../../app/shared/markdown";
 import { InView } from "../sheets/Sheet";
 import { CopyButton, ToggleIconButton } from "../Button";
 import { color, fontWeight, mono, space, spacing, syntax } from "../theme";
-import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code, FENCE_ICONS } from "../../../app/ui/src/icons";
+import { ArrowCurvedLeft, ArrowUpRight, ChevronDown, ChevronUp, Code, Eye, FENCE_ICONS } from "../../../app/ui/src/icons";
+import { CodePage } from "./CodePage";
 import { RowIcon, useKept } from "./rows/parts";
+
+/** Code as a file in iOS's share sheet, the phone's Download; in a folder of its own, gone once the sheet closes. */
+async function shareCode(code: string, name: string) {
+  const folder = new Directory(Paths.cache, "share-code");
+  try {
+    folder.create({ idempotent: true });
+    const file = new File(folder, name);
+    file.write(code);
+    await Share.share({ url: file.uri });
+  } finally {
+    if (folder.exists) folder.delete();
+  }
+}
 
 /**
  * A reply's code block, as the desktop's thread/code.tsx draws it: its language (or `title`, the words after it, by
  * its kind's icon) and Copy over the code, coloured once it settles, folded when long; `keep` keeps the fold.
  * `live`: still being written, so no copy of half its text, and folded it shows its last lines as they come. Code
  * wraps when asked, prose always. `line`: a file opened at that line (from 1): unfolded, its lines whole, the line
- * marked and its sheet scrolled to it.
+ * marked and its sheet scrolled to it. `reply`: a finished one can be shared, and an HTML or SVG one seen as its page.
  */
-export function CodeBlock({ code, language, title, keep, live, line }: { code: string; language: string; title?: string; keep: string; live: boolean; line?: number }) {
+export function CodeBlock({ code, language, title, keep, live, line, reply = false }: { code: string; language: string; title?: string; keep: string; live: boolean; line?: number; reply?: boolean }) {
   const [open, setOpen] = useKept(line ? `${keep}:${line}` : keep, !!line);
   const [wrap, setWrap] = useKept(`${keep}:wrap`);
+  const [asked, setPaged] = useKept(`${keep}:page`);
+  const page = reply && !live && isPage(language, code);
+  const paged = page && asked;
   const prose = isProse(language);
   const count = code.split("\n").length;
   const long = count > LONG_LINES;
@@ -47,19 +65,33 @@ export function CodeBlock({ code, language, title, keep, live, line }: { code: s
         <Text style={[st.name, title ? { color: color.foreground } : null]} numberOfLines={1}>{title ?? languageName(language)}</Text>
         {long ? <Text style={st.lines}>{linesWords(count)}</Text> : null}
         <View style={[st.end, st.buttons]}>
-          {!prose && !at ? (
+          {!prose && !at && !paged ? (
             <ToggleIconButton label={wrapWords(wrap)} on={wrap} size="code" onPress={() => setWrap(!wrap)}>
               <RowIcon icon={ArrowCurvedLeft} tint={wrap ? color.foreground : color.chatForeground} />
+            </ToggleIconButton>
+          ) : null}
+          {page ? (
+            <ToggleIconButton label={previewWords(paged)} on={paged} size="code" onPress={() => setPaged(!paged)}>
+              <RowIcon icon={Eye} tint={paged ? color.foreground : color.chatForeground} />
+            </ToggleIconButton>
+          ) : null}
+          {reply && !live ? (
+            <ToggleIconButton label="Share" on={false} size="code" onPress={() => void shareCode(code, codeFileName(language, title)).catch(() => undefined)}>
+              <RowIcon icon={ArrowUpRight} tint={color.chatForeground} />
             </ToggleIconButton>
           ) : null}
           {!live ? <CopyButton text={code} copied={copyWords(true, long ? count : undefined)} size="code" /> : null}
         </View>
       </View>
-      <View>
-        {(prose || wrap) && !at ? <View style={st.pre}>{body}</View> : <ScrollView horizontal contentContainerStyle={st.pre}>{body}</ScrollView>}
-        {long && !open ? <View pointerEvents="none" style={[st.fade, tail && st.fadeTop]} /> : null}
-      </View>
-      {long ? (
+      {paged ? (
+        <CodePage code={code} onSilent={() => setPaged(false)} />
+      ) : (
+        <View>
+          {(prose || wrap) && !at ? <View style={st.pre}>{body}</View> : <ScrollView horizontal contentContainerStyle={st.pre}>{body}</ScrollView>}
+          {long && !open ? <View pointerEvents="none" style={[st.fade, tail && st.fadeTop]} /> : null}
+        </View>
+      )}
+      {long && !paged ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={st.fold}>
           <RowIcon icon={open ? ChevronUp : ChevronDown} size={13} />
           <Text style={st.foldWords}>{foldWords(open, count, tail)}</Text>
