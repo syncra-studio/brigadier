@@ -43,7 +43,7 @@ const takes = { when: (when: Schedule["when"]) => (when.kind === "once" ? when.a
 
 /** When a schedule not saved yet would first run, as Rust says; asked again once that passes. */
 function useFirstRun(when: string | null): number | null {
-  const [next, setNext] = useState<number | null>(null);
+  const [said, setSaid] = useState<{ when: string; next: number } | null>(null);
   const { daemon } = useDaemonStatus();
   useEffect(() => {
     if (!when || !daemon) return;
@@ -52,13 +52,13 @@ function useFirstRun(when: string | null): number | null {
     const read = () =>
       void daemonRun(["schedule", "next", when]).then((reply) => {
         if (!live) return;
-        setNext(reply.next);
+        setSaid({ when, next: reply.next });
         timer = setTimeout(read, Math.min(Math.max(reply.next - Date.now(), 1000), 2 ** 31 - 1));
       }, () => {});
     read();
     return () => ((live = false), clearTimeout(timer));
   }, [when, daemon]);
-  return next;
+  return said && said.when === when ? said.next : null;
 }
 
 /** One schedule, changed right on its page: each change is saved as it's made; a new one once it's scheduled. */
