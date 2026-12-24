@@ -349,7 +349,8 @@ function watch(id: string, held: Saved | null, mac = macNow()) {
   olderRe = newerRe = jumpRe = 0;
   historyPage.set("idle");
   // Keep a reader's pages. At the newest message a saved copy never widens the first request.
-  const back = thread.get()?.status === "ready" ? reading.has(placeKey(mac, id)) || held?.after != null : threadPlace(mac, id);
+  // A linked chat leaves this screen mounted. Its live reading position still applies while reopening.
+  const back = reading.has(placeKey(mac, id)) || (thread.get()?.status === "ready" ? held?.after != null : threadPlace(mac, id));
   const reach = held && back ? { from: held.before ?? 1, ...(held.after != null && { to: held.after }) } : {};
   const re = send(mac, { op: "thread", session: id, ...reach, ...since(mac, held) }, (reply) => {
     if (re !== threadRe || threadMac !== mac || thread.get()?.id !== id) return;

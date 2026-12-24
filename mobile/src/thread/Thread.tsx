@@ -166,7 +166,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
   const setup = useMemo(() => threadSetup(session.setup, session.items, last, cli), [session.setup, session.items, last, cli]);
   // Scrolled up from the newest row: nothing on screen folds till they are back.
   const [reading, setReading] = useState(Boolean(back));
-  useLayoutEffect(() => readBack(mac, session.id, reading), [mac, session.id, reading]);
+  useLayoutEffect(() => readBack(mac, session.id, reading || (ready && session.after != null)), [mac, session.id, reading, ready, session.after]);
   const lines = useMemo(() => withSetup(make(session.items, turns, work, opened, session.after != null, reading), session.id, setup, opened), [make, session.items, turns, work, opened, session.after, reading, setup, session.id]);
   const anchored = back?.anchor ? lines.findIndex((line) => line.id === back.anchor?.id) : -1;
   const [start, setStart] = useState(() => lines[Math.max(0, anchored < 0 ? lines.length - PAGE : anchored - 5)]?.id);
