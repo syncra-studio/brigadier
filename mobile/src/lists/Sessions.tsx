@@ -24,7 +24,7 @@ import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { starts } from "../start/starting";
 import { color, opacity, space } from "../theme";
-import { actionsOf, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, type Opens, projectChoices, pruneGone } from "./actions";
+import { actionsOf, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone } from "./actions";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Group, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
@@ -33,7 +33,7 @@ import { ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, S
 import { ListActionBar, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { standingOf } from "./standing";
-import { editFolder, editSpace, folderChoices, foldLive, foldProject, hideLive, openLive, projectSpaceChoices, rowSpaceChoices, spaceSheetAsk } from "./spaces";
+import { editFolder, editSpace, folderChoices, foldLive, foldProject, hideLive, openLive, projectSpaceChoices, spaceSheetAsk } from "./spaces";
 
 export function reconcileShowing(macs: readonly { pk: string }[]) {
   const pick = showing.get();
@@ -48,8 +48,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
   const spaceReq = useSyncExternalStore(spaceSheetAsk.subscribe, spaceSheetAsk.get);
-  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs, rows: saved } = useSessions(pc);
-  const every = useSessions("all");
+  const all = useSyncExternalStore(computers.subscribe, computers.get);
+  const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs, rows: saved } = useSessions(pc, all);
+  const every = useSessions("all", all);
   const line = useStanding();
   const { trying, down } = standingOf(paired, pc);
   const standing = down ? (
@@ -82,7 +83,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
 
   const { width, height: tall } = useWindowDimensions();
   const macOf = useCallback((row: Listed) => (connectedSet.has(row.mac) ? row.mac : undefined), [connectedSet]);
-  const all = useSyncExternalStore(computers.subscribe, computers.get);
   const names = useNames(paired?.macs ?? []);
   const connected = pcs.map((each) => each.pk).join();
   const [overlayRev, redraw] = useReducer((n: number) => n + 1, 0);
@@ -165,7 +165,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     deleteNext.current = rows.filter((row) => row.mac !== mac);
     void askDelete(rows.filter((row) => row.mac === mac), mac);
   };
-  const opensOf = (row: Listed): Opens => ({ fork: () => onFork(row), projectSettings: () => setSettings({ at: { page: "project", id: row.project! }, mac: row.mac }) });
+  const projectSettings = useCallback((row: Listed) => setSettings({ at: { page: "project", id: row.project! }, mac: row.mac }), []);
 
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ q: string; hits: (Hit & { mac: string })[] }>({ q: "", hits: [] });
@@ -383,12 +383,12 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
                 named={item.named}
                 mac={macOf(item.row)}
                 labels={labelsByMac.get(item.row.mac)}
-                extraMenu={connectedSet.has(item.row.mac) ? rowSpaceChoices(item.row, spaceList, spaceFolders) : undefined}
+                spaces={spaceList} folders={spaceFolders}
                 snippet={item.snippet}
                 onOpen={onOpen}
-                opens={opensOf(item.row)}
-                picking={picked ? { on: picked.has(`${item.row.mac}:${item.row.id}`), toggle: () => pick(item.row) } : undefined}
-                onSelect={() => pick(item.row)}
+                onFork={onFork} projectSettings={projectSettings}
+                picked={picked?.has(`${item.row.mac}:${item.row.id}`)}
+                pick={pick}
               />
             </View>
           )

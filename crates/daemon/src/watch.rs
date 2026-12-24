@@ -6,18 +6,21 @@ use brigadier_core::fold;
 use brigadier_core::thread::{Saved, Thread};
 use brigadier_core::{check_id, session_dir};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
+use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 /// How often an open thread checks its log for new frames.
 const FOLLOW: Duration = Duration::from_millis(100);
 
-pub(super) type Shown = Arc<Mutex<Option<(String, Arc<Mutex<Saved>>)>>>;
+type Watch = (String, Arc<Mutex<Saved>>, Option<Held>);
+pub(super) type Shown = Arc<Mutex<Option<Watch>>>;
 
 /// What a page's turns made, as they are now; a phone's (`phone`, put on it by its allowlist) as it may see them.
 pub(super) fn made(data: &Path, id: &str, req: &Value, page: &mut Value) {
@@ -52,6 +55,7 @@ pub(super) fn watch(
         let _ = out.send(json!({"re": re, "ok": false, "error": "not_found"}).to_string());
         return;
     }
+    let since = req["since"].as_str();
     let (mut setup_at, mut setup) = (None, Value::Null);
     let mut drain = |saved: &mut Saved, advance: bool| -> io::Result<()> {
         // Setup writes rename files in the session directory, so unchanged ticks need only a stat.
@@ -94,9 +98,13 @@ pub(super) fn watch(
             }
         };
         interrupted(&mut saved.thread);
-        let session = saved
-            .thread
-            .session(id, title, req["from"].as_u64(), req["to"].as_u64());
+        let session = saved.thread.session_page(
+            id,
+            title,
+            req["from"].as_u64(),
+            req["to"].as_u64(),
+            since.is_some(),
+        );
         if !saved.thread.items.broken() || tries > 0 {
             break (saved, session);
         }
@@ -105,13 +113,6 @@ pub(super) fn watch(
     };
     let shared = Arc::new(Mutex::new(saved));
     let thread = lock(&shared);
-    // Shown before the snapshot goes, so its older pages can be asked for at once.
-    if let Some(mine) = mine {
-        let mut shown = lock(shown);
-        if watching.load(Ordering::SeqCst) == mine {
-            *shown = Some((id.to_string(), shared.clone()));
-        }
-    }
     // The session's Mockups board goes with its thread, then again on each write of it.
     let mut board = brigadier::MockupWatch::default();
     let mut session = session;
@@ -122,14 +123,25 @@ pub(super) fn watch(
     let stamp = || fs::metadata(&strip).and_then(|m| m.modified()).ok();
     let mut tabs_at = stamp();
     session["tabs"] = brigadier::phone_tabs(data, id);
-    let snapshot = json!({"re": re, "ok": true, "n": 0, "session": session});
+    let mut snapshot = json!({"re": re, "ok": true, "n": 0});
+    snapshot["session"] = session;
+    let page = since.map(|cursor| resume(id, cursor, &mut snapshot));
     let Some(mine) = mine else {
         let _ = out.send(snapshot.to_string());
         return;
     };
+    // The first page can be requested as soon as the snapshot arrives.
+    {
+        let mut shown = lock(shown);
+        if watching.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        *shown = Some((id.to_string(), shared.clone(), page.clone()));
+    }
     if out.send(snapshot.to_string()).is_err() {
         return;
     }
+    drop(snapshot);
     drop(thread);
     let tag = |mut frame: Value| {
         frame["thread"] = id.into();
@@ -189,10 +201,125 @@ pub(super) fn watch(
         if let Some(mut update) = update {
             made(data, id, req, &mut update);
             n += 1;
+            if let Some(page) = &page {
+                lock(page).record(&update, n);
+            }
             update["n"] = n.into();
             if out.send(tag(update)).is_err() {
                 return;
             }
         }
     }
+}
+
+// A watch starts again at zero. Keep fingerprints, never message bodies, across short gaps.
+// An older cursor can reuse only rows last sent at or before its number.
+pub(super) fn cursor() -> String {
+    format!(
+        "{:016x}",
+        getrandom::u64().expect("the system's random source")
+    )
+}
+
+#[derive(Default)]
+pub(super) struct Page {
+    n: u64,
+    items: BTreeMap<u64, (u64, u64)>,
+    fields: BTreeMap<String, u64>,
+}
+
+type Held = Arc<Mutex<Page>>;
+static RECENT: Mutex<VecDeque<(String, String, Held)>> = Mutex::new(VecDeque::new());
+static HASH: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+
+impl Page {
+    pub(super) fn older(&mut self, frame: &Value) {
+        // The client merges the page's turns and work, so neither can stand for a new snapshot.
+        self.fields.remove("turns");
+        self.fields.remove("work");
+        self.rows(frame, self.n);
+    }
+
+    fn rows(&mut self, frame: &Value, n: u64) {
+        for row in frame["items"].as_array().into_iter().flatten() {
+            if let Some(at) = row["n"].as_u64() {
+                self.items.insert(at, (n, HASH.hash_one(row)));
+            }
+        }
+        while self.items.len() > 2000 {
+            self.items.pop_first();
+        }
+    }
+
+    fn record(&mut self, frame: &Value, n: u64) {
+        self.n = n;
+        self.rows(frame, n);
+        if n > 0
+            && frame["items"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|row| row["kind"] == "childAgent"))
+        {
+            self.fields.remove("subagents");
+        }
+        for (key, value) in frame.as_object().into_iter().flatten() {
+            // Merged arrays are reliable only until a push changes them. Board edits can be local.
+            match key.as_str() {
+                "items" | "board" | "before" | "after" => (),
+                "turns" | "work" if n > 0 => {
+                    if value.as_array().is_some_and(|v| !v.is_empty()) {
+                        self.fields.remove(key);
+                    }
+                }
+                _ if n == 0 => {
+                    self.fields.insert(key.clone(), HASH.hash_one(value));
+                }
+                _ => {
+                    self.fields.remove(key);
+                }
+            }
+        }
+    }
+}
+
+fn resume(id: &str, since: &str, reply: &mut Value) -> Held {
+    let key = cursor();
+    reply["cursor"] = key.as_str().into();
+    let session = &mut reply["session"];
+    let mut page = Page::default();
+    page.record(session, 0);
+    let agents = since.strip_suffix(":agents");
+    if let Some((was, n)) = agents.unwrap_or(since).split_once(':')
+        && let Ok(n) = n.parse::<u64>()
+        && let Some(old) = lock(&RECENT)
+            .iter()
+            .find(|(k, s, _)| k == was && s == id)
+            .map(|(_, _, p)| p.clone())
+    {
+        let old = lock(&old);
+        let rows = session["items"].as_array_mut().unwrap();
+        let count = rows.len();
+        rows.retain(|row| {
+            let Some(at) = row["n"].as_u64() else {
+                return true;
+            };
+            !old.items.get(&at).is_some_and(|&(sent, hash)| {
+                sent <= n && page.items.get(&at).is_some_and(|&(_, now)| now == hash)
+            })
+        });
+        session.as_object_mut().unwrap().retain(|k, _| {
+            (k == "subagents" && agents.is_none())
+                || !page
+                    .fields
+                    .get(k)
+                    .is_some_and(|v| old.fields.get(k) == Some(v))
+        });
+        reply["count"] = count.into();
+    }
+    let page = Arc::new(Mutex::new(page));
+    let mut recent = lock(&RECENT);
+    recent.push_back((key, id.into(), page.clone()));
+    if recent.len() > 24 {
+        recent.pop_front();
+    }
+    page
 }

@@ -1,10 +1,11 @@
 //! The sessions list a subscriber gets: the snapshot on subscribe and each pass's update after it.
 
-use super::{Shared, State, git, lock, prs};
+use super::{Shared, State, Sub, git, lock, prs};
 use brigadier_core::{host::accounts, projects, spaces};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
+use std::sync::{LazyLock, mpsc::Sender};
 
 /// Applies one pass's changes, and the projects' (read under the lock, so two readers never send
 /// them out of order) and the lid's (none: as it was), as update N+1 and sends it, in order, to every
@@ -171,6 +172,14 @@ pub(crate) fn publish(
         if picks_moved {
             update["picks"] = json!(picks);
         }
+        s.history.push_back(Change {
+            rows: ids(&rows, &gone),
+            projects: ids(&projects, &projects_gone),
+            layout: spaces_moved || inbox_moved || folders_moved || pulls_moved || picks_moved,
+        });
+        if s.history.len() > 256 {
+            s.history.pop_front();
+        }
         update.to_string()
     });
     if picks_moved {
@@ -179,11 +188,11 @@ pub(crate) fn publish(
     s.spaces = saved;
     let mut subs = std::mem::take(&mut s.subs);
     subs.retain(|_, sub| match sub.waiting.take() {
-        Some(re) if s.indexing && !sub.partial => {
-            sub.waiting = Some(re);
+        Some(waiting) if s.indexing && !sub.partial => {
+            sub.waiting = Some(waiting);
             true
         }
-        Some(re) => sub.out.send(snapshot(&re, &s)).is_ok(),
+        Some((re, since)) => sub.out.send(snapshot(&re, &s, since.as_deref())).is_ok(),
         None => update
             .as_ref()
             .is_none_or(|msg| sub.out.send(msg.clone()).is_ok()),
@@ -201,11 +210,93 @@ pub(crate) fn publish(
     }
 }
 
-pub(crate) fn snapshot(re: &Value, s: &State) -> String {
-    let (rows, projects) = (s.rows.values(), s.projects.values());
-    json!({"re": re, "n": s.n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(),
-        "spaces": s.spaces.spaces, "inbox": s.spaces.inbox_sent(), "folders": s.spaces.folders,
-        "pull_prefs": s.spaces.pull_prefs, "lid": s.lid, "picks": s.picks,
-        "indexing": s.indexing, "usage": s.usage, "routing": s.routing, "pulls": s.pulls})
-    .to_string()
+// Only changed ids are kept. A reconnect gets their current values once, even after many pushes.
+pub(super) type History = VecDeque<Change>;
+pub(super) struct Change {
+    rows: Vec<String>,
+    projects: Vec<String>,
+    layout: bool,
+}
+
+fn ids(rows: &[Value], gone: &[String]) -> Vec<String> {
+    rows.iter()
+        .filter_map(|row| row["id"].as_str().map(String::from))
+        .chain(gone.iter().cloned())
+        .collect()
+}
+
+pub(super) fn subscribe(s: &mut State, conn: u64, out: &Sender<String>, re: Value, req: &Value) {
+    let partial = req["partial"] == true;
+    let since = req["since"].as_str();
+    let waiting = if s.ready && (partial || !s.indexing) {
+        let _ = out.send(snapshot(&re, s, since));
+        None
+    } else {
+        Some((re, since.map(String::from)))
+    };
+    s.subs.insert(
+        conn,
+        Sub {
+            out: out.clone(),
+            waiting,
+            partial,
+        },
+    );
+}
+
+// Numbers start again when the daemon restarts. A different process or expired history needs a snapshot.
+static EPOCH: LazyLock<String> = LazyLock::new(super::watch::cursor);
+
+fn snapshot(re: &Value, s: &State, since: Option<&str>) -> String {
+    let mut reply = json!({"re": re, "n": s.n, "indexing": s.indexing,
+        "usage": s.usage, "routing": s.routing, "pulls": s.pulls, "lid": s.lid});
+    if let Some(since) = since {
+        reply["cursor"] = EPOCH.as_str().into();
+        if let Some((epoch, n)) = since.split_once(':')
+            && epoch == *EPOCH
+            && let Ok(n) = n.parse::<u64>()
+            && let Some(count) = s.n.checked_sub(n).filter(|&c| c <= s.history.len() as u64)
+        {
+            reply["delta"] = true.into();
+            let changes = || s.history.iter().rev().take(count as usize);
+            let mut changed =
+                |key: &str, gone: &str, held: &BTreeMap<String, Value>, ids: BTreeSet<&String>| {
+                    reply[key] = json!(
+                        ids.iter()
+                            .filter_map(|id| held.get(*id))
+                            .collect::<Vec<_>>()
+                    );
+                    reply[gone] = json!(
+                        ids.iter()
+                            .filter(|id| !held.contains_key(**id))
+                            .collect::<Vec<_>>()
+                    );
+                };
+            changed(
+                "rows",
+                "gone",
+                &s.rows,
+                changes().flat_map(|c| &c.rows).collect(),
+            );
+            changed(
+                "projects",
+                "projects_gone",
+                &s.projects,
+                changes().flat_map(|c| &c.projects).collect(),
+            );
+            if !changes().any(|c| c.layout) {
+                return reply.to_string();
+            }
+        }
+    }
+    if reply["delta"] != true {
+        reply["rows"] = json!(s.rows.values().collect::<Vec<_>>());
+        reply["projects"] = json!(s.projects.values().collect::<Vec<_>>());
+    }
+    reply["spaces"] = json!(s.spaces.spaces);
+    reply["inbox"] = s.spaces.inbox_sent();
+    reply["folders"] = json!(s.spaces.folders);
+    reply["pull_prefs"] = json!(s.spaces.pull_prefs);
+    reply["picks"] = json!(s.picks);
+    reply.to_string()
 }
