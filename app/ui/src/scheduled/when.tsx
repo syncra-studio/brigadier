@@ -8,12 +8,10 @@ import { Segment, SegmentedRoot } from "../components/segmented";
 import { Select, SelectTrigger } from "../components/select";
 import { PickerSearch } from "../home/pills";
 import { Check } from "../icons";
-import { DAYS, dayOfMonth, EVERY_HOURS, SCHEDULE_WORDS as W, timeWords } from "../../../shared/scheduled";
+import { dateOf, DAYS, EVERY, everyOf, MINUTES, MONTH_DAYS, onceAt, SCHEDULE_WORDS as W, timeOf, whenEvery } from "../../../shared/scheduled";
 import type { When } from "../../../shared/schedules";
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const dateOf = (at: number) => `${new Date(at).getFullYear()}-${pad(new Date(at).getMonth() + 1)}-${pad(new Date(at).getDate())}`;
-const onceAt = (date: string, time: string): When => ({ kind: "once", at: new Date(`${date}T${time}`).getTime() });
 
 /** "9:05" as "09:05"; nothing for what isn't a time. */
 function hhmmOf(text: string): string | undefined {
@@ -27,35 +25,15 @@ const DAY = cx(
   "h-6 w-6 shrink-0 cursor-pointer rounded-capsule border border-transparent text-label text-faint-foreground transition-colors",
   "hover:text-foreground focus-visible:focus-ring data-pressed:bg-fill-active data-pressed:text-foreground",
 );
-const EVERY = [
-  { value: "daily", label: "day" },
-  { value: "weekdays", label: "weekday" },
-  { value: "weekly", label: "week" },
-  { value: "monthly", label: "month" },
-  { value: "hourly", label: "hour" },
-  ...EVERY_HOURS.map((hours) => ({ value: `every${hours}`, label: W.hoursApart(hours) })),
-  { value: "once", label: "once" },
-];
-export const MONTH_DAYS = Array.from({ length: 28 }, (_, at) => ({ value: String(at + 1), label: dayOfMonth(at + 1) }));
-export const MINUTES = Array.from({ length: 12 }, (_, at) => `:${pad(at * 5)}`);
 const HALF_HOURS = Array.from({ length: 48 }, (_, at) => `${pad(Math.floor(at / 2))}:${at % 2 ? "30" : "00"}`);
 
 /** "Every day at 10:00", each part picked where it stands. */
 export function WhenSentence({ when, onWhen }: { when: When; onWhen: (when: When) => void }) {
-  const time = when.kind === "once" ? timeWords(when.at) : "time" in when ? when.time : "09:00";
-  const onKind = (next: string) => {
-    const minute = "minute" in when ? when.minute : 0;
-    if (next.startsWith("every")) return onWhen({ kind: "every", hours: Number(next.slice(5)), minute });
-    if (next === "hourly") return onWhen({ kind: "hourly", minute });
-    if (next === "weekly") return onWhen({ kind: "weekly", days: [1], time });
-    if (next === "monthly") return onWhen({ kind: "monthly", day: 1, time });
-    if (next === "once") return onWhen(onceAt(dateOf(Date.now() + 86_400_000), time));
-    onWhen({ kind: next as "daily" | "weekdays", time });
-  };
+  const time = timeOf(when);
   return (
     <div role="group" aria-label="When" className="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm">
       <span>{when.kind === "once" ? "Only" : "Every"}</span>
-      <Select label={W.often} align="start" value={when.kind === "every" ? `every${when.hours}` : when.kind} options={EVERY} onChange={onKind} />
+      <Select label={W.often} align="start" value={everyOf(when)} options={EVERY} onChange={(next) => onWhen(whenEvery(when, next))} />
       {when.kind === "weekly" && (
         <>
           <span>on</span>

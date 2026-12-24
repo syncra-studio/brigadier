@@ -3,8 +3,8 @@
 // tap on the page [D126 D134 D146]. It picks what the list shows (All, or one computer) and stays open as it does. It is
 // the connections list too: rows of one height, All computers one of them, each with its live dot and route, ⋯ or a hold
 // for Try again or Forget, the picked one ringed and the front computer's grown by its Usage and Keep awake; Add a
-// computer, the relay's use while on it, and a dock of Pull requests, Notes, Feedback and Settings, each pushed over
-// it [phone-polish D31 D38 D120 D135 D136].
+// computer, the relay's use while on it, and a dock of Pull requests, Scheduled, Notes, Feedback and Settings, each
+// pushed over it [phone-polish D31 D38 D120 D135 D136].
 import { type DrawerContentComponentProps, useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { type ComponentType, type ReactNode, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -12,6 +12,7 @@ import { haptic } from "../haptics";
 import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
+import { Clock } from "../../../app/ui/src/icons/source";
 import { openFeedback } from "../feedback/Feedback";
 import { ComputerCard, ROW_TEXT } from "./Computer";
 import { Foot } from "./Foot";
@@ -19,6 +20,7 @@ import type { Mac } from "../../modules/link";
 import { notesAsk, settingsAsk } from "../lists/Sessions";
 import { ActiveSpaceGround } from "../lists/ground";
 import { prPage } from "../prs/open";
+import { scheduledPage } from "../scheduled/open";
 import { RelayUse, renameComputer, type Status, useNames, useStanding } from "../macs/Macs";
 import { focus, macNow } from "../link";
 import { showing } from "./mac";
@@ -101,6 +103,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
         </ScrollView>
         <View style={st.dock}>
           <Dock icon={PullRequestOpen} label="Pull requests" onPress={() => away(() => prPage.set(true))} />
+          <Dock icon={Clock} label="Scheduled" onPress={() => away(() => scheduledPage.set(true))} />
           <Dock icon={StickyNote} label="Notes" onPress={() => away(() => notesAsk.set(true))} />
           <Dock icon={ThumbMixed} label="Feedback" onPress={() => away(openFeedback)} />
           <Dock icon={Settings} label="Settings" onPress={() => away(() => settingsAsk.set({}))} />
@@ -133,7 +136,7 @@ const st = StyleSheet.create({
   addOn: { backgroundColor: color.fill },
   addText: { fontSize: 17, color: color.link },
   dock: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 8, paddingTop: 8, paddingBottom: 4 },
-  dockItem: { alignItems: "center", gap: 6, width: 76 },
+  dockItem: { alignItems: "center", gap: 6, flex: 1 },
   dockRound: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: color.fillSubtle },
   dockLabel: { fontSize: 12, color: color.mutedForeground },
   behind: { position: "absolute", top: 0, bottom: 0, left: 0, transform: [{ scaleX: -1 }] },

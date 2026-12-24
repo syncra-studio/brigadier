@@ -3,12 +3,13 @@ import { type ReactNode, useId, useState } from "react";
 
 import type { OfferField } from "../../../shared/offer";
 import { OFFER_WORDS as W, type OfferFields } from "../../../shared/offer-state";
+import { MINUTES, MONTH_DAYS } from "../../../shared/scheduled";
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Select } from "../components/select";
 import { Textarea } from "../components/textarea";
 import { Eye, EyeOff } from "../icons/settings";
-import { DaysPick, MINUTES, MONTH_DAYS, TimePick } from "../scheduled/when";
+import { DaysPick, TimePick } from "../scheduled/when";
 
 type Control = { field: OfferField; value: string; onChange: (next: string) => void };
 

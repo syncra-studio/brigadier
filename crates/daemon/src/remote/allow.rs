@@ -448,6 +448,7 @@ fn run(
         "workers" | "peers" => *need = super::workers::row(cx, &args)?,
         "voice" => *need = super::voice::row(cx, &args)?,
         "offer" => *need = super::offer::row(cx, &args)?,
+        "schedule" => *need = super::schedule::row(cx, &args)?,
         // Feedback, the desktop's form sent through this computer [phone D43]: writing it starts an
         // agent and filing it posts as the user's own gh, so both are signed afresh. Signing in to
         // GitHub stays the Mac's (`sign-in` opens its code flow there).

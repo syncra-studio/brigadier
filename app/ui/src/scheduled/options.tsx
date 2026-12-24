@@ -14,9 +14,9 @@ import { ProjectList } from "../home/pills";
 import type { FormDraft } from "../home/view";
 import { Check, ChevronDown, Folder } from "../icons";
 import { ProjectBadge } from "../sidebar/row";
-import { SCHEDULE_WORDS as W } from "../../../shared/scheduled";
+import { limitOptions, optionsLine, SCHEDULE_WORDS as W, waitOptions } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
-import { LEVEL_WORDS, MODEL_WORDS } from "../../../shared/session/composer";
+import { MODEL_WORDS, type PermissionLevel } from "../../../shared/session/composer";
 
 /** One row of the options: its name, with a line under it where one helps, and its pick at the end. */
 const FormRow = ({ label, line, children }: { label: string; line?: ReactNode; children: ReactNode }) => (
@@ -35,11 +35,6 @@ const EffortTrigger = ({ children, ...props }: Omit<ComponentProps<typeof Select
     <span className="flex items-center gap-1.5">{children}</span>
   </SelectTrigger>
 );
-
-/** Minutes to pick from, and what's set where it isn't one of them. */
-const minutes = (all: number[], now: number, label: (minutes: number) => string) => (all.includes(now) ? all : [...all, now]).map((each) => ({ value: String(each), label: label(each) }));
-const limitName = (limit: number) => (limit ? W.limitOf(limit) : W.noLimit);
-const waitName = (decide: number) => (decide ? `Decide after ${W.limitOf(decide)}` : "Wait for me");
 
 /** Where its runs work: the chip at the end of the bar, as a note's. */
 export function ProjectPick({ form }: { form: FormDraft }) {
@@ -69,17 +64,7 @@ export function MoreOptions({ open, onOpen, form, same, limit = 0, decide = 0, o
   const { project, pickerModel: model, modelDisabled: disabled, levelNow } = form;
   const groups = form.groups ?? [];
   const has = groups.find((group) => group.provider === model?.provider)?.models.find((each) => each.id === model?.model);
-  const level = LEVEL_WORDS.find((each) => each.level === levelNow)?.label;
-  const set = [
-    has?.name ?? model?.model,
-    model?.effort && `${model.effort} effort`,
-    levelNow === "full" ? "full access" : level && `permissions on ${level}`,
-    same ? "one chat that goes on" : "a new chat each time",
-    limit ? `${W.limitOf(limit)} limit` : "no time limit",
-    decide ? `decides after ${W.limitOf(decide)}` : "waits for you",
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const set = optionsLine({ model: has?.name ?? model?.model, effort: model?.effort, level: levelNow as PermissionLevel | undefined, same, limit, decide });
   return (
     <Collapsible open={open} onOpenChange={onOpen} className="mt-5">
       <div className="-mx-2">
@@ -151,10 +136,10 @@ export function MoreOptions({ open, onOpen, form, same, limit = 0, decide = 0, o
               />
             </FormRow>
             <FormRow label={W.limit} line={W.limitLine}>
-              <Select label={W.limit} value={String(limit)} options={minutes([0, 15, 30, 60, 120, 240], limit, limitName)} onChange={(next) => onChange({ limit: Number(next) })} />
+              <Select label={W.limit} value={String(limit)} options={limitOptions(limit)} onChange={(next) => onChange({ limit: Number(next) })} />
             </FormRow>
             <FormRow label={W.noAnswer}>
-              <Select label={W.noAnswer} value={String(decide)} options={minutes([0, 10, 30, 60], decide, waitName)} onChange={(next) => onChange({ decide: Number(next) })} />
+              <Select label={W.noAnswer} value={String(decide)} options={waitOptions(decide)} onChange={(next) => onChange({ decide: Number(next) })} />
             </FormRow>
           </SettingsCard>
         </div>

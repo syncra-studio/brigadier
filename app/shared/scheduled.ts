@@ -1,4 +1,9 @@
-import type { ScheduleRun, When } from "./schedules";
+import { peek } from "./markdown";
+import { type Row, statusWords } from "./rows";
+import type { Given, Schedule, ScheduleRun, When } from "./schedules";
+import { LEVEL_WORDS, type PermissionLevel } from "./session/composer";
+import type { ModelChoice } from "./session/model";
+import { gb } from "./storage";
 
 // Scheduled's words and the small formatting that picks them, for both apps; the schedules and their times are Rust's (schedules.ts).
 
@@ -163,4 +168,181 @@ export const endWords = (how: string) => ({ stopped: "Stopped", limit: "Stopped 
 export function flagValue(args: string[], flag: string): string | undefined {
   const at = args.indexOf(flag);
   return at < 0 ? undefined : args[at + 1];
+}
+
+const ALONE = ["--scratch", "--fast", "--overnight", "--carry-changes", "--local"];
+/** `start` with each flag named in `flags` set to its value, true for one that stands alone, undefined for none. */
+export function withFlags(start: string[], flags: Record<string, string | true | undefined>): string[] {
+  const kept: string[] = [];
+  for (let at = 0; at < start.length; at++) {
+    const flag = start[at]!;
+    const own = ALONE.includes(flag) || at + 1 === start.length ? [flag] : [flag, start[++at]!];
+    if (!(flag in flags)) kept.push(...own);
+  }
+  for (const [flag, value] of Object.entries(flags)) if (value !== undefined) kept.push(flag, ...(value === true ? [] : [value]));
+  return kept;
+}
+
+/** Other words: the draft kept with the old ones (its mentions) goes. */
+export const withText = (start: string[], text: string) => withFlags(start, { "--text": text, "--parts": undefined });
+
+/** In `project`'s own copy, else in an empty folder in `space`; never still in the folder it was made in. */
+export const withProject = (start: string[], project: string | null, space: string | undefined) =>
+  withFlags(start, { "--cwd": undefined, "--local": undefined, ...(project ? { "--project": project, "--base": undefined, "--scratch": undefined, "--space": undefined } : { "--project": undefined, "--base": undefined, "--scratch": true, "--space": space }) });
+
+/** In a new copy of `base`, the project's own when undefined; null for an empty folder with no copy. */
+export const withBase = (start: string[], base: string | null | undefined) => withFlags(start, base === null ? { "--base": undefined, "--scratch": true } : { "--base": base, "--scratch": undefined });
+
+/** On another model; another agent has its own logins and levels. */
+export const withModel = (start: string[], { provider, model, effort, fast }: ModelChoice) =>
+  withFlags(start, { "--backend": provider, "--model": model, "--effort": effort ?? undefined, "--fast": fast || undefined, ...(provider !== flagValue(start, "--backend") && { "--account": undefined, "--level": undefined }) });
+
+// What a schedule and its runs are at, in plain words, from what Rust keeps of them and their chats' rows.
+
+export const textOf = (start: string[]) => flagValue(start, "--text") ?? "";
+export const projectOf = (schedule: Schedule) => flagValue(schedule.start, "--project") ?? "";
+
+/** A name from what it's asked to do: a starter's own, else its first words. */
+export function nameOf(task: string): string {
+  const starter = SCHEDULE_STARTERS.find((each) => each.prompt === task);
+  if (starter) return starter.name;
+  const words = (task.trim().split(/[.,:;\n]/)[0] ?? "").split(/\s+/).slice(0, 5).join(" ").replace(/( (the|a|an|of|on|in|at|and|to|that|what|for|with|from))+$/i, "");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export type End = "working" | "needs" | "failed" | "missed" | "stopped" | "done";
+const ENDS: Record<End, string> = { working: "Running", needs: "Needs you", failed: "Failed", missed: "Missed", stopped: "Stopped", done: "Finished" };
+/** What a run's chat says of it. */
+type RunRow = Pick<Row, "id" | "title" | "mark"> & Parameters<typeof statusWords>[0];
+export type Ran<R extends RunRow = RunRow> = { run: ScheduleRun; at: number; end: End; said: string; /** Its chat, while it's there. */ row?: R };
+
+const endOf = (run: ScheduleRun, row: RunRow | undefined): End => {
+  if (run.error) return "failed";
+  if (!run.ran) return "missed";
+  if (run.how) return run.how === "done" ? "done" : run.how === "stopped" ? "stopped" : "failed";
+  // Not over yet, or from before Rust kept how.
+  if (row) return row.mark === "needs" ? "needs" : row.mark === "working" ? "working" : "done";
+  return run.session ? "done" : "working";
+};
+const saidOf = (run: ScheduleRun, end: End, row: RunRow | undefined): string =>
+  run.error ?? (run.said ? peek(run.said) : null) ?? (end === "working" ? ((row && statusWords(row)) ?? "Starting") : end === "needs" ? "Waiting for your answer" : end === "missed" ? runWords(run) : run.how && run.how !== "done" ? endWords(run.how) : null) ?? row?.title ?? ENDS[end];
+
+/** A schedule's runs, newest first. */
+export const ranOf = <R extends RunRow>(schedule: Schedule, rows: readonly R[] | null | undefined): Ran<R>[] => {
+  const seen = new Set<string>();
+  return schedule.runs
+    .map((run) => ({ run, at: run.ran ?? run.due }))
+    .sort((a, b) => b.at - a.at)
+    .map(({ run, at }) => {
+      const row = rows?.find((each) => each.id === run.session);
+      // The chat's row speaks for its last run alone.
+      const newest = run.session !== undefined && !seen.has(run.session);
+      if (run.session) seen.add(run.session);
+      const end = newest || run.how ? endOf(run, row) : run.error ? "failed" : run.ran ? (run.session ? "done" : "working") : "missed";
+      return { run, at, end, said: saidOf(run, end, newest ? row : undefined), row };
+    });
+};
+
+export const endName = (end: End) => ENDS[end];
+
+/** What a schedule is at, as one mark and its words. */
+export type State = { kind: "needs" | "working" | "paused" | "failed" | "missed" | "next"; words: string };
+export function stateOf(schedule: Schedule, ran: Ran[], now: number): State {
+  const last = ran[0];
+  if (ran.some((each) => each.end === "needs")) return { kind: "needs", words: "Needs your answer" };
+  if (ran.some((each) => each.end === "working")) return { kind: "working", words: "Running now" };
+  if (!schedule.on || schedule.archived) return { kind: "paused", words: "Paused" };
+  if (last?.end === "failed") return { kind: "failed", words: "Failed" };
+  if (last?.end === "missed" && last.run.note !== "working") return { kind: "missed", words: last.run.note === "asleep" ? "Missed while asleep" : "Missed" };
+  // Null for the moment Rust takes to say it, once turned on.
+  return { kind: "next", words: schedule.next === null ? "" : `${ran.length ? "Next" : "First"} run ${atWords(schedule.next, now)}` };
+}
+
+/** Whether Rust would take it: a time still to come, words to send. */
+export const takes = { when: (when: Schedule["when"]) => (when.kind === "once" ? when.at > Date.now() : when.kind !== "weekly" || when.days.length > 0), start: (start: string[]) => textOf(start).trim() !== "" };
+
+/** What each of a schedule's chats holds on the computer: its size, and its unmerged work's name and files. */
+export type Held = { chat: string; bytes: number; unmerged?: { name: string; files: number } };
+
+/** Whether its chat holds unmerged work; in a chat its runs share, the last one says it. */
+export const unmergedIn = (held: Held[] | null, ran: Ran[], each: Ran) =>
+  Boolean(held?.some((one) => one.chat === each.run.session && one.unmerged)) && ran.find((one) => one.run.session === each.run.session) === each;
+
+/** A run's own key: a chat's runs share its id. */
+export const runKey = ({ run }: Ran) => `${run.due} ${run.ran}`;
+
+/** A new schedule before it's saved. Rust takes its id, so it's the same one once saved. */
+export const blankOf = (uuid: string, start: string[]): Schedule => ({ id: `sch-${uuid.replaceAll("-", "").slice(0, 8)}`, name: "", on: true, when: { kind: "daily", time: "09:00" }, next: null, start: [...start, "--text", ""], same: true, runs: [] });
+
+/** Under its time: when it runs next, or what keeps it from it. */
+export function nextLine(each: Schedule, next: number | null): string {
+  if (!each.on || each.archived) return "Paused. It runs again once you turn it on.";
+  if (!takes.when(each.when)) return each.when.kind === "weekly" ? "Pick a day or more." : "Pick a time that's still to come.";
+  return next === null ? "\u00a0" : `${each.runs.length ? "Next" : "First"} run ${atWords(next)}`;
+}
+
+/** What Rust wouldn't take yet, and the name as it's typed, stay on the page (`kept`) till they can go; the rest `goes`. */
+export type Unsent = Partial<Pick<Schedule, "name" | "when" | "start">>;
+export function toSend(unsent: Unsent, given: Partial<Given>, typed: boolean): { kept: Unsent; goes: Partial<Given> } {
+  const next = { ...unsent, ...given };
+  const kept: Unsent = {};
+  if (next.when && !takes.when(next.when)) kept.when = next.when;
+  if (next.start && !takes.start(next.start)) kept.start = next.start;
+  if (typed && given.name !== undefined) kept.name = given.name;
+  return { kept, goes: Object.fromEntries(Object.entries(next).filter(([key, value]) => (key === "name" ? String(value).trim() : !(key in kept)))) };
+}
+
+/** How often, as the form's one list picks it. */
+export const EVERY = [
+  { value: "daily", label: "day" },
+  { value: "weekdays", label: "weekday" },
+  { value: "weekly", label: "week" },
+  { value: "monthly", label: "month" },
+  { value: "hourly", label: "hour" },
+  ...EVERY_HOURS.map((hours) => ({ value: `every${hours}`, label: SCHEDULE_WORDS.hoursApart(hours) })),
+  { value: "once", label: "once" },
+];
+export const MONTH_DAYS = Array.from({ length: 28 }, (_, at) => ({ value: String(at + 1), label: dayOfMonth(at + 1) }));
+export const MINUTES = Array.from({ length: 12 }, (_, at) => `:${pad(at * 5)}`);
+export const dateOf = (at: number) => `${new Date(at).getFullYear()}-${pad(new Date(at).getMonth() + 1)}-${pad(new Date(at).getDate())}`;
+export const onceAt = (date: string, time: string): When => ({ kind: "once", at: new Date(`${date}T${time}`).getTime() });
+/** Which of `EVERY` it is. */
+export const everyOf = (when: When) => (when.kind === "every" ? `every${when.hours}` : when.kind);
+export const timeOf = (when: When) => (when.kind === "once" ? timeWords(when.at) : "time" in when ? when.time : "09:00");
+/** `when` as another of `EVERY`, its time or minute kept. */
+export function whenEvery(when: When, next: string): When {
+  const time = timeOf(when);
+  const minute = "minute" in when ? when.minute : 0;
+  if (next.startsWith("every")) return { kind: "every", hours: Number(next.slice(5)), minute };
+  if (next === "hourly") return { kind: "hourly", minute };
+  if (next === "weekly") return { kind: "weekly", days: [1], time };
+  if (next === "monthly") return { kind: "monthly", day: 1, time };
+  if (next === "once") return onceAt(dateOf(Date.now() + 86_400_000), time);
+  return { kind: next as "daily" | "weekdays", time };
+}
+
+/** Minutes to pick from, and what's set where it isn't one of them. */
+const minutes = (all: number[], now: number, label: (minutes: number) => string) => (all.includes(now) ? all : [...all, now]).map((each) => ({ value: String(each), label: label(each) }));
+export const limitOptions = (limit: number) => minutes([0, 15, 30, 60, 120, 240], limit, (each) => (each ? SCHEDULE_WORDS.limitOf(each) : SCHEDULE_WORDS.noLimit));
+export const waitOptions = (decide: number) => minutes([0, 10, 30, 60], decide, (each) => (each ? `Decide after ${SCHEDULE_WORDS.limitOf(each)}` : "Wait for me"));
+/** What's set under More options, in one line. */
+export const optionsLine = ({ model, effort, level, same, limit = 0, decide = 0 }: { model?: string; effort?: string | null; level?: PermissionLevel } & Pick<Schedule, "same" | "limit" | "decide">) =>
+  [
+    model,
+    effort && `${effort} effort`,
+    level === "full" ? "full access" : level && `permissions on ${LEVEL_WORDS.find((each) => each.level === level)?.label}`,
+    same ? "one chat that goes on" : "a new chat each time",
+    limit ? `${SCHEDULE_WORDS.limitOf(limit)} limit` : "no time limit",
+    decide ? `decides after ${SCHEDULE_WORDS.limitOf(decide)}` : "waits for you",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+/** What a delete takes: `too`, the chats whose unmerged work goes too. `held`: null till Rust says what its chats hold. */
+export function deletes(ran: Ran[], held: Held[] | null, too: string[]) {
+  const kept = held?.filter((each) => each.unmerged) ?? [];
+  const goes = held?.filter((each) => !each.unmerged || too.includes(each.chat)) ?? [];
+  // Only what goes: not the chat that set it up, whose run has no turn; a chat with unmerged work stays whole, runs and all, unless it's told to go too.
+  const gone = ran.filter((each) => each.row && each.run.turn && !kept.some(({ chat }) => chat === each.row!.id && !too.includes(chat)));
+  return { kept, goes, size: gb(goes.reduce((sum, each) => sum + each.bytes, 0)), chats: new Set(gone.map((each) => each.row!.id)).size, runs: gone.length, stops: ran.some((each) => each.end === "working") };
 }

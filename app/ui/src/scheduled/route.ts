@@ -7,7 +7,7 @@ import { closeSheets } from "../shell/close-sheets";
 import { currentOwner, HOME, openTab } from "../shell/tab-store";
 import type { Turn } from "../components/two-up";
 import { view } from "../daemon";
-import { flagValue } from "../../../shared/scheduled";
+import { blankOf, flagValue } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 
 const PREFIX = "#scheduled";
@@ -27,17 +27,8 @@ export function scheduledPageOf(hash: string): string | null {
 export type SchedulePlace = { item?: string; run?: string; turn: Turn };
 export const schedulePlace = store<SchedulePlace>({ turn: "list" });
 
-/** A new schedule before it's saved, kept while the app runs. Rust takes its id, so it's the same one once saved. */
-export const blankSchedule = (project = ""): Schedule => ({
-  id: `sch-${newId().replaceAll("-", "").slice(0, 8)}`,
-  name: "",
-  on: true,
-  when: { kind: "daily", time: "09:00" },
-  next: null,
-  start: [...(project ? ["--project", project] : []), "--text", ""],
-  same: true,
-  runs: [],
-});
+/** A new schedule before it's saved, kept while the app runs. */
+export const blankSchedule = (project = ""): Schedule => blankOf(newId(), project ? ["--project", project] : []);
 export const scheduleDraft = store<Schedule>(blankSchedule());
 
 /** Opens Scheduled right where the user is, on schedule `id` where one is named. */

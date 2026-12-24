@@ -32,8 +32,10 @@ import { onSessionOpen, type PushTarget } from "../push";
 import { PrInbox } from "../prs/Inbox";
 import { PrNavigation } from "../prs/Navigation";
 import { goPrChat } from "../prs/open";
+import { ScheduledNavigation } from "../scheduled/Navigation";
+import { Scheduled } from "../scheduled/Page";
 
-export type Screens = { main: undefined; page: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean; mac?: string }; prs: undefined };
+export type Screens = { main: undefined; page: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean; mac?: string }; prs: undefined; scheduled: { id?: string; mac?: string } | undefined };
 // The pages above the drawer [D136 D146]: `main` is React Navigation's drawer, its page the list (`Home`, a native stack
 // of one, so the list keeps iOS's own bar and it moves with the page). Every other page pushes over both, so one opened
 // from the open drawer slides in over it and back (button or edge swipe) shows it again, open, in one step.
@@ -42,7 +44,7 @@ const Side = createDrawerNavigator<Screens>();
 const Home = createNativeStackNavigator<Screens>();
 const navRef = createNavigationContainerRef<Screens>();
 
-const screenNames: Record<keyof Screens, string> = { sessions: "Chats", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", main: "Home", page: "Home" };
+const screenNames: Record<keyof Screens, string> = { sessions: "Chats", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", scheduled: "Scheduled", main: "Home", page: "Home" };
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
 
@@ -92,6 +94,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
       }}
     >
       <PrNavigation />
+      <ScheduledNavigation />
       <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal", orientation: "portrait_up" }}>
         <Stack.Screen name="main" options={{ headerShown: false }}>
           {() => (
@@ -179,6 +182,9 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         </Stack.Screen>
         <Stack.Screen name="prs" options={{ title: "Pull requests", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }}>
           {() => <PrInbox onChat={goPrChat} />}
+        </Stack.Screen>
+        <Stack.Screen name="scheduled" options={({ route }) => ({ title: route.params?.id ? "" : "Scheduled", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } })}>
+          {({ navigation, route }) => <Scheduled id={route.params?.id} mac={route.params?.mac} onOpen={(id, mac) => navigation.push("scheduled", { id, mac })} onChat={goPrChat} onBack={navigation.goBack} />}
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
