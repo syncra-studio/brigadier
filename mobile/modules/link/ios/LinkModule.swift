@@ -182,6 +182,9 @@ public class LinkModule: Module {
 
         Function("close") { (mac: String) in _ = self.drop(mac) }
 
+        // Bytes `mac`'s stream really put on the network since the last call.
+        AsyncFunction("sent") { (mac: String) -> Int in await self.current(mac)?.sent() ?? 0 }
+
         // U's public key, which a Mac holding the old U is handed on signing in (`signOld`).
         AsyncFunction("key") { () -> String in try Enclave.publicKey().base64EncodedString() }
 
@@ -253,9 +256,7 @@ public class LinkModule: Module {
         Function("simFrame") { (watch: String, codec: String, b64: String, rot: Int, turn: Int) in
             SimRegistry.shared.pushBase64(watch: watch, codec: codec, b64: b64, rot: rot, turn: turn)
         }
-        Function("simReset") { (watch: String) in
-            SimRegistry.shared.reset(watch: watch)
-        }
+        Function("simReset") { (watch: String) in SimRegistry.shared.reset(watch: watch) }
 
         // Low-latency native PCM16 audio playback for live computer browser tabs.
         Function("tabAudioFeed") { (b64: String, sampleRate: Int, channels: Int) in
@@ -264,9 +265,7 @@ public class LinkModule: Module {
         Function("tabAudioMute") { (muted: Bool) in
             TabAudio.shared.setMuted(muted)
         }
-        Function("tabAudioStop") { () in
-            TabAudio.shared.stop()
-        }
+        Function("tabAudioStop") { () in TabAudio.shared.stop() }
 
         // Native on-device Apple Speech dictation.
         Function("speechSupported") { () -> Bool in SpeechEngine.shared.supported() }
