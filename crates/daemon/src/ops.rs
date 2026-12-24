@@ -450,8 +450,12 @@ pub(super) fn serve(
                 });
             }
             "run" => {
-                let args: Vec<_> = req["args"].as_array().into_iter().flatten()
-                    .filter_map(|a| a.as_str().map(String::from)).collect();
+                let args: Vec<_> = req["args"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|a| a.as_str().map(String::from))
+                    .collect();
                 let (data, state, store) = (PathBuf::from(data), state.clone(), store.clone());
                 let cmd = args.first().cloned().unwrap_or_default();
                 let execute = super::remote::tracked(&caller, &req, move || {

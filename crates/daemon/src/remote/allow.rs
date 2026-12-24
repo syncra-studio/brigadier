@@ -125,7 +125,11 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("to", &num)?;
             copy("side", &|v| v.is_boolean())?;
             out.insert("phone".into(), true.into());
-            if op == "thread" { &["from", "to", "side", "since"] } else { &["from", "to", "side"] }
+            if op == "thread" {
+                &["from", "to", "side", "since"]
+            } else {
+                &["from", "to", "side"]
+            }
         }
         "thread_older" | "thread_around" | "thread_find" => {
             for key in ["before", "after", "n", "limit"] {
@@ -158,7 +162,9 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             let args: Vec<String> = (req["args"].as_array().ok_or(REFUSED)?.iter())
                 .map(|a| a.as_str().map(String::from).ok_or(REFUSED))
                 .collect::<Result<_, _>>()?;
-            copy("receipt", &|v| v.as_str().is_some_and(|key| plain(key).is_ok()))?;
+            copy("receipt", &|v| {
+                v.as_str().is_some_and(|key| plain(key).is_ok())
+            })?;
             out.insert("args".into(), json!(run(cx, args, true, &mut need)?));
             &["args", "act", "receipt"]
         }
@@ -231,8 +237,10 @@ fn run(
         }
         "stop" if n == 2 => drop(cx.visible(a(1)?)?),
         // The sidebar's own marks on one visible session (`sidebar/actions.ts`), a label's [D28].
-        "pin" if n == 2 || n == 3 && a(2)? == "--off"
-            || n == 4 && a(2)? == "--at" && number(a(3)?).is_ok() =>
+        "pin"
+            if n == 2
+                || n == 3 && a(2)? == "--off"
+                || n == 4 && a(2)? == "--at" && number(a(3)?).is_ok() =>
         {
             drop(cx.visible(a(1)?)?)
         }
@@ -370,36 +378,8 @@ fn run(
                 }
             }
         }
-        "models" => {
-            super::start::models(
-                cx,
-                &Flags::parse(
-                    rest(1),
-                    &[
-                        ("--session", true),
-                        ("--project", true),
-                        ("--accounts", true),
-                        ("--fresh", false),
-                        ("--older", false),
-                    ],
-                )?,
-            )?;
-        }
-        // The model a new chat there starts on: a tap's own, signed by none.
-        "pick" => {
-            let spec = [
-                ("--project", true),
-                ("--agent", true),
-                ("--model", true),
-                ("--effort", true),
-                ("--fast", false),
-            ];
-            let f = Flags::parse(rest(1), &spec)?;
-            f.get("--project").map(|p| cx.project(p)).transpose()?;
-            plain(f.get("--agent").ok_or(REFUSED)?)?;
-            words(f.get("--model").ok_or(REFUSED)?)?;
-            f.get("--effort").map(plain).transpose()?;
-        }
+        "models" => super::start::models(cx, rest(1))?,
+        "pick" => super::start::pick(cx, rest(1))?,
         "commands" => match a(1)? {
             // A pick of its `/` or `@` menu, for the likely picks: only an id, never a path.
             id if n == 4 && a(2)? == "picked" => {

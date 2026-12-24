@@ -472,7 +472,8 @@ fn audio_pump(
         // No stale sound bursts, and no more sound while a picture is backed up.
         if relay {
             let sent = s.streams[&id].screen.as_ref().and_then(|g| g.sent);
-            if pcm.len() > 6_000 || sent.is_some_and(|at| at.elapsed() > Duration::from_millis(400)) {
+            if pcm.len() > 6_000 || sent.is_some_and(|at| at.elapsed() > Duration::from_millis(400))
+            {
                 continue;
             }
         }

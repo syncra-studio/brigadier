@@ -231,12 +231,17 @@ struct Receipt {
     done: Option<(Instant, Value)>,
 }
 type Book = std::collections::HashMap<Key, Receipt>;
-static RECEIPTS: std::sync::LazyLock<std::sync::Mutex<Book>> = std::sync::LazyLock::new(Default::default);
+static RECEIPTS: std::sync::LazyLock<std::sync::Mutex<Book>> =
+    std::sync::LazyLock::new(Default::default);
 
 // Keep completed ids well past the phone's one minute resend window. Never evict a running id.
 fn book() -> std::sync::MutexGuard<'static, Book> {
     let mut all = super::lock(&RECEIPTS);
-    all.retain(|_, r| r.done.as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() < 300));
+    all.retain(|_, r| {
+        r.done
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed().as_secs() < 300)
+    });
     all
 }
 
@@ -244,7 +249,10 @@ fn lookup(device: &str, id: &str) -> Value {
     match book().get(&(device.into(), id.into())) {
         None => json!({"receipt": "missing"}),
         Some(Receipt { done: None, .. }) => json!({"receipt": "running"}),
-        Some(Receipt { done: Some((_, reply)), .. }) => json!({"receipt": "done", "reply": reply}),
+        Some(Receipt {
+            done: Some((_, reply)),
+            ..
+        }) => json!({"receipt": "done", "reply": reply}),
     }
 }
 
@@ -287,7 +295,10 @@ pub(crate) fn tracked<F: FnOnce() -> Value>(
         // No sign-in codes outside the original stream's redaction gate. Bound retained
         // bytes even for a large reply, keeping the id so it cannot be executed again.
         let text = reply.to_string();
-        let kept = if text.len() > 8192 || text.contains("\"device_code\"") || text.contains("\"code_page\"") {
+        let kept = if text.len() > 8192
+            || text.contains("\"device_code\"")
+            || text.contains("\"code_page\"")
+        {
             json!({"ok": false, "error": "closed"})
         } else {
             reply.clone()
