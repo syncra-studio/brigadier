@@ -31,7 +31,7 @@ section,
   display: flex;
   min-inline-size: 0;
   flex-direction: column;
-  gap: calc(var(--spacing) * 4);
+  gap: calc(var(--spacing) * 3);
 }
 /* Buttons keep their own width in a column. */
 :is(body, section, .stack) > :is(button, output, .segmented) {
@@ -42,7 +42,7 @@ form {
   display: flex;
   min-inline-size: 0;
   flex-wrap: wrap;
-  gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6);
+  gap: calc(var(--spacing) * 3) calc(var(--spacing) * 6);
 }
 form > * {
   min-inline-size: 0;
@@ -56,7 +56,7 @@ form > :is(button, output) {
 }
 /* A page wrapped in one plain div keeps the same room between its parts. */
 body > div:not([class], [data-snap], [role]) > :not(style, script, [hidden]) ~ :is(div, p, h2, h3, table, svg, form, section, fieldset, ul, ol, figure, .field) {
-  margin-block-start: calc(var(--spacing) * 4);
+  margin-block-start: calc(var(--spacing) * 3);
 }
 
 /* Words. */
@@ -168,7 +168,7 @@ hr {
 .columns {
   display: grid;
   grid-template-columns: repeat(var(--columns, auto-fit), minmax(calc(var(--spacing) * 55), 1fr));
-  gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6);
+  gap: calc(var(--spacing) * 3) calc(var(--spacing) * 6);
 }
 :is(.grid, .columns) > * {
   min-inline-size: 0;
@@ -176,7 +176,8 @@ hr {
 .scroll {
   overflow-x: auto;
 }
-:root[data-narrow] .wide {
+:root[data-narrow] .wide,
+:root:not([data-full]) .in-full {
   display: none;
 }
 .box {
@@ -668,8 +669,8 @@ label.choice > img {
   line-height: var(--text-base--line-height);
 }
 .stat.big > :is(b, output) {
-  font-size: var(--text-xl);
-  line-height: var(--text-xl--line-height);
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
 }
 .stat > .good {
   color: var(--color-success);
@@ -753,12 +754,15 @@ th[aria-sort="descending"] button::after {
 /* Pictures. How they sit is the page's own; a press opens one that isn't small (kit.js), so none needs to be higher. */
 img {
   display: block;
-  max-block-size: calc(var(--spacing) * 90);
+  max-block-size: calc(var(--spacing) * 60);
   max-inline-size: -webkit-fill-available;
   max-inline-size: stretch;
   block-size: auto;
   border-radius: var(--radius-control);
   object-fit: contain;
+}
+:root[data-full] img {
+  max-block-size: calc(var(--spacing) * 140);
 }
 img[data-opens] {
   cursor: zoom-in;
@@ -835,6 +839,19 @@ img[data-opens] {
 }
 [data-rows] > .stack {
   gap: var(--gap);
+}
+/* The full view has room for all of a row that is several lines high. */
+:root[data-full] [data-snap][data-rows] {
+  flex-wrap: wrap;
+  mask: none;
+}
+@supports (inline-size: calc-size(stretch, size)) and (scale: attr(data-snap type(<number>), 1)) {
+  :root[data-full] [data-snap][data-rows] {
+    --show: round(attr(data-snap type(<number>), 1.2), 1);
+  }
+  :root[data-full][data-narrow] [data-snap][data-rows] {
+    --show: 3;
+  }
 }
 [data-snap]::scroll-button(*) {
   position: absolute;
@@ -1129,6 +1146,9 @@ i[class*="bg-"] {
 }
 :root[data-looked] body {
   max-inline-size: var(--container-reading);
+}
+:root[data-looked][data-full] body {
+  max-inline-size: calc(var(--spacing) * 262);
 }
 :root[data-looked][data-narrow] body {
   max-inline-size: calc(var(--spacing) * 80);

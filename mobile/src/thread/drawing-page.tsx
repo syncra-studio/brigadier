@@ -22,8 +22,8 @@ const LARGEST = 1.353;
 const varsAt = (scale: number) => Object.fromEntries(Object.entries(draw.text).map(([name, size]) => [name, `calc(${size} * ${scale})`]));
 const themeAt = (scale: number): DrawTheme => ({ scheme: "dark", vars: varsAt(scale) });
 
-const pageOf = (fragment: string, scale: number) =>
-  `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>${draw.css}${PHONE}:root{${Object.entries(varsAt(scale)).map(([name, size]) => `${name}:${size};`).join("")}}</style><script>${OLDER}${draw.js}</script></head><body>${fragment}</body></html>`;
+const pageOf = (fragment: string, scale: number, full?: boolean) =>
+  `<!doctype html><html${full ? " data-full" : ""}><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>${draw.css}${PHONE}:root{${Object.entries(varsAt(scale)).map(([name, size]) => `${name}:${size};`).join("")}}</style><script>${OLDER}${draw.js}</script></head><body>${fragment}</body></html>`;
 
 const HEIGHTS = "drawing-heights";
 /** What a page filled in, and its height, by drawing: a page that comes back starts from both, the height also after a restart. */
@@ -43,12 +43,13 @@ export const Room = ({ high = 240 }: { high?: number }) => <View style={[room.bo
 
 export const tell = (page: DrawingHandle | null, message: ToPage) => void page?.tell(JSON.stringify({ brigadier: 1, ...message })).catch(() => undefined);
 
-/** `keptBy`: whose filled-in state and height it is, one for all of a drawing's revisions. `onSilent`: it never started. */
-export function DrawingPage({ ref, fragment, keptBy, locked, onSaid, onSilent }: {
+/** `keptBy`: whose filled-in state and height it is, one for all of a drawing's revisions. `full`: in the full view. `onSilent`: it never started. */
+export function DrawingPage({ ref, fragment, keptBy, locked, full, onSaid, onSilent }: {
   ref: RefObject<DrawingHandle | null>;
   fragment: string;
   keptBy: string;
   locked: boolean;
+  full?: boolean;
   onSaid: (said: FromPage) => void;
   onSilent: () => void;
 }) {
@@ -57,7 +58,7 @@ export function DrawingPage({ ref, fragment, keptBy, locked, onSaid, onSilent }:
   const box = useRef<ComponentRef<typeof View>>(null);
   const [height, setHeight] = useState(() => heightOf(keptBy));
   const [measured, setMeasured] = useState(false);
-  const [page] = useState(() => pageOf(fragment, scale));
+  const [page] = useState(() => pageOf(fragment, scale, full));
   const [kept] = useState(() => states.get(keptBy) ?? "");
   useEffect(() => tell(ref.current, { type: "theme", theme: themeAt(scale) }), [ref, scale]);
 
@@ -65,12 +66,14 @@ export function DrawingPage({ ref, fragment, keptBy, locked, onSaid, onSilent }:
     const said = fromPage(JSON.parse(text));
     if (!said) return;
     if (said.type === "height") {
-      keep(heights, keptBy, said.px);
-      localStorage.setItem(HEIGHTS, JSON.stringify(Object.fromEntries(heights)));
-      setHeight(heightOf(keptBy));
+      if (!full) {
+        keep(heights, keptBy, said.px);
+        localStorage.setItem(HEIGHTS, JSON.stringify(Object.fromEntries(heights)));
+      }
+      setHeight(Math.max(said.px, 1));
       setMeasured(true);
     } else if (said.type === "state") keep(states, keptBy, said.state);
-    // No large view here for it to close.
+    // iOS closes the full view itself.
     else if (said.type !== "escape") {
       if (said.type === "ready") {
         tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeAt(scale) });
@@ -81,7 +84,7 @@ export function DrawingPage({ ref, fragment, keptBy, locked, onSaid, onSilent }:
   };
   // Where the field is, not the whole page: the thread brings that up over the keyboard.
   const field = ({ top, height: high }: { top: number; height: number }) =>
-    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top, width, high)) });
+    full || reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top, width, high)) });
   return (
     <View ref={box} collapsable={false} style={{ width: "100%", height }}>
       {!measured && !heights.has(keptBy) && <Room />}

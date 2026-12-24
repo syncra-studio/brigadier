@@ -33,7 +33,7 @@ export type FromPage =
   /** Esc, pressed in the page and of no use to it: all it does is close its own large view. */
   | { type: "escape" };
 /** `pictures`: the app can show one larger. */
-export type ToPage = { type: "init"; state: string | null; theme: DrawTheme; pictures?: boolean } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" };
+export type ToPage = { type: "init"; state: string | null; theme: DrawTheme; pictures?: boolean } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" } | { type: "full"; on: boolean };
 
 const STATE_BYTES = 16 * 1024;
 const MAX_HEIGHT = 20_000;
@@ -103,7 +103,7 @@ export const drawFailedArgs = (session: string, drawing: string, rev: number, er
 export const DRAW_WORDS = {
   drawing: (title: string, again: boolean) => `Drawing ${title}${again ? " again" : ""}`,
   making: "Drawing…",
-  large: "Open large",
+  large: "Full view",
   close: "Close",
   failed: "The drawing didn’t work this time.",
   /** What Try again says to the agent, as the user's message. */

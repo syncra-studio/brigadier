@@ -6,8 +6,8 @@
   /** A picture this wide or high opens large at a press; a smaller one, an icon or a logo, is part of what it's in. */
   const OPENS = 120;
   const SKIPPED = ["hidden", "submit", "button", "reset", "image", "file", "password"];
-  /** As high as a page may be before its agent is told, in the chat and on a phone: about one view of the thread. */
-  const MOST_HIGH = [480, 640];
+  /** As high as a page may be before its agent is told, in the chat and on a phone: the full view has room for more. */
+  const MOST_HIGH = [360, 520];
   /** An empty side this high and wide is told too: a part of the page's width. */
   const EMPTY_HIGH = 110;
   const EMPTY_WIDE = 0.36;
@@ -335,19 +335,21 @@
   };
   const escaped = (value) => Object.assign(document.createElement("p"), { textContent: value }).innerHTML;
   /** A chart's scales, axes, size and tip; what is drawn between them is the page's own (guide-charts.txt). */
+  const charts = [];
   const chart = (where, { x, y, height, left, right = 12, words = (value) => value.toLocaleString(), draw, tip: told, label }) => {
     let svg = typeof where === "string" ? document.querySelector(where) : where;
     if (!svg) throw new Error(`brigadier.chart: nothing in the page matches ${where}`);
     if (!(svg instanceof SVGSVGElement)) svg = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
-    const high = height ?? (Number(svg.getAttribute("height")) || 200);
+    const low = height ?? (Number(svg.getAttribute("height")) || 160);
     const top = 10;
-    const bottom = high - 26;
     let at = null;
     let c = null;
     const render = () => {
       const width = svg.parentElement.clientWidth;
       // In a part that is hidden; drawn once it shows.
       if (!width) return;
+      const high = root.hasAttribute("data-full") ? low * 2 : low;
+      const bottom = high - 26;
       const names = typeof x === "function" ? x() : x;
       const values = [typeof y === "function" ? y() : y].flat(Infinity);
       const range = values[0]?.to === undefined ? { from: Math.min(0, ...values.filter(Number.isFinite)), to: Math.max(0, ...values.filter(Number.isFinite)) } : values[0];
@@ -445,6 +447,7 @@
       });
     }
     render();
+    charts.push(render);
     let was = svg.parentElement.clientWidth;
     new ResizeObserver(() => {
       if (was === svg.parentElement.clientWidth) return;
@@ -523,7 +526,7 @@
   const measure = (edge) => {
     const most = MOST_HIGH[innerWidth < NARROW ? 1 : 0];
     const high = Math.ceil(edge.height);
-    if (high > most) console.error(`The page is ${high} px high and may be ${most} at the most. Put more side by side, make it denser, or move what is more of the same behind tabs or into a sideways row`);
+    if (high > most) console.error(`The page is ${high} px high and may be ${most} at the most. Put more side by side, make it denser, move more of the same behind tabs or into a sideways row, and give what is extra class="in-full"`);
     for (const el of document.body.querySelectorAll("*:not(textarea, select)")) {
       if (/auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1 && el.checkVisibility()) console.error(`<${el.localName}> scrolls up and down inside the chat. Let it be as high as it is, and show less`);
     }
@@ -566,9 +569,15 @@
     const labels = [...document.querySelectorAll("svg text")].slice(0, 200).map((el) => [el, el.getBoundingClientRect()]).filter(([, box]) => box.width);
     const hits = labels.flatMap(([a, one], i) => labels.slice(i + 1).filter(([, two]) => one.left + 1 < two.right && two.left + 1 < one.right && one.top + 3 < two.bottom && two.top + 3 < one.bottom).map(([b]) => `The words "${text(a)}" and "${text(b)}" lie on each other`));
     for (const hit of hits.slice(0, 5)) console.error(hit);
-    measure(edge);
+    if (!root.hasAttribute("data-full")) measure(edge);
   };
 
+  /** The page as the app's full view shows it, or back in the chat. */
+  const fill = (on) => {
+    root.toggleAttribute("data-full", on);
+    charts.forEach((draw) => draw());
+    size();
+  };
   let across = 0;
   const size = () => {
     root.toggleAttribute("data-narrow", innerWidth < NARROW);
@@ -671,6 +680,7 @@
 
   load(window.name);
   document.adoptedStyleSheets.push(theme);
+  if (looked) root.toggleAttribute("data-full", location.hash === "#full");
   size();
   // Nothing in the page may leave it: Enter in a field is no Send.
   addEventListener("submit", (event) => event.preventDefault());
@@ -718,6 +728,7 @@
       sync();
       start();
     } else if (data.type === "theme") paint(data.theme);
+    else if (data.type === "full") fill(data.on === true);
     else if (data.type === "check") {
       checked = true;
       sync();

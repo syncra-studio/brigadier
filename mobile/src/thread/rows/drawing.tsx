@@ -9,19 +9,21 @@ import { sends } from "../../../../app/shared/session/sent";
 import { liveLine } from "../../../../app/shared/session/turn";
 import type { Item } from "../../../../app/shared/thread";
 import type { DrawingHandle } from "../../../modules/drawing";
-import { DialogButton } from "../../Button";
+import { Expand } from "../../../../app/ui/src/icons";
+import { DialogButton, ToggleIconButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
 import { Card } from "../../kit";
 import { macNow } from "../../link";
 import { lists } from "../../mac/mac";
 import { refusal } from "../../powers/powers";
 import { settings } from "../../settings/state";
+import { Sheet } from "../../sheets/Sheet";
 import { color, fontWeight, space, text } from "../../theme";
 import { DrawingPage, heightOf, Room, tell } from "../drawing-page";
 import { usePicture } from "../Image";
 import { useThreadSession } from "../session-context";
 import { AnsweredCard } from "./drawing-answer";
-import { ErrorLine, Live, s } from "./parts";
+import { ErrorLine, Live, RowIcon, s } from "./parts";
 
 const LOST = "Your answer may not have reached your computer";
 
@@ -96,6 +98,10 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
   const page = useRef<DrawingHandle>(null);
+  const whole = useRef<DrawingHandle>(null);
+  const [full, setFull] = useState(false);
+  // The page in the chat starts anew once the full view has closed, from what was done there.
+  const [seen, setSeen] = useState(0);
 
   if (answer) {
     const rows = (answer.values ?? []).map(({ label, name, value }) => ({ label: label || name, value: value || D.blank }));
@@ -120,11 +126,23 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
       void sending.sendMessage(runner, able, said.text);
     }
   };
-  const shown = rev === 0 || !session ? <Room /> : <Fetched key={rev} ref={page} session={session} item={item} keptBy={key} locked={Boolean(ask && item.inherited)} onSaid={onSaid} onSilent={() => fail(D.silent)} />;
+  const fetched = session && { session, item, keptBy: key, locked: Boolean(ask && item.inherited), onSaid, onSilent: () => fail(D.silent) };
+  const shown = rev === 0 || !fetched ? <Room /> : (
+    <>
+      <Fetched key={`${rev} ${seen}`} ref={page} {...fetched} />
+      {full && <Sheet title={title} onClose={() => (setFull(false), setSeen(seen + 1))}><Fetched key={rev} ref={whole} full {...fetched} /></Sheet>}
+    </>
+  );
+  const head = (
+    <View style={d.head}>
+      <Text accessibilityRole="header" style={d.title}>{title}</Text>
+      {rev > 0 && session && <ToggleIconButton label={D.large} on={false} size="xs" onPress={() => setFull(true)}><RowIcon icon={Expand} /></ToggleIconButton>}
+    </View>
+  );
   if (!ask) {
     return (
       <View style={d.reply}>
-        <Text accessibilityRole="header" style={d.title}>{title}</Text>
+        {head}
         {shown}
       </View>
     );
@@ -156,7 +174,7 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   return (
     <Card style={{ width: "100%" }}>
       <View style={d.box}>
-        <Text accessibilityRole="header" style={d.boxTitle}>{title}</Text>
+        {head}
         {shown}
         <ErrorLine error={missing ? D.required : null} />
         {foot}
@@ -166,10 +184,9 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
 }
 
 const d = StyleSheet.create({
-  reply: { paddingVertical: space(1.5), gap: space(4) },
-  // As a reply's own third heading (Markdown.tsx).
-  title: { fontSize: 17 * 1.125, lineHeight: 17 * 1.125 * 1.5556, fontWeight: fontWeight.semibold, color: color.chatForeground },
-  boxTitle: { ...text.base, fontWeight: fontWeight.medium, color: color.foreground },
+  reply: { paddingVertical: space(1.5), gap: space(2.5) },
+  head: { flexDirection: "row", alignItems: "flex-start", gap: space(4) },
+  title: { ...text.base, flex: 1, fontWeight: fontWeight.medium, color: color.foreground },
   failed: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(2) },
   box: { padding: space(4), gap: space(3) },
   foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1) },

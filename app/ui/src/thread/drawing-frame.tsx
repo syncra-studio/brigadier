@@ -127,6 +127,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
         setHeight((now) => now ?? 240);
       } else if (said.type === "ready") {
         tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeNow(), pictures: true });
+        if (over) tell(ref.current, { type: "full", on: true });
         if (locked) tell(ref.current, { type: "lock" });
       }
       onSaid(said);
@@ -166,6 +167,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
       system.removeEventListener("change", themed);
     };
   }, [ref, startMs]);
+  const spoken = speak !== undefined;
   useLayoutEffect(() => {
     const dialog = sheet.current;
     if (!over || !dialog) {
@@ -176,11 +178,14 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
     }
     dialog.showModal();
     ref.current?.focus();
+    const page = ref.current;
+    if (!spoken) tell(page, { type: "full", on: true });
     return () => {
+      if (!spoken) tell(page, { type: "full", on: false });
       dialog.close();
       setLargeHeight(undefined);
     };
-  }, [over, large, ref]);
+  }, [over, large, ref, spoken]);
   return (
     <div className="relative">
       {(height === undefined || (speak && !measured)) && <div className="absolute inset-0"><Room words={opening} fill /></div>}

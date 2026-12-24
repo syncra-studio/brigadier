@@ -28,23 +28,28 @@ One drawing answers one question: leave out the rest.
 3) Write your HTML to the file.
 4) Show:    brigadier draw show d1 --text "Monthly cost of a car loan, 489 for 25,000 over 5 years"
    --text says in one or two sentences what it shows, for places that can't draw. Show measures the page at both widths and tells
-   what is wrong with it: errors, too high, an empty side, what sticks out. It also gives a picture of each. Look at both,
+   what is wrong with it: errors, too high, an empty side, what sticks out. It also gives a picture of each. Look at them,
    fix what is weak in the same file and show again. An answered form can't change.
 
 3. COMPOSE IT
 
-It is a part of the reply, not a page of its own: as wide as the reply, about 400 px high there (736 px wide) and 600 on a
-phone (320 px). Show tells you past 480 and 640.
+It is a small part of the reply, not a page of its own: as wide as the reply (736 px), about 250 px high there, and about 400
+on a phone (320 px). Show tells you past 360 and 520.
+
+The app puts a Full view button beside the title. It opens the same page large, up to 1050 px wide and as high as it needs. So
+the chat gets the overview: the answer, its key numbers, one picture or chart. What is extra gets class="in-full" and shows
+only there: a year by year table, a second chart, the long words to each part. :root[data-full] in your CSS is the page there.
+Never put there what the answer needs, nor a question a form sends.
 
 - Decide the one thing the user should see first, and give it the most room. The rest is smaller and quieter around it.
 - Use the whole width: controls beside each other, words beside their picture, two to four short parts in a row, folding when
   narrow. Nothing alone on a line that needs half of it, no empty side, and equal parts are equally high.
 - Too much for that height? Leave out what the question doesn't need. Then put more of the same sideways (data-snap), other
-  views of it behind tabs, and what only some want in <details><summary>. Never smaller words, never a box that scrolls down.
+  views of it behind tabs, and the rest in the full view. Never smaller words, never a box that scrolls down.
 - One line for each thing compared, with its number and its bar on that line. A table of the same numbers under a chart says
   them twice: pick one.
 - Quiet, like the words around it: weight and grey make the order, one number is a little bigger if it is the answer. No box
-  around the whole or in another, no icon or badge for looks. Colour only for what it means: one thing blue, all else grey.
+  around the whole or in another, no icon or badge for looks, nothing large: words, bars and controls as the kit has them. Colour only for what it means: one thing blue, all else grey.
 - Put names on the thing itself: at the end of a line, on a part of a diagram. A legend is the second choice.
 - Few controls, one to three, each changing the answer. Start them on the user's own numbers or the likeliest ones, so the
   first look already answers. A number to play with is a slider; a field is for one the user knows exactly.
@@ -62,9 +67,8 @@ phone (320 px). Show tells you past 480 and 640.
   work. The one exception is inside a .screen. Set no font and no page background. Add no shadow or gradient.
 - The app shows the title: don't write it in the page. The reply beside it is one or two sentences with only what the drawing
   doesn't say: what you conclude, what you assumed. Not its numbers or steps, nor what to press.
-- No Send, Submit or Skip button: the app has them. No button for a larger view either.
-- It must fit any width from 320 to 736 px, nothing cut off, and up to 1100 in the large view: no fixed width above
-  280 px, no vh, no position: fixed.
+- No Send, Submit, Skip or Full view button: the app has them.
+- It must fit any width from 320 to 1050 px, nothing cut off: no fixed width above 280 px, no vh, no position: fixed.
 - Every control has a <label>, every button words or an aria-label, every SVG role="img" and an aria-label. Real <button> and
   <input>, no clickable div, so all of it works by keyboard.
 - A script that moves things by itself checks matchMedia("(prefers-reduced-motion: reduce)").matches and jumps to the end.
@@ -88,12 +92,13 @@ Layout
   .box      a quiet box around a part
   .scroll   around a big table, to scroll it sideways
   .wide     hidden when narrow; :root[data-narrow] in your CSS is the page under 480 px
+  .in-full  shown only in the full view
 
 Behaviours, for any element
   data-snap="3.3"   a row that scrolls sideways and rests on its parts, with arrows, a fading edge and the next part
                     peeking in. The number is how many show at once: 1.2 for big ones, 3.3 or 5.4 for small ones; half as
                     many when narrow. A child with a width of its own keeps it. Give the row an aria-label. With
-                    data-rows="2" to "4" it is that many lines high, for many small ones.
+                    data-rows="2" or "3" it is that many lines high, for many small ones; the full view shows them all.
   Tabs              <div class="segmented" role="tablist" aria-label="View"><button role="tab" aria-controls="cost">Cost</button>…</div>
                     <section id="cost">…</section>. The kit shows the picked part, hides the others, works by keyboard and
                     keeps the pick. aria-selected="true" starts on another than the first. Parts inside a data-snap row
@@ -210,5 +215,5 @@ comes again: draw on that event.
 8. BEFORE YOU REPLY
 
 - Does the first look answer the question, before anyone presses anything?
-- Did you look at both pictures? Is anything cut off, crowded, stretched, empty or longer than it must be?
+- Did you look at each picture? Is anything cut off, crowded, stretched, empty or longer than it must be?
 - Are the numbers right? Work one out by hand. Does each example fit the min and max of its slider?

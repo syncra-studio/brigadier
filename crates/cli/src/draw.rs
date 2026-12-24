@@ -238,7 +238,12 @@ fn show(data: &Path, id: &str, drawing: &str, text: Option<&str>) -> io::Result<
     let first = rev == 1;
     let mut look = Look::default();
     let logged = copy.write_all(page.as_bytes()).and_then(|()| {
-        look = look_over(&spec, drawing, rev);
+        look = look_over(
+            &spec,
+            drawing,
+            rev,
+            page.contains("in-full") || page.contains("data-full"),
+        );
         if first && !look.found.is_empty() {
             return Ok(false);
         }
@@ -273,15 +278,25 @@ struct Look {
 
 /// Opens the page of `rev`, out of sight, as wide as in the chat and as narrow as on a phone, and
 /// says what its agent can't tell from the file: errors, what goes past its edge, and a picture of each.
-fn look_over(spec: &Spec, drawing: &str, rev: u64) -> Look {
+/// `full`: it has more for the app's full view, so that is looked at too.
+fn look_over(spec: &Spec, drawing: &str, rev: u64, full: bool) -> Look {
     let url = format!("mockup://{}/{drawing}/{rev}", spec.id);
     let check = |viewport| crate::browser::check(&url, viewport);
-    let (wide, narrow) = std::thread::scope(|scope| {
+    let (wide, narrow, large) = std::thread::scope(|scope| {
         let narrow = scope.spawn(|| check("mobile"));
-        (check("desktop"), narrow.join().unwrap_or_default())
+        let large =
+            full.then(|| scope.spawn(|| crate::browser::check(&format!("{url}#full"), "desktop")));
+        let wide = check("desktop");
+        let large = large.map(|look| look.join().unwrap_or_default());
+        (wide, narrow.join().unwrap_or_default(), large)
     });
     let (mut found, mut pictures) = (vec![], vec![]);
-    for (name, checked) in [("wide", wide), ("narrow", narrow)] {
+    let looks = [
+        ("wide", Some(wide)),
+        ("narrow", Some(narrow)),
+        ("full", large),
+    ];
+    for (name, checked) in looks.into_iter().filter_map(|(n, c)| Some((n, c?))) {
         let said = ["fatal", "errors"].map(|k| checked[k].as_array().cloned().unwrap_or_default());
         for said in said.iter().flatten().filter_map(Value::as_str) {
             let said = format!("{name}: {}", draw::line(&placed(said), MOST_ERROR));
@@ -314,7 +329,7 @@ impl Look {
         }
         if !self.pictures.is_empty() {
             text += &format!(
-                "\nHow it looks, wide and narrow. Look at both before you reply, and fix what is weak:\n{}",
+                "\nHow it looks, wide, narrow and, if it has more there, in the full view. Look at each before you reply, and fix what is weak:\n{}",
                 self.pictures.join("\n")
             );
         }

@@ -7,10 +7,10 @@ data-snap row; one inside a <button> does what the button does.
 First look at the pictures: how many, what shape, what the user wants from them. Then lay them out for that:
 
 - Browse many: small ones in the shape most of them have, all in one place, so a glance holds most of them. Up to eight: a .grid. More: one row
-  of data-snap with data-rows, such as "6.3" and 4 for 24 and more, "4.3" and 2 for a dozen. The rest is a swipe to the side.
+  of data-snap with data-rows, such as "6.3" and 2 for a dozen and more. The rest is a swipe to the side, and the full view shows them all.
   Groups: a row of tabs over it that scrolls to each, or the group's name in the caption. Never one row under another for
   each group, never a long page of them. Show all; over about 40, ask first what to leave out.
-- Compare a few closely: at the same size, one press from the next. One at a time in a data-snap="1" row, at most 300 px
+- Compare a few closely: at the same size, one press from the next. One at a time in a data-snap="1" row, at most 220 px
   high, with small ones as tabs under it, or two side by side.
 - Tell a story or show one place: one large, the rest small beside it, in a grid of your own (grid-row: span 2).
 - Choose: a form (--ask; brigadier draw help forms). Each option is <label class="choice"><img …><input type="radio" …><span>
@@ -33,8 +33,8 @@ Files
 
 Many to browse:
 
-  <div data-snap="6.3" data-rows="4" aria-label="Wallpapers">
-    <figure><img src="data:…" alt="Dawn at the pier" style="width: 100%; aspect-ratio: 16 / 10; object-fit: cover"></figure>
+  <div data-snap="6.3" data-rows="2" aria-label="Wallpapers">
+    <figure><img src="data:…" alt="Dawn at the pier" style="width: 100%; aspect-ratio: 1; object-fit: cover"></figure>
     …
   </div>
 

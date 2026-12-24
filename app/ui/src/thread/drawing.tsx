@@ -129,7 +129,7 @@ export function DrawingRow({ item }: Row) {
     setLarge(open);
   };
   const expand = rev > 0 && (
-    <TooltipIconButton tooltip={D.large} className="-my-1 opacity-0 group-focus-within/drawing:opacity-100 group-hover/drawing:opacity-100" onClick={() => show(true)}><Expand /></TooltipIconButton>
+    <TooltipIconButton tooltip={D.large} className="-my-1" onClick={() => show(true)}><Expand /></TooltipIconButton>
   );
   const page = rev === 0 || !session ? <Room /> : (
     <DrawingFrame key={rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
@@ -137,9 +137,9 @@ export function DrawingRow({ item }: Row) {
   if (!ask) {
     return (
       <div className="py-1.5 text-chat">
-        <section aria-label={title} className="group/drawing flex w-full min-w-0 flex-col gap-4">
+        <section aria-label={title} className="flex w-full min-w-0 flex-col gap-2.5">
           <div className="flex items-start gap-4">
-            <h3 className="min-w-0 flex-1 text-chat-h3 font-semibold wrap-anywhere text-chat-foreground">{title}</h3>
+            <h3 className="min-w-0 flex-1 text-base font-medium wrap-anywhere text-chat-foreground">{title}</h3>
             {expand}
           </div>
           {page}
@@ -148,7 +148,7 @@ export function DrawingRow({ item }: Row) {
     );
   }
   return (
-    <div ref={box} tabIndex={-1} role="group" aria-label={title} className="group/drawing min-w-0 outline-none">
+    <div ref={box} tabIndex={-1} role="group" aria-label={title} className="min-w-0 outline-none">
       <SettingsCard padded split={false}>
         <div className="flex items-start gap-4">
           <h4 className="min-w-0 flex-1 text-base font-medium wrap-anywhere">{title}</h4>
