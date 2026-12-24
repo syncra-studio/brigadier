@@ -22,6 +22,7 @@ import { macNow } from "../link";
 import { answering, overlay } from "../cards/answers";
 import { Composer } from "../compose/Composer";
 import { Card, group } from "../sheets/group";
+import { sheet } from "../sheets/open";
 import { BAR, Line, Sheet, SheetScroll, st } from "../sheets/Sheet";
 import { color, radius, space, touch } from "../theme";
 import { Row } from "../thread/Row";
@@ -103,6 +104,8 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
   const { busy, error, act } = useAct(id);
   const shown = agents.find((each) => each.id === agent);
   if (shown) return <Subagent item={shown} onBack={() => setAgent(undefined)} onClose={onClose} />;
+  // Tapped on a worker's page: that worker's own, which the open chat doesn't hold.
+  if (agent && thread.get()?.id !== id) return <WorkerSubagent key={agent} owner={id} agent={agent} onClose={onClose} />;
   const opened = family.find((worker) => worker.id === open);
   if (opened) return <WorkerPage key={opened.id} lead={id} worker={opened} onBack={() => setOpen(undefined)} onClose={onClose} />;
   const workers = all.filter((worker) => !reviewer(worker));
@@ -338,6 +341,23 @@ function ReviewBlock({ reviewer, follow, busy, onEnd }: { reviewer: Worker; /** 
         {lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} session={reviewer.id} mac={macNow()} />)}
       </SessionOfThread.Provider>
     </View>
+  );
+}
+
+/** A worker's own subagent, from its thread, followed while it's open; ‹ back to the worker's page. */
+function WorkerSubagent({ owner, agent, onClose }: { owner: string; agent: string; onClose: () => void }) {
+  useEffect(() => (followSide(owner), () => followSide(null)), [owner]);
+  const { session, error, retry } = useLive(owner, true);
+  const ctx = useMemo(() => ({ id: owner, mac: macNow(), session }), [owner, session]);
+  const item = useMemo(() => subagentItems(session?.subagents ?? session?.items).find((each) => each.id === agent), [session, agent]);
+  const back = () => sheet.set({ kind: "workers", id: thread.get()?.id ?? owner, worker: owner });
+  if (item) return <SessionOfThread.Provider value={ctx}><Subagent item={item} onBack={back} onClose={onClose} /></SessionOfThread.Provider>;
+  const gone = error === "not_found" || (session && !error);
+  return (
+    <Sheet title="Workers" onBack={back} onClose={onClose}>
+      {gone ? <ErrorLine error="This worker is no longer on your computer." /> : error ? <ErrorLine error="Couldn't open this worker." /> : <Text style={st.muted}>Opening…</Text>}
+      {error && !gone ? <DialogButton title="Try again" variant="soft" size="sm" onPress={retry} /> : null}
+    </Sheet>
   );
 }
 

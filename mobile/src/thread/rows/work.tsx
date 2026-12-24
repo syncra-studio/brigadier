@@ -1,18 +1,20 @@
 // A turn's work header, after the desktop's components/thread/work.tsx.
 import { useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Turn, Work, WorkFold } from "../../../../app/shared/thread";
 import { workHeaderWords } from "../../../../app/shared/words";
 import { workKey } from "../../../../app/shared/lines";
 import { waitsOnWorkers, workHeaderStats } from "../../../../app/shared/workers";
 import { haptic } from "../../haptics";
-import { useSecond } from "../../../../app/shared/thread-rows";
+import { pauseClock, useSecond } from "../../../../app/shared/thread-rows";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { color } from "../../theme";
 import { Chevron, Live, s } from "./parts";
 
 export { useSecond };
+// Paused while the app is away, as the desktop's while its window is hidden.
+AppState.addEventListener("change", (state) => pauseClock(state === "background"));
 
 /**
  * Over a turn's work, with no hairline [D93]: "Working for 12s" ticking from the turn's start [D128], with what it

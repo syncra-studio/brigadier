@@ -3,9 +3,9 @@
 import { baseName } from "./files";
 import { type Used, usedBy } from "./live-work";
 import { shownPictures } from "./markdown";
+import { foldsOf, worked } from "./old-folds";
 import { liveLine } from "./session/turn";
 import type { Item, Session, Setup, Turn, Work, WorkFold } from "./thread";
-import { foldKind } from "./words";
 
 export { launching, pendingSetup, threadSetup } from "./session/setup";
 
@@ -81,17 +81,6 @@ const opens = (item: Item | undefined) => item?.kind === "message" && item.role 
 
 /** A step or a reply: where the work of a turn with no input starts. */
 const works = (item: Item) => ["reasoning", "group", "tool", "fileChange", "childAgent", "approval", "question", "team", "team_step", "team_still"].includes(item.kind) || (item.kind === "message" && item.role === "assistant");
-
-/** A running turn's rows from `at` did real work: a step, a worker row, or a reply another followed; never thinking, an empty group, or a lone or `kept` reply. */
-const worked = (items: readonly Item[], at: number, turnId: string, kept: readonly number[] = []) => {
-  let said = 0;
-  for (const item of items.slice(at)) {
-    if (item.turnId !== turnId || item.hidden) continue;
-    if (["tool", "fileChange", "childAgent", "approval", "compaction", "peer", "team", "team_step", "team_still"].includes(item.kind)) return true;
-    if (item.kind === "message" && item.role === "assistant" && !kept.includes(item.n!) && ++said > 1) return true;
-  }
-  return false;
-};
 
 /** A drawn row's number in the session: a header's is its first folded row's; a turn's pictures, out of their place, have none. */
 export const numberOf = (line: Line): number | undefined => (line.type === "work" ? (line.fold?.folded[0] ?? line.turn.workStart ?? undefined) : "item" in line && !("pictures" in line) ? line.item.n : undefined);
@@ -232,12 +221,6 @@ export function lineMaker() {
 /** What a header folds as the walk goes: its span, the rows in it that stay, and whether thoughts show (a settled fold opened). */
 type Fold = { span: [number, number]; kept: readonly number[]; open: boolean; thoughts: boolean; drawn: number[] };
 
-/** A turn's work from a Rust that sends one fold, or a fake session's. */
-function oneFold(turn: Turn, work: Work): WorkFold {
-  const kind = foldKind(turn, work);
-  return { id: workKey(turn.id), kind, ms: work.ms, waitedMs: turn.waitedMs, folded: work.folded, kept: work.kept, denied: turn.denied ?? work.denied, openWhenLatest: kind === "stopped" || kind === "failed" };
-}
-
 function lines({ items, out, starts, counts, seen, held }: Walk, from: number, turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>, latest: string | undefined, hasNewer: boolean): void {
   let fold: Fold | null = null;
   let group: { span: [number, number]; line: GroupLine } | null = null;
@@ -335,7 +318,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       counts.push(out.length);
       turn = turns.get(item.turnId);
       const done = turn && work.get(turn.id);
-      folds = turn && done ? (done.folds?.length ? done.folds : [oneFold(turn, done)]) : [];
+      folds = turn && done ? foldsOf(turn, done, workKey(turn.id)) : [];
       next = 0;
       headed = false;
       input = -1;
@@ -365,7 +348,7 @@ function lines({ items, out, starts, counts, seen, held }: Walk, from: number, t
       // The user's Stop drawn before Rust's folds come: the same header, stopped, opened.
       if (!headed && turn.workStart !== null && n !== undefined && n >= turn.workStart) header(turn, workKey(turn.id), item, {});
     } else if (turn && live && !turn.quiet) {
-      // A Rust or fake session that doesn't say where: over the first row after the input once the turn did real work.
+      // A Rust that doesn't say where (old-folds.ts): over the first row after the input once the turn did real work.
       if ((wakes || (opens(before) && before!.turnId === item.turnId)) && worked(items, at, turn.id, turn.kept)) header(turn, workKey(turn.id), item, {});
     } else if (turn && !live && !headed && input >= 0 && turn.denied) header(turn, workKey(turn.id), item, {});
     // Past its last row a fold holds nothing more; an empty span folds nothing [D85, D118].

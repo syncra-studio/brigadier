@@ -15,12 +15,12 @@ import { askModel, type Retiring, useRetiring } from "./model";
 import type { Source } from "../thread/thread";
 import { daemonRun, failure, type Runner } from "./composer";
 import { sendMessage, useOnItsWay } from "./sent";
-import { newId } from "./store";
 import { putBack } from "./side";
 import { useGitNotice } from "../panel/notice";
 import { DISK_FULL } from "../../../shared/session/run";
 import { QUIT_WORDS } from "../../../shared/rows";
-import { type Retrying, retryState } from "../../../shared/thread-rows";
+import { messageBack, REWIND_WORDS } from "../../../shared/session/rewind";
+import { type Retrying, retryOf, retryState } from "../../../shared/thread-rows";
 
 type Failed = Extract<Item, { reason: "failed" }>;
 
@@ -62,21 +62,16 @@ function FailedActions({ turn, why, cause, state }: { turn: string; why: Failed[
   const retrying = useRetrying(at?.id);
   const onItsWay = useOnItsWay(at?.id ?? "");
   if (why === "ended-for-safety") return <ErrorAction onClick={() => (window.location.hash = "#")}>Start a new one</ErrorAction>;
-  // The last turn a passing failure ended carries on where it was cut, its work kept, never rewound [D339].
-  const last = session?.items.findLast((item) => item.kind === "notice" && "why" in item);
-  if (cause && at && !at.offline && state === "failed" && last?.turnId === turn) return <TryAgain key={turn} id={at.id} />;
+  const again = at && !at.offline && session?.id === at.id ? retryOf(session, { turnId: turn, why, cause }, state, retrying) : null;
+  if (at && again?.by === "reconnect") return <TryAgain key={turn} id={at.id} />;
   const choose = why === "model-unavailable" && <ErrorAction onClick={() => askModel.dispatchEvent(new Event("ask"))}>Choose another model</ErrorAction>;
-  const message = session?.items.findLast((item) => item.kind === "message" && item.role === "user");
-  // An agent that never started left nothing to rewind: its message just goes again [D476].
-  const fresh = why === "start-failed" && at && !at.offline && message?.kind === "message" && message.turnId === turn;
-  if (fresh) return <ErrorAction disabled={onItsWay} onClick={() => void sendMessage(daemonRun, at.id, message.text, turn, message.draft, message.origin)}>Try again</ErrorAction>;
-  if (!at || at.offline || session?.id !== at.id || message?.kind !== "message" || message.turnId !== turn || !session.rewind?.includes(turn) || (retrying && retrying.turn !== turn)) return choose;
+  if (at && again?.by === "send") return <ErrorAction disabled={onItsWay} onClick={() => void sendMessage(daemonRun, at.id, again.message.text, turn, again.message.draft, again.message.origin)}>Try again</ErrorAction>;
+  if (!at || again?.by !== "rewind") return choose;
   if (retrying && !retrying.error) return <>{choose}<span className="shimmer">Retrying…</span></>;
-  const entry = retrying ?? { turn, text: message.text, draft: message.draft, origin: message.origin, op: newId(), asking: false };
   return (
     <>
       {choose}
-      <ErrorAction disabled={retrying?.asking || retrying?.unknown} onClick={() => rewindRetry(daemonRun, at.id, entry)}>
+      <ErrorAction disabled={retrying?.asking || retrying?.unknown} onClick={() => rewindRetry(daemonRun, at.id, again.entry)}>
         Try again
       </ErrorAction>
     </>
@@ -124,7 +119,7 @@ function retiringNotice({ name, at, to }: Retiring): Notice {
 }
 
 const { retries, keep: keepRetry, rewindRetry: rewind, useRetrying } = retryState();
-const rewindRetry = (run: Runner, id: string, entry: Retrying) => rewind(run, sendMessage, id, entry);
+const rewindRetry = (run: Runner, id: string, entry: Retrying) => void rewind(run, sendMessage, id, entry);
 
 /** The composer's own refusals (a send, a Stop, a model or permission pick) by `‹session› ‹what›`: said on the strip, never
  * inside the composer, where they broke its row [D83]. ✕ clears its control's error, so the next refusal shows again. */
@@ -196,8 +191,8 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
     // A refusal has its own id: ✕ on the retry under way never hides it, and ✕ on it clears the retry, so the next one shows again.
     id: retrying.error && !retrying.unknown ? "retry" : retrying.op,
     level: retrying.unknown ? "info" : retrying.error ? "error" : "info",
-    text: retrying.unknown ? "Rewind not confirmed yet. It’s checked once Brigadier reconnects." : retrying.error ? `Couldn’t retry: ${retrying.error}` : "Retrying this turn…",
-    action: retrying.error && !retrying.unknown && <Button variant="link-blue" size="xs" className="-my-0.5" onClick={() => { putBack(id, retrying.text, true, retrying.draft); keepRetry(id, null); }}>Put back message</Button>,
+    text: retrying.unknown ? REWIND_WORDS.unconfirmed : retrying.error ? `Couldn’t retry: ${retrying.error}` : "Retrying this turn…",
+    action: retrying.error && !retrying.unknown && <Button variant="link-blue" size="xs" className="-my-0.5" onClick={() => { putBack(id, retrying.text, true, messageBack(retrying.text, retrying.draft)); keepRetry(id, null); }}>Put back message</Button>,
   });
   if (failedKind) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failedKind]} failed. Its step above says why.` });
   if (loadFailed) {
