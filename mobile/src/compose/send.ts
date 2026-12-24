@@ -2,7 +2,7 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Alert } from "react-native";
 import type { Chip as PanelChip } from "../../../app/shared/chips";
-import { body, type Draft, EMPTY_DRAFT, inlineFiles, isEmpty, payload, picksCommand, plainText } from "../../../app/shared/draft";
+import { body, type Draft, EMPTY_DRAFT, inlineFiles, isEmpty, payload, picksCommand, plainText, withSent } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
 import { askEdit, changedFrom, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, queueAdd, type QueuedMessage, queueFailure, steerOp, toArgs, wordsBack } from "../../../app/shared/session/queued";
@@ -12,12 +12,14 @@ import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { draftArgs, sendOp } from "../../../app/shared/session/sent";
 import { flagOf, type Going } from "../../../app/shared/session/uncertain";
+import { asGiven } from "../../../app/shared/cards-state";
 import { answerWith, openCards } from "../cards/kept";
 import { epoch, signed } from "../act/act";
 import { linkOf } from "../link";
 import { tellFocus } from "../mac/focus";
 import { lists, thread } from "../mac/mac";
 import { markStop } from "../../../app/shared/session/stopping";
+import { answerFiles } from "../pair/pair";
 import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
 import { modelSetSettled } from "../../../app/shared/session/start";
@@ -255,18 +257,20 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const message = withChips(plainText(parts), sent);
     // The Mac reads words that start with `--` as a flag, so it refuses them.
     if (message.startsWith("--")) return sayProblem("A message can't start with --");
-    // shortcut: an answer from here takes no files (fresh.rs `answer`), so one with them goes as any message; let the Mac take them there when that's needed.
-    const card = openCards.has(id) && tiles.length === 0 && inlineFiles(parts).length === 0;
+    const filed = tiles.length > 0 || inlineFiles(parts).length > 0;
+    // shortcut: an older Mac takes no files in an answer from here (its `hello` doesn't say so), so one with them goes as any message; drop with them.
+    const card = openCards.has(id) && (!filed || answerFiles(mac.pk));
     const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), other, canSteer: canSteer && turning, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
     if (mode === "answer") {
       // The card closed first: it comes back to the field, what waited above it too. Refused, only that waits again.
       let closed = false;
-      const back = () => ((closed = true), drafts.takeBack(run, id, { cid: newId(), parts, attachmentIds: [], chips: sent }));
-      void answerWith(id, plainText(parts).trim(), message, back).then((taken) => {
+      const back = () => ((closed = true), drafts.takeBack(run, id, { cid: newId(), parts, attachmentIds: tiles, chips: sent }));
+      void answerWith(id, plainText(parts).trim(), tiles, filed ? asGiven({ parts: withSent(parts, sent), attachmentIds: tiles }) : message, back).then((taken) => {
         if (closed || sent.length === 0) return;
         if (taken) waitingChips.drop(id, sent.map((chip) => chip.id));
         else waitingChips.back(id, sent);
       });
+      fileStore.sent(id);
       take();
       return waitingChips.leave(id, sent);
     }

@@ -71,7 +71,7 @@ pub(super) fn powers(ps: Vec<&'static str>, args: &[String]) -> Option<Need> {
 }
 
 /// `answer`, `level` and `overnight` (§4.1). Returns what a signature must name, if one is needed.
-pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
+pub(super) fn row(cx: &Ctx, args: &[String], slot: &mut bool) -> Result<Option<Need>, Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let n = args.len();
     let id = a(1)?;
@@ -107,19 +107,19 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 ("deny", 6) if a(4)? == "--reason" && !a(5)?.starts_with("--") => false,
                 ("--answers", 5) => {
                     let given: Vec<Value> = serde_json::from_str(a(4)?).map_err(|_| REFUSED)?;
-                    // Brigadier's own card takes typed words as a draft of words alone, no files.
-                    let words = |x: &Value| {
-                        x.as_object().is_some_and(|o| o.len() == 2)
-                            && x["attachmentIds"].as_array().is_some_and(Vec::is_empty)
-                            && x["parts"]
-                                .as_array()
-                                .is_some_and(|p| p.iter().all(Value::is_string))
-                    };
-                    if !given
-                        .iter()
-                        .all(|x| x.is_string() || x.is_null() || (own && words(x)))
-                    {
-                        return Err(REFUSED);
+                    for x in given.iter().filter(|x| !x.is_string() && !x.is_null()) {
+                        let (parts, ids) = (x["parts"].as_array(), x["attachmentIds"].as_array());
+                        let len = x.as_object().map(|o| o.len());
+                        let (Some(parts), Some(ids), Some(2)) = (parts, ids, len) else {
+                            return Err(REFUSED);
+                        };
+                        // Brigadier's own card takes typed words as a draft of words alone, no files.
+                        let words = ids.is_empty() && parts.iter().all(Value::is_string);
+                        // Any other is checked as a message's: no path outside, files from its own slot alone.
+                        if own && !words || super::paths::parts(cx, Some(id), &x.to_string())? {
+                            return Err(REFUSED);
+                        }
+                        *slot |= !own;
                     }
                     false
                 }

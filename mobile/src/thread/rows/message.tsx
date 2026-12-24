@@ -85,15 +85,15 @@ function UserActions({ item }: { item: Message }) {
   );
 }
 
-/** A message's files, over its bubble, as the desktop's SentAttachments: images as squares, others as cards. */
-function Files({ files }: { files: readonly SentFile[] }) {
+/** A message's files, over its bubble, as the desktop's SentAttachments: images as squares, others as cards; `start`, an answer's, under its words. */
+export function Files({ files, start = false }: { files: readonly SentFile[]; start?: boolean }) {
   const stacked = useSyncExternalStore(settings.subscribe, () => settings.get()?.message_layout === "stacked");
   const owner = useThreadSession().id;
   const [open, setOpen] = useState<SentFile | null>(null);
   // The viewer goes between the message's images, as the desktop's gallery.
   const set = files.filter((file) => file.mime.startsWith("image/")).map((file) => ({ attachment: file.id, mime: file.mime, label: file.name }));
   return (
-    <View style={[st.files, stacked && { justifyContent: "flex-start", alignSelf: "stretch" }]} accessibilityLabel="Attachments">
+    <View style={[st.files, (start || stacked) && { justifyContent: "flex-start", alignSelf: "stretch" }]} accessibilityLabel="Attachments">
       {open && owner ? <AttachmentSheet owner={owner} file={open} onClose={() => setOpen(null)} /> : null}
       {files.map((file) => {
         if (file.mime.startsWith("image/")) {

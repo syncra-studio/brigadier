@@ -3,16 +3,17 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { APPROVAL_WORDS, type ApprovalDecision, type Given, grantTip, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, parseSecureForm, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
-import { answered as answerRound, answerOf, approvalPrioritySort, approvalWaiting, currentOf, pickedOf, put, shownMarks, shownParts, useShown } from "../../../app/shared/cards-state";
+import { answered as answerRound, answerOf, approvalPrioritySort, approvalWaiting, askingWorkers, pickedOf, put, shownMarks, shownParts, useShown, workerCards } from "../../../app/shared/cards-state";
 import { plainText } from "../../../app/shared/draft";
 import { ChevronDown, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { answering, forget, send } from "../cards/answers";
-import { FRESH, type Kept, kept, keptKey, openCards, picks, sendAnswers } from "../cards/kept";
+import { useCardFiles } from "../cards/Files";
+import { current, FRESH, type Kept, kept, keptKey, openCards, picks, sendAnswers, tilesKey } from "../cards/kept";
+import { forMac } from "../compose/state";
 import { haptic } from "../haptics";
 import { ask } from "../link";
 import { ownCard } from "../../../app/shared/session/send";
-import { familyOf } from "../../../app/shared/workers";
 import { lists } from "../mac/mac";
 import { sheet } from "../sheets/open";
 import { color, fontWeight, radius, space, touch } from "../theme";
@@ -128,9 +129,9 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
  */
 function useWorkerAsks(session: string): { approvals: Approval[]; questions: Question[]; seen: Set<string> } {
   // Each worker, and an asking one's last change, as one word: a working one's tick draws nothing here.
-  const word = useSyncExternalStore(lists.subscribe, () => JSON.stringify(session ? familyOf(lists.get().rows, session).map((row) => [row.id, row.worker.kind === "needsYou" || row.worker.kind === "limit" ? row.updated : 0, row.title]) : []));
+  const word = useSyncExternalStore(lists.subscribe, () => JSON.stringify(session ? askingWorkers(lists.get().rows, session) : []));
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
-  const workers = useMemo(() => JSON.parse(word) as [string, number, string][], [word]);
+  const workers = useMemo(() => JSON.parse(word) as ReturnType<typeof askingWorkers>, [word]);
   const [found, setFound] = useState<ReadonlyMap<string, { at: number; approvals: Approval[]; questions: Question[] }>>(new Map());
   const asked = useRef(new Map<string, number>());
   // A failed read tries again shortly (a hushed reconnect keeps `ready`, and a waiting worker's row doesn't change).
@@ -140,10 +141,11 @@ function useWorkerAsks(session: string): { approvals: Approval[]; questions: Que
   useEffect(() => {
     if (!ready) return void asked.current.clear();
     // A worker no longer asking, or gone, drops what was read of it: a later ask isn't shown its answered cards.
-    const asking = new Set(workers.filter(([, at]) => at).map(([id]) => id));
+    const asking = new Set(workers.filter(({ at }) => at).map(({ id }) => id));
     setFound((was) => ([...was.keys()].every((id) => asking.has(id)) ? was : new Map([...was].filter(([id]) => asking.has(id)))));
     for (const id of asked.current.keys()) if (!asking.has(id)) asked.current.delete(id);
-    for (const [id, at, title] of workers) {
+    for (const worker of workers) {
+      const { id, at } = worker;
       if (!at || asked.current.get(id) === at) continue;
       asked.current.set(id, at);
       // A worker whose read failed keeps the cards last read for it, and is read again.
@@ -152,19 +154,16 @@ function useWorkerAsks(session: string): { approvals: Approval[]; questions: Que
         .then((reply) => {
           if (asked.current.get(id) !== at) return;
           if (!reply.ok) return failed();
-          const tag = { agent: title, session: id, parent: session };
-          const approvals = (reply.session.approvals ?? []).map((each: PendingApproval): Approval => ({ ...each, ...tag }));
-          const questions = (reply.session.questions ?? []).map((each: PendingQuestion): Question => ({ ...each, ...tag, title: each.title ? `${each.title} · ${title}` : title }));
-          setFound((was) => new Map(was).set(id, { at, approvals, questions }));
+          setFound((was) => new Map(was).set(id, { at, ...workerCards(worker, session, reply.session) }));
         })
         .catch(failed);
     }
   }, [workers, session, ready, retry]);
   return useMemo(
     () => ({
-      approvals: workers.flatMap(([id, at]) => (at ? (found.get(id)?.approvals ?? []) : [])),
-      questions: workers.flatMap(([id, at]) => (at ? (found.get(id)?.questions ?? []) : [])),
-      seen: new Set(workers.filter(([id, at]) => !at || found.get(id)?.at === at).map(([id]) => id)),
+      approvals: workers.flatMap(({ id, at }) => (at ? (found.get(id)?.approvals ?? []) : [])),
+      questions: workers.flatMap(({ id, at }) => (at ? (found.get(id)?.questions ?? []) : [])),
+      seen: new Set(workers.filter(({ id, at }) => !at || found.get(id)?.at === at).map(({ id }) => id)),
     }),
     [workers, found],
   );
@@ -305,6 +304,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   useEffect(() => () => void (timer.current && (clearTimeout(timer.current), picks.delete(key))), []);
   const { items } = question;
   const at = Math.min(state.page, items.length - 1);
+  const files = useCardFiles(session, tilesKey(key, at), question.held);
   const keep = (next: Kept) => {
     kept.set(key, next);
     setState(next);
@@ -315,16 +315,18 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   const given = state.answers[at];
   const marks = shownMarks(item, given, state.marked[at]);
   const typed = plainText(state.drafts[at] ?? shownParts(item, given, state.marked[at]));
-  const lit = typed.trim() ? -1 : pickedOf(item, given);
+  const lit = typed.trim() || files.filled ? -1 : pickedOf(item, given);
   const go = (answers: (Given | undefined)[]) => {
     if (timer.current) return;
     keep({ ...state, answers });
     void sendAnswers(session, question, answers);
   };
   // The answers given so far as they stand now: one changed after paging back goes changed.
-  const givenAt = (i: number) => (state.answers[i] === undefined ? undefined : currentOf(items[i]!, state, i, question.held));
+  const givenAt = (i: number) => (state.answers[i] === undefined ? undefined : current(session, question, state, i));
   const answer = (given: Given, picked = false) => {
     if (timer.current && !picked) return;
+    // A pick, words alone or a skip goes without the field's files, as the desktop's.
+    if (given === null || typeof given === "string") forMac().files.sent(tilesKey(key, at));
     // On to the first one still open, or the round goes.
     const round = answerRound(state, items.length, at, given, givenAt);
     setOther(null);
@@ -355,7 +357,7 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
   };
   // The timer answers with the card as it is then, not as it was when picked.
   latest.current = (given) => answer(given, true);
-  const now = currentOf(item, state, at, question.held);
+  const now = current(session, question, state, at);
   const ready = now !== null;
   const last = items.every((_, i) => i === at || state.answers[i] !== undefined);
   const pickable = item.options.length > 0;
@@ -403,24 +405,28 @@ function QuestionCard({ question, session, error, onDismiss, onHide }: { questio
         {hasField || item.multiSelect ? (
           <View style={[st.footer, (stack || !hasField) && st.stack]}>
             {hasField ? (
-              <View style={[st.row, !stack && st.grow]}>
-                <CardInput
-                  key={picked}
-                  marker={pickable}
-                  label={QUESTION_WORDS.answer}
-                  placeholder={other ?? (pickable ? QUESTION_WORDS.answer : QUESTION_WORDS.typeHere)}
-                  value={typed}
-                  onChange={(t) => keep({ ...state, drafts: put(state.drafts, at, t ? [t] : []) })}
-                  autoFocus={picked !== null}
-                  style={st.grow}
-                />
+              <View style={[st.field, !stack && st.grow]}>
+                {files.tiles}
+                <View style={st.row}>
+                  {files.add}
+                  <CardInput
+                    key={picked}
+                    marker={pickable}
+                    label={QUESTION_WORDS.answer}
+                    placeholder={other ?? (pickable ? QUESTION_WORDS.answer : QUESTION_WORDS.typeHere)}
+                    value={typed}
+                    onChange={(t) => keep({ ...state, drafts: put(state.drafts, at, t ? [t] : []) })}
+                    autoFocus={picked !== null}
+                    style={st.grow}
+                  />
+                </View>
               </View>
             ) : null}
             <DialogButton
               title={!ready && !question.held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
               variant={ready ? "default" : "secondary"}
               size="card"
-              disabled={question.held && !ready}
+              disabled={files.waits !== undefined || (question.held && !ready)}
               onPress={() => (!question.held || ready) && answer(now)}
             />
           </View>
@@ -471,5 +477,5 @@ const st = StyleSheet.create({
   reviewer: { color: color.link, fontWeight: fontWeight.medium },
   grant: { gap: space(1) },
   grantTip: { fontSize: 12, lineHeight: 16, color: color.mutedForeground },
-  tiles: { flexDirection: "row", flexWrap: "wrap", gap: space(2), paddingHorizontal: space(4), paddingBottom: space(2) },
+  field: { gap: space(2) },
 });

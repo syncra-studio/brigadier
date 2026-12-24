@@ -370,7 +370,7 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                         "os": std::env::consts::OS,
                         // It says REMOVED, so any other refusal is one to retry [phone-polish D184].
                         "removed": 1, "deflate": s.streams[&id].deflate,
-                        "receipts": epoch(), "fastChats": true})
+                        "receipts": epoch(), "fastChats": true, "answerFiles": true})
                 }
                 _ if !hello => json!({"ok": false, "error": "proto"}),
                 _ => return Ok(bridge::request(s, id, &device, req)?),

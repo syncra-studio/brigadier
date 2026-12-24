@@ -12,10 +12,9 @@ import { useFamilyRows, useOnline } from "../daemon-hooks";
 import type { Session } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
-import { answering, approvalPrioritySort, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers } from "../../../shared/cards-state";
+import { answering, approvalPrioritySort, askingWorkers, type CardAnswer, overlay as sharedOverlay, sendAnswer, setAnswer, settleAnswers, staleAnswers, workerCards } from "../../../shared/cards-state";
 import { NIGHT_WORDS } from "../../../shared/session/composer";
 import { ownCard } from "../../../shared/session/send";
-import { familyOf } from "../../../shared/workers";
 import type { Runner } from "./composer";
 import { BrowserActivityRail } from "./browser-rail";
 import { saidDraft } from "./files";
@@ -135,8 +134,8 @@ const NONE_ASKED: Asked = { approvals: [], questions: [] };
  */
 function useWorkerAsks(owner: string): Asked {
   const family = useFamilyRows(owner);
-  const asking = useMemo(() => familyOf(family, owner).filter((row) => row.worker.kind === "needsYou" || row.worker.kind === "limit"), [family, owner]);
-  const key = asking.map((row) => `${row.id}:${row.updated}`).join(" ");
+  const asking = useMemo(() => askingWorkers(family, owner).filter((row) => row.at), [family, owner]);
+  const key = asking.map((row) => `${row.id}:${row.at}`).join(" ");
   const [found, setFound] = useState<ReadonlyMap<string, Asked>>(new Map());
   // Each worker's row as last asked: an unchanged one isn't asked again; a failed peek, or a reconnect, asks again.
   const asked = useRef(new Map<string, number>());
@@ -154,18 +153,14 @@ function useWorkerAsks(owner: string): Asked {
     for (const id of asked.current.keys()) if (!now.has(id)) asked.current.delete(id);
     setFound((was) => ([...was.keys()].every((id) => now.has(id)) ? was : new Map([...was].filter(([id]) => now.has(id)))));
     for (const row of asking) {
-      if (asked.current.get(row.id) === row.updated) continue;
-      asked.current.set(row.id, row.updated);
-      const tag = { agent: row.title, session: row.id };
+      if (asked.current.get(row.id) === row.at) continue;
+      asked.current.set(row.id, row.at);
       ask({ op: "peek", session: row.id }, (reply) => {
         // A newer ask is on its way, or the worker no longer waits.
-        if (asked.current.get(row.id) !== row.updated) return;
+        if (asked.current.get(row.id) !== row.at) return;
         // What it showed stays till a peek reads it again.
         if (!reply.ok) return void (asked.current.delete(row.id), clearTimeout(timer.current), (timer.current = setTimeout(() => setRetry((n) => n + 1), 2000)));
-        const session: Pick<Session, "approvals" | "questions"> | null = reply.session;
-        const approvals = (session?.approvals ?? []).map((each) => ({ ...each, ...tag }));
-        const questions = (session?.questions ?? []).map((each) => ({ ...each, ...tag, title: each.title ? `${each.title} · ${row.title}` : row.title }));
-        setFound((was) => new Map(was).set(row.id, { approvals, questions }));
+        setFound((was) => new Map(was).set(row.id, workerCards(row, owner, reply.session)));
       });
     }
   }, [key, online, retry]);

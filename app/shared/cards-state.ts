@@ -4,9 +4,12 @@ import { useState } from "react";
 import { type ApprovalDecision, type Given, type PendingApproval, type PendingQuestion, type QuestionItem, refusalWords } from "./cards";
 import type { Frame } from "./client";
 import { type Draft, isEmpty, plainText } from "./draft";
+import type { Attached } from "./files";
+import type { WorkerRow } from "./rows";
 import type { Runner } from "./session/run";
 import { store } from "./store";
 import type { Item, SentFile, Session } from "./thread";
+import { familyOf } from "./workers";
 
 /** A card cache's key: request ids are only unique within their session. */
 export const cardKey = (session: string, id: string) => `${session}\n${id}`;
@@ -38,6 +41,19 @@ export const put = <T>(list: readonly T[], at: number, value: T): T[] => {
   next[at] = value;
   return next;
 };
+
+/** The workers under `owner`, theirs too: `at`, when an asking one's row changed (at Ask, a question, a limit's hold) [D126]; 0 for one that isn't. */
+export const askingWorkers = (rows: readonly { id: string; title: string; updated: number; worker?: WorkerRow | null }[], owner: string) =>
+  familyOf(rows, owner).map(({ id, title, updated, worker }) => ({ id, title, at: worker.kind === "needsYou" || worker.kind === "limit" ? updated : 0 }));
+
+/** A worker's cards on the cards of `parent`, each naming its worker: the worker (`session`) answers them. */
+export function workerCards({ id, title }: { id: string; title: string }, parent: string, from: Pick<Session, "approvals" | "questions"> | null) {
+  const tag = { agent: title, session: id, parent };
+  return {
+    approvals: (from?.approvals ?? []).map((each) => ({ ...each, ...tag })),
+    questions: (from?.questions ?? []).map((each) => ({ ...each, ...tag, title: each.title ? `${each.title} · ${title}` : title })),
+  };
+}
 
 /** Where the user is on a card: an answer per question (undefined still open, null skipped), the words typed on each, the lit and marked answers. */
 export type Kept = {
@@ -136,6 +152,18 @@ export function settleAnswers(session: Session, mine: ReadonlyMap<string, CardAn
     if (!answer || answer.error !== undefined || answer.state === "sending") continue;
     if (answer.state === "delivered" ? decided(item) : moved(item)) setAnswer(session.id, request!, undefined);
   }
+}
+
+/** A draft answer's files (`all`: its session's) as Rust keeps a sent message's, and its words as Rust's row shows them, `from` images before its first. */
+export function saidDraft(all: ReadonlyMap<string, Attached>, draft: Draft, from: number): { text: string; files: SentFile[]; images: number } {
+  let n = from;
+  const image = () => `[Image #${++n}]`;
+  let text = draft.parts.map((part) => (typeof part === "string" ? part : part.kind === "image" ? image() : "label" in part ? part.label : (part.preview ?? ""))).join("");
+  const tiles = draft.attachmentIds.flatMap((id) => all.get(id) ?? []);
+  const isImage = (each: Attached) => each.mime.startsWith("image/");
+  for (const each of [...tiles.filter(isImage), ...tiles.filter((one) => !isImage(one))]) text += `${text && !/\s$/.test(text) ? " " : ""}${isImage(each) ? image() : `[${each.name}]`}`;
+  const ids = [...draft.parts.flatMap((part) => (typeof part !== "string" && "attachmentId" in part ? [part.attachmentId] : [])), ...draft.attachmentIds];
+  return { text, images: n, files: [...new Set(ids)].flatMap((id) => all.get(id) ?? []).map(({ id, name, mime }) => ({ id, name, mime, bytes: 0, pasted: mime === "text/plain" && !draft.attachmentIds.includes(id) })) };
 }
 
 type Said = (draft: Draft, images: number) => { text: string; files: SentFile[] | null; images: number };

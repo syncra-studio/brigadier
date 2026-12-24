@@ -441,7 +441,7 @@ fn run(
             cx.visible(a(1)?)?;
             plain(a(3)?)?;
         }
-        "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
+        "answer" | "level" | "overnight" => *need = fresh::row(cx, &args, &mut slot)?,
         "screen" | "tabs" if super::screen::ours(&args) => *need = super::screen::row(cx, &args)?,
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
