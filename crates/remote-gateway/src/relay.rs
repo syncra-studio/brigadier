@@ -8,14 +8,14 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;
-use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::io;
+use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
-use tungstenite::{Message, WebSocket};
+use tungstenite::Message;
 
 use super::lock;
 
@@ -26,7 +26,7 @@ pub const TOP: u32 = 1 << 31;
 /// From this process only: a stream that fell behind is closed at both ends.
 const CUT: u8 = 255;
 /// A relay silent this long is asked for a sign of life, and given up on without one in `PONG_TIMEOUT`.
-const PING: Duration = Duration::from_secs(30);
+const PING: Duration = Duration::from_secs(15);
 const PONG_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a read waits before the queue of frames for the relay is looked at again.
 const POLL: Duration = Duration::from_millis(4);
@@ -40,29 +40,17 @@ const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
 /// Frames waiting for a slow relay, control ones apart: a phone stream's that doesn't fit its own
 /// queue ends that stream alone, a control one the socket.
 const CONTROL_QUEUE: usize = 256;
-const STREAM_QUEUE: usize = 1024;
+// Allow a full 64 MiB snapshot with transport overhead. Small updates cost their bytes too.
+const STREAM_BYTES: usize = 65 << 20;
+const ENTRY: usize = 64;
 /// Frames sent before the relay's are read again.
 const BATCH: usize = 64;
 /// Pushes waiting their turn; past it they're dropped.
 const PUSHES: usize = 128;
 
-/// The TCP socket under it, whose own handle the poll timeout must be set on: on Windows a
-/// `try_clone`'s timeout isn't the original's, so a read would wait out the 10 s handshake one.
-trait Io: Read + Write + Send {
-    fn tcp(&self) -> &TcpStream;
-}
-impl Io for TcpStream {
-    fn tcp(&self) -> &TcpStream {
-        self
-    }
-}
-impl Io for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
-    fn tcp(&self) -> &TcpStream {
-        &self.sock
-    }
-}
-
-type Socket = WebSocket<Box<dyn Io>>;
+#[path = "relay/socket.rs"]
+mod socket;
+use socket::{Socket, connect};
 
 /// What the daemon sends the relay: a stream (0 for a control frame), a kind and its bytes.
 type Out = (u32, u8, Vec<u8>);
@@ -71,7 +59,7 @@ type Out = (u32, u8, Vec<u8>);
 /// never holds up or ends another's.
 #[derive(Default)]
 struct Phones {
-    queues: HashMap<u32, VecDeque<(u8, Vec<u8>)>>,
+    queues: HashMap<u32, (usize, VecDeque<(u8, Vec<u8>)>)>,
     /// The streams with frames waiting, the next to send first.
     turns: VecDeque<u32>,
     /// Streams cut for falling behind, until the cut goes: nothing more of theirs goes, as it
@@ -83,8 +71,9 @@ impl Phones {
     /// The next stream's oldest frame.
     fn next(&mut self) -> Option<Out> {
         let id = self.turns.pop_front()?;
-        let queue = self.queues.get_mut(&id)?;
+        let (used, queue) = self.queues.get_mut(&id)?;
         let (kind, bytes) = queue.pop_front()?;
+        *used -= bytes.len() + ENTRY;
         match queue.is_empty() {
             true => _ = self.queues.remove(&id),
             false => self.turns.push_back(id),
@@ -116,8 +105,9 @@ impl Lanes {
         if over || phones.cut.contains(&id) {
             return true;
         }
-        let queue = phones.queues.entry(id).or_default();
-        if queue.len() < STREAM_QUEUE {
+        let (used, queue) = phones.queues.entry(id).or_default();
+        *used += bytes.len() + ENTRY;
+        if *used <= STREAM_BYTES {
             if queue.is_empty() {
                 phones.turns.push_back(id);
             }
@@ -308,51 +298,6 @@ fn once(url: &str, text: &str) -> String {
     })
 }
 
-/// The socket, or none when `keep` says this attempt was replaced before its handshakes.
-fn connect(url: &str, keep: &dyn Fn(TcpStream) -> bool) -> Result<Option<Socket>, Box<dyn Error>> {
-    let (tls, rest) = match (url.strip_prefix("wss://"), url.strip_prefix("ws://")) {
-        (Some(rest), _) => (true, rest),
-        (_, Some(rest)) => (false, rest),
-        _ => return Err("not a WebSocket URL".into()),
-    };
-    let authority = rest.split(['/', '?']).next().unwrap_or("");
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((host, port)) => (host, port.parse()?),
-        None => (authority, if tls { 443 } else { 80 }),
-    };
-    let address = (host, port).to_socket_addrs()?.next().ok_or("no address")?;
-    let tcp = TcpStream::connect_timeout(&address, DEADLINE)?;
-    tcp.set_nodelay(true)?;
-    tcp.set_read_timeout(Some(DEADLINE))?;
-    tcp.set_write_timeout(Some(DEADLINE))?;
-    if !keep(tcp.try_clone()?) {
-        return Ok(None);
-    }
-    let io: Box<dyn Io> = if tls {
-        let roots = rustls::RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_protocol_versions(&[&rustls::version::TLS13])?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        let name = host.to_string().try_into()?;
-        let conn = rustls::ClientConnection::new(Arc::new(config), name)?;
-        Box::new(rustls::StreamOwned::new(conn, tcp))
-    } else {
-        Box::new(tcp)
-    };
-    let mut request = tungstenite::client::IntoClientRequest::into_client_request(url)?;
-    // The same for every computer: the relay learns nothing from it.
-    request
-        .headers_mut()
-        .insert("User-Agent", "brigadier".parse()?);
-    let (ws, _) = tungstenite::client::client(request, io).map_err(|e| e.to_string())?;
-    ws.get_ref().tcp().set_read_timeout(Some(POLL))?;
-    Ok(Some(ws))
-}
-
 /// The daemon's frames out, the relay's in, until either side ends. Returns the relay's close code.
 fn carry(
     ws: &mut Socket,
@@ -361,10 +306,21 @@ fn carry(
     daemon: &super::Daemon,
     streams: &mut HashSet<u32>,
 ) -> u16 {
+    if ws.get_ref().tcp().set_write_timeout(Some(POLL)).is_err() {
+        return 0;
+    }
+    let mut stalled = None;
     let mut heard = Instant::now();
     let mut pong_due: Option<Instant> = None;
     while live() {
+        // Tungstenite retains a partial write. Flush it, never send the same Noise frame twice.
+        if stalled.is_some() && !progress(ws.flush(), &mut stalled) {
+            return 0;
+        }
         for _ in 0..BATCH {
+            if stalled.is_some() {
+                break;
+            }
             let next = control.try_recv().ok().or_else(|| lock(phones).next());
             let Some((id, kind, bytes)) = next else {
                 break;
@@ -393,12 +349,12 @@ fn carry(
                 frame.extend(bytes);
                 Message::binary(frame)
             };
-            if !live() || ws.send(message).is_err() {
+            if !live() || !progress(ws.send(message), &mut stalled) {
                 return 0;
             }
         }
-        if pong_due.is_none() && heard.elapsed() > PING {
-            if ws.send(Message::Ping(Default::default())).is_err() {
+        if stalled.is_none() && pong_due.is_none() && heard.elapsed() > PING {
+            if !progress(ws.send(Message::Ping(Default::default())), &mut stalled) {
                 return 0;
             }
             pong_due = Some(Instant::now() + PONG_TIMEOUT);
@@ -415,7 +371,7 @@ fn carry(
             Ok(Message::Binary(frame)) if frame.len() >= 5 => {
                 let id = u32::from_be_bytes([frame[0], frame[1], frame[2], frame[3]]) & !TOP;
                 let (kind, bytes) = (frame[4], &frame[5..]);
-                if !phone(ws, daemon, streams, id, kind, bytes) {
+                if !phone(ws, daemon, streams, id, kind, bytes, &mut stalled) {
                     return 0;
                 }
             }
@@ -439,6 +395,24 @@ fn carry(
     0
 }
 
+fn progress(result: tungstenite::Result<()>, stalled: &mut Option<Instant>) -> bool {
+    match result {
+        Ok(()) => {
+            *stalled = None;
+            true
+        }
+        Err(tungstenite::Error::Io(e))
+            if matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ) =>
+        {
+            stalled.get_or_insert_with(Instant::now).elapsed() < DEADLINE
+        }
+        _ => false,
+    }
+}
+
 /// One phone stream's frame from the relay, to the daemon. False when the socket failed.
 fn phone(
     ws: &mut Socket,
@@ -447,12 +421,13 @@ fn phone(
     id: u32,
     kind: u8,
     bytes: &[u8],
+    stalled: &mut Option<Instant>,
 ) -> bool {
     match kind {
         super::OPEN if streams.len() >= super::MAX_STREAMS || id == 0 => {
             let mut frame = id.to_be_bytes().to_vec();
             frame.push(super::CLOSE);
-            return ws.send(Message::binary(frame)).is_ok();
+            return progress(ws.send(Message::binary(frame)), stalled);
         }
         super::OPEN => {
             streams.insert(id);

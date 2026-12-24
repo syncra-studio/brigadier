@@ -13,6 +13,7 @@ use serde_json::Value;
 use std::io::{self, Write};
 use std::net::Shutdown;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
@@ -31,25 +32,24 @@ impl Device {
 }
 
 pub(super) struct Bridge {
-    to: wire::Stream,
+    to: mpsc::SyncSender<(Checked, Option<String>)>,
+    stop: wire::Stream,
     pub(super) n: u64,
 }
 
 impl Drop for Bridge {
     /// Ends both threads: `ops::serve` reads the end of its stream, the pump its last frame.
     fn drop(&mut self) {
-        let _ = self.to.shutdown(Shutdown::Both);
+        let _ = self.stop.shutdown(Shutdown::Both);
     }
 }
 
 impl Bridge {
     /// `key`: the bridge's own id to send it under, as a terminal's watch takes.
     pub(super) fn send(&mut self, req: Checked, key: Option<String>) -> io::Result<()> {
-        let mut req = req.value().clone();
-        if let Some(key) = marked(&req).or(key) {
-            req["id"] = key.into();
-        }
-        wire::write_frame(&mut self.to, &req.to_string())
+        self.to
+            .try_send((req, key))
+            .map_err(|_| io::Error::other("phone bridge stalled"))
     }
 }
 
@@ -77,13 +77,28 @@ pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
     thread::spawn(move || (host.serve)(theirs, conn, device));
     let from = ours.try_clone()?;
     thread::spawn(move || pump(from, id, n));
-    Ok(Bridge { to: ours, n })
+    let stop = ours.try_clone()?;
+    let (to, requests) = mpsc::sync_channel::<(Checked, Option<String>)>(128);
+    thread::spawn(move || {
+        for (checked, key) in requests {
+            let mut req = checked.value().clone();
+            if let Some(key) = marked(&req).or(key) {
+                req["id"] = key.into();
+            }
+            if wire::write_frame(&mut ours, &req.to_string()).is_err() {
+                let _ = ours.shutdown(Shutdown::Both);
+                break;
+            }
+        }
+    });
+    Ok(Bridge { to, stop, n })
 }
 
 /// The op table's frames to the phone, until either side ends. Its greeting is the daemon's own
 /// and stays here: the phone had `hello`.
 fn pump(mut from: wire::Stream, id: u32, n: u64) {
     let _ = wire::read_frame(&mut from);
+    let (done, sent) = mpsc::channel();
     while let Ok(text) = wire::read_frame(&mut from) {
         let Ok(mut frame) = serde_json::from_str::<Value>(&text) else {
             continue;
@@ -112,16 +127,12 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
                 super::lookup::found(&mut frame);
             }
         }
-        let Ok((out, sealed)) = link::seal_frame(&mut s, id, &frame) else {
-            return;
-        };
-        if let Some(out) = out {
-            // Reserve the writer in Noise nonce order before another reply can be sealed.
-            let mut out = lock(&out);
-            drop(s);
-            for chunk in sealed {
-                super::gateway::send_out(&mut out, id, super::gateway::DATA, &chunk);
-            }
+        if link::forward(&s, id, frame, Some(done.clone())).is_err() {
+            break;
+        }
+        drop(s);
+        if sent.recv_timeout(Duration::from_secs(30)).is_err() {
+            break;
         }
     }
     let mut s = lock(&STATE);

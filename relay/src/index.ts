@@ -143,10 +143,11 @@ export default {
     const mac = url.pathname === "/v1/mac";
     if (!mac && url.pathname !== "/v1/phone") return new Response(null, { status: 404 });
     if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response(null, { status: 426 });
-    if (!(await env.OPENS.limit({ key: `${url.pathname} ${from}` })).success) return refuse(LIMITED);
     const room = await door(url.searchParams, mac);
     if (!room) return new Response(null, { status: 401 });
     if (!admitted(env, room)) return refuse(NOT_ADMITTED);
+    // Bind retries to the proven room. Phones behind one carrier address can reach different computers.
+    if (!(await env.LINKS.limit({ key: `${url.pathname} ${room} ${from}` })).success) return refuse(LIMITED);
     // The room learns its own id from the front, never from the client.
     const inner = new URL(url.pathname, url);
     inner.searchParams.set("room", room);

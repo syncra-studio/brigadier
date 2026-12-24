@@ -11,6 +11,7 @@ export interface Env {
   BUDGET: DurableObjectNamespace<Budget>;
   PLANS: DurableObjectNamespace<Plans>;
   OPENS: RateLimit;
+  LINKS: RateLimit;
   LOOKUPS: RateLimit;
   // The rooms admitted, comma-separated, "*" for all (none when unset). Bytes a free room may carry a month (none
   // when unset); the relay's monthly budget in dollars (none when unset); "0" stops all free traffic at once.

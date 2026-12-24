@@ -10,10 +10,12 @@
 
 use super::{STATE, State, bonjour, link, lock};
 use brigadier_frames::wire::Stream;
+use serde_json::Value;
+use snow::TransportState;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use std::{fs, thread};
 
@@ -42,7 +44,7 @@ const STUCK: Duration = Duration::from_secs(5);
 pub(super) struct Gateway {
     child: Child,
     pub(super) port: u16,
-    pub(super) out: Arc<Mutex<Stream>>,
+    pub(super) out: Arc<Writer>,
     pub(super) bonjour: bonjour::Registration,
     /// Whether the TXT record says an offer is open.
     pub(super) open: bool,
@@ -88,10 +90,14 @@ pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
             brigadier_core::write_atomic(&saved, port.to_string().as_bytes())?;
         }
         out.set_write_timeout(Some(STUCK))?;
-        Ok((port, bonjour::register(port, &bonjour::txt(public, false))?))
+        Ok((
+            port,
+            out.try_clone()?,
+            bonjour::register(port, &bonjour::txt(public, false))?,
+        ))
     })();
     // Ended and reaped on any failure, so none is left running or a zombie.
-    let (port, bonjour) = match started {
+    let (port, stop, bonjour) = match started {
         Ok(started) => started,
         Err(e) => {
             let _ = child.kill();
@@ -99,7 +105,9 @@ pub(super) fn start(data: &Path, public: &[u8]) -> io::Result<Gateway> {
             return Err(e);
         }
     };
-    let out = Arc::new(Mutex::new(out));
+    let (to, from) = mpsc::sync_channel(1024);
+    thread::spawn(move || write(out, from));
+    let out = Arc::new(Writer { to, stop });
     thread::spawn(move || pump(ours));
     Ok(Gateway {
         child,
@@ -197,13 +205,99 @@ fn spawn(program: &Path, last: Option<u16>) -> io::Result<(Child, Stream, Stream
     Ok((child, ours, out))
 }
 
-/// One frame to the gateway; a gateway that's gone or stuck drops it and is cut off, and the
-/// pass starts another. True only when it was written.
-pub(super) fn send(s: &State, stream: u32, kind: u8, bytes: &[u8]) -> bool {
-    (s.out.as_ref()).is_some_and(|out| send_out(&mut lock(out), stream, kind, bytes))
+// One FIFO from STATE, including closes and handshake replies. Only this writer consumes
+// sending nonces, and the transport lock covers a single Noise chunk, never socket I/O.
+pub(super) struct Writer {
+    to: mpsc::SyncSender<Job>,
+    stop: Stream,
 }
 
-pub(super) fn send_out(out: &mut Stream, stream: u32, kind: u8, bytes: &[u8]) -> bool {
+type Transport = Arc<Mutex<TransportState>>;
+
+enum Job {
+    Raw(u32, u8, Vec<u8>),
+    Reply(u32, Transport, Value, bool, Option<mpsc::Sender<()>>),
+}
+
+impl Writer {
+    fn queue(&self, job: Job) -> bool {
+        if self.to.try_send(job).is_ok() {
+            return true;
+        }
+        // A stuck gateway can't skip even one frame and keep using the same stream.
+        let _ = self.stop.shutdown(Shutdown::Both);
+        false
+    }
+
+    pub(super) fn reply(
+        &self,
+        id: u32,
+        t: Transport,
+        frame: Value,
+        pack: bool,
+        done: Option<mpsc::Sender<()>>,
+    ) -> bool {
+        self.queue(Job::Reply(id, t, frame, pack, done))
+    }
+}
+
+pub(super) fn send(s: &State, stream: u32, kind: u8, bytes: &[u8]) -> bool {
+    s.out
+        .as_ref()
+        .is_some_and(|out| out.queue(Job::Raw(stream, kind, bytes.to_vec())))
+}
+
+fn write(mut out: Stream, from: mpsc::Receiver<Job>) {
+    for job in from {
+        let sent = match job {
+            Job::Raw(id, kind, bytes) => send_out(&mut out, id, kind, &bytes),
+            Job::Reply(id, t, frame, pack, done) => {
+                let sent = seal(&mut out, id, t, frame, pack);
+                if let Some(done) = done {
+                    let _ = done.send(());
+                }
+                sent
+            }
+        };
+        if !sent {
+            let _ = out.shutdown(Shutdown::Both);
+            break;
+        }
+    }
+}
+
+fn seal(out: &mut Stream, id: u32, t: Transport, frame: Value, pack: bool) -> bool {
+    let mut plain = vec![0; 4];
+    if serde_json::to_writer(&mut plain, &frame).is_err() {
+        return false;
+    }
+    let len = (plain.len() - 4) as u32;
+    plain[..4].copy_from_slice(&len.to_be_bytes());
+    // Independently compressed chunks, bounded by one Noise message on both sides.
+    // 0xff can start neither the JSON's length (64 MiB max) nor any UTF-8 continuation.
+    for chunk in plain.chunks(65535 - 16) {
+        let mut packed = vec![];
+        if pack && chunk.len() >= 1024 {
+            packed.push(0xff);
+            packed.extend(miniz_oxide::deflate::compress_to_vec(chunk, 1));
+        }
+        let bytes = if !packed.is_empty() && packed.len() < chunk.len() {
+            &packed[..]
+        } else {
+            chunk
+        };
+        let mut sealed = vec![0; bytes.len() + 16];
+        let Ok(n) = lock(&t).write_message(bytes, &mut sealed) else {
+            return false;
+        };
+        if !send_out(out, id, DATA, &sealed[..n]) {
+            return false;
+        }
+    }
+    true
+}
+
+fn send_out(out: &mut Stream, stream: u32, kind: u8, bytes: &[u8]) -> bool {
     let Ok(len) = u16::try_from(bytes.len()) else {
         eprintln!(
             "brigadierd: gateway frame too large ({} bytes)",
@@ -216,11 +310,7 @@ pub(super) fn send_out(out: &mut Stream, stream: u32, kind: u8, bytes: &[u8]) ->
     frame.push(kind);
     frame.extend(len.to_be_bytes());
     frame.extend(bytes);
-    let sent = out.write_all(&frame).is_ok();
-    if !sent {
-        let _ = out.shutdown(Shutdown::Both);
-    }
-    sent
+    out.write_all(&frame).is_ok()
 }
 
 /// The gateway's frames, until it goes.

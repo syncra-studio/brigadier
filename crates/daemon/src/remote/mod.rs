@@ -66,7 +66,7 @@ struct State {
     public: [u8; 32],
     /// The running gateway's port and the Mac's name, and the way to it.
     live: Option<(u16, String)>,
-    out: Option<Arc<Mutex<Stream>>>,
+    out: Option<Arc<gateway::Writer>>,
     streams: HashMap<u32, link::Stream>,
     opens: HashMap<String, Vec<Instant>>,
     /// The last `link::tick`, and the first after this daemon was stopped (`link::FROZEN`).
