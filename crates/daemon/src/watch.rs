@@ -119,10 +119,12 @@ pub(super) fn watch(
     made(data, id, req, &mut session);
     session["board"] = board.changed(data, id, true).unwrap_or_default();
     // Its tabs on the computer go too, then again on each write of its strip, for the phone's Tabs sheet.
+    // Whether a terminal's shell runs is in no file here: a phone's watch asks once a second, off the snapshot.
     let strip = dir.join("tabs.json");
     let stamp = || fs::metadata(&strip).and_then(|m| m.modified()).ok();
     let mut tabs_at = stamp();
-    session["tabs"] = brigadier::phone_tabs(data, id);
+    let mut tabs = brigadier::phone_tabs(data, id, false);
+    session["tabs"] = tabs.clone();
     let mut snapshot = json!({"re": re, "ok": true, "n": 0});
     snapshot["session"] = session;
     let page = since.map(|cursor| resume(id, cursor, &mut snapshot));
@@ -155,6 +157,13 @@ pub(super) fn watch(
         if watching.load(Ordering::SeqCst) != mine {
             return;
         }
+        // Before the lock: a terminal's host can be slow to answer.
+        let at = stamp();
+        let phone = req["phone"] == true;
+        let listed = (at != tabs_at || phone && tick % 10 == 1)
+            .then(|| brigadier::phone_tabs(data, id, phone))
+            .filter(|now| *now != tabs);
+        tabs_at = at;
         let mut saved = lock(&shared);
         // Deleted: say so.
         if !dir.join("session.json").exists() {
@@ -182,18 +191,16 @@ pub(super) fn watch(
         }
         // Sent only when the board's file changed, never on a timer.
         let shown = board.changed(data, id, false);
-        let at = stamp();
-        let tabs = (at != tabs_at).then(|| brigadier::phone_tabs(data, id));
-        tabs_at = at;
-        let update = match (thread.take(), shown, tabs) {
+        let update = match (thread.take(), shown, listed) {
             (None, None, None) => None,
-            (u, m, tabs) => {
+            (u, m, listed) => {
                 let mut u = u.unwrap_or_else(|| json!({"items": [], "turns": [], "work": []}));
                 if let Some(m) = m {
                     u["board"] = m;
                 }
-                if let Some(tabs) = tabs {
-                    u["tabs"] = tabs;
+                if let Some(listed) = listed {
+                    tabs = listed;
+                    u["tabs"] = tabs.clone();
                 }
                 Some(u)
             }
