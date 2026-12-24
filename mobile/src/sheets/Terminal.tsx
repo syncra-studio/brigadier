@@ -134,7 +134,9 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
     return Math.max(0, Math.min(LINE * (last + 1) + space(6) - height.current, LINE * cursor));
   };
   const follow = (animated = false) => { if (sticky.current && height.current) vList.current?.scrollToOffset({ offset: restingAt(), animated }); };
-  const scrolled = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => { sticky.current = e.contentOffset.y > restingAt() - 48; };
+  // Only a finger lets go of the end: iOS also reports the end of a scroll when the keyboard resizes the list.
+  const letGo = () => { sticky.current = false; };
+  const scrolled = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => { if (e.contentOffset.y > restingAt() - 48) sticky.current = true; };
   useEffect(() => {
     follow();
     // The list shrinks in steps as the keyboard rises, the last ones after it's up, and each stops a scroll under way.
@@ -242,6 +244,8 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   const type = (bytes: string) => {
     if (!bytes || isLost.current) return;
     if (!connected() || spawn.current === undefined) return setLost(true);
+    sticky.current = true;
+    follow();
     void ask({ op: "keys", session: term, spawn: spawn.current, bytes }).then((reply) => {
       if (reply.error === "closed" || reply.error === "timeout") setLost(true);
       else if (connected()) setError(reply.ok ? null : refusal(reply));
@@ -331,7 +335,8 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
                 contentContainerStyle={st.lines}
                 keyboardDismissMode="interactive"
                 keyboardShouldPersistTaps="handled"
-                onScrollBeginDrag={() => { sticky.current = false; }}
+                onScrollBeginDrag={letGo}
+                onMomentumScrollBegin={letGo}
                 onScrollEndDrag={scrolled}
                 onMomentumScrollEnd={scrolled}
                 onLayout={({ nativeEvent }) => { height.current = nativeEvent.layout.height; follow(); }}
@@ -399,6 +404,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
                 selectionColor="transparent"
                 caretHidden
                 editable={open}
+                onFocus={() => { sticky.current = true; }}
                 onChange={({ nativeEvent: { text, selection } }) => typed(text, selection?.end ?? text.length)}
                 onSelectionChange={({ nativeEvent: { selection } }) => (held.current.caret = selection.end)}
                 // With nothing before the caret no change follows.
