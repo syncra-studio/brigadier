@@ -28,7 +28,6 @@ import { cameUnder } from "../../../app/shared/arrivals";
 import { useRaised } from "../../../app/shared/offer-state";
 import { type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows } from "./Find";
-import { PlanPill } from "./PlanPill";
 import { useSeen } from "./seen";
 import { SessionOfThread, ThreadItems, useThreadContext } from "./session-context";
 import { asStopped, stopping } from "../../../app/shared/session/stopping";
@@ -328,7 +327,6 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
     [sent, room],
   );
   useEffect(() => (onAway(() => (away || session.after != null ? newest : null)), () => onAway(() => null)), [away, session.after, newest, onAway]);
-  const planAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - 4 }] }));
   const keyOf = useCallback((line: Line) => line.id, []);
   const freshRef = useRef(fresh);
   freshRef.current = fresh;
@@ -412,10 +410,6 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
         ListHeaderComponentStyle={styles.grow}
         ListFooterComponent={newestRows}
       /></Reveal>
-      {/* In the room under the newest row. */}
-      <Sticky style={styles.plan}>
-        <Reanimated.View style={planAt}><PlanPill id={session.id} /></Reanimated.View>
-      </Sticky>
     </View>
   );
 }
@@ -484,7 +478,6 @@ const styles = StyleSheet.create({
   // A wrapper with no colour of its own, so Fabric flattens it and the list stays the screen's first native view [D91].
   fill: { flex: 1 },
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  plan: { position: "absolute", left: space(4), bottom: 0 },
   foot: { flexDirection: "row", alignItems: "flex-end" },
   // The composer's own side and foot (its `column`), 8 from it, and as tall as it is at rest.
   jump: { marginLeft: -space(1), paddingRight: space(3), paddingBottom: space(2) },

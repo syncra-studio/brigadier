@@ -4,7 +4,7 @@ import * as Haptics from "expo-haptics";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
 import { Alert, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
-import { ago } from "../../../app/shared/rows";
+import { ago, planStep } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import type { SessionTab } from "../../../app/shared/thread";
 import { Clock, Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, Grid, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, ThumbMixed, X } from "../../../app/ui/src/icons";
@@ -107,6 +107,11 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   const older = useSyncExternalStore(thread.subscribe, () => {
     const open = thread.get();
     return Boolean(open?.id === id && open.status === "ready" && !open.session?.tabs);
+  });
+  // How far the agent is in its plan while it works, as the desktop's panel/plan-pill.tsx.
+  const step = useSyncExternalStore(lists.subscribe, () => {
+    const row = lists.get().rows.find((each) => each.id === id);
+    return row?.mark === "working" ? planStep(row.plan ?? [])?.words : undefined;
   });
   const allLost = useSyncExternalStore(lostRewinds.subscribe, lostRewinds.get);
   const lost = allLost.filter((each) => each.mac === macNow() && each.id === id);
@@ -232,7 +237,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
         <Line icon={icon(Clock)} end={chevron} onPress={() => inSheet({ kind: "background", fromTabs: true })} label="Background">
           <Text style={st.lineText}>Background</Text>
         </Line>
-        <Line icon={icon(Tasks)} end={chevron} onPress={() => inSheet({ kind: "plan", fromTabs: true })} label="Plan">
+        <Line icon={icon(Tasks)} end={<View style={styles.end}>{step ? <Text style={[styles.detail, { fontVariant: ["tabular-nums"] }]}>{step}</Text> : null}{chevron}</View>} onPress={() => inSheet({ kind: "plan", fromTabs: true })} label={step ? `Plan, ${step}` : "Plan"}>
           <Text style={st.lineText}>Plan</Text>
         </Line>
         <Line icon={icon(PullRequestOpen)} end={chevron} onPress={() => inSheet({ kind: "prs", fromTabs: true })} label="Pull requests">
