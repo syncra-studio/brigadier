@@ -74,6 +74,9 @@ function make(pk: string) {
   let heartbeat = 0;
   // The stream the screens show as live: the open one, or the one that ended while hushed until it comes back.
   let shown = -1;
+  // The stream signed in on (`settle`), and who waits for one (`ready`).
+  let settled = -1;
+  const waiters = new Set<(ok: boolean) => void>();
   // Moves on at each connect and close, so an older connect's late result changes nothing.
   let attempt = 0;
   // How many times `close` was called: a flow that saw it change was cancelled.
@@ -222,7 +225,19 @@ function make(pk: string) {
     shownNow: () => shown,
     /** Signed in on the open stream: the screens take it as live, and only now ask on it (a request sent before the
      * sign-in would be read as one, and refused). */
-    settle: () => void (shown = stream),
+    settle() {
+      shown = settled = stream;
+      for (const done of [...waiters]) done(true);
+    },
+    /** Whether the open stream is signed in, waiting up to `ms` for the sign-in under way; false once that has passed. */
+    ready(ms = 10_000): Promise<boolean> {
+      if (live && settled === stream) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        const done = (ok: boolean) => (clearTimeout(timer), waiters.delete(done), resolve(ok));
+        const timer = setTimeout(() => done(false), ms);
+        waiters.add(done);
+      });
+    },
     /** A hushed end shows now; whether there was one. */
     reveal() {
       const was = shown >= 0 && shown !== stream;
