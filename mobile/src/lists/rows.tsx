@@ -16,7 +16,7 @@ import { Spin } from "../compose/motion";
 import { computers, type Listed, type ListedSpace, type ListedFolder, thread, threadMacNow } from "../mac/mac";
 import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
-import { ARCHIVE_KINDS, ARCHIVE_ORDERS, type ArchiveFilter, archived, archiveFilter, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
+import { ARCHIVE_KINDS, ARCHIVE_ORDERS, type ArchiveFilter, archiveFilter, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 import type { ArchiveShown } from "./layout";
 import { getProjectLogo, logoSvg, logoUri, macOf, SHARED_PX, subscribeLogos, svgShot, svgShots } from "./logos";
 import { rowSpaceChoices } from "./spaces";
@@ -331,9 +331,8 @@ export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0
 
 /** Desktop redesign quiet "+ New chat" row with optional right-aligned Add project button (groups.tsx NewChatRow). */
 export const NewChatLine = memo(function NewChatLine({ onNewChat, onAddProject }: { onNewChat: () => void; onAddProject?: () => void }) {
-  const undo = useSyncExternalStore(archived.subscribe, archived.get);
   return (
-    <View style={[st.newChatWrap, undo && { marginTop: touch + space(4) }]}>
+    <View style={st.newChatWrap}>
       <Pressable accessibilityRole="button" onPress={() => (haptic.light(), onNewChat())} style={({ pressed }) => [st.row, { flex: 1 }, pressed && st.pressed]}>
         <Plus width={17} height={17} color={color.faintForeground} />
         <Text style={st.newChatText}>New chat</Text>
