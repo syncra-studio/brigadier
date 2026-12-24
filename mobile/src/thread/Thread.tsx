@@ -202,10 +202,13 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   }, [mac]);
   const end = () => Math.max(0, height.current - view.current + inset.current);
   const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
+  const reveal = useReveal(list, true, inset, from, follow, pad, head);
+  const field = useRef(reveal);
+  field.current = reveal;
   // At the newest row as the inset changes (the composer measured, or grown, after the list): still there after.
   const onInset = useCallback((e: { top: number; bottom: number }) => {
     inset.current = e.bottom;
-    if (atEnd.current) toEnd();
+    if (atEnd.current && !field.current.typing()) toEnd();
   }, []);
   const [opening] = useState(() => ({ x: 0, y: from.current }));
   const room = useAnimatedStyle(() => ({ height: pad.value }));
@@ -214,7 +217,6 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   // The rows taller than the list: only then does a page put on top keep the row being read in place.
   const [fills, setFills] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const reveal = useReveal(list, true, inset, from, follow, pad, head);
   const data = useMemo(() => lines.slice(hidden), [lines, hidden]);
   const target = useRef(back?.anchor);
   const Cell = useMemo(() => cellOf((id, y) => {
@@ -286,6 +288,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
     [],
   );
   const newest = useCallback(() => {
+    field.current.leave();
     follow.current = atEnd.current = true;
     setAway(false);
     setReading(false);
@@ -324,7 +327,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} offset={lift} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, lift, frozen, onInset]);
   return (
     <View style={styles.fill}>
-      <Reveal value={reveal}><FlatList
+      <Reveal value={reveal.reveal}><FlatList
         ref={list}
         style={[styles.fill, !placed && data.length > 0 && { opacity: 0 }]}
         contentInsetAdjustmentBehavior="never"
@@ -379,7 +382,8 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
         }}
         onContentSizeChange={(_w: number, h: number) => {
           height.current = h;
-          if (atEnd.current || !placed) place();
+          // A field typed in stays in sight as it grows, over the newest row.
+          if (!reveal.typing() && (atEnd.current || !placed)) place();
         }}
         onScrollBeginDrag={() => {
           follow.current = false;

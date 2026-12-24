@@ -82,9 +82,10 @@ export function DrawingPage({ ref, fragment, keptBy, locked, full, onSaid, onSil
       onSaid(said);
     }
   };
-  // Where the field is, not the whole page: the thread brings that up over the keyboard.
+  // Where the field is, not the whole page: the thread brings that up over the keyboard. What the page grows by after
+  // is the field's own, as it's typed in.
   const field = ({ top, height: high }: { top: number; height: number }) =>
-    full || reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top, width, high)) });
+    full || reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width, tall) => done(x, y + top, width, high + tall - height)) });
   return (
     <View ref={box} collapsable={false} style={{ width: "100%", height }}>
       {!measured && !heights.has(keptBy) && <Room />}
