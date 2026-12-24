@@ -86,7 +86,7 @@ function Changing({ on, onPress, children }: { on: boolean; onPress?: () => void
   }, [on]);
   if (!up) return null;
   return (
-    <Animated.View pointerEvents={on && onPress ? "auto" : "none"} accessibilityElementsHidden={!on || !onPress} style={[s.changing, { opacity: shown }]}>
+    <Animated.View pointerEvents={on && onPress ? "auto" : "none"} accessibilityElementsHidden={!on || !onPress} style={[s.changing, onPress && s.alone, { opacity: shown }]}>
       <View style={s.dim} />
       {last ? <Pressable accessibilityRole="button" accessibilityLabel={CHANGING} accessibilityHint="Opens side by side" disabled={!onPress} onPress={onPress} style={s.band}>{last}</Pressable> : null}
     </Animated.View>
@@ -321,6 +321,8 @@ const s = StyleSheet.create({
   title: { ...text.label, fontWeight: fontWeight.medium, color: color.foreground, flexShrink: 1 },
   changed: { ...text.label, color: color.mutedForeground },
   changing: { ...StyleSheet.absoluteFill, borderRadius: radius.thread, overflow: "hidden" },
+  // Over the design itself, not its dotted stage: the design's own corners.
+  alone: { borderRadius: radius.surface },
   dim: { ...StyleSheet.absoluteFill, backgroundColor: color.background, opacity: 0.5 },
   band: { flex: 1, justifyContent: "center", paddingHorizontal: space(3), experimental_backgroundImage: `linear-gradient(transparent 12%, ${color.background} 42%, ${color.background} 58%, transparent 88%)` },
   bright: { color: color.chatForeground },
