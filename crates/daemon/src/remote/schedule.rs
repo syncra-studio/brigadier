@@ -4,6 +4,7 @@
 
 use super::allow::{Ctx, Fail, REFUSED, json_of, plain};
 use super::fresh::{self, Need};
+use super::rows::{branches, reference};
 use serde_json::Value;
 
 const EDIT: [&str; 6] = ["name", "when", "start", "same", "limit", "decide"];
@@ -65,7 +66,39 @@ fn form(cx: &Ctx, args: &[String], given: &Value, more: &[&str]) -> Result<Optio
     if new.iter().any(|word| word == "--draft-rev") {
         return Err(REFUSED);
     }
+    keep_base(cx, &mut new);
     let mut need = None;
     super::start::start(cx, &new, &mut need, &mut false)?;
     Ok(need.and_then(|chat| fresh::powers(chat.powers, args)))
+}
+
+/// A branch a saved schedule of the same project already names may be gone since, and stays as the
+/// desktop keeps it: for `start`'s check, one the project has stands in for it.
+fn keep_base(cx: &Ctx, new: &mut [String]) {
+    let after = |all: &[String], flag: &str| {
+        let at = all.iter().position(|word| word == flag)? + 1;
+        all.get(at).map(|value| (at, value.clone()))
+    };
+    let (Some((_, project)), Some((at, base))) = (after(new, "--project"), after(new, "--base"))
+    else {
+        return;
+    };
+    let raw = std::fs::read_to_string(cx.data.join("schedules.json")).unwrap_or_default();
+    let saved: Value = serde_json::from_str(&raw).unwrap_or_default();
+    let named = saved["schedules"].as_array().is_some_and(|all| {
+        all.iter().any(|each| {
+            let start: Vec<String> =
+                serde_json::from_value(each["start"].clone()).unwrap_or_default();
+            let is = |flag, value: &String| after(&start, flag).is_some_and(|(_, v)| v == *value);
+            is("--project", &project) && is("--base", &base)
+        })
+    });
+    if !named {
+        return;
+    }
+    let repo = branches(cx, &project).unwrap_or_default();
+    let mut has = repo["branches"].as_array().into_iter().flatten();
+    if let Some(own) = has.find_map(|b| b.as_str().filter(|b| reference(b).is_ok())) {
+        new[at] = own.into();
+    }
 }

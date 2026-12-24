@@ -186,9 +186,9 @@ export function withFlags(start: string[], flags: Record<string, string | true |
 /** Other words: the draft kept with the old ones (its mentions) goes. */
 export const withText = (start: string[], text: string) => withFlags(start, { "--text": text, "--parts": undefined });
 
-/** In `project`'s own copy, else in an empty folder in `space`. */
+/** In `project`'s own copy, else in an empty folder in `space`; never still in the folder it was made in. */
 export const withProject = (start: string[], project: string | null, space: string | undefined) =>
-  withFlags(start, project ? { "--project": project, "--base": undefined, "--scratch": undefined, "--space": undefined } : { "--project": undefined, "--base": undefined, "--scratch": true, "--space": space });
+  withFlags(start, { "--cwd": undefined, "--local": undefined, ...(project ? { "--project": project, "--base": undefined, "--scratch": undefined, "--space": undefined } : { "--project": undefined, "--base": undefined, "--scratch": true, "--space": space }) });
 
 /** In a new copy of `base`, the project's own when undefined; null for an empty folder with no copy. */
 export const withBase = (start: string[], base: string | null | undefined) => withFlags(start, base === null ? { "--base": undefined, "--scratch": true } : { "--base": base, "--scratch": undefined });

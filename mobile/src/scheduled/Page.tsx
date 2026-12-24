@@ -54,9 +54,10 @@ function Item({ id, pc, onOpen, onChat, onBack }: { id: string; pc: string; onOp
   const draft = useDraft(pc);
   const saved = all.schedules?.find((each) => each.id === id);
   const each = saved ?? (draft?.id === id ? draft : undefined);
+  // A copy the computer refused was never there: its reason, not that it was deleted.
   return (
     <Page refresh={saved && all.kept.reread}>
-      {each ? <Editor pc={pc} all={all} saved={each} fresh={!saved} ran={ranOf(each, all.rows)} onOpen={onOpen} onChat={onChat} onBack={onBack} /> : all.schedules ? <Text style={group.empty}>This schedule was deleted.</Text> : <Loading all={all} />}
+      {each ? <Editor pc={pc} all={all} saved={each} fresh={!saved} ran={ranOf(each, all.rows)} onOpen={onOpen} onChat={onChat} onBack={onBack} /> : all.failed ? <Failed error={W.failed(all.failed)} action={W.dismiss} onAction={() => (all.kept.dismiss(), onBack())} /> : all.schedules ? <Text style={group.empty}>This schedule was deleted.</Text> : <Loading all={all} />}
     </Page>
   );
 }
