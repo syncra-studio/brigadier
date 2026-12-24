@@ -17,7 +17,8 @@ import { type Going, uncertainState } from "../../../app/shared/session/uncertai
 import { store } from "../../../app/shared/store";
 import type { Session } from "../../../app/shared/thread";
 import { cached } from "../cache";
-import { linkOf, macNow, onClosed, streamNow } from "../link";
+import { runOn } from "../act/act";
+import { linkOf, macNow } from "../link";
 import { say } from "../lists/actions";
 import { computers, thread } from "../mac/mac";
 import { prepareImage } from "./image-prep";
@@ -38,7 +39,6 @@ export const newId = (): string => crypto.randomUUID();
 export type ToLost = { cid: string; target: { id: string; name: string }; args: string[]; text: string; queued: boolean; error: string; refused?: { parts: Draft["parts"]; tiles: string[] }; busy?: boolean };
 const NO_LOST: readonly ToLost[] = [];
 
-/** A `brigadier` command on the connected Mac, answered with its reply, a refusal included; with no stream, refused with why. */
 /** The sample screens' replies, set by mac/sample.ts: no Mac there. */
 export const canned: { reply?: (args: string[]) => Record<string, any> | undefined } = {};
 /** Words a card puts in a session's composer, or takes back out of it (the morning's Change to this). */
@@ -48,20 +48,6 @@ export const withWords = (typed: Draft["parts"], given: { put?: string; take?: s
   given.take ? swapWords(typed, given.take, "") : given.put ? (isEmpty({ parts: typed, attachmentIds: [] }) ? [given.put] : [given.put, "\n\n", ...typed]) : null;
 /** A chip picked elsewhere (the Mac browser) for session `id`'s composer, which puts it in where the caret was. */
 export const chipInto = store<{ id: string; chip: Extract<Draft["parts"][number], { kind: "mention" }> } | null>(null);
-
-/** Runs a command on computer `pk`, over its own link. */
-const askOn = (pk: string): Runner => (args) =>
-  new Promise((done) => {
-    const sample = canned.reply?.(args);
-    if (sample) return done(sample);
-    const closed = { ok: false, error: "closed", message: NOT_CONNECTED };
-    try {
-      linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply));
-    } catch {
-      // Not connected: no host was asked, so a message waits to be delivered [D98].
-      done({ ...closed, offline: true });
-    }
-  });
 
 /**
  * What waits above a session's composer for the agent (the diff comments, a Fix or Resolve with agent), as the
@@ -130,7 +116,10 @@ function fileState(run: Runner) {
     // Rust keeps it by a name with no folder in it, not hidden, never read as a flag.
     const name = picked.name.replace(/\//g, "_").replace(/^[.-]+/, "") || "File";
     const mime = picked.mime || "application/octet-stream";
-    const fail = (error: string) => set(owner, { id, name, mime, state: "failed", error });
+    const fail = (error: string) => {
+      set(owner, { id, name, mime, state: "failed", error });
+      if (of(owner).tiles.includes(id)) say(error);
+    };
     const isImg = mime.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(name);
     if (isImg) keepImage(owner, id, picked.uri);
     began.set(id, ++tick);
@@ -223,11 +212,10 @@ function macState(pk: string) {
   /** The sessions whose draft couldn't be saved or read here: their composer does it again once this Mac is connected. */
   const unsaved = new Set<string>();
   /** This computer's commands, over its own link, never another's, whichever computer is in front [phone-polish D25]. */
-  const ask = askOn(pk);
   const run: Runner = async (args) => {
-    const reply = await ask(args);
+    const reply = canned.reply?.(args) ?? await runOn(pk, args);
     if (args[0] === "draft" && reply.error === "closed") unsaved.add(args[1]);
-    return reply;
+    return reply.error === "closed" && !reply.message ? { ...reply, message: NOT_CONNECTED } : reply;
   };
   const prefix = `brigadier.uncertain.${pk}.`;
   const uncertain = uncertainState(prefix);
@@ -294,9 +282,6 @@ computers.subscribe(() => {
     deliver(pk);
   }
 });
-// A start is signed on the computer in front only: one that waited for another goes once that one comes in front.
-onClosed(() => live.has(macNow()) && deliver(macNow()));
-
 /**
  * The + menu's Paste: the clipboard's image, else its text, as a paste into session `owner`'s composer (`paste` above).
  * Resolves with text short enough for the field to put in itself, else null; iOS asks to allow the paste first.

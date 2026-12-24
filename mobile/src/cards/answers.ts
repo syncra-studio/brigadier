@@ -5,8 +5,8 @@ import { answerOf, answering, type CardAnswer, overlay as overlaid, sendAnswer, 
 import type { Frame } from "../../../app/shared/client";
 import type { Session } from "../../../app/shared/thread";
 import * as Haptics from "expo-haptics";
-import { signed } from "../act/act";
-import { ask } from "../link";
+import { runOn, signed } from "../act/act";
+import { macNow } from "../link";
 
 export { answering };
 
@@ -25,7 +25,7 @@ function refusal(reply: Frame): string {
 /** Nothing took the answer, as its card closed first. A reply lost on the way isn't this: the answer may have been taken. */
 const closedFirst = (reply: Frame) => reply.error === "Not from the phone" || reply.error === "not_running" || (reply.error === "not_pending" && reply.why !== "uncertain");
 
-const once = (args: string[]): Promise<Frame> => ask({ op: "run", args }).catch(() => ({ ok: false, error: "closed" }));
+const once = (args: string[]): Promise<Frame> => runOn(macNow(), args);
 
 /**
  * An answer through Rust (`brigadier answer`): one-time straight through, a lasting one signed with no prompt. With

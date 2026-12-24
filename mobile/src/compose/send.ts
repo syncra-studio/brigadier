@@ -8,7 +8,7 @@ import { sessionId, sideArgs } from "../../../app/shared/session/side";
 import { askEdit, changedFrom, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, pulledOf, rowShown, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { sendMode, sendWay } from "../../../app/shared/session/send";
 import { prependParts } from "../../../app/shared/session/draft";
-import { COMPOSER_WORDS, pausedWords } from "../../../app/shared/session/composer";
+import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
 import { flagOf, type Going } from "../../../app/shared/session/uncertain";
@@ -18,7 +18,7 @@ import { lists, thread } from "../mac/mac";
 import { markStop } from "../../../app/shared/session/stopping";
 import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
-import { modelSetSettled } from "./Model";
+import { modelSetSettled } from "../../../app/shared/session/start";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, tilesOf, type To, unsigned, unsure } from "./parts";
 import { type forMac, newId, sides, type ToLost } from "./state";
 
@@ -92,7 +92,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       setOps((now) => now.filter((each) => each.key !== key));
       // It went, or was deleted, first: the row has left already, and there's nothing to say.
       if (goneReply(reply)) return op.done?.();
-      setError(queueFailure(reply));
+      if (!reply.offline && !lostReply(reply)) setError(queueFailure(reply));
       fail?.(reply);
     });
     return done;
@@ -220,7 +220,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
         args: shellArgs(id, line, qid, pulled?.slot),
         then: (reply) => {
           // Kept through refusals too ("Turned off…"): only the Mac taking this id lets it go.
-          if (reply.error === "closed") mac.shells.set(shellKey, qid);
+          if (lostReply(reply)) mac.shells.set(shellKey, qid);
           // Taken, run or gone (the Mac says ok to its own line again): an id this line kept is spent.
           else if (reply.ok) mac.shells.delete(shellKey);
           // shortcut: an older Mac refuses an edited command from the phone (--edited); drop with them.
@@ -257,8 +257,6 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const card = openCards.has(id) && tiles.length === 0 && inlineFiles(parts).length === 0;
     const mode = chosen ?? sendWay({ card, editing: editing.get() !== null, command: picksCommand(parts), other, canSteer: canSteer && turning, running: turning || commands, held: row?.worker?.kind === "paused", offline: !connected });
     if (mode === "answer") {
-      // Nothing keeps an answer to send later.
-      if (!connected) return setError(COMPOSER_WORDS.reconnecting);
       setError(null);
       // The card closed first: it comes back to the field, what waited above it too. Refused, only that waits again.
       let closed = false;
@@ -414,12 +412,13 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const was = words$.current;
     setPowerError(null);
     sign({
-      args: ["queue", id, ...addArgs(message, qid, pulled?.slot, draft)],
+      args: ["queue", id, ...addArgs(message, qid, pulled?.slot, draft), ...(pulled ? ["--edited"] : [])],
       then: (reply) => {
-        if (reply.error === "closed") mac.shells.set(key, qid);
+        if (lostReply(reply)) mac.shells.set(key, qid);
         else if (reply.ok && mac.shells.get(key) === qid) mac.shells.delete(key);
         if (!reply.ok) return setPowerError(refusal(reply));
         if (pulled && editing.get()?.qid === pulled.qid) editing.set(null);
+        if (reply.gone && pulled && changedFrom(pulled, parts, tiles)) return;
         // Only the files it took: any given back meanwhile stay.
         fileStore.sent(id, tiles);
         const now = words$.current;

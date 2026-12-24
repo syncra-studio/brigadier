@@ -10,7 +10,6 @@ import type { Session } from "../../../app/shared/thread";
 import { failure } from "../../../app/shared/session/run";
 import { flagOf, type Going, loggedWhy, startOutcome } from "../../../app/shared/session/uncertain";
 import { signed } from "../act/act";
-import { macNow } from "../link";
 import { lostReply } from "../compose/parts";
 import { forMac, startDelivery } from "../compose/state";
 import { closeThread, lists, openThread, thread } from "../mac/mac";
@@ -80,6 +79,10 @@ function land(id: string, fresh: boolean, reply: Record<string, any> | null) {
   const { run, drafts, uncertain } = forMac(now.pk);
   const { key, entry } = now;
   const { cid } = entry;
+  if (reply?.offline && !entry.reached) {
+    uncertain.markGoing(key, cid, { offline: true, reached: false });
+    return put(id, { asking: false, entry: { ...entry, offline: true, reached: false } });
+  }
   // A lost answer isn't a refusal. The signed start may already be in the Mac's log.
   if (reply && (lostReply(reply) || reply.error === "timeout" || reply.error === "bad_reply")) {
     const stuck = lostReply(reply) ? "The connection to your computer ended before it answered, so it may have started." : failure(reply);
@@ -122,7 +125,7 @@ function go(id: string, fresh: boolean) {
   put(id, { asking: true, error: undefined, logged: false, entry: { ...now.entry, offline: undefined } });
   // Sent now, it's no longer the one waiting for its computer.
   forMac(now.pk).uncertain.markGoing(now.key, now.entry.cid, { offline: undefined });
-  return signed(fresh ? now.entry.op : phoneOp(now.entry)).then((reply) => land(id, fresh, reply));
+  return signed(fresh ? now.entry.op : phoneOp(now.entry), undefined, now.pk).then((reply) => land(id, fresh, reply));
 }
 
 /** A start kept in `key`'s draft: its thread shows it from now; `send`, signed and sent now (else it waits for its computer). */
@@ -140,7 +143,7 @@ export function again(id: string) {
   if (!now || now.asking) return;
   if (!now.logged) return go(id, false);
   put(id, { asking: true });
-  void signed(["recover", id]).then((reply) => {
+  void signed(["recover", id], undefined, now.pk).then((reply) => {
     if (!reply) return put(id, { asking: false });
     put(id, reply.ok ? { asking: false, logged: false, error: undefined, delivered: true } : { asking: false, error: failure(reply) });
     if (reply.ok) reopen(id);
@@ -197,11 +200,8 @@ export function useStarting(id: string, session: Session | null, back?: (where: 
   return now?.back ? undefined : now;
 }
 
-// Home's new chats sent with no connection go as Try again sends one, signed on the computer in front: one for another
-// waits for its turn there [D98]. A start this phone shows lands on its thread; one only the Mac's book brought back,
-// on its draft.
+// Deliver on the original computer even when another chat is in front.
 startDelivery.start = async (pk, key, entry) => {
-  if (pk !== macNow()) return;
   const id = entry.op[1]!;
   if (!get(id)) begin(pk, key, { name: "" }, entry, false);
   await go(id, false);

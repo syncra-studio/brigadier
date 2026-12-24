@@ -141,6 +141,9 @@ fn pending(data: &Path, id: &str, request: &str) -> Option<Value> {
 
 /// `challenge {session, request, action}`: a nonce for this stream.
 pub(super) fn challenge(stream: &mut Stream, req: &Value) -> Value {
+    if let Some(id) = req["receipt"].as_str().filter(|v| v.len() <= 128) {
+        return lookup(&stream.device, id);
+    }
     let field = |k: &str| req[k].as_str().filter(|v| v.len() <= 256).map(String::from);
     let (Some(session), Some(request), Some(action)) =
         (field("session"), field("request"), field("action"))
@@ -218,4 +221,80 @@ pub(super) fn verify(
         powers::log(data, &stream.device, p, &need.argv);
     }
     Ok(())
+}
+
+/// A run can outlive its socket. Claim its id before dispatch, then keep the answer for
+/// this phone across streams. A retry still goes through the allowlist and signature check.
+type Key = (String, String);
+struct Receipt {
+    args: [u8; 32],
+    done: Option<(Instant, Value)>,
+}
+type Book = std::collections::HashMap<Key, Receipt>;
+static RECEIPTS: std::sync::LazyLock<std::sync::Mutex<Book>> = std::sync::LazyLock::new(Default::default);
+
+// Keep completed ids well past the phone's one minute resend window. Never evict a running id.
+fn book() -> std::sync::MutexGuard<'static, Book> {
+    let mut all = super::lock(&RECEIPTS);
+    all.retain(|_, r| r.done.as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() < 300));
+    all
+}
+
+fn lookup(device: &str, id: &str) -> Value {
+    match book().get(&(device.into(), id.into())) {
+        None => json!({"receipt": "missing"}),
+        Some(Receipt { done: None, .. }) => json!({"receipt": "running"}),
+        Some(Receipt { done: Some((_, reply)), .. }) => json!({"receipt": "done", "reply": reply}),
+    }
+}
+
+/// Only a verified remote request can claim a receipt. The same id with different
+/// arguments must neither run nor get another command's reply.
+pub(crate) fn tracked<F: FnOnce() -> Value>(
+    caller: &crate::caller::Caller,
+    req: &Value,
+    run: F,
+) -> impl FnOnce() -> Value + use<F> {
+    let key = match (caller, req["receipt"].as_str()) {
+        (crate::caller::Caller::Remote(device), Some(id)) => Some((device.id(), id.to_owned())),
+        _ => None,
+    };
+    let existing = key.as_ref().and_then(|key| {
+        let args = Sha256::digest(req["args"].to_string()).into();
+        let mut all = book();
+        if let Some(r) = all.get(key) {
+            return Some(if r.args != args {
+                json!({"ok": false, "error": REFUSED})
+            } else if let Some((_, reply)) = &r.done {
+                reply.clone()
+            } else {
+                json!({"receipt": "running"})
+            });
+        }
+        if all.len() >= 4096 {
+            return Some(json!({"ok": false, "error": "Too many pending phone actions"}));
+        }
+        all.insert(key.clone(), Receipt { args, done: None });
+        None
+    });
+    move || {
+        if let Some(reply) = existing {
+            return reply;
+        }
+        let Some(key) = key else { return run() };
+        let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+            .unwrap_or_else(|_| json!({"ok": false, "error": "internal error"}));
+        // No sign-in codes outside the original stream's redaction gate. Bound retained
+        // bytes even for a large reply, keeping the id so it cannot be executed again.
+        let text = reply.to_string();
+        let kept = if text.len() > 8192 || text.contains("\"device_code\"") || text.contains("\"code_page\"") {
+            json!({"ok": false, "error": "closed"})
+        } else {
+            reply.clone()
+        };
+        if let Some(r) = book().get_mut(&key) {
+            r.done = Some((Instant::now(), kept));
+        }
+        reply
+    }
 }

@@ -289,6 +289,7 @@ pub(super) fn row(
             cx.visible(session)?;
             match (a(2)?, n) {
                 ("status" | "truth" | "since" | "branches", 3) => {}
+                ("repos", 3) if target == session => {}
                 // The Files tree and its filename search, from git's listing alone (`--listed`: what
                 // it ignores left out, D115). A folder chat's stay the Mac's: a repo it hasn't claimed
                 // is the project's own folder.
@@ -391,7 +392,11 @@ pub(super) fn row(
         }
         // Delete's confirm reads whose workers it stops; the delete itself, signed afresh, drops
         // the branch as the desktop's does. Older phones still send `--branch keep`.
-        "delete" if n == 3 && a(2)? == "--check" => drop(cx.visible(a(1)?)?),
+        "delete" if n >= 3 && a(n - 1)? == "--check" => {
+            for id in &args[1..n - 1] {
+                cx.visible(id)?;
+            }
+        }
         "delete"
             if n == 2 || (n == 4 && a(2)? == "--branch" && matches!(a(3)?, "keep" | "delete")) =>
         {
