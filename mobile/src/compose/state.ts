@@ -32,6 +32,10 @@ g.crypto.randomUUID ??= () => uuid.v4();
 
 export const newId = (): string => crypto.randomUUID();
 
+export function sayProblem(words: string | null | undefined) {
+  if (words && words !== NOT_CONNECTED) say(words);
+}
+
 /**
  * A message to a worker whose reply was lost (`queued`: through this session's queue, else a steer), with why; or one
  * the Mac refused (`refused`: its words and files, for Edit). `busy`: a Try again or Discard of it under way.
@@ -118,7 +122,7 @@ function fileState(run: Runner) {
     const mime = picked.mime || "application/octet-stream";
     const fail = (error: string) => {
       set(owner, { id, name, mime, state: "failed", error });
-      if (error !== NOT_CONNECTED && of(owner).tiles.includes(id)) say(error);
+      if (of(owner).tiles.includes(id)) sayProblem(error);
     };
     const isImg = mime.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(name);
     if (isImg) keepImage(owner, id, picked.uri);

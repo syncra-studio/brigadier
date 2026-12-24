@@ -17,7 +17,7 @@ import { loadThreadSettings } from "../settings/state";
 import { color, opacity, touch } from "../theme";
 import { useLevel } from "../powers/Level";
 import { useNight } from "../powers/Overnight";
-import { backgroundArgs, NOT_CONNECTED, refusal, type Signing } from "../powers/powers";
+import { backgroundArgs, refusal, type Signing } from "../powers/powers";
 import { isEscaped, shellLine } from "../../../app/shared/shell";
 import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
@@ -32,13 +32,13 @@ import { RailCard, useRail } from "./Rail";
 import { Chips, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions, toOf } from "./send";
-import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
+import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, sayProblem, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
 import { AttachmentSheet } from "../thread/Attachment";
 import { say } from "../lists/actions";
 
 function useProblem(words: string | null | undefined) {
-  useEffect(() => { if (words && words !== NOT_CONNECTED) say(words); }, [words]);
+  useEffect(() => sayProblem(words), [words]);
 }
 
 export function Composer({ id, onHeight, source = thread, placeholder: hint = W.placeholder, bar }: { id: string; source?: Pick<typeof thread, "subscribe" | "get">; placeholder?: string; bar?: number; onHeight?: (height: number) => void }) {
@@ -119,7 +119,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   const want = [...ops.map((op) => op.qid), ...(row?.queue?.items.map((each) => each.id) ?? []), ...going.map((each) => each.cid)];
   const deliveredKey = useSyncExternalStore(source.subscribe, () => heldKey(source.get()?.id === id ? (source.get()?.session ?? null) : null, want));
   const delivered = useMemo(() => heldOf(deliveredKey), [deliveredKey]);
-  const [error, setError] = useState<string | null>(() => drafts.givenError(id));
+  useEffect(() => sayProblem(drafts.givenError(id)), [drafts, id]);
   const [stopAsked, setStopping] = useState(false);
   // One power at a time, as its sheet was: a second tap before the Mac answers isn't a second command.
   const signing = useRef(false);
@@ -132,7 +132,6 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
       then(reply);
     });
   };
-  const [powerError, setPowerError] = useState<string | null>(null);
   /** A file tile opened (an image's opens in its own viewer). */
   const [viewing, setViewing] = useState<Attachment | null>(null);
   const editing = { get: () => edits.get(id) ?? null, set: (pulled: Pulled) => void (pulled ? edits.set(id, pulled) : edits.delete(id)) };
@@ -170,7 +169,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
         const parts = prependParts(back.parts, typed);
         cur.setField(parts, false);
         cur.fileStore.restore(id, tilesOf(back));
-        if (back.error) setError(back.error);
+        sayProblem(back.error);
         return { parts: escaped$.current ? cur.partsNow() : parts, attachmentIds: [...new Set([...tilesOf(back), ...cur.tilesNow()])] };
       }),
     [drafts, id],
@@ -230,7 +229,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.picked?.backend ?? target?.backend, target?.picked?.model ?? target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
     return undefined;
   };
-  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping };
+  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, sign, setToSending, setTo, setStopping };
   const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions(scope);
   const submit = (other: boolean) => {
     // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
@@ -286,7 +285,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   };
   const runCommand = (command: Command) => {
     replace("");
-    void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && setError(refusal(reply)));
+    void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && sayProblem(refusal(reply)));
   };
   /** A `/` or + pick: /overnight turns it on or off, an instant command runs, any other goes in the text as its chip. */
   const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
@@ -329,9 +328,9 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
 
   const waits = waitsFor();
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.picked?.backend ?? row?.backend));
-  const camera = () => void pickCamera().then((got) => got && add(got), () => setError("Couldn't open the camera"));
-  const photos = () => void pickPhotos().then((got) => got && add(got), () => setError("Couldn't open your photos"));
-  const documents = () => void pickDocuments().then((got) => got && add(got), () => setError("Couldn't open Files"));
+  const camera = () => void pickCamera().then((got) => got && add(got), () => sayProblem("Couldn't open the camera"));
+  const photos = () => void pickPhotos().then((got) => got && add(got), () => sayProblem("Couldn't open your photos"));
+  const documents = () => void pickDocuments().then((got) => got && add(got), () => sayProblem("Couldn't open Files"));
 
   const blank = empty && panel.every((chip) => chip.kind === "pick");
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
@@ -360,7 +359,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
         canEdit={empty}
         error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.drawing !== undefined) : null)}
         onResume={worker ? undefined : resume}
-        onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => setPowerError(reply.ok ? null : refusal(reply)) })}
+        onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => !reply.ok && sayProblem(refusal(reply)) })}
         onSteer={(qid) => (tap(), steerQueued(qid))}
         onRemove={(qid) => (lost(qid) ? sending.discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid], undefined, forgetQueued(qid)))}
         onEdit={edit}
@@ -378,10 +377,8 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   const look = shell ? st.shell : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
-  useProblem(powerError);
   useProblem(night.error);
   useProblem(worker ? null : level.error);
-  useProblem(error);
   useEffect(() => { if (gone || waits === W.noImages) say(gone ?? W.noImages); }, [gone, waits]);
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(composerSample === "composer-model");

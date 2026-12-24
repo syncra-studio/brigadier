@@ -10,17 +10,16 @@ import { Bolt } from "../../../app/ui/src/icons";
 import { color } from "../theme";
 import { cached, keep, readOrder } from "../cache";
 import { macNow } from "../link";
-import { say } from "../lists/actions";
 import { ProviderMark } from "./KindIcons";
 import { ModelSheet } from "./ModelSheet";
 import { filled, Pill } from "./Pill";
 import type { Runner } from "../../../app/shared/session/run";
-import { forMac, modelPicks, newId } from "./state";
+import { forMac, modelPicks, newId, sayProblem } from "./state";
 import { effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
 import { accountChoices, accountId, effectiveAccount, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
 import type { Connections } from "../../../app/shared/words";
-import { NOT_CONNECTED, refusal } from "../powers/powers";
+import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
 import { pickedLine } from "../../../app/shared/session/picks";
 
@@ -55,7 +54,6 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   if (ownGroups) lists.keep(ownGroups, scope);
   const groups = ownGroups ?? lists.last() ?? cached<ModelGroup[]>(pk, "models");
   const [pending, setPending] = useState<{ id: string; op: string; choice: ModelChoice; account?: string } | null>(null);
-  const setError = (words: string) => { if (words !== NOT_CONNECTED) say(words); };
   const [open, setOpen] = useState(opened);
   // Another agent's model, waiting on its confirm, as the desktop asks.
   const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice; account?: string; connections?: Connections } | null>(null);
@@ -99,7 +97,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       list: (list, fresh) => {
         if (fresh) setListed((now) => now?.scope === scope ? { scope, groups: list } : now);
       },
-      failed: (cause) => setError(String(cause)),
+      failed: (cause) => sayProblem(String(cause)),
     });
   };
   /** Another login of the chat's agent or another provider: what its connections change, then "Switch to X?" signed [D225, D226]. */
@@ -122,7 +120,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     void run(setArgs(id, targetChoice, op, account, true)).then((reply) => {
       if (mine !== looked.current) return;
       if (reply.ok) setSwitching({ op, choice: reply.choice ?? targetChoice, account, connections: reply.connections });
-      else setError(refusal(reply));
+      else sayProblem(refusal(reply));
     });
   };
   /** Its line under the thread at once, as the desktop's [D76]. */
@@ -141,14 +139,14 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       if (reply.ok) {
         modelPicks.settle(id, to.op);
         // Saved, but the running reply couldn't take it.
-        if (reply.missed && mine === looked.current) setError(String(reply.missed));
+        if (reply.missed && mine === looked.current) sayProblem(String(reply.missed));
         setTimeout(() => setPending((now) => (now?.op === to.op ? null : now)), 3000);
         return;
       }
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === to.op ? null : now));
       if (modelPicks.picks.get().get(id)?.op === to.op) modelPicks.pick(id, null);
-      setError(refusal(reply));
+      sayProblem(refusal(reply));
     });
   };
   const change = (choice: ModelChoice) => {
@@ -218,7 +216,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
               setPending({ ...switching, id });
               modelPicks.settle(id, switching.op);
               setTimeout(() => setPending((now) => (now?.op === switching.op ? null : now)), 3000);
-            } else if (reply) setError(refusal(reply));
+            } else if (reply) sayProblem(refusal(reply));
           }}
         />
       ) : null}

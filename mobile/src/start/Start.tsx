@@ -35,7 +35,6 @@ import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from ".
 import { PlusButton, PlusSheet } from "../compose/Plus";
 import { useImagePaste } from "../compose/image-prep";
 import { useLevel } from "../powers/Level";
-import { NOT_CONNECTED } from "../powers/powers";
 import { say } from "../lists/actions";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInPick } from "../../../app/shared/projects";
@@ -43,7 +42,7 @@ import { Field, Link, type Named, named, partsOf, st as cs, Tile } from "../comp
 import { type Command, Commands, Mentions, OVERNIGHT, useCommands, useMenu, usePlaced } from "../compose/Menus";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
-import { type Attachment, canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
+import { type Attachment, canned, forMac, newId, pasteClipboard, type Picked, sayProblem } from "../compose/state";
 import { computers, lists, showProject } from "../mac/mac";
 import { color, fontWeight, opacity, space, text, touch, tracking } from "../theme";
 import { useStartAgent } from "./agent";
@@ -107,8 +106,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   };
   const draftNow = (): Draft => ({ parts: [...partsOf(words$.current, named$.current), ...files$.current.chips], attachmentIds: readyNow() });
   // A start refused while New chat was closed says why once it opens.
-  const [error, setError] = useState<string | null>(() => drafts.givenError(key));
-  useEffect(() => { if (error && error !== NOT_CONNECTED) say(error); }, [error]);
+  useEffect(() => sayProblem(drafts.givenError(key)), [drafts, key]);
   // Starts on their way or unsettled, kept per Mac under this draft's key as the desktop keeps them (uncertain.ts),
   // Rust's book's ones coming in with the draft's read: each with Try again (the same command, the same ids) and
   // Discard, the field free meanwhile [C65].
@@ -148,7 +146,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
       named$.current = [...back.parts.filter(named), ...named$.current];
       put(next, { chips: [...theirs.chips, ...files$.current.chips], ids: [...new Set([...theirs.ids, ...files$.current.ids])] });
       fileStore.restore(HOME_DRAFT, theirs.ids);
-      if (back.error) setError(back.error);
+      sayProblem(back.error);
       return draftNow();
     });
     releaseDraft.current = release;
@@ -196,7 +194,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     void signed(["projects", "set", project, "--work-in", pick.arg]).then((reply) => {
       if (reply.ok) return showProject(pk, project, { work_in: reply.project.work_in, work_in_worktree: reply.project.work_in_worktree });
       setPicked((now) => (now === mine ? null : now));
-      setError(`Couldn't save where this project's chats work: ${failure(reply)}`);
+      sayProblem(`Couldn't save where this project's chats work: ${failure(reply)}`);
     });
   };
   const PLACES = Object.keys(WORK_IN_WORDS) as WorkIn[];
@@ -227,10 +225,10 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(HOME_DRAFT, each, choice?.provider));
   useImagePaste(focused, (picked) => add([picked]));
   const photos = () => {
-    void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
+    void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => sayProblem("Couldn't open your photos"));
   };
   const documents = () => {
-    void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
+    void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => sayProblem("Couldn't open Files"));
   };
   const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
   const showProjectPicker = Boolean(project || folder || byName.length);
@@ -245,9 +243,8 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
       const next = at === null ? undefined : local[at];
       if (!next || !project || next === repo?.current) return;
       setSwitching(next);
-      setError(null);
       void signed(["source", "--project", project, "switch", next]).then((reply) => {
-        if (!reply.ok) return (setSwitching(null), setError(failure(reply)));
+        if (!reply.ok) return (setSwitching(null), sayProblem(failure(reply)));
         void run(["projects", "branches", project]).then((fresh) => (fresh.ok && setRepo(fresh.repo), setSwitching(null)));
       });
     });
@@ -266,11 +263,10 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     const sentFiles = readyNow();
     if (submitted.current || (!message && !withFiles) || !choice || accountBlocked || localHolder) return;
     // The Mac reads words that start with `--` as a flag, so it refuses them.
-    if (message.startsWith("--")) return (haptic.warning(), setError("A message can't start with --"));
+    if (message.startsWith("--")) return (haptic.warning(), sayProblem("A message can't start with --"));
     submitted.current = true;
     releaseDraft.current();
     haptic.light();
-    setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
     const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(parts ? ["--parts", parts] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project || isFolderProject ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
@@ -341,7 +337,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   /** A `/` or + pick: /overnight turns the page's on or off; an instant one needs a chat, as the desktop's; any other goes in as its chip. */
   const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
     if (command.id === OVERNIGHT.id) return (replace(""), setOvernight(!overnight));
-    if (command.instant) return (replace(""), setError("Send a message before compacting."));
+    if (command.instant) return (replace(""), sayProblem("Send a message before compacting."));
     put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
   };
   const under = useUnderSheet();
