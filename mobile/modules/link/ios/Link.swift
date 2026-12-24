@@ -225,6 +225,23 @@ final class Channel {
         try write(Array(plain))
     }
 
+    private var report: NWConnection.PendingDataTransferReport?
+    /// Bytes put on the network since the last call (0 at the first), resends left out. Not `.contentProcessed`: that is
+    /// told as the socket's buffer takes bytes, so it stands still while a full buffer drains.
+    func sent() async -> Int {
+        let last = writeLock.withLock { () -> NWConnection.PendingDataTransferReport? in
+            defer { report = conn.startDataTransferReport() }
+            return report
+        }
+        guard let last else { return 0 }
+        return await withCheckedContinuation { done in
+            last.collect(queue: queue) {
+                let path = $0.aggregatePathReport
+                done.resume(returning: Int(clamping: path.sentTransportByteCount) - Int(clamping: path.retransmittedTransportByteCount))
+            }
+        }
+    }
+
     func close() { conn.cancel() }
 
     /// Reads until the stream ends, once `onData` and `onClosed` are set; a failed write or `close` ends it too.

@@ -226,13 +226,19 @@ function make(pk: string) {
       const relay = ways.get()[pk]?.via === "relay";
       // A ping queued behind an upload needs the full timeout even on a healthy relay.
       const timeout = relay && !race && !pending.size ? 4000 + Math.random() * 1000 : 10_000;
+      // Whether more than `min` upload bytes left the phone since the last call: the ping only waits behind them. A dead
+      // Direct link still puts out up to 28 KB of probes in 10 s.
+      const uploading = (min: number) => Promise.resolve(Link.sent?.(pk)).then((n = 0) => n > min, () => false);
+      void uploading(0);
       checking = !!race;
-      if (race) setTimeout(() => silent() && race(silent), 1500);
+      if (race) setTimeout(async () => silent() && !(await uploading(8192)) && silent() && race(silent), 1500);
       try {
-        request({ op: "hello", proto: PROTO, build: Link.build, ping: true }, (r) => {
+        request({ op: "hello", proto: PROTO, build: Link.build, ping: true }, async (r) => {
+          if (!current()) return;
+          const alone = r.error === "timeout" && silent() && !(await uploading(32_768)) && silent();
           if (!current()) return;
           checking = false;
-          if (r.ok || (r.error === "timeout" && !silent())) {
+          if (r.ok || (r.error === "timeout" && !alone)) {
             alive();
             for (const done of [...waiters]) done(true);
           } else {

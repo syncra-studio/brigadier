@@ -75,6 +75,8 @@ declare class Link extends NativeModule<{
   write(mac: string, b64: string): void;
   /** Plain bytes into `mac`'s stream directly over JSI. */
   writeBytes?(mac: string, data: Uint8Array): void;
+  /** Bytes `mac`'s stream put on the network since the last call, 0 at the first (undefined on a build from before it). */
+  sent?(mac: string): Promise<number>;
   close(mac: string): void;
   /** U's public key (SEC1, base64). */
   key(): Promise<string>;
