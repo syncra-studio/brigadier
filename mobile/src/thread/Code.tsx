@@ -42,7 +42,8 @@ export function CodeBlock({ code, language, title, keep, live, line, reply = fal
   const paged = full && page && asked;
   const prose = isProse(language);
   const count = code.split("\n").length;
-  const long = !full && count > LONG_LINES;
+  // Folded sooner while it's written, or it would grow past the fold and drop back.
+  const long = !full && count > (live ? FOLDED_LINES : LONG_LINES);
   // While it streams, the fold keeps to its newest lines so the writing stays in view; settled, to its first.
   const tail = long && !open && live;
   const shown = long && !open ? foldedCode(code, FOLDED_LINES, tail) : code;
@@ -54,15 +55,16 @@ export function CodeBlock({ code, language, title, keep, live, line, reply = fal
     return shown;
   }, [html, prefix, shown]);
   const at = line && line <= count && open ? line : 0;
+  // Inside what scrolls sideways, or a drag there would end as a press.
   const body = (
-    <>
+    <Pressable disabled={!reply} accessible={false} onPress={() => setBig(true)} style={st.pre}>
       {at ? <View pointerEvents="none" style={[st.mark, { top: (at - 1) * LINE_HEIGHT }]}><InView>{null}</InView></View> : null}
       <Text style={st.code} selectable>{drawn}</Text>
-    </>
+    </Pressable>
   );
   const icon = (title && FENCE_ICONS[language]) || Code;
   const name = title ?? languageName(language);
-  const pre = (prose || wrap) && !at ? <View style={st.pre}>{body}</View> : <ScrollView horizontal contentContainerStyle={st.pre}>{body}</ScrollView>;
+  const pre = (prose || wrap) && !at ? body : <ScrollView horizontal contentContainerStyle={st.wide}>{body}</ScrollView>;
   const tools = (
     <>
       {!prose && !at && !paged ? (
@@ -101,10 +103,10 @@ export function CodeBlock({ code, language, title, keep, live, line, reply = fal
           {!reply ? tools : opens ? <FullButton onPress={() => setBig(true)} /> : !live ? <CopyButton text={code} copied={copyWords(true)} size="bar" /> : null}
         </View>
       </View>
-      <Pressable disabled={!reply} accessible={false} onPress={() => setBig(true)}>
+      <View>
         {pre}
         {long && !open ? <View pointerEvents="none" style={[st.fade, tail && st.fadeTop]} /> : null}
-      </Pressable>
+      </View>
       {long && !reply ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={st.fold}>
           <RowIcon icon={open ? ChevronUp : ChevronDown} size={13} />
@@ -151,7 +153,8 @@ const st = StyleSheet.create({
   lines: { fontSize: 13, color: color.mutedForeground },
   end: { marginStart: "auto" },
   buttons: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  pre: { minWidth: "100%", paddingHorizontal: space(4), paddingBottom: space(3) },
+  wide: { minWidth: "100%" },
+  pre: { flexGrow: 1, paddingHorizontal: space(4), paddingBottom: space(3) },
   code: { fontSize: 13, lineHeight: LINE_HEIGHT, fontFamily: mono, color: color.chatForeground },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: space(11.5), experimental_backgroundImage: `linear-gradient(to top, ${color.codeCard}, transparent)` },
   fadeTop: { top: 0, bottom: undefined, experimental_backgroundImage: `linear-gradient(to bottom, ${color.codeCard}, transparent)` },

@@ -5,6 +5,7 @@ import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { DRAW_WORDS as D } from "../../../app/shared/draw";
 import { Expand } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
+import { MaskedView } from "../compose/motion";
 import { Sheet } from "../sheets/Sheet";
 import { color, space } from "../theme";
 
@@ -27,10 +28,10 @@ export function Cut({ tall = false, foot, children }: { tall?: boolean; foot: (c
   const [cut, setCut] = useState(tall);
   return (
     <View>
-      <View style={st.cut}>
+      {/* Masked, not painted over: the ground behind is a gradient. */}
+      <MaskedView style={st.cut} maskElement={<View style={[st.mask, cut && st.fade]} />}>
         <View onLayout={({ nativeEvent }: LayoutChangeEvent) => setCut(nativeEvent.layout.height > HIGH)}>{children}</View>
-        {cut ? <View pointerEvents="none" style={st.fade} /> : null}
-      </View>
+      </MaskedView>
       {foot(cut)}
     </View>
   );
@@ -38,6 +39,8 @@ export function Cut({ tall = false, foot, children }: { tall?: boolean; foot: (c
 
 const st = StyleSheet.create({
   tools: { flexDirection: "row", justifyContent: "flex-end", gap: space(2) },
-  cut: { maxHeight: HIGH, overflow: "hidden" },
-  fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: space(11.5), experimental_backgroundImage: `linear-gradient(to top, ${color.background}, transparent)` },
+  // `scroll` clips as `hidden` does, and lets what is in it keep its whole height, or it would shrink to fit and look whole.
+  cut: { maxHeight: HIGH, overflow: "scroll" },
+  mask: { flex: 1, backgroundColor: color.foreground },
+  fade: { backgroundColor: "transparent", experimental_backgroundImage: `linear-gradient(to top, transparent, ${color.foreground} ${space(11.5)}px)` },
 });

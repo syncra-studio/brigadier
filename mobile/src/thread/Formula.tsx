@@ -7,7 +7,7 @@ import { copyWords } from "../../../app/shared/code";
 import { textOf } from "../../../app/shared/markdown";
 import { displaySource, mathOf } from "../../../app/shared/math";
 import { CopyButton } from "../Button";
-import { color, mono, space } from "../theme";
+import { color, mono, space, touch } from "../theme";
 import { Cut, Full, FullButton, HIGH } from "./Full";
 import { Depth, elements, holdsLink, Look, tagOf } from "./markdown-tree";
 import { drawTex, type Drawn } from "./tex";
@@ -105,7 +105,7 @@ export function DisplayFormula({ tex, live }: { tex: string; live: boolean }) {
 const st = StyleSheet.create({
   // The room a short one takes, the same while it's written.
   display: { minWidth: "100%", minHeight: space(12), paddingVertical: space(1), alignItems: "center", justifyContent: "center" },
-  foot: { alignItems: "flex-end", justifyContent: "center", height: space(9) },
+  foot: { alignItems: "flex-end", justifyContent: "center", height: touch },
   coming: { fontSize: 13, color: color.mutedForeground },
   source: { fontSize: 15, lineHeight: 20, fontFamily: mono, color: color.chatForeground },
 });

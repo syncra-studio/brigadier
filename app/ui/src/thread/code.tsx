@@ -61,7 +61,8 @@ export function CodeBlock({
   const frame = LOOKS[look];
   const [open, setOpen] = useKept(keep);
   const count = code.split("\n").length;
-  const long = count > LONG_LINES;
+  // Folded sooner while it's written, or it would grow past the fold and drop back.
+  const long = count > (live ? FOLDED_LINES : LONG_LINES);
   // Folded, only the lines on show are drawn and coloured, so a huge block costs no more than a short one; while
   // find searches, all of them, cut to the fold, so they are found (find.tsx opens it to go to one).
   const searched = useFindSearching();

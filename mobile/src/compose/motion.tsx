@@ -61,7 +61,7 @@ export function usePulse() {
 }
 
 // Its own types don't fit this React Native's.
-const MaskedView = Masked as unknown as ComponentType<ViewProps & { maskElement: ReactElement }>;
+export const MaskedView = Masked as unknown as ComponentType<ViewProps & { maskElement: ReactElement }>;
 
 /**
  * Words something is under way behind ("Optimizing context…"), as the desktop's `shimmer`: a band of light crosses them
