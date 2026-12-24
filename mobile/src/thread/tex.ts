@@ -69,7 +69,13 @@ export function svgOf(tex: string, display: boolean): { svg: string; width: numb
     const plain = svg
       .replace(/^<svg[^>]*?( viewBox="[^"]*")[^>]*>/, "<svg$1>")
       .replace(/ data-[\w-]+="[^"]*"/g, "")
-      .replace(/ class="mjx-(\w+)"/g, (_, line: string) => ` fill="none" stroke-width="70"${STROKES[line] ?? ""}`);
+      .replace(/ class="mjx-(\w+)"/g, (_, line: string) => ` fill="none" stroke-width="70"${STROKES[line] ?? ""}`)
+      // The middle of a stretched bracket, brace or arrow: react-native-svg misplaces an svg within an svg.
+      .replace(/(?<=.)<svg ([^>]*)>(.*?)<\/svg>/g, (_, list: string, inside: string, at: number) => {
+        const of = (name: string) => new RegExp(`(?:^| )${name}="([^"]*)"`).exec(list)?.[1] ?? "0";
+        const [x = 0, y = 0, w = 0, h = 0] = of("viewBox").split(" ").map(Number);
+        return `<clipPath id="c${at}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath><g transform="translate(${Number(of("x")) - x},${Number(of("y")) - y})" clip-path="url(#c${at})">${inside}</g>`;
+      });
     return { svg: plain, width, height, depth: top + height };
   } catch {
     return null;
