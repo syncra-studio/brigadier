@@ -106,18 +106,22 @@ impl Named {
                 depth += (c == '(') as i32 - (c == ')') as i32;
                 depth < 0
             });
+            // Shown as code, it's an example of a link: passed over with the rest of its code.
+            let code = (before.rfind('`')).filter(|_| before.matches('`').count() % 2 == 1);
+            if let Some((open, close)) = code.zip(target.find('`')) {
+                self.plain(&before[..open]);
+                text = &target[close + 1..];
+                continue;
+            }
             let Some(end) = end else { break };
             let open = before.rfind('[').unwrap_or(at);
-            // Shown as code, it's an example of a link.
-            if before.matches('`').count() % 2 == 0 {
-                let words = before.get(open + 1..).unwrap_or("").replace(['`', '*'], "");
-                let target = target[..end].trim();
-                let target = match target.strip_prefix('<').and_then(|t| t.split_once('>')) {
-                    Some((target, _)) => target,
-                    None => target.split(" \"").next().unwrap_or(target),
-                };
-                self.add(target, words.trim());
-            }
+            let words = before.get(open + 1..).unwrap_or("").replace(['`', '*'], "");
+            let link = target[..end].trim();
+            let link = match link.strip_prefix('<').and_then(|t| t.split_once('>')) {
+                Some((link, _)) => link,
+                None => link.split(" \"").next().unwrap_or(link),
+            };
+            self.add(link, words.trim());
             self.plain(&before[..open]);
             text = &target[end + 1..];
         }
@@ -167,8 +171,8 @@ fn edits<'a>(rows: &[&'a Value]) -> Vec<&'a Value> {
 }
 
 /// The files it made, and the site its reply gives: those a step wrote are `made`, one only named
-/// may be older than the turn.
-fn results(edits: &[&Value], named: &Named) -> Vec<Value> {
+/// may be older than the turn, which began at `since`.
+fn results(edits: &[&Value], named: &Named, since: u64) -> Vec<Value> {
     let mut out: Vec<Value> = vec![];
     let mut seen = BTreeSet::new();
     for path in edits.iter().filter_map(|c| c["path"].as_str()) {
@@ -186,7 +190,7 @@ fn results(edits: &[&Value], named: &Named) -> Vec<Value> {
     for path in &named.files {
         // One its steps edited was judged above.
         if !seen.iter().any(|s| names(s, path)) && !out.iter().any(|r| r["path"] == path.as_str()) {
-            out.push(json!({"path": path}));
+            out.push(json!({"path": path, "since": since}));
         }
     }
     if let Some((url, _)) = named.links.iter().find(|(url, _)| local(url)) {
@@ -243,15 +247,22 @@ impl Thread {
             return vec![];
         }
         // What a search or a fetch said of each page; an earlier turn's counts for a link given again.
-        let known: Vec<&Value> = (self.items.iter().rev().take(BACK))
-            .flat_map(|r| list(&r["pages"]))
+        let before = || {
+            let rows = self.items.iter().rev().take(BACK);
+            rows.flat_map(|r| std::iter::once(r).chain(list(&r["log"])))
+        };
+        let known: Vec<&Value> = before().flat_map(|r| list(&r["pages"])).collect();
+        let fetched: BTreeSet<&str> = before()
+            .filter(|r| r["step"] == "web" && r["progress"] != "failed")
+            .filter_map(|r| r["input"].as_str().filter(|url| web(url)).map(page))
             .collect();
         let of = |url: &str| -> Vec<&Value> {
             let same = |p: &&&Value| p["url"].as_str().is_some_and(|u| page(u) == page(url));
             known.iter().filter(same).copied().collect()
         };
         let online = looked().next().is_some();
-        let cited = links().filter(|(url, _)| online || !of(url).is_empty());
+        let cited =
+            links().filter(|(url, _)| online || fetched.contains(page(url)) || !of(url).is_empty());
         let all = cited
             .map(|(url, words)| (url.as_str(), words.as_str(), true))
             .chain(opened.iter().map(|url| (*url, "", false)));
@@ -283,20 +294,26 @@ impl Thread {
         out
     }
 
-    /// The files a step of the subagent at row `at` changed, never their diffs: its turn counts
-    /// them with its own.
-    pub(super) fn sub_changed(&mut self, at: usize, item: &Value) {
+    /// The files a step of the subagent at row `at` changed, and the pages it found, for its turn to
+    /// count with its own: never a diff or a snippet, as the row is sent again on each step.
+    pub(super) fn sub_made(&mut self, at: usize, item: &Value) {
         let row = &mut self.items[at];
         let id = [&row["id"], &item["id"]].map(|v| v.as_str().unwrap_or(""));
         let id = id.join(":");
         let files: Vec<Value> = list(&item["changes"])
             .map(|c| json!({"path": c["path"], "change": c["change"], "added": c["added"], "removed": c["removed"]}))
             .collect();
+        let pages: Vec<Value> = list(&item["pages"])
+            .map(|p| json!({"url": p["url"], "title": p["title"], "opened": p["opened"]}))
+            .collect();
         let mut log = row["log"].as_array_mut().into_iter().flatten();
-        if let Some(step) = log.find(|s| s["id"] == id.as_str())
-            && !files.is_empty()
-        {
-            step["changes"] = files.into();
+        let Some(step) = log.find(|s| s["id"] == id.as_str()) else {
+            return;
+        };
+        for (k, found) in [("changes", files), ("pages", pages)] {
+            if !found.is_empty() {
+                step[k] = found.into();
+            }
         }
     }
 
@@ -317,7 +334,9 @@ impl Thread {
         let named = Named::of(&reply.unwrap_or_default());
         let rows: Vec<&Value> = rows.iter().map(|&at| &self.items[at]).collect();
         let edits = edits(&rows);
-        let results = results(&edits, &named);
+        // Its clock skips the idle gaps between wakes; a file's date doesn't.
+        let idle: u64 = o.idle.iter().map(|&(a, b)| b.saturating_sub(a)).sum();
+        let results = results(&edits, &named, o.started.saturating_sub(idle));
         let fields = [
             ("changes", self.changed(o, &edits, &results)),
             ("sources", Some(self.drew_on(&rows, &named).into())),

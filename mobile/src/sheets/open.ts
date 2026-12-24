@@ -1,6 +1,7 @@
 // The open thread's sheet, apart from the sheets themselves so a row can open one without importing them all.
 import type { Draft } from "../../../app/shared/draft";
 import type { Pr } from "../../../app/shared/rows";
+import type { PageSource } from "../../../app/shared/session/sources";
 import { store } from "../../../app/shared/store";
 import type { Power } from "../powers/powers";
 import type { Lost } from "../rewind/Rewind";
@@ -12,7 +13,7 @@ export type Open =
   | { kind: "notes"; note?: string; fromTabs?: boolean }
   | { kind: "files"; file?: string; at?: string; mac?: string; fromTabs?: boolean }
   | { kind: "background" | "plan" | "terminals" | "prs"; fromTabs?: boolean }
-  | { kind: "sources"; turn?: string; fromTabs?: boolean }
+  | { kind: "sources"; reply?: readonly PageSource[]; fromTabs?: boolean }
   | { kind: "tabs" | "servers" }
   | { kind: "screen"; tab: string }
   | { kind: "device"; device?: string; tab?: string; fromTabs?: boolean }

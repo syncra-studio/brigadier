@@ -216,7 +216,7 @@ export function AssistantMessage({ item, turn, final }: { turn?: Turn; item: Pic
 /** Under a finished answer, as the desktop's: what its turn made, then its time, Copy, Fork from here (`at`, its turn), Save as note and its sources. */
 export function AnswerMarks({ time, text: words, at, turn }: { time?: number; text: string; at: string; turn?: Turn }) {
   const { id } = useThreadSession();
-  const sources = turn?.sources?.length ?? 0;
+  const sources = turn?.sources ?? [];
   const marks = (
     <View style={st.marks}>
       {time !== undefined && <Text style={[st.time, st.stamp, { color: color.faintForeground }]}>{sentAt(time)}</Text>}
@@ -227,7 +227,7 @@ export function AnswerMarks({ time, text: words, at, turn }: { time?: number; te
         </ToggleIconButton>
       ) : null}
       <SaveAsNote text={words} />
-      {id && sources > 0 ? <DialogButton title={sourcesWords(sources)} variant="link-blue" size="inline" onPress={() => sheet.set({ id, kind: "sources", turn: at })} /> : null}
+      {id && sources.length > 0 ? <DialogButton title={sourcesWords(sources.length)} variant="link-blue" size="inline" onPress={() => sheet.set({ id, kind: "sources", reply: sources })} /> : null}
     </View>
   );
   if (!turn?.results?.length && !turn?.changes) return marks;

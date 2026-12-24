@@ -64,7 +64,7 @@ export function MadeCard({ keep, made: { results = [], changes } }: { keep: stri
           <MadeRow
             icon={Compare}
             name={`Changed ${plural(changes.files, "file")}`}
-            end={<Counts added={changes.added ?? 0} removed={changes.removed ?? 0} />}
+            end={changes.added !== null && changes.removed !== null && <Counts added={changes.added} removed={changes.removed} />}
             onPress={opens ? () => sheet.set({ id, kind: "changes", scope: changes.scope }) : undefined}
           />
         )}

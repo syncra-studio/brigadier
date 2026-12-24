@@ -5,7 +5,7 @@ use crate::sessions::servers::{addresses, answers, origin};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The results of a page's `turns` made live, in place; a turn left with none has no `results`.
 pub fn live(data: &Path, owner: &str, page: &mut Value) {
@@ -22,7 +22,7 @@ pub fn live(data: &Path, owner: &str, page: &mut Value) {
     };
     let mut up: HashMap<String, bool> = HashMap::new();
     for turn in turns.iter_mut().filter(|t| t["results"].is_array()) {
-        let began = turn["startedAt"].as_u64().unwrap_or(0);
+        let ended = turn["endedAt"].as_u64().unwrap_or(u64::MAX);
         let mut seen = BTreeSet::new();
         let mut kept = vec![];
         for result in turn["results"].as_array().into_iter().flatten() {
@@ -40,11 +40,21 @@ pub fn live(data: &Path, owner: &str, page: &mut Value) {
             let Ok(meta) = std::fs::metadata(at) else {
                 continue;
             };
-            // One the reply only names is its work if it was written since the turn began.
-            let written = meta.modified().ok();
-            let written = written.and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            let written = written.map_or(0, |d| d.as_millis() as u64);
-            if meta.is_file() && (result["made"] == true || written >= began) && seen.insert(at) {
+            // One the reply only names is its work if it was made or last written during the turn.
+            let since = result["since"].as_u64().unwrap_or(0);
+            let within = |t: SystemTime| {
+                let at = t
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64);
+                (since..=ended).contains(&at)
+            };
+            let own = || {
+                [meta.created(), meta.modified()]
+                    .into_iter()
+                    .flatten()
+                    .any(within)
+            };
+            if meta.is_file() && (result["made"] == true || own()) && seen.insert(at) {
                 kept.push(hit.clone());
             }
         }
