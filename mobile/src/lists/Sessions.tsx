@@ -5,7 +5,9 @@ import { useHeaderHeight } from "@react-navigation/elements";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { begun, listedIn, needsYou } from "../../../app/shared/rows";
-import { deleteAsk, laidOver } from "../../../app/shared/session/actions";
+import { answering } from "../../../app/shared/cards-state";
+import { closed, deleteAsk, laidOver } from "../../../app/shared/session/actions";
+import { answeredRow } from "../../../app/shared/sidebar";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat } from "../../../app/ui/src/icons";
@@ -24,12 +26,12 @@ import type { At as SettingsAt } from "../settings/Settings";
 import { Notes } from "../sheets/Notes";
 import { starts } from "../start/starting";
 import { color, opacity, space } from "../theme";
-import { actionsOf, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone } from "./actions";
+import { actionsOf, archiveFilter, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone, restoreRows } from "./actions";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Group, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
 import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
-import { ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
+import { ArchiveMenu, cardAnswered, ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { standingOf } from "./standing";
@@ -88,7 +90,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const [overlayRev, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     const offs = pcs.flatMap((each) => [actionsOf(each.pk).queues.subscribe(redraw), forMac(each.pk).uncertain.subscribe(redraw)]);
-    offs.push(starts.subscribe(redraw), goneNow.subscribe(redraw));
+    offs.push(starts.subscribe(redraw), goneNow.subscribe(redraw), answering.subscribe(redraw));
     return () => offs.forEach((off) => off());
   }, [connected]);
   useEffect(() => pcs.forEach((each) => (actionsOf(each.pk).caught(all[each.pk]?.rows), pruneGone(each.pk, all[each.pk]?.rows))), [all, connected]);
@@ -110,7 +112,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         if (gone.has(`${pk}:${row.id}`)) continue; // Deleting: gone from the list at once, as Rust's row will be [D35].
         // A chat just started works from its first row, before its message is in Rust's log.
         const start = starts.get().get(row.id);
-        out.push(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row));
+        out.push(answeredRow(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row), cardAnswered));
       }
     }
     return out;
@@ -122,6 +124,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
 
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const [dockOpen, setDockOpen] = useState(false);
+  const archive = useSyncExternalStore(archiveFilter.subscribe, archiveFilter.get);
   const liveOpen = useSyncExternalStore(openLive.subscribe, openLive.get);
 
   const navigation = useNavigation();
@@ -146,14 +149,11 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       return next;
     });
   }, []);
-  const archivePicked = async () => {
-    const selected = [...(picked?.values() ?? [])];
+  const first = picked?.values().next().value;
+  const pickedClosed = first && closed(first);
+  const archivePicked = () => {
     setPicked(null);
-    const byMac = [...new Set(selected.map((row) => row.mac))];
-    for (let i = 0; i < byMac.length; i++) {
-      const mac = byMac[i]!;
-      archiveRows(selected.filter((row) => row.mac === mac), mac, i > 0);
-    }
+    (pickedClosed ? restoreRows : archiveRows)([...(picked?.values() ?? [])]);
   };
   const deleteNext = useRef<Listed[]>([]);
   const sent = useRef<Promise<unknown>>(Promise.resolve()); // The delete the next Mac's confirm waits for.
@@ -192,8 +192,8 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
 
   const layoutParams: LayoutParams = useMemo(() => ({
     pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, everyProjects: every.projects, spaces, folders: spaceFolders,
-    connectedSet, openLive: liveOpen, expandedGroups, dockOpen, needle, hits, ready,
-  }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, needle, hits, ready]);
+    connectedSet, openLive: liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready,
+  }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready]);
 
   const meta = useMemo(() => buildSlides(layoutParams), [layoutParams]);
   const { projectOf, byName, onTwo, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
@@ -335,8 +335,8 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         maxToRenderPerBatch={10}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        renderSectionHeader={({ section: { title, open, noFold } }: { section: Section }) =>
-          title ? <SectionHeader title={title} open={open} noFold={noFold} onToggle={() => (haptic.soft(), setDockOpen(!dockOpen))} /> : null
+        renderSectionHeader={({ section: { title, open, noFold, archive } }: { section: Section }) =>
+          title ? <SectionHeader title={title} open={open} noFold={noFold} trailing={archive && <ArchiveMenu of={archive} onSelect={(rows) => (haptic.select(), setPicked(new Map(rows.map((row) => [`${row.mac}:${row.id}`, row]))))} />} onToggle={() => (haptic.soft(), setDockOpen(!dockOpen))} /> : null
         }
         ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? (hushed ? undefined : <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>)) : undefined}
         renderItem={({ item }) =>
@@ -388,7 +388,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
                 onOpen={onOpen}
                 onFork={onFork} projectSettings={projectSettings}
                 picked={picked?.has(`${item.row.mac}:${item.row.id}`)}
-                pick={pick}
+                pickedClosed={pickedClosed} pick={pick}
               />
             </View>
           )
@@ -437,9 +437,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       )}
       {picked ? (
         <ListActionBar
-          pickedCount={picked.size}
+          pickedCount={picked.size} archived={pickedClosed}
           onDone={() => setPicked(null)}
-          onArchive={() => void archivePicked()}
+          onArchive={[...picked.values()].some((row) => row.archived || !closed(row)) ? archivePicked : undefined} // What a failed delete left has no Unarchive.
           onDelete={() => deletePicked()}
         />
       ) : !needle ? (

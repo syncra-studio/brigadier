@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { laidOver, sessionActions } from "../../../shared/session/actions";
+import { answeredRow } from "../../../shared/sidebar";
 import { sentRows } from "../../../shared/session/sent-row";
 import { showToast } from "../components/toast";
 import { ask } from "../daemon";
@@ -23,13 +24,7 @@ const moving = sentRows(goingOf);
 export const sendDropped = moving.dropped;
 
 /** Answering a session's waiting cards moves it out of Needs you at once until Rust catches up. */
-function overlayRow(row: SessionRow): SessionRow {
-  const moved = moving.of(row);
-  if (moved.mark === "needs" && moved.state === "waiting_answer" && !moved.workerNeeds && hasAnsweredCards(moved.id)) {
-    return { ...moved, mark: "working" };
-  }
-  return moved;
-}
+const overlayRow = (row: SessionRow): SessionRow => answeredRow(moving.of(row), (moved) => hasAnsweredCards(moved.id));
 
 /** The rows as they show: Rust's, with each action still going laid over in order, and a send or answer on its way. */
 export function useShown(list: SessionRow[] | undefined): SessionRow[] | undefined {
