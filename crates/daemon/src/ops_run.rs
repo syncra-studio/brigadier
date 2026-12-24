@@ -153,7 +153,10 @@ pub(super) fn execute(
                 row.is_some_and(|r| super::switch::due(data, &r))
             } =>
         {
-            let args = [args, &["--behind".into()]].concat();
+            // Before a phone's `--slot <device>`, which its files are found by only as the last pair.
+            let slot = matches!(args, [.., flag, _] if flag == "--slot");
+            let mut args = args.to_vec();
+            args.insert(args.len() - if slot { 2 } else { 0 }, "--behind".into());
             brigadier::run(data, &args)
                 .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
         }
