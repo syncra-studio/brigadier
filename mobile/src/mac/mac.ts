@@ -18,7 +18,7 @@ import { onCard } from "../liveActivity";
 import { keepRoute } from "../pair/pair";
 import { dismissSessionNotifications, forgetPush } from "../push";
 import { onTcp } from "../site/site";
-import { applySide, followSide, isSide, send, side, sideMacNow } from "./side";
+import { applySide, followSide, isSide, send, side, sideMacNow, signedStreams } from "./side";
 
 export { followSide, side, sideOlder } from "./side";
 
@@ -228,9 +228,10 @@ function clearPendingThread() {
   pendingThread = null;
 }
 
-/** Computer `pk` (named `name`) signed in: its lists, and the open thread if it is on it, start again from fresh snapshots. */
+/** Signed in: resume the open thread and this computer's lists. */
 export function start(pk: string, name: string) {
   linkOf(pk).settle();
+  signedStreams.set(pk, linkOf(pk).streamNow());
   if (computers.get()[pk]?.name !== name) put(pk, { name }, false);
   linkOf(pk).onPush((frame) => {
     // A push that can't be applied is asked for again whole, once per push: the list's snapshot, or the thread's.
@@ -253,6 +254,7 @@ export function start(pk: string, name: string) {
 
 /** Computer `pk`'s stream ended: what is shown stays, marked not live (unless its end is hushed), until its next sign-in. */
 export function stop(pk: string) {
+  signedStreams.delete(pk);
   linkOf(pk).onPush(null);
   subOf(pk).n = undefined;
   if (threadMac === pk) {

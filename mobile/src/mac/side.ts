@@ -5,11 +5,13 @@ import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/t
 import { linkOf, macNow } from "../link";
 import { fast, since, snapshot, type Saved } from "./resume";
 
+// A stream can already be shown while connecting. Only start() has seen sign-in finish.
+export const signedStreams = new Map<string, number>();
+
 /** A request to computer `pk`; 0 when it isn't connected, and the next sign-in starts over. */
 export function send(pk: string, req: object, onReply: (f: Frame) => void): number {
   const link = linkOf(pk);
-  // start() resubscribes once signed in. A connecting stream cannot accept an op yet.
-  if (link.streamNow() < 0 || link.shownNow() !== link.streamNow()) return 0;
+  if (link.streamNow() < 0 || signedStreams.get(pk) !== link.streamNow()) return 0;
   try {
     return link.request(req, onReply);
   } catch {

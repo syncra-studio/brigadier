@@ -254,7 +254,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
   };
   // A short, folded page has no scroll gesture to ask for the one above it.
   useEffect(() => {
-    if (ready && fills === false && !hidden && session.before != null && session.after == null) onOlder();
+    if (ready && fills === false && !hidden && session.before != null && session.after == null && historyPage.get() === "idle") earlier();
   }, [ready, fills, hidden, session.before, session.after, onOlder]);
   // The page asked for came in above the first row: its nearest rows show at once, since the list doesn't ask again till its height changes.
   useEffect(() => {
