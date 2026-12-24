@@ -127,8 +127,8 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
                 </DrawBoundary>
               </View>
             </View>
-            {/* Beside the composer, not over the rows: there it would cover what's typed in or pressed. */}
-            {jump && (
+            {/* Beside the composer, not over the rows: there it would cover what's typed in or pressed. Find has its own way on. */}
+            {jump && !find && (
               <SafeAreaView edges={{ bottom: "maximum" }} style={styles.jump}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={() => (haptic.soft(), jump())}>
                   <Glass interactive style={styles.round}>
