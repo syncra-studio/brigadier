@@ -226,12 +226,8 @@ fn resumed(card: &Card) -> io::Result<bool> {
         go::start(job, n);
         return Ok(false);
     }
-    let all: Vec<&str> = (note["offer"]["steps"].as_array().into_iter().flatten())
-        .filter_map(|s| s["id"].as_str())
-        .collect();
-    let left = missing(&job);
-    let end = match left.iter().any(|s| all.contains(&s.0)) {
-        false => {
+    let end = match missing(&job).is_empty() {
+        true => {
             card.while_on(n, |note| {
                 for s in note["offer"]["steps"].as_array_mut().into_iter().flatten() {
                     *s = json!({"id": s["id"], "label": s["label"], "state": "done"});
@@ -239,11 +235,11 @@ fn resumed(card: &Card) -> io::Result<bool> {
             })?;
             Ok((Value::Null, f.done.to_string()))
         }
-        true if f.fields.iter().any(|x| x.kind == "secret") => Err(At::Wrong(format!(
+        false if f.fields.iter().any(|x| x.kind == "secret") => Err(At::Wrong(format!(
             "{} Type the token once more.",
             go::RESTARTED
         ))),
-        true => Err(At::Failed(go::RESTARTED.into())),
+        false => Err(At::Failed(go::RESTARTED.into())),
     };
     go::finish(&job, n, end)?;
     Ok(false)

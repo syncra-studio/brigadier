@@ -29,9 +29,8 @@ fn at(date: &str, time: &str) -> Option<u64> {
     let want = minutes(y, m, d, h, min);
     let seen = |guess: i64| {
         let t = local((guess.max(0) * 60_000) as u64);
-        let year = i64::from(t.tm_year) + 1900;
-        minutes(
-            year,
+        (
+            i64::from(t.tm_year) + 1900,
             i64::from(t.tm_mon) + 1,
             i64::from(t.tm_mday),
             i64::from(t.tm_hour),
@@ -41,9 +40,11 @@ fn at(date: &str, time: &str) -> Option<u64> {
     // The zone's offset there, looked up twice as the clocks may change between the guesses.
     let mut guess = want;
     for _ in 0..2 {
-        guess += want - seen(guess);
+        let (y, m, d, h, min) = seen(guess);
+        guess += want - minutes(y, m, d, h, min);
     }
-    (seen(guess) == want).then(|| (guess * 60_000) as u64)
+    // Its own parts again, so the 31st of February isn't taken for a day in March.
+    (seen(guess) == (y, m, d, h, min)).then(|| (guess * 60_000) as u64)
 }
 
 fn when(values: &Map<String, Value>) -> io::Result<When> {

@@ -246,7 +246,7 @@ fn offered(data: &Path, me: &str, args: &[String]) -> Result<Value, String> {
     if f.setup && steps.is_empty() {
         return say("It's ready, use it now.");
     }
-    if add::there(data, f.id, &target) {
+    if add::there(&job) {
         return Err("The user has it already. Don't offer it.".into());
     }
     if crate::schedules::unattended(data, &chat) || core::overnight::load(&spec.dir).night() {
@@ -377,7 +377,8 @@ fn shown(
         .map(|(id, label)| json!({"id": id, "label": label, "state": "todo"}))
         .collect();
     let mut explain = f.explain.to_string();
-    if steps.iter().any(|s| s["id"] == "android") {
+    // Said even with it there now: it may be gone, and be got again, by the time they accept.
+    if f.id == "sim" && target == "android" {
         explain += " Setting it up accepts Google's licence for its tools: https://developer.android.com/studio/terms";
     }
     json!({

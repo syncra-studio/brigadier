@@ -1,6 +1,6 @@
 //! A setup or suggestion card's button from the phone, always signed afresh. It accepts what the
-//! phone may already change; a sign-in, a download, a permission or another phone stays the
-//! computer's.
+//! phone may already change; a sign-in, a download, a permission, a schedule or another
+//! phone stays the computer's.
 
 use super::allow::{Ctx, Fail, REFUSED, plain};
 use super::fresh::{self, Need};
@@ -28,7 +28,12 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     match card["offer"]["feature"].as_str().ok_or(REFUSED)? {
         "awake" | "browser" | "connectors" => Ok(fresh::power("settings", args)),
         "overnight" => Ok(fresh::power("overnight", args)),
-        "schedule" | "pin" | "folder" | "note" => Ok(fresh::signed(args)),
+        "pin" | "folder" => Ok(fresh::signed(args)),
+        // Only while no link is in its folder, as the phone's own note writes.
+        "note" => {
+            brigadier::own_notes(cx.data, chat, &[]).ok_or(REFUSED)?;
+            Ok(fresh::signed(args))
+        }
         _ => Err(HERE),
     }
 }

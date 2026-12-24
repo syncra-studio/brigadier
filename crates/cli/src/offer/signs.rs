@@ -80,7 +80,13 @@ pub(super) fn signed(job: &Job, item: &Value, acted: bool) -> At {
         None => At::Done,
         Some("cli") => {
             let through = crate::mcp::through::page(data, item);
-            match (through["through"].is_string(), through["failed"].as_str()) {
+            // Said once only, as the page closes the run that failed: kept for the next look.
+            if acted && through["failed"].is_string() {
+                let mut live = job.live.lock().unwrap_or_else(PoisonError::into_inner);
+                live["error"] = through["failed"].clone();
+            }
+            let failed = through["failed"].as_str().or(live["error"].as_str());
+            match (through["through"].is_string(), failed) {
                 (true, _) => At::Done,
                 (_, Some(e)) if acted => At::Failed(e.into()),
                 _ if !acted => At::Todo,

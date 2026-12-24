@@ -24,17 +24,22 @@ pub(super) fn is_page(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
-/// Whether the user has it already, so there's nothing to suggest.
-pub(super) fn there(data: &Path, feature: &str, target: &str) -> bool {
-    match feature {
+fn own(job: &Job) -> &str {
+    job.card.id.trim_start_matches("offer-")
+}
+
+/// Whether the user has it already, not from this card, so there's nothing to add.
+pub(super) fn there(job: &Job) -> bool {
+    let (data, own) = (job.card.data.as_path(), own(job));
+    match job.feature.id {
         "pin" => call(crate::pins::run, data, &["pins"]).is_ok_and(|v| {
             let mut pins = v["pins"].as_array().into_iter().flatten();
-            pins.any(|p| p["url"] == target)
+            pins.any(|p| p["url"] == job.target && p["id"] != format!("pin-{own}"))
         }),
         "folder" => spaces::read(data).is_ok_and(|s| {
             s.folders
                 .iter()
-                .any(|f| f.live == Some(spaces::Live::Pulls))
+                .any(|f| f.live == Some(spaces::Live::Pulls) && f.id != format!("fld-{own}"))
         }),
         _ => false,
     }
@@ -43,7 +48,10 @@ pub(super) fn there(data: &Path, feature: &str, target: &str) -> bool {
 /// Adds it; what Undo needs, null for nothing, and how it went in words.
 pub(super) fn run(job: &Job) -> io::Result<(Value, String)> {
     let (data, chat) = (job.card.data.as_path(), job.card.chat.as_str());
-    let own = job.card.id.trim_start_matches("offer-");
+    if there(job) {
+        return Ok((Value::Null, "It was there already".into()));
+    }
+    let own = own(job);
     let short = &own[..own.len().min(8)];
     match job.feature.id {
         "schedule" => crate::schedules::card::add(data, chat, &format!("sch-{short}"), &job.values),
@@ -84,6 +92,7 @@ pub(super) fn run(job: &Job) -> io::Result<(Value, String)> {
                 job.value("text"),
                 "--base",
                 &base,
+                "--here",
             ];
             let r = call(crate::attach::note::run, data, &args)?;
             // There already: written just before a restart.
@@ -128,15 +137,17 @@ pub(super) fn undo(job: &Job, did: &Value) -> io::Result<()> {
             same
         }
         "note" => {
-            let now = call(crate::attach::note::run, data, &["note", chat, "read", id])?;
-            let gone = now["revision"] == crate::attach::note::revision("");
-            let same = gone || now["revision"] == did["revision"];
-            if same && !gone {
+            // Only in this folder, as a phone's: one moved or deleted since isn't this card's.
+            let note = |verb| {
                 call(
                     crate::attach::note::run,
                     data,
-                    &["note", chat, "delete", id],
-                )?;
+                    &["note", chat, verb, id, "--here"],
+                )
+            };
+            let same = note("read")?["revision"] == did["revision"];
+            if same {
+                note("delete")?;
             }
             same
         }

@@ -142,11 +142,26 @@ pub(super) fn reopen(note: &mut Value, why: Option<String>) {
 type End = Result<Option<(Value, String)>, At>;
 
 fn steps(job: &Job, n: u64) -> End {
-    let note = job.card.now()?;
-    let ids: Vec<String> = (note["offer"]["steps"].as_array().into_iter().flatten())
-        .filter_map(|s| s["id"].as_str().map(String::from))
-        .collect();
-    for id in &ids {
+    let mut at = 0;
+    for (id, label) in job.feature.steps {
+        let note = job.card.now()?;
+        let mut listed = note["offer"]["steps"].as_array().into_iter().flatten();
+        if !listed.any(|s| s["id"] == *id) {
+            // There when the card went up: listed now only if it's gone since.
+            if !setup::applies(id, &job.target) || matches!(setup::check(job, id, false), At::Done)
+            {
+                continue;
+            }
+            let new = json!({"id": id, "label": label, "state": "todo"});
+            if !job.card.while_on(n, |note| {
+                if let Some(all) = note["offer"]["steps"].as_array_mut() {
+                    all.insert(at.min(all.len()), new);
+                }
+            })? {
+                return Ok(None);
+            }
+        }
+        at += 1;
         if !step(job, n, id)? {
             return Ok(None);
         }
