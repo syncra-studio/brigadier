@@ -1,20 +1,20 @@
 // This phone's own notifications: whether iOS shows them, and any computer that couldn't be told where to send them.
 import { useEffect, useSyncExternalStore } from "react";
-import { Linking, View } from "react-native";
+import { Linking, Platform, View } from "react-native";
 import { Bell } from "../../../app/ui/src/icons/settings";
 import { DialogButton } from "../Button";
 import { allowNotices, checkNotices, notices, retryNotices } from "../push";
 import { color } from "../theme";
 import { Row, st } from "./parts";
 
+/** This row's name, and what Settings search finds it by: the computer's own page is "Notifications". */
+export const NOTICE_ROW = `Notifications on this ${Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone"}`;
 const WORDS = {
-  on: { label: "Notifications", line: "On. You hear when work is done or needs you." },
+  on: { label: NOTICE_ROW, line: "On. You hear when work is done or needs you." },
   blocked: { label: "Notifications are off", line: "Turn them on in Settings to hear when work is done or needs you" },
   hidden: { label: "Notifications are allowed but don't show", line: "Turn on Lock Screen, Notification Center or Banners for Brigadier in Settings" },
   unasked: { label: "Notifications aren't on yet", line: "Allow them to hear when work is done or needs you" },
 } as const;
-/** What Settings search finds it by. */
-export const NOTICE_ROW = "Notifications";
 
 export function NoticeRow({ computers }: { computers: Record<string, string> }) {
   const { allowed, failed } = useSyncExternalStore(notices.subscribe, notices.get);

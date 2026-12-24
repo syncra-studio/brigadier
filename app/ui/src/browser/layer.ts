@@ -104,6 +104,7 @@ type Webview = HTMLElement & {
   isCurrentlyAudible?(): boolean;
 };
 
+type PageHold = "agent" | "phone" | "peek" | symbol;
 type Page = {
   id: string;
   element: Webview;
@@ -117,8 +118,7 @@ type Page = {
   /** The element's own methods throw until its first dom-ready, so this follows the events. */
   url: string;
   loading: boolean;
-  /** True while an agent or phone stream needs this hidden page to keep painting. */
-  awake: boolean;
+  awake: Set<PageHold>;
   /** Cancels an in-flight makePage if closePage runs before dom-ready. */
   abort?: () => void;
   /** The page loads so far: an agent's refs and the user's yes hold within one. */
@@ -201,15 +201,16 @@ function need(id: string): Page {
 }
 
 function syncVisibility(page: Page): void {
-  const idleHidden = !page.shown && !page.awake && !page.element.hasAttribute("data-canvas");
+  const idleHidden = !page.shown && !page.awake.size && !page.element.hasAttribute("data-canvas");
   page.element.toggleAttribute("data-idle-hidden", idleHidden);
 }
 
-/** Keeps an off-screen page painting while an agent or mobile live view uses it; idle hidden tabs sleep with visibility:hidden. */
-export function setPageAwake(id: string, awake: boolean): void {
+/** Taking over from an agent releases its hold while the phone still needs the page to paint. */
+export function setPageAwake(id: string, awake: boolean, holder: PageHold): void {
   const page = pages.get(id);
-  if (!page || page.awake === awake) return;
-  page.awake = awake;
+  if (!page || page.awake.has(holder) === awake) return;
+  if (awake) page.awake.add(holder);
+  else page.awake.delete(holder);
   syncVisibility(page);
 }
 
@@ -322,7 +323,7 @@ async function makePage(id: string, url: string, profileId: string, bounds: Brow
   element.setAttribute("partition", await window.brigadierShell.profilePartition(profileId));
   element.setAttribute("allowpopups", "");
   element.dataset.tab = id;
-  const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, hiddenAt: Date.now(), url, loading: true, awake: canvas, generation: 0 };
+  const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, hiddenAt: Date.now(), url, loading: true, awake: new Set(), generation: 0 };
   pages.set(id, page);
   listen(page);
   place(page, bounds);

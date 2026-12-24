@@ -58,13 +58,12 @@ const put = (pk: string, l: Partial<Lists>, save = true) => {
 
 /** The paired computers' lists as last kept on the device, shown not live until each signs in [D98, D108]. */
 export function seed(macs: readonly { pk: string; name: string }[]) {
-  for (const { pk, name } of macs) {
-    if (computers.get()[pk]) continue;
-    void Promise.resolve(restore<Lists>(pk, "lists")).then((saved) => {
-      if (!saved || computers.get()[pk]) return;
-      put(pk, { ...saved, spaces: saved.spaces ?? [], folders: saved.folders ?? [], name, ready: false }, false);
-    });
-  }
+  return Promise.allSettled(macs.map(async ({ pk, name }) => {
+    if (computers.get()[pk]) return;
+    const saved = await restore<Lists>(pk, "lists");
+    if (!saved || computers.get()[pk]) return;
+    put(pk, { ...saved, spaces: saved.spaces ?? [], folders: saved.folders ?? [], name, ready: false }, false);
+  }));
 }
 
 /** Project `id` of computer `pk` shows `change` at once, till the next list push says; returns the undo [D98]. */

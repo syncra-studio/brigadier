@@ -3,8 +3,9 @@ import type { WebContents } from "electron";
 import { AGENT_WORLD, keepAwake, pictureOf } from "./browserAgentSecrets";
 
 type Frame = { op: "frame"; seq: number; w: number; h: number; jpeg: string };
-type Watch = { awake?: ReturnType<typeof setInterval>; dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; ready: Promise<void>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
+type Watch = { awake?: ReturnType<typeof setInterval>; dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; ready: Promise<void>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void>; refresh?: (first: Frame) => Promise<void> };
 const watches = new Map<number, Watch>();
+const watched = new WeakSet<WebContents>();
 const requested = new Map<number, unknown>();
 export const watching = (id: number) => watches.has(id);
 export const stopWatching = async (id: number) => { await watches.get(id)?.end(); };
@@ -43,7 +44,8 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   if (op.op === "screen_ack") {
     if (!old || old.token !== op.token || op.seq !== old.delivered) throw new Error("This live view ended.");
     await old.ready;
-    if (old.frame?.seq === op.seq) {
+    const drawn = old.frame;
+    if (drawn?.seq === op.seq) {
       old.frame = undefined;
       const sessions = old.sessions.splice(0);
       if (old.queued) {
@@ -54,7 +56,9 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
       }
       for (const sessionId of sessions) await guest.debugger.sendCommand("Page.screencastFrameAck", { sessionId });
     }
-    return next(old);
+    const frame = next(old);
+    if (drawn?.seq === 1 && old.next) void old.refresh?.(drawn).catch(() => {});
+    return frame;
   }
   if (op.op !== "screen_watch" || typeof op.token !== "string") throw new Error("Unknown live view call");
   requested.set(guest.id, op.token);
@@ -133,25 +137,27 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   try {
     await guest.debugger.sendCommand("Page.enable");
     await start();
-    // A still tab may never produce a compositor event. Use the desktop's own capture
-    // once, keeping the screencast attached and the next real frame queued as usual.
-    const first = await Promise.race([frame, new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))]);
-    if (first) return first;
-    const capture = pictureOf(guest).then(async (shot) => {
+    const capture = async (drawn?: Frame) => {
+      const shot = await pictureOf(guest);
       // Match the screencast's DIP bounds, including scrollbars. The bitmap is in physical pixels.
       const [width, height] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: "[innerWidth, innerHeight]" }]);
-      if (!watch.next || watch.ended || watch.seq) return frame;
+      if (!watch.next || watch.ended || watch.seq !== (drawn?.seq ?? 0)) return;
       const zoom = guest.getZoomFactor();
       const image = shot.getSize().width > maxWidth ? shot.resize({ width: maxWidth }) : shot;
       const jpeg = image.toJPEG(quality).toString("base64");
+      if (drawn?.jpeg === jpeg && drawn.w === width * zoom && drawn.h === height * zoom) return;
       watch.frame = { op: "frame", seq: ++watch.seq, w: width * zoom, h: height * zoom, jpeg };
       watch.delivered = watch.seq;
       clearTimeout(watch.timer);
       watch.next(watch.frame);
       watch.next = undefined;
-      return frame;
-    });
-    return await Promise.race([frame, capture]);
+    };
+    // A waking tab can send its old surface and then stay still. Check once after its first ack.
+    if (watched.has(guest)) watch.refresh = capture;
+    watched.add(guest);
+    const first = await Promise.race([frame, new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))]);
+    if (first) return first;
+    return await Promise.race([frame, capture().then(() => frame)]);
   } catch (error) {
     await watch.end();
     throw error;

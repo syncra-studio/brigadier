@@ -216,12 +216,19 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         if (current()) setScreen(screenOf(t, spawn.current !== undefined));
       }, 33);
     };
+    // A host killed without an exit record still replays its last start. A restart follows on this watch.
+    let replayEnded = false;
+    const exited = () => {
+      replayEnded = false;
+      spawn.current = undefined;
+      setState("exited");
+    };
     const watch = () => {
       try {
         return request({ op: "terminal", session: term }, (reply) => {
           if (!current()) return;
           if (!reply.ok) setError(reply.error === "not_found" ? TERMINAL_WORDS.gone : refusal(reply));
-          else if (!reply.found) setState("closed");
+          else if (!reply.found) replayEnded ? exited() : setState("closed");
         });
       } catch {
         setError(refusal({ error: "closed" }));
@@ -238,6 +245,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         setError(frame.error === "not_found" ? TERMINAL_WORDS.gone : refusal(frame));
       },
       start: (started, cols, rows) => {
+        if (replayEnded) return exited();
         spawn.current = started;
         setState("live");
         const want = sizeRef.current;
@@ -245,10 +253,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
           void ask({ op: "resize", session: term, spawn: started, cols: want.cols, rows: want.rows }).catch(() => {});
         }
       },
-      exited: () => {
-        spawn.current = undefined;
-        setState("exited");
-      },
+      exited,
       drawn: draw,
     });
     const take = (frame: Frame) => frame.term === term && frames.take(frame);
@@ -264,8 +269,9 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         ? await signed(terminalStart(id, tab, sizeRef.current), undefined, link.pk)
         : answer;
       if (!current()) return;
-      if (reply.ok) frames.open();
-      else setError(refusal(reply));
+      if (!reply.ok) return setError(refusal(reply));
+      replayEnded = reply.live === false;
+      frames.open();
     };
     void attach();
     return () => {

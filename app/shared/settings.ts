@@ -301,6 +301,9 @@ export const otherBrowser = (feature?: string | null) =>
     ? { text: "Agents can open web pages in Brigadier's own browser, beside the chat.", feature, label: "Use Brigadier's browser" }
     : { text: COMPUTER_USE_ROWS.browser.label, feature: "browser-import", label: COMPUTER_USE_WORDS.importSignIns };
 
+/** The Vault page's own line; `encrypted`: how, as each app can say it. */
+export const vaultLine = (encrypted: string) => `Saved logins, browser passwords and secrets, encrypted ${encrypted}. Agents fill them by reference and never see the values.`;
+
 /** The Brigadier Vault page's rows, for the page and for Settings search. */
 export const VAULT_ROWS = {
   use: { label: "Use Brigadier Vault", description: "Let your agent sign in and get work done, without ever seeing your passwords", section: "Vault" },

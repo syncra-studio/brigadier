@@ -59,9 +59,9 @@ export default function App() {
   const [at, setAt] = useState<At>(() => (sample ? sampleAt() : { at: "loading" }));
   // The paired computers, every one kept linked, and what shows and how each stands: for the listeners set up once.
   const kept = useRef<Mac[]>([]);
-  const setMacs = (list: Mac[]) => {
+  const setMacs = async (list: Mac[]) => {
+    await seed(list);
     kept.current = list;
-    seed(list);
     setMacsState(list);
   };
   const atNow = useRef(at);
@@ -202,11 +202,11 @@ export default function App() {
     if (r === "cancelled") return setAt(home());
     try {
       if (typeof r === "string") {
-        if (r === "updatePhone" || r === "updateMac") setMacs(await Link.macs());
+        if (r === "updatePhone" || r === "updateMac") await setMacs(await Link.macs());
         haptic.error();
         return setAt({ at: "notice", problem: r, retry: r === "unreachable" ? () => run(how) : undefined });
       }
-      setMacs(await Link.macs());
+      await setMacs(await Link.macs());
       // A sign-in to it still running no longer counts, and this pairing's stream is on the network there is now.
       Object.assign(of(r.pk), { reaching: of(r.pk).reaching + 1, busy: false, again: false, retryAt: 0, delay: 1000 });
       setStatus((s) => ({ ...s, [r.pk]: "connected" }));
@@ -262,7 +262,7 @@ export default function App() {
       try {
         const list = await Link.macs();
         reconcileShowing(list);
-        setMacs(list);
+        await setMacs(list);
         // Saved lists show at once, and sign in quietly for a while before anything says it is connecting.
         const saved = list.some((mac) => computers.get()[mac.pk]?.rows.length || computers.get()[mac.pk]?.projects.length);
         if (saved) hush(Date.now() + QUIET_MS);
@@ -421,7 +421,7 @@ export default function App() {
     forgetMac(mac.pk);
     forgetLiveActivity(mac.pk);
     if (!list.length) under.current = null;
-    setMacs(list);
+    await setMacs(list);
     reconcileShowing(list);
     setStatus(({ [mac.pk]: _, ...rest }) => rest);
     const next = home(list);

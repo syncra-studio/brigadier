@@ -140,9 +140,9 @@ function Grow({ children }: { children: ReactNode }) {
 }
 
 /** One of the grown line's two controls: its whole face a tap (`label` what VoiceOver reads). */
-export function Chip({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
+export function Chip({ label, minWidth, onPress, children }: { label: string; minWidth?: number; onPress: () => void; children: ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [c.chip, pressed && c.pressed]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [c.chip, { minWidth }, pressed && c.pressed]}>
       {children}
     </Pressable>
   );
