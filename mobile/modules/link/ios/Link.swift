@@ -67,7 +67,9 @@ final class Channel {
             var directLeft = direct.count
             var relaysStarted = relays.isEmpty
             var relayPending = 0
-            let race = recover != nil && saved == nil && relays.count == 1 ? AtomicFlag() : nil
+            var reached = false, limited = false
+            var relayAttempts = 0
+            let race = recover != nil && saved == nil && relays.count == 1 ? RelayRace() : nil
             let until = DispatchTime.now() + 60
             for target in direct {
                 let wait: Double = (!relays.isEmpty && !isTailnet(target)) ? 2.5 : 3.0
@@ -78,15 +80,21 @@ final class Channel {
             func startRelays() {
                 relaysStarted = true
                 for target in relays {
+                    if saved == nil && !RelayRace.allow(target) {
+                        if relayPending == 0 { limited = true }
+                        continue
+                    }
+                    relayAttempts += 1
                     relayPending += 1
                     group.addTask {
                         await dial(target, wait: 8.0, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: false, reuse: saved, race: race)
                     }
                 }
                 // A lost WebSocket upgrade can sit for the full deadline. Leave slow opens alive.
-                if race != nil {
+                if race != nil && relayPending > 0 {
+                    let delay = RelayRace.delay(after: relayAttempts)
                     group.addTask {
-                        try? await Task.sleep(nanoseconds: .random(in: 1_600_000_000...2_400_000_000))
+                        try? await Task.sleep(nanoseconds: delay)
                         return .retry
                     }
                 }
@@ -100,7 +108,6 @@ final class Channel {
                 }
             }
 
-            var reached = false, limited = false
             var seen: Int?, paused: Int?
             while let outcome = try await group.next() {
                 switch outcome {
@@ -131,7 +138,7 @@ final class Channel {
                     if !relaysStarted { startRelays() }
                 case .retry:
                     guard let recover, !group.isCancelled, relayPending > 0, DispatchTime.now() < until,
-                          await recover(), race?.isSet == false else { continue }
+                          await recover(), race?.answered == false else { continue }
                     startRelays()
                 }
             }
@@ -143,7 +150,7 @@ final class Channel {
 
     private static func dial(_ target: String, wait: Double, mac: [UInt8], psk: [UInt8],
                              static key: Curve25519.KeyAgreement.PrivateKey, payload: [UInt8],
-                             ticket: String, isDirect: Bool, reuse: NWConnection? = nil, race: AtomicFlag? = nil) async -> DialOutcome {
+                             ticket: String, isDirect: Bool, reuse: NWConnection? = nil, race: RelayRace? = nil) async -> DialOutcome {
         let relayed = isRelay(target)
         guard let conn = reuse ?? connection(target) else { return .failed(.unreachable, isDirect) }
         let queue = DispatchQueue(label: "sh.brigadier.link")
@@ -152,10 +159,10 @@ final class Channel {
         queue.asyncAfter(deadline: .now() + wait, execute: deadline)
         return await withTaskCancellationHandler {
             do {
-                if Task.isCancelled { throw Failure.unreachable }
+                if Task.isCancelled || race?.join(conn) == false { throw Failure.unreachable }
                 if reuse == nil { try await ready(conn, queue) }
                 // Only the first open socket may send a ticket or begin the handshake.
-                if let race, !race.claim() { throw Failure.closed }
+                if let race, !race.claim(conn) { throw Failure.closed }
                 if relayed { try await hello(conn, ticket) }
                 let noise = try BrigadierNoise(staticKey: key, macKey: mac, psk: psk)
                 put(conn, relayed, try noise.start(payload))
@@ -374,13 +381,6 @@ final class Channel {
         private let lock = NSLock()
         private var value = false
         var isSet: Bool { lock.withLock { value } }
-        func claim() -> Bool {
-            lock.withLock {
-                guard !value else { return false }
-                value = true
-                return true
-            }
-        }
         func set() { lock.withLock { value = true } }
     }
 
