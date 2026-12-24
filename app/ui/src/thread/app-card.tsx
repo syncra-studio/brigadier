@@ -2,13 +2,14 @@ import { type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState
 
 import { APP_WORDS as A, type AppCard, pageAsks } from "../../../shared/app-card";
 import { DRAW_WORDS as D } from "../../../shared/draw";
+import { OFFER_WORDS, useRaise } from "../../../shared/offer-state";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { threadSource } from "../daemon";
 import { Expand } from "../icons";
-import { openSettingsRoute } from "../settings/shell";
+import { daemonRun } from "../session/composer";
 import { speakWith, type Stopped } from "./app-page";
 import { DrawingFrame, Room } from "./drawing-frame";
 import { KeptHold } from "./kept";
@@ -42,14 +43,17 @@ function Page({ item, session, beside, large, onLarge, onlyInline, onOpened, onF
   useEffect(() => {
     if (asking) shrink();
   }, [asking]);
+  const { busy, error, raise } = useRaise(session, daemonRun);
+  // The setup card comes up in the chat, which the large view covers.
   const signIn = () => {
     onLarge(false);
-    openSettingsRoute("plugins");
+    void raise({ feature: "mcp", target: item.server }, () => setStopped(null));
   };
   const why = stopped && (
     <Quiet>
       {stopped === "gone" ? A.gone(item.server) : A.signIn(item.server)}
-      {stopped === "sign-in" && <Button variant="link-blue" size="inline" onClick={signIn}>{A.openSignIn}</Button>}
+      {stopped === "sign-in" && <Button variant="link-blue" size="inline" disabled={busy} onClick={signIn}>{busy ? OFFER_WORDS.checking : A.openSignIn}</Button>}
+      {stopped === "sign-in" && error && <span role="alert" className="text-destructive">{error}</span>}
     </Quiet>
   );
   return (
