@@ -35,6 +35,8 @@
   let fields = {};
   /** The tab picked in each tablist, in the page's order. */
   let tabs = [];
+  /** The same for its buttons' aria-pressed. */
+  let pressed = [];
   let loaded = false;
   let settled = false;
   let locked = false;
@@ -161,6 +163,15 @@
       const changed = all.filter((el, index) => now(el) !== before[index] && (el.type !== "radio" || el.checked));
       for (const el of changed) for (const type of ["input", "change"]) el.dispatchEvent(new Event(type, { bubbles: true }));
     }
+  };
+
+  const presses = () => [...document.querySelectorAll("button[aria-pressed]")];
+  /** Presses what was pressed, so the page's own script follows: first those on, as one of a few lets the others go itself. */
+  const pressAgain = () => {
+    if (!pressed.length || !presses().length) return;
+    const kept = pressed.splice(0);
+    for (const on of ["true", "false"]) kept.forEach((was, at) => was === on && presses()[at]?.ariaPressed !== on && presses()[at]?.click());
+    hideTip();
   };
 
   /** Marks the pictures a press opens. */
@@ -647,6 +658,7 @@
     arrange();
     if (locked) return;
     restore(controls());
+    pressAgain();
     const found = controls();
     for (const [el] of found.values()) {
       // Without a last day, a year takes six digits.
@@ -671,7 +683,7 @@
     for (const name of errors.keys()) if (!found.has(name)) showError(name, [], "");
     for (const [name, each] of extra) values.push({ name, ...each });
     tell("values", { values, valid });
-    const now = JSON.stringify({ fields: { ...state, ...fields }, saved: brigadier.saved, tabs: [...document.querySelectorAll("[role=tablist]")].map((list) => tabsOf(list).findIndex(picked)) });
+    const now = JSON.stringify({ fields: { ...state, ...fields }, saved: brigadier.saved, tabs: [...document.querySelectorAll("[role=tablist]")].map((list) => tabsOf(list).findIndex(picked)), pressed: pressed.length ? pressed : presses().map((el) => el.ariaPressed) });
     if (sent.kept === undefined) sent.kept = now;
     // shortcut: words past the cap aren't kept over a reload; they are still sent.
     if (sent.kept === now || new TextEncoder().encode(now).length > STATE_BYTES) return;
@@ -690,6 +702,7 @@
       fields = kept.fields ?? {};
       brigadier.saved = kept.saved ?? null;
       tabs = Array.isArray(kept.tabs) ? kept.tabs : [];
+      pressed = Array.isArray(kept.pressed) ? kept.pressed : [];
       loaded = true;
     } catch {
       // Not a state of ours: the page starts fresh.
