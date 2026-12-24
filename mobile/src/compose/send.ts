@@ -104,6 +104,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const args = addArgs(message, qid, pulled?.slot, parts, sub.chips);
     const edited = pulled ? ["--edited"] : [];
     const entry = sending.keep(id, { cid: qid, kind: "queue", op: ["queue", id, ...args, ...edited], draft: sub.draft, rev: sub.rev, chips: sub.chips, at: Date.now() });
+    if (entry.offline) return Promise.resolve({ ok: false, offline: true });
     const answered = (reply: Record<string, any>) => {
       sending.answered(run, id, entry, reply);
       if (reply.gone && pulled && changedFrom(pulled, sub.draft.parts, sub.draft.attachmentIds)) drafts.takeBack(run, id, { cid: qid, ...sub.draft, chips: sub.chips });

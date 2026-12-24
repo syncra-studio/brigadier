@@ -35,7 +35,7 @@ export const sendOp = (id: string, text: string, cid: string, how: { parts?: str
  * again); `sendFailed`: a send refused, or (`queued`) queued by Rust, so the thread gives up the space it kept for it; `told`, where
  * the app has toasts: another CLI's own command refused, said there, not under the field [D175, D388].
  */
-export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, sendFailed, told }: { connection: () => unknown; sendFailed: (cid: string, queued?: boolean) => void; told?: (why: string) => void }) {
+export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, offline, sendFailed, told }: { connection: () => unknown; offline?: () => string | undefined; sendFailed: (cid: string, queued?: boolean) => void; told?: (why: string) => void }) {
   const { forget, keepGoing, keptOf, markGoing, tellDrops, keptChipsBack } = uncertain;
   const { resyncDraft, takeBack } = drafts;
   // The connection each message went on, or was last handed over on: only a later one hands it to Rust again.
@@ -49,6 +49,9 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
 
   /** Message `entry` kept here as it goes on this connection, before the field empties. */
   function keep(id: string, entry: Going): Going {
+    // Save the delivery decision before any await. The phone can close during sign-in.
+    const stuck = !entry.reached && offline?.();
+    if (stuck) return keepGoing(id, { ...entry, offline: true, reached: false, stuck });
     pending.add(entry.cid);
     asked.set(entry.cid, connection());
     return keepGoing(id, entry);
@@ -56,7 +59,7 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
 
   /** Message `entry` goes: kept here first, so a reload loses nothing, then run with the draft it came from and the field's revision then. */
   function go(run: Runner, id: string, entry: Going, rev: number | null): Promise<void> {
-    keep(id, { ...entry, rev });
+    if (keep(id, { ...entry, rev }).offline) return Promise.resolve();
     return run([...entry.op, ...(entry.peer ? [] : draftArgs(entry.draft, rev))]).then(
       (reply) => answered(run, id, entry, reply),
       (cause) => {
@@ -107,11 +110,13 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
 
   /** Try again or Add again: Rust runs the message's own command again under its id (`retry`), once its book has it. */
   async function again(run: Runner, id: string, entry: Going): Promise<void> {
+    if (entry.offline && offline?.()) return;
     // Sent again now: its bubble's time and its row's place are this try's, not the failed one's.
     // One Rust's book gave back at a start has no time yet: a send's is this click's all the same.
     const at = entry.kind === "send" ? Date.now() : entry.at;
-    markGoing(id, entry.cid, { stuck: undefined, offline: undefined, at });
-    if (entry.peer) return go(run, id, { ...entry, stuck: undefined, at }, null);
+    const retry = { stuck: undefined, offline: undefined, at };
+    if (entry.peer) return go(run, id, { ...entry, ...retry }, null);
+    markGoing(id, entry.cid, retry);
     const adopted = entry.booked ? { kept: true } : await adopt(run, id, entry, true);
     // Whether it reached its agent is what Rust's book just said, not what the app thought before.
     if (adopted.kept) return answered(run, id, { ...(keptOf(id, entry.cid) ?? entry), booked: true }, await run(["draft", id, "retry", entry.cid]));

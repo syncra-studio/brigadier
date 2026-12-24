@@ -1,5 +1,5 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Animated, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, designCommentAt, designCommentWords, designPins, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
@@ -8,7 +8,7 @@ import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
 import { type ComposerRow, type Kept, type Pulled as Held, showing } from "../../../app/shared/session/queued";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../../../app/shared/session/composer";
-import { macNow } from "../link";
+import { quiet, quietOn } from "../link";
 import { say } from "../lists/actions";
 import { unanswered } from "../act/act";
 import NativeLink from "../../modules/link";
@@ -275,7 +275,9 @@ export function Chips({ chips, onRemove }: { chips: readonly PanelChip[]; onRemo
 
 /** Under a message on its way (the thread's SentBubbles): nothing while it goes, as the desktop's; why not with Try again, Discard and Edit. */
 export function OnItsWay({ id, entry }: { id: string; entry: Going }) {
-  const { run, sends: sending } = forMac();
+  const { pk, run, sends: sending } = forMac();
+  const hushed = useSyncExternalStore(quiet.subscribe, () => quietOn(pk));
+  if (entry.offline && hushed) return null;
   const failed = entry.stuck;
   // One that may have reached its agent is only tried again, under its id [C75].
   const maybe = entry.reached !== false;
@@ -284,7 +286,7 @@ export function OnItsWay({ id, entry }: { id: string; entry: Going }) {
   return (
     <View style={{ gap: 4, flexShrink: 1 }}>
       {/* One sent with no connection waits for its computer, delivered by itself [D98]. */}
-      <Text style={failed && !entry.offline ? st.error : st.muted}>{entry.offline ? waitingFor(computers.get()[macNow()]?.name ?? "") : failedWords(maybe, failed!)}</Text>
+      <Text style={failed && !entry.offline ? st.error : st.muted}>{entry.offline ? waitingFor(computers.get()[pk]?.name ?? "") : failedWords(maybe, failed!)}</Text>
       {failed ? (
         <View style={st.actions}>
           {entry.op.length > 0 ? <Link title="Try again" onPress={() => void sending.again(run, id, entry)} /> : null}
