@@ -58,8 +58,8 @@ export function useSearch(needle: string, pks: readonly string[], on: ReadonlySe
     const away = shown.filter((pk) => !live.has(pk) && (!got(pk) || got(pk)!.error));
     const waiting = shown.some((pk) => live.has(pk) && !got(pk));
     return {
-      // A computer's last hits stay until its new ones land, rather than flash empty.
-      hits: { q: needle, hits: shown.flatMap((pk) => (answers[pk]?.hits ?? []).map((hit) => ({ ...hit, mac: pk }))) },
+      // A connected computer's last hits stay until its new ones land, rather than flash empty.
+      hits: { q: needle, hits: shown.flatMap((pk) => ((live.has(pk) ? answers[pk] : got(pk))?.hits ?? []).map((hit) => ({ ...hit, mac: pk }))) },
       failed, away, waiting, settled: !waiting && !failed.length && !away.length,
     };
   }, [answers, needle, view, targets]);
