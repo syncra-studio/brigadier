@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { REACH_WORDS } from "../../../app/shared/away";
 import { ChevronDown, ChevronLeft, Desktop, Globe, Phone, type IconProps } from "../../../app/ui/src/icons";
 import { Camera, Lock } from "../../../app/ui/src/icons/browser";
 import { Moon } from "../../../app/ui/src/icons/composer";
@@ -19,7 +20,7 @@ const KNOW: Line[] = [
 
 const OFF: Line[] = [
   { Icon: Globe, title: "It can’t find my computer", line: "Open Brigadier on your computer, and be on the same Wi-Fi the first time. Then allow Local Network for Brigadier in iOS Settings › Privacy & Security." },
-  { Icon: Camera, title: "The camera won’t scan", line: "Allow the camera for Brigadier in iOS Settings, or tap Enter code instead and type the 16 characters under the code." },
+  { Icon: Camera, title: "The camera won’t scan", line: `Allow the camera for Brigadier in iOS Settings, or tap Enter code instead. ${REACH_WORDS.codeWhere}` },
   { Icon: Phone, title: "It says the code has expired", line: "Your computer shows a new code by itself every few minutes. Scan the one it shows now." },
   { Icon: Globe, title: "It doesn’t connect away from home", line: "On your computer, open Extensions › Phone Connections and turn on Away from home: Brigadier’s relay, or Tailscale on both." },
 ];

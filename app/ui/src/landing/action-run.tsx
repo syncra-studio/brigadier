@@ -14,58 +14,31 @@ import type { AgentChip } from "./agent-chip";
 import { useHost } from "./host";
 import { Clock, Sparkles, XCircle } from "./icons";
 import { CheckAgain } from "./pr-parts";
-import { ago, duration as short, FRESH_MS } from "./pr-words";
+import { ago } from "./pr-words";
 
 /*
  * A run's page in the Actions tab, and what the tab's list shares with it [D264]: GitHub's run page without the job
  * graph. Rust reads and keeps it (`host <id> run|job-log|rerun`); this draws it.
  */
 
-import type { RunState, Run, Job, RunRead, LogLine } from "../../../shared/actions";
-export type { Run, Workflow, Found } from "../../../shared/actions";
+import { duration, FRESH_MS, going as isGoing, type Job, lasted, LIVE_MS, type LogLine, plural, rerunWords, type Run, RUN_WORDS, type RunRead, type RunState, span } from "../../../shared/actions";
 
-/** Proposed: a run still going is read again this often while its page is open. */
-const LIVE_MS = 10_000;
-
-const STATES: Record<RunState, { Icon: ComponentType<IconProps>; tint: string; words: string }> = {
-  success: { Icon: CheckCircle, tint: "text-success", words: "Success" },
-  failure: { Icon: XCircle, tint: "text-destructive", words: "Failure" },
-  cancelled: {
-    Icon: StopCircle,
-    tint: "text-muted-foreground",
-    words: "Cancelled",
-  },
-  skipped: {
-    Icon: StopCircle,
-    tint: "text-muted-foreground",
-    words: "Skipped",
-  },
-  action_required: {
-    Icon: Warning,
-    tint: "text-warning",
-    words: "Action required",
-  },
-  neutral: {
-    Icon: CheckCircle,
-    tint: "text-muted-foreground",
-    words: "Neutral",
-  },
-  running: { Icon: Spinner, tint: "text-pr-yellow", words: "In progress" },
-  queued: { Icon: Clock, tint: "text-pr-yellow", words: "Queued" },
+const STATES: Record<RunState, { Icon: ComponentType<IconProps>; tint: string }> = {
+  success: { Icon: CheckCircle, tint: "text-success" },
+  failure: { Icon: XCircle, tint: "text-destructive" },
+  cancelled: { Icon: StopCircle, tint: "text-muted-foreground" },
+  skipped: { Icon: StopCircle, tint: "text-muted-foreground" },
+  action_required: { Icon: Warning, tint: "text-warning" },
+  neutral: { Icon: CheckCircle, tint: "text-muted-foreground" },
+  running: { Icon: Spinner, tint: "text-pr-yellow" },
+  queued: { Icon: Clock, tint: "text-pr-yellow" },
 };
 
 export function StateIcon({ state, size = "size-icon-md" }: { state: RunState; size?: string }) {
-  const { Icon, tint, words } = STATES[state];
-  return <Icon aria-label={words} className={cx(size, "shrink-0", tint, state === "running" && "animate-spin motion-reduce:animate-none")} />;
+  const { Icon, tint } = STATES[state];
+  return <Icon aria-label={RUN_WORDS[state]} className={cx(size, "shrink-0", tint, state === "running" && "animate-spin motion-reduce:animate-none")} />;
 }
 
-/** "12s", "4m 05s", then "3h 20m" and "2d 4h": a run can wait days for an approval. */
-export const duration = (ms: number) =>
-  ms < 3_600_000 ? short(ms) : ms < 86_400_000 ? `${Math.floor(ms / 3_600_000)}h ${Math.floor(ms / 60_000) % 60}m` : `${Math.floor(ms / 86_400_000)}d ${Math.floor(ms / 3_600_000) % 24}h`;
-export const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
-
-/** A run's wait or length: done, as GitHub kept it; going, from its start until now. */
-export const lasted = (run: Run, now: number) => run.durationMs ?? (run.startedAtMs !== null && (run.state === "running" || run.state === "queued") ? now - run.startedAtMs : null);
 export const Ref = ({ children }: { children: ReactNode }) => <span className="max-w-48 truncate rounded-control bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">{children}</span>;
 
 /** Re-run all its jobs or only the failed ones, on GitHub, once asked [D264]. */
@@ -73,13 +46,14 @@ export function useRerun(owner: string, onDone: () => void) {
   const host = useHost(owner);
   const [asking, setAsking] = useState<{ run: Run; failed: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const words = asking && rerunWords(asking.run, asking.failed);
   const dialog = (
     <ConfirmDialog
       open={asking !== null}
       onOpenChange={(open) => !open && setAsking(null)}
-      title={asking && (asking.failed ? "Re-run failed jobs?" : "Re-run all jobs?")}
-      description={asking && `${asking.run.workflow} #${asking.run.number} runs ${asking.failed ? "its failed jobs, and the jobs they need," : "every job"} again on GitHub.`}
-      confirm={asking?.failed ? "Re-run failed jobs" : "Re-run all jobs"}
+      title={words?.title}
+      description={words?.body}
+      confirm={words?.confirm ?? "Re-run all jobs"}
       busy={busy}
       onConfirm={() => {
         if (!asking) return;
@@ -155,7 +129,7 @@ export function RunPage({ owner, first, onBack }: { owner: string; first: Run; o
   const [loaded, setLoaded] = useState(false);
   const sends = useSend(owner);
   const run = page.run;
-  const going = run.state === "running" || run.state === "queued";
+  const going = isGoing(run.state);
   const now = useSecond(going);
   const reading = useRef(false);
   const read = () => {
@@ -234,7 +208,7 @@ export function RunPage({ owner, first, onBack }: { owner: string; first: Run; o
           </div>
           <div className={SUMMARY}>
             <span className={LABEL}>Status</span>
-            <span className="flex items-center gap-1.5">{STATES[run.state].words}</span>
+            <span className="flex items-center gap-1.5">{RUN_WORDS[run.state]}</span>
           </div>
           <div className={SUMMARY}>
             <span className={LABEL}>Total duration</span>
@@ -292,13 +266,11 @@ export function RunPage({ owner, first, onBack }: { owner: string; first: Run; o
   );
 }
 
-const span = (start: number | null, end: number | null, now: number) => (start === null ? null : (end ?? now) - start);
-
 /** A job: its state, name and time; opened, its steps and, once it's done, its log. */
 function JobRow({ owner, job, now }: { owner: string; job: Job; now: number }) {
   const [open, setOpen] = useState(false);
-  const done = job.state !== "running" && job.state !== "queued";
-  const took = span(job.startedAtMs, job.completedAtMs, now);
+  const done = !isGoing(job.state);
+  const took = span(job, now);
   return (
     <li className="border-b border-border last:border-b-0">
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -312,7 +284,7 @@ function JobRow({ owner, job, now }: { owner: string; job: Job; now: number }) {
           <div className="flex flex-col gap-2 px-4 pb-3">
             <ol className="flex flex-col">
               {job.steps.map((step) => {
-                const t = span(step.startedAtMs, step.completedAtMs, now);
+                const t = span(step, now);
                 return (
                   <li key={step.number} className="flex h-control-sm items-center gap-2.5 ps-6 text-sm">
                     <StateIcon state={step.state} size="size-icon-sm" />

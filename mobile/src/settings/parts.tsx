@@ -3,11 +3,11 @@
 // sheet's bar, inset-grouped sections (a bold heading over a rounded group of rows, a grey footer under it), a row's
 // label and line with its control at the end. A choice is iOS's own menu picker; a switch the kit's, as buttons are
 // [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { disabled as off, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { type HostInstance, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
 import { Card, Heading, Hero, Input, Switch, TopFade } from "../kit";
 import { useActiveGround } from "../lists/ground";
@@ -34,6 +34,11 @@ export const PageTitle = createContext<(title: string) => void>(() => {});
 /** A page pushed under the stack's own bar (Settings), not in a sheet under `SheetBar` [phone-polish D44]. */
 export const Pushed = createContext(false);
 
+/** The row Settings search opens a page at, by its label. */
+export const Found = createContext<string | undefined>(undefined);
+/** Brings that row to the page's middle, once. */
+const Bring = createContext<((row: HostInstance) => void) | undefined>(undefined);
+
 /** `scroll` false holds the page still, as while a row is dragged. `hero`: the page's top as a card, the pairing stills'
  * look, its line and actions in it [D122]. `foot`: what sits at the screen's bottom, after the rows once they fill it. */
 export function Page({ title, line, actions, hero, foot, scroll = true, children }: { title: string; line?: string; actions?: ReactNode; hero?: { art?: ReactNode; title?: string; live?: ReactNode }; foot?: ReactNode; scroll?: boolean; children: ReactNode }) {
@@ -42,19 +47,27 @@ export function Page({ title, line, actions, hero, foot, scroll = true, children
   const pushed = useContext(Pushed);
   const ground = useActiveGround();
   useLayoutEffect(() => setTitle(title), [setTitle, title]);
+  const scroller = useRef<ScrollViewInstance>(null);
+  const brought = useRef(false);
+  const bring = useCallback((row: HostInstance) => {
+    if (brought.current) return;
+    brought.current = true;
+    const view = scroller.current;
+    requestAnimationFrame(() => view?.measureInWindow((_x, _y, _w, tall) => view.getInnerViewRef()?.measureInWindow((_ix, start, _iw, all) => row.measureInWindow((_rx, y, _rw, h) => view.scrollTo({ y: Math.max(0, Math.min(all - tall, y - start - (tall - h) / 2)), animated: false })))));
+  }, []);
   // Rows scroll on under the floating bar, which they start just under, with no band, and fade out under it as the thread's
   // do [D52 D77 D91 D165]. The ScrollView is the screen's first native view, the ground its own, so react-native-screens
   // finds it to hide iOS's edge effect [D91].
   return (
     <>
-      <ScrollView style={[st.page, ground.style]} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroller} style={[st.page, ground.style]} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
         {hero ? <Hero {...hero} line={line}>{actions}</Hero> : line || actions ? (
           <View style={st.header}>
             <Text style={st.pageLine}>{line}</Text>
             {actions}
           </View>
         ) : null}
-        {children}
+        <Bring.Provider value={bring}>{children}</Bring.Provider>
         {foot ? <View style={st.foot}>{foot}</View> : null}
       </ScrollView>
       {pushed ? <TopFade top={top} head={top + 52} bg={ground.top} /> : null}
@@ -86,8 +99,11 @@ export const Chevron = () => <ChevronRight width={14} height={14} color={color.f
 export function Row({ label, line, error, icon, children, below }: { label: string; line?: string | null; error?: string | null; icon?: ReactNode; children?: ReactNode; below?: ReactNode }) {
   // The words' share grows with the text size, so a large one puts the control under them.
   const words = { minWidth: `${Math.min(100, 45 * useWindowDimensions().fontScale)}%` } as const;
+  const found = useContext(Found);
+  const bring = useContext(Bring);
+  const box = useRef<HostInstance>(null);
   return (
-    <View style={st.rowBox}>
+    <View ref={box} onLayout={found === label ? () => box.current && bring?.(box.current) : undefined} style={st.rowBox}>
       <View style={st.row}>
         {icon}
         <View style={[st.rowText, words]}>
