@@ -17,6 +17,7 @@ import { newId } from "../session/store";
 import { begun } from "../../../shared/rows";
 import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
+import { startBack } from "../../../shared/session/start";
 import { forkArgs } from "../../../shared/session/fork";
 import { flushChips } from "../panel/chips";
 import { carryHome, dropTabs, rereadTabs, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
@@ -232,8 +233,7 @@ function land(id: string, reply: Record<string, any>): void {
   switch (outcome) {
     case "back":
       // Its session is gone, Rust says: its words and files are the draft's again, over what's typed there since.
-      if (Array.isArray(reply.parts)) takeBack(daemonRun, key, { cid: entry.cid, parts: reply.parts, attachmentIds: reply.attachmentIds ?? [], error: reply.ok ? undefined : failure(reply), signIn: reply.error === "sign_in", typed: reply.typed });
-      else resyncDraft(daemonRun, key);
+      startBack({ takeBack, resyncDraft }, daemonRun, key, entry.cid, reply);
       put(id, null);
       rereadTabs(key);
       if (entry.model) {

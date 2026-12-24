@@ -4,6 +4,7 @@ import { type PermissionLevel, PermissionPicker } from "../components/composer/p
 import { errorText, run } from "../onboarding/api";
 import { levelsOf, listOf } from "./model";
 import { modelScope } from "../../../shared/session/model";
+import { usePending } from "../../../shared/session/picks";
 import { trackLevel } from "../../../shared/session/start";
 import { newId } from "./store";
 import { useRefusal } from "./notices";
@@ -45,7 +46,7 @@ export function LevelPicker({
 export const askLevel = new EventTarget();
 
 export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefined }) {
-  const [pending, setPending] = useState<{ id: string; op: string; level: PermissionLevel } | null>(null);
+  const { pending, setPending, undo, took } = usePending<{ id: string; op: string; level: PermissionLevel }>(id, row?.level_op);
   const [asked, setAsked] = useState(0);
   useEffect(() => {
     const ask = () => setAsked((n) => n + 1);
@@ -55,7 +56,6 @@ export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefine
   const [error, setError] = useState<string | null>(null);
   const latest = useRef("");
 
-  if (pending && (pending.id !== id || row?.level_op === pending.op)) setPending(null);
   useRefusal(id, "level", error ?? row?.level_refused ?? null, () => setError(null));
 
   const pick = (level: PermissionLevel) => {
@@ -64,11 +64,10 @@ export function SessionLevel({ id, row }: { id: string; row: LevelRow | undefine
     setPending({ id, op, level });
     setError(null);
     void trackLevel(id, () => run(["level", id, level, "--op", op])).then(
-      () => setTimeout(() => setPending((now) => (now?.op === op ? null : now)), 3000),
+      () => took(op),
       (cause) => {
-        if (latest.current !== op) return;
-        setPending(null);
-        setError(errorText(cause));
+        undo(op);
+        if (latest.current === op) setError(errorText(cause));
       },
     );
   };

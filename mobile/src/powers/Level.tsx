@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { FULL_ACCESS_WORDS, LEVEL_MENU, LEVEL_WORDS, type LevelRow, type PermissionLevel as Level } from "../../../app/shared/session/composer";
 import { modelScope } from "../../../app/shared/session/model";
+import { usePending } from "../../../app/shared/session/picks";
 import { trackLevel } from "../../../app/shared/session/start";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
@@ -41,12 +42,11 @@ export type LevelState = ReturnType<typeof useLevel>;
 export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen) {
   const pk = macNow();
   const { models } = forMac(pk);
-  const [pending, setPending] = useState<{ id: string; op: string; level: Level } | null>(null);
+  const { pending, setPending, undo, took } = usePending<{ id: string; op: string; level: Level }>(id, row?.level_op);
   const [asking, setAsking] = useState<{ op: string; level: Level; mac: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The newest pick's op: an older one's late reply is dropped.
   const latest = useRef<string | null>(null);
-  if (pending && (pending.id !== id || row?.level_op === pending.op)) setPending(null);
   const levels = chosen?.levels ?? models.levelsOf(row?.levels ?? [], row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, models.of(modelScope(id, row)));
   const held = chosen ? chosen.held : row?.held === true;
   const kept = held ? "ask" : (chosen?.level ?? pending?.level ?? row?.level ?? levels[0] ?? "ask");
@@ -60,10 +60,9 @@ export function useLevel(id: string, row: LevelRow | undefined, chosen?: Chosen)
     latest.current = asked.op;
     setPending({ ...asked, id });
     void trackLevel(id, () => signed(["level", id, asked.level, "--op", asked.op], undefined, asked.mac)).then((reply) => {
-      if (reply.ok) return void setTimeout(() => setPending((now) => (now?.op === asked.op ? null : now)), 3000);
-      if (latest.current !== asked.op) return;
-      setPending(null);
-      setError(refusal(reply));
+      if (reply.ok) return took(asked.op);
+      undo(asked.op);
+      if (latest.current === asked.op) setError(refusal(reply));
     });
   };
   const pick = (level: Level) => {

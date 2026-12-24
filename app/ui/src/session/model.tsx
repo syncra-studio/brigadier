@@ -4,7 +4,7 @@ import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "..
 import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, type Retiring, retiringOf, setArgs } from "../../../shared/session/model";
 import { loginName as nameLogin, modelSetSettled, pickedLabel as pickedName, trackSet } from "../../../shared/session/start";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
-import { pickedLine, pickRow, pickState } from "../../../shared/session/picks";
+import { asksSwitch, pickedLine, pickRow, pickState, usePending } from "../../../shared/session/picks";
 import { accountChoices, accountId, maskEmails, nowOn } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { useAccounts } from "../accounts/api";
@@ -125,7 +125,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   // The last list names the model while this chat's catalogue loads.
   const groups = ownGroups ?? modelLists.last();
   const [listError, setListError] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ id: string; op: string; choice: ModelChoice; account?: string } | null>(null);
+  const { pending, setPending, undo, took } = usePending<{ id: string; op: string; choice: ModelChoice; account?: string }>(id, row?.setup_op);
   // Another login whose connections differ, asked about first [D225].
   const [asking, setAsking] = useState<{ account: string; connections: Connections; choice: ModelChoice } | null>(null);
   // A login's look on its way: said, so a slow one isn't a lost click.
@@ -177,9 +177,6 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     return () => window.removeEventListener("focus", load);
   }, [missing, scope, offline, starting]);
 
-  // Settled once Rust's row has taken it (or if the component moved to another session).
-  if (pending && (pending.id !== id || row?.setup_op === pending.op)) setPending(null);
-
   const picked = row?.picked;
   const shown = choiceOf(row);
   // No model Rust can name (one started on its CLI's default, which the CLI doesn't report): the pill stays, its agent's,
@@ -215,11 +212,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
       settle(id, op);
       // Saved, but the running reply couldn't take it.
       if (reply.missed && mine === looked.current) setError(String(reply.missed));
-      // If another device superseded this op before a row snapshot landed, reconcile to Rust's row.
-      setTimeout(() => setPending((now) => (now?.op === op ? null : now)), 3000);
+      took(op);
     }, (cause) => {
-      // Only this pick's refusal undoes it; a newer pick stands.
-      setPending((now) => (now?.op === op ? null : now));
+      undo(op);
       if (picks.get().get(id)?.op === op) pick(id, null);
       setError(errorText(cause));
     });
@@ -243,7 +238,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
       // What the pick runs there: that login's model, effort and Fast where this one's aren't [D226].
       const choice = (reply.choice as ModelChoice | undefined) ?? baseChoice;
       const connections = reply.connections as Connections;
-      if (connections.gained.length || connections.lost.length) setAsking({ account, connections, choice });
+      if (asksSwitch(provider, row?.backend, real?.provider, connections)) setAsking({ account, connections, choice });
       else change(choice, account);
     }, (cause) => mine === looked.current && (setChecking(false), setError(errorText(cause))));
   };

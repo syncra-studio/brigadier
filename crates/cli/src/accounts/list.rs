@@ -68,10 +68,15 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                 from_rows.chain(from_login).max()
                             })
                             .collect();
-                        for (r, m) in rows.iter_mut().zip(marks) {
+                        for ((r, m), id) in rows.iter_mut().zip(marks).zip(&ids) {
                             if let Some(m) = m {
                                 r["limited_until"] = m.into();
                             }
+                            // Routing's own word on room, for the apps to go by; a login that can't run has none.
+                            let (room, room_for) = crate::routing::rooms(data, v, &u, a.name(), id);
+                            let runs = usable(&r["check"]);
+                            r["room"] = (runs && room).into();
+                            r["room_for"] = if runs { room_for } else { json!({}) };
                         }
                         // The account picked with Use, including a linked profile that's offline.
                         let mut picked = v["use"][a.name()].as_str().unwrap_or("").to_string();
@@ -146,7 +151,12 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                             .collect();
                         usage::limits(&known)
                     });
-                    json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows, "usage": single_usage})
+                    let mut agent = json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows, "usage": single_usage});
+                    if a.accounts().is_none() {
+                        let (room, room_for) = crate::routing::rooms(data, v, &usage::load(data), a.name(), "");
+                        (agent["room"], agent["room_for"]) = (room.into(), room_for);
+                    }
+                    agent
                 })
             })
             .collect();

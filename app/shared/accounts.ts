@@ -122,12 +122,12 @@ export type Account = {
   own_login?: boolean;
   /** Until when an automatic switch skips it: its limit's reset as its CLI said, or 5 hours on [D74]. */
   limited_until: number | null;
+  room?: boolean; room_for?: Record<string, boolean>;
   /** Its sign-in run, read as the setup's own [D29]. */
   sign_in: Run | null;
 };
 
-/** One usage limit: its name ("5-hour", "Weekly · Opus"), the whole percent used, and when it resets (ms). */
-/** `at`: when it was read; `scoped`: meters a subset of models rather than the whole account. */
+/** One usage limit: its name ("5-hour", "Weekly · Opus"), the whole percent used, and when it resets (ms); `at`: when it was read; `scoped`: meters a subset of models rather than the whole account. */
 export type Limit = { name: string; used: number; resets: number | null; at?: number; scoped?: boolean };
 
 /** Compact age ("14m ago") for a reading older than 10 minutes; null while fresh. */
@@ -146,6 +146,7 @@ export type SwitchAgent = {
   accounts: { vendor: string; home?: string; use: string | null; now?: string | null; now_for?: Record<string, string>; list: Account[]; note?: string | null; login_removed?: boolean } | null;
   /** Single-login agent usage limits, when its adapter reports them. */
   usage?: Limit[] | null;
+  room?: boolean; room_for?: Record<string, boolean>;
 };
 
 /** The account new work starts on, with `model` where it's known, the one every screen names as in use; an older Mac's word, its pick. */
@@ -170,11 +171,13 @@ export const isBurned = (account: Account | undefined, now = Date.now()): boolea
   return general.some((limit) => limit.used >= 100);
 };
 
-/**
- * Whether `account`'s kept usage leaves it room, by Rust's rule as far as a screen can tell: signed in, usable, no limit
- * lately, and general (non-scoped) active windows under 100% [D343].
- */
-export const hasRoom = (account: Account | undefined, now = Date.now()): boolean => {
+/** Rust's routing's word on room, on `model` where known (`room_for`: each that differs); none from an older computer. */
+const roomOf = (on: Pick<Account, "room" | "room_for">, model?: string | null): boolean | undefined => (model ? on.room_for?.[model] : undefined) ?? on.room;
+
+/** Whether `account` has room, on `model` where known: Rust's word, else an older computer's read from its usage as before [D343]. */
+export const hasRoom = (account: Account | undefined, now = Date.now(), model?: string | null): boolean => {
+  const said = account && roomOf(account, model);
+  if (said !== undefined) return said;
   if (!account || account.check.signed_in !== true || account.check.kept_apart === false || account.check.profile_unavailable) return false;
   if (account.limited_until !== null && now < account.limited_until) return false;
   const general = activeLimits(limitsOf(account), now).filter((limit) => !limit.scoped);
@@ -186,17 +189,15 @@ export function effectiveAccount(agent: SwitchAgent | undefined, model?: string 
   return nowOn(agent, model);
 }
 
-/** Whether a provider has at least one usable account (or single-login quota) with room left. */
-export function providerHasRoom(agent: SwitchAgent | undefined, now = Date.now()): boolean {
+/** Whether a provider has a usable account (or its single login) with room left, on `model` where known. */
+export function providerHasRoom(agent: SwitchAgent | undefined, now = Date.now(), model?: string | null): boolean {
   if (!agent) return true;
   if (agent.accounts) {
     const signed = agent.accounts.list.filter((each) => each.check.signed_in === true && each.check.kept_apart !== false && !each.check.profile_unavailable);
     if (signed.length === 0) return true;
-    return signed.some((each) => hasRoom(each, now));
+    return signed.some((each) => hasRoom(each, now, model));
   }
-  const general = activeLimits(agent.usage, now).filter((limit) => !limit.scoped);
-  if (general.length === 0) return true;
-  return general.every((limit) => limit.used < 100);
+  return roomOf(agent, model) ?? activeLimits(agent.usage, now).filter((limit) => !limit.scoped).every((limit) => limit.used < 100);
 }
 
 /** `accounts` with `id` made the default, as shown at once: in use too where its kept usage has room; Rust's answer settles it. */

@@ -5,7 +5,7 @@ import type { Draft } from "../components/composer/draft";
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { useAccounts } from "../accounts/api";
-import { accountChoices, accountId, effectiveAccount, hasRoom, providerHasRoom } from "../../../shared/accounts";
+import { accountChoices, accountId, effectiveAccount } from "../../../shared/accounts";
 import type { PickerUsage } from "../accounts/usage-menu";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
@@ -29,7 +29,7 @@ import { openAttachment } from "../shell/tab-store";
 import { LevelPicker } from "../session/level";
 import { asGroups, levelsOf } from "../session/model";
 import { latestOf, type ModelRow, samePick } from "../../../shared/session/model";
-import { pickedOn, startChoice } from "../../../shared/session/start";
+import { pickedOn, startChoice, startRoom } from "../../../shared/session/start";
 import { readRouting } from "../settings/routing";
 import { SetUpAgentDialog } from "../session/set-up";
 import { discard, draftKey, type HomeDraft as DraftState, pickHomeProject, retry, setHomeDraft, start, startArgs, useHomeDraft, useHomeProject, useStarting } from "./start";
@@ -169,13 +169,6 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   }, [missing, daemon, listKey]);
 
   const last = latestOf(ran, id ?? null);
-  const accountFor = (provider: string) => {
-    const raw = project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
-    if (raw === undefined || !allowAccountSwitch) return raw;
-    const own = accounts?.find((each) => each.name === provider);
-    const matched = own?.accounts?.list.find((each) => each.id === accountId(own, raw));
-    return matched && !hasRoom(matched, now) ? undefined : raw;
-  };
   const normAccount = (provider: string, acc: string | null | undefined) =>
     acc == null ? acc : accountId(accounts?.find((each) => each.name === provider), acc);
   // A schedule's draft, or a project with a model of its own, keeps a pick here; else it's Rust's, the next chat there starting on it too.
@@ -184,9 +177,9 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const savedPick = keepsLocal ? undefined : picks?.[id ?? ""];
   // One clicked in this draft stays as clicked while Rust still keeps it, past auto-switching, as a pinned one does.
   const pinned = keepsLocal || samePick(draft.pickedModel, savedPick) ? draft.pickedModel ?? null : null;
-  const availableProvider = allowAgentSwitch && accounts?.length ? (provider: string) => providerHasRoom(accounts.find((each) => each.name === provider), now) : undefined;
+  const { available, projectLogin: accountFor } = startRoom({ accounts, project, wish: pinned ?? savedPick, switchAgents: allowAgentSwitch, switchAccounts: allowAccountSwitch, now });
   const { preferred, projectDefault, candidate, fresh, offered, model, listedModel, badPick } = startChoice({
-    groups, freshOf, pinned, saved: savedPick, project: project ?? undefined, last: last as Ran | undefined, available: availableProvider, sameLogin: normAccount,
+    groups, freshOf, pinned, saved: savedPick, project: project ?? undefined, last: last as Ran | undefined, available, sameLogin: normAccount,
     accountFor: (provider) => draft.accounts?.[provider] ?? accountFor(provider),
   });
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].

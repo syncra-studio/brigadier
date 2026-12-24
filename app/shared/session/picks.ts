@@ -1,11 +1,32 @@
 // A model's pick as a line under the thread at once, until Rust's row with its op takes its place [D76, D124]: both apps'.
+import { useState } from "react";
 import { accountId, type SwitchAgent } from "../accounts";
 import { store } from "../store";
 import type { Item, Session } from "../thread";
+import type { Connections } from "../words";
 import { choiceOf, loginOf, type ModelChoice, type ModelGroup, type ModelRow, pickLine } from "./model";
 import { loginName } from "./start";
 
 export type PickLine = NonNullable<ReturnType<typeof pickLine>>;
+
+/**
+ * Session `id`'s model or level pick, shown from the tap: settled once Rust's row has its op (`taken`), or with the
+ * session left. `took`, Rust's yes: it goes 3s later all the same, as another device's pick may have passed it before a
+ * row landed. `undo`, its refusal: a newer pick stands.
+ */
+export function usePending<P extends { id: string; op: string }>(id: string, taken: string | null | undefined) {
+  const [pending, setPending] = useState<P | null>(null);
+  if (pending && (pending.id !== id || taken === pending.op)) setPending(null);
+  const undo = (op: string) => setPending((now) => (now?.op === op ? null : now));
+  return { pending, setPending, undo, took: (op: string) => void setTimeout(() => undo(op), 3000) };
+}
+
+/**
+ * Whether a pick asks "Switch to X?" first: an agent that's neither the chat's (`own`) nor the one picked already
+ * (`picked`), or a login whose servers and connectors differ from the chat's [D225].
+ */
+export const asksSwitch = (provider: string, own: string | undefined, picked: string | undefined, connections?: Connections): boolean =>
+  (provider !== own && provider !== picked) || Boolean(connections?.gained.length || connections?.lost.length);
 
 /** One app's picks by session; `open`, its open thread, whose rows settle them: read when used, as its module may load after. */
 export function pickState(open: () => { subscribe: (listener: () => void) => () => void; get: () => Session | null | undefined }) {
