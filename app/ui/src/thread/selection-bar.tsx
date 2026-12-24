@@ -165,7 +165,7 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
         hide();
       } else if (event.key === "Tab" && !inside) {
         event.preventDefault();
-        bar.current?.querySelector("button")?.focus();
+        bar.current?.querySelector<HTMLElement>("button:enabled")?.focus();
       } else if (!inside && !event.metaKey && !event.ctrlKey && !event.shiftKey && !["Meta", "Control", "Alt"].includes(event.key)) hide();
     };
     // The thread following its end moves it along, and slides there with no event to tell it; the user's own scroll hides it.
