@@ -8,7 +8,7 @@ import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, type NativeScro
 import { SafeAreaView } from "react-native-safe-area-context";
 import { confirm } from "../ask";
 import type { Frame } from "../../../app/shared/client";
-import { ANSI, TERMINAL_WORDS, terminalStream } from "../../../app/shared/terminal";
+import { TERMINAL_WORDS, terminalStream } from "../../../app/shared/terminal";
 import { ArrowLeft, Copy, Dock, Trash, X } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
@@ -20,13 +20,14 @@ import { readView } from "../site/read";
 import { useLiveStream } from "../site/stream";
 import { termHandlers } from "../mac/mac";
 import { refusal, terminalStart } from "../powers/powers";
-import { color, colorOf, fontWeight, mono, radius, space, touch } from "../theme";
+import { color, fontWeight, mono, radius, space, touch } from "../theme";
 import { ErrorLine, ErrorState } from "../thread/rows/parts";
 import { chevron, Card, icon } from "./group";
 import { Line, Sheet, st as sheet } from "./Sheet";
 import { useSheetHold } from "./hold";
 import { control, KEYS, keysOf } from "./terminal-keys";
-import type { IBufferCell, Terminal as Term } from "@xterm/headless";
+import { type Run, screenOf } from "./terminal-rows";
+import type { Terminal as Term } from "@xterm/headless";
 
 // xterm reads the browser's name as it loads; React Native has none.
 const nav = globalThis.navigator as { userAgent?: string; platform?: string };
@@ -37,7 +38,6 @@ const { Terminal } = require("@xterm/headless") as typeof import("@xterm/headles
 const FONT = 13;
 const LINE = Math.round(FONT * 1.25);
 const CELL = FONT * 0.6;
-const MAX_LINES = 400;
 
 /** The terminal columns and rows that fit the current window in full-screen mobile view. */
 export function phoneSize({ width, height }: { width: number; height: number }) {
@@ -79,59 +79,6 @@ export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: T
       {error ? <ErrorState summary={error} onRetry={() => (setError(null), setTries((n) => n + 1))} /> : null}
     </Sheet>
   );
-}
-
-type Run = { text: string; color?: string; background?: string; bold: boolean; italic: boolean; underline: boolean; dim: boolean };
-
-// Full 256-colour ANSI table: theme's 16, then 6x6x6 colour cube (16..231), then 24-step grey ramp (232..255).
-const CUBE = [0, 95, 135, 175, 215, 255];
-const rgbHex = (r: number, g: number, b: number) => `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
-const PALETTE: (string | undefined)[] = [
-  ...ANSI.map((name) => colorOf(name)),
-  ...ANSI.map((name) => colorOf(name.replace("ansi-", "ansi-bright-"))),
-  ...Array.from({ length: 216 }, (_, i) => rgbHex(CUBE[Math.floor(i / 36)]!, CUBE[Math.floor(i / 6) % 6]!, CUBE[i % 6]!)),
-  ...Array.from({ length: 24 }, (_, i) => {
-    const v = 8 + i * 10;
-    return rgbHex(v, v, v);
-  }),
-];
-
-function paint(cell: IBufferCell, fg: boolean): string | undefined {
-  if (fg ? cell.isFgDefault() : cell.isBgDefault()) return undefined;
-  const value = fg ? cell.getFgColor() : cell.getBgColor();
-  if (fg ? cell.isFgRGB() : cell.isBgRGB()) return `#${value.toString(16).padStart(6, "0")}`;
-  return PALETTE[value];
-}
-
-/** Extracts visible screen + recent scrollback as styled runs, with inverse cursor on the active line. */
-function screenOf(t: Term, cursor: boolean): Run[][] {
-  const buffer = t.buffer.active;
-  const cell = buffer.getNullCell();
-  const total = buffer.baseY + t.rows;
-  const from = Math.max(0, total - MAX_LINES);
-  const lines: Run[][] = [];
-  for (let row = from; row < total; row++) {
-    const line = buffer.getLine(row);
-    const runs: Run[] = [];
-    const onCursorRow = cursor && row === buffer.baseY + buffer.cursorY;
-    for (let x = 0; line && x < t.cols; x++) {
-      if (!line.getCell(x, cell) || cell.getWidth() === 0) continue;
-      let [fg, bg] = [paint(cell, true), paint(cell, false)];
-      if (Boolean(cell.isInverse()) !== (onCursorRow && x === buffer.cursorX)) [fg, bg] = [bg ?? color.background, fg ?? color.foreground];
-      const bold = Boolean(cell.isBold());
-      const italic = Boolean(cell.isItalic());
-      const underline = Boolean(cell.isUnderline());
-      const dim = Boolean(cell.isDim());
-      const last = runs.at(-1);
-      if (last && last.color === fg && last.background === bg && last.bold === bold && last.italic === italic && last.underline === underline && last.dim === dim) {
-        last.text += cell.getChars() || " ";
-      } else {
-        runs.push({ text: cell.getChars() || " ", color: fg, background: bg, bold, italic, underline, dim });
-      }
-    }
-    lines.push(runs);
-  }
-  return lines;
 }
 
 const TermRow = memo(function TermRow({ runs, onFocus }: { runs: Run[]; onFocus: () => void }) {
@@ -186,9 +133,14 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
     const cursor = screen.length - xterm.rows + xterm.buffer.active.cursorY;
     return Math.max(0, Math.min(LINE * (last + 1) + space(6) - height.current, LINE * cursor));
   };
-  const follow = () => { if (sticky.current && height.current) vList.current?.scrollToOffset({ offset: restingAt(), animated: false }); };
+  const follow = (animated = false) => { if (sticky.current && height.current) vList.current?.scrollToOffset({ offset: restingAt(), animated }); };
   const scrolled = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => { sticky.current = e.contentOffset.y > restingAt() - 48; };
-  useEffect(follow, [screen]);
+  useEffect(() => {
+    follow();
+    // The list shrinks in steps as the keyboard rises, and iOS pulls the offset set at its layout back to the old end.
+    const shown = Keyboard.addListener("keyboardDidShow", () => follow(true));
+    return () => shown.remove();
+  }, [screen]);
 
   useEffect(() => () => { clearTimeout(copyTimer.current); xterm.dispose(); }, [xterm]);
 
@@ -377,12 +329,13 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
                 initialNumToRender={36}
                 style={[st.fill, { minWidth: dims.width }]}
                 contentContainerStyle={st.lines}
+                keyboardDismissMode="interactive"
                 keyboardShouldPersistTaps="handled"
                 onScrollBeginDrag={() => { sticky.current = false; }}
                 onScrollEndDrag={scrolled}
                 onMomentumScrollEnd={scrolled}
                 onLayout={({ nativeEvent }) => { height.current = nativeEvent.layout.height; follow(); }}
-                onContentSizeChange={follow}
+                onContentSizeChange={() => follow()}
               />
             </ScrollView>
             {!error && (state === "closed" || state === "loading") ? <Spinning style={[st.over, screen.length > 0 && st.overText]} words={stream < 0 ? "Connecting to your computer…" : "Opening the terminal…"} /> : null}
