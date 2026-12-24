@@ -8,7 +8,7 @@
 // over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
 import { Button as UIButton, foregroundStyle, Host, Image, Menu, RNHostView } from "../menu";
 import { useNavigation } from "@react-navigation/native";
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
@@ -20,9 +20,9 @@ import { macNow } from "../link";
 import { readView } from "../site/read";
 import { Skeleton, Spinning } from "../Loader";
 import { Input } from "../kit";
-import { computers } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, opacity, radius, space, spacing, text } from "../theme";
+import { type Again, useAgain } from "../thread/Find";
 import { ErrorState } from "../thread/rows/parts";
 import { DeskLabel } from "../desk";
 import { FileBody, useFileFind } from "./FileBody";
@@ -32,19 +32,6 @@ import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 /** Waits this long after typing before the search is asked, as Notes' does. */
 const SEARCH_AFTER_MS = 120;
 const NO_MARKS = { files: {}, folders: {} };
-
-/** Counts up each time computer `pk` signs in again, so what was read before is read afresh; or by hand, its second. */
-type Again = readonly [number, () => void];
-function useAgain(pk: string): Again {
-  const ready = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.ready ?? false);
-  const [tick, setTick] = useState(0);
-  const was = useRef(ready);
-  useEffect(() => {
-    if (ready && !was.current) setTick((n) => n + 1);
-    was.current = ready;
-  }, [ready]);
-  return [tick, () => setTick((n) => n + 1)];
-}
 
 /** Each session's last listing by its computer, shown at once while it's read again: the last 8, as the desktop's. */
 const kept = new Map<string, FileList>();

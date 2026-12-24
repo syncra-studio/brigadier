@@ -7,7 +7,7 @@ import type { ApprovalAction, Item, SentFile, Turn } from "../../../../app/share
 import { haptic } from "../../haptics";
 import { color, fontWeight, mono, space, text } from "../../theme";
 import { Chat, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
-import { type IconType, Line, Opening, s, StepIcon, Words } from "./parts";
+import { type IconType, Line, lineWash, Opening, s, StepIcon, Words } from "./parts";
 import { lists } from "../../mac/mac";
 import { useWash, washEach, washed } from "../Find";
 import { useThreadSession } from "../session-context";
@@ -196,6 +196,7 @@ export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }
     <Opening
       keep={item.id}
       label={`${verb} ${answersLine(items, answers, item.answer)}`}
+      wash={wash}
       detail={
         <View style={{ gap: space(3), paddingTop: space(2), paddingBottom: space(1) }}>
           {pairs.map((pair, at) => (
@@ -208,8 +209,12 @@ export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }
         </View>
       }
     >
-      {icon}
-      <Words verb={verb} object={answersLine(items, answers, item.answer)} wash={wash} />
+      {(open) => (
+        <>
+          {icon}
+          <Words verb={verb} object={answersLine(items, answers, item.answer)} wash={lineWash(wash, wash, open)} />
+        </>
+      )}
     </Opening>
   );
 }

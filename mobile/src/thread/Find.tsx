@@ -17,7 +17,7 @@ import { Glass } from "../Glass";
 import { haptic } from "../haptics";
 import { Input, Reveal } from "../kit";
 import { linkOf } from "../link";
-import { jump, threadMacNow } from "../mac/mac";
+import { computers, jump, threadMacNow } from "../mac/mac";
 import { color, space, touch } from "../theme";
 
 /** The session whose find bar is open. */
@@ -111,6 +111,19 @@ function Here() {
   return <View ref={here} collapsable={false} style={st.here} />;
 }
 
+/** Counts up each time computer `pk` signs in again, so what was read before is read afresh; or by hand, its second. */
+export type Again = readonly [number, () => void];
+export function useAgain(pk: string): Again {
+  const ready = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.ready ?? false);
+  const [tick, setTick] = useState(0);
+  const was = useRef(ready);
+  useEffect(() => {
+    if (ready && !was.current) setTick((n) => n + 1);
+    was.current = ready;
+  }, [ready]);
+  return [tick, () => setTick((n) => n + 1)];
+}
+
 export function FindBar({ id, pk }: { id: string; pk: string }) {
   const rows = useSyncExternalStore(findRows.subscribe, () => findRows.get().get(id) ?? null);
   const [query, setQuery] = useState("");
@@ -122,12 +135,16 @@ export function FindBar({ id, pk }: { id: string; pk: string }) {
   const needle = lower(query);
   const items = rows?.session.items;
   const [before, after] = [rows?.session.before ?? null, rows?.session.after ?? null];
-  const ask = useCallback(async (words: string, limit: number): Promise<FindReply> => {
+  const [again] = useAgain(pk);
+  const ask = useCallback(async function ask(words: string, limit: number): Promise<FindReply> {
     const link = linkOf(pk);
     if (!(await link.ready())) return { ok: false };
     const reply = await link.ask({ op: "thread_find", session: id, before: Number.MAX_SAFE_INTEGER, query: words, limit });
+    // Cut while it was asked: a quiet reconnect never shows, so this waits for it.
+    if (reply.error === "closed") return ask(words, limit);
     return reply.ok ? { ok: true, matches: reply.matches ?? [], more: Boolean(reply.more) } : { ok: false };
-  }, [id, pk]);
+    // `again`: a new sign-in asks afresh.
+  }, [id, pk, again]);
   const { answer, state: asked } = useThreadFind(needle, ask, items);
   useEffect(() => setMissed(false), [answer]);
   const found = useMemo<Found>(() => {

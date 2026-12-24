@@ -8,7 +8,7 @@ import { DialogButton } from "../../Button";
 import { Shimmer } from "../../compose/motion";
 import { haptic } from "../../haptics";
 import { openThread } from "../../mac/mac";
-import { FindMarks, type Wash, washed, washOf } from "../Find";
+import { FindMarks, type Wash, washed } from "../Find";
 import { useThreadSession } from "../session-context";
 import { color, mono, space, text } from "../../theme";
 
@@ -33,12 +33,12 @@ export function useOpenSession() {
 /** Live words, as the desktop's `shimmer`: the live text's colour, a band of light crossing it. */
 export const Live = ({ children, style, label }: { children: ReactNode; style?: StyleProp<TextStyle>; label?: string }) => <Shimmer label={label} style={[s.row, style, { color: color.liveText }]}>{children}</Shimmer>;
 
-/** "Read" in the row's colour, then its object ("blocks.ts") quieter; one line, cut at the column's edge; a live one shimmers. `wash`: find's, on the object, or on the only words. */
-export function Words({ verb, object, live = false, wash }: { verb: string; object?: string | null; live?: boolean; wash?: Wash | null }) {
+/** "Read" in the row's colour, then its object ("blocks.ts") quieter; one line, cut at the column's edge; a live one shimmers. `wash`: find's, on the object, or on the only words; `verbWash`: on the verb before an object. */
+export function Words({ verb, object, live = false, wash, verbWash }: { verb: string; object?: string | null; live?: boolean; wash?: Wash | null; verbWash?: Wash | null }) {
   if (live) return <Live style={s.shrink}>{object ? `${verb} ${object}` : verb}</Live>;
   return (
     <Text style={[s.row, s.shrink]} numberOfLines={1}>
-      {object ? verb : washed(verb, wash)}
+      {washed(verb, object ? verbWash : wash)}
       {object ? <Text style={s.object}> {washed(object, wash)}</Text> : null}
     </Text>
   );
@@ -98,18 +98,17 @@ export function Toggle({ open, label, onPress, children, trail, empty = false }:
   );
 }
 
-/** A row that opens to its detail under it, the desktop's OpeningRow; `trail` shows after its chevron while it's shut. */
-export function Opening({ keep, label, children, detail, trail, initial }: { keep: string; label: string; children: ReactNode; detail: ReactNode; trail?: ReactNode; initial?: boolean }) {
+/** A row that opens to its detail under it, the desktop's OpeningRow; `trail` shows after its chevron while it's shut; `wash`: find's, on the detail. */
+export function Opening({ keep, label, children, detail, trail, initial, wash }: { keep: string; label: string; children: ReactNode | ((open: boolean) => ReactNode); detail: ReactNode; trail?: ReactNode; initial?: boolean; wash?: Wash | null }) {
   const [open, setOpen] = useKept(keep, initial);
-  // A step of find to a match its line doesn't show opens it.
-  const marks = useContext(FindMarks);
-  const wash = washOf(marks, keep);
-  const opens = wash?.opens && wash.back >= 0 && !label.toLowerCase().includes(wash.needle) ? marks?.at : undefined;
+  // A step of find to a match in its detail opens it.
+  const at = useContext(FindMarks)?.at;
+  const opens = goesIn(wash) ? at : undefined;
   useEffect(() => void (opens && setOpen(true)), [opens]);
   return (
     <View>
       <Toggle open={open} label={label} onPress={() => setOpen(!open)} trail={open ? undefined : trail}>
-        {children}
+        {typeof children === "function" ? children(open) : children}
       </Toggle>
       {open && <View style={s.detail}>{detail}</View>}
     </View>
@@ -150,6 +149,8 @@ export function Divider({ icon, children, tip, live = false, inline = false, aft
 
 /** Whether a step of find went to a match in these words, so they show whole. */
 export const goesIn = (wash: Wash | null | undefined) => Boolean(wash?.opens && wash.back >= 0);
+/** `wash` for a row's line: the current match is its detail's alone (`inside`) once that shows, or a step opens it. */
+export const lineWash = (wash: Wash | null, inside: Wash | null | undefined, open: boolean) => (wash && inside && inside.back >= 0 && (open || inside.opens) ? { ...wash, back: -1 } : wash);
 
 /** Something that failed, said calmly: one red line, Try again where it can be, and Details opening the error's own words. */
 export function ErrorState({ summary, details, wash, onRetry, actions }: { summary: string; details?: string | null; /** Find's, on the details. */ wash?: Wash | null; onRetry?: () => void; /** Before Try again: what its reason offers. */ actions?: ReactNode }) {
