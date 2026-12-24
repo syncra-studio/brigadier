@@ -14,7 +14,7 @@ mod relay;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, UdpSocket};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -26,7 +26,7 @@ const MAX_STREAMS: usize = 32;
 /// Proposed: how long a new peer has to send its first message.
 const FIRST: Duration = Duration::from_secs(10);
 
-type Peers = Arc<Mutex<HashMap<u32, TcpStream>>>;
+type Peers = Arc<Mutex<HashMap<u32, mpsc::SyncSender<Vec<u8>>>>>;
 type Daemon = Arc<Mutex<Box<dyn Write + Send>>>;
 
 /// A lock a panicked thread held is taken all the same: one panic never ends every phone's stream.
@@ -99,13 +99,24 @@ fn accept(
         if !near(addr.ip()) || lock(peers).len() + direct >= MAX_STREAMS {
             continue;
         }
-        // A peer that stops reading holds up no one else for long.
-        // Well under the daemon's 5 s, so one slow phone is dropped before the daemon gives up on us.
-        let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
-        let Ok(writer) = conn.try_clone() else {
+        let Ok(mut writer) = conn.try_clone() else {
             continue;
         };
-        lock(peers).insert(id, writer);
+        let _ = writer.set_nodelay(true);
+        let _ = writer.set_write_timeout(Some(Duration::from_secs(5)));
+        // Close drains the peer's FIFO (including a final pairing refusal) before shutdown.
+        let (to, frames) = mpsc::sync_channel::<Vec<u8>>(1024);
+        lock(peers).insert(id, to);
+        thread::spawn(move || {
+            for bytes in frames {
+                let mut out = (bytes.len() as u16).to_be_bytes().to_vec();
+                out.extend(bytes);
+                if writer.write_all(&out).is_err() {
+                    break;
+                }
+            }
+            let _ = writer.shutdown(Shutdown::Both);
+        });
         let (daemon, peers) = (daemon.clone(), peers.clone());
         thread::spawn(move || {
             let _ = send(&daemon, id, OPEN, addr.to_string().as_bytes());
@@ -152,25 +163,18 @@ fn from_daemon(
             relay::from_daemon(&relay, id, head[4], bytes, daemon);
             continue;
         }
-        let mut peers = lock(peers);
-        match head[4] {
-            DATA => {
-                let sent = peers.get_mut(&id).map(|conn| {
-                    let mut out = (bytes.len() as u16).to_be_bytes().to_vec();
-                    out.extend(&bytes);
-                    conn.write_all(&out)
-                });
-                if let Some(Err(_)) = sent
-                    && let Some(conn) = peers.remove(&id)
-                {
-                    let _ = conn.shutdown(Shutdown::Both);
+        if head[4] == DATA {
+            let to = lock(peers).get(&id).cloned();
+            if let Some(to) = to
+                && to.try_send(bytes).is_err()
+            {
+                // Stop the stream at the first gap. No later nonce goes onto this socket.
+                if lock(peers).remove(&id).is_some() {
+                    send(daemon, id, CLOSE, &[])?;
                 }
             }
-            _ => {
-                if let Some(conn) = peers.remove(&id) {
-                    let _ = conn.shutdown(Shutdown::Both);
-                }
-            }
+        } else {
+            lock(peers).remove(&id);
         }
     }
 }

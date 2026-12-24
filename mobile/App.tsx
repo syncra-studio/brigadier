@@ -27,17 +27,17 @@ import type { Card } from "./src/pair/PairCard";
 import { reconcileShowing } from "./src/lists/Sessions";
 import { keepLogos } from "./src/lists/logos";
 import { LogoShots } from "./src/lists/rows";
-import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
+import { cancelPairing, hello, look, pair, readQr, signIn, targets, type Offer, type Problem } from "./src/pair/pair";
 import { type PairStep, PairSteps } from "./src/pair/Steps";
-import { forgetLiveActivity, initLiveActivity, syncLiveActivityTokens } from "./src/liveActivity";
+import { forgetLiveActivity, initLiveActivity } from "./src/liveActivity";
 import { claim, isOn, plan, release } from "./src/plan";
-import { openSessionLink, register, unregisterPush } from "./src/push";
+import { openSessionLink, unregisterPush } from "./src/push";
 import { DrawBoundary } from "./src/thread/Row";
 
 /** Tailscale's 100.64/10, as "ip:port". */
 const tailnet = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
-// How often a stream on Tailscale or the relay looks for a better way beside it.
-const BETTER_MS = 30_000;
+// Shorter than Direct's 30 s idle expiry, including the 10 s reply deadline.
+const HEARTBEAT_MS = 15_000;
 
 type How = "open" | "launch" | "again" | "quiet";
 type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number; retryAt: number; delay: number };
@@ -98,13 +98,12 @@ export default function App() {
     setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: of(pk).busy ? "connecting" : "lost" } : s));
   }
 
-  const bettering = useRef(false);
-  const betterGate = useRef({ at: 0, delay: BETTER_MS });
+  const tried = useRef(new Set<string>());
 
-  function retry(pk: string, floor = 1000, cap = BETTER_MS) {
+  function retry(pk: string, floor = 1000, cap = 8000) {
     const p = of(pk);
     if (p.busy || p.retryAt) return;
-    p.delay = Math.max(p.delay, floor);
+    p.delay = Math.min(cap, Math.max(p.delay, floor));
     p.retryAt = Date.now() + p.delay;
     p.delay = Math.min(p.delay * 2, cap);
   }
@@ -126,7 +125,7 @@ export default function App() {
     if (r !== "ok" && p.again && now.current.shown) return void reach(mac, how);
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
     // Not back yet in the quiet time: still shown live, it tries again soon.
-    if ((r === "lost" || r === "unreachable" || (typeof r === "object" && "seen" in r)) && held(mac.pk) && quietOn(mac.pk)) return retry(mac.pk, 1000, BETTER_MS);
+    if ((r === "lost" || r === "unreachable" || r === "limited" || (typeof r === "object" && "seen" in r)) && held(mac.pk) && quietOn(mac.pk)) return retry(mac.pk, r === "limited" ? 7000 : 1000);
     if (r !== "ok") reveal(mac.pk);
     const next: Status = r === "ok" ? "connected" : r === "limited" ? "unreachable" : r;
     const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
@@ -134,17 +133,14 @@ export default function App() {
     setStatus((s) => (sameStatus(s[mac.pk], next) ? s : { ...s, [mac.pk]: next }));
     if (r === "ok" || (typeof r === "object" && "paused" in r)) void claim(mac.pk);
     if (r === "notPaired") (forgetCache(mac.pk), forgetMac(mac.pk));
-    if (r === "lost") retry(mac.pk, 1000, BETTER_MS);
-    else if (r === "limited") retry(mac.pk, 15_000, 120_000);
-    // A computer or relay restarting is back in seconds: 1, 2, 4, 8, 16, then every 30 s.
-    else if (r === "unreachable" || (typeof r === "object" && "seen" in r)) retry(mac.pk, 1000, BETTER_MS);
+    if (r === "limited") retry(mac.pk, 7000);
+    else if (r === "lost" || r === "unreachable" || (typeof r === "object" && "seen" in r)) retry(mac.pk);
     else if (typeof r === "object" && "paused" in r) retry(mac.pk, 60_000, 300_000);
     if (r !== "ok") return;
-    p.woke = false;
+    p.again = p.woke = false;
     p.delay = (how === "open" && haptic.success(), 1000);
     start(mac.pk, mac.name);
     warmModels(mac.pk);
-    if (ways.get()[mac.pk]?.via === "relay") setTimeout(() => AppState.currentState === "active" && void better(true), 2000);
     if (atNow.current.at === "mac" && ((how === "open" && chosen.current === mac.pk) || (how === "launch" && !chosen.current && (showing.get() === "all" ? first : mac.pk === showing.get()) && !thread.get()))) {
       chosen.current = mac.pk;
       focus(mac.pk);
@@ -159,42 +155,41 @@ export default function App() {
     void reach(mac, how);
   }
 
-  async function better(force = false) {
-    if (bettering.current || atNow.current.at === "finishing") return;
-    if (!force && Date.now() < betterGate.current.at) return;
-    const off = (mac: Mac) => {
-      const via = ways.get()[mac.pk]?.via;
-      return of(mac.pk).busy || !via || via === "wifi" ? null : via;
-    };
-    const want = kept.current.filter(off);
-    if (!want.length) return;
-    bettering.current = true;
-    let improved = false;
+  // Direct gets one idle opportunity per network. Never move an open thread or interrupt a request.
+  function tryBetter(mac: Mac) {
+    const link = linkOf(mac.pk);
+    if (tried.current.has(mac.pk) || thread.get() || !link.idle() || ways.get()[mac.pk]?.via === "wifi") return;
+    tried.current.add(mac.pk);
+    void move(mac);
+  }
+
+  async function move(mac: Mac, silent?: () => boolean) {
+    const link = linkOf(mac.pk);
+    const n = link.streamNow();
+    const allowed = () => link.streamNow() === n && !of(mac.pk).busy && now.current.shown &&
+      AppState.currentState === "active" && (silent ? silent() : !thread.get());
     try {
-      const { found } = await look();
-      const saved = await Link.macs();
-      await Promise.all(want.map(async (mac) => {
-        const via = off(mac);
-        if (!via) return;
-        const kept = saved.find((m) => m.pk === mac.pk) ?? mac;
-        const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
-        const link = linkOf(mac.pk);
-        const verify = (askOn: (req: object) => Promise<Record<string, any>>) => hello(mac.pk, askOn, false).then((res) => res === "ok");
-        const moved = (await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local, verify)) ??
-          (via === "relay" ? await link.upgrade(await link.directTargets(), verify) : null);
-        if (!moved) return;
-        improved = true;
-        stop(mac.pk);
-        start(mac.pk, mac.name);
-        void register(mac.pk);
-        void syncLiveActivityTokens(mac.pk);
-        setStatus((s) => (s[mac.pk] === "connected" ? s : { ...s, [mac.pk]: "connected" }));
-      }));
-      betterGate.current = improved ? { at: 0, delay: BETTER_MS } : { at: Date.now() + betterGate.current.delay, delay: Math.min(betterGate.current.delay * 2, 300_000) };
+      const saved = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
+      const relay = ways.get()[mac.pk]?.via === "relay";
+      let routes = targets(saved);
+      if (!silent) {
+        const { found } = await look();
+        const local = found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`);
+        routes = [...local, ...saved.addresses.filter((a) => relay || !tailnet(a))];
+      }
+      let verified = await link.upgrade(routes, allowed, !!silent);
+      if (!verified && relay && !silent && allowed() && link.idle()) {
+        verified = await link.upgrade(await link.directTargets(), allowed);
+      }
+      if (!verified) return;
+      stop(mac.pk);
+      const next = link.streamNow();
+      const result = await hello(mac.pk, verified).catch(() => link.close(next, true));
+      if (result !== "ok" || next !== link.streamNow()) return;
+      of(mac.pk).woke = false;
+      start(mac.pk, mac.name);
     } catch (e) {
-      console.warn("better way:", e);
-    } finally {
-      bettering.current = false;
+      console.warn("route change:", e);
     }
   }
 
@@ -287,7 +282,7 @@ export default function App() {
     void load();
     // Network route change: upgrade connected streams without tearing down healthy Wi-Fi; reconnect disconnected ones.
     const path = Link.addListener("path", () => {
-      betterGate.current = { at: 0, delay: BETTER_MS };
+      tried.current.clear();
       let anyConnected = false;
       for (const mac of kept.current) {
         const p = of(mac.pk);
@@ -296,19 +291,16 @@ export default function App() {
           anyConnected = true;
           continue;
         }
-        if (now.current.shown && !p.busy) void reach(mac, "quiet");
+        if (now.current.shown && !now.current.away && !p.busy) void reach(mac, "quiet");
         else p.again = true;
       }
-      if (anyConnected && now.current.shown) {
-        ping(true);
-        void better(true);
-      }
+      if (anyConnected && now.current.shown) ping(true);
     });
     const ping = (fast = false) => {
       if (now.current.away) return;
       for (const mac of kept.current) {
         const p = of(mac.pk);
-        if (!p.busy && statusNow.current[mac.pk] === "connected") linkOf(mac.pk).ping(fast ? 1_500 : 10_000, () => (p.woke = false));
+        if (!p.busy && statusNow.current[mac.pk] === "connected") linkOf(mac.pk).ping(() => (p.woke = false), fast ? (silent) => void move(mac, silent) : undefined);
       }
     };
     // A quiet time over: what didn't come back in it shows now.
@@ -327,7 +319,6 @@ export default function App() {
         if (linkOf(mac.pk).streamNow() < 0) again(mac);
       }
       if (now.current.shown) ping(true);
-      void better();
     });
     const retries = setInterval(() => {
       if (AppState.currentState !== "active" || !now.current.shown) return;
@@ -338,9 +329,9 @@ export default function App() {
     }, 1000);
     const tick = setInterval(() => {
       if (AppState.currentState !== "active" || !now.current.shown) return;
+      for (const mac of kept.current) tryBetter(mac);
       ping();
-      void better();
-    }, BETTER_MS);
+    }, HEARTBEAT_MS);
     const unsubscribe = onEnded((pk, paused) => {
       // Every lost stream retries, including a foreground timeout with no native network-change event.
       const mac = kept.current.find((each) => each.pk === pk);

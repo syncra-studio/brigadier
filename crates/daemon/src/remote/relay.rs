@@ -19,7 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const HOSTED: &str = "wss://relay.brigadier.sh";
 /// A phone's pass from `hello` lasts this long, renewed at every sign-in.
 const PASS_LIFE: u64 = 90 * 24 * 3600;
-const MAX_WAIT: Duration = Duration::from_secs(60);
+const MAX_WAIT: Duration = Duration::from_secs(8);
 
 #[derive(Default)]
 pub(super) struct Relay {
@@ -28,7 +28,7 @@ pub(super) struct Relay {
     key: Option<SigningKey>,
     pub(super) ready: bool,
     /// A signed URL is with the gateway and it hasn't said `closed`; else the next try waits
-    /// until `retry`, `wait` doubling from 1 s to a minute.
+    /// until `retry`, `wait` doubling from 1 s to 8 s.
     trying: bool,
     retry: Option<Instant>,
     wait: Duration,

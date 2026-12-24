@@ -1,6 +1,6 @@
 // Pairing and signing in, as crates/daemon/src/remote/pair.rs has them; the keys never leave the native module.
 import Link, { type Mac, type Pass } from "../../modules/link";
-import { linkOf, type Linked, macNow, setWay } from "../link";
+import { greeting, linkOf, type Linked, macNow, setWay } from "../link";
 import type { Usage } from "../../../app/shared/away";
 import { PROTO } from "../../../app/shared/proto";
 import { register } from "../push";
@@ -60,6 +60,9 @@ export async function keepRoute(pk: string, route: { away?: unknown; addresses?:
 
 // Each computer's system as its last `hello` said, this run.
 const systems = new Map<string, unknown>();
+const fast = new Set<string>();
+export const fastChats = (pk: string) => fast.has(pk);
+export const targets = (mac: Mac) => [...mac.addresses, ...socket(mac.relay)];
 /** The computer's OS as its last `hello` said ("macos" | "windows" | "linux"); defaults to "macos" until known. */
 export const osOf = (pk = macNow()) => String(systems.get(pk) ?? "macos");
 /** Whether the computer (the one signed in to, by default) is a Mac: until its `hello` says, and from a daemon too old to say, yes [D131]. */
@@ -70,21 +73,27 @@ export const isLinux = (pk = macNow()) => osOf(pk) === "linux";
  * The first request: the version check. A new relay pass replaces the one kept with the Mac; none (its relay socket
  * down for a moment, or turned off) keeps the old one, which then meets an offline relay after the direct paths.
  */
-export async function hello(pk: string, askOn = (req: object) => linkOf(pk).ask(req), postHello = true): Promise<"ok" | Problem> {
-  const r = await askOn({ op: "hello", proto: PROTO, build: Link.build });
+export async function hello(pk: string, verified?: Record<string, any>): Promise<"ok" | Problem> {
+  const link = linkOf(pk);
+  const n = link.streamNow();
+  const r = verified ?? await link.ask(greeting(), 8000);
+  if (n < 0 || n !== link.streamNow()) return "lost";
   systems.set(pk, r.os);
   if (r.ok) {
+    link.receipts = typeof r.receipts === "string" ? r.receipts : undefined;
+    if (r.fastChats === true) fast.add(pk);
+    else fast.delete(pk);
     // A computer that says "removed" when it doesn't know this phone: any other refusal from it is retried [phone-polish D184].
     if (r.removed) localStorage.setItem(`removed:${pk}`, "1");
     else localStorage.removeItem(`removed:${pk}`);
-    if (r.relay) await Link.relay(pk, r.relay);
+    if (r.relay && !r.route?.relay) await Link.relay(pk, r.relay);
     if (r.route) await keepRoute(pk, r.route);
-    if (postHello) {
-      void register(pk);
-      void syncLiveActivityTokens(pk);
-    }
+    if (n !== link.streamNow()) return "lost";
+    void register(pk);
+    void syncLiveActivityTokens(pk);
     return "ok";
   }
+  link.close(n);
   if (r.error === "proto") return PROTO < r.proto_min ? "updatePhone" : "updateMac";
   return "lost";
 }
@@ -219,7 +228,7 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
   const kept = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
   if (!live()) return "cancelled";
   // Happy Eyeballs races kept addresses + relay first; only invoke 1.5 s Bonjour browse if kept targets fail.
-  let r = await opened(own, "device", mac.pk, [...kept.addresses, ...socket(kept.relay)], null);
+  let r = await opened(own, "device", mac.pk, targets(kept), null);
   const says = localStorage.getItem(`removed:${mac.pk}`) !== null;
   const gone = (e?: string) => e === "removed" || (e === "refused" && !says);
   let denied = false;
@@ -233,23 +242,23 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
   if (r.paused !== undefined) return { paused: r.paused };
   if (r.seen !== undefined) return { seen: r.seen };
   if (r.error === "limited") return "limited";
-  if (r.error) return r.error === "closed" ? "cancelled" : gone(r.error) ? "notPaired" : denied ? "localNetwork" : "unreachable";
+  if (r.error) return r.error === "closed" ? "cancelled" : gone(r.error) ? "notPaired" : denied && !socket(kept.relay).length ? "localNetwork" : "unreachable";
   const u = await Link.key();
-  if (!live()) return "cancelled";
+  if (!live() || own.n !== link.streamNow()) return "lost";
   link.send({ resume: true, u });
-  let answer = await link.next();
+  let answer = await link.next(8000);
   if (answer?.signed === false) {
     const sig = await signature(own);
-    if (!sig) return "cancelled";
+    if (!sig) return live() ? "lost" : "cancelled";
     link.send({ sig });
-    answer = await link.next();
+    answer = await link.next(8000);
   }
   // A Mac paired before D20 holds the old U: it signs once more, with Face ID (that key's own lock, the only one left [D40]), and hands that Mac this U.
   if (answer?.signed === false) {
     const sig = await signature(own, Link.signOld);
     if (!sig) return sig === null ? "notPaired" : "cancelled";
     link.send({ sig, u });
-    answer = await link.next();
+    answer = await link.next(8000);
   }
   if (!answer) return "lost";
   if (answer.signed !== true) return "notPaired";

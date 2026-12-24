@@ -29,6 +29,7 @@ declare class Link extends NativeModule<{
   feedbackScreenshot?(): Promise<Snapshot>;
   /** This app's build number. */
   build: string;
+  deflate?: boolean;
   /** Where this install came from, so an update is fetched there (undefined on a build from before it). */
   store?: "TestFlight" | "App Store";
   /** "Touch ID" on a Touch ID phone, else "Face ID" (undefined on a build from before it). */
