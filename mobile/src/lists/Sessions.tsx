@@ -214,6 +214,8 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     if (target && activeSpace.get() !== target.key) activeSpace.set(target.key);
   }, []);
 
+  // Capture the count on the UI thread, leaving the slides and their rows in React.
+  const lastSlide = slides.length - 1;
   const scrollHandler = useAnimatedScrollHandler({
     onBeginDrag: () => { targetSlide.value = -1; },
     onScroll: (e) => {
@@ -221,20 +223,20 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       const p = e.contentOffset.x / width;
       progress.value = p;
       if (targetSlide.value >= 0) { if (Math.abs(p - targetSlide.value) < 0.02) targetSlide.value = -1; return; }
-      const nearest = Math.max(0, Math.min(slides.length - 1, Math.round(p)));
+      const nearest = Math.max(0, Math.min(lastSlide, Math.round(p)));
       if (nearest !== lastCrossed.value) { lastCrossed.value = nearest; runOnJS(fireTick)(); }
     },
     onMomentumEnd: (e) => {
       targetSlide.value = -1;
       if (width <= 0) return;
-      const idx = Math.max(0, Math.min(slides.length - 1, Math.round(e.contentOffset.x / width)));
+      const idx = Math.max(0, Math.min(lastSlide, Math.round(e.contentOffset.x / width)));
       lastCrossed.value = idx;
       runOnJS(commitSlide)(idx);
     },
     onEndDrag: (e) => {
       if (width <= 0 || Math.abs(e.velocity?.x ?? 0) > 0.1) return;
       targetSlide.value = -1;
-      const idx = Math.max(0, Math.min(slides.length - 1, Math.round(e.contentOffset.x / width)));
+      const idx = Math.max(0, Math.min(lastSlide, Math.round(e.contentOffset.x / width)));
       lastCrossed.value = idx;
       runOnJS(commitSlide)(idx);
     },
@@ -368,7 +370,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
           )
         }
         ListEmptyComponent={
-          needle ? (
+          cover ? undefined : needle ? (
             search.settled ? <Text style={st.empty}>{`Nothing matches “${needle}”.`}</Text> : undefined
           ) : isEmptySpace && slideSpace ? (
             <SpaceWelcomeCard space={slideSpace} onNewChat={() => startNewInSpace(slideSpace)} onAddProject={() => addProjectTo(slideSpace)} />
