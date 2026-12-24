@@ -399,6 +399,8 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
           height.current = h;
           // A field typed in stays in sight as it grows, over the newest row.
           if (!reveal.typing() && (atEnd.current || !placed)) place();
+          // Rows that come in under a reader who scrolled up move nothing, so no scroll event says they're there.
+          if (placed && !follow.current && !atEnd.current) setAway(h - from.current - view.current + inset.current > AWAY);
         }}
         onScrollBeginDrag={() => {
           follow.current = false;
