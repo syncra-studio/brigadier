@@ -3,7 +3,7 @@
 // it. The page that listed them is gone: the drawer is where computers are managed [phone-polish D29, D39].
 import { useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { current, nearly, pausedLine, REACH_WORDS, used } from "../../../app/shared/away";
+import { current, mb, nearly, pausedLine, REACH_WORDS, used } from "../../../app/shared/away";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
 import { askText } from "../ask";
@@ -78,7 +78,7 @@ export function RelayUse({ macs, status, onUnlimited }: { macs: Mac[]; status: R
       <Text accessibilityRole="header" style={st.sectionTitle}>{REACH_WORDS.relayUse}</Text>
       <Card>
         {usage && on ? <View style={[st.row, st.info]}>
-          <Text style={[st.rowLine, st.grow, (usage.paused !== null || nearly(usage)) && st.warning]}>{usage.paused !== null ? pausedLine(usage.paused === "budget" ? 0 : usage.until, on.name) : used(usage)}</Text>
+          <Text style={[st.rowLine, st.grow, (usage.paused !== null || nearly(usage)) && st.warning]}>{usage.paused !== null ? pausedLine(usage.paused === "budget" ? 0 : usage.until, on.name) : usage.ceiling > 0 && !usage.paid ? `${mb(usage.used)} of ${mb(usage.ceiling)} MB` : used(usage)}</Text>
           {usage.ceiling > 0 && (
             <View accessibilityLabel="Used this month" accessibilityValue={{ min: 0, max: 100, now: Math.round(share) }} style={st.bar}>
               <View style={[st.fill, { width: `${share}%` }, (usage.paused !== null || share >= 80) && st.fillWarning]} />
