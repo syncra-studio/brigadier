@@ -1,5 +1,6 @@
 // The words a session's workers and subagents read in, for both apps [D58].
 import { maskEmails } from "./accounts";
+import { drawingStep } from "./mockup";
 import type { Item, Progress } from "./thread";
 import { isActiveBackground, type Job, type Row, type WorkerRow, type WorkerStateKind } from "./rows";
 import { actionWords, duration, toolObject, VERBS } from "./words";
@@ -295,7 +296,7 @@ export const asWorker = (row: WorkerListRow, nowOf = nowWords): Worker => ({
   files: row.worker.files,
   overlaps: row.worker.overlaps,
   // While its review runs, that is what it does [D60].
-  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now ? nowOf(row.worker.now) : row.worker.board === "designer" ? "Drawing the mockup" : undefined,
+  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.drawing ? drawingStep(row.worker.drawing) : row.worker.now ? nowOf(row.worker.now) : undefined,
 });
 
 const isWorker = <R extends { worker?: WorkerRow | null }>(row: R): row is R & { worker: WorkerRow } => Boolean(row.worker);

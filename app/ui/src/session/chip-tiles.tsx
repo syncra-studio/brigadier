@@ -1,7 +1,7 @@
 import { PickTile } from "../browser/pick-tile";
 import { AgentChipTile } from "../landing/agent-chip";
 import { type Chip, dropChips } from "../panel/chips";
-import { CommentChip } from "../review/comments";
+import { CommentChip, DesignCommentChip } from "../review/comments";
 import { pickNumber } from "../../../shared/chips";
 
 /** A page pick's crop shows on its own tile, not again in the files' row. */
@@ -34,6 +34,8 @@ export function ChipTiles({ id, chips, files }: { id: string; chips: readonly Ch
               files.remove(chip.pick.attachment);
             }}
           />
+        ) : chip.kind === "design" ? (
+          <DesignCommentChip key={chip.id} comment={chip.comment} onRemove={() => dropChips(id, [chip.id])} />
         ) : (
           <CommentChip key={chip.id} comment={chip.comment} onRemove={() => dropChips(id, [chip.id])} />
         ),

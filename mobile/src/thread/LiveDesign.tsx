@@ -1,0 +1,124 @@
+// A mockup design's live page, as the desktop's mockup/frame.tsx: its file comes from the computer once and stays on
+// the phone, shown sealed by modules/drawing. Its picture is there till the page is, and when it won't start.
+import { type ComponentRef, type RefObject, useContext, useEffect, useRef, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { DESIGN_CSP, withHelper } from "../../../app/shared/design-helper";
+import { File } from "expo-file-system";
+import type { BoardDesign, BoardFrame } from "../../../app/shared/mockup";
+import { type DrawingHandle, DrawingView } from "../../modules/drawing";
+import { openLink } from "../browser/links";
+import { Reveal } from "../kit";
+import { color, radius, shadow, space, text } from "../theme";
+import { act, hear, type Page, stateOf, useConnected } from "./design";
+import { imageUri, type Picture, ThreadImage } from "./Image";
+import { useThreadSession } from "./session-context";
+
+/** A `shot`, `/attachment/<owner>/<id>?v=<ms>`, as the thread's pictures load one. */
+export function pictureOf(f: Pick<BoardFrame, "shot" | "name">): Picture | null {
+  const m = f.shot ? /\/attachment\/([^/]+)\/([^?]+)(?:\?v=(\d+))?/.exec(f.shot) : null;
+  return m ? { owner: m[1], attachment: m[2]!, rev: m[3] ?? "", label: f.name } : null;
+}
+
+const HEAD = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${DESIGN_CSP}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=no"><style>html{-webkit-text-size-adjust:100%}</style>`;
+
+/** A design's page, from the phone's own copy or brought over; null till then, and for a board from before live designs. */
+function useHtml(url: string): string | null {
+  const connected = useConnected();
+  const [html, setHtml] = useState<string | null>(null);
+  useEffect(() => {
+    const [, owner, n] = /^mockup:\/\/([^/]+)\/p(\d+)\/page/.exec(url) ?? [];
+    if (!owner || html) return;
+    let live = true;
+    void imageUri(owner, `board/pages/${n}.html`, "text/html")
+      .then((uri) => (uri ? new File(uri).text() : null))
+      .then((page) => live && page && setHtml(HEAD + withHelper(page, color.mockupPin)), () => undefined);
+    return () => void (live = false);
+  }, [url, connected]);
+  return html;
+}
+
+type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void };
+
+/** A design, live in the box it's given. `id`: `designKey`. `page` gets it, for `under`. */
+export function LiveDesign(props: Props) {
+  const [tries, setTries] = useState(0);
+  return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
+}
+
+function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onAgain }: Props & { onAgain: () => void }) {
+  const { frame, url, w, h, name } = design;
+  const { id: session, mac } = useThreadSession();
+  const html = useHtml(url);
+  const [ready, setReady] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const [kept] = useState(() => stateOf(id));
+  // One that threw before it was ready still loads, blank as often as not: nothing more it says counts.
+  const first = useRef<"ready" | "error">(undefined);
+  const view = useRef<DrawingHandle>(null);
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const reveal = useContext(Reveal);
+  const [own] = useState<Page>(() => ({ key: id, address: `${width}:${url}`, view: () => view.current, second: 0, count: 0 }));
+  useEffect(() => {
+    page.current = own;
+    return () => void (page.current === own && (page.current = null));
+  }, [own, page]);
+
+  useEffect(() => onBroken?.(broken ? onAgain : undefined), [broken]);
+
+  const fail = (error: string) => {
+    if (broken || ready) return;
+    setBroken(true);
+    // Rust tells its agent, once for a page.
+    void act(mac, session, { verb: "failed", frame, url, error });
+  };
+  const onSaid = (said: string) => {
+    if (first.current === "error") return;
+    const message = hear(own, said);
+    if (message?.type === "ready" || message?.type === "error") first.current ??= message.type;
+    if (message?.type === "ready") (setReady(true), setBroken(false));
+    if (message?.type === "error" && first.current === "error") fail(message.message);
+    if (message?.type === "link") Alert.alert("Open this link?", message.url, [{ text: "Cancel", style: "cancel" }, { text: "Open", onPress: () => openLink(message.url, session) }]);
+  };
+  // Where the field is, not the whole page: the thread brings that up over the keyboard.
+  const onField = ({ top, height }: { top: number; height: number }) =>
+    reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top * zoom, width, height * zoom)) });
+  const picture = pictureOf(design);
+  return (
+    <View ref={box} collapsable={false} style={StyleSheet.absoluteFill}>
+      <View pointerEvents={ready ? "none" : "auto"} accessibilityElementsHidden={ready}>
+        {picture ? <ThreadImage {...picture} style={{ width: "100%", aspectRatio: w && h ? w / h : 1.6 }} /> : null}
+      </View>
+      {html ? (
+        <DrawingView
+          ref={view}
+          page={html}
+          kept={kept}
+          design={url.split("#")[1] ?? ""}
+          shown={shown}
+          accessibilityLabel={name}
+          pointerEvents={ready ? "auto" : "none"}
+          style={[s.page, !ready && { height: width === 393 ? 852 : 900 }, broken && s.hidden]}
+          onSaid={(event) => onSaid(event.nativeEvent.said)}
+          onField={(event) => onField(event.nativeEvent)}
+          onSide={(event) => onSide(event.nativeEvent)}
+          onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}
+        />
+      ) : null}
+      {broken && !onBroken ? (
+        <View accessibilityRole="alert" style={s.broken}>
+          <Text style={s.quiet}>This design didn’t open</Text>
+          <Pressable accessibilityRole="button" hitSlop={12} onPress={onAgain}><Text style={s.again}>Try again</Text></Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  // A page says its height rounded up: the pixel under its last line stays out of sight.
+  page: { position: "absolute", top: 0, left: 0, right: 0, bottom: -1 },
+  hidden: { opacity: 0 },
+  broken: { position: "absolute", bottom: space(4), alignSelf: "center", flexDirection: "row", alignItems: "center", gap: space(2), height: space(9), paddingHorizontal: space(3.5), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.border, backgroundColor: color.card, boxShadow: shadow.raised },
+  quiet: { ...text.label, color: color.mutedForeground },
+  again: { ...text.label, color: color.link },
+});

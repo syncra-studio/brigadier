@@ -71,7 +71,7 @@ export function Select<V extends string>({ label, value, options, disabled, onCh
 }
 
 /** menu.tsx's surface: rounded, the menu colour, its rows a radio group; under its trigger, or over it near the foot. */
-function Menu<V extends string>({ anchor, options, value, onClose, onPick }: { anchor: { x: number; y: number; w: number; h: number }; options: readonly Option<V>[]; value: V; onClose: () => void; onPick: (value: V) => void }) {
+export function Menu<V extends string>({ anchor, options, value, onClose, onPick }: { anchor: { x: number; y: number; w: number; h: number }; options: readonly Option<V>[]; value: V; onClose: () => void; onPick: (value: V) => void }) {
   const { width, height } = useWindowDimensions();
   const w = Math.min(width - 2 * space(4), Math.max(anchor.w, 220));
   const left = Math.min(Math.max(space(4), anchor.x + anchor.w - w), width - space(4) - w);

@@ -1,456 +1,295 @@
-// The thread's Mockups card ("Pictures first"): shows each drawing's saved picture directly in the chat,
-// with fixed heights per layout count so loading pictures and phase transitions never jump the thread.
-import { useState } from "react";
+// Designs in the thread: one alone, live on a dotted stage with one row of controls, two or more as a row of small cards, and the stage while they're drawn.
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { directions, featureId, frameWords, frameWork, notStarted } from "../../../shared/board";
-import { boardStatus, nextVersion, type Board, type BoardFrame } from "../../../shared/mockup";
+import { listNames } from "../../../shared/accounts";
+import { FRAME_STATE, goneWords } from "../../../shared/board";
+import { COMMENT_WORDS, type DesignComment, type DesignPin, designPins } from "../../../shared/chips";
+import { type Board, type BoardDesign, type BoardScreen, CHANGED, CHANGING, changingStep, type drawingOf, drawingStep, drawnAt, toCome } from "../../../shared/mockup";
+import type { PageMessage } from "../../../shared/design";
+import { asWorker } from "../../../shared/workers";
+import { duration } from "../../../shared/words";
 import { Button } from "../components/button";
+import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
-import { Check, SidebarClock, SidebarSpinner } from "../icons";
-import { act, buildFrame, seeInApp, stopBuilding } from "./acts";
-import { setView } from "./board";
+import { useRow } from "../daemon";
+import { Plus, SidebarSpinner } from "../icons";
+import { Grid } from "../icons/tab";
+import { addChip, dropChips, useChips } from "../panel/chips";
+import { openTab } from "../shell/tab-store";
+import { useSecond } from "../thread/words";
+import { designKey, touch, under } from "./bridge";
+import { BuildButton, ControlRow, isNewest } from "./controls";
+import { LiveDesign } from "./frame";
 
-export type BoardCardProps = {
-  session: string;
-  board: Board;
-  multiArea?: boolean;
-  offline?: boolean;
-  onOpen: (feature: number) => void;
-};
+/** A spot on a design, as parts of its width and height. */
+type Spot = { x: number; y: number };
+const PIN = "design-pin absolute flex size-6 -translate-y-full items-center justify-center rounded-mockup-pin text-xs font-semibold text-foreground shadow-mockup-pin";
+const SENT = "bg-mockup-pin", WAITING = "border-2 border-mockup-pin bg-card";
+/** What opens beside a pin is this wide, its gap included. */
+const BESIDE = 296;
 
-/** Fixed picture heights per count so Ready -> Building -> Built and Drawing -> Ready never shift the thread. */
-function pictureHeightClass(count: number, multiArea: boolean): string {
-  if (count >= 3) return "board-card-pic-3";
-  if (count === 2) return "board-card-pic-2";
-  return multiArea ? "board-card-pic-1-compact" : "board-card-pic-1";
+/** A comment's place on a design's page as it's laid out now, and what the live page says lies there. */
+async function placeOf(design: BoardDesign, live: HTMLIFrameElement | null, spot: Spot, box: DOMRect): Promise<Omit<DesignComment, "text">> {
+  const w = Math.round(live?.offsetWidth || design.w || box.width), h = Math.round(live?.offsetHeight || design.h || box.height);
+  const x = Math.round(spot.x * w), y = Math.round(spot.y * h);
+  return { frame: design.frame, name: design.name, x, y, w, h, under: (live && (await under(live, x, y))) || null };
 }
 
-function hasWebUrl(url?: string | null): boolean {
-  return Boolean(url && /^https?:\/\//i.test(url));
-}
+type PinsProps = { session: string; board: Board; design: BoardDesign; live: () => HTMLIFrameElement | null; commenting: boolean; /** The one selected of several: only its box for a new one stays open. */ active?: boolean; onDone: () => void };
 
-function OpenAction({ onClick, label }: { onClick: () => void; label: string }) {
+/** A design's comments: numbered pins at their spots, each opening its words, and the box for a new one, which waits in the composer. */
+export function Pins({ session, board, design, live, commenting, active = true, onDone }: PinsProps) {
+  const { pins, next } = designPins(board, design, useChips(session));
+  const [draft, setDraft] = useState<(Spot & { place: ReturnType<typeof placeOf> }) | null>(null);
+  const [words, setWords] = useState("");
+  const [open, setOpen] = useState<string | number | null>(null);
+  const [inside, setInside] = useState(false);
+  const layer = useRef<HTMLDivElement>(null);
+  // What had the keyboard goes: Escape and the arrows stay with the designs.
+  const clear = () => (setDraft(null), setWords(""), setOpen(null), layer.current?.focus({ preventScroll: true }));
+  useEffect(() => void ((commenting && active) || (setDraft(null), setWords(""))), [commenting, active]);
+  const fit = (el: Element, x: number) => setInside(x + BESIDE > (el.closest("[data-room]") ?? document.documentElement).getBoundingClientRect().right);
+  const add = () => {
+    const text = words.trim();
+    if (!draft || !text) return;
+    void draft.place.then((place) => addChip(session, { kind: "design", id: crypto.randomUUID(), comment: { ...place, text } }));
+    clear();
+  };
+  const idOf = (pin: DesignPin) => pin.chip ?? pin.n;
+  const opened = pins.find((each) => idOf(each) === open);
   return (
-    <Button
-      size="inline"
-      variant="ghost"
-      aria-label={`Open ${label}`}
-      onClick={onClick}
-      className="-me-1 h-control-xs rounded-capsule px-1 text-muted-foreground hover:text-foreground"
+    <div
+      ref={layer}
+      tabIndex={-1}
+      className={cx("absolute inset-0 z-10 outline-none", commenting ? "cursor-crosshair" : "pointer-events-none")}
+      onClick={(event) => {
+        if (!commenting || event.target !== event.currentTarget) return;
+        const box = event.currentTarget.getBoundingClientRect();
+        const spot = { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+        setOpen(null);
+        // Words typed at another spot are a comment of their own.
+        add();
+        fit(event.currentTarget, event.clientX);
+        setDraft({ ...spot, place: placeOf(design, live(), spot, box) });
+      }}
     >
-      Open
-    </Button>
-  );
-}
-
-/** Always renders a saved picture or a quiet placeholder, never a live page. */
-function Picture({ shot, title, state }: { shot?: string | null; title: string; state: BoardFrame["state"] }) {
-  const [failedShot, setFailedShot] = useState<string | null>(null);
-  const src = shot && shot !== failedShot ? shot : null;
-  const muted = state === "stopped" || state === "failed";
-
-  return (
-    <div className="relative size-full overflow-hidden bg-mockup-stage">
-      {src && (
-        <img
-          src={src}
-          alt={title}
-          draggable={false}
-          decoding="async"
-          loading="lazy"
-          onError={() => setFailedShot(src)}
-          className={cx("relative block size-full object-cover object-top select-none", state === "drawing" ? "opacity-45" : muted && "opacity-75")}
-        />
+      {pins.map((each) => (
+        <button key={idOf(each)} type="button" data-x={each.x} data-y={each.y} aria-expanded={open === idOf(each)} aria-label={`Comment ${each.n}${each.chip ? ", not sent yet" : ""}: ${each.text}`} onClick={(event) => (fit(event.currentTarget, event.currentTarget.getBoundingClientRect().left), setOpen(open === idOf(each) ? null : idOf(each)))} className={cx(PIN, each.chip ? WAITING : SENT, "pointer-events-auto cursor-pointer focus-visible:focus-ring")}>
+          {each.n}
+        </button>
+      ))}
+      {opened && (
+        <div data-x={opened.x} data-y={opened.y} data-inside={inside || undefined} className="design-beside pointer-events-auto absolute z-30 w-60 rounded-panel border border-popover-edge bg-popover px-3.5 py-2.5 text-label shadow-raised animate-fade-in">
+          <p className="wrap-break-word">{opened.text}</p>
+          {opened.chip && <Button variant="link-blue" size="inline" className="mt-1.5" aria-label={COMMENT_WORDS.remove} onClick={() => (dropChips(session, [opened.chip!]), clear())}>Remove</Button>}
+        </div>
       )}
-      {/* Over the picture too: a whole drawing being changed. */}
-      {state === "drawing" && <div aria-hidden className="absolute inset-0 image-making" />}
-    </div>
-  );
-}
-
-function DirectionTile({
-  session,
-  board,
-  frame,
-  heightClass,
-  tileClass,
-  compact,
-  offline,
-  onOpenFrame,
-}: {
-  session: string;
-  board: Board;
-  frame: BoardFrame;
-  heightClass: string;
-  tileClass?: string;
-  compact: boolean;
-  offline: boolean;
-  onOpenFrame: (frameId: string) => void;
-}) {
-  const work = frameWork(board, frame);
-  const words = frameWords(board, frame);
-  const isReady = frame.state === "ready";
-  const isFailed = frame.state === "failed";
-  const isStopped = frame.state === "stopped";
-  const isPending = notStarted(board, frame);
-  const canOpen = !isPending;
-
-  return (
-    <div className={cx("flex min-w-0 flex-col", tileClass)}>
-      <button
-        type="button"
-        disabled={!canOpen}
-        aria-label={canOpen ? `Open ${frame.name} in Mockups` : `${frame.name} not started`}
-        onClick={() => canOpen && onOpenFrame(frame.id)}
-        className={cx(
-          "group/pic board-card-pic relative block w-full overflow-hidden rounded-surface border border-code-card-edge bg-mockup-stage text-start focus-visible:focus-ring",
-          heightClass,
-          canOpen ? "cursor-pointer hover:border-resize-line" : "cursor-default",
-        )}
-      >
-        <Picture shot={frame.shot} title={frame.name} state={frame.state} />
-      </button>
-
-      <div className="mt-2 flex h-control-sm min-w-0 items-center gap-1">
-        <span
-          title={frame.name}
-          className={cx(
-            "truncate font-medium",
-            compact ? "text-xs" : "text-label",
-            isPending ? "text-muted-foreground" : "text-foreground",
-            isReady && !words ? "min-w-0 flex-1" : "max-w-1/2 shrink-0",
-          )}
+      {draft && <span aria-hidden data-x={draft.x} data-y={draft.y} className={cx(PIN, WAITING, "pointer-events-none")}>{next}</span>}
+      {draft && (
+        <form
+          key={`${draft.x} ${draft.y}`}
+          onSubmit={(event) => (event.preventDefault(), add())}
+          onKeyDown={(event) => (event.stopPropagation(), event.key === "Escape" && (clear(), onDone()))}
+          data-x={draft.x}
+          data-y={draft.y}
+          data-inside={inside || undefined}
+          className="design-beside absolute z-30 flex h-11 w-64 cursor-default items-center rounded-capsule border border-popover-edge bg-popover ps-4 pe-2 shadow-raised animate-fade-in"
         >
-          {frame.name}
-        </span>
-
-        {work && (
-          <span title={words} className="ms-auto inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            {work === "waiting" ? <SidebarClock className="size-icon-xs shrink-0" /> : <SidebarSpinner className="size-icon-xs shrink-0 text-foreground motion-safe:animate-row-spin" />}
-            <span className="truncate">{words}</span>
-          </span>
-        )}
-
-        {isPending && <span className="ms-auto shrink-0 text-xs text-faint-foreground">{words}</span>}
-
-        {(isStopped || isFailed) && (
-          <div className="ms-auto flex min-w-0 items-center gap-1.5">
-            <span title={words} className="min-w-0 truncate text-xs text-destructive">
-              {words}
-            </span>
-            <Button
-              size="xs"
-              variant="default"
-              disabled={offline}
-              onClick={() => void act(session, { verb: isFailed ? "retry" : "continue", frame: frame.id })}
-            >
-              {isFailed ? "Retry" : "Continue"}
-            </Button>
-          </div>
-        )}
-
-        {isReady && words && (
-          <span title={words} className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            {words}
-          </span>
-        )}
-
-        {isReady && (
-          <div className="flex shrink-0 items-center gap-1">
-            <Button size="xs" variant="default" disabled={offline} onClick={() => void buildFrame(session, frame.id)}>
-              Build this
-            </Button>
-            {/* Its picture opens it too, where words need the room. */}
-            {!words && <OpenAction label={frame.name} onClick={() => onOpenFrame(frame.id)} />}
-          </div>
-        )}
-      </div>
+          <input autoFocus aria-label="Your comment" placeholder="What should change here?" value={words} onChange={(event) => setWords(event.target.value)} className="min-w-0 flex-1 bg-transparent text-label outline-none placeholder:text-faint-foreground" />
+          <Button type="submit" size={null} variant={null} disabled={!words.trim()} aria-label="Add comment" title="Add comment" className={cx("flex size-7 rounded-capsule transition-colors", words.trim() ? "bg-foreground text-background" : "bg-fill-hover text-foreground")}><Plus className="size-icon-sm" /></Button>
+        </form>
+      )}
     </div>
   );
 }
 
-function StoppedOrFailedView({
-  session,
-  board,
-  frame,
-  name,
-  heightClass,
-  offline,
-  onOpenFrame,
-}: {
-  session: string;
-  board: Board;
-  frame: BoardFrame;
-  name: string;
-  heightClass: string;
-  offline: boolean;
-  onOpenFrame: (frameId: string) => void;
-}) {
-  const isFailed = frame.state === "failed";
-  const reason = nextVersion(frame) ? frameWords(board, frame) : frame.error || frame.step || (isFailed ? "Failed before finishing" : "Stopped before finishing");
+/** A design's link opens only once the user says so. */
+export const AskLink = ({ session, link, onDone }: { session: string; link: string | null; onDone: () => void }) => (
+  <ConfirmDialog
+    open={link !== null}
+    onOpenChange={(open) => open || onDone()}
+    title={link && "Open this link?"}
+    description={<span className="break-all">{link}</span>}
+    confirm="Open"
+    onConfirm={() => (openTab(session, "browser", link!), onDone())}
+  />
+);
 
-  return (
-    <div className="flex min-w-0 flex-col">
-      <button
-        type="button"
-        aria-label={`Open ${name} in Mockups`}
-        onClick={() => onOpenFrame(frame.id)}
-        className={cx(
-          "board-card-pic relative block w-full cursor-pointer overflow-hidden rounded-surface border border-code-card-edge bg-mockup-stage text-start hover:border-resize-line focus-visible:focus-ring",
-          heightClass,
-        )}
-      >
-        <Picture shot={frame.shot ?? board.frames.find((f) => f.id === board.picked)?.shot} title={name} state={frame.state} />
-      </button>
+/** The frame of the thread's own cards (thread/reply-cards.tsx). */
+const FRAME = "relative rounded-thread border border-code-card-edge bg-code-card";
+/** `words`: they fade out behind the words in the middle. */
+const Dots = ({ words }: { words?: boolean }) => <div aria-hidden data-words={words || undefined} className="design-dots pointer-events-none absolute inset-0" />;
 
-      <div className="mt-2 flex h-control-sm min-w-0 items-center gap-2">
-        <span title={name} className="min-w-0 shrink truncate text-label font-medium text-foreground">
-          {name}
-        </span>
-        <span title={reason} className="min-w-0 flex-1 truncate text-xs text-destructive">
-          {reason}
-        </span>
-        <Button
-          size="xs"
-          variant="default"
-          disabled={offline}
-          onClick={() => void act(session, { verb: isFailed && frame.kind === "direction" ? "retry" : "continue", frame: frame.id })}
-        >
-          {isFailed ? "Retry" : "Continue"}
-        </Button>
-      </div>
-    </div>
-  );
-}
+type DesignCardProps = { row: string; session: string; board: Board; title: string; screen: BoardScreen; design: BoardDesign; offline?: boolean; /** It's the one shown before, being changed. */ coming?: boolean; /** Opens it side by side; a draft has none. */ onSide?: (name: string) => void; /** While it is drawn. */ doing?: StageProps };
 
-/** The chat card for one Mockups app area. */
-export function BoardCard({ session, board, multiArea = false, offline = false, onOpen }: BoardCardProps) {
-  const fid = featureId(board);
-  const dirs = directions(board);
-  const list = dirs.length ? dirs : board.frames;
-  const status = boardStatus(board);
-  const built = board.frames.findLast((f) => f.kind === "built");
-  const heightClass = pictureHeightClass(list.length || 1, multiArea);
-  // After the build, a drawing held at a usage limit says so on its own tile: the build isn't what waits.
-  const drawing = status.phase === "drawing" || (status.phase === "waiting" && built?.state === "ready" && !frameWork(board, built));
+/** One design alone: live, to use and comment on in its place. */
+export function DesignCard({ row, session, board, title, screen, design, coming = false, offline = false, onSide, doing }: DesignCardProps) {
+  const { step, still } = useDrawer(doing ?? {});
+  const feature = board.id ?? 0;
+  const [commenting, setCommenting] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const live = useRef<HTMLIFrameElement>(null);
+  const newest = isNewest(board, design);
 
-  const openFrame = (frameId?: string) => {
-    if (frameId) setView(session, (view) => ({ focused: { ...view.focused, [fid]: frameId } }));
-    onOpen(fid);
+  const hear = (message: PageMessage) => {
+    if (message.type === "focus") touch(row);
+    if (message.type === "key" && message.key === "Escape") setCommenting(false);
+    if (message.type === "link") setLink(message.url);
   };
 
-  let body: React.ReactNode;
-
-  if (!list.length) {
-    const title = board.title || "Mockups";
-    body = (
-      <div className="flex min-w-0 flex-col">
-        <button
-          type="button"
-          aria-label={`Open ${title} in Mockups`}
-          onClick={() => openFrame()}
-          className={cx(
-            "board-card-pic relative block w-full cursor-pointer overflow-hidden rounded-surface border border-code-card-edge bg-mockup-stage text-start hover:border-resize-line focus-visible:focus-ring",
-            heightClass,
-          )}
-        >
-          <Picture title={title} state="drawing" />
-        </button>
-        <div className="mt-2 flex h-control-sm min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate text-label font-medium text-muted-foreground">{title}</span>
-          <span className="ms-auto shrink-0 text-xs text-faint-foreground">Not started</span>
+  return (
+    <div
+      ref={card}
+      role="group"
+      aria-label={`Design: ${design.name}`}
+      tabIndex={0}
+      data-slot="design-card"
+      data-feature={feature}
+      data-title={title}
+      data-frame={design.frame}
+      data-name={design.name}
+      onPointerDownCapture={() => touch(row)}
+      onPointerDown={(event) => (event.target as HTMLElement).closest("input, button") || card.current?.focus({ preventScroll: true })}
+      onKeyDown={(event) => event.key === "Escape" && setCommenting(false)}
+      className={cx(FRAME, "outline-none focus-visible:focus-ring")}
+    >
+      <div className="relative p-3.5">
+        <Dots />
+        <div className="design-stack relative">
+          <div data-changing={coming || undefined} className="design-old flex w-full justify-center">
+            <LiveDesign ref={live} session={session} id={designKey(session, feature, design.name)} design={design} screen={screen} offline={offline} onMessage={hear}>
+              <Pins session={session} board={board} design={design} live={() => live.current} commenting={commenting && newest} onDone={() => setCommenting(false)} />
+            </LiveDesign>
+          </div>
         </div>
+        <Changing on={coming}><Step says={changingStep(design.name, step)} still={still} since={doing?.board?.stage?.at} /></Changing>
+        {coming && <OpenSide name={design.name} onSide={onSide!} />}
       </div>
-    );
-  } else if (board.picked && !drawing) {
-    const chosen = list.find((f) => f.id === board.picked) ?? board.frames.find((f) => f.id === board.picked) ?? list[0]!;
-    const others = dirs.filter((f) => f.id !== chosen.id);
-    const buildTarget = built ?? chosen;
-    const isBuilding = status.phase === "building" || status.phase === "waiting";
-    const isBuilt = status.phase === "built";
+      <ControlRow
+        session={session}
+        board={board}
+        design={design}
+        commenting={commenting && newest}
+        onCommenting={setCommenting}
+        offline={offline}
+        side={doing ? undefined : onSide && { tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
+      >
+        {doing && !coming && <StageLine {...doing} className="*:truncate" />}
+      </ControlRow>
+      <AskLink session={session} link={link} onDone={() => setLink(null)} />
+    </div>
+  );
+}
 
-    if (isBuilding) {
-      const side = others.slice(0, 2);
-      const waiting = status.phase === "waiting";
-      const line = (built && frameWords(board, built)) || "Building";
-      body = (
-        <div className="flex min-w-0 flex-col">
-          <div className={cx("flex min-w-0 gap-2.5", heightClass)}>
-            <button
-              type="button"
-              aria-label={`Open ${chosen.name} in Mockups`}
-              onClick={() => openFrame(chosen.id)}
-              className="group/pic board-card-pic relative block h-full min-w-0 flex-1 cursor-pointer overflow-hidden rounded-surface border border-resize-line bg-mockup-stage text-start hover:border-input focus-visible:focus-ring"
-            >
-              <Picture shot={built?.shot ?? chosen.shot} title={chosen.name} state={built?.shot || chosen.shot ? "ready" : "drawing"} />
-              {!waiting && (
-                <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-fill">
-                  <span className="block size-full bg-progress motion-safe:animate-pulse" />
-                </span>
-              )}
-            </button>
+type StageProps = { names: string[]; /** Who draws them, and the board they are drawn on. */ worker?: string | null; board?: Board; /** Why the drawing waits. */ held?: string };
 
-            {side.length > 0 && (
-              <div className={cx("board-card-build-side", side.length >= 2 ? "board-card-build-side-2" : "board-card-build-side-1")}>
-                {side.map((other) => (
-                  <button
-                    key={other.id}
-                    type="button"
-                    title={other.name}
-                    aria-label={`Open ${other.name} in Mockups`}
-                    onClick={() => openFrame(other.id)}
-                    className={cx(
-                      "board-card-side-pic relative block w-full cursor-pointer overflow-hidden rounded-control border border-code-card-edge bg-mockup-stage opacity-45 hover:border-resize-line hover:opacity-100 focus-visible:opacity-100 focus-visible:focus-ring",
-                      side.length >= 2 ? "min-h-0 flex-1" : "h-28",
-                    )}
-                  >
-                    <Picture shot={other.shot} title={other.name} state={other.state} />
-                  </button>
-                ))}
+/** The set's worker, what it does now, and what it says where it stands still: paused, or held at a limit. */
+function useDrawer({ worker: id, held }: Pick<StageProps, "worker" | "held">) {
+  const row = useRow(id ?? undefined);
+  const worker = row?.worker && asWorker({ ...row, worker: row.worker });
+  return { now: worker?.now, step: row?.worker?.drawing, still: held ?? (worker && worker.kind !== "working" ? worker.word : undefined) };
+}
+
+/** For how long the set has been drawn. */
+function Since({ at }: { at: number }) {
+  const now = useSecond(true);
+  return <span className="shrink-0 text-faint-foreground tabular-nums">{duration(now - at)}</span>;
+}
+
+/** What is done now, or why it stands still, and since when. */
+const Step = ({ says, still, since, className }: { says: string; still?: string; since?: number; className?: string }) => (
+  <div className={cx("flex min-w-0 items-center justify-center gap-1.5 px-2.5 text-center text-sm", className)}>
+    <p role="status" className="min-w-0 truncate">{still ? <span className="text-muted-foreground">{still}</span> : <span className="shimmer">{says}</span>}</p>
+    {since !== undefined && <Since at={since} />}
+  </div>
+);
+
+/** What the set's worker does now, as its row says it, and for how long the set has been drawn. */
+function StageLine({ names, worker, board, held, className }: StageProps & { className?: string }) {
+  const { now, still } = useDrawer({ worker, held });
+  return <Step says={now ?? `Drawing ${listNames(names) || "the designs"}`} still={still} since={board?.stage?.at} className={className} />;
+}
+
+/** Over the whole card of a design while it is changed: what is done to it. As the new one takes over it says that still, fading. */
+function Changing({ on, children }: { on: boolean; children: ReactNode }) {
+  const [last, setLast] = useState(on ? children : null);
+  if (on && children !== last) setLast(children);
+  return last && <div data-on={on || undefined} onTransitionEnd={(event) => event.target === event.currentTarget && !on && setLast(null)} className="design-changing pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-5"><div className="min-w-0 rounded-capsule border border-border bg-card py-1 shadow-mockup-control">{last}</div></div>;
+}
+
+const OpenSide = ({ name, onSide }: { name: string; onSide: (name: string) => void }) => <button type="button" aria-label={`Open ${name} side by side`} onClick={() => onSide(name)} className="absolute -inset-px z-10 cursor-pointer rounded-thread border border-transparent transition-colors hover:border-resize-line focus-visible:focus-ring" />;
+
+type DesignRowProps = { session: string; feature: number; board?: Board; title: string; screen: BoardScreen; /** Each design, or only the name of one still to come. */ designs: ReturnType<typeof drawingOf>; offline?: boolean; onSide: (name: string) => void; /** While the set is drawn. */ doing?: StageProps };
+
+/** Two designs or more: small cards side by side, each opening side by side on its own. They're used and commented on there. */
+export function DesignRow({ session, feature, board, title, screen, designs, offline = false, onSide, doing }: DesignRowProps) {
+  const { step, still } = useDrawer(doing ?? {});
+  const at = drawnAt(designs, step);
+  return (
+    // No one design is the one looked at, so it names none.
+    <div data-slot="design-card" data-feature={feature} data-title={title} className="design-row">
+      <ul aria-label={`Designs: ${title}`} data-count={designs.length}>
+        {designs.map((each, index) => {
+          const design = each.frame ? each : undefined;
+          const gone = design && goneWords(board ?? null, design);
+          const coming = !!design?.coming;
+          const since = index === at ? board?.stage?.at : undefined;
+          const off = offline || !!gone || !(design?.url || design?.shot);
+          return (
+            <li key={each.name}>
+              <div className={FRAME}>
+                <Dots />
+                <div className="p-3.5">
+                  <div data-changing={coming || undefined} className="design-stage design-old relative mx-auto" data-width={screen === "phone" ? 393 : undefined}>
+                    {/* Its page is only looked at here: the card's button is over it, and the keyboard passes it by. */}
+                    {design && <LiveDesign ref={(el) => void (el && (el.inert = true))} session={session} id={designKey(session, feature, design.name)} design={design} screen={screen} offline={offline} />}
+                  </div>
+                </div>
+                <Changing on={coming}>{index === at && <Step says={changingStep(each.name, step)} still={still} since={since} />}</Changing>
+                {/* A draft isn't on the board yet, nor is one taken out. */}
+                {design && gone !== "Taken out" && <OpenSide name={design.name} onSide={onSide} />}
               </div>
-            )}
-          </div>
+              <div className="mt-2 flex h-7 items-center gap-2 px-1 text-sm">
+                <span className="flex min-w-0 flex-1 gap-2">
+                  <span title={each.name} className="truncate font-medium">{each.name}</span>
+                  {design?.changed && !gone && <span className="shrink-0 text-muted-foreground">{CHANGED}</span>}
+                </span>
+                {!doing ? (
+                  gone ? <span className="shrink-0 text-muted-foreground">{gone}</span> : <BuildButton session={session} board={board ?? null} design={design!} disabled={off} />
+                ) : (
+                  coming ? index !== at && <Doing says={CHANGING} still={!!still} /> : (index === at || toCome(each)) && <Doing says={still ?? (index === at && step ? drawingStep({ ...step, name: "" }).trim() : FRAME_STATE.drawing)} still={!!still} since={since} />
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
 
-          <div className="mt-2 flex h-control-sm min-w-0 items-center gap-2">
-            <span title={chosen.name} className="min-w-0 shrink truncate text-label font-medium text-foreground">
-              {chosen.name}
-            </span>
-            <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
-              {waiting ? (
-                <SidebarClock className="size-icon-xs shrink-0" />
-              ) : (
-                <SidebarSpinner className="size-icon-xs shrink-0 text-foreground motion-safe:animate-row-spin" />
-              )}
-              <span className="truncate">{line}</span>
-            </span>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button size="xs" variant="soft" disabled={offline} onClick={() => void stopBuilding(session, buildTarget.id)}>
-                {built?.state === "ready" ? "Stop" : "Stop building"}
-              </Button>
-              <OpenAction label={chosen.name} onClick={() => openFrame(chosen.id)} />
-            </div>
-          </div>
-        </div>
-      );
-    } else if (isBuilt) {
-      const canSeeInApp = hasWebUrl(built?.url) || hasWebUrl(chosen.url);
-      body = (
-        <div className="flex min-w-0 flex-col">
-          <button
-            type="button"
-            aria-label={`Open ${chosen.name} in Mockups`}
-            onClick={() => openFrame(buildTarget.id)}
-            className={cx(
-              "board-card-pic relative block w-full cursor-pointer overflow-hidden rounded-surface border border-code-card-edge bg-mockup-stage text-start hover:border-resize-line focus-visible:focus-ring",
-              heightClass,
-            )}
-          >
-            <Picture shot={built?.shot ?? chosen.shot} title={chosen.name} state="ready" />
-          </button>
+/** Under a card while the set is drawn: what is done to it. */
+const Doing = ({ says, still, since }: { says: string; still: boolean; since?: number }) => (
+  <span className="flex max-w-2/3 shrink-0 items-center gap-1.5 text-sm text-muted-foreground">
+    {!still && <span className="inline-flex shrink-0 motion-safe:animate-row-spin"><SidebarSpinner className="size-icon-xs" /></span>}
+    <span role="status" title={says} className="truncate">{says}</span>
+    {since !== undefined && <Since at={since} />}
+  </span>
+);
 
-          <div className="mt-2 flex h-control-sm min-w-0 items-center gap-2">
-            <span title={chosen.name} className="min-w-0 truncate text-label font-medium text-foreground">
-              {chosen.name}
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-              <Check className="size-icon-xs text-success" />
-              Built
-            </span>
-            <div className="ms-auto flex shrink-0 items-center gap-1">
-              {canSeeInApp && (
-                <Button size="xs" variant="soft" onClick={() => seeInApp(session, board, buildTarget)}>
-                  See it in your app
-                </Button>
-              )}
-              <OpenAction label={chosen.name} onClick={() => openFrame(buildTarget.id)} />
-            </div>
-          </div>
-        </div>
-      );
-    } else {
-      body = (
-        <StoppedOrFailedView
-          session={session}
-          board={board}
-          frame={buildTarget}
-          name={chosen.name}
-          heightClass={heightClass}
-          offline={offline}
-          onOpenFrame={openFrame}
-        />
-      );
-    }
-  } else if (list.length === 1 && (list[0]!.state === "stopped" || list[0]!.state === "failed")) {
-    const only = list[0]!;
-    body = (
-      <StoppedOrFailedView
-        session={session}
-        board={board}
-        frame={only}
-        name={only.name}
-        heightClass={heightClass}
-        offline={offline}
-        onOpenFrame={openFrame}
-      />
-    );
-  } else if (list.length >= 3) {
-    body = (
-      <div className="board-card-grid-3">
-        {list.map((frame) => (
-          <DirectionTile
-            key={frame.id}
-            session={session}
-            board={board}
-            frame={frame}
-            heightClass={heightClass}
-            tileClass="board-card-tile-3"
-            compact
-            offline={offline}
-            onOpenFrame={openFrame}
-          />
-        ))}
+/** The place the designs come to, till the first of them works: as tall as their card. */
+export function Stage({ screen, ...doing }: StageProps & { screen: BoardScreen }) {
+  const phone = screen === "phone";
+  return (
+    <div role="group" aria-label="Drawing designs" className={FRAME}>
+      <Dots words />
+      <div className="m-3.5">
+        <div className="design-box design-stage relative mx-auto" data-width={phone ? 393 : undefined} data-ratio={phone ? 0.65 : 1.6} />
       </div>
-    );
-  } else if (list.length === 2) {
-    body = (
-      <div className="board-card-grid-2">
-        {list.map((frame) => (
-          <DirectionTile
-            key={frame.id}
-            session={session}
-            board={board}
-            frame={frame}
-            heightClass={heightClass}
-            tileClass="board-card-tile-2"
-            compact={false}
-            offline={offline}
-            onOpenFrame={openFrame}
-          />
-        ))}
-      </div>
-    );
-  } else {
-    body = (
-      <DirectionTile
-        session={session}
-        board={board}
-        frame={list[0]!}
-        heightClass={heightClass}
-        compact={false}
-        offline={offline}
-        onOpenFrame={openFrame}
-      />
-    );
-  }
-
-  if (multiArea && board.title) {
-    return (
-      <section aria-label={board.title} className="board-card flex min-w-0 flex-col gap-2">
-        <h3 className="text-xs font-medium text-muted-foreground">{board.title}</h3>
-        {body}
-      </section>
-    );
-  }
-
-  return <div className="board-card">{body}</div>;
+      {/* Over the whole card: a phone's stage is too narrow for its words. */}
+      <StageLine {...doing} className="absolute inset-x-0 top-0 bottom-11" />
+      <div className="h-11" />
+    </div>
+  );
 }

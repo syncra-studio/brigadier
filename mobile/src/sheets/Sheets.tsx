@@ -1,6 +1,6 @@
 // The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, terminal, background, plan, pull
 // requests, sources, tabs), a message's Edit (rewind to it) or an answer's Fork [D66], a `!` command's row (its output), a reply's file
-// (it, read only) or a Mockups board's card (the board, read only). A held message selects its
+// (it, read only) or a Mockups board's card (the board). A held message selects its
 // text, so nothing hangs on that.
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";

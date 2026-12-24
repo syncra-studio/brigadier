@@ -1,132 +1,150 @@
-// The canvas's motion: camera, momentum and one rAF loop. Places go to the DOM as data attributes the theme reads with
-// attr(), every frame, outside React.
+// The canvas's motion: camera, momentum and one rAF loop, which runs only while something moves. Places go to the DOM as
+// data attributes the theme reads with attr(), outside React.
 export type Rect = { x: number; y: number; w: number; h: number };
-export type Cam = { x: number; y: number; z: number };
+type Cam = { x: number; y: number; z: number };
 
 /** screen = world * z + (x, y), in the stage's own pixels. */
 export const cam: Cam = { x: 80, y: 120, z: 0.26 };
+/** Where each canvas was left. */
 const cams = new Map<string, Cam>();
+/** Where the last fit put each canvas's camera: while it's still there, a new size fits again. */
+const homes = new Map<string, Cam>();
 let stage: HTMLElement | null = null;
 let world: HTMLElement | null = null;
-let overlay: HTMLElement | null = null;
 let shown: string | null = null;
-// A flight asked for while its board wasn't shown: it flies once the board is.
-const flights = new Map<string, { r: Rect; maxZ: number }>();
-let camAnim: { from: Cam; to: Cam; t0: number; dur: number; ease: (t: number) => number } | null = null;
+let flight: { from: Cam; to: Cam; t0: number; dur: number } | null = null;
 let momentum: { vx: number; vy: number; last: number } | null = null;
-const tickers = new Set<(now: number) => void>();
-const camListeners = new Set<() => void>();
+/** How fast the drag under way goes, in pixels a millisecond, and when it last moved. */
+let pace = { x: 0, y: 0, at: 0 };
+/** The frame asked for, if any. */
+let frame = 0;
+const listeners = new Set<() => void>();
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 
-/** Writes places as data attributes, rounded to what a screen shows. */
-export function put(el: Element | null, attrs: Record<string, number | string>) {
-  if (!el) return;
-  for (const [key, value] of Object.entries(attrs)) {
-    const text = typeof value === "number" ? String(Math.round(value * 1000) / 1000) : value;
-    if (el.getAttribute(`data-${key}`) !== text) el.setAttribute(`data-${key}`, text);
+export const onCam = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
+
+function place() {
+  for (const el of [world, stage]) {
+    for (const key of ["x", "y", "z"] as const) {
+      const text = String(Math.round(cam[key] * 1000) / 1000);
+      if (el && el.getAttribute(`data-${key}`) !== text) el.setAttribute(`data-${key}`, text);
+    }
   }
 }
 
-/** The shown board's stage: its camera is the one it was left with, or the first fit's. Returns whether it's new. */
-export function attach(canvas: string, s: HTMLElement | null, w: HTMLElement | null, o: HTMLElement | null): boolean {
+/** The shown canvas: its camera is the one it was left with. */
+export function attach(canvas: string, s: HTMLElement, w: HTMLElement) {
   stage = s;
   world = w;
-  overlay = o;
   shown = canvas;
-  camAnim = null;
-  momentum = null;
-  const kept = cams.get(canvas);
-  if (kept) Object.assign(cam, kept);
-  camListeners.forEach((fn) => fn());
-  const flight = flights.get(canvas);
-  flights.delete(canvas);
-  if (flight) flyTo(flight.r, flight.maxZ);
-  return !kept && !flight;
+  setCam(cams.get(canvas) ?? cam);
+  place();
 }
 export function detach(canvas: string) {
   if (shown !== canvas) return;
-  cams.set(canvas, { ...cam });
-  stage = world = overlay = shown = null;
-  stopLoop();
+  cams.set(canvas, flight?.to ?? { ...cam });
+  hold();
+  cancelAnimationFrame(frame);
+  frame = 0;
+  stage = world = shown = null;
 }
-export const stageEl = () => stage;
-export const overlayEl = () => overlay;
-export const onTick = (fn: (now: number) => void) => (tickers.add(fn), () => void tickers.delete(fn));
-export const onCam = (fn: () => void) => (camListeners.add(fn), () => void camListeners.delete(fn));
-
-export const toScreen = (x: number, y: number) => ({ x: x * cam.z + cam.x, y: y * cam.z + cam.y });
-export const toWorld = (sx: number, sy: number) => ({ x: (sx - cam.x) / cam.z, y: (sy - cam.y) / cam.z });
-export const stageRect = () => stage?.getBoundingClientRect() ?? new DOMRect(0, 0, 1, 1);
-/** A client point (event) to world. */
-export function clientToWorld(cx: number, cy: number) {
-  const r = stageRect();
-  return toWorld(cx - r.left, cy - r.top);
-}
-/** A world rect to the overlay's place attributes. */
-export function placeOf(r: Rect) {
-  const a = toScreen(r.x, r.y);
-  return { x: a.x, y: a.y, w: r.w * cam.z, h: r.h * cam.z };
-}
-
-const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
 function setCam(next: Partial<Cam>) {
   Object.assign(cam, next);
-  camListeners.forEach((fn) => fn());
+  listeners.forEach((fn) => fn());
+  if (shown) frame ||= requestAnimationFrame(loop);
+}
+/** A press or a scroll stops what still moves. */
+export function hold() {
+  flight = momentum = null;
+  pace = { x: 0, y: 0, at: performance.now() };
 }
 export function panBy(dx: number, dy: number) {
-  camAnim = null;
+  flight = momentum = null;
   setCam({ x: cam.x + dx, y: cam.y + dy });
 }
-export function zoomAt(sx: number, sy: number, factor: number) {
-  camAnim = null;
+export function dragBy(dx: number, dy: number) {
+  const now = performance.now(), dt = Math.max(1, now - pace.at);
+  pace = { x: pace.x * 0.6 + (dx / dt) * 0.4, y: pace.y * 0.6 + (dy / dt) * 0.4, at: now };
+  panBy(dx, dy);
+}
+/** The drag's end: let go on the move, the canvas goes on. */
+export function letGo() {
+  const { x, y, at } = pace;
+  hold();
+  if (performance.now() - at >= 60 || still.matches || !shown) return;
+  momentum = { vx: x, vy: y, last: performance.now() };
+  setCam({});
+}
+/** Around a point of the stage, its middle unless told. */
+export function zoomBy(factor: number, sx = (stage?.clientWidth ?? 0) / 2, sy = (stage?.clientHeight ?? 0) / 2) {
+  flight = momentum = null;
   const z = Math.min(256, Math.max(0.02, cam.z * factor));
   const k = z / cam.z;
   setCam({ z, x: sx - (sx - cam.x) * k, y: sy - (sy - cam.y) * k });
 }
-export function animateCam(to: Cam, dur = 220, ease = easeOutCubic) {
-  momentum = null;
-  camAnim = { from: { ...cam }, to, t0: performance.now(), dur, ease };
+export function zoomTo100() {
+  if (!stage) return;
+  const x = stage.clientWidth / 2, y = stage.clientHeight / 2;
+  animate({ z: 1, x: x - (x - cam.x) / cam.z, y: y - (y - cam.y) / cam.z });
 }
-/** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for headers and mini chat. */
-export function camFor(r: Rect, pad = 40, maxZ = 4): Cam {
-  const s = stageRect();
+function animate(to: Cam, dur = 220) {
+  hold();
+  if (still.matches || !dur) {
+    setCam(to);
+    return place();
+  }
+  flight = { from: { ...cam }, to, t0: performance.now(), dur };
+  setCam({});
+}
+/** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for headers and the chat. */
+function camFor(r: Rect, pad: number, maxZ: number): Cam {
+  const width = stage!.clientWidth, height = stage!.clientHeight;
   const top = 20;
-  const bottom = Math.min(164, s.height * 0.45);
-  const w = s.width - pad * 2;
-  const h = s.height - top - bottom - pad * 2;
+  const bottom = Math.min(164, height * 0.45);
+  const w = width - pad * 2;
+  const h = height - top - bottom - pad * 2;
   const z = Math.min(maxZ, Math.max(0.02, Math.min(w / r.w, h / r.h)));
   return { z, x: pad + (w - r.w * z) / 2 - r.x * z, y: top + pad + (h - r.h * z) / 2 - r.y * z };
 }
-export function flyTo(r: Rect, maxZ = 0.9) {
-  animateCam(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: r.h + 80 }, 60, maxZ), 420);
+/** All of `r` in view, where the canvas stays until the user moves it. */
+export function fitTo(r: Rect, dur?: number) {
+  if (!stage?.clientWidth || !stage.clientHeight || !r.w) return;
+  const home = camFor(r, 40, 1);
+  homes.set(shown!, home);
+  animate(home, dur);
 }
-/** Flies a canvas (`canvasOf`) to `r`, now if it's shown, else once it is. */
-export function flyOn(canvas: string, r: Rect, maxZ?: number) {
-  if (shown === canvas) flyTo(r, maxZ);
-  else flights.set(canvas, { r, maxZ: maxZ ?? 0.9 });
+/** Whether the canvas is still where it was fitted, or never was. */
+export function atHome(): boolean {
+  const home = shown && homes.get(shown), at = flight?.to ?? cam;
+  return !home || (Math.hypot(at.x - home.x, at.y - home.y) < 1 && Math.abs(at.z / home.z - 1) < 0.001);
 }
-export const startMomentum = (vx: number, vy: number) => void (momentum = { vx, vy, last: performance.now() });
-export const stopMomentum = () => void (momentum = null);
+/** Flies to `r` unless it's in view, or will be once the flight under way lands. */
+export function bring(r: Rect) {
+  if (!stage) return;
+  const { x, y, z } = flight?.to ?? cam;
+  const middle = (r.x + r.w / 2) * z + x;
+  if (middle > 0 && middle < stage.clientWidth && r.y * z + y < stage.clientHeight && (r.y + r.h) * z + y > 0) return;
+  animate(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: r.h + 80 }, 60, 0.9), 420);
+}
 
 // ---------- the loop ----------
-let frameId = 0;
 function loop(now: number) {
-  frameId = 0;
-  if (!shown) return;
-  if (camAnim) {
+  frame = 0;
+  if (flight) {
+    const { from, to, t0, dur } = flight;
     // A frame's own time can be before the start: below 0 the zoom runs off to nothing, and a page inside at no scale
     // at all has Chromium kill the window.
-    const t = Math.min(1, Math.max(0, (now - camAnim.t0) / camAnim.dur));
-    const e = camAnim.ease(t);
-    const { from, to } = camAnim;
+    const t = Math.min(1, Math.max(0, (now - t0) / dur));
+    const e = 1 - (1 - t) ** 3;
+    if (t >= 1) flight = null;
     // Zoom interpolated in log space, so it feels even.
     const z = Math.exp(Math.log(from.z) + (Math.log(to.z) - Math.log(from.z)) * e);
     const k = to.z === from.z ? e : (z - from.z) / (to.z - from.z);
-    setCam({ z, x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k });
-    if (t >= 1) camAnim = null;
+    setCam(t >= 1 ? to : { z, x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k });
   }
   if (momentum) {
-    const dt = Math.min(48, now - momentum.last);
+    const dt = Math.min(48, Math.max(0, now - momentum.last));
     momentum.last = now;
     const decay = Math.pow(0.92, dt / 16.7);
     momentum.vx *= decay;
@@ -134,17 +152,5 @@ function loop(now: number) {
     if (Math.hypot(momentum.vx, momentum.vy) < 0.02) momentum = null;
     else setCam({ x: cam.x + momentum.vx * dt, y: cam.y + momentum.vy * dt });
   }
-  put(world, { x: cam.x, y: cam.y, z: cam.z });
-  put(stage, { x: cam.x, y: cam.y, z: cam.z });
-  tickers.forEach((fn) => fn(now));
-  frameId = requestAnimationFrame(loop);
-}
-export function startLoop() {
-  if (frameId || !shown) return;
-  frameId = requestAnimationFrame(loop);
-}
-export function stopLoop() {
-  if (!frameId) return;
-  cancelAnimationFrame(frameId);
-  frameId = 0;
+  place();
 }

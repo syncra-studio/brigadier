@@ -1,8 +1,8 @@
 // The board outside its tab: the tab's working mark, and its card in the thread.
 import { useContext, useEffect, useState } from "react";
 
-import { featureId, PAST_CARD, statusWords, tabWords, titled } from "../../../shared/board";
-import { boardStatus, type Board } from "../../../shared/mockup";
+import { boardOrEmpty, featureId, PAST_CARD, statusWords, STOPPED_STAGE, tabWords, titled } from "../../../shared/board";
+import { boardStatus, drawingOf } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
@@ -11,8 +11,9 @@ import { Grid } from "../icons/tab";
 import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { seeBoard } from "./acts";
-import { useBoardOf, useFeaturesOf } from "./board";
-import { BoardCard } from "./card";
+import { useBoardOf, useFeaturesOf, useWholeBoard } from "./board";
+import { setKey, show } from "./bridge";
+import { DesignCard, DesignRow, Stage } from "./card";
 
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
 export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
@@ -73,35 +74,34 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
   );
 }
 
-/** Whether several areas sit together in the same turn, so each shows its area heading above its pictures. */
-function isMultiArea(board: Board, all: Board[]): boolean {
-  if (all.length < 2) return false;
-  const id = featureId(board);
-  return all.some((other) => {
-    if (featureId(other) === id) return false;
-    if (board.n !== undefined && other.n !== undefined) return Math.abs(board.n - other.n) <= 3;
-    return Math.abs(board.startedAt - other.startedAt) < 120_000;
-  });
-}
-
-/** A feature's card in its thread, by the session the thread is; none once that feature's board is gone. */
+/** A feature's designs in its thread, by the session the thread is; none once that feature's board is gone. */
 export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const thread = useContext(SessionOfThread);
   const session = thread?.id ?? "";
   const fid = item.feature ?? 0;
   const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
-  const multiArea = useFeaturesOf(session, (all) => {
-    const found = all.find((each) => featureId(each) === fid);
-    return found ? isMultiArea(found, all) : false;
-  });
+  const whole = useWholeBoard(session);
+  if (item.card === "stage" || item.card === "set") {
+    const drawn = item.card === "set";
+    if (!drawn && item.over) return item.stopped ? <p className="text-sm text-muted-foreground">{STOPPED_STAGE}</p> : null;
+    const kept = drawn ? (boardOrEmpty(whole, fid) ?? undefined) : board;
+    const agent = drawn ? undefined : board?.agents.find((each) => each.id === item.worker);
+    const doing = drawn ? undefined : { names: item.names, worker: item.worker, board, held: agent?.state === "waiting" ? agent.line : undefined };
+    const both = { session, title: item.title, screen: item.screen, offline: thread?.offline, onSide: (name: string) => (show(setKey(session, fid, kept?.version), name), openBoard(session, fid)) };
+    // What the chat shows, here alone: the whole set, also after a change to one of it. Two or more are a row of small
+    // cards, the same from the first moment till they're built; one is a large card.
+    const designs = drawn ? item.designs : drawingOf(board, item.names);
+    if (designs.length > 1) return !drawn || kept ? <DesignRow {...both} feature={fid} board={kept} designs={designs} doing={doing} /> : null;
+    const only = designs[0];
+    if (kept && only?.frame) return <DesignCard {...both} row={item.id} board={kept} design={only} coming={"coming" in only} doing={doing} />;
+    return doing ? <Stage screen={item.screen} {...doing} /> : null;
+  }
   if (!board) return null;
-  // Changed again further down: its card is there now, and this says where it was.
-  if (item.card === "past")
-    return (
-      <button className="flex min-w-0 cursor-pointer items-center gap-2 rounded-control text-start text-sm text-muted-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => openBoard(session, fid)}>
-        <Grid className="size-icon-sm shrink-0" />
-        <span className="truncate">{titled(board, PAST_CARD)}</span>
-      </button>
-    );
-  return <BoardCard session={session} board={board} multiArea={multiArea} offline={thread?.offline} onOpen={(feature) => openBoard(session, feature)} />;
+  // From before design cards: its board is in its tab, and this says where.
+  return (
+    <button className="flex min-w-0 cursor-pointer items-center gap-2 rounded-control text-start text-sm text-muted-foreground hover:text-foreground focus-visible:focus-ring" onClick={() => openBoard(session, fid)}>
+      <Grid className="size-icon-sm shrink-0" />
+      <span className="truncate">{item.card === "past" ? titled(board, PAST_CARD) : titled(board, statusWords(boardStatus(board)))}</span>
+    </button>
+  );
 }

@@ -207,13 +207,12 @@ pub(super) fn verify(
         .map_err(|_| NEEDS)?
         .verify(&msg, &sig)
         .map_err(|_| NEEDS)?;
-    if need.powers.is_empty()
-        && matches!(
-            need.argv.first().map(String::as_str),
-            Some("host" | "source")
-        )
-    {
-        powers::log(data, &stream.device, "git", &need.argv);
+    if need.powers.is_empty() {
+        match need.argv.first().map(String::as_str) {
+            Some("host" | "source") => powers::log(data, &stream.device, "git", &need.argv),
+            Some("mockup") => powers::log(data, &stream.device, "mockup", &need.argv),
+            _ => {}
+        }
     }
     for p in &need.powers {
         powers::log(data, &stream.device, p, &need.argv);

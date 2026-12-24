@@ -49,7 +49,8 @@ enum Pages {
             return warm()
         }
         guard UIApplication.shared.applicationState != .background else { return }
-        let near = shown.map { (view: $0, away: $0.away) }.filter { $0.away.gap <= ($0.view.alive ? 1.5 : 1) }.sorted { $0.away.middle < $1.away.middle }
+        // Those to be seen come before the ones waiting beside them, and a sheet's before what it covers.
+        let near = shown.map { (view: $0, away: $0.away, rank: ($0.shown ? 0 : 1, -$0.sheets, $0.away.middle)) }.filter { $0.away.gap <= ($0.view.alive ? 1.5 : 1) }.sorted { $0.rank < $1.rank }
         let keep = near.enumerated().filter { $0.offset < few || ($0.offset < most && $0.element.away.gap == 0) }.map(\.element.view)
         // The far ones go first, so no more than these are ever alive.
         for view in shown where !keep.contains(view) { view.drop() }
@@ -60,15 +61,22 @@ enum Pages {
 }
 
 /// One page an agent drew. It has no network, no store, no other page to go to and no file to open; what it says comes
-/// from a script in a world of its own, which the page can't reach. JS checks every word of it (app/shared/draw.ts).
+/// from a script in a world of its own, which the page can't reach. JS checks every word of it (app/shared/draw.ts). A
+/// mockup's `design` may load over https, from no address of this phone or its network (app/shared/design.ts).
 final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIScrollViewDelegate {
     let onSaid = EventDispatcher()
     let onField = EventDispatcher()
+    let onSide = EventDispatcher()
     let onSilent = EventDispatcher()
     var page = ""
     var kept = ""
+    /// A mockup design's address after its `#` (app/shared/design.ts): empty for a drawing.
+    var design = ""
+    /// Not one that only waits, out of sight, beside the one shown.
+    var shown = true
 
     private var web: WKWebView?
+    private var wide: NSKeyValueObservation?
     /// The one load that is the app's own hasn't started yet.
     private var opening = false
     private var outbox: [String] = []
@@ -81,26 +89,40 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     private static let store = WKWebsiteDataStore.nonPersistent()
     /// Stops every address on a network: a hint such as `preconnect` reaches one past any content policy.
     private static var wall: WKContentRuleList?
+    /// A design's: all but https, and https to an address of this phone, its network or a name only that network knows.
+    /// shortcut: a public name that leads to such an address gets through, resolve names here if one ever matters.
+    private static var designWall: WKContentRuleList?
+    private static let near = ["0", "10", "127", "169[.]254", "172[.]1[6-9]", "172[.]2[0-9]", "172[.]3[01]", "192[.]168", "100[.]6[4-9]", "100[.][7-9][0-9]", "100[.]1[01][0-9]", "100[.]12[0-7]"].map { "\($0)[.][0-9.]+[:/]" }
+        + ["[[]", "[^/.:@]+[.]?[:/]"] + ["local", "localhost", "internal", "lan", "home[.]arpa"].map { "[^/]*[.]\($0)[.]?[:/]" }
 
     static func build() {
         guard wall == nil else { return }
-        let rules = ["http", "ws", "ftp"].map { "{\"trigger\":{\"url-filter\":\"^\($0)s?:\"},\"action\":{\"type\":\"block\"}}" }
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "drawing", encodedContentRuleList: "[\(rules.joined(separator: ","))]") { list, _ in
-            wall = list
+        compile("drawing", ["^https?:", "^wss?:", "^ftps?:"]) {
+            wall = $0
             Pages.settle()
+        }
+        compile("design", ["^http:", "^wss?:", "^ftps?:"] + near.map { "^https://([^/]*@)?\($0)" }) { designWall = $0 }
+    }
+
+    private static func compile(_ name: String, _ stopped: [String], done: @escaping (WKContentRuleList?) -> Void) {
+        let rules = stopped.map { "{\"trigger\":{\"url-filter\":\"\($0)\"},\"action\":{\"type\":\"block\"}}" }
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: name, encodedContentRuleList: "[\(rules.joined(separator: ","))]") { list, error in
+            if let error { NSLog("drawing: %@", String(describing: error)) }
+            done(list)
         }
     }
 
     /// A web view with all that seals a page, and none in it yet.
-    static func sealed() -> WKWebView? {
-        guard let wall else { return nil }
+    static func sealed(design: Bool = false) -> WKWebView? {
+        guard let wall = design ? Self.designWall : Self.wall else { return nil }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = .all
-        // Takes away WebRTC, which no content policy stops from reaching the network.
-        config.defaultWebpagePreferences.isLockdownModeEnabled = true
+        config.mediaTypesRequiringUserActionForPlayback = design ? .audio : .all
+        // Takes away WebRTC, which no content policy stops from reaching the network. It takes web fonts, WebGL and fast
+        // scripts too, so a design loses WebRTC alone. Never set to false: iOS ends an app that isn't a browser for it.
+        if !design { config.defaultWebpagePreferences.isLockdownModeEnabled = true }
         config.userContentController.add(wall)
         return WKWebView(frame: .zero, configuration: config)
     }
@@ -115,6 +137,18 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         let at = convert(bounds, to: window)
         let high = window.bounds.height
         return (max(0, -at.maxY, at.minY - high) / high, abs(at.midY - high / 2) / high)
+    }
+
+    /// How many sheets up it is: 0 in the thread.
+    var sheets: Int {
+        var (depth, found) = (0, 0)
+        var up = window?.rootViewController?.presentedViewController
+        while let sheet = up {
+            depth += 1
+            if isDescendant(of: sheet.view) { found = depth }
+            up = sheet.presentedViewController
+        }
+        return found
     }
 
     override func didMoveToWindow() {
@@ -133,6 +167,8 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     func drop() {
         guard let web else { return }
         self.web = nil
+        wide = nil
+        if web.scrollView.isScrollEnabled { onSide(["x": 0, "width": 0]) }
         silence?.invalidate()
         web.navigationDelegate = nil
         web.uiDelegate = nil
@@ -146,9 +182,12 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     }
 
     func load() {
-        guard web == nil, !page.isEmpty, bounds.width > 0, let web = Pages.take() else { return }
+        let isDesign = !design.isEmpty
+        // The spare is sealed as a drawing's.
+        guard web == nil, !page.isEmpty, bounds.width > 0, let web = isDesign ? Self.sealed(design: true) : Pages.take() else { return }
         let scripts = web.configuration.userContentController
         scripts.addScriptMessageHandler(self, contentWorld: Self.world, name: "app")
+        if isDesign { scripts.addUserScript(WKUserScript(source: Self.designSide, injectionTime: .atDocumentStart, forMainFrameOnly: false)) }
         scripts.addUserScript(WKUserScript(source: Self.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         if #unavailable(iOS 18.4) {
             scripts.addUserScript(WKUserScript(source: Self.noFiles, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
@@ -162,12 +201,30 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsLinkPreview = false
-        web.isOpaque = false
-        web.backgroundColor = .clear
-        web.scrollView.backgroundColor = .clear
+        if isDesign {
+            // Its picture shows under it till it's ready.
+            web.alpha = 0
+        } else {
+            web.isOpaque = false
+            web.backgroundColor = .clear
+            web.scrollView.backgroundColor = .clear
+        }
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        // The thread scrolls, never the page: a drag up or down over it is the thread's.
+        // The thread scrolls, never the page: a drag up or down over it is the thread's. A design made only for wider
+        // screens goes sideways.
         web.scrollView.isScrollEnabled = false
+        if isDesign {
+            web.scrollView.isDirectionalLockEnabled = true
+            web.scrollView.showsVerticalScrollIndicator = false
+            wide = web.scrollView.observe(\.contentSize) { [weak self] scroll, _ in
+                guard let self else { return }
+                let width = scroll.contentSize.width
+                let goes = width > self.bounds.width + 1
+                guard goes || scroll.isScrollEnabled else { return }
+                scroll.isScrollEnabled = goes
+                self.onSide(["x": goes ? max(0, scroll.contentOffset.x) : 0, "width": goes ? width : 0])
+            }
+        }
         web.scrollView.scrollsToTop = false
         web.scrollView.delegate = self
         addSubview(web)
@@ -176,13 +233,14 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         ready = .distantFuture
         listen()
         // An address of its own that leads nowhere: with none, WebKit hides what the page's errors say.
-        web.loadHTMLString(page, baseURL: URL(string: "drawing://\(UUID().uuidString)"))
+        web.loadHTMLString(page, baseURL: URL(string: "drawing://\(UUID().uuidString)/\(isDesign ? "#\(design)" : "")"))
     }
 
-    /// The page has 10 seconds to say it started; an app that isn't in front gives it them again.
+    /// The page has 10 seconds to say it started, a design 30, as it loads from the web; an app that isn't in front gives
+    /// it them again.
     private func listen() {
         silence?.invalidate()
-        silence = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
+        silence = Timer.scheduledTimer(withTimeInterval: design.isEmpty ? 10 : 30, repeats: false) { [weak self] _ in
             guard let self, self.web != nil else { return }
             if UIApplication.shared.applicationState == .active { self.onSilent() } else { self.listen() }
         }
@@ -214,8 +272,10 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
             if body["type"] as? String == "ready" {
                 silence?.invalidate()
                 ready = Date()
+                // Once it has painted: shown sooner, it covers its picture with a blank page.
+                if let web, web.alpha == 0 { web.takeSnapshot(with: nil) { _, _ in web.alpha = 1 } }
             }
-            if let state = body["state"] as? String, state.utf8.count <= 16 * 1024 { kept = state }
+            if let state = body["state"] as? String, state.utf8.count <= (design.isEmpty ? 16 : 512) * 1024 { kept = state }
             onSaid(["said": said])
         } else if let top = body["top"] as? Double, let height = body["height"] as? Double {
             onField(["top": top, "height": height])
@@ -223,7 +283,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     }
 
     /// In a world of its own, before the page's scripts. The page's words go up as they are, but `ask` only for a real
-    /// press, once each: a press VoiceOver makes has no pointer, so the browser's own word on it counts too.
+    /// press, once each, as a design's `link`: a press VoiceOver makes has no pointer, so the browser's own word on it counts too.
     private static let bridge = """
     (() => {
       const app = (message) => webkit.messageHandlers.app.postMessage(message);
@@ -240,8 +300,10 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         return true;
       };
       const FROM_PAGE = ["ready", "height", "values", "ask", "error", "state"];
+      const FROM_DESIGN = ["ready", "size", "at", "error", "state", "link"];
       addEventListener("message", ({ source, data }) => {
-        if (source !== window || data?.brigadier !== 1 || !FROM_PAGE.includes(data.type) || (data.type === "ask" && !pressed())) return;
+        const own = data?.brigadier === 1 ? FROM_PAGE : data?.mockup === 1 ? FROM_DESIGN : [];
+        if (source !== window || !own.includes(data.type) || ((data.type === "ask" || data.type === "link") && !pressed())) return;
         app({ said: JSON.stringify(data), type: data.type, state: data.type === "state" ? data.state : null });
       }, true);
       // The user's own move into a field, or the app's to one that isn't right; not a page that focuses one as it opens.
@@ -261,6 +323,12 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
       };
       next().catch(() => {});
     })()
+    """
+
+    /// In a design's own world: how its helper reaches the bridge, and no WebRTC.
+    private static let designSide = """
+    for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) delete window[name];
+    if (window === top) Object.defineProperty(window, "ReactNativeWebView", { value: Object.freeze({ postMessage: (text) => window.postMessage(JSON.parse(text), "*") }) });
     """
 
     /// Before iOS 18.4 the app isn't asked about a file field, so its press is stopped in the page: a label's and a key's
@@ -285,7 +353,10 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         // Not the spare's empty page, when it's still on its way.
         let own = opening && action.targetFrame?.isMainFrame == true && action.request.url?.scheme == "drawing"
         if own { opening = false }
-        decisionHandler(own ? .allow : .cancel)
+        // A link to a place in the design itself.
+        let bare = { (url: URL?) in url?.absoluteString.components(separatedBy: "#").first }
+        let within = !design.isEmpty && action.targetFrame?.isMainFrame == true && action.navigationType != .reload && action.request.url?.fragment != nil && bare(action.request.url) == bare(webView.url)
+        decisionHandler(own || within ? .allow : .cancel)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -307,7 +378,9 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     /// WebKit moves the page to a field it covers with the keyboard; the thread does that here.
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if scrollView.contentOffset != .zero { scrollView.contentOffset = .zero }
+        let x = scrollView.isScrollEnabled ? scrollView.contentOffset.x : 0
+        if scrollView.contentOffset != CGPoint(x: x, y: 0) { scrollView.contentOffset = CGPoint(x: x, y: 0) }
+        if scrollView.isScrollEnabled { onSide(["x": max(0, x), "width": scrollView.contentSize.width]) }
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { nil }

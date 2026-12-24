@@ -69,6 +69,8 @@ declare global {
       pathForFile(file: File): string;
       /** Opens a web link (http or https) in the browser, with no click needed. */
       openLink(url: string): void;
+      /** How many times the user has really pressed something: a page can't make one up. */
+      presses?(): Promise<number>;
       /** Device windows (device/views.ts): keeps these open, the rest closed. */
       deviceWindows(list: { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean }[]): void;
       /** A device window closed by its own button, or moved or resized; `session` is the layout it's in. */

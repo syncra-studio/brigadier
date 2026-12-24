@@ -3,7 +3,7 @@ import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
 import type { AppCard } from "./app-card";
 import type { Drawing } from "./draw";
-import type { Board } from "./mockup";
+import type { Board, BoardRow } from "./mockup";
 import type { Made } from "./session/made";
 import type { Connections } from "./words";
 
@@ -349,9 +349,7 @@ export type Item = Base &
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }
-    /** The Mockups board's card for a feature: its directions, then its build (Rust's board). It comes again where a change
-     *  was asked for, and is "past" where it was before. */
-    | { kind: "board"; card: "live" | "past"; feature?: number | null }
+    | BoardRow
     /** A setup or suggestion card, one row Rust changes in place. */
     | { kind: "offer"; offer: Offer }
     /** What a board's designer or builder said as it finished, under its cursor's colour; `frame` is the one it drew. */

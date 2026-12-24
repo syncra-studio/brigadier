@@ -69,8 +69,8 @@ pub(super) fn inside(path: &str) -> Result<(), Fail> {
         .ok_or(REFUSED)
 }
 
-/// A diff comment as the Review tab makes one (`app/shared/chips.ts` `Chip`), its own fields and
-/// nothing else: the Mac's composer shows and quotes it, so a malformed one is never kept.
+/// A comment on a diff or a mockup's design as the app makes one (`app/shared/chips.ts` `Chip`), its
+/// own fields and nothing else: the Mac's composer shows and quotes it, so a malformed one is never kept.
 fn comment(raw: &str) -> Result<(), Fail> {
     let chip = json_of(raw)?;
     let c = &chip["comment"];
@@ -78,6 +78,17 @@ fn comment(raw: &str) -> Result<(), Fail> {
         (v.as_object())
             .is_some_and(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
     };
+    let said = c["text"].as_str().is_some_and(|t| !t.trim().is_empty());
+    if chip["kind"] == "design" {
+        let ok = only(&chip, &["kind", "id", "comment"])
+            && only(c, &["frame", "name", "x", "y", "w", "h", "under", "text"])
+            && super::panel::design(&c["frame"])
+            && c["name"].is_string()
+            && ["x", "y", "w", "h"].iter().all(|k| c[k].is_number())
+            && (c["under"].is_null() || c["under"].is_string())
+            && said;
+        return plain(chip["id"].as_str().filter(|_| ok).ok_or(REFUSED)?);
+    }
     let line = |k: &str| c[k].as_u64().filter(|n| *n > 0).ok_or(REFUSED);
     let ok = only(&chip, &["kind", "id", "on", "comment"])
         && only(
@@ -90,7 +101,7 @@ fn comment(raw: &str) -> Result<(), Fail> {
         && matches!(c["side"].as_str(), Some("additions" | "deletions"))
         && line("start")? <= line("end")?
         && c["excerpt"].is_string()
-        && c["text"].as_str().is_some_and(|t| !t.trim().is_empty());
+        && said;
     if !ok {
         return Err(REFUSED);
     }

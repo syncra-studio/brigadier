@@ -1,7 +1,7 @@
 // The composer's types and helpers, its field, tiles and messages on their way, and its styles.
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
-import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, pickChipLabel } from "../../../app/shared/chips";
+import { ActivityIndicator, Animated, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { agentChipWords, COMMENT_WORDS, type Chip as PanelChip, commentAt, designCommentAt, designCommentWords, designPins, pickChipLabel } from "../../../app/shared/chips";
 import { type Chip, type Draft } from "../../../app/shared/draft";
 import { Chat, Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warning, X, XCircle } from "../../../app/ui/src/icons";
 import { absolute } from "../../../app/shared/files";
@@ -14,8 +14,8 @@ import { computers } from "../mac/mac";
 import { color, spacing, radius, text, shadow, opacity, mono, touch } from "../theme";
 import { usePulse } from "./motion";
 import { chipTone, NEW_SESSION } from "./Menus";
-import { LARGEST } from "../thread/Formula";
 import { ThreadImage } from "../thread/Image";
+import { useThreadSession } from "../thread/session-context";
 import { type Attachment, forMac, type ToLost } from "./state";
 
 export type { ComposerRow, Op, Sub } from "../../../app/shared/session/queued";
@@ -103,6 +103,8 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
   const { height, fontScale } = useWindowDimensions();
   const [scrolled, setScrolled] = useState(false);
   const shownText = shell ? words.slice(1) : words;
+  // One line of it at the text size the app draws, capped in TextCap.swift; a change while open reports the uncapped one.
+  const line = Math.ceil(LINE * Math.min(fontScale, 1.353));
   useEffect(() => {
     if (!shownText && scrolled) setScrolled(false);
   }, [shownText, scrolled]);
@@ -121,7 +123,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
       ) : null}
       <TextInput
         ref={input}
-        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, !shownText && { height: (compact ? 36 : spacing.composer) + LINE * Math.max(0, Math.min(fontScale, LARGEST) - 1) }, dim && { opacity: opacity.disabled }]}
+        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, !shownText && { height: compact ? Math.max(36, line + 16) : Math.max(spacing.composer, line + 20) }, dim && { opacity: opacity.disabled }]}
         onFocus={() => (NativeLink.setImagePasteEnabled?.(true), onFocus?.(true))}
         onBlur={() => (NativeLink.setImagePasteEnabled?.(false), onFocus?.(false))}
         multiline
@@ -180,12 +182,12 @@ export const Remove = ({ label, onPress, image }: { label: string; onPress: () =
 );
 
 /** A card in the tiles row: an icon in its box, a title over a second line, and its ✕ where it has one. */
-export function Card({ icon, title, detail, label = detail, invalid, onPress, children }: { icon: React.ReactNode; title: string; detail: React.ReactNode; label?: React.ReactNode; invalid?: boolean; /** Opens it, as the desktop's attachment tab. */ onPress?: () => void; children?: React.ReactNode }) {
+export function Card({ icon, title, detail, label = detail, invalid, wide, onPress, children }: { icon: React.ReactNode; title: string; detail: React.ReactNode; label?: React.ReactNode; invalid?: boolean; /** As wide as its words, up to a point. */ wide?: boolean; /** Opens it, as the desktop's attachment tab. */ onPress?: () => void; children?: React.ReactNode }) {
   return (
     // Read as one, but for a card with its ✕, which VoiceOver must reach on its own.
-    <Pressable disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? "button" : undefined} accessible={!children} accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, invalid && { borderColor: color.invalid }]}>
+    <Pressable disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? "button" : undefined} accessible={!children} accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, wide && st.wideCard, invalid && { borderColor: color.invalid }]}>
       <View style={st.iconBox}>{icon}</View>
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={wide ? { flexShrink: 1, minWidth: 0 } : { flex: 1, minWidth: 0 }}>
         <Text style={st.cardTitle} numberOfLines={1}>{title}</Text>
         <Text style={st.cardDetail} numberOfLines={1}>{detail}</Text>
       </View>
@@ -234,7 +236,7 @@ export const Pulsing = () => <Animated.View style={[StyleSheet.absoluteFill, { b
  * What waits above the field for the agent, as the desktop's CommentChip, AgentChipTile and PickTile: a diff comment, a
  * Resolve or a Fix with agent, a page pick; its ✕ takes it away (a page pick has none: it is the Mac's).
  */
-export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void }) {
+function ChipTile({ chip, pin, onRemove }: { chip: PanelChip; /** The number of its pin on the design. */ pin?: number; onRemove: () => void }) {
   if (chip.kind === "comment") {
     const at = commentAt(chip.comment);
     // The place, then the excerpt in mono, as the desktop's CommentChip.
@@ -250,6 +252,12 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
       </Card>
     );
   }
+  if (chip.kind === "design")
+    return (
+      <Card wide icon={pin ? <View style={st.pin}><Text style={st.pinN} maxFontSizeMultiplier={1.2}>{pin}</Text></View> : <Comment width={20} height={20} color={color.foreground} />} title={chip.comment.text} detail={designCommentAt(chip.comment)} label={`${pin ? `Comment ${pin}, ` : ""}${designCommentWords(chip.comment)}`}>
+        <Remove label={COMMENT_WORDS.remove} onPress={onRemove} image={false} />
+      </Card>
+    );
   if (chip.kind === "pick") {
     // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile. Its picture is in the
     // Mac's draft, which a device can't send or remove (attach.rs), so the pick is sent or removed there (send.ts).
@@ -261,6 +269,18 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
     <Card icon={chip.chip.kind === "quote" ? <Chat width={20} height={20} color={color.foreground} /> : chip.chip.kind === "resolve" ? <Sparkles width={20} height={20} color={color.foreground} /> : <XCircle width={20} height={20} color={color.destructive} />} {...words}>
       <Remove label={`Remove ${chip.chip.kind === "quote" ? "quote" : words.title}`} onPress={onRemove} image={false} />
     </Card>
+  );
+}
+
+/** They wait in one line, however many, the newest in sight, so they never push the thread off a small phone. */
+export function Chips({ chips, onRemove }: { chips: readonly PanelChip[]; onRemove: (chip: string) => void }) {
+  const row = useRef<ScrollViewInstance>(null);
+  const board = useThreadSession().session?.board;
+  const pinOf = (chip: PanelChip) => (board && chip.kind === "design" ? designPins(board, { ...chip.comment, url: "", shot: "" }, chips).pins.find((each) => each.chip === chip.id)?.n : undefined);
+  return (
+    <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" onContentSizeChange={() => row.current?.scrollToEnd()} style={st.chips} contentContainerStyle={st.chipsIn}>
+      {chips.map((chip) => <ChipTile key={chip.id} chip={chip} pin={pinOf(chip)} onRemove={() => onRemove(chip.id)} />)}
+    </ScrollView>
   );
 }
 
@@ -327,11 +347,18 @@ export const st = StyleSheet.create({
   runText: { ...text.sm, fontWeight: "500", color: color.primaryFg },
   waits: { ...text.xs, color: color.mutedForeground, paddingHorizontal: 8, marginTop: -4 },
   tiles: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 8, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6 },
+  // To the card's edges, past its padding, where the row slides out of sight.
+  chips: { flexGrow: 0, marginHorizontal: -8 },
+  chipsIn: { gap: 8, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6 },
   thumb: { width: spacing.attachmentThumb, height: spacing.attachmentThumb, borderRadius: radius.surface, overflow: "hidden", backgroundColor: color.muted },
   ring: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   centred: { alignItems: "center", justifyContent: "center" },
   fileCard: { width: spacing.attachmentCard, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 8, padding: 6, paddingRight: 28, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   iconBox: { width: spacing.controlLg, height: spacing.controlLg, borderRadius: radius.iconButton, backgroundColor: color.background, alignItems: "center", justifyContent: "center" },
+  // A waiting comment's pin, as it is on its design.
+  pin: { width: 24, height: 24, alignItems: "center", justifyContent: "center", borderRadius: 12, borderBottomLeftRadius: 3, backgroundColor: color.popover, borderWidth: 2, borderColor: color.mockupPin },
+  pinN: { ...text.xs, fontWeight: "600", color: color.foreground },
+  wideCard: { width: "auto", minWidth: spacing.attachmentCard, maxWidth: 1.4 * spacing.attachmentCard },
   cardTitle: { fontSize: 15, color: color.foreground },
   cardDetail: { fontSize: 13, color: color.mutedForeground },
   remove: { position: "absolute", top: 6, right: 6, width: spacing.iconMd, height: spacing.iconMd, borderRadius: spacing.iconMd / 2, backgroundColor: color.foreground, alignItems: "center", justifyContent: "center", zIndex: 1 },

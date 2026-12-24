@@ -39,7 +39,7 @@ import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { OvernightStrip, SessionOvernight } from "../sessions/overnight-parts";
 import { act as boardAct } from "../mockup/acts";
 import { LatestReply } from "../mockup/reply";
-import { onPick, pickEl, setView, useFeaturesOf, useSession, viewOf } from "../mockup/board";
+import { useFeaturesOf, useSession } from "../mockup/board";
 import { LatestReplyView, MiniChatContext } from "./minichat";
 
 /** Runs a brigadier command and answers its whole reply, a refusal included. */
@@ -77,7 +77,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const typed = useRef(initial?.parts ?? []);
   const files = useComposerFiles({ owner: id, run, field, backend: row?.picked?.backend ?? row?.backend, project: null, images: takesImages(row?.picked?.backend ?? row?.backend, row?.picked?.model ?? row?.model, modelScope(id, row)), onTiles: (tiles) => keepDraft(run, id, { parts: field.current?.parts() ?? [], attachmentIds: tiles }) });
   const [stopError, setStopError] = useState<string | null>(null);
-  const [pickError, setPickError] = useState<string | null>(null);
   const editing = useMemo(() => pulledRef(id), [id]);
   // A send into the paused queue, asked about first; its words stay in the field meanwhile.
   const [asking, setAsking] = useState<string | null>(null);
@@ -102,25 +101,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     if (hadKeyboard) field.current?.focus();
     hadKeyboard = false;
   }, []);
-  useEffect(() => {
-    if (worker) return;
-    return onPick(id, (chip, how) => {
-      const picked = field.current?.pick(chip ? { kind: "element", frame: chip.frame, selector: chip.selector, label: chip.name } : null, how);
-      if (picked === false) {
-        setPickError("Can’t add a picked element to a shell command. Clear or send the command first.");
-        return;
-      }
-      setPickError(null);
-      if (!chip || how === "drop") return;
-      requestAnimationFrame(() => field.current?.focus());
-    });
-  }, [id, worker]);
-  useEffect(() => {
-    if (!shell) setPickError(null);
-  }, [shell]);
-  useEffect(() => {
-    if (!onBoard) field.current?.pick(null, "keep");
-  }, [onBoard]);
   const draftIn = useRef(false); // Rust's draft is in the field.
   // Emptied, its To and a question about sending it go with it: the next message isn't the worker's, nor this one again.
   const { letGo, settle } = useLetGo(row, editing, draftIn, field, files, (pulled) => (setEmpty(true), setAsking(null), pulled.to && setTo((now) => (now === pulled.to ? null : now))));
@@ -237,21 +217,12 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // Send as new, from a project session only: ⌥⌘⏎, ⌘-click on Send, or the /new chip in the text [D183, D204].
   const inProject = Boolean(row?.project) && !worker;
   const extras = useComposerCommands({ owner: id, run, field, own: !worker, extra: worker ? [] : [...(inProject ? [NEW_SESSION] : []), { ...OVERNIGHT, run: () => overnight(id, night ? "off" : "on") }], fresh: running, onFiles: (picked) => picked.forEach((file) => files.attach(crypto.randomUUID(), file, false)) });
-  /** Keeps canvas outlines matched to element chips still in the field. */
-  const syncSelection = (parts: Draft["parts"]) => {
-    if (worker) return;
-    const sel = viewOf(id).selection;
-    if (!sel.length) return;
-    const kept = sel.filter((chip) => parts.some((p) => typeof p !== "string" && p.kind === "element" && p.frame === chip.frame && p.selector === chip.selector));
-    if (kept.length !== sel.length) setView(id, { selection: kept });
-  };
   /** Empties the field for a message that's going, and answers the queued message it was edited from. */
   const take = () => {
     const pulled = editing.current;
     editing.current = null;
     field.current?.set([]);
     setEmpty(true);
-    syncSelection([]);
     return pulled;
   };
   const isNew = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "command" && part.id === NEW_SESSION.id;
@@ -390,7 +361,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   };
   // On the notice strip, never inside the composer [D83]; with rows queued, the queue card says it.
   useRefusal(id, "composer", stopError ?? (items.length === 0 ? error : null), () => (setStopError(null), setError(null)));
-  useRefusal(id, "pick", pickError, () => setPickError(null));
   const sendWaits = held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined);
 
   return (
@@ -468,12 +438,10 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
         onChange={(parts) => {
           typed.current = parts;
           keepDraft(run, id, { parts, attachmentIds: files.tileIds });
-          syncSelection(parts);
           setShell(!worker && isShell(parts));
           setEmpty(blank(parts));
         }}
         onSubmit={submit} shell={!toWorker && !worker}
-        onDropPick={onBoard ? () => pickEl(id, null, "drop") : undefined}
         onLeave={() => putBack.current()}
         onSubmitNew={inProject ? submitNew : undefined}
         commands={extras.commands}

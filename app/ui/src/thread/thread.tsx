@@ -6,17 +6,18 @@ import { cameUnder, lastHeld } from "../../../shared/arrivals";
 import { lineMaker, numberOf, openedWith, threadActivity, threadSetup, toggleLine, withSetup, type Line } from "./lines";
 import { MessageRail } from "./rail";
 import { LineRow } from "./rows";
+import { useTouched } from "../mockup/bridge";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER } from "./follow";
 import { SelectionBar } from "./selection-bar";
 import { KeptHold } from "./kept";
+import { Loading, Newer } from "./loading";
 import { heights, keepHeights, keepOpened, opened, type Heights, type Phase, type Space } from "./left";
 import { arrive, drawnAt, glides, onShow, shownRow, takePlace, takeShown } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
 import { cx } from "../components/cx";
-import { Skeleton } from "../components/skeleton";
 import { JumpSign, LiveLine, datedMessages } from "../components/thread/message";
 import { type Paged, useRow } from "../daemon";
 import { ScrollFade } from "../components/scroll-fade";
@@ -29,43 +30,6 @@ import { useWorkWord } from "../../../shared/thread-rows";
 export type Source = { subscribe(listener: () => void): () => void; get(): Session | null; older?(): void; newer?(): void; latest?(): void };
 /** `sent(id)`: this window sent the message under this row or command id, so it gets the space below and the glide. */
 export type ThreadHandle = { toBottom(): void; toIndex(index: number): void; scrollBy(offset: number): void; sent(id: string): void };
-
-/** Rows on their way, in the old app's shapes [D48]: a message, then a reply's lines. */
-function Placeholder() {
-  return (
-    <div aria-hidden className="flex flex-col gap-2">
-      <Skeleton className="ml-auto h-10 w-2/5 rounded-bubble" />
-      <Skeleton className="mt-4 h-4 w-4/5" />
-      <Skeleton className="h-4 w-3/5" />
-    </div>
-  );
-}
-
-/** A thread still on its way: blank for a moment, as an open is mostly quicker, then its placeholder. */
-function Loading() {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setLate(true), 200);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <div role="status" className={`${COLUMN} pt-8`}>
-      <span className="sr-only">Loading conversation</span>
-      {late && <Placeholder />}
-    </div>
-  );
-}
-
-/** Under an island: the newer rows' place, asking for them whenever it's drawn, near the view. */
-function Newer({ after, newer }: { after: number; newer?: () => void }) {
-  useEffect(() => newer?.(), [after, newer]);
-  return (
-    <div role="status" className="pt-6">
-      <span className="sr-only">Loading newer messages</span>
-      <Placeholder />
-    </div>
-  );
-}
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -101,6 +65,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const box = useRef<HTMLDivElement>(null);
   const scrollEl = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
+  const touched = useTouched();
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const open = opened.get(id ?? "") ?? NONE;
   const setOpen = useCallback(
@@ -426,6 +391,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           nothing the browser clamps reaches the screen [D45]. */}
       <div
         ref={scrollEl}
+        data-room
         className="scroll-gutter-both thread-edge-mask end-snap block size-full overflow-y-auto overscroll-y-contain contain-strict"
         onScroll={() => {
           scrolled.current++;
@@ -447,6 +413,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             // A row not yet measured is guessed at the shortest a row is drawn (a one-line row with its gap), never at
             // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
             itemSize={54}
+            keepMounted={data.flatMap((line, at) => (touched.has(line.id) ? [at] : []))}
             onScrollEnd={letGo}
             // After Virtua drew the rows for the scroll: a row being brought back, drawn now, is put in place.
             onScroll={follow.drawn}

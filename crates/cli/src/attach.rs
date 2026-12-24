@@ -284,8 +284,9 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                     let Some(file) = file_in(&at, &id) else {
                         continue;
                     };
-                    // A sent note's text as it was then, kept for the message alone.
-                    if id.starts_with(message::notes::KEPT) && !is_image(&file) {
+                    // A sent note's text as it was then, kept for the message alone; a design's picture, in its card.
+                    let note = id.starts_with(message::notes::KEPT) && !is_image(&file);
+                    if note || id.starts_with("board-") {
                         continue;
                     }
                     let when = entry
@@ -297,11 +298,10 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                         .unwrap_or_default()
                         .to_string_lossy()
                         .to_string();
-                    let label = labels.get(&id);
                     let at = when
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| d.as_millis() as u64);
-                    files.push((when, json!({"id": id, "name": name, "label": label, "mime": message::mime(&file), "path": file, "sent": is_sent, "at": at})));
+                    files.push((when, json!({"id": id, "name": name, "label": labels.get(&id), "mime": message::mime(&file), "path": file, "sent": is_sent, "at": at})));
                 }
             }
             files.sort_by_key(|(at, _)| *at);

@@ -181,6 +181,15 @@ pub(super) fn steer(
     }
 }
 
+/// Whether a message reached the log under `cid`: delivered, logged though not proven delivered
+/// (the log's to settle from here), written to an agent whose reply is still to come, or found there.
+pub(super) fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
+    matches!(
+        reply["result"].as_str(),
+        Some("delivered" | "logged" | "sent")
+    ) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
+}
+
 /// What the id of an answer to a question a limit left up starts with (`control/given.rs`).
 pub(crate) const LATE: &str = "late";
 

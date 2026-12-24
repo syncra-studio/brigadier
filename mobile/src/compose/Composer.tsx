@@ -31,7 +31,7 @@ import { PlusButton, PlusSheet } from "./Plus";
 import { useModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { RailCard, useRail } from "./Rail";
-import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
+import { Chips, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions, toOf } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
@@ -466,7 +466,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
               })}
             </View>
           ) : null}
-          {panel.length > 0 ? <View style={st.tiles}>{panel.map((chip) => <ChipTile key={chip.id} chip={chip} onRemove={() => waitingChips.drop(id, [chip.id])} />)}</View> : null}
+          {panel.length > 0 ? <Chips chips={panel} onRemove={(chip) => waitingChips.drop(id, [chip])} /> : null}
           {/* The field keeps its place in the tree either way, so opening the card never takes its focus. */}
           <View style={compact ? st.line : undefined}>
             {compact ? plus : null}

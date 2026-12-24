@@ -281,11 +281,12 @@ struct Look {
 /// `full`: it has more for the app's full view, so that is looked at too.
 fn look_over(spec: &Spec, drawing: &str, rev: u64, full: bool) -> Look {
     let url = format!("mockup://{}/{drawing}/{rev}", spec.id);
-    let check = |viewport| crate::browser::check(&url, viewport);
+    let check = |viewport: &str| crate::browser::check(&url, viewport.into());
     let (wide, narrow, large) = std::thread::scope(|scope| {
         let narrow = scope.spawn(|| check("mobile"));
-        let large =
-            full.then(|| scope.spawn(|| crate::browser::check(&format!("{url}#full"), "desktop")));
+        let large = full.then(|| {
+            scope.spawn(|| crate::browser::check(&format!("{url}#full"), "desktop".into()))
+        });
         let wide = check("desktop");
         let large = large.map(|look| look.join().unwrap_or_default());
         (wide, narrow.join().unwrap_or_default(), large)

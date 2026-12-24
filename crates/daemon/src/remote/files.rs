@@ -2,9 +2,9 @@
 //! pieces (remote design §4.4; msgs/w40-outline.md §R2 1) [beat-competitors D51]. Served: a
 //! visible session's sent `attachments/` and `viewed/` copies, and this device's own unsent files
 //! (`drafts/<device>-attachments/` in the session, or in the data folder for its Home drafts,
-//! `owner: "@home"`), the images of a visible session's project's notes, and a visible session's
-//! drawings as shown (`attachment: "drawings/<id>/<rev>"`). Never the Mac's own
-//! drafts, and never through a link.
+//! `owner: "@home"`), the images of a visible session's project's notes, its mockup designs' pages
+//! (`board/pages/<n>.html`), and its drawings as shown (`attachment: "drawings/<id>/<rev>"`). Never
+//! the Mac's own drafts, and never through a link.
 
 use super::allow::{Ctx, REFUSED, plain};
 use base64::Engine;
@@ -81,10 +81,17 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
             .filter_map(|f| brigadier_core::message::file_in(f, id))
             .find(|p| (!sent_raster || is_image(p)) && unlinked(&data, p)),
     };
+    let page = design_page(id).filter(|_| !sent_raster && !owner.starts_with('@'));
+    // A design's page has no size it's refused at.
+    let most = if page.is_some() { u64::MAX } else { MOST };
+    let found = found.or_else(|| {
+        let path = data.join("sessions").join(owner).join(page?);
+        Some(path).filter(|p| unlinked(&data, p))
+    });
     let Some(path) = found else {
         return json!({"ok": false, "error": "not_found"});
     };
-    match piece(&path, offset) {
+    match piece(&path, offset, most) {
         Ok((size, bytes)) => {
             json!({"ok": true, "name": path.file_name().map(|n| n.to_string_lossy()),
             "size": size, "offset": offset, "data": B64.encode(&bytes),
@@ -92,6 +99,12 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
         }
         Err(e) => json!({"ok": false, "error": e.to_string()}),
     }
+}
+
+/// A mockup design's page as asked for, `board/pages/<n>.html`: a number and nothing else.
+fn design_page(id: &str) -> Option<&str> {
+    let n = id.strip_prefix("board/pages/")?.strip_suffix(".html")?;
+    (matches!(n.len(), 1..=9) && n.bytes().all(|b| b.is_ascii_digit())).then_some(id)
 }
 
 /// A plain file with no link anywhere from the data folder down to it, so a link put in a session's
@@ -108,7 +121,7 @@ fn unlinked(data: &Path, path: &Path) -> bool {
     }) && fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
-fn piece(path: &PathBuf, offset: u64) -> std::io::Result<(u64, Vec<u8>)> {
+fn piece(path: &PathBuf, offset: u64, most: u64) -> std::io::Result<(u64, Vec<u8>)> {
     // Its last part a link swapped in since the check: not opened (a note's chat writes there).
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -133,7 +146,7 @@ fn piece(path: &PathBuf, offset: u64) -> std::io::Result<(u64, Vec<u8>)> {
         return Err(std::io::Error::other("not a file"));
     }
     let size = meta.len();
-    if size > MOST {
+    if size > most {
         return Err(std::io::Error::other("too large"));
     }
     file.seek(SeekFrom::Start(offset.min(size)))?;

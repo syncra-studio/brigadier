@@ -75,9 +75,8 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     if (!connected || !there) return;
     let live = true;
     void run(["models", "--session", id, "--older"]).then((reply) => {
-      if (!live) return;
-      if (reply.ok) setListed({ scope, groups: asGroups(reply.groups) });
-      else setError(refusal(reply));
+      // Nobody asked for it, and a chat just started may not be there to ask about yet: its sheet reads it again.
+      if (live && reply.ok) setListed({ scope, groups: asGroups(reply.groups) });
     });
     return () => { live = false; };
   }, [scope, connected, there]);

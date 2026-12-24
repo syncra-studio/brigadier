@@ -1,6 +1,6 @@
-// The Mockups board's view rules and words, for both apps: its card's frames, its frames' tags and
+// The Mockups board's view rules and words, for both apps: its frames' tags and
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
-import { boardStatus, nextVersion, type Board, type BoardAgent, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
+import { boardStatus, type Board, type BoardAgent, type BoardDesign, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
 /** Every feature of a session's pushed board, in the order they were started. */
 export const features = (board: Board | null | undefined): Board[] => (board ? [board, ...(board.more ?? [])].sort((a, b) => featureId(a) - featureId(b)) : []);
@@ -31,30 +31,13 @@ export function tabWords(status: BoardStatus, unread: boolean): string {
       return unread ? "Built" : "";
   }
 }
-/** Once a direction is picked, the feature's others are drawn dimmed. A board from before features may hold several in one,
- *  so there only the picked one's own round is. */
-export function dimmed(board: Board | null, id: string): boolean {
-  const [frame, picked] = [id, board?.picked].map((each) => board?.frames.find((f) => f.id === each));
-  if (!board || !frame || !picked || frame === picked || frame.kind !== "direction") return false;
-  return featureId(board) > 0 || (frame.round || 1) === (picked.round || 1);
-}
-
 /** Who's at work on a frame now, else who last was. */
-export const agentOf = (board: Board, frame: string) =>
+const agentOf = (board: Board, frame: string) =>
   board.agents.find((agent) => agent.frame === frame && agent.state === "working") ?? board.agents.findLast((agent) => agent.frame === frame);
-export const directions = (board: Board) => board.frames.filter((frame) => frame.kind === "direction");
 export const frameName = (board: Board | null, id: string) => board?.frames.find((frame) => frame.id === id)?.name ?? id;
-/** The board's latest agent in `role`: one started again replaces the last. */
-export const roleOf = (board: Board, role: BoardAgent["role"]) => board.agents.findLast((a) => a.role === role);
-export const boardBuilt = (board: Board) => board.phase === "built";
 
-/** The frames its card shows: its directions, then the pick beside its build, then the build. */
-export const cardFrames = (board: Board) =>
-  board.picked ? board.frames.filter((f) => f.kind === "built" || (f.id === board.picked && !boardBuilt(board))) : board.frames;
-
-/** What is being drawn: the coming version, or how many of the first ones are ready. */
-function drawingWords({ next, ready, of }: Extract<BoardStatus, { phase: "drawing" }>, gap: string): string {
-  if (next.every((n) => n !== null)) return next.length === 1 ? `Drawing version ${next[0]}` : `Drawing ${next.length} new versions`;
+/** What is being drawn: how many are ready. */
+function drawingWords({ ready, of }: Extract<BoardStatus, { phase: "drawing" }>, gap: string): string {
   return of === 1 ? "Drawing" : `Drawing${gap}${ready} of ${of} ready`;
 }
 /** The board's status in words: its minichat and the phone say the same. */
@@ -77,13 +60,23 @@ export function statusWords(status: BoardStatus): string {
 
 /** Where a feature's card was before a change brought it further down its thread. */
 export const PAST_CARD = "changed again below";
+/** What a card's design has come to since it was shown, in place of what can't be done with it any more. */
+export function goneWords(board: Board | null, design: BoardDesign): "Changed below" | "Taken out" | undefined {
+  const now = board?.frames.find((f) => f.id === design.frame);
+  return now?.url === design.url ? undefined : now?.name === design.name ? "Changed below" : "Taken out";
+}
+/** A set's board, or an empty one where every design of it was taken out: its card stays. */
+export const boardOrEmpty = (whole: Board | null | undefined, feature: number): Board | undefined =>
+  whole ? (features(whole).find((each) => featureId(each) === feature) ?? { ...whole, id: feature, frames: [], agents: [], pins: [], picked: null, stage: undefined, more: undefined }) : undefined;
+/** Where a set was being drawn when it was stopped, with nothing of it to show. */
+export const STOPPED_STAGE = "Drawing stopped";
 
 const TAGS = ["Your components", "Your components + new pieces", "New look"] as const;
 /** A frame's tag: how far it strays from the project's design. */
 export const frameTag = (f: BoardFrame) => (f.kind === "built" ? "Built from your components" : TAGS[f.level]);
 export const FRAME_STATE: Record<BoardFrame["state"], string> = { drawing: "Drawing", ready: "Ready", failed: "Failed", stopped: "Stopped" };
 /** An idea asked for that no designer has taken up yet. */
-export const notStarted = (board: Board | null, f: BoardFrame) => f.kind === "direction" && f.state === "drawing" && !f.good && !f.url && !f.shot && !f.step && !!board && !agentOf(board, f.id);
+const notStarted = (board: Board | null, f: BoardFrame) => f.kind === "direction" && f.state === "drawing" && !f.good && !f.url && !f.shot && !f.step && !!board && !agentOf(board, f.id);
 /** Whether a frame is being drawn or built now, or waits for it at a usage limit: a built one goes on being built for a change. */
 export function frameWork(board: Board | null, f: BoardFrame): "working" | "waiting" | null {
   const agent = board ? agentOf(board, f.id) : undefined;
@@ -94,17 +87,29 @@ export function frameWork(board: Board | null, f: BoardFrame): "working" | "wait
 /** What a frame's being made into or how that ended, in words; none once it's ready. */
 export function frameWords(board: Board | null, f: BoardFrame): string {
   const agent = board ? agentOf(board, f.id) : undefined;
-  const next = nextVersion(f);
   const work = frameWork(board, f);
   if (work === "waiting") return agent!.line;
   if (work) {
-    return [f.kind === "built" ? "Building" : next ? `Drawing version ${next}` : "Drawing", f.step].filter(Boolean).join(" · ");
+    return [f.kind === "built" ? "Building" : "Drawing", f.step].filter(Boolean).join(" · ");
   }
   if (notStarted(board, f)) return "Not started";
-  if (f.state === "failed" && next) return `Version ${next} failed · version ${f.version ?? 1} kept`;
   // Stopped mid-change, Rust puts its last whole page back.
   if (f.state === "ready") return f.good && f.kind === "direction" && !board?.picked && agent?.state === "stopped" ? `Kept version ${f.version ?? 1}` : "";
   return FRAME_STATE[f.state];
+}
+
+export type BuildSays = "Build" | "Building" | "Waiting" | "Built" | "Try again" | "Continue";
+/** A design's build as its button says it, from the board alone: one drawn again since it was built can be built again. */
+export function buildOf(board: Board | null, design: BoardDesign): { says: BuildSays; frame?: BoardFrame; words?: string } {
+  if (board?.picked !== design.frame) return { says: "Build" };
+  const frame = board.frames.findLast((f) => f.kind === "built");
+  if (!frame) return { says: "Building" };
+  const work = frameWork(board, frame);
+  if (work === "waiting") return { says: "Waiting", frame, words: frameWords(board, frame) };
+  if (work) return { says: "Building", frame };
+  const drawn = board.frames.find((f) => f.id === design.frame)?.at ?? 0;
+  if (frame.state === "ready") return { says: drawn > frame.at ? "Build" : "Built", frame };
+  return { says: frame.state === "failed" ? "Try again" : "Continue", frame };
 }
 
 /** An agent's state once it isn't working (null while it is). */

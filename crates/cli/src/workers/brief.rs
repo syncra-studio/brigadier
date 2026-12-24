@@ -18,9 +18,6 @@ pub(super) fn lead(
     start: impl FnOnce(&str) -> Value,
 ) -> Value {
     let skip = flags("--reviewing").is_some() || flags("--retry").is_some();
-    if !skip && let Some(no) = crate::relay::mockup::unpicked_build(data, me, task) {
-        return json!({"ok": false, "error": no});
-    }
     let Ok(spec) = core::load(data, me) else {
         return start(task);
     };
@@ -170,12 +167,12 @@ pub(crate) fn shell_line(words: &[String]) -> String {
 /// however deep it is.
 pub(super) fn fixed_line(parent: &str, pid: &str, root: &str, land: &str, asked: &Value) -> String {
     let words = format!("`brigadier read {root} --user` has the user's own words.");
-    // A board agent lands nothing, and the board keeps its server while it's needed.
-    match asked["board"].is_null() {
-        true => format!(
+    // A designer lands nothing; a mockup's builder lands its work as any worker does.
+    match asked["board"] == "designer" {
+        true => format!("You're a worker for {parent} ({pid}). {words}"),
+        false => format!(
             "You're a worker for {parent} ({pid}). {land} {words} What you leave running ends when you finish."
         ),
-        false => format!("You're a worker for {parent} ({pid}). {words}"),
     }
 }
 

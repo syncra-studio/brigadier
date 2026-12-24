@@ -3,6 +3,7 @@
 //! between turns, paused by Stop until Resume [D40, D71, D109, D159]. Each message goes under its
 //! own id as its command id, so the log proves whether it went and nothing is sent twice [D54].
 
+use crate::relay::mockup;
 use crate::{arg, control, flag, index, owner};
 use brigadier_core as core;
 use brigadier_core::fold::{self, Owner};
@@ -33,7 +34,7 @@ pub use drain::{drain, takes, will_go};
 pub use peer::{UNSURE, add_peer, pending, waits_for};
 pub(crate) use peer::{answers, own, stopped_at};
 pub(crate) use push::{LATE, late};
-use push::{gone, passing};
+use push::{gone, passing, went};
 pub use step::{later, settle, step};
 pub use stop::{started, stop, stopping};
 pub use to::held as give_held;
@@ -98,9 +99,6 @@ struct Item {
     /// The failed message it sends again, after its pick's hand-off went first [D492, D219].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retry_of: Option<String>,
-    /// The user edited and put this message back: Brigadier's own undo never takes it away.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    edited: bool,
 }
 
 impl Item {
@@ -133,8 +131,6 @@ struct Editing {
     /// Its `Item::retry_of`, kept through the edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retry_of: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    edited: bool,
 }
 
 impl Editing {
@@ -239,6 +235,14 @@ fn locked<T>(dir: &Path, f: impl FnOnce(&mut Queue) -> io::Result<T>) -> io::Res
         q.paused = false;
     }
     if q != was {
+        // Before their message's row goes, its comments are on the board: they show all along.
+        for i in was
+            .items
+            .iter()
+            .filter(|w| q.items.iter().all(|i| i.id != w.id))
+        {
+            mockup::comment(dir, i.to.as_deref(), &i.parts, &i.cid());
+        }
         wake::write(dir, &q)?;
     }
     Ok(out)
@@ -309,9 +313,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
         }
         "remove" => {
-            if let Some(reply) =
-                add::remove(data, id, &dir, &qid()?, crate::has(args, "--untouched"))?
-            {
+            if let Some(reply) = add::remove(data, id, &dir, &qid()?)? {
                 return Ok(reply);
             }
         }
@@ -349,7 +351,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     ahead: q.items[..slot].iter().map(|i| i.id.clone()).collect(),
                     sends: item.sends,
                     retry_of: item.retry_of,
-                    edited: item.edited,
                 });
                 Ok(Some(slot))
             })?;
@@ -459,13 +460,10 @@ fn go_on(q: &mut Queue) {
     }
 }
 
-/// Whether a message reached the log under `cid`: delivered, logged though not proven delivered
-/// (the log's to settle from here), written to an agent whose reply is still to come, or found there.
-fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
-    matches!(
-        reply["result"].as_str(),
-        Some("delivered" | "logged" | "sent")
-    ) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
+/// The composer's draft of each message waiting to go.
+pub(crate) fn waiting(dir: &Path) -> Vec<Value> {
+    let items = read(dir).map(|q| q.items).unwrap_or_default();
+    items.into_iter().map(|i| i.parts).collect()
 }
 
 #[cfg(test)]

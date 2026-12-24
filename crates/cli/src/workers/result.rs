@@ -31,6 +31,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+pub(crate) use take::{board_unsent, board_word, hands_on};
 pub use take::{
     carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unreported, unrun,
     went_with, with_next,

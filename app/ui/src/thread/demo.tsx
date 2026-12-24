@@ -9,6 +9,8 @@ import { Plan } from "../panel/plan";
 import { PlanPill } from "../panel/plan-pill";
 import { SummaryPane, SURFACE, useCardToggle } from "../shell/summary-pane";
 import type { Row } from "../daemon";
+import type { Board } from "../../../shared/mockup";
+import { setBoard } from "../mockup/board";
 import { FakeThread, fakeSession } from "./fake";
 import type { Item, Session, Turn } from "./item";
 import { Thread, type Source, type ThreadHandle } from "./thread";
@@ -52,6 +54,9 @@ const PLAN = [
   { text: "Make the page", status: "pending" },
 ];
 const PLAN_ROW = { id: "samples", plan: PLAN, mark: "working", state: "working" } as unknown as Row;
+// Its designs, one of them being changed for a while. The samples are in no session.
+const { board } = files["../../../shared/samples/board.json"] as unknown as { board: Board };
+setBoard("", { ...board, stage: { ...board.stage!, at: Date.now() - 72_000 } });
 
 /** The cards, as the composer shows them, their answers going nowhere. */
 function SampleCards() {

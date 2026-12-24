@@ -26,12 +26,6 @@ pub(super) fn url(p: &Preview) -> Option<String> {
     })
 }
 
-/// The port session `dir`'s preview `name` was given, live or not.
-pub(crate) fn given(dir: &Path, name: &str) -> Option<u16> {
-    super::read(&brigadier_core::background::tmp(dir).join(format!("previews/{name}.json")))
-        .map(|p| p.port)
-}
-
 /// The port an origin is on: its own, else its scheme's.
 fn port_of(origin: &str) -> u16 {
     (origin.rsplit_once(':'))

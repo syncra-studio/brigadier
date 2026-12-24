@@ -18,8 +18,9 @@ import {
 } from "lexical";
 import { createContext, type ReactNode, useContext } from "react";
 
+import { designCommentAt } from "../../../../shared/chips";
 import { cx } from "../cx";
-import { ChipView } from "../../mockup/chip-view";
+import { Comment } from "../../icons";
 import { MentionedWorker } from "../../workers/live";
 import { InlineAttachment } from "./attachments";
 import type { Chip } from "./draft";
@@ -56,7 +57,15 @@ export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => 
   }
   // A worker is the pill a worker has everywhere in the conversation [D3010].
   if (chip.kind === "mention" && chip.type === "worker") return <MentionedWorker id={chip.id} onOpen={onOpen} />;
-  if (chip.kind === "element") return <ChipView chip={{ frame: chip.frame, name: chip.label, selector: chip.selector }} onRemove={onRemove} fly={!onRemove} />;
+  // The user's own words: its place stands out, its words read on.
+  if (chip.kind === "design")
+    return (
+      <span>
+        <span className="text-link"><Comment aria-hidden className="mr-0.5 inline-block size-icon-sm align-icon" />{designCommentAt(chip)}</span> {chip.text}
+      </span>
+    );
+  // Part of a mockup, from before they were commented on in place: its words.
+  if (chip.kind === "element") return <span data-slot="composer-chip" className="text-link">{chip.label}</span>;
   const open = onOpen && (() => onOpen(chip.type, chip.id));
   const command = chip.kind === "command";
   const content = command ? (
@@ -90,9 +99,7 @@ function FieldChip({ chip, nodeKey }: { chip: Chip; nodeKey: NodeKey }) {
   const [editor] = useLexicalComposerContext();
   const remove = () => {
     editor.update(() => {
-      const node = $getNodeByKey(nodeKey);
-      if ($isChipNode(node) && chip.kind === "element") $dropChip(node);
-      else node?.remove();
+      $getNodeByKey(nodeKey)?.remove();
     });
     editor.focus();
   };
@@ -167,46 +174,6 @@ export function $insertChip(chip: Chip, caret: RangeSelection | null): ChipNode 
   if (before && !($isTextNode(before) && /\s$/.test(before.getTextContent()))) node.insertBefore($createTextNode(" "));
   $putWithSpace(node, null);
   return node;
-}
-
-/** Takes a chip out with the space put in after it, the caret where it was. */
-export function $dropChip(node: ChipNode): void {
-  const prev = node.getPreviousSibling();
-  const next = node.getNextSibling();
-  if ($isTextNode(next) && next.getTextContent().startsWith(" ") && (!prev || ($isTextNode(prev) && /\s$/.test(prev.getTextContent())))) {
-    if (next.getTextContent() === " ") next.remove();
-    else next.spliceText(0, 1, "");
-  }
-  if ($isTextNode(prev)) prev.select(prev.getTextContentSize(), prev.getTextContentSize());
-  else node.selectPrevious();
-  node.remove();
-}
-
-/** A board pick in the field: `add` always inserts, `replace` swaps the chip just picked (or puts one at the caret), `drop` removes that one. */
-export function $pickChip(chip: Chip | null, how: "replace" | "add" | "drop", pending: NodeKey | null, caret: RangeSelection | null): NodeKey | null {
-  const was = pending ? $getNodeByKey(pending) : null;
-  if (how === "drop" || !chip) {
-    if ($isChipNode(was)) $dropChip(was);
-    return null;
-  }
-  if (how === "replace" && $isChipNode(was)) {
-    const node = new ChipNode(chip);
-    was.replace(node);
-    $putWithSpace(node, null);
-    return node.getKey();
-  }
-  return $insertChip(chip, caret).getKey();
-}
-
-/** Backspace right after an element chip's trailing space takes the chip whole. */
-export function $backspaceElementChip(): boolean {
-  const at = $getSelection();
-  if (!$isRangeSelection(at) || !at.isCollapsed() || at.anchor.offset !== 1) return false;
-  const text = at.anchor.getNode();
-  const chip = text.getPreviousSibling();
-  if (!$isTextNode(text) || !text.getTextContent().startsWith(" ") || !$isChipNode(chip) || chip.__chip.kind !== "element") return false;
-  $dropChip(chip);
-  return true;
 }
 
 function $toCaret(caret: RangeSelection | null): void {

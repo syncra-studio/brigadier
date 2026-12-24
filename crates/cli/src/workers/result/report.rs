@@ -111,7 +111,7 @@ pub(in crate::workers) fn write_as(
     of: Of,
 ) -> io::Result<()> {
     let _writing = super::Writing::enter(wid);
-    let (board, direct) = (l.asked["board"].is_string(), of.direct);
+    let (board, direct) = (l.asked["board"] == "designer", of.direct);
     let dir = core::session_dir(data, wid);
     let spec = core::load(data, wid).ok();
     let cwd = spec.as_ref().map_or(String::new(), |s| s.cwd.clone());
@@ -448,7 +448,7 @@ pub(in crate::workers) fn write_as(
     }
     crate::queue::wake::now();
     // Its row says how it ended before its parent hears it: never done in the chat, working beside it.
-    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref());
+    crate::relay::mockup::ended(data, &l.parent, wid, how, last.as_deref().or(error));
     open(data, &l.parent);
     // Its outcomes are its parent's asks; a turn the user started isn't one [D2038].
     if dir.exists() && spec.is_some() && !direct && !board {

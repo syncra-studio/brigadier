@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 pub(crate) use copy::end_all;
 pub(crate) use memory::critical;
 use pages::url;
-pub(crate) use pages::{Served, given, recorded, serves, serving};
+pub(crate) use pages::{Served, recorded, serves, serving};
 use process::{GRACE, group, stop};
 pub(crate) use share::{daemon, holds_stale, release_held, release_stale};
 

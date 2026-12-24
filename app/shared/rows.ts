@@ -216,6 +216,8 @@ export type Overnight = {
 /** A worker's state, first match wins in Rust, as the old `workerStateOf`; the ones wave 4 has a cause for [D3029]. */
 export type WorkerStateKind = "needsYou" | "limit" | "paused" | "cliEnded" | "freshContext" | "working" | "failed" | "stopped" | "merged" | "doneNotMerged" | "done";
 
+export type DrawingStep = { kind: "reading" | "drawing" | "changing" | "improving" | "checking"; name: string | null };
+
 /** A worker's row facts, as Rust's `workers::row` writes them. */
 export type WorkerRow = {
   parent: string;
@@ -245,6 +247,8 @@ export type WorkerRow = {
   note?: string | null;
   /** Its newest call at work, while it works [D143]. */
   now?: { step: StepKind; name: string; input: string; description?: string | null } | null;
+  /** What it does now on the set of designs it draws, by its calls and files: `name` is the design, once one is known. */
+  drawing?: DrawingStep | null;
   /** Its branch, the branch it merges into, its commits on top, and how many files its worktree has uncommitted. */
   branch?: string | null;
   base?: string | null;

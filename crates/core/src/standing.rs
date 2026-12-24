@@ -31,7 +31,7 @@ pub struct Told {
     /// Computer use and Simulators on.
     pub computer: bool,
     pub simulators: bool,
-    /// Mockups on (Settings › Plugins): only then does a lead hear of the board.
+    /// Mockups on (Settings › Plugins): only then does a lead hear of them.
     pub mockups: bool,
     /// Drawings on (Settings › General): off, an agent hears nothing of them.
     pub drawings: bool,

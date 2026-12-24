@@ -13,7 +13,7 @@
     "dev": "vite app/ui",
     "start": "PATH=\"$HOME/.cargo/bin:$PATH\" BRIGADIER_BUILD=$(git rev-list --count HEAD) cargo build && pnpm build && scripts/electron .",
     "thread": "VITE_SCREEN=thread pnpm start",
-    "build": "tsc -p app/main && vite build app/ui",
+    "build": "tsc -p app/main && tsc app/shared/design-helper.ts --ignoreConfig --outDir app/main/dist --module commonjs --target es2024 && vite build app/ui",
     "typecheck": "tsc -p app/main --noEmit && tsc -p app/ui --noEmit",
     "package": "scripts/package"
   },
