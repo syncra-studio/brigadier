@@ -225,13 +225,15 @@ function fileState(run: Runner, pk: string) {
 
 /** A long clip takes the computer longer than a command's usual wait. */
 const CLIP_MS = 120_000;
+/** A big file on a slow line takes minutes to leave the phone; a dead link still ends the wait at once. */
+const UPLOAD_MS = 10 * 60_000;
 
 function macState(pk: string) {
   /** The sessions whose draft couldn't be saved or read here: their composer does it again once this Mac is connected. */
   const unsaved = new Set<string>();
   /** This computer's commands, over its own link, never another's, whichever computer is in front [phone-polish D25]. */
   const run: Runner = async (args) => {
-    const reply = canned.reply?.(args) ?? await runOn(pk, args, false, args[0] === "voice" && args[1] === "transcribe" ? CLIP_MS : undefined);
+    const reply = canned.reply?.(args) ?? await runOn(pk, args, false, args[0] === "voice" && args[1] === "transcribe" ? CLIP_MS : args[0] === "attach" && args[2] === "add" ? UPLOAD_MS : undefined);
     if (args[0] === "draft" && reply.error === "closed") unsaved.add(args[1]);
     return reply.error === "closed" && !reply.message ? { ...reply, message: NOT_CONNECTED } : reply;
   };
