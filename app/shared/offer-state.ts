@@ -17,6 +17,8 @@ export const OFFER_WORDS = {
   details: "Details",
   steps: "Steps",
   optional: "Optional",
+  /** A run once, with no day for it yet. */
+  pickDate: "Pick a date",
   copyCode: "Copy code",
   copied: "Copied",
   checking: "Checking…",
@@ -172,6 +174,7 @@ function summary(asked: OfferField[], value: (field: OfferField) => string): str
   if (kind === "monthly") return whenWords({ kind, day: Number(at("day")), time });
   const once = kind === "once" ? new Date(`${at("date")}T${time}`).getTime() : NaN;
   if (!Number.isNaN(once)) return whenWords({ kind: "once", at: once });
+  if (kind === "once") return OFFER_WORDS.pickDate;
   return asked
     .filter((field) => field.type === "text" || field.type === "choice")
     .map((field) => field.options?.find((option) => option.value === value(field))?.label ?? value(field).trim())

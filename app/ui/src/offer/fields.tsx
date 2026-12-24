@@ -8,11 +8,20 @@ import { Input } from "../components/input";
 import { Select } from "../components/select";
 import { Textarea } from "../components/textarea";
 import { Eye, EyeOff } from "../icons/settings";
-import { DaysPick, TimePick } from "../scheduled/when";
+import { DaysPick, MINUTES, MONTH_DAYS, TimePick } from "../scheduled/when";
 
 type Control = { field: OfferField; value: string; onChange: (next: string) => void };
 
-const isWhen = ({ type }: OfferField) => type === "days" || type === "date" || type === "time";
+/** A schedule's day of the month and its minute are typed on the wire, and picked here as Scheduled picks them. */
+function picks({ key, only }: OfferField, value: string) {
+  if (only?.key !== "repeat") return null;
+  if (key === "day") return MONTH_DAYS;
+  if (key !== "minute") return null;
+  const all = MINUTES.map((label) => ({ value: String(Number(label.slice(1))), label }));
+  return all.some((each) => each.value === value) ? all : [...all, { value, label: `:${value.padStart(2, "0")}` }];
+}
+
+const isWhen = (field: OfferField) => field.type === "days" || field.type === "date" || field.type === "time" || !!picks(field, field.value);
 
 /** Each on a row of its own, but how often, on which days and when are one answer: they share the first's. */
 function rowsOf(asked: OfferField[]): OfferField[][] {
@@ -46,12 +55,13 @@ function FieldRow({ fields, of }: { fields: OfferField[]; of: OfferFields }) {
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-h-control-md min-w-0 flex-wrap items-center gap-2">
           {fields.map((field) => (
-            <FieldControl key={field.key} field={field} value={of.value(field)} onChange={(next) => of.set(field, next)} hint={field.hint ? `${id}${field.key}` : undefined} />
+            <FieldControl key={field.key} field={field} value={of.value(field)} onChange={(next) => of.set(field, next)} hint={field.hint && !picks(field, field.value) ? `${id}${field.key}` : undefined} />
           ))}
         </div>
         {fields.map(
           (field) =>
-            field.hint && (
+            field.hint &&
+            !picks(field, field.value) && (
               <p key={field.key} id={`${id}${field.key}`} className="text-xs text-quiet-foreground">
                 {field.hint}
               </p>
@@ -93,7 +103,10 @@ function FieldControl({ field, value, onChange, hint }: Control & { hint?: strin
           </Button>
         </div>
       );
-    default:
+    default: {
+      const options = picks(field, value);
+      if (options) return <Select label={field.label} align="start" value={value} options={options} onChange={onChange} />;
       return <Input {...named} value={value} onValueChange={onChange} />;
+    }
   }
 }

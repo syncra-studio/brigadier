@@ -36,8 +36,8 @@ const EVERY = [
   ...EVERY_HOURS.map((hours) => ({ value: `every${hours}`, label: W.hoursApart(hours) })),
   { value: "once", label: "once" },
 ];
-const MONTH_DAYS = Array.from({ length: 28 }, (_, at) => ({ value: String(at + 1), label: dayOfMonth(at + 1) }));
-const MINUTES = Array.from({ length: 12 }, (_, at) => `:${pad(at * 5)}`);
+export const MONTH_DAYS = Array.from({ length: 28 }, (_, at) => ({ value: String(at + 1), label: dayOfMonth(at + 1) }));
+export const MINUTES = Array.from({ length: 12 }, (_, at) => `:${pad(at * 5)}`);
 const HALF_HOURS = Array.from({ length: 48 }, (_, at) => `${pad(Math.floor(at / 2))}:${at % 2 ? "30" : "00"}`);
 
 /** "Every day at 10:00", each part picked where it stands. */

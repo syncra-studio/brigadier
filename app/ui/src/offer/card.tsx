@@ -36,9 +36,11 @@ export function OfferRow({ items }: { items: Extract<Item, { kind: "offer" }>[] 
   const fits = !boxed || (states.length === 1 && states[0] === "open");
   const box = useRef<HTMLDivElement>(null);
   const held = useRef<Animation>(null);
-  // Accepted, it stays as wide as it was, so nothing jumps under the pointer.
-  const hold = () => {
+  // Opened or accepted, it stays as wide as it was, so nothing jumps under the pointer as its words change.
+  const hold = (on = true) => {
+    if (!on) return held.current?.cancel();
     const width = `${box.current!.offsetWidth}px`;
+    held.current?.cancel();
     if (fits) held.current = box.current!.animate({ width: [width, width], maxWidth: ["100%", "100%"] }, { duration: 0, fill: "forwards" });
   };
   useEffect(() => {
@@ -48,14 +50,14 @@ export function OfferRow({ items }: { items: Extract<Item, { kind: "offer" }>[] 
     <div data-slot="offers" className="@container min-w-0">
       <div ref={box} className={cx("flex flex-col", fits ? "w-fit max-w-full" : "w-full max-w-card-one-row", boxed && CARD_SURFACE, boxed && "settings-rows")}>
         {items.map((item) => (
-          <OfferCard key={item.id} offer={item.offer} boxed={boxed} onAccept={hold} />
+          <OfferCard key={item.id} offer={item.offer} boxed={boxed} onHold={hold} />
         ))}
       </div>
     </div>
   );
 }
 
-function OfferCard({ offer, boxed, onAccept }: { offer: Offer; boxed: boolean; onAccept: () => void }) {
+function OfferCard({ offer, boxed, onHold }: { offer: Offer; boxed: boolean; onHold: (on?: boolean) => void }) {
   const thread = useContext(SessionOfThread);
   const hold = useContext(KeptHold);
   const session = thread?.id ?? "";
@@ -74,7 +76,7 @@ function OfferCard({ offer, boxed, onAccept }: { offer: Offer; boxed: boolean; o
   }, [state]);
   const press: Press = (act, fields) => {
     hold();
-    if (act === "accept") onAccept();
+    if (act === "accept") onHold();
     pressed.current = true;
     void send(act, fields);
   };
@@ -90,7 +92,7 @@ function OfferCard({ offer, boxed, onAccept }: { offer: Offer; boxed: boolean; o
       {!live && <Past boxed={boxed} offer={offer} words={pastWords(offer, state)} busy={busy !== null} error={error} offline={offline} press={press} />}
       <Collapsible open={live}>
         {/* Folding away, it stays locked: it's settled. */}
-        <CollapsibleContent>{last && <Card session={session} offer={last} busy={busy} error={error} offline={offline || !live} press={press} onDialog={show} />}</CollapsibleContent>
+        <CollapsibleContent>{last && <Card session={session} offer={last} busy={busy} error={error} offline={offline || !live} press={press} onDialog={show} onHold={onHold} />}</CollapsibleContent>
       </Collapsible>
       <StepDialog name={dialog} onClose={() => setDialog(null)} />
     </div>
@@ -135,10 +137,10 @@ function Past({ offer, boxed, words, busy, error, offline, press }: { offer: Off
   );
 }
 
-function Card({ onDialog, ...live }: Live & { onDialog: (name: OfferDialog | null) => void }) {
+function Card({ onDialog, onHold, ...live }: Live & { onDialog: (name: OfferDialog | null) => void; onHold: (on: boolean) => void }) {
   const { session, offer, busy, error, offline, press } = live;
   const [opened, setOpened] = useState(false);
-  if (offer.state === "open") return <OpenForm {...live} />;
+  if (offer.state === "open") return <OpenForm {...live} onHold={onHold} />;
   const failed = offer.state === "failed";
   const at = stepAt(offer);
   const main = at?.state === "waiting" ? at : undefined;
@@ -151,7 +153,7 @@ function Card({ onDialog, ...live }: Live & { onDialog: (name: OfferDialog | nul
       line={!failed && <Working offer={offer} step={at} />}
       opened={opened}
       onOpened={setOpened}
-      more={listsSteps(offer) && <More label={W.steps} opened={opened} />}
+      more={listsSteps(offer) && <More label={W.steps} />}
       code={main?.code && <Code code={main.code} />}
       buttons={
         <>
@@ -237,18 +239,12 @@ function Row({ offer, line, error, terms, opened, onOpened, more, code, buttons,
 }
 
 /** Shows and hides what's under a card's row; `words`, what it comes to. */
-function More({ label, words = "", opened }: { label: string; words?: string; opened: boolean }) {
-  // Open, it keeps the size it had closed, so nothing moves as its words change.
-  const [closed, setClosed] = useState(words);
-  if (!opened && closed !== words) setClosed(words);
+function More({ label, words = "" }: { label: string; words?: string }) {
   return (
     <CollapsibleTrigger
       render={
         <Button variant="soft" size={null} aria-label={words ? `${label}: ${words}` : label} className="group/more inline-flex min-h-control-xs max-w-full gap-1 rounded-capsule py-0.5 ps-2.5 pe-2 text-label transition-all motion-safe:active:scale-press-button">
-          <span className="grid min-w-0 text-start whitespace-normal wrap-anywhere">
-            <span className="invisible col-start-1 row-start-1">{closed || label}</span>
-            <span className={cx("col-start-1 row-start-1 w-0 min-w-full", closed !== words && "truncate")}>{(closed && words) || label}</span>
-          </span>
+          <span className="min-w-0 text-start whitespace-normal wrap-anywhere">{words || label}</span>
           <ChevronDown aria-hidden className="size-icon-xs shrink-0 text-muted-foreground transition-transform group-data-panel-open/more:rotate-180" />
         </Button>
       }
@@ -264,10 +260,14 @@ const Quiet = ({ busy, offline, press, act, words }: Live & { act: OfferAct; wor
 );
 
 /** Its details behind one press, and the accept, on Enter from any of them. Its secrets go with it once it's accepted. */
-function OpenForm(live: Live) {
+function OpenForm({ onHold, ...live }: Live & { onHold: (on: boolean) => void }) {
   const { session, offer, busy, error, offline, press } = live;
   const fields = useOfferFields(session, offer);
   const [opened, setOpened] = useState(false);
+  const show = (next: boolean) => {
+    onHold(next);
+    setOpened(next);
+  };
   const form = useRef<HTMLFormElement>(null);
   const asks = offer.fields.length > 0;
   const locked = busy !== null || offline;
@@ -279,7 +279,7 @@ function OpenForm(live: Live) {
         event.preventDefault();
         if (!fields.missing) return press("accept", fields.all());
         // What it can't go on without is asked for now.
-        flushSync(() => setOpened(true));
+        flushSync(() => show(true));
         [...form.current!.querySelectorAll<HTMLInputElement>("input, textarea")].find((input) => !input.value)?.focus();
       }}
     >
@@ -295,8 +295,8 @@ function OpenForm(live: Live) {
           )
         }
         opened={opened}
-        onOpened={setOpened}
-        more={asks && <More label={W.details} words={fields.summary} opened={opened} />}
+        onOpened={show}
+        more={asks && <More label={W.details} words={fields.summary} />}
         buttons={
           <>
             <Quiet {...live} act="decline" words={W.notNow} />
