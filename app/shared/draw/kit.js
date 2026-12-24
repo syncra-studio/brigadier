@@ -467,6 +467,13 @@
       for (let columns = fit - 1; columns > 1 && columns >= fit / 2; columns -= 1) if (hole(columns) < hole(best)) best = columns;
       if (el.dataset.columns !== String(best)) el.dataset.columns = best;
     }
+    // A row that holds about as many as show at once is filled by them.
+    for (const row of document.querySelectorAll("[data-snap]")) {
+      const [count, asked] = [row.children.length, Number(row.dataset.snap) || 1.2];
+      const show = innerWidth < NARROW ? Math.min(asked, Math.max(1.15, asked / 2)) : asked;
+      const fits = count <= Math.round(show) && count >= show / 2;
+      if (fits !== (row.dataset.columns === String(count))) fits ? (row.dataset.columns = count) : delete row.dataset.columns;
+    }
   };
   /** Makes the page's attributes work, also on parts a script builds later. */
   const wired = new WeakSet();

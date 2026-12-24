@@ -6,7 +6,7 @@ data-snap row; one inside a <button> does what the button does.
 
 First look at the pictures: how many, what shape, what the user wants from them. Then lay them out for that:
 
-- Browse many: small ones of one shape, all in one place, so a glance holds most of them. Up to eight: a .grid. More: one row
+- Browse many: small ones in the shape most of them have, all in one place, so a glance holds most of them. Up to eight: a .grid. More: one row
   of data-snap with data-rows, such as "6.3" and 4 for 24 and more, "4.3" and 2 for a dozen. The rest is a swipe to the side.
   Groups: a row of tabs over it that scrolls to each, or the group's name in the caption. Never one row under another for
   each group, never a long page of them. Show all; over about 40, ask first what to leave out.

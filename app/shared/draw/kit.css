@@ -826,6 +826,13 @@ img[data-opens] {
     inline-size: calc-size(stretch, (size - var(--gap) * (round(up, var(--show), 1) - 1)) / var(--show));
   }
 }
+/* As many as show at once: they share the width, with no peek. */
+[data-snap][data-columns] {
+  --show: var(--columns);
+}
+:root[data-narrow] [data-snap][data-columns] {
+  --show: var(--columns);
+}
 [data-rows] > .stack {
   gap: var(--gap);
 }
@@ -1032,6 +1039,32 @@ i[class*="bg-"] {
 }
 .flow small {
   display: block;
+}
+/* A step to press is the box itself, not a button in it. */
+.flow > :has(> button) {
+  display: flex;
+  background: transparent;
+  padding: 0;
+}
+.flow > * > button {
+  block-size: auto;
+  min-inline-size: 0;
+  flex: 1;
+  flex-flow: column;
+  align-items: start;
+  gap: 0;
+  border: thin solid transparent;
+  border-radius: var(--radius-row);
+  background: var(--color-fill-subtle);
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+  text-align: start;
+  white-space: normal;
+}
+.flow > * > button:hover {
+  background: var(--color-fill);
+}
+.flow > * > button:is([aria-pressed="true"], [aria-selected="true"], [aria-current]) {
+  border-color: var(--color-toggle-on);
 }
 .flow > * + *::before {
   position: absolute;

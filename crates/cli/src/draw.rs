@@ -319,7 +319,7 @@ impl Look {
             );
         }
         if !held {
-            text += "\nThen reply in one or two sentences, only with what the drawing doesn't say.";
+            text += "\nThe user sees it, so reply in one or two sentences: what you conclude or assumed. Not what it shows, nor what to press.";
         }
         text
     }

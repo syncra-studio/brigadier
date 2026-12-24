@@ -6,7 +6,7 @@ drawing for its own question: the kit gives you parts and behaviours, never a fi
 1. WHEN TO DRAW
 
 Draw when seeing or trying it beats reading it:
-- how something works, a timeline, a map of parts, a chart
+- how something works, a plan over days, a timeline, a map of parts, a chart
 - more than three pictures to browse, compare or choose from
 - numbers to play with, a comparison, or a form: several answers, or one from a few choices
 
@@ -61,7 +61,7 @@ phone (320 px). Show tells you past 480 and 640.
 - Colours only by the classes below or the theme's variables, never your own (#fff, red, rgb), so dark and light both
   work. The one exception is inside a .screen. Set no font and no page background. Add no shadow or gradient.
 - The app shows the title: don't write it in the page. The reply beside it is one or two sentences with only what the drawing
-  doesn't say: what you conclude, what you assumed. Not its numbers or steps, nor how to use it.
+  doesn't say: what you conclude, what you assumed. Not its numbers or steps, nor what to press.
 - No Send, Submit or Skip button: the app has them. No button for a larger view either.
 - It must fit any width from 320 to 736 px, nothing cut off, and up to 1100 in the large view: no fixed width above
   280 px, no vh, no position: fixed.
@@ -143,7 +143,8 @@ Tables
 
 Steps
   <ol class="flow"><li><b>Browser</b><small>Asks for the page</small></li> …</ol>
-    two to four boxes joined by arrows; downwards when narrow, so a few words in each
+    two to four boxes joined by arrows; downwards when narrow, so a few words in each. To press one: a <button> with all
+    its words straight in the li, aria-pressed on the picked one
   <ol class="steps"> with the same li: a list down the page, a dot for each, for five to eight short ones
   aria-current="step" marks where you are.
 
