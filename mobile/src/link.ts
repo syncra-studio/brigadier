@@ -28,33 +28,26 @@ const ended = new Set<(pk: string, paused?: number) => void>();
 const closed = new Set<(paused?: number) => void>();
 const moved = new Set<() => void>();
 let focused = "";
-// Until when (ms) a stream's end isn't shown: iOS cuts the app's sockets once it is suspended, a network moves, a
-// computer restarts; the app signs in again quietly before anything says it is reconnecting [w01]. Every computer's
-// (a launch, a return to the app), unless one has its own since (its stream cut, a send that ends it).
-let hushedAll = 0;
+// Quiet deadlines belong to individual computers. Waking a healthy link mustn't hide another one's outage.
 const hushedOne = new Map<string, number>();
-const hushedUntil = (pk: string) => hushedOne.get(pk) ?? hushedAll;
+const hushedUntil = (pk: string) => hushedOne.get(pk) ?? 0;
 let hushTimer: ReturnType<typeof setTimeout> | undefined;
 /** Whether computer `pk` is in such a quiet time: what says "Connecting…" for it waits till it ends. */
 export const quietOn = (pk: string) => Date.now() < hushedUntil(pk);
 /** Changes as any computer's quiet time starts or ends. */
 export const quiet = store(0);
-/** Hushes computer `pk`'s stream ends until `until`; with no `pk`, every computer's. */
-export function hush(until: number, pk?: string) {
-  if (pk !== undefined) hushedOne.set(pk, until);
-  else (hushedAll = until), hushedOne.clear();
+export function hush(pk: string, until = Date.now() + QUIET_MS) {
+  hushedOne.set(pk, until);
   changed();
 }
 /** Told at each change, and again as the next quiet time ends. */
 function changed() {
   clearTimeout(hushTimer);
   const now = Date.now();
-  const next = Math.min(...[hushedAll, ...hushedOne.values()].filter((at) => at > now));
+  const next = Math.min(...[...hushedOne.values()].filter((at) => at > now));
   if (next !== Infinity) hushTimer = setTimeout(changed, next - now);
   quiet.set(quiet.get() + 1);
 }
-/** A live stream cut on its own (not a close of ours) comes back quietly for a while, if nothing longer hushes it already. */
-const grace = (pk: string) => hushedUntil(pk) < Date.now() + QUIET_MS && hush(Date.now() + QUIET_MS, pk);
 
 /** What a request whose reply its page couldn't read is answered with: an error and Try again, not a page waiting on. */
 const BAD_REPLY = { ok: false, error: "bad_reply", message: "Couldn't read your computer's answer" };
@@ -139,7 +132,9 @@ function make(pk: string) {
     waiting = null;
   }
 
-  function lost() {
+  function lost(dead = false) {
+    // Only losing a signed-in stream starts a quiet time. Failed sign-ins can't renew it.
+    if (dead && live && stream === settled && hushedUntil(pk) !== Infinity) hush(pk);
     live = checking = false;
     stream = -1;
     if (!quietOn(pk)) shown = -1;
@@ -163,8 +158,7 @@ function make(pk: string) {
     closes++;
     const was = live;
     Link.close(pk);
-    if (dead && shown === stream) grace(pk);
-    lost();
+    lost(dead);
     if (!dead) shown = -1;
     // Its native `closed` event is dropped now (the stream's number is gone), so the open stream's end is told here.
     if (was) tellClosed();
@@ -212,9 +206,13 @@ function make(pk: string) {
     ended(n: number, paused?: number) {
       if (n === probe) return endProbe();
       if (n !== stream) return;
-      if (paused === undefined && shown === stream) grace(pk);
-      lost();
+      lost(paused === undefined);
       tellClosed(paused);
+    },
+    background(away: boolean) {
+      if (away) {
+        if (live && stream === settled) hush(pk, Infinity);
+      } else if (hushedUntil(pk) === Infinity) hush(pk);
     },
     closeCount: () => closes,
     /** The open stream's number, -1 when none: a flow that saw it change is on another stream, or none. */
@@ -298,8 +296,6 @@ function make(pk: string) {
       if (mine !== attempt) return { error: "closed" as const };
       live = r.stream !== undefined;
       stream = r.stream ?? -1;
-      // A hushed end keeps showing its stream until the sign-in on this one (`settle`).
-      if (live && shown < 0) shown = stream;
       setWay(pk, { via: r.via ?? null });
       return r;
     },
