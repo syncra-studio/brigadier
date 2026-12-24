@@ -1,6 +1,6 @@
 // CDP's own screencast, with one frame handed to the phone until it draws and acknowledges it.
 import type { WebContents } from "electron";
-import { keepAwake, pictureOf } from "./browserAgentSecrets";
+import { AGENT_WORLD, keepAwake, pictureOf } from "./browserAgentSecrets";
 
 type Frame = { op: "frame"; seq: number; w: number; h: number; jpeg: string };
 type Watch = { awake?: ReturnType<typeof setInterval>; dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; ready: Promise<void>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
@@ -137,12 +137,14 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     // once, keeping the screencast attached and the next real frame queued as usual.
     const first = await Promise.race([frame, new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))]);
     if (first) return first;
-    const capture = pictureOf(guest).then((shot) => {
+    const capture = pictureOf(guest).then(async (shot) => {
+      // Match the screencast's DIP bounds, including scrollbars. The bitmap is in physical pixels.
+      const [width, height] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: "[innerWidth, innerHeight]" }]);
       if (!watch.next || watch.ended || watch.seq) return frame;
-      const { width: w, height: h } = shot.getSize();
-      const image = w > maxWidth ? shot.resize({ width: maxWidth }) : shot;
+      const zoom = guest.getZoomFactor();
+      const image = shot.getSize().width > maxWidth ? shot.resize({ width: maxWidth }) : shot;
       const jpeg = image.toJPEG(quality).toString("base64");
-      watch.frame = { op: "frame", seq: ++watch.seq, w, h, jpeg };
+      watch.frame = { op: "frame", seq: ++watch.seq, w: width * zoom, h: height * zoom, jpeg };
       watch.delivered = watch.seq;
       clearTimeout(watch.timer);
       watch.next(watch.frame);
