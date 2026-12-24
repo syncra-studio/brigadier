@@ -85,7 +85,7 @@ function look({ scheme, vars }: DrawTheme) {
 }
 
 /** What stopped a page's call and stays true of its next one, for the line under it. */
-export type Stopped = "gone" | "sign-in";
+export type Stopped = "gone" | "sign-in" | "key";
 
 /** Tools the user said no to for a page: it asks for one again only once they press something in it. */
 const denied = new Set<string>();
@@ -115,7 +115,7 @@ export function speakWith({ frame, session, card, onLarge, onlyInline, onStopped
   const run = async (verb: string, ...args: string[]) => {
     const reply = await daemonRun(["app", verb, session, card.app, ...args]);
     if (reply.ok === true) return reply;
-    if (reply.why === "gone" || reply.why === "sign-in") onStopped(reply.why);
+    if (reply.why === "gone" || reply.why === "sign-in" || reply.why === "key") onStopped(reply.why);
     if (reply.why === "denied") denied.add(JSON.stringify([session, card.app, args[0]]));
     throw new Refused(failure(reply), undefined, reply.why);
   };

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 /// A server's refusal of what it was sent with; a library one's sign-in is retried once on it.
 pub(super) const REFUSED: &str = "it needs a sign-in that only its own agent holds";
-pub(super) const SIGN_IN: &str = " needs sign-in: ";
+const SIGN_IN: &str = " needs sign-in: ";
 
 /// One Streamable HTTP POST through the system's curl (its TLS; no client of our own): the answers
 /// in its JSON or event-stream body, its session id kept.

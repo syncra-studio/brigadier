@@ -25,6 +25,7 @@ export const APP_WORDS = {
   reconnect: "Reconnect to open this.",
   gone: (server: string) => `${server} is no longer connected.`,
   signIn: (server: string) => `${server} needs you to sign in.`,
+  key: (server: string) => `${server} refused this. Check its key, or sign in to it in the agent you added it to.`,
   openSignIn: "Sign in",
   onMac: "Open this chat on your Mac to use it.",
 };

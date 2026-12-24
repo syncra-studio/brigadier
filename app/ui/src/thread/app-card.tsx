@@ -51,7 +51,7 @@ function Page({ item, session, beside, large, onLarge, onlyInline, onOpened, onF
   };
   const why = stopped && (
     <Quiet>
-      {stopped === "gone" ? A.gone(item.server) : A.signIn(item.server)}
+      {{ gone: A.gone, "sign-in": A.signIn, key: A.key }[stopped](item.server)}
       {stopped === "sign-in" && <Button variant="link-blue" size="inline" disabled={busy} onClick={signIn}>{busy ? OFFER_WORDS.checking : A.openSignIn}</Button>}
       {stopped === "sign-in" && error && <span role="alert" className="text-destructive">{error}</span>}
     </Quiet>

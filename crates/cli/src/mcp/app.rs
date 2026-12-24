@@ -238,9 +238,15 @@ fn host(said: &str) -> Option<&str> {
 /// What stops a page's call, for the page and for the line under it.
 type Stop = (&'static str, String);
 
-fn stopped(e: String, otherwise: &'static str) -> Stop {
-    let signed_out = e.contains(http::REFUSED) || e.contains(http::SIGN_IN);
-    (if signed_out { "sign-in" } else { otherwise }, e)
+fn stopped(server: &Value, e: String, otherwise: &'static str) -> Stop {
+    let signed_out = e.contains(http::REFUSED) || e.contains(" needs sign-in");
+    let why = match signed_out {
+        // Its key is wrong, or its sign-in is one only its agent knows of: no card can help.
+        true if server["sign_in"].is_null() => "key",
+        true => "sign-in",
+        false => otherwise,
+    };
+    (why, e)
 }
 
 /// The app's: what a page needs to open again, and what it asks of its server.
@@ -366,12 +372,13 @@ fn call(
     let _place = Place::take()?;
     let (server, cwd, name) = own(data, spec, card)?;
     let me = spec.id.as_str();
-    let mut entry = about(data, me, &server, &cwd, tool).map_err(|e| stopped(e, "gone"))?;
+    let mut entry =
+        about(data, me, &server, &cwd, tool).map_err(|e| stopped(&server, e, "gone"))?;
     if entry.is_null() {
         // Its list may have changed since, or never came: what stops it says why.
         request(data, me, &server, &cwd, "tools/list", json!({}), READ)
-            .map_err(|e| stopped(e, "refused"))?;
-        entry = about(data, me, &server, &cwd, tool).map_err(|e| stopped(e, "gone"))?;
+            .map_err(|e| stopped(&server, e, "refused"))?;
+        entry = about(data, me, &server, &cwd, tool).map_err(|e| stopped(&server, e, "gone"))?;
     }
     if entry.is_null() || !takes(&entry, "app") {
         return Err((
@@ -390,7 +397,7 @@ fn call(
     }
     let params = json!({"name": tool, "arguments": args});
     let r = request(data, me, &server, &cwd, "tools/call", params, CALL)
-        .map_err(|e| stopped(e, "refused"))?;
+        .map_err(|e| stopped(&server, e, "refused"))?;
     fits(r)
 }
 
@@ -411,7 +418,7 @@ fn resource(data: &Path, spec: &Spec, card: &str, uri: &str) -> Result<Value, St
         params,
         READ,
     )
-    .map_err(|e| stopped(e, "refused"))?;
+    .map_err(|e| stopped(&server, e, "refused"))?;
     fits(r)
 }
 
