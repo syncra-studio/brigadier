@@ -61,11 +61,13 @@ One 180-turn run per model, against each unmodified CLI as it ships. Every promp
 **An app you'll want to live in**
 
 - **Spaces.** Give work and side projects a space each, with its own icon and a colour that tints the whole window. Swipe between them, and sort chats into nested folders.
+- **Designs before code.** Ask for mockups and use live designs in the chat, side by side. Comment on one, then press Build.
+- **Answers you can use.** Agents draw charts, tables, forms and small tools in the chat. When a job needs a sign-in or a setting, a card sets it up there.
 - **An Inbox you can clear.** Snooze a chat until tonight, tomorrow or Monday. It comes back sooner if it needs you.
 - **Any chat in its own window.** Open as many windows as you like. Every one shows a change at once.
 - **Git built in.** Review, comment on and merge pull requests from GitHub, GitLab and Bitbucket in one place. Nothing commits on its own.
 - **An iPhone app that is not a remote.** Answer, approve, comment on diffs, drive the agent's browser and merge pull requests from your phone, end-to-end encrypted.
-- **One Library.** Add a skill or an MCP server once, and every agent has it.
+- **Extensions, added once.** Add a skill or an MCP server once, and every agent has it.
 - **Open.** MIT licensed, with GPG-signed releases.
 
 [FEATURES.md](FEATURES.md) lists everything.

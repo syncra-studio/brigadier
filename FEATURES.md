@@ -76,11 +76,11 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 
 - Swipe between colour-tinted **Spaces** with your projects, chats and nested folders. Start a chat in a new worktree, your checkout (switching its branch directly from the Local
   checkout pill) or an existing one; pick models, effort, Fast mode and accounts from the native iOS
-  model sheet; type, paste clipboard images, or dictate on-device with Apple Speech, and follow workers
-  live.
+  model sheet; type with the same / and @ menus as on the computer, paste clipboard images, or dictate on-device
+  with Apple Speech, and follow workers live.
 - Watch and drive live iOS Simulators and Android emulators directly on your phone (up to 60 fps H.264 with
-  touch and keyboard input), and track running sessions from **Lock Screen** and **Dynamic Island**
-  Live Activities with project icons and tag colors.
+  touch and keyboard input), and follow every running chat of a computer in one Live Activity on the
+  **Lock Screen** and in the **Dynamic Island**.
 - Queue, steer, fork and rewind; answer questions, approvals (with a **Hide** bar above the composer
   that keeps in-progress answers intact while scrolling) and forms an agent draws; pin chats to
   the top **Pinned** section, by projects or by chats; move a chat to another agent.
@@ -88,13 +88,12 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
   **GitHub, GitLab and Bitbucket** pull/merge requests from the inbox, or open one from a session.
 - Tap the **Tabs** header button to switch between full-screen rotatable live browser tabs (with
   live browser audio, collapsible controls, native zoom/fit and Trackpad/Touch modes), Terminal, Background, Plan, Pull
-  requests, Sources, Find in chat, full-screen rotatable inline Mockups, and Send feedback; read files
+  requests, Sources, Find in chat and Send feedback; use, comment on and build live designs; read files
   and PDFs in place.
 - Rich encrypted push notifications with project name and question, approval or reply previews when a
   session needs you, is done or stopped with an error, sealed so Apple and the relay never read them.
-  A Live Activity's chat title and short status line on the Lock Screen go through the relay to Apple: Apple gives no way to seal them.
-- Run the night from your phone: start Overnight, answer its questions and say you're back; the new morning reply
-  comes with the next iPhone update. Pause, resume
+  A Live Activity's chat titles and short status lines on the Lock Screen go through the relay to Apple: Apple gives no way to seal them.
+- Run the night from your phone: start Overnight, answer its questions and say you're back. Pause, resume
   or end a worker, or all of them at once. Change a session's permission level; Full access asks first.
 - Set up from the phone: install, update and sign in to agents on the computer, with the one-time code
   shown on the phone, and add, switch, rename or remove accounts. Add a project or clone a repository by
@@ -146,9 +145,8 @@ and falls through to the next, even on another agent, the moment one runs out. [
 - **Better models, told once.** A job Brigadier picks for moves only to a model rated clearly higher, or when its own
   can't be used any more, and the page says so with **Switch back**. An order of yours never changes by itself: a clearly
   better model is offered once, to use or turn down. Work already running keeps its model.
-- **Choose what happens at a usage limit.** Under **Settings › Usage › At a usage limit** (the same
-  choice as **Settings › Providers › Fallback**), chats wait for the reset by default, or move to your
-  other accounts, or other accounts then the next agent in Routing.
+- **Choose what happens at a usage limit.** Under **Settings › Providers › At a usage limit**, chats wait for the reset by default and carry on by themselves, or move to
+  your other accounts, or other accounts then the next agent in Routing.
 - Several accounts each for Claude Code, Codex and Google Antigravity, with account source badges
   (**Default CLI**, **Managed**, **Linked folder**) and every 5-hour and weekly window at a glance.
 - A wrong result retries smart: one effort up, then the job's next model, at most two steps before
@@ -184,7 +182,8 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   while an agent drives it.
 - **Zero-leak agent sign-in.** Agents fill saved Vault credentials by reference without ever seeing
   plaintext passwords, controlled by **Sign in automatically**, **Ask every time**, or **Pause for me**.
-  Payment cards, CAPTCHAs, OAuth popups and plain password typing stay safely gated at every level.
+  Payment cards, CAPTCHAs and OAuth popups stay safely gated at every level, and an agent types into a password field
+  itself only at Auto and Full access.
 - **Seamless user ↔ agent handoffs.** One-click **Give to Brigadier**, **Take over** whenever you like
   and **Done, hand it back** (with an optional note), a browser activity rail above the composer, and
   silent in-place handoff lines in the thread.
@@ -198,6 +197,11 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - Swipe sideways on the trackpad to go Back and Forward, over frames inside the page too. A PDF opens in its tab.
 - Live agent cursor animates across scripted clicks, focus, fill, key presses and scrolls without slowing
   agents down.
+- **Design mode.** Pick an element on a page and change its size, color, spacing or corners right there, then add a note
+  for the agent to make it so in the code.
+- **Peek.** Shift+Click any link to look at it in a floating page over the app. Close it, or open it as a tab.
+- A new tab lists your pinned sites, what's running on this computer and where you were last.
+- Agents can browse in your default browser instead: **Agents browse in**, in **Settings › Browser**.
 - Optional idle agent-tab cleanup, DevTools, and device sizes from iPhone SE to desktop.
 - Agents start your dev server on a free port and show you the page with `brigadier show`.
 
@@ -237,10 +241,10 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
   hover outlines an element; click or drag and a numbered, cropped screenshot goes into your message with
   the element's label, role and frame.
 - Each device in the panel, picture in picture over the chat, or a window of its own, in its real model's
-  body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate (⇧⌘1)
-  and Pixel accurate (⇧⌘2) and Logs in every view, with Home, Rotate, Screenshot and Record in a dock under
-  the device (and Back on Android); agents can place a
-  view themselves, and booted devices appear in the Devices panel automatically.
+  body, from your own Xcode or the emulator's skin, with buttons that press. One bar over the
+  device, the same in all three: pick a device, Home, Rotate, Screenshot, Record, Pick element, Controls and Logs. A
+  window can stay on top. Agents can place a view themselves, and booted devices appear in the Devices panel by themselves.
+- A screenshot or recording shows at once, to copy, send to the chat or save. The chat keeps it.
 - Buttons and gestures (lock, volume, shake, app switcher, pinch, twist, a swipe up to go home), and
   device conditions read back from the device: Face ID or a fingerprint, location and routes, text size,
   battery, signal, airplane mode, calls and SMS, each where the platform has it.
@@ -254,23 +258,18 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
 ## Mockups
 
-Quick visual options when you want them—no ceremony for everyday UI work. Ask for mockups or type
-`/mockup` (or answer a one-line question on big greenfield redesigns) to compare up to 6
-options right inside your chat. The agent builds them from your app's own components and theme and shows them
-as live pages; a brand new look can be plain HTML or images. A broken or blank page is refused.
+See it before it's built. Ask for mockups, or type `/mockup`, and the agent draws live designs right in the chat,
+from your app's own components where it has them. They are real pages: click, type and scroll in them.
 [Mockups](https://brigadier.sh/docs/mockups)
 
-- Click any thumbnail in the thread to open a live, interactive Mockup tab, or click **Build** right under
-  an option to send it straight to your agent.
-- Use **Annotate** on any mockup to drop numbered pins that stay on what you pinned (sent together with live crops to your
-  agent, routing into an open question card's **Other** field without dropping standing answers), and use
-  **Pick** on your live running app in Brigadier’s Browser tab (with React, Vue, and Svelte component &
-  `file:line` detection) when refining the built UI.
-- The agent that builds your pick compares its screen with the mockup and fixes what differs before it finishes.
-  Comment on the Built page to ask for more.
-- Everyday UI changes skip mockups completely: build on a branch, preview live in the Browser tab or
-  Simulator, and let standard Adversarial Review verify the diff.
-- Compare, view live HTML or stills, and build from iPhone too.
+- One design shows large in the chat. Two or more show as a row of small cards; click one to open them side by side.
+- **Side by side** is an endless canvas in a tab of its own: move, zoom, fit, and step from one design to the next, with
+  the chat's message box over it.
+- **Comment** on any spot of a design. Each comment is a numbered pin and goes to the agent with your next message; a
+  changed design says so on its card.
+- **Build** on the design you like has the agent build it in your app. Then open what it built, beside its design.
+- A design can load fonts and pictures from the web. Opening a link in one asks you first.
+- On iPhone too: use a design, swipe between them, comment and build.
 
 ## Overnight
 
@@ -287,24 +286,25 @@ which you can change. [Overnight](https://brigadier.sh/docs/overnight)
 
 ## Scheduled
 
-Save a chat with a time, with **Schedule** in the message box or in **Library › Scheduled**: once, every
-hour, every day, on weekdays or on the days you pick. Each run starts a new chat or goes on in the same one,
+Save a chat with a time, with **Schedule** in the message box or on the **Scheduled** page: once, every
+hour or every few hours, every day, on weekdays, on the days you pick or once a month. Each run starts a new chat or goes on in the same one,
 on any agent, while Brigadier is open or in the menu bar, with the window closed too. It never takes you
 away from what you're doing.
 
 - Start from six ready-made schedules, such as a morning summary or a weekly report. Work in a new copy of a
   branch each time, or in no checkout at all.
-- **Library › Scheduled** lists your schedules, with the one you pick beside them: its prompt, its form when you
-  edit it, and its runs, with how each ended, what it said and how long it took. A run that needs you says so in the
-  list and in the sidebar.
-- The chat you set a schedule up in is in **Library › Scheduled**, first in the list under Setting up, and never in a
+- **Scheduled** opens as a tab and lists your schedules. Each opens as a page you edit in place, saved as you type, with
+  its runs: how each ended, what it said and how long it took. A run that needs you says so in the list and in the sidebar.
+- Try a new one once before its first time. Give a run a time limit, and choose if it waits for your answer or decides
+  by itself after a while.
+- The chat you set a schedule up in is on the **Scheduled** page, first in the list under Setting up, and never in a
   space. Continue or delete it there; the sidebar's Scheduled button shows when it waits for you. Once you save the
   schedule, it's the first run.
 - Times follow your computer's clock, right across clock changes.
 - A run that's still working when the next is due skips that one and says so.
 - Missed while Brigadier was closed or the computer slept, it runs once when it's back, and says why
   it's late.
-- Run one now, turn it off and on, or delete it; its chats stay.
+- Run one now, pause it, archive it and restore it later, or delete it; its chats stay.
 
 ## Pull requests and git
 
@@ -332,8 +332,8 @@ agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 
 ## Extensions
 
-Add it once, every agent has it. **Extensions** opens as one sheet from **Library › Extensions**, a
-favorites tile or ⌘K: **Built in** (**Voice**, **Computer Use**, **Simulators** and **Phone
+Add it once, every agent has it. **Extensions** opens as one sheet from a
+favorites tile or ⌘K: **Built in** (**Voice**, **Computer Use**, **Simulators**, **Mockups** and **Phone
 Connections**), **Yours** (your shared library of **Skills** and **MCPs**, grouped under All projects and
 per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 
@@ -347,19 +347,22 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   Slack also support single-click per-agent sign-in. Keys stay in your system's secret store.
 - Agents never see a remote server's token: a local proxy adds it to each request, so one sign-in fixes
   every running session.
+- Use the connectors you added in your agents' own accounts, once you turn on **Connectors from your agent accounts** in
+  **Settings › Permissions**.
 - Brings in the skills and MCP servers your agents already have. Browse extensions, the MCP Registry and
   skills.sh in the app.
 
 ## Terminal, notes and files
 
-- **Terminal.** Terminal tabs in every session that agents can list, read and open, so a dev server's
-  output is something they can check. [Terminal](https://brigadier.sh/docs/terminal)
-- **Notes.** Markdown notes per project (or projectless notes) in the Library, with per-row menus (Rename, Pin,
+- **Terminal.** A terminal under every chat (⌘J), with tabs that agents can list, read and open, so a dev
+  server's output is something they can check. [Terminal](https://brigadier.sh/docs/terminal)
+- **Notes.** Markdown notes per project (or projectless notes), each a page in a tab, with per-row menus (Rename, Pin,
   Copy as Markdown, Download, Delete), inline pasted image chips (`|chip`) and resizable block images.
   @-mention a note and the agent reads it, or open a chat beside a note and watch it edit the note live.
   A note made in a session shows at once.
   [Notes](https://brigadier.sh/docs/notes)
-- **Files.** A file tree and viewer; a PDF an agent names opens in place.
+- **Files.** A file tree and viewer. Tables, web pages, PDFs, pictures, sound and video open in place; other files show a
+  preview where the system has one, with **Open with**.
 
 ## Spaces, windows and many repos
 
@@ -369,14 +372,15 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - **All spaces.** The first space shows the projects and chats of every space in one list. Remove it whenever you like and
   add it back from **+** at the foot; nothing in it goes. It has its own Space settings for its name, icon and theme.
   To swipe into or out of it, pull till the ring at the edge fills, as for a new space (macOS).
-- **Space settings.** Open them from the space's name to set its look, its projects and each project's settings.
+- **Space settings.** They open beside the sidebar from the space's name: its look, its projects and each project's
+  settings, and the GitHub account and browser profile its projects use.
+- **Favorites.** Pin chats, pages and sites as tiles at the top of the sidebar. Drag them into your order.
 - **Folders.** They sit at the top of a space, above its chats and projects, and take any chat of that space; one
   tied to a project takes only that project's chats. Folders nest, and a live folder fills itself with the pull
-  requests waiting on your review or a schedule's runs. A **Pull requests** folder shows by itself in the Inbox
-  and in each space while chats there have open pull requests; turn it off in **Settings › General**.
+  requests you follow or a schedule's runs. A **Pull requests** folder shows by itself in each space while there are
+  open ones, filtered to what waits on you, what you wrote or all; turn it off in **Settings › General**.
 - **A theme per space.** Each space has its own icon (an emoji, one of Brigadier's icons or your own
-  image) and one of ten colours, and the colour tints the whole window as strongly as you set. The Inbox
-  has a look of its own too. Work and
+  image) and any colour you pick, and the colour tints the whole window as strongly as you set. Work and
   side projects look different at a glance.
 - **Many windows.** New window (Shift+Cmd+N) opens another window on the space you are in, and any chat
   opens in a window of its own. Every window shows a change at once.
@@ -385,7 +389,7 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   chat alone, so one chat can change several services together. The diff and file tree show each repo
   under its name, and rewind and fork carry every repo the chat touched.
   [Git](https://brigadier.sh/docs/git)
-- **An Inbox you can clear.** Snooze a chat for an hour, until tonight, tomorrow or Monday, and it comes
+- **An Inbox you can clear.** Set a space's View to Inbox to see what needs you first. Snooze a chat for an hour, until tonight, tomorrow or Monday, and it comes
   back sooner if it needs you. With the keyboard in the sidebar, U marks a chat unread,
   and E archives it and opens the next.
 - **Storage.** Settings › Storage shows what each chat takes on disk, and Free up space takes only what
@@ -400,6 +404,11 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - **Interactive replies.** Agents draw their own charts, tables, small tools and forms right in the chat, on
   desktop and iPhone. Fill in a form and send it, or skip it: your answer stays in the chat. A drawing can't
   go online. Toggle any time in **Settings › General**.
+- **Setup cards.** When a job needs something, such as computer use, a GitHub sign-in or a paired phone, the agent puts a
+  card in the chat and you set it up there. Keys and tokens you type go to safe storage, never to the agent.
+- **A tool's own page.** A connected tool that has a page of its own shows it live in the chat.
+- **Short, tidy answers.** Long tables, code, formulas and diagrams show a short part first, with **Full view**. An answer
+  can end with up to three suggested replies. Select words in it to ask about them.
 - **Queue or steer.** Enter queues a message while the agent works; ⌘Enter (Ctrl+Enter) steers it into
   the running turn. Edit, reorder or delete what's queued.
 - **Fork and rewind.** Fork from any answer into a new worktree with the files as they were then, where
@@ -408,13 +417,13 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   the workers its dropped turns started and cleans up browser and computer-use state.
 - **Switch agents.** Move a chat to another agent or account mid-way; a calm **Next turn** line waits
   until the next turn launches from a deterministic hand-off, and live working lines animate the Brigadier
-  mark in full spectrum. A new effort reaches the running turn where the agent takes one mid-turn (Claude Code and
-  OpenCode), else your next one; a new model waits for the next turn.
+  mark in full spectrum. A new model or effort of the same agent takes over at its next step where the agent allows it (Claude Code,
+  Codex and OpenCode), else with your next message.
 - **Dictate.** Press the mic and talk. The optional **Voice** extension runs an offline Parakeet speech
   model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)
 - **@mentions and attachments.** Files, folders, sessions, workers, tabs, notes and plugins; images,
   files and long pastes.
-- **The / menu and !** Commands, skills, MCP prompts and tools; start a message with ! to run it in the
+- **The / menu and !** Commands, skills, MCP prompts and tools, your likely picks first, then a section for each; start a message with ! to run it in the
   shell.
 - **Diagrams.** Mermaid blocks draw as diagrams, on the computer and the phone.
 - **Search, pin, archive & status marks.** ⌘K (Ctrl+K) opens on the last places you were, and
@@ -422,9 +431,11 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   first; archived sessions stay out. ⇧⌘P (Ctrl+Shift+P) lists every command. A row's mark in the sidebar and on the Chat tab says what it is at: a spinner while the
   chat or its workers work, a question mark for a question, a raised hand for an approval, a red exclamation
   mark when it failed, a grey clock at a usage limit, a blue dot for a new reply and a grey dot for background
-  processes. **Settings › Archived** and the Library's **Archive** list only sessions you started (workers and reviews go with their session).
+  processes. **Settings › Archived** lists only sessions you started (workers and reviews go with their session).
 - **Background sessions.** Start a task in the background with ⌘⌥Enter (Ctrl+Alt+Enter) and stay where
   you are.
+- **Quit safely.** Quitting while agents work asks first: keep them running, or stop them. **Resume all** carries on the
+  chats that stopped.
 - **Notifications.** A question, an approval, done, an error or a usage limit, with a
   badge for the sessions that need you. [Notifications](https://brigadier.sh/docs/notifications)
 - **Feedback.** **Send feedback** (desktop and iPhone), from ⌘K or **Settings › General › Help**, is one
