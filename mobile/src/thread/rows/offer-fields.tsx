@@ -61,13 +61,13 @@ function Chosen({ field, value, onChange, locked }: Control) {
   return <Line field={field} shown={options[at]?.label ?? value} locked={locked} onPress={() => void ask()} />;
 }
 
-/** One detail's own sheet; what's picked stands at once, Done only closes it. */
-function useSheet(title: string) {
+/** One detail's own sheet; what's picked stands at once, Done closes it (`onDone` first). */
+function useSheet(title: string, onDone?: () => void) {
   const [up, setUp] = useState<"open" | "shut" | null>(null);
   return {
     open: () => setUp("open"),
     around: (children: React.ReactNode) =>
-      up ? <Sheet fit title={title} shut={up === "shut"} onClose={() => setUp(null)} footer={<DialogButton title="Done" size="lg" onPress={() => setUp("shut")} />}>{children}</Sheet> : null,
+      up ? <Sheet fit title={title} shut={up === "shut"} onClose={() => setUp(null)} footer={<DialogButton title="Done" size="lg" onPress={() => (onDone?.(), setUp("shut"))} />}>{children}</Sheet> : null,
   };
 }
 
@@ -80,10 +80,11 @@ const picked = (type: "time" | "date", value: string) => {
 const written = (type: "time" | "date", at: Date) => (type === "time" ? `${two(at.getHours())}:${two(at.getMinutes())}` : `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`);
 
 function When({ field, type, value, onChange, locked }: Control & { type: "time" | "date" }) {
-  const sheet = useSheet(field.label);
+  // A wheel left where it opened never says so: Done takes what it shows.
+  const sheet = useSheet(field.label, () => value || onChange(written(type, picked(type, value))));
   return (
     <>
-      <Line field={field} shown={type === "time" ? value : picked(type, value).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} locked={locked} onPress={sheet.open} />
+      <Line field={field} shown={!value ? "Choose" : type === "time" ? value : picked(type, value).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} locked={locked} onPress={sheet.open} />
       {sheet.around(
         <View style={s.wheel}>
           <Host matchContents ignoreSafeArea="all">

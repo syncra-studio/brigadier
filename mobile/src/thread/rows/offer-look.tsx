@@ -4,11 +4,14 @@ import { Image, type ImageSourcePropType, StyleSheet, View } from "react-native"
 import Svg, { Path } from "react-native-svg";
 import { BRAND_MARKS, brandOf } from "../../../../app/shared/brands";
 import type { Offer } from "../../../../app/shared/offer";
-import { Cursor, Globe, Grid, type IconProps, Lightbulb, Mcp, Moon, Phone, Plug } from "../../../../app/ui/src/icons";
+import { Cursor, Globe, Grid, type IconProps, Lightbulb, Mcp, Moon, Phone, Plug, ToolsSkills } from "../../../../app/ui/src/icons";
 import { Mic } from "../../../../app/ui/src/icons/browser";
 import { ClockFilled, PluginFilled, StickyNoteFilled } from "../../../../app/ui/src/icons/pins";
 import { PullRequestOpen } from "../../../../app/ui/src/icons/source";
 import { Sparkle } from "../../../../app/ui/src/icons/thread";
+import { COMMAND_TONES } from "../../compose/KindIcons";
+import { fromBase64 } from "../../link";
+import { LogoImage } from "../../lists/rows";
 import { color, radius } from "../../theme";
 
 /** The text size from which nothing shares a card's line but its two buttons. */
@@ -80,6 +83,8 @@ const LOGOS: Record<string, ImageSourcePropType> = {
   wix: require("../../../../app/ui/src/settings/logos/wix.png"),
 };
 
+const SVG = "data:image/svg+xml;base64,";
+
 /** Its tile; `small`, on a settled card's line. */
 export function OfferMark({ offer, small = false }: { offer: Offer; small?: boolean }) {
   const box = small ? s.small : s.tile;
@@ -91,12 +96,17 @@ export function OfferMark({ offer, small = false }: { offer: Offer; small?: bool
     const [Icon, tone] = LOOKS[offer.feature] ?? [Sparkle, color.groupGrey!];
     return <View style={[box, { backgroundColor: tone }]}><Icon width={glyph} height={glyph} color={color.chatTitle} /></View>;
   }
-  const logo = (mark.logo && LOGOS[mark.logo]) || (mark.icon && { uri: mark.icon });
+  const bundled = mark.logo && LOGOS[mark.logo];
+  // iOS's own image view can't read an SVG.
+  if (!bundled && mark.icon?.startsWith(SVG)) return <View style={[box, s.logo]}><LogoImage logo={{ uri: mark.icon, svg: new TextDecoder().decode(fromBase64(mark.icon.slice(SVG.length))) }} size={small ? 16 : 28} /></View>;
+  const logo = bundled || (mark.icon && { uri: mark.icon });
   if (logo) return <View style={[box, s.logo, { padding: small ? 2 : 4 }]}><Image source={logo} style={s.image} resizeMode="contain" /></View>;
   const brand = brandOf(mark);
+  const skill = mark.kind === "skill";
+  const Kind = skill ? ToolsSkills : Mcp;
   return (
     <View style={[box, { backgroundColor: color.fill }]}>
-      {brand ? <Svg width={glyph} height={glyph} viewBox="0 0 24 24"><Path d={BRAND_MARKS[brand].path} fill={color.stripForeground} /></Svg> : <Mcp width={glyph} height={glyph} color={color.ansiCyan} />}
+      {brand ? <Svg width={glyph} height={glyph} viewBox="0 0 24 24"><Path d={BRAND_MARKS[brand].path} fill={color.stripForeground} /></Svg> : <Kind width={glyph} height={glyph} color={COMMAND_TONES[skill ? "skill" : "mcp"]} />}
     </View>
   );
 }
