@@ -64,8 +64,9 @@ export function DialogButton({ title, variant = "default", size = "md", disabled
   );
 }
 
-// The desktop's icon-code (a code card's head, 36) and icon-xs (a card's row, 20) icon buttons.
+// The desktop's icon-code (a code card's head, 36) and icon-xs (a card's row, 20) icon buttons, and the phone's own for several in a row, a finger wide.
 const ICON_SIZES = {
+  bar: { box: { width: touch, height: touch, borderRadius: radius.iconButton }, icon: 17 },
   code: { box: { width: space(9), height: space(9), borderRadius: radius.iconButton }, icon: 15 },
   xs: { box: { width: space(5), height: space(5), borderRadius: radius.sm }, icon: 13 },
 };
