@@ -327,7 +327,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0, onAway }: {
     ),
     [sent, room],
   );
-  useEffect(() => onAway(() => (away || session.after != null ? newest : null)), [away, session.after, newest, onAway]);
+  useEffect(() => (onAway(() => (away || session.after != null ? newest : null)), () => onAway(() => null)), [away, session.after, newest, onAway]);
   const planAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - 4 }] }));
   const keyOf = useCallback((line: Line) => line.id, []);
   const freshRef = useRef(fresh);
