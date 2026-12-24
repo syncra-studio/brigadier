@@ -1,6 +1,8 @@
-import { accountChoices, accountId, maskEmails, type SwitchAgent } from "../accounts";
+import { accountChoices, accountId, hasRoom, maskEmails, providerHasRoom, type SwitchAgent } from "../accounts";
 import { fuzzyMatch } from "../menus";
+import type { Drafts } from "./draft";
 import { choiceOf, isOld, listedAs, type Model, type ModelChoice, type ModelGroup, type ModelRow, reconcileEffort, startModel } from "./model";
+import { failure, type Runner } from "./run";
 
 // What the model pill and Start's agent pick share, for both apps [D58]: a pick's set in order, its login's name, and
 // the agent picked for the next message.
@@ -17,6 +19,12 @@ export function trackSet<T>(id: string, task: () => Promise<T>): Promise<T> {
   return ran;
 }
 export const trackLevel = trackSet;
+
+/** Start `cid`, which Rust gave back: its words and files are draft `key`'s again, over what's typed since; with none named, Rust's draft has them already. */
+export function startBack({ takeBack, resyncDraft }: Pick<Drafts, "takeBack" | "resyncDraft">, run: Runner, key: string, cid: string, reply: Record<string, any>): void {
+  if (!Array.isArray(reply.parts)) return void resyncDraft(run, key);
+  takeBack(run, key, { cid, parts: reply.parts, attachmentIds: reply.attachmentIds ?? [], error: reply.ok ? undefined : failure(reply), signIn: reply.error === "sign_in", typed: reply.typed });
+}
 
 /** Login `account` of agent `provider` as the sheet names it, "who (Agent)"; the chat's own, by its CLI's label, half hidden [D127, D133]. */
 export function loginName(accounts: readonly SwitchAgent[] | null | undefined, groups: readonly ModelGroup[] | null | undefined, row: ModelRow | undefined, account: string, provider = row?.backend ?? ""): string {
@@ -59,8 +67,8 @@ export type StartIn<G extends ModelGroup = ModelGroup> = {
   accountFor: (provider: string) => string | undefined;
   /** A login by its id, as the agent's list names it, to compare. */
   sameLogin: (provider: string, account: string | null | undefined) => string | null | undefined;
-  /** With agent switching, whether an agent has room left. */
-  available?: (provider: string) => boolean;
+  /** With agent switching, whether an agent has room left, on a model where known (`startRoom`). */
+  available?: (provider: string, model?: string | null) => boolean;
   /** An agent picked here by its login, no model yet: it starts on that agent. */
   chosen?: string;
 };
@@ -80,7 +88,7 @@ export function startChoice<G extends ModelGroup>({ groups, freshOf, pinned, sav
     && pinnedGroup && !pinnedGroup.unavailable && !pinnedGroup.models.some((each) => each.id === asListed?.model));
   const picked = gone ? (startModel(null, undefined, [pinnedGroup!], true) ?? asListed) : asListed;
   const wish = picked ?? saved ?? null;
-  const projectDefault = wish || chosen || (available && project?.default_agent && !available(project.default_agent)) ? undefined : (project?.default_agent ?? undefined);
+  const projectDefault = wish || chosen || (available && project?.default_agent && !available(project.default_agent, project.default_model)) ? undefined : (project?.default_agent ?? undefined);
   const preferred = picked?.provider ?? chosen ?? projectDefault ?? wish?.provider ?? lastChoice?.provider;
   const fixed = projectDefault != null || (preferred !== undefined && accountFor(preferred) !== undefined);
   const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
@@ -95,6 +103,24 @@ export function startChoice<G extends ModelGroup>({ groups, freshOf, pinned, sav
   const agent = groups?.find((group) => group.provider === model?.provider);
   const badPick = Boolean(picked && freshOf(picked.provider) && (!agent || agent.unavailable || !listedModel));
   return { picked, preferred, projectDefault, fixed, offered, candidate, fresh, model, agent, listedModel, badPick };
+}
+
+/**
+ * What a new chat asks of the logins' room, by Rust's word on each (`hasRoom`). `available`: with agents switching by
+ * themselves, whether one has room. `projectLogin`: the project's own login on an agent; where logins switch by
+ * themselves, one with no room for the model a chat would start on (`wish`, else the project's) gives way to Rust's pick.
+ */
+export function startRoom({ accounts, project, wish, switchAgents, switchAccounts, now }: { accounts: readonly SwitchAgent[] | null | undefined; project: { default_agent?: string | null; default_account?: string | null; default_model?: string | null } | null | undefined; wish: ModelChoice | null | undefined; switchAgents: boolean; switchAccounts: boolean; now: number }) {
+  const agentOf = (provider: string) => accounts?.find((each) => each.name === provider);
+  const available = switchAgents && accounts?.length ? (provider: string, model?: string | null) => providerHasRoom(agentOf(provider), now, model) : undefined;
+  const projectLogin = (provider: string): string | undefined => {
+    const raw = project?.default_agent === provider ? project.default_account ?? undefined : undefined;
+    if (raw === undefined || !(switchAccounts || switchAgents)) return raw;
+    const own = agentOf(provider);
+    const login = own?.accounts?.list.find((each) => each.id === accountId(own, raw));
+    return login && !hasRoom(login, now, wish?.provider === provider ? wish.model : project?.default_model) ? undefined : raw;
+  };
+  return { available, projectLogin };
 }
 
 /** A model picker's row: a model and its agent. */

@@ -51,12 +51,14 @@ export function flagOf(op: readonly string[], name: string): string | undefined 
 
 /** Why one Rust's book holds isn't on its way: no reply said where it is. */
 export const UNCONFIRMED = "it couldn't be confirmed";
-/** A start Rust answers is in its session's log already, or settled: the session's own row takes over [D54]. */
-const went = (reply: Record<string, any>): boolean => Boolean(reply.went) || reply.result === "went" || reply.result === "settled";
+/** A start Rust answers is in its session's log or queue already, or settled: the session's own row takes over [D54]. */
+const went = (reply: Record<string, any>): boolean => Boolean(reply.went) || ["went", "settled", "queued", "waiting"].includes(reply.result);
+/** No answer came: the link's own words for one lost, never Rust's. The start may have run. */
+const LOST = ["disconnected", "closed", "timeout", "bad_reply"];
 
 /** What came of a start or recover, by Rust's reply, in the desktop's order; never by the session merely existing. */
 export function startOutcome(reply: Record<string, any>): "unknown" | "back" | "went" | "delivered" | "logged" | "refused" {
-  if (reply.error === "disconnected") return "unknown";
+  if (LOST.includes(reply.error)) return "unknown";
   if (reply.given_back) return "back";
   if (went(reply)) return "went";
   // A fork answers with its session once it holds all it needs [D35].

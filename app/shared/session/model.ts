@@ -263,7 +263,7 @@ export function listedAs<T extends ModelChoice | null | undefined>(choice: T, gr
  * list can disprove a pick; cache may offer the first one, never replace it [D129]. `names` finds a pick or `last`'s
  * model under the id another login lists it by.
  */
-export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean, names?: ReadonlyMap<string, string>, available?: (provider: string) => boolean): ModelChoice | null {
+export function startModel(picked: ModelChoice | null | undefined, last: Pick<ModelRow, "backend" | "model" | "effort" | "picked"> | undefined, groups: readonly ModelGroup[] | null | undefined, fresh: boolean, names?: ReadonlyMap<string, string>, available?: (provider: string, model?: string | null) => boolean): ModelChoice | null {
   const has = (choice: ModelChoice | null | undefined): choice is ModelChoice =>
     Boolean(choice && groups?.some((group) => !group.unavailable && group.provider === choice.provider && group.models.some((each) => each.id === choice.model)));
   const lastUsed = last ? choiceOf(last as ModelRow) : null;
@@ -276,10 +276,10 @@ export function startModel(picked: ModelChoice | null | undefined, last: Pick<Mo
     const first = list?.find(({ each }) => (each as { local?: boolean }).local && !each.legacy) ?? list?.[0];
     return first ? { provider: first.group.provider, model: first.each.id, effort: fitEffort(wanted, first.each) } : null;
   };
-  const healthy = available ? offered?.filter(({ group }) => available(group.provider)) : offered;
+  const healthy = available ? offered?.filter(({ group, each }) => available(group.provider, each.id)) : offered;
   const firstChoice = pickFirst(healthy?.length ? healthy : offered);
   // When provider auto-switching is allowed and the default/last provider has all quota burned, skip to a provider with room.
-  const keep = (choice: ModelChoice | null | undefined) => (choice && (!available || available(choice.provider) || !healthy?.length) ? choice : null);
+  const keep = (choice: ModelChoice | null | undefined) => (choice && (!available || available(choice.provider, choice.model) || !healthy?.length) ? choice : null);
   const candidates = [keep(picked), keep(lastChoice), firstChoice, picked, lastChoice];
   return fresh ? (candidates.find(has) ?? null) : (candidates.find(Boolean) ?? null);
 }
