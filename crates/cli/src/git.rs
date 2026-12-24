@@ -94,7 +94,12 @@ pub(super) fn source(data: &Path, args: &[String]) -> io::Result<Value> {
     if let Some(reply) = super::last::route(data, args)? {
         return Ok(reply);
     }
-    let reply = source_of(data, args)?;
+    let reply = match (source_of(data, args), &args[target(args)?.1..]) {
+        (Err(e), [verb, scope, ..]) if verb == "review" && git::not_repo(&e) => {
+            return Ok(super::last::none(scope, "notGit", true));
+        }
+        (reply, _) => reply?,
+    };
     Ok(super::last::briefed(data, args, reply))
 }
 

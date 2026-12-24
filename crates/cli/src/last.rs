@@ -30,6 +30,13 @@ fn shared(data: &Path, id: &str, checkout: &git::Checkout) -> bool {
     branch::sharing(data, checkout).iter().any(works)
 }
 
+/// A review with nothing to compare, and why; `plain`: its folder is in no git repository, so it
+/// has no branch, base or pull request either.
+pub(super) fn none(scope: &str, why: &str, plain: bool) -> Value {
+    json!({"ok": true, "review": {"scope": scope, "base": null, "files": [], "insertions": 0,
+                                  "deletions": 0, "none": why, "plain": plain}})
+}
+
 /// Last turn's two moves, a night's the same; None for every other.
 pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
     let (target, at) = super::git::target(args)?;
@@ -42,11 +49,7 @@ pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
     {
         return Ok(None);
     }
-    let none = |why: &str| {
-        let none = json!({"scope": scope, "base": null, "files": [], "insertions": 0,
-                          "deletions": 0, "none": why});
-        Ok(Some(json!({"ok": true, "review": none})))
-    };
+    let none = |why: &str| Ok(Some(none(scope, why, false)));
     let id = match target {
         Target::Session(id) => id,
         // A folder chat's night is of all its repos, whichever its card has picked.
@@ -57,7 +60,8 @@ pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
     };
     let spec = brigadier_core::load(data, id)?;
     if spec.project.is_none() {
-        return none("noProject");
+        let plain = git::checkout(data, &target).is_err_and(|e| git::not_repo(&e));
+        return Ok(Some(self::none(scope, "noProject", plain)));
     }
     if let Some(since) = since.filter(|_| folder::chat(&spec)) {
         let nights = match last::night(&spec, None, scope, since) {
@@ -80,8 +84,9 @@ pub(super) fn route(data: &Path, args: &[String]) -> io::Result<Option<Value>> {
         risk::brief(&mut review, f.runs.last.as_ref(), &cwd, &cwd);
         return Ok(Some(json!({"ok": true, "review": review})));
     }
-    let Ok(checkout) = git::checkout(data, &target) else {
-        return none("notGit");
+    let checkout = match git::checkout(data, &target) {
+        Err(e) if git::not_repo(&e) => return Ok(Some(self::none(scope, "notGit", true))),
+        found => found?,
     };
     if word(0) == Some("review-file") {
         let trees = (arg(args, at + 2)?, arg(args, at + 3)?);
