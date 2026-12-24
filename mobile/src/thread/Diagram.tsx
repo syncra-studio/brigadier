@@ -7,7 +7,8 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-g
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type JsxAST, parse, Rect, Svg, SvgAst, type XmlAST } from "react-native-svg";
-import { COPY_PICTURE, copyWords, DRAWING_DIAGRAM, ENLARGE, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
+import { COPY_PICTURE, copyWords, DRAWING_DIAGRAM, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
+import { DRAW_WORDS as D } from "../../../app/shared/draw";
 import { fixedColors } from "../../../app/shared/markdown";
 import { CopyButton, ToggleIconButton } from "../Button";
 import { haptic } from "../haptics";
@@ -125,7 +126,7 @@ function Finished({ code, keep }: { code: string; keep: string }) {
               <ToggleIconButton label="Share" on={false} size="code" onPress={() => setTaking("share")}>
                 <RowIcon icon={ArrowUpRight} tint={color.chatForeground} />
               </ToggleIconButton>
-              <ToggleIconButton label={ENLARGE} on={false} size="code" onPress={() => setBig(true)}>
+              <ToggleIconButton label={D.large} on={false} size="code" onPress={() => setBig(true)}>
                 <RowIcon icon={Expand} tint={color.chatForeground} />
               </ToggleIconButton>
             </>
@@ -139,7 +140,7 @@ function Finished({ code, keep }: { code: string; keep: string }) {
           <Text style={st.code} selectable>{code}</Text>
         </ScrollView>
       ) : (
-        <Pressable accessibilityRole="imagebutton" accessibilityLabel={ENLARGE} onPress={() => setBig(true)} style={st.drawing}>
+        <Pressable accessibilityRole="imagebutton" accessibilityLabel={D.large} onPress={() => setBig(true)} style={st.drawing}>
           {/* The height is worked out from the whole width before `maxWidth` narrows it: held to the chart's own. */}
           <View style={{ width: "100%", maxWidth: done.width, maxHeight: done.height, aspectRatio: done.width / done.height }}>
             <SvgAst ast={done.ast} override={{ width: "100%", height: "100%" }} />

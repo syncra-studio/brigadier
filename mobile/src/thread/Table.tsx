@@ -2,7 +2,8 @@
 import { Children, isValidElement, type ReactNode, useContext, useMemo, useState } from "react";
 import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { copyWords, ENLARGE } from "../../../app/shared/code";
+import { copyWords } from "../../../app/shared/code";
+import { DRAW_WORDS as D } from "../../../app/shared/draw";
 import { textOf } from "../../../app/shared/markdown";
 import { Expand, X } from "../../../app/ui/src/icons";
 import { CopyButton, ToggleIconButton } from "../Button";
@@ -60,7 +61,7 @@ export function Table({ source, live, children }: { source: string; live: boolea
         {live ? null : (
           <>
             {copy}
-            <ToggleIconButton label={ENLARGE} on={false} size="code" onPress={() => setBig(true)}>
+            <ToggleIconButton label={D.large} on={false} size="code" onPress={() => setBig(true)}>
               <RowIcon icon={Expand} tint={color.chatForeground} />
             </ToggleIconButton>
           </>
