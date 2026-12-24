@@ -7,17 +7,19 @@ import { type Commands, type Mention, type SlashCommand } from "../components/co
 import { PlusMenu } from "../components/composer/plus-menu";
 import { TOOL_COMMANDS } from "../components/composer/tools";
 import { viewImage } from "../components/image-viewer";
-import { showToast } from "../components/toast";
+import { showToast, toastManager } from "../components/toast";
 import { ask } from "../daemon";
 import { isPasteLabel, PASTE_LABEL } from "../shell/attachment-tab";
 import { openAttachment, openFile, openTab, selectTab } from "../shell/tab-store";
-import type { Runner } from "./composer";
+import { daemonRun, type Runner } from "./composer";
 import { SETTINGS_PAGES, type SettingsPageId } from "../settings/pages";
 import { ROUTING_ROWS } from "../settings/routing";
 import { openSettings, openSettingsRoute } from "../settings/shell";
 import { HOME_DRAFT } from "./draft";
 import { type ListedCommand, listedCommand, typedChip, uniqueById } from "../../../shared/menus";
 import type { Draft } from "../components/composer/draft";
+import { OFFER_WORDS, type Raise, raiseOffer } from "../../../shared/offer-state";
+import { failure } from "../../../shared/session/run";
 import { useOwnCommands } from "./own-commands";
 import { urlOf } from "./files";
 
@@ -127,9 +129,23 @@ const plainName = (name: string) =>
     .join("")
     .replace(/^-+/, "");
 
+/** A tool or server not ready yet puts up its setup card in `owner`'s chat; one that is, or that no card fits, opens its page. */
+function setUpOr(owner: string, to: Raise, page: () => void) {
+  if (owner === HOME_DRAFT) return page();
+  const id = `raise:${to.feature}:${to.target ?? ""}`;
+  // Looking may take a moment: said only then.
+  const slow = setTimeout(() => showToast(OFFER_WORDS.checking, { id, stays: true }), 400);
+  void raiseOffer(daemonRun, owner, to).then((reply) => {
+    clearTimeout(slow);
+    toastManager.close(id);
+    if (reply.error === "disconnected") return void showToast(failure(reply), { tone: "error", report: false });
+    if (reply.ready || !reply.ok) page();
+  });
+}
+
 /**
  * One plain click on a chip, in the composer or a sent message: in a new tab, the chat as its session, a worker in
- * its panel, an image in the viewer, a paste in its tab, a skill, server or tool its settings page [D146, D151, D2022 #19, D2107]. `command`: a command chip's entry in the `/` list;
+ * its panel, an image in the viewer, a paste in its tab, a skill, server or tool its settings page, or its setup card if it isn't ready [D146, D151, D2022 #19, D2107]. `command`: a command chip's entry in the `/` list;
  * `name`: a paste's chip's words, its tab's title when it's a PR's ("Pull request #n") [D696].
  */
 export function openChip(owner: string, kind: OpenKind, id: string, command?: SlashCommand, run?: Runner, name?: string) {
@@ -137,7 +153,8 @@ export function openChip(owner: string, kind: OpenKind, id: string, command?: Sl
   if (kind === "chat") return void (location.hash = `#thread/${id}`);
   if (kind === "tab") return selectTab(owner, id);
   if (kind === "note") return openTab(owner, "note", id);
-  if (kind === "plugin") return pluginPage(id);
+  const server = (key: string) => setUpOr(owner, { feature: "mcp", target: key }, () => pluginPage(key));
+  if (kind === "plugin") return id.startsWith("server:") ? server(id) : pluginPage(id);
   if (kind === "worker") return openWorker(owner, id);
   if (kind === "image") return viewImage([{ name: "Image", url: urlOf(owner, id) }], 0);
   // Editable in its own tab, as the old app's composer paste [D2098].
@@ -146,10 +163,12 @@ export function openChip(owner: string, kind: OpenKind, id: string, command?: Sl
   // a library server there `b-<name>` (a prompt's chip from before prompts had their own kind is an "mcp" one).
   const listed = id.slice(id.indexOf(":") + 1);
   if (kind === "skill") return pluginPage(`skill:${plainName(listed)}`);
-  if (kind === "mcp" || kind === "prompt") return pluginPage(`server:${plainName(listed.startsWith("mcp__") ? (listed.split("__")[1] ?? "").replace(/^b-/, "") : listed)}`);
+  if (kind === "mcp" || kind === "prompt") return server(`server:${plainName(listed.startsWith("mcp__") ? (listed.split("__")[1] ?? "").replace(/^b-/, "") : listed)}`);
   if (kind === "tool") {
     const [page, row] = toolPage(id) ?? [];
-    return void (page && (page === "computerUse" || page === "simulators" || SETTINGS_PAGES.some((each) => each.id === page)) && openSettings(page, row));
+    if (!page || !(page === "computerUse" || page === "simulators" || SETTINGS_PAGES.some((each) => each.id === page))) return;
+    const open = () => openSettings(page, row);
+    return id === "computer" || id === "browser" ? setUpOr(owner, { feature: id }, open) : open();
   }
   if (home) return;
   if (kind === "file") {

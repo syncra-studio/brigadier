@@ -407,7 +407,7 @@ fn stopped(done: Result<(), String>) {
 /// Resolves the PreToolUse steering hint when an agent starts a simulator or emulator outside
 /// Brigadier: prefers `brigadier sim` when the extension is ready, else leaves the command alone
 /// and posts a one-time notice in the chat.
-pub fn external_hint(hint: String) -> String {
+pub fn external_hint(hint: String, command: &str) -> String {
     let dir = std::env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
     let Some((data, me)) = dir
         .as_deref()
@@ -424,8 +424,15 @@ pub fn external_hint(hint: String) -> String {
     let told = data.join("sim-extension-hint");
     if !told.exists() {
         let (chat, _) = crate::workers::place(data, me);
-        let note =
-            serde_json::json!({"op": "note", "data": {"event": "account", "id": "other_sim"}});
+        // What the notice's card sets up.
+        let android = ["android", "emulator"]
+            .iter()
+            .any(|w| command.to_ascii_lowercase().contains(w));
+        let target = match android || !cfg!(target_os = "macos") {
+            true => "android",
+            false => "ios",
+        };
+        let note = serde_json::json!({"op": "note", "data": {"event": "account", "id": "other_sim", "target": target}});
         if crate::owner::call(data, &chat, note).is_ok_and(|r| r["ok"] == true) {
             let _ = std::fs::write(told, "");
         }

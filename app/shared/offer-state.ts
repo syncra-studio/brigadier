@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { cardKey } from "./cards-state";
 import type { Frame } from "./client";
 import type { Offer, OfferAct, OfferField } from "./offer";
+import type { Item } from "./thread";
 import { failure, type Runner } from "./session/run";
 import { store } from "./store";
 
@@ -14,9 +15,49 @@ export const OFFER_WORDS = {
   optional: "Optional",
   copyCode: "Copy code",
   copied: "Copied",
+  checking: "Checking…",
+  ready: "Ready",
   /** On the phone: a step only the computer can do. */
   onComputer: "Finish this step on your computer.",
 };
+
+/** What a button sets up: a feature of Rust's catalog, and which one of its kind. */
+export type Raise = { feature: string; target?: string };
+
+/** The card a button last put up, till its thread has brought it into view. */
+const raised = store<{ session: string; id: string } | null>(null);
+
+/** Puts up the setup card for what's missing: Rust answers `ready` when nothing is, or why it can't. */
+export async function raiseOffer(run: Runner, session: string, { feature, target }: Raise) {
+  const reply = await run(["offer", session, "raise", feature, ...(target ? [target] : [])]);
+  if (reply.ok && reply.id) raised.set({ session, id: String(reply.id) });
+  return reply;
+}
+
+/** One button's raise: pending, then the card, `onReady`, or why it couldn't. */
+export function useRaise(session: string, run: Runner, words: (reply: Frame) => string = failure) {
+  const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const raise = async (to: Raise, onReady: () => void) => {
+    if (state.busy) return;
+    setState({ busy: true, error: null });
+    const reply = await raiseOffer(run, session, to);
+    setState({ busy: false, error: reply.ok ? null : words(reply) });
+    if (reply.ready) onReady();
+  };
+  return { ...state, raise };
+}
+
+/** Brings the card a button put up into view, once its row is here. */
+// shortcut: a card already up in rows not loaded yet waits till they are; upgrade if chats that long hit it.
+export function useRaised(session: string | undefined, items: readonly Item[] | undefined, show: (item: Item) => void) {
+  const card = useSyncExternalStore(raised.subscribe, raised.get);
+  useEffect(() => {
+    const item = card?.session === session ? items?.find((each) => each.kind === "offer" && each.offer.id === card?.id) : undefined;
+    if (!item) return;
+    raised.set(null);
+    show(item);
+  });
+}
 
 type State = Offer["state"];
 

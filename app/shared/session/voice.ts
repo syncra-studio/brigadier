@@ -43,4 +43,7 @@ export const VOICE_WORDS = {
   openSettings: "Open Settings",
   offline: "Voice needs your computer. The keyboard's mic still works.",
   off: "Voice is turned off on your computer. Turn it on in Extensions.",
+  /** The same in a chat, over the button that puts up its setup card. */
+  offHere: "Voice is turned off on your computer.",
+  turnOn: "Turn it on",
 } as const;

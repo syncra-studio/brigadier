@@ -311,7 +311,38 @@ fn standing<'a>(
     })
 }
 
+/// The card in the words of what it does, when its server or extension is here already: turns it on
+/// or signs in to it, not adds it.
+fn here(data: &Path, mut offer: Value) -> Value {
+    let target = offer["target"].as_str().unwrap_or("");
+    let item = match offer["feature"].as_str() {
+        Some("mcp") => setup::server(data, target),
+        Some("extension") => {
+            setup::entry(data, target).and_then(|e| setup::held(data, &e["installed"]))
+        }
+        _ => None,
+    };
+    let (Some(item), Some(sign_in)) = (item, find("mcp")) else {
+        return offer;
+    };
+    let name = crate::plugins::label(&item);
+    let first = &mut offer["steps"][0];
+    if first["id"] == "mcp-on" || first["id"] == "install" {
+        first["label"] = "Turn it on".into();
+        offer["title"] = format!("Turn on {name}").into();
+        offer["explain"] =
+            "It's here already, only turned off. It's turned on for every chat.".into();
+        offer["accept"] = "Turn on".into();
+    } else {
+        offer["title"] = sign_in.title.replace("{}", &name).into();
+        offer["explain"] = sign_in.explain.into();
+        offer["accept"] = sign_in.accept.into();
+    }
+    offer
+}
+
 fn put(card: &Card, by: &str, offer: Value) -> Result<(), String> {
+    let offer = here(&card.data, offer);
     let up = card.change(|n| {
         *n = json!({"offer": offer, "made": {"by": by}});
         true

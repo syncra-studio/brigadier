@@ -153,7 +153,7 @@ fn main() {
         } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command).or(copied)
         {
             let hint = match brigadier_core::adapters::guard::steer::is_sim(&hint) {
-                true => brigadier::sim::external_hint(hint),
+                true => brigadier::sim::external_hint(hint, &command),
                 false => hint,
             };
             let hook = json!({"hookEventName": "PreToolUse", "additionalContext": hint});

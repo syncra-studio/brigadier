@@ -22,6 +22,7 @@ import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
 import { color, space } from "../../theme";
 import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
+import { RaiseAction } from "./raise";
 import { Divider, ErrorState, Glyph, type IconType, Live, RowIcon, s } from "./parts";
 
 /** Something the app or agent wants seen after its icon, the desktop's NoticeRow; an error in red, announced as it comes [D120]. */
@@ -38,7 +39,7 @@ function NoticeRow({ level, text, link }: {
   );
 }
 
-/** A notice; a failed turn's Try again as the desktop's; its Sign in and Open Providers are the Mac's. */
+/** A notice; a failed turn's Try again as the desktop's; what isn't set up yet puts up its setup card here. */
 export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }) {
   if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} />;
   switch (item.reason) {
@@ -51,13 +52,12 @@ export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }
     case "untrusted":
       return <NoticeRow level="info" text={NOTICE_WORDS.untrusted} />;
     case "other-browser":
-      // Importing sign-ins is the Mac's.
-      return <NoticeRow level="info" text={`${COMPUTER_USE_ROWS.browser.label} ${COMPUTER_USE_WORDS.importOnMac}`} />;
+      return <NoticeRow level="info" text={COMPUTER_USE_ROWS.browser.label} link={<RaiseAction to={{ feature: "browser-import" }} label={COMPUTER_USE_WORDS.importSignIns} />} />;
     case "other-sim":
-      return <NoticeRow level="info" text={`${SIMULATOR_WORDS.outsideHint} ${SIMULATOR_WORDS.installOnMac}`} />;
+      return <NoticeRow level="info" text={SIMULATOR_WORDS.outsideHint} link={<RaiseAction to={{ feature: "sim", target: item.target ?? "ios" }} label={SIMULATOR_WORDS.installExtension} />} />;
     case "sign-in":
       // A library server's is a quiet line, its Sign in the Mac's; an agent's is an error, its sign-in on Settings › Providers [D347, D381].
-      return item.plugin ? <Divider icon={Plug}>{item.text}</Divider> : <NoticeRow level="error" text={item.text} link={<Action label="Open Providers" onPress={() => settingsAsk.set({ at: { page: "providers" } })} />} />;
+      return item.plugin ? <Divider icon={Plug} after={<RaiseAction to={{ feature: "mcp", target: item.plugin }} label="Sign in" done="Signed in" />}>{item.text}</Divider> : <NoticeRow level="error" text={item.text} link={<Action label="Open Providers" onPress={() => settingsAsk.set({ at: { page: "providers" } })} />} />;
   }
 }
 
