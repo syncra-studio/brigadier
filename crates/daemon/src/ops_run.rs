@@ -158,6 +158,8 @@ pub(super) fn execute(
                 .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
         }
         Some("remote") => super::remote::cli(data, args),
+        // A tool's own page in a chat.
+        Some("app") => run(),
         Some(cmd) if routed.contains(&cmd) => run(),
         _ => json!({"ok": false, "error": format!("not routed: {args:?}")}),
     };
