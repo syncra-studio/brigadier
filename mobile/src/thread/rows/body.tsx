@@ -7,7 +7,7 @@ import { lists } from "../../mac/mac";
 import type { Item, Turn } from "../../../../app/shared/thread";
 import { type Group, type Picture, running, type StepLine } from "../../../../app/shared/lines";
 import type { Used } from "../../../../app/shared/live-work";
-import { useGroupRow, handoffStatusWords, toolFixTarget } from "../../../../app/shared/thread-rows";
+import { useGroupRow, handoffStatusWords, openedSteps, skillGroup, toolFixTarget } from "../../../../app/shared/thread-rows";
 import { DialogButton } from "../../Button";
 import { Swap } from "../../lists/motion";
 import { sheet } from "../../sheets/open";
@@ -154,8 +154,7 @@ function StepsLine({ item, turn, open, steps, live, members, onToggle }: Paramet
   if (meta.wait && line === "starting") return <Text style={s.row}>{STILL_STARTING}</Text>;
   const { verb, what, kind, mcp, uses, mark, counts, live: moving } = meta;
   const icon = !kind ? Lightbulb : uses ? SURFACE_ICONS[uses] : mcp ? Mcp : undefined;
-  // Opened, the running steps come last, whole: a skill's own steps, a command's output.
-  const shown: typeof steps = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
+  const shown = open ? openedSteps(steps, members, turn) : [];
   return (
     <View>
       <Toggle open={open} label={what ? `${verb} ${what}` : verb} empty={meta.wait} onPress={() => onToggle(item.id)}>
@@ -208,7 +207,5 @@ export function ToolItem({ item, turn, bare }: { item: Tool; turn: Turn | undefi
 function SkillSteps({ id, run, log, counts, turn }: { id: string; run: boolean; log: Item[]; counts: Group["steps"]; turn: Turn | undefined }) {
   const key = `${id}:steps`;
   const [open, setOpen] = useKept(key);
-  const group: Group = { id: key, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0], run };
-  const ended = log.filter((step) => !running(step)).map((step) => ({ id: step.id, item: step, turn, step: true }));
-  return <GroupLine item={group} turn={turn} open={open} steps={ended} live={log.findLast(running)} members={log} onToggle={() => setOpen(!open)} />;
+  return <GroupLine {...skillGroup(key, run, log, counts, turn)} open={open} onToggle={() => setOpen(!open)} />;
 }

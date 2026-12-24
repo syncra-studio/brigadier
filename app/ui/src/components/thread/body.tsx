@@ -38,7 +38,7 @@ import { ToolFixLine } from "../../session/tool-fix";
 import { otherBrowser } from "../../../../shared/settings";
 import type { Used } from "../../../../shared/live-work";
 import { SIMULATOR_WORDS } from "../../../../shared/device";
-import { toolFixTarget, useGroupRow, userMessageText } from "../../../../shared/thread-rows";
+import { openedSteps, skillGroup, toolFixTarget, useGroupRow, userMessageText } from "../../../../shared/thread-rows";
 
 function UserRow({ id, cid, text, copy, time, dated, files, draft, older, under, steer }: { older?: boolean; under?: boolean; steer?: boolean; id: string; cid: string | undefined; text: string; copy: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
@@ -80,8 +80,7 @@ function StepsLine({ item, turn, open, steps, live, members, onToggle }: Paramet
   const meta = useGroupRow({ item, turn, live, members, open, line });
   if (!meta) return null;
   if (meta.wait && line === "starting") return <LiveLine line={line} turn={turn?.id} />;
-  // Opened, the running steps come last, whole: a skill's own steps, a command's output.
-  const shown: StepLine[] = open ? [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))] : [];
+  const shown = open ? openedSteps(steps, members, turn) : [];
   return (
     <div className="flex min-w-0 flex-col">
       <GroupRow item={item} turn={turn} meta={meta} open={open} onToggle={onToggle} />
@@ -104,9 +103,7 @@ function StepsLine({ item, turn, open, steps, live, members, onToggle }: Paramet
 function SkillSteps({ id, run, log, counts, turn }: { id: string; run: boolean; log: Item[]; counts: Group["steps"]; turn: Turn | undefined }) {
   const key = `${id}:steps`;
   const [open, setOpen] = useKept(key);
-  const group: Group = { id: key, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0], run };
-  const ended = log.filter((step) => !running(step)).map((step) => ({ id: step.id, item: step, turn, step: true }));
-  return <GroupLine item={group} turn={turn} open={open} steps={ended} live={log.findLast(running)} members={log} onToggle={() => setOpen(!open)} />;
+  return <GroupLine {...skillGroup(key, run, log, counts, turn)} open={open} onToggle={() => setOpen(!open)} />;
 }
 
 function Said({ backend }: { backend: string | undefined }) {
