@@ -5118,16 +5118,16 @@
   height: attr(data-start px, calc(100% / var(--zoom)));
   scale: var(--zoom);
   transform-origin: 0 0;
-  &.rounded-panel { border-radius: calc(var(--radius-panel) / var(--zoom)); }
+  &.rounded-surface { border-radius: calc(var(--radius-surface) / var(--zoom)); }
 }
 .board-world .design-box, .design-stack > * {
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-surface);
   background: var(--color-background);
   box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
   cursor: auto;
 }
 .board-world .design-box {
-  border-radius: calc(var(--radius-panel) * var(--inv));
+  border-radius: calc(var(--radius-surface) * var(--inv));
   box-shadow: 0 0 0 calc(1px * var(--inv)) var(--color-popover-edge), var(--shadow-mockup-control);
   & > img, & > .overflow-clip, & .design-page {
     border-radius: inherit;

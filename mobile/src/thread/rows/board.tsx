@@ -46,7 +46,7 @@ function StageLine({ item, board }: { item: StageItem; board?: Board }) {
   const now = useSecond(since !== undefined);
   return (
     <View style={s.doing}>
-      {held ? <Text style={s.held}>{held}</Text> : <Shimmer style={s.held}>{worker?.now ?? `Drawing ${listNames(item.names) || "the designs"}`}</Shimmer>}
+      {held ? <Text style={s.held} numberOfLines={1}>{held}</Text> : <Shimmer style={s.held}>{worker?.now ?? `Drawing ${listNames(item.names) || "the designs"}`}</Shimmer>}
       {since !== undefined ? <Text style={s.time}>{duration(now - since)}</Text> : null}
     </View>
   );
@@ -59,9 +59,8 @@ function Stage({ item, board }: { item: StageItem; board?: Board }) {
   const { width, height } = chatSize(item.screen, room, screen.height);
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
-      <View style={[s.stage, { width, height }]}>
-        <StageLine item={item} board={board} />
-      </View>
+      <View style={[s.stage, { width, height }]} />
+      <View style={s.over}><StageLine item={item} board={board} /></View>
     </View>
   );
 }
@@ -108,7 +107,9 @@ export function BoardLineRow({ item }: { item: Extract<Item, { kind: "board_line
 }
 
 const s = StyleSheet.create({
-  stage: { alignSelf: "center", marginTop: space(3), alignItems: "center", justifyContent: "center", padding: space(4), borderRadius: radius.panel, backgroundColor: color.card },
+  stage: { alignSelf: "center", marginTop: space(3), borderRadius: radius.surface, backgroundColor: color.card },
+  // Over the whole row, not the stage alone: a phone's is too narrow for the words on one line.
+  over: { ...StyleSheet.absoluteFill, top: space(3), justifyContent: "center" },
   doing: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(1.5), marginTop: space(2) },
   held: { ...text.sm, color: color.mutedForeground, textAlign: "center", flexShrink: 1 },
   time: { ...text.sm, color: color.faintForeground, fontVariant: ["tabular-nums"] },

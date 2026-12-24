@@ -214,7 +214,7 @@ export function StageLine({ names, worker: id, board, held, className }: StagePr
   const now = useSecond(since !== undefined);
   return (
     <div className={cx("flex items-center justify-center gap-1.5 px-4 text-center text-sm", className)}>
-      <p role="status" className="min-w-0">
+      <p role="status" className="min-w-0 truncate">
         {still ? <span className="text-muted-foreground">{still}</span> : <span className="shimmer">{worker?.now ?? `Drawing ${listNames(names) || "the designs"}`}</span>}
       </p>
       {since !== undefined && <span className="shrink-0 text-faint-foreground tabular-nums">{duration(now - since)}</span>}
@@ -229,10 +229,10 @@ export function Stage({ screen, ...doing }: StageProps & { screen: BoardScreen }
     <div role="group" aria-label="Drawing designs" className={FRAME}>
       <Dots words />
       <div className="m-3.5">
-        <div className="design-box design-stage relative mx-auto" data-width={phone ? 393 : undefined} data-ratio={phone ? 0.65 : 1.6}>
-          <StageLine {...doing} className="absolute inset-0" />
-        </div>
+        <div className="design-box design-stage relative mx-auto" data-width={phone ? 393 : undefined} data-ratio={phone ? 0.65 : 1.6} />
       </div>
+      {/* Over the whole card: a phone's stage is too narrow for its words. */}
+      <StageLine {...doing} className="absolute inset-x-0 top-0 bottom-11" />
       <div className="h-11" />
     </div>
   );

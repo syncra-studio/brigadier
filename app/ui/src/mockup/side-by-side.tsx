@@ -265,7 +265,7 @@ function ZoomPill({ onFit }: { onFit: () => void }) {
 
 /** The place of a design or a build with nothing to show yet, or that never got there. */
 const Empty = ({ board, frame }: { board: Board; frame: BoardFrame }) => (
-  <div className="design-box flex items-center justify-center rounded-panel border border-border bg-card px-4" data-ratio={frame.w && frame.h ? frame.w / frame.h : board.screen === "phone" ? 0.65 : 1.6}>
+  <div className="design-box flex items-center justify-center rounded-surface border border-border bg-card px-4" data-ratio={frame.w && frame.h ? frame.w / frame.h : board.screen === "phone" ? 0.65 : 1.6}>
     <Words board={board} frame={frame} />
   </div>
 );
@@ -302,7 +302,7 @@ function Built({ session, board, frame, design, active, offline }: { session: st
         {failed && <Button variant="link-blue" size="inline" className="frame-link" disabled={offline} onClick={() => void act(session, { verb: "build", frame: design.frame })}>Try again</Button>}
       </Head>
       {live || shot ? (
-        <div className="design-box relative overflow-clip rounded-panel" data-height={frame.h || undefined} data-ratio={1.6} onClick={() => setInside(true)}>
+        <div className="design-box relative overflow-clip rounded-surface" data-height={frame.h || undefined} data-ratio={1.6} onClick={() => setInside(true)}>
           {shot && !(live && loaded === frame.url) && <img src={shot} alt={`${design.name}, built`} className="absolute inset-0 size-full object-cover object-top" />}
           {live && <iframe key={frame.url} src={frame.url} title={`${design.name}, built`} sandbox="allow-scripts allow-forms allow-same-origin" onLoad={() => (setLoaded(frame.url), setLoads((n) => n + 1))} className={cx("design-page relative block", loaded !== frame.url && "opacity-0", !inside && "pointer-events-none")} />}
         </div>

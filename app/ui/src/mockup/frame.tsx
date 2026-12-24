@@ -99,10 +99,10 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
 
   return (
     <div className="design-box relative" data-width={phone ? 393 : 1440} data-height={measured ?? (h || viewport)}>
-      {(!ready || offline) && shot && <img src={shot} alt={name} className={cx("absolute inset-0 size-full object-contain object-top", !phone && "rounded-panel")} />}
+      {(!ready || offline) && shot && <img src={shot} alt={name} className={cx("absolute inset-0 size-full object-contain object-top", !phone && "rounded-surface")} />}
       {!offline && (
         <div className="absolute inset-0 overflow-clip">
-          <iframe ref={el} data-start={ready && measured ? undefined : viewport} name={state} src={address} title={name} sandbox="allow-scripts allow-forms" className={cx("design-page relative block size-full", !phone && "rounded-panel", !ready && "opacity-0")} />
+          <iframe ref={el} data-start={ready && measured ? undefined : viewport} name={state} src={address} title={name} sandbox="allow-scripts allow-forms" className={cx("design-page relative block size-full", !phone && "rounded-surface", !ready && "opacity-0")} />
         </div>
       )}
       {children}

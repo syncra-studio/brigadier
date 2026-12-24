@@ -71,6 +71,13 @@ const helper = (pin: string) => String.raw`(() => {
   const focus = HTMLElement.prototype.focus;
   HTMLElement.prototype.focus = function (...how) { if (document.hasFocus()) focus.apply(this, how); };
 
+  // They answer with a promise, which an effect written as one line hands React as its clean-up: the page would die of it.
+  for (const [on, names] of [[Element.prototype, ["scroll", "scrollTo", "scrollBy", "scrollIntoView"]], [window, ["scroll", "scrollTo", "scrollBy"]]])
+    for (const name of names) {
+      const own = on[name];
+      on[name] = function (...how) { own.apply(this, how); };
+    }
+
   const sheet = (css) => { const made = new CSSStyleSheet(); made.replaceSync(css); return made; };
   if (wanted !== null) document.adoptedStyleSheets.push(sheet("[data-design]:not([data-design=" + JSON.stringify(wanted.trim()) + " i]) { display: none !important; }"));
 
@@ -84,8 +91,11 @@ const helper = (pin: string) => String.raw`(() => {
     offered.push(String(name).trim());
     if (wanted === null || mounted || !same(String(name), wanted)) return;
     mounted = true;
+    let root, began = 0;
     const start = () => {
-      const root = document.createElement("div");
+      root?.remove();
+      began = performance.now();
+      root = document.createElement("div");
       root.dataset.design = wanted.trim();
       root.dataset.mounted = "";
       document.body.append(root);
@@ -93,6 +103,8 @@ const helper = (pin: string) => String.raw`(() => {
     };
     if (document.body) start();
     else addEventListener("DOMContentLoaded", start);
+    // A framework takes everything away when something throws: it starts again, unless it was starting.
+    addEventListener("error", () => setTimeout(() => ready && !root.hasChildNodes() && performance.now() - began > 1000 && start()));
   };
   const names = () => [...offered, ...[...document.querySelectorAll("[data-design]:not([data-mounted])")].map((each) => each.dataset.design.trim())];
 

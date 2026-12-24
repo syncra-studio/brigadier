@@ -253,6 +253,7 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
   contents.on("console-message", ({ level, message, sourceId, lineNumber }) => {
     if (level === "error") errors.push(`${message} (${sourceId}:${lineNumber})`);
   });
+  let answers = false;
   try {
     const loaded = await new Promise<string | null>((done) => {
       const timer = setTimeout(() => done(`did not load in ${LOAD_MS / 1000} s`), LOAD_MS);
@@ -275,13 +276,12 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
     }
     let h: number | undefined;
     let names: string[] | undefined;
-    let stuck = false;
     if (design) {
       const said = await within(contents.executeJavaScript("({ names: mockup.names(), h: mockup.height(), error: mockup.error() })"));
       const asked = new URLSearchParams(new URL(url).hash.slice(1)).get("design");
       names = Array.isArray(said?.names) ? said.names.map(String) : [];
-      stuck = !said;
-      if (stuck) fatal.push("The page stopped answering: its script is stuck.");
+      answers = !!said;
+      if (!answers) fatal.push("The page stopped answering: its script is stuck.");
       else if (asked !== null && !names!.some((name) => name.toLowerCase() === asked.trim().toLowerCase())) fatal.push(`The page has no design named ${JSON.stringify(asked)}.`);
       if (said?.error) fatal.push(String(said.error));
       if (asked !== null && Number.isFinite(said?.h)) {
@@ -293,12 +293,15 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
         })`));
       }
     }
-    const picture = stuck ? null : await within(contents.capturePage());
+    const picture = design && !answers ? null : await within(contents.capturePage());
+    if (!design) answers = !!picture;
     const png = !picture || picture.isEmpty() ? null : picture.toPNG().toString("base64");
     if (!png) fatal.push("No picture of the page could be taken.");
     return { checked: { ok: fatal.length === 0, blank: !png, fatal, errors, png, ...(h !== undefined && { h }) }, names };
   } finally {
     heard.delete(contents.id);
+    // A closed window leaves a page stuck in a loop running for good.
+    if (!answers) contents.forcefullyCrashRenderer();
     page.destroy();
   }
 }
