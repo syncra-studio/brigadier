@@ -20,7 +20,8 @@ enum Pages {
         // Behind all of the app: its first moment on screen takes a while too.
         web.frame.size = CGSize(width: 1, height: 1)
         UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.insertSubview(web, at: 0)
-        web.loadHTMLString("", baseURL: nil)
+        // As wide as the phone, as a page is: else that page may read its height at this one's scale, and tell one too tall.
+        web.loadHTMLString("<meta name=viewport content='width=device-width,initial-scale=1'>", baseURL: nil)
         spare = web
     }
 
