@@ -82,7 +82,7 @@ export function rowChoices(row: Row, mac: string, opens?: Opens, knownLabels?: r
   ];
   const snooze = row.snoozed
     ? [{ label: "Unsnooze", icon: "Clock", run: act(({ actions }) => (haptic.select(), actions.snooze(row, null))) }]
-    : [{ label: "Snooze", icon: "Clock", run: () => {}, sub: snoozeTimes().map(({ words, until }) => ({ label: words, run: act(({ actions }) => (haptic.select(), actions.snooze(row, until))) })) }];
+    : [{ label: "Snooze", icon: "Clock", run: () => {}, sub: snoozeTimes().map(({ words, until }) => ({ label: words, run: act(({ actions }) => (haptic.select(), actions.snooze(row, snoozeTimes().find((time) => time.words === words)?.until ?? until))) })) }];
   return [
     // Pin is available in both phone list views [D66].
     ...(!closed(row) ? [{ label: row.pinned ? "Unpin" : "Pin", icon: row.pinned ? "Unpin" : "Pin", run: act(({ actions }) => (haptic.select(), actions.pin(row, !row.pinned))) }] : []),
