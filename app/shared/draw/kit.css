@@ -102,6 +102,7 @@ figcaption {
 .num,
 output {
   font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
 }
 code {
   border-radius: var(--radius-badge);
@@ -771,6 +772,18 @@ img {
 img[data-opens] {
   cursor: zoom-in;
 }
+/* One opened where the app has no viewer: over the page, whole. */
+#brigadier-large {
+  position: fixed;
+  inset: auto;
+  max-block-size: min(100vh, calc(var(--spacing) * 140));
+  max-inline-size: 100vw;
+  margin: 0;
+  border: 0;
+  background: var(--color-popover);
+  padding: 0;
+  cursor: zoom-out;
+}
 
 /* A row that scrolls sideways and rests on its parts. data-snap says how many show at once, 1.2 if nothing: what is
    over a whole number is how much of the next one peeks in. A part with a width of its own keeps it. */
@@ -1163,6 +1176,10 @@ i[class*="bg-"] {
 :root[data-touch] :is(button, select, summary, .segmented > *, input:not([type="checkbox"], [type="radio"], .segmented *)) {
   min-block-size: calc(var(--spacing) * 11);
 }
+/* iOS keeps no least height for one. */
+:root[data-touch] select:not([multiple], [size]) {
+  block-size: calc(var(--spacing) * 11);
+}
 :root[data-touch] :is(button:not([class*="bg-"]), summary, .segmented > *) {
   min-inline-size: calc(var(--spacing) * 11);
 }
@@ -1193,6 +1210,7 @@ i[class*="bg-"] {
   inline-size: calc(var(--spacing) * 11);
   block-size: calc(var(--spacing) * 11);
   border-radius: 0;
+  box-shadow: none;
   border-image-width: calc(var(--spacing) * 4.75) var(--container-reading);
   background:
     radial-gradient(circle, var(--color-toggle-on) calc(var(--spacing) * 3.5), transparent calc(var(--spacing) * 3.6)),

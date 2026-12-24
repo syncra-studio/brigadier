@@ -163,25 +163,48 @@
     }
   };
 
-  /** Marks the pictures a press opens in the app's viewer, where it has one. */
+  /** Marks the pictures a press opens. */
   const openable = () => {
     for (const each of document.images) {
       const { width, height } = each.getBoundingClientRect();
       // One in a part that is hidden counts by its own size; one in a row is there to be looked at.
       const large = Math.max(width || each.naturalWidth, height || each.naturalHeight) >= OPENS || each.closest("[data-snap]");
-      const opens = Boolean(viewer && large && !each.closest("button, a"));
+      const opens = Boolean(large && !each.closest("button, a"));
       if (opens === each.hasAttribute("data-opens")) continue;
       each.toggleAttribute("data-opens", opens);
       if (opens) Object.assign(each, { tabIndex: 0, role: "button" });
       else for (const name of ["tabindex", "role"]) each.removeAttribute(name);
     }
   };
+  /** The picture opened where the app has no viewer: over the page, as large as that allows, till the next press. */
+  let over = null;
+  const lay = async (pressed) => {
+    const { alt, src } = pressed;
+    const { top, bottom } = pressed.getBoundingClientRect();
+    const picture = Object.assign(document.createElement("img"), { id: "brigadier-large", popover: "manual", alt, src });
+    over = picture;
+    await picture.decode().catch(() => {});
+    if (over !== picture) return;
+    root.append(picture);
+    // iOS before 17 has no popovers: there it is shown in the page itself.
+    picture.togglePopover?.(true);
+    const { width, height } = picture.getBoundingClientRect();
+    picture.attributeStyleMap.set("left", CSS.px((root.clientWidth - width) / 2));
+    picture.attributeStyleMap.set("top", CSS.px(clamp(0, (top + bottom - height) / 2, innerHeight - height)));
+  };
   /** A press on such a picture: large in the app, with the page's others. In a choice it chooses nothing. */
   const view = (event) => {
+    if (over) {
+      event.preventDefault();
+      over.remove();
+      over = null;
+      return;
+    }
     const all = [...document.querySelectorAll("img[data-opens]")];
     const at = all.indexOf(event.target);
     if (at < 0 || event.defaultPrevented) return;
     event.preventDefault();
+    if (!viewer) return void lay(event.target);
     post("picture", { at, images: all.map(({ alt, src }) => ({ name: alt.slice(0, 200), url: src })) });
   };
 
