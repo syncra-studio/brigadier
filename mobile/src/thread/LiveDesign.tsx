@@ -7,6 +7,7 @@ import { File } from "expo-file-system";
 import type { BoardDesign, BoardFrame } from "../../../app/shared/mockup";
 import { type DrawingHandle, DrawingView } from "../../modules/drawing";
 import { openLink } from "../browser/links";
+import { macNow } from "../link";
 import { Reveal } from "../kit";
 import { color, radius, shadow, space, text } from "../theme";
 import { act, hear, type Page, stateOf, useConnected } from "./design";
@@ -50,7 +51,7 @@ export function LiveDesign(props: Props) {
 function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
-  const html = useHtml(url, mac);
+  const html = useHtml(url, mac || macNow());
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
   const [kept] = useState(() => stateOf(id));

@@ -16,8 +16,9 @@ import { failure } from "../../../app/shared/session/run";
 import { Chat, ChevronLeft, ComposeEditSquare, Desktop, DotsHorizontal, Folder, FolderPlus, MagnifyingGlassSmSearch, Paperclip } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { signed } from "../act/act";
-import { canned, chipInto, forMac, newId } from "../compose/state";
-import { ask } from "../link";
+import { chipInto, forMac, newId } from "../compose/state";
+import { macNow } from "../link";
+import { readView } from "../site/read";
 import { Skeleton, Spinning } from "../Loader";
 import { Input } from "../kit";
 import { lists } from "../mac/mac";
@@ -87,14 +88,13 @@ export function FileRow({ path, detail, onPress }: { path: string; detail?: stri
 }
 
 function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string; onAt: (path: string) => void; onOpen: (path: string) => void; onMac: () => void }) {
-  const { run } = forMac();
   const [list, setList] = useState<FileList | { error: string } | null>(null);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<string[] | null>(null);
   const [searching, setSearching] = useState(false);
   useEffect(() => {
     let live = true;
-    void run(["source", id, "files"]).then((reply) => live && setList(reply.ok ? reply.list : { error: failure(reply) }));
+    void readView(["source", id, "files"]).then((reply) => live && setList(reply.ok ? reply.list : { error: failure(reply) }));
     return () => void (live = false);
   }, [id]);
   useEffect(() => {
@@ -102,7 +102,7 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
     if (!q) return (setFound(null), setSearching(false));
     setSearching(true);
     let live = true;
-    const timer = setTimeout(() => void run(["source", id, "find", q]).then((reply) => live && (setFound(reply.ok ? reply.found : []), setSearching(false))), SEARCH_AFTER_MS);
+    const timer = setTimeout(() => void readView(["source", id, "find", q]).then((reply) => live && (setFound(reply.ok ? reply.found : []), setSearching(false))), SEARCH_AFTER_MS);
     return () => ((live = false), clearTimeout(timer));
   }, [id, query]);
   const tree = useMemo(() => (list && !("error" in list) ? buildTree(list, NO_MARKS, {}) : null), [list]);
@@ -143,14 +143,14 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
 }
 
 /** Home's listing, asked as + is touched so This computer opens with its rows, not empty while the computer answers [phone-polish D65]. */
-const browseHome = () => ask({ op: "browse", path: "~" }).catch(() => ({ ok: false as const, error: "closed" }));
-let warm: { at: number; reply: ReturnType<typeof browseHome> } | null = null;
+const browseHome = () => readView(["browse", "~"]);
+let warm: { pk: string; at: number; reply: ReturnType<typeof browseHome> } | null = null;
 const WARM_MS = 30_000;
 export function warmHome() {
-  if (warm && Date.now() - warm.at < WARM_MS) return;
+  if (warm?.pk === macNow() && Date.now() - warm.at < WARM_MS) return;
   const at = Date.now();
   const reply = browseHome();
-  warm = { at, reply };
+  warm = { pk: macNow(), at, reply };
 }
 
 /** A Mac folder's entry as `browse` gives it: `path`, its own resolved form (a link's, where it leads). */
@@ -172,12 +172,10 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
   useEffect(() => {
     let live = true;
     setReading(true);
-    // A sample screen's canned folder, else the Mac's.
     // Taken once: a later open, or one signed in again, asks afresh.
-    const kept = path === "~" && warm && Date.now() - warm.at < WARM_MS ? warm.reply : null;
+    const kept = path === "~" && warm?.pk === macNow() && Date.now() - warm.at < WARM_MS ? warm.reply : null;
     if (kept) warm = null;
-    const asked = canned.reply?.(["browse", path]) ?? kept ?? ask({ op: "browse", path }).catch(() => ({ ok: false, error: "closed" }));
-    void Promise.resolve(asked).then((reply) => {
+    void (kept ?? readView(["browse", path])).then((reply) => {
       if (live) {
         setRead(reply.ok ? (reply as Browsed) : { error: refusal(reply) });
         setReading(false);

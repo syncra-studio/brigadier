@@ -1,6 +1,7 @@
 // Disk-backed LRU cache for thread & mockup images: writes raw bytes directly to Paths.cache/brigadier-images/
 // (zero base64 re-encoding, zero multi-MB JS heap strings, instant hits across cold launches).
 import { Directory, File, Paths } from "expo-file-system";
+import type { Frame } from "../../../app/shared/client";
 import { linkOf, macNow, ways, type Linked } from "../link";
 
 const cacheDir = new Directory(Paths.cache, "brigadier-images");
@@ -77,16 +78,16 @@ export function peekImageUri(owner: string, attachment: string, mime = "image/pn
 // Pass the slot on after each piece so a small drawing can pass a large file.
 type Slots = { reading: number; queue: (() => void)[] };
 const slots = new WeakMap<Linked, Slots>();
-async function piece(link: Linked, owner: string, attachment: string, offset: number, stream: number) {
-  const req = { op: "attachment", owner, attachment, offset };
-  if (ways.get()[link.pk]?.via !== "relay") return link.ask(req);
+async function piece(link: Linked, owner: string, attachment: string, offset: number, stream: number): Promise<Frame> {
+  const read = () => link.ask({ op: "attachment", owner, attachment, offset }).catch(() => ({ error: "closed" }));
+  if (ways.get()[link.pk]?.via !== "relay") return read();
   const held: Slots = slots.get(link) ?? { reading: 0, queue: [] };
   slots.set(link, held);
   if (held.reading < 2) held.reading++;
   else await new Promise<void>((wake) => held.queue.push(wake));
   try {
     if (link.streamNow() !== stream) return { error: "closed" };
-    return await link.ask(req);
+    return await read();
   } finally {
     const next = held.queue.shift();
     if (next) next();
@@ -109,17 +110,30 @@ export function imageUri(owner: string, attachment: string, mime = "image/png", 
     let offset = 0;
     let size: number | undefined;
     let stream = -1;
+    let length = 0;
+    let ahead: { offset: number; reply: Promise<Frame> } | undefined;
     for (;;) {
       if (!(await link.ready(30_000)) || inflight.get(key) !== task) return null;
+      if (stream !== link.streamNow()) {
+        ahead = undefined;
+        length = 0;
+      }
       // A viewed file may have been replaced under its path while disconnected.
       if (stream !== link.streamNow() && (/^v[0-9a-f]{16}$/.test(attachment) || attachment.includes(".images/"))) {
         offset = 0;
         size = undefined;
       }
       stream = link.streamNow();
-      const reply = await piece(link, owner, attachment, offset, stream);
-      if (reply.error === "closed") continue;
+      const current: Promise<Frame> = ahead?.offset === offset ? ahead.reply : piece(link, owner, attachment, offset, stream);
+      // Learn the piece size from this Mac before overlapping one round trip.
+      const after: number = offset + length;
+      ahead = length && size && after < size && ways.get()[pk]?.via === "relay"
+        ? { offset: after, reply: piece(link, owner, attachment, after, stream) }
+        : undefined;
+      const reply = await current;
+      if (reply.error === "closed" && stream !== link.streamNow()) continue;
       if (reply.error === "busy") {
+        length = 0;
         await new Promise((wake) => setTimeout(wake, 1500));
         continue;
       }
@@ -136,7 +150,8 @@ export function imageUri(owner: string, attachment: string, mime = "image/png", 
         sweepSoon();
         return temp.uri;
       }
-      if (next <= offset) return null;
+      if (next <= offset || !size || next >= size) return null;
+      length = next - offset;
       offset = next;
     }
   }).catch(() => null).finally(() => {

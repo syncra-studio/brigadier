@@ -72,7 +72,7 @@ export type Picture = { owner?: string | null; attachment: string; mime?: string
 /** Loads a picture from the disk cache or Mac, tracking loading/failed states and supporting tap-to-retry. */
 export function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
   const open = useThreadSession();
-  const pk = open.mac || macNow();
+  const pk = (open.id && open.mac) || macNow();
   const ready = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.ready);
   const from = owner ?? (open.id || undefined);
   const key = `${pk}\n${from ?? ""}\n${attachment}\n${rev}`;

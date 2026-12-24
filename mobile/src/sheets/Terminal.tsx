@@ -16,6 +16,7 @@ import { Glass } from "../Glass";
 import { Skeleton, Spinning } from "../Loader";
 import { macNow } from "../link";
 import { signed } from "../act/act";
+import { readView } from "../site/read";
 import { useLiveStream } from "../site/stream";
 import { termHandlers } from "../mac/mac";
 import { refusal, terminalStart } from "../powers/powers";
@@ -46,17 +47,19 @@ type Tab = { id: string; name: string; fresh?: boolean };
 
 /** The session's terminal tabs, in the Mac's order; New terminal creates one once signed for. */
 export function Terminals({ id, onOpen, onClose }: { id: string; onOpen: (tab: Tab) => void; onClose: () => void }) {
-  const { run } = forMac();
   const [tabs, setTabs] = useState<Tab[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
   const named = (n: number, of: number) => (of > 1 ? `${TERMINAL_WORDS.name} ${n + 1}` : TERMINAL_WORDS.name);
   useEffect(() => {
-    void run(["tabs", id]).then((reply) => {
+    let live = true;
+    void readView(["tabs", id]).then((reply) => {
+      if (!live) return;
       if (!reply.ok) return setError(refusal(reply));
       const ids = ((Array.isArray(reply.tabs) ? reply.tabs : []) as { id: string; kind: string }[]).filter((tab) => tab.kind === "terminal").map((tab) => tab.id);
       setTabs(ids.map((tab, n) => ({ id: tab, name: named(n, ids.length) })));
     });
+    return () => void (live = false);
   }, [id, tries]);
   const add = () => onOpen({ id: `t-${newId()}`, name: named((tabs ?? []).length, (tabs ?? []).length + 1), fresh: true });
   return (
@@ -218,7 +221,11 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
     const handler = (frame: Frame) => {
       if (!current() || frame.term !== term || frame.watch !== mine) return;
       if (frame.reset) return void (mine = watch());
-      if (frame.error) return setError(frame.error === "not_found" ? TERMINAL_WORDS.gone : refusal(frame));
+      if (frame.error) {
+        spawn.current = undefined;
+        setState("loading");
+        return setError(frame.error === "not_found" ? TERMINAL_WORDS.gone : refusal(frame));
+      }
       if (frame.start) {
         const { spawn: started, cols, rows } = frame.start;
         inOrder(() => {

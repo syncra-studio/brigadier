@@ -9,7 +9,8 @@ import { Alert, Linking, Share } from "react-native";
 import { localUrl } from "../../../app/shared/browser";
 import { pastedRef } from "../../../app/shared/prs";
 import { forMac } from "../compose/state";
-import { macNow } from "../link";
+import { linkOf, macNow } from "../link";
+import { readView } from "../site/read";
 import { lists, thread } from "../mac/mac";
 import { openPr } from "../prs/open";
 import { refusal } from "../powers/powers";
@@ -31,7 +32,23 @@ export function openLink(url: string, id = thread.get()?.id): void {
 /** Opens local page `url` behind in a browser tab of chat `id` on the computer, then watches that tab live. */
 export function openOnComputer(url: string, id = thread.get()?.id): void {
   if (!id) return;
-  void forMac().run(["site", id, "open", url]).then((reply) => {
+  const pk = macNow();
+  const link = linkOf(pk);
+  const open = sheet.get();
+  const session = thread.get()?.id;
+  const current = () => macNow() === pk && thread.get()?.id === session && sheet.get() === open;
+  void link.ready().then(async (ready) => {
+    if (!current()) return;
+    const stream = link.streamNow();
+    const reply = ready ? await forMac(pk).run(["site", id, "open", url]) : { ok: false, error: "closed" };
+    if (!current()) return;
+    // If the reply got lost, look for the tab once without opening it again.
+    if (ready && reply.error === "closed" && stream !== link.streamNow()) {
+      const { tabs } = await readView(["tabs", id], pk);
+      if (!current()) return;
+      const tab = Array.isArray(tabs) && tabs.find((t) => t.kind === "browser" && t.target === url);
+      if (typeof tab?.id === "string") return sheet.set({ id, kind: "screen", tab: tab.id });
+    }
     if (!reply.ok) return Alert.alert("Couldn't open it on your computer", refusal(reply));
     // A computer from before the tab's id came back only opened it.
     if (typeof reply.tab === "string") sheet.set({ id, kind: "screen", tab: reply.tab });

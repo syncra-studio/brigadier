@@ -161,8 +161,8 @@ fn no_paths(data: &std::path::Path, frame: &mut Value) {
 const MARKS: usize = 8;
 
 /// A phone's request after `hello`: through the table and on, or refused here.
-/// Proposed: `attachment` pieces (256 KB each) a stream may take per minute, about 60 MB.
-const PIECES: (usize, std::time::Duration) = (240, std::time::Duration::from_secs(60));
+/// A stream may take up to 60 MiB of attachment pieces per minute on any route.
+const PIECES: u64 = 60 << 20;
 
 pub(super) fn request(
     s: &mut super::State,
@@ -189,8 +189,9 @@ pub(super) fn request(
     }
     if req["op"] == "attachment" {
         let stream = s.streams.get_mut(&id).ok_or("gone")?;
-        stream.pieces.retain(|at| at.elapsed() < PIECES.1);
-        if stream.pieces.len() >= PIECES.0 {
+        let piece = super::files::piece_size(id & super::gateway::TOP != 0);
+        stream.pieces.retain(|at| at.elapsed() < std::time::Duration::from_secs(60));
+        if stream.pieces.len() >= (PIECES / piece) as usize {
             let busy = serde_json::json!({"re": req["id"], "ok": false, "error": "busy"});
             return link::reply(s, id, &busy).map_err(|e| e.to_string());
         }
@@ -207,7 +208,7 @@ pub(super) fn request(
                 resolved: Default::default(),
                 term,
             };
-            let mut answer = super::files::attachment(&cx, &req);
+            let mut answer = super::files::attachment(&cx, &req, piece);
             // Each file once in the device's Activity, at its first piece.
             if answer["ok"] == true && req["offset"].as_u64().unwrap_or(0) == 0 {
                 let names = [
