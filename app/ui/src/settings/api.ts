@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { useLid as useDaemonLid } from "../daemon-hooks";
 import { announce, errorText, run, store } from "../onboarding/api";
-import { type LidState, type Settings, lidHint } from "../../../shared/settings";
+import { changesOver, chatLayout, type LidState, type Settings, lidHint } from "../../../shared/settings";
 
 export { lidHint };
 
@@ -12,52 +12,39 @@ const settings = store<{ value?: Settings; error?: string }>({});
 export const useSettings = settings.use;
 export const getSettings = () => settings.get().value;
 
-// Rust's last word, and the changes still on their way, oldest first: what's shown is the one with the others on top.
-let confirmed: Settings | undefined;
-const pending: Partial<Settings>[] = [];
+const changes = changesOver(store<Settings | undefined>(undefined), (value) => value && settings.set({ value }));
 let saving: Promise<unknown> = Promise.resolve();
 let reading = 0;
-const show = () => confirmed && settings.set({ value: pending.reduce<Settings>((all, change) => ({ ...all, ...change }), confirmed) });
 
 /** A later read or local save takes precedence. */
 export async function loadSettings(): Promise<void> {
-  if (pending.length) return;
+  if (changes.busy()) return;
   const request = ++reading;
   await run(["settings"]).then(
-    (reply) => {
-      if (request !== reading) return;
-      confirmed = reply as Settings;
-      show();
-    },
+    (reply) => { if (request === reading) changes.land(reply as Settings); },
     (cause) => { if (request === reading && !settings.get().value) settings.set({ error: errorText(cause) }); },
   );
 }
 
-/**
- * Shown at once, saved one at a time so Rust's replies come in order; each reply keeps the changes still pending on
- * top, and a failure drops only its own change, and the caller says why [D30].
- */
+/** Shown at once; the caller says why one failed. */
 export const setSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => saveShown({ [key]: value }, ["settings", key, String(value)]);
 
-/** Bubbles or Stacked: the thread's width and its messages in one save, so a failure never leaves them apart [D914, D915]. */
-export const setChatLayout = (mode: Settings["message_layout"]) =>
-  saveShown({ thread_width: mode === "bubbles" ? "centered" : "full", message_layout: mode }, ["settings", "chat-layout", mode]);
+export const setChatLayout = (mode: Settings["message_layout"]) => saveShown(chatLayout(mode), ["settings", "chat-layout", mode]);
 
 addEventListener("storage", (event) => event.key === "settingsSaved" && void loadSettings());
 
 async function saveShown(change: Partial<Settings>, args: string[]): Promise<void> {
   reading++;
-  pending.push(change);
-  show();
+  const settle = changes.add((was) => was && { ...was, ...change });
   const save = saving.then(() => run(args));
   saving = save.catch(() => undefined);
+  let reply: Settings | undefined;
   try {
-    confirmed = (await save) as Settings;
+    reply = (await save) as Settings;
     // Other windows read them again; here the pickers do, and loadSettings skips while this change is pending.
     announce("settingsSaved", `${Object.keys(change)} ${Date.now()}`);
   } finally {
-    pending.splice(pending.indexOf(change), 1);
-    show();
+    settle(Boolean(reply), reply);
   }
 }
 

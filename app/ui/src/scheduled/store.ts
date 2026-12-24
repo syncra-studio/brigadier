@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { firstRun } from "../../../shared/scheduled";
 import type { Schedule, Schedules, When } from "../../../shared/schedules";
 import { closed } from "../../../shared/session/actions";
 import { ask, type Row, useDaemonStatus, useRows } from "../daemon";
@@ -112,10 +111,10 @@ export type Given = { name: string; when: When; start: string[]; same?: boolean;
 export const archiveSchedule = (id: string, archived: boolean) => act({ args: [archived ? "archive" : "unarchive", id], change: swap(id, (each) => ({ ...each, archived })) });
 
 /** Adds one under its own id, `after` the one it copies, else first. */
-export const addSchedule = ({ id, name, on, when, start, same, limit = 0, decide = 0 }: Schedule, after?: string) =>
+export const addSchedule = ({ id, name, on, when, start, same, next, limit = 0, decide = 0 }: Schedule, after?: string) =>
   act({
     args: ["add", JSON.stringify({ id, name, on, when, start, same, limit, decide }), ...(after ? ["--after", after] : [])],
-    change: (now) => (now.some((each) => each.id === id) ? now : now.toSpliced(after ? now.findIndex((each) => each.id === after) + 1 : 0, 0, { id, name, on, when, start, same, limit, decide, next: on ? firstRun(when) : null, runs: [] })),
+    change: (now) => (now.some((each) => each.id === id) ? now : now.toSpliced(after ? now.findIndex((each) => each.id === after) + 1 : 0, 0, { id, name, on, when, start, same, limit, decide, next: on ? next : null, runs: [] })),
   });
 
 let typing: ReturnType<typeof setTimeout> | undefined;
@@ -128,14 +127,14 @@ export function editSchedule(id: string, change: Partial<Given>, typed = false):
   pending.push({
     args: ["edit", id, JSON.stringify(given)],
     edit: { id, given },
-    change: swap(id, (each) => ({ ...each, ...given, name: given.name || each.name, next: given.when && each.on ? firstRun(given.when) : each.next })),
+    change: swap(id, (each) => ({ ...each, ...given, name: given.name || each.name })),
   });
   draw({ failed: null });
   clearTimeout(typing);
   if (typed) typing = setTimeout(pump, 400);
   else pump();
 }
-export const setScheduleOn = (id: string, on: boolean) => act({ args: [on ? "on" : "off", id], change: swap(id, (each) => ({ ...each, on, next: on ? (each.next ?? firstRun(each.when)) : null, archived: on ? false : each.archived })) });
+export const setScheduleOn = (id: string, on: boolean) => act({ args: [on ? "on" : "off", id], change: swap(id, (each) => ({ ...each, on, next: on ? each.next : null, archived: on ? false : each.archived })) });
 /** Shown as started till Rust says which chat it's in. */
 export function runSchedule(id: string): void {
   const at = Date.now();

@@ -7,7 +7,7 @@ import { SidebarError, SidebarSpinner } from "../icons/sidebar";
 import { Clock } from "../icons/source";
 import { type SessionRow, statusWords } from "../sidebar/words";
 import { peek } from "../../../shared/markdown";
-import { atWords, endWords, firstRun, flagValue, runWords, SCHEDULE_STARTERS } from "../../../shared/scheduled";
+import { atWords, endWords, flagValue, runWords, SCHEDULE_STARTERS } from "../../../shared/scheduled";
 import type { Schedule, ScheduleRun } from "../../../shared/schedules";
 
 /* What a schedule and its runs are at, in plain words, from what Rust keeps of them and their chats' rows. */
@@ -62,8 +62,8 @@ export function stateOf(schedule: Schedule, ran: Ran[], now: number): State {
   if (!schedule.on || schedule.archived) return { kind: "paused", words: "Paused" };
   if (last?.end === "failed") return { kind: "failed", words: "Failed" };
   if (last?.end === "missed" && last.run.note !== "working") return { kind: "missed", words: last.run.note === "asleep" ? "Missed while asleep" : "Missed" };
-  const next = schedule.next ?? firstRun(schedule.when, now);
-  return { kind: "next", words: next === null ? "No run ahead" : `${ran.length ? "Next" : "First"} run ${atWords(next, now)}` };
+  // Null for the moment Rust takes to say it, once turned on.
+  return { kind: "next", words: schedule.next === null ? "" : `${ran.length ? "Next" : "First"} run ${atWords(schedule.next, now)}` };
 }
 
 const Spin = () => (
