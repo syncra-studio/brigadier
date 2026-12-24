@@ -7,6 +7,7 @@ import { openLink } from "../../browser/links";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, type PeerRef, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
 import { changeWords, type Item, leftWords, MORNING_WORDS, morningTally } from "../../../../app/shared/thread";
+import { PICTURE_HIGH } from "../../../../app/shared/markdown";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { lists } from "../../mac/mac";
 import { useThreadSession } from "../session-context";
@@ -311,7 +312,7 @@ export function PeerRow({ item }: { item: Peer }) {
 
 const st = StyleSheet.create({
   // A made image's place: 400 wide at most, square, as the desktop's max-w-100.
-  picture: { width: "100%", maxWidth: space(100), aspectRatio: 1, borderRadius: radius.image, backgroundColor: color.fill },
+  picture: { width: "100%", maxWidth: PICTURE_HIGH, aspectRatio: 1, borderRadius: radius.image, backgroundColor: color.fill },
   // What the night's agent saw, three side by side at most, each over its line.
   seen: { flexDirection: "row", gap: space(2) },
   shot: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.row, borderWidth: 1, borderColor: color.divider, backgroundColor: color.background },

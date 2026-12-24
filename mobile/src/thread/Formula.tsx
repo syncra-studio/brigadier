@@ -1,11 +1,14 @@
 // A reply's formulas, as the desktop's thread/math.tsx: drawn, in the text's colour and at KaTeX's size next to it, or
 // as they were written when they can't be.
-import { type ReactNode, useContext, useMemo } from "react";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import { ScrollView, type StyleProp, StyleSheet, Text, type TextProps, type TextStyle, useWindowDimensions, View } from "react-native";
 import { SvgAst } from "react-native-svg";
+import { copyWords } from "../../../app/shared/code";
 import { textOf } from "../../../app/shared/markdown";
 import { displaySource, mathOf } from "../../../app/shared/math";
-import { color, mono, space } from "../theme";
+import { CopyButton } from "../Button";
+import { color, mono, space, touch } from "../theme";
+import { Cut, Full, FullButton, HIGH } from "./Full";
 import { Depth, elements, holdsLink, Look, tagOf } from "./markdown-tree";
 import { drawTex, type Drawn } from "./tex";
 
@@ -76,24 +79,33 @@ export function Formula({ tex, source, plain }: { tex: string; source: string; p
   );
 }
 
-/** One on a line of its own, sideways when wider than the screen. */
+/** One on a line of its own, sideways when wider than the screen, a tall one cut. */
 export function DisplayFormula({ tex, live }: { tex: string; live: boolean }) {
   const { scale, emOf } = useEm();
+  const [big, setBig] = useState(false);
   const drawn = useMemo(() => (live ? null : drawTex(tex, true)), [tex, live]);
   if (live) return <View style={st.display}><Text style={st.coming}>Writing the formula</Text></View>;
   if (!drawn) return <Text style={st.source} selectable>{displaySource(tex)}</Text>;
-  return (
+  const em = emOf(drawn, false) * scale;
+  const formula = (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.display}>
       <View accessible accessibilityRole="image" accessibilityLabel={displaySource(tex)}>
-        <Picture drawn={drawn} em={emOf(drawn, false) * scale} />
+        <Picture drawn={drawn} em={em} />
       </View>
     </ScrollView>
+  );
+  return (
+    <>
+      <Cut tall={drawn.height * em > HIGH} foot={(cut) => cut && <View style={st.foot}><FullButton onPress={() => setBig(true)} /></View>}>{formula}</Cut>
+      {big ? <Full title="Formula" tools={<CopyButton text={displaySource(tex)} copied={copyWords(true)} size="bar" />} onClose={() => setBig(false)}>{formula}</Full> : null}
+    </>
   );
 }
 
 const st = StyleSheet.create({
   // The room a short one takes, the same while it's written.
   display: { minWidth: "100%", minHeight: space(12), paddingVertical: space(1), alignItems: "center", justifyContent: "center" },
+  foot: { alignItems: "flex-end", justifyContent: "center", height: touch },
   coming: { fontSize: 13, color: color.mutedForeground },
   source: { fontSize: 15, lineHeight: 20, fontFamily: mono, color: color.chatForeground },
 });

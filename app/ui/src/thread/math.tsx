@@ -66,7 +66,7 @@ export function Formula({ tex, source, keep }: { tex: string; source?: string; k
   if (!display) return formula;
   return (
     <div className="formula-frame">
-      <Fold keep={keep} corner={<FullView title="Formula"><div className="markdown min-h-0 flex-1 overflow-auto px-5 pb-5"><div className="formula">{formula}</div></div></FullView>}>
+      <Fold keep={keep} tools={<FullView title="Formula"><div className="markdown min-h-0 flex-1 overflow-auto px-5 pb-5"><div className="formula">{formula}</div></div></FullView>}>
         <div className="formula">{formula}</div>
       </Fold>
     </div>
