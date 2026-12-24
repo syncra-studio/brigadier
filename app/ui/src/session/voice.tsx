@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { showToast } from "../components/toast";
 import { ask } from "../daemon";
 import { base64 } from "./files";
-import { type Heard, type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W, type VoiceModel } from "../../../shared/session/voice";
+import { clipSettled, followModel, type Heard, micStep, type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W, type VoiceModel } from "../../../shared/session/voice";
 
 const BARS = 200;
 /** How often a bar is added, and how far the wave glides meanwhile: a bar and its gap. */
@@ -82,23 +82,15 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
     const mine = ++turn.current;
     void call<Heard>(VOICE.transcribe(clip.current ?? "")).then((heard) => {
       if (!live.current || mine !== turn.current) return;
-      if (heard.ok) {
-        clip.current = null;
-        setMode("idle");
-        // Silence puts nothing in and says nothing.
-        if (heard.text) onText(heard.text);
-        const next = then.current;
-        then.current = undefined;
-        // After the field has taken the words.
-        if (next && (heard.text || !empty)) setTimeout(next);
-      } else if ("missing" in heard && heard.missing) {
-        clip.current = null;
-        then.current = undefined;
-        setMode("asking");
-      } else {
-        setError(heard.error ?? null);
-        setMode("failed");
-      }
+      const { mode, text, goes } = clipSettled(heard, empty);
+      setMode(mode);
+      if (mode === "failed") return setError(heard.error ?? null);
+      clip.current = null;
+      if (text) onText(text);
+      const next = then.current;
+      then.current = undefined;
+      // After the field has taken the words.
+      if (next && goes) setTimeout(next);
     });
   };
   const finish = async (andThen?: () => void) => {
@@ -140,17 +132,11 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
   // The model's download, shown in the bar until it's whole; the mic is then ready for a tap.
   const getting = () => {
     setMode("getting");
-    const tick = () =>
-      void call<VoiceModel>(VOICE.status).then((model) => {
-        if (!live.current) return;
-        if (model.ok && model.state === "downloading") {
-          setPct(Math.floor((model.done / model.size) * 100));
-          return void setTimeout(tick, 500);
-        }
-        setMode((was) => (was === "getting" ? "idle" : was));
-        if (!model.ok || model.state === "failed") showToast(model.error ?? W.failed, { tone: "error" });
-      });
-    tick();
+    void followModel(() => call<VoiceModel>(VOICE.status), () => live.current, setPct, 500).then((model) => {
+      if (!model) return;
+      setMode((was) => (was === "getting" ? "idle" : was));
+      if (!model.ok || model.state === "failed") showToast(model.error ?? W.failed, { tone: "error" });
+    });
   };
   const tap = async () => {
     // One start at a time: a second tap or shortcut while the mic opens is dropped.
@@ -158,10 +144,11 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
     opening.current = true;
     const model = await call<VoiceModel>(VOICE.status);
     if (!live.current || !opening.current) return;
-    if (model.ok && model.state === "ready") return void record();
+    const step = model.ok && micStep(model);
+    if (step === "recording") return void record();
     opening.current = false;
-    if (!model.ok) return void (setMode("idle"), showToast(model.error ?? W.failed, { tone: "error" }));
-    if (model.state === "downloading") return getting();
+    if (!step) return void (setMode("idle"), showToast(model.error ?? W.failed, { tone: "error" }));
+    if (step === "getting") return getting();
     setMode("asking");
   };
 

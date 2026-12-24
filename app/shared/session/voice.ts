@@ -22,6 +22,27 @@ export const VOICE = {
  */
 export type Recording = "idle" | "asking" | "getting" | "recording" | "turning" | "failed";
 
+/** What a tap on the mic does, by the model's `status`: record, follow its download, or ask to download it. */
+export const micStep = (model: VoiceModel): "recording" | "getting" | "asking" => (model.state === "ready" ? "recording" : model.state === "downloading" ? "getting" : "asking");
+
+/**
+ * What a clip's answer leaves: the mic's next state, the words to put in, and whether ↑'s send goes. Silence puts nothing
+ * in and says nothing; a failed clip is kept, with its send, for Retry; the rest let both go.
+ */
+export const clipSettled = (heard: Heard, empty: boolean): { mode: Recording; text: string; goes: boolean } =>
+  heard.ok ? { mode: "idle", text: heard.text, goes: Boolean(heard.text) || !empty } : { mode: heard.missing ? "asking" : "failed", text: "", goes: false };
+
+/** Follows the model's download, asking every `every` ms: the answer it ended on, or null once `live` is false. */
+export async function followModel<T extends VoiceModel | { ok: false }>(status: () => Promise<T>, live: () => boolean, onPct: (pct: number) => void, every: number): Promise<T | null> {
+  for (;;) {
+    const model = await status();
+    if (!live()) return null;
+    if (!model.ok || model.state !== "downloading") return model;
+    onPct(Math.floor((model.done / model.size) * 100));
+    await new Promise((done) => setTimeout(done, every));
+  }
+}
+
 /** A clip's limit, a guard with nothing shown for it [D152, D163]. */
 export const VOICE_LIMIT_MS = 5 * 60_000;
 

@@ -420,7 +420,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   ) : worker ? null : (
     level.confirm
   );
-  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: !held && blocked === undefined ? () => (tap(), submit(false)) : undefined, style: st.waits });
+  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: !held && blocked === undefined ? () => (tap(), submit(false)) : undefined });
   const [mic, under] = [voice.mic, useUnderSheet()];
   // Nothing to send: the mic alone at the end, no greyed Send; Send comes with the words, the mic just left of it [D164].
   const send = state === "send" && blank ? null : (
@@ -442,7 +442,6 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   return (
     <View onLayout={(e) => { const h = e.nativeEvent.layout.height; if (h) onHeight?.(h); }}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>
-        {voice.notice}
         {toLost.map((lost) => <LostTo key={lost.cid} lost={lost} editable={empty} onEdit={toEdit} onAgain={toAgain} onDiscard={toDiscard} />)}
         {!cards && menu?.kind === "/" ? (
           <Commands key={menu.from} id={id} listed={listed} extra={extra} query={menu.query} onPick={pickCommand} onErase={() => (replace(menu.kind), setMenu({ ...menu, query: "" }))} />
