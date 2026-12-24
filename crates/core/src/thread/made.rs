@@ -283,6 +283,23 @@ impl Thread {
         out
     }
 
+    /// The files a step of the subagent at row `at` changed, never their diffs: its turn counts
+    /// them with its own.
+    pub(super) fn sub_changed(&mut self, at: usize, item: &Value) {
+        let row = &mut self.items[at];
+        let id = [&row["id"], &item["id"]].map(|v| v.as_str().unwrap_or(""));
+        let id = id.join(":");
+        let files: Vec<Value> = list(&item["changes"])
+            .map(|c| json!({"path": c["path"], "change": c["change"], "added": c["added"], "removed": c["removed"]}))
+            .collect();
+        let mut log = row["log"].as_array_mut().into_iter().flatten();
+        if let Some(step) = log.find(|s| s["id"] == id.as_str())
+            && !files.is_empty()
+        {
+            step["changes"] = files.into();
+        }
+    }
+
     /// A settled turn's results, changes and sources, put on it; `last`: its answer's place in `rows`.
     pub(super) fn made(&mut self, o: &Open, rows: &[usize], last: Option<usize>) {
         // Its reply as it reads: a drawing parts it into rows, a step ends it.

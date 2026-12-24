@@ -149,6 +149,7 @@ impl Thread {
             "tool_done" => {
                 if let Some(parent) = item["parent"].as_str() {
                     if let Some(at) = self.row_of(&turn, parent) {
+                        self.sub_changed(at, item);
                         self.sub_done(at, item, ts);
                     }
                     return;
