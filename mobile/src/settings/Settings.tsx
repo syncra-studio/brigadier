@@ -11,6 +11,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
 import { haptic } from "../haptics";
+import { useDown } from "../compose/Live";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
@@ -36,6 +37,8 @@ import { focus, macNow, ways } from "../link";
 import { Input, Live } from "../kit";
 import { Skeleton } from "../Loader";
 import { ComputerArt } from "../mac/Computer";
+import type { Paired } from "../mac/Drawer";
+import type { Mac } from "../../modules/link";
 import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity";
 
 export type At =
@@ -44,6 +47,7 @@ export type At =
   | { page: "agent"; name: string }
   | { page: "project"; id: string };
 export type Go = (at: At) => void;
+type Connection = { paired: Paired; onConnect: (mac: Mac) => void };
 
 /** iOS Settings' order [D52]: the most used first, the rarely used lower, each group under a small heading [D122]. */
 const HEADINGS = ["Everyday", "How agents work", "On this computer"];
@@ -77,7 +81,7 @@ const tile = (Icon: (props: { width: number; height: number; color: string }) =>
 const EDGELESS = { top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" } as const;
 
 /** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
-export function Settings({ computers, at = { page: "home" }, mac, inner, go }: { computers: Record<string, string>; at?: At; mac?: string; inner?: boolean; go: Go }) {
+export function Settings({ computers, at = { page: "home" }, mac, inner, go, ...connection }: Connection & { computers: Record<string, string>; at?: At; mac?: string; inner?: boolean; go: Go }) {
   const [ready, setReady] = useState(Boolean(inner));
   // Before the first paint, so the page slides in with its rows, not empty and then filled [D91].
   useLayoutEffect(() => {
@@ -101,7 +105,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
         <Pushed.Provider value>
         <PageTitle.Provider value={setTitle}>
         <Found.Provider value={"row" in at ? at.row : undefined}>
-        {at.page === "home" ? <Home computers={computers} go={go} /> : null}
+        {at.page === "home" ? <Home computers={computers} go={go} {...connection} /> : null}
         {at.page === "general" ? <General /> : null}
         {at.page === "notifications" ? <Notifications /> : null}
         {at.page === "permissions" ? <Permissions /> : null}
@@ -130,7 +134,7 @@ const choose = (label: string, value: string, options: { value: string; label: s
   });
 
 /** The pages, once the Mac has read its settings; else its words alone. */
-function Home({ computers, go }: { computers: Record<string, string>; go: Go }) {
+function Home({ computers, go, paired, onConnect }: Connection & { computers: Record<string, string>; go: Go }) {
   const [pk, setPk] = useState(macNow);
   const { run } = forMac(pk);
   const [off, setOff] = useState<string | null | undefined>(() => keptOf(pk) ? null : undefined);
@@ -145,6 +149,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   const now = useSyncExternalStore(settings.subscribe, settings.get);
   const { projects } = useSyncExternalStore(lists.subscribe, lists.get);
   const via = useSyncExternalStore(ways.subscribe, ways.get)[pk]?.via;
+  const down = useDown("settings", pk, paired, onConnect);
   const { agents, accounts } = useProviders();
   // Each page's line: how it stands now, from what the phone already has; none where it would need its own read [D122].
   const awake = KEEP_AWAKE.find((each) => each.value === now?.awake)?.label;
@@ -214,7 +219,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
       title="Settings"
       line={several ? undefined : "The computer these settings are on."}
       // Whose settings these are, as the pairing stills draw a computer; with several, Change computer picks [D61 D122].
-      hero={{ art: <ComputerArt name={name} size={110} />, title: name, live: via ? <Live center tone="ready" words={`${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}`} /> : undefined }}
+      hero={{ art: <ComputerArt name={name} size={110} />, title: name, live: down ?? (via ? <Live center tone="ready" words={`${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}`} /> : undefined) }}
       actions={several ? <DialogButton title="Change computer" Icon={ChevronUpDown} variant="soft" size="sm" onPress={choose("Computer", pk, Object.entries(computers).map(([value, label]) => ({ value, label })), pick)} /> : undefined}
     >
       {/* No `value`: handed back a beat late, it swaps letters typed fast. */}
