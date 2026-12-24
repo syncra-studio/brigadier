@@ -12,6 +12,7 @@ import { drawable, ImageWords, InLink, ReplyImage, ReplyVideo, Streaming } from 
 import { Check, Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
 import { CodeBlock } from "./code";
 import { Diagram } from "./diagram";
+import { LinkCard } from "./link-card";
 import { Formula, FormulaComing } from "./math";
 import { Draft, MessageCard, MessageFrame, WritingCard } from "./reply-cards";
 import { linkPath, pathOf } from "../../../shared/markdown";
@@ -195,7 +196,8 @@ function Anchor({ href, chip, ...link }: { href?: string; chip?: (n: number) => 
     );
   const pr = href && pastedRef(href);
   if (pr) return <PrHoverCard refName={pr}><a href={href} target="_blank" rel="noreferrer" {...link} /></PrHoverCard>;
-  if (!href || /^(https?:|mailto:|#|\/\/)/i.test(href)) return <a href={href} target="_blank" rel="noreferrer" {...link} />;
+  if (href && /^https?:/i.test(href)) return <LinkCard href={href}><a href={href} target="_blank" rel="noreferrer" {...link} /></LinkCard>;
+  if (!href || /^(mailto:|#|\/\/)/i.test(href)) return <a href={href} target="_blank" rel="noreferrer" {...link} />;
   // A link to a file the session doesn't know is its words, not a link's blue: nothing here navigates to one.
   return <RefWord word={linkPath(href)} label={link.children} plain={<>{link.children}</>} />;
 }

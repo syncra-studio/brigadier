@@ -4,6 +4,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { APPROVAL_WORDS, ASKED, askWords, grantTip, moreWaiting, type ApprovalDecision, type PendingApproval } from "../../../../shared/cards";
 import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, Sparkle } from "../../icons";
 import { MentionedWorker, openWorker } from "../../workers/live";
+import { CodeFile, QUIET } from "../../thread/code-tools";
+import { CopyButton } from "../copy-button";
 import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
 import { Kbd } from "../kbd";
@@ -70,7 +72,20 @@ export function describe(approval: PendingApproval): Shown {
         ),
       };
     case "plan":
-      return { ...words, icon: <Sparkle />, body: prose };
+      return {
+        ...words,
+        icon: <Sparkle />,
+        // One still being reviewed or changed isn't the plan to keep yet.
+        body: body && !approval.review && !approval.revising ? (
+          <div className="group/code relative">
+            {prose}
+            <div className="absolute end-4 top-1 flex rounded-icon-button bg-code-surface">
+              <CodeFile code={body} name="Plan.md" size="icon-xs" />
+              <CopyButton text={body} size="icon-xs" className={QUIET} />
+            </div>
+          </div>
+        ) : prose,
+      };
     case "message":
       return { ...words, icon: <Sparkle />, body: prose };
     case "browser":

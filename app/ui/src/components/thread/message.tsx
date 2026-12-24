@@ -4,6 +4,7 @@ import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
 import { barBox, columnsAt, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
 import type { RewindOffer } from "./rewind";
 import { useKept } from "../../thread/kept";
+import { LinkTurn } from "../../thread/link-card";
 import { Markdown } from "../../thread/markdown";
 import { copiedReply } from "../../../../shared/markdown";
 import { type Attachment, AttachmentsContext, ChipNumbers } from "../composer/attachments";
@@ -278,7 +279,7 @@ export function AssistantMessage({
 }) {
   return (
     <div className="group/answer flex flex-col gap-1.5">
-      <div data-chat className="text-chat wrap-break-word text-chat-foreground">{children}</div>
+      <div data-chat className="text-chat wrap-break-word text-chat-foreground"><LinkTurn value={turn}>{children}</LinkTurn></div>
       {final && <AnswerMarks id={id} text={text} time={time} turn={turn} fork={fork} older={older} />}
     </div>
   );
