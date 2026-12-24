@@ -23,7 +23,7 @@ What you give
           the axis is made, from 0. For another range: { from: 40, to: 80, ticks: 4 }. Either may be a function that gives it anew.
   draw(c) returns the SVG; it runs again for each width, pointed place and chart.draw()
   words   how a value is written on the axis; label  the chart in a sentence, for those who can't see it
-  tip(i)  the HTML shown while place i is pointed at; right, left  room at the sides, for names; height, 240 if none
+  tip(i)  the HTML shown while place i is pointed at; right, left  room at the sides, for names; height, 200 if none
 What c has
   c.x(i) c.y(value)       where a place and a value are; c.along(n)  where a number lies on an x of numbers
   c.line(list)  c.area(list, base)       paths; null in a list leaves a gap; base, a list, for stacked areas
@@ -36,11 +36,12 @@ Which
 - Over time: a line, its area pale under one line. Few periods or sums: bars. Ranking, or long names: HTML bars, a line each:
     <div class="row" style="flex-wrap: nowrap"><span style="width: 6em">Paris</span><div style="flex: 1"><i class="bg-1" data-ease style="width: 64%"></i></div><b class="num">310</b></div>
 - Parts of a whole: one bar cut in parts, with the names and shares on it or under it. A ring only for two or three parts.
-- Two measures of different size: two charts one above the other, never two scales on one.
+- Two measures of different size: two charts side by side in .columns, never two scales on one.
+- Two ways to cut it, such as by month and by region: one chart that shows both, or tabs. Not one chart under another.
 - One number and its way there: .stat with a small line, no axes: a plain <svg> with a path.
 
 Look
-- The finding first: a .stat big or a short sentence over the chart, such as "Up 34% since January". Then the chart, as wide as
+- The finding first: a .stat or a short sentence over the chart, such as "Up 34% since January". Then the chart, as wide as
   the page.
 - Colour the series that matters 1, the others "rest". Real equals take 1, 2, 3, 4; over four, group them or draw small ones
   side by side.

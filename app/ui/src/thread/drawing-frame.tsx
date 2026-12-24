@@ -12,17 +12,14 @@ const START_MS = 10_000;
 const SPOKEN_START_MS = 30_000;
 
 const SIZES = "drawing-sizes";
-/** What a page filled in, and its height and width, by drawing: a frame that comes back starts from them, the sizes also after a restart. */
+/** What a page filled in, and its height, by drawing: a frame that comes back starts from them, the heights also after a restart. */
 const states = new Map<string, string>();
-const sizes = new Map<string, { px: number; wide: boolean }>(Object.entries(JSON.parse(localStorage.getItem(SIZES) ?? "{}")));
+const sizes = new Map<string, { px: number }>(Object.entries(JSON.parse(localStorage.getItem(SIZES) ?? "{}")));
 function keep<T>(map: Map<string, T>, key: string, value: T) {
   map.delete(key);
   map.set(key, value);
   if (map.size > 200) map.delete(map.keys().next().value!);
 }
-
-/** Whether a page last asked for the whole column. */
-export const wideOf = (keptBy: string) => sizes.get(keptBy)?.wide ?? false;
 
 /** Where a drawing will be, from its first moment on: quiet, as high as most are. */
 export const Room = ({ words = D.making, fill }: { words?: string; fill?: boolean }) => (
@@ -114,7 +111,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
       else {
         // Grown by what the user does in it: it stays under their pointer, as a row they open does.
         if (said.px !== height && document.activeElement === ref.current) hold();
-        keep(sizes, keptBy, { px: said.px, wide: said.wide });
+        keep(sizes, keptBy, { px: said.px });
         localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries(sizes)));
         setHeight(said.px);
       }

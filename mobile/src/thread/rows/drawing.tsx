@@ -16,7 +16,7 @@ import { macNow } from "../../link";
 import { lists } from "../../mac/mac";
 import { refusal } from "../../powers/powers";
 import { settings } from "../../settings/state";
-import { color, container, fontWeight, space, text } from "../../theme";
+import { color, fontWeight, space, text } from "../../theme";
 import { DrawingPage, heightOf, Room, tell } from "../drawing-page";
 import { usePicture } from "../Image";
 import { useThreadSession } from "../session-context";
@@ -154,7 +154,7 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
     );
   } else if (!able && !item.inherited) foot = <Text style={s.small}>{D.reconnect}</Text>;
   return (
-    <Card style={{ width: "100%", maxWidth: container.cardNarrow }}>
+    <Card style={{ width: "100%" }}>
       <View style={d.box}>
         <Text accessibilityRole="header" style={d.boxTitle}>{title}</Text>
         {shown}

@@ -1,7 +1,9 @@
 FORMS IN A DRAWING
 
 brigadier draw start "Book a table" --ask "Book it": the app puts a button with those words, and Skip, under your page.
-A plain form stays plain. It is a narrow card; class="full" on any part makes it as wide as the reply, for pictures.
+A plain form stays plain: the questions, straight in a <form>. The kit puts them side by side over the whole width and one
+above the other when narrow. A <div>, a heading or choices with a line about each take a whole line. Two of about the same
+height after each other leave no hole. Ask only what you can't find out or guess: three to six questions.
 
 Fields
   <label class="field"><span>Name <small>As on the card</small></span><input name="name"></label>    words left, for short ones
@@ -15,8 +17,9 @@ One of several
       <label><input type="radio" name="beds" value="double" checked>Double</label>
       <label><input type="radio" name="beds" value="twin">Twin</label>
     </div></fieldset>
-  Choices with a line about each:
+  Choices with a line about each, side by side by themselves:
     <label class="choice"><input type="radio" name="when" value="today"><span><b>Today</b><small>Live by six.</small></span></label>
+  With a picture: <img> first inside the label, and it lies over the words (brigadier draw help pictures).
   Plain ones: written as a tick, with type="radio".
   Each group sits in a <fieldset>, the question its <legend>. To choose several: type="checkbox", one name;
   required on the first asks for at least one.

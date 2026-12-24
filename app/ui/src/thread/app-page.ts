@@ -259,7 +259,7 @@ export function speakWith({ frame, session, card, onLarge, onlyInline, onStopped
       const { height } = params;
       // Large, it fills the window whatever it says.
       if (method !== "ui/notifications/size-changed" || mode !== "inline" || typeof height !== "number" || !(height > 0)) return null;
-      return { type: "height", px: Math.min(Math.ceil(height), MOST_HEIGHT), wide: false };
+      return { type: "height", px: Math.min(Math.ceil(height), MOST_HEIGHT) };
     },
     theme: (theme: DrawTheme) => note("ui/notifications/host-context-changed", look(theme)),
     /** It went large, or back. */

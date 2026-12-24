@@ -5,7 +5,6 @@ import { useAnswering } from "../../../shared/draw-answer";
 import { liveLine } from "../../../shared/session/turn";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
-import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { viewImage } from "../components/image-viewer";
@@ -16,7 +15,7 @@ import { daemonRun, failure } from "../session/composer";
 import { sendMessage, useOnItsWay } from "../session/sent";
 import { useSettings } from "../settings/api";
 import { AnsweredCard } from "./drawing-answer";
-import { DrawingFrame, pressedIn, Room, tell, wideOf } from "./drawing-frame";
+import { DrawingFrame, pressedIn, Room, tell } from "./drawing-frame";
 import type { Item } from "./item";
 import { KeptHold } from "./kept";
 
@@ -66,7 +65,6 @@ export function DrawingRow({ item }: Row) {
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
   const src = `mockup://${session}/${drawing}/${rev}`;
-  const [wide, setWide] = useState(() => wideOf(key));
   const [large, setLarge] = useState(false);
   const hold = useContext(KeptHold);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -94,7 +92,6 @@ export function DrawingRow({ item }: Row) {
   };
   const onSaid = (said: FromPage) => {
     if (said.type === "error") fail(said.message);
-    else if (said.type === "height") setWide(said.wide);
     else if (said.type === "values") {
       setFilled({ rev, values: said.values, valid: said.valid });
       if (said.valid) setMissing(false);
@@ -151,7 +148,7 @@ export function DrawingRow({ item }: Row) {
     );
   }
   return (
-    <div ref={box} tabIndex={-1} role="group" aria-label={title} className={cx("group/drawing min-w-0 outline-none", !wide && "max-w-card-narrow")}>
+    <div ref={box} tabIndex={-1} role="group" aria-label={title} className="group/drawing min-w-0 outline-none">
       <SettingsCard padded split={false}>
         <div className="flex items-start gap-4">
           <h4 className="min-w-0 flex-1 text-base font-medium wrap-anywhere">{title}</h4>

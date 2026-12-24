@@ -7,13 +7,12 @@ drawing for its own question: the kit gives you parts and behaviours, never a fi
 
 Draw when seeing or trying it beats reading it:
 - how something works, a timeline, a map of parts, a chart
-- pictures to browse, compare or choose from, when there are more than three
-- a tool with numbers to change, such as a calculator
-- a comparison worth sorting, or a form: several answers, or one from a few choices
+- more than three pictures to browse, compare or choose from
+- numbers to play with, a comparison, or a form: several answers, or one from a few choices
 
 Don't draw a short answer, prose, a list or a small plain table: write it in the reply. One open question: just ask it.
 One to three pictures only to look at: ![name](/full/path.png) in the reply.
-Never draw for decoration. One drawing answers one question: leave out the rest.
+One drawing answers one question: leave out the rest.
 
 2. THE STEPS
 
@@ -28,28 +27,30 @@ Never draw for decoration. One drawing answers one question: leave out the rest.
    brigadier draw help screens    a mockup or preview of a product's screen
 3) Write your HTML to the file.
 4) Show:    brigadier draw show d1 --text "Monthly cost of a car loan, 489 for 25,000 over 5 years"
-   --text says in one or two sentences what it shows, for places that can't draw. Show answers with script errors, what
-   sticks out, and a picture of the page wide and narrow. Look at both pictures, fix what is weak in the same file and
-   show again. An answered form can't change.
+   --text says in one or two sentences what it shows, for places that can't draw. Show measures the page at both widths and tells
+   what is wrong with it: errors, too high, an empty side, what sticks out. It also gives a picture of each. Look at both,
+   fix what is weak in the same file and show again. An answered form can't change.
 
 3. COMPOSE IT
 
-- Decide the one thing the user should see first. Give it most of the room and the most contrast. The rest is smaller
-  and quieter around it. If everything is the same size, nothing was decided.
-- Three sizes of words are enough: one big number or heading, plain words, small grey notes. Weight and grey make the
-  order, not boxes and lines.
+It is a part of the reply, not a page of its own: as wide as the reply, about 400 px high there (736 px wide) and 600 on a
+phone (320 px). Show tells you past 480 and 640.
+
+- Decide the one thing the user should see first, and give it the most room. The rest is smaller and quieter around it.
+- Use the whole width: controls beside each other, words beside their picture, two to four short parts in a row, folding when
+  narrow. Nothing alone on a line that needs half of it, no empty side, and equal parts are equally high.
+- Too much for that height? Leave out what the question doesn't need. Then put more of the same sideways (data-snap), other
+  views of it behind tabs, and what only some want in <details><summary>. Never smaller words, never a box that scrolls down.
+- One line for each thing compared, with its number and its bar on that line. A table of the same numbers under a chart says
+  them twice: pick one.
+- Quiet, like the words around it: weight and grey make the order, one number is a little bigger if it is the answer. No box
+  around the whole or in another, no icon or badge for looks. Colour only for what it means: one thing blue, all else grey.
 - Put names on the thing itself: at the end of a line, on a part of a diagram. A legend is the second choice.
-- Fill the width with what is worth looking at: a chart, a diagram, pictures, a wide table. Fields, short words and
-  single numbers keep their own width: don't stretch them, put them side by side or beside the main thing.
-- Few controls: only those that change the answer, one to three. Start them on the user's own numbers or the likeliest
-  ones, so the first look already answers. A number to play with is a slider, and the answer moves with it; a field is
-  for one the user knows exactly.
-- Show little, keep more behind a press or a tip: a part of a diagram that explains itself, a row that opens.
-- Space separates better than borders. One box at the most around what belongs together, never a box in a box.
-- Choose the form from the content. Change over time is a line. A few things compared are side by side.
-- How something works is a picture: its parts, each in one place, and all that happens drawn between them or on them, in
-  order, with two to six words on each step. Numbered sentences are prose, also with an arrow among them: they go in the
-  reply. Cover the sentences: what is left must still tell it.
+- Few controls, one to three, each changing the answer. Start them on the user's own numbers or the likeliest ones, so the
+  first look already answers. A number to play with is a slider; a field is for one the user knows exactly.
+- How something works is a picture: its parts, each in one place, and what happens drawn between them, in order, with two to
+  six words on each step. It runs across when wide, and more about a step comes at a press. Numbered sentences are prose:
+  they go in the reply.
 
 4. RULES
 
@@ -59,16 +60,16 @@ Never draw for decoration. One drawing answers one question: leave out the rest.
   file. Draw with SVG or HTML, not canvas.
 - Colours only by the classes below or the theme's variables, never your own (#fff, red, rgb), so dark and light both
   work. The one exception is inside a .screen. Set no font and no page background. Add no shadow or gradient.
-- The app shows the title: don't write it in the page. In the reply, say the conclusion in a sentence or two and repeat
-  neither the title nor what the drawing shows.
+- The app shows the title: don't write it in the page. The reply beside it is one or two sentences with only what the drawing
+  doesn't say: what you conclude, what you assumed. Not its numbers or steps, nor how to use it.
 - No Send, Submit or Skip button: the app has them. No button for a larger view either.
 - It must fit any width from 320 to 736 px, nothing cut off, and up to 1100 in the large view: no fixed width above
-  280 px. The page grows as tall as it needs: no vh, no position: fixed, no box that scrolls up and down.
-- Every control has a <label>, every button words or an aria-label, every SVG role="img" and an aria-label.
-- All of it works by keyboard: real <button> and <input>, no clickable div.
+  280 px, no vh, no position: fixed.
+- Every control has a <label>, every button words or an aria-label, every SVG role="img" and an aria-label. Real <button> and
+  <input>, no clickable div, so all of it works by keyboard.
 - A script that moves things by itself checks matchMedia("(prefers-reduced-motion: reduce)").matches and jumps to the end.
 - Never name a script's variable top, location, document or window: the script won't run.
-- Real content from the start, never an empty page. Short plain words. No emoji.
+- Real content from the start. Short plain words. No emoji.
 
 5. WHAT THE KIT GIVES YOU
 
@@ -82,8 +83,8 @@ Words
 
 Layout
   .row      side by side, wraps when narrow; .end pushes a part in it to the right
-  .columns  two halves, one above the other when narrow
-  .grid     small cards, as many side by side as fit
+  .columns  two or three equal parts side by side, one above the other when narrow
+  .grid     more and smaller ones, two or more to a line also when narrow. Both choose how many, so no line is left half empty
   .box      a quiet box around a part
   .scroll   around a big table, to scroll it sideways
   .wide     hidden when narrow; :root[data-narrow] in your CSS is the page under 480 px
@@ -91,7 +92,8 @@ Layout
 Behaviours, for any element
   data-snap="3.3"   a row that scrolls sideways and rests on its parts, with arrows, a fading edge and the next part
                     peeking in. The number is how many show at once: 1.2 for big ones, 3.3 or 5.4 for small ones; half as
-                    many when narrow. A child with a width of its own keeps it. Give the row an aria-label.
+                    many when narrow. A child with a width of its own keeps it. Give the row an aria-label. With
+                    data-rows="2" to "4" it is that many lines high, for many small ones.
   Tabs              <div class="segmented" role="tablist" aria-label="View"><button role="tab" aria-controls="cost">Cost</button>…</div>
                     <section id="cost">…</section>. The kit shows the picked part, hides the others, works by keyboard and
                     keeps the pick. aria-selected="true" starts on another than the first. Parts inside a data-snap row
@@ -115,7 +117,7 @@ Fields
   number there. Other words (25,000 or 5 years) you write yourself, also after your script moves the slider.
 
 Figures and diagrams
-  <div class="stat">Interest <b>4,349</b></div>    class="stat big" for the number that matters most
+  <div class="stat">Interest <b>4,349</b></div>    class="stat big" for the one that is the answer
   <progress value="3" max="10" aria-label="Done"></progress>
   Colours: 1 blue, 2 grey, 3 pink, 4 orange, "rest" a quiet grey. Colour the point, all else "rest".
   .fill-1 to .fill-4, .fill-rest   SVG shapes; .line-1 and so on, SVG lines; .area-1 to .area-4, a pale fill
@@ -141,8 +143,8 @@ Tables
 
 Steps
   <ol class="flow"><li><b>Browser</b><small>Asks for the page</small></li> …</ol>
-    two to four boxes joined by arrows; downwards when narrow
-  <ol class="steps"> with the same li: a list down the page, a dot for each, for five or more
+    two to four boxes joined by arrows; downwards when narrow, so a few words in each
+  <ol class="steps"> with the same li: a list down the page, a dot for each, for five to eight short ones
   aria-current="step" marks where you are.
 
 Theme variables, for your own CSS
@@ -206,8 +208,6 @@ comes again: draw on that event.
 
 8. BEFORE YOU REPLY
 
-- Does the first look answer the question, before anyone presses anything? Is it clear what comes first?
-- Did you look at the wide and the narrow picture? Is anything cut off, crowded, stretched or empty?
+- Does the first look answer the question, before anyone presses anything?
+- Did you look at both pictures? Is anything cut off, crowded, stretched, empty or longer than it must be?
 - Are the numbers right? Work one out by hand. Does each example fit the min and max of its slider?
-- Has every control a label, and does it all work by keyboard?
-- Nothing in the reply that the drawing already says?

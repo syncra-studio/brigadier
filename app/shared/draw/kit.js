@@ -6,6 +6,11 @@
   /** A picture this wide or high opens large at a press; a smaller one, an icon or a logo, is part of what it's in. */
   const OPENS = 120;
   const SKIPPED = ["hidden", "submit", "button", "reset", "image", "file", "password"];
+  /** As high as a page may be before its agent is told, in the chat and on a phone: about one view of the thread. */
+  const MOST_HIGH = [480, 640];
+  /** An empty side this high and wide is told too: a part of the page's width. */
+  const EMPTY_HIGH = 110;
+  const EMPTY_WIDE = 0.36;
   /** The longest a page may take to settle before its height is told, and how long a value glides. */
   const SETTLE_MS = 1200;
   const GLIDE_MS = 250;
@@ -334,7 +339,7 @@
     let svg = typeof where === "string" ? document.querySelector(where) : where;
     if (!svg) throw new Error(`brigadier.chart: nothing in the page matches ${where}`);
     if (!(svg instanceof SVGSVGElement)) svg = svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
-    const high = height ?? (Number(svg.getAttribute("height")) || 240);
+    const high = height ?? (Number(svg.getAttribute("height")) || 200);
     const top = 10;
     const bottom = high - 26;
     let at = null;
@@ -449,9 +454,36 @@
     return { draw: render };
   };
 
+  /** As many columns as fit; of those, the most that leave the last line full or nearly so. */
+  const arrange = () => {
+    for (const el of document.querySelectorAll(".grid, .columns, fieldset:has(> .choice)")) {
+      const count = [...el.children].filter((each) => each.localName !== "legend" && !each.matches(".error") && each.checkVisibility()).length;
+      const { columnGap, width } = getComputedStyle(el);
+      const [least, gap] = [(el.matches(".columns") ? 55 : el.matches(".grid") ? 28 : 38) * 4, parseFloat(columnGap) || 0];
+      const fit = Math.min(8, count, Math.floor((parseFloat(width) + gap) / (least + gap)));
+      if (!(fit > 0)) continue;
+      const hole = (columns) => (columns - (count % columns)) % columns;
+      let best = fit;
+      for (let columns = fit - 1; columns > 1 && columns >= fit / 2; columns -= 1) if (hole(columns) < hole(best)) best = columns;
+      if (el.dataset.columns !== String(best)) el.dataset.columns = best;
+    }
+  };
   /** Makes the page's attributes work, also on parts a script builds later. */
   const wired = new WeakSet();
   const wire = () => {
+    // A row several lines high: its parts stand in columns of that many.
+    for (const row of document.querySelectorAll("[data-snap][data-rows]")) {
+      const parts = [...row.children];
+      if (wired.has(row) || !parts.length) continue;
+      wired.add(row);
+      const lines = Math.max(1, Number(row.dataset.rows) || 1);
+      for (let at = 0; at < parts.length; at += lines) {
+        const column = document.createElement("div");
+        column.className = "stack";
+        column.append(...parts.slice(at, at + lines));
+        row.append(column);
+      }
+    }
     [...document.querySelectorAll("[role=tablist]")].forEach((list, index) => {
       const all = tabsOf(list);
       if (!all.length || (wired.has(list) && all.some((tab) => picked(tab) && tab.tabIndex === 0))) return;
@@ -463,6 +495,50 @@
     document.querySelectorAll("[data-ease]").forEach(easeText);
   };
 
+  /** Where something is drawn: words, pictures, controls, and what has a ground of its own. */
+  const inked = (edge) => {
+    const found = [];
+    const add = ({ left, right, top, bottom, width }) => width && found.push([Math.max(left, edge.left), Math.min(right, edge.right), top, bottom]);
+    for (const el of document.body.querySelectorAll("*")) {
+      if (!el.checkVisibility({ opacityProperty: true })) continue;
+      const { backgroundColor } = getComputedStyle(el);
+      if (el.matches("img, input, select, textarea, button, progress, hr, svg :not(g, defs, defs *)") || !backgroundColor.endsWith(", 0, 0, 0)")) add(el.getBoundingClientRect());
+      for (const node of el.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const box of range.getClientRects()) add(box);
+      }
+    }
+    return found;
+  };
+  /** The page's size and room, where they are not what a chat has room for. */
+  const measure = (edge) => {
+    const most = MOST_HIGH[innerWidth < NARROW ? 1 : 0];
+    const high = Math.ceil(edge.height);
+    if (high > most) console.error(`The page is ${high} px high and may be ${most} at the most. Put more side by side, make it denser, or move what is more of the same behind tabs or into a sideways row`);
+    for (const el of document.body.querySelectorAll("*:not(textarea, select)")) {
+      if (/auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1 && el.checkVisibility()) console.error(`<${el.localName}> scrolls up and down inside the chat. Let it be as high as it is, and show less`);
+    }
+    const ink = inked(edge);
+    const STEP = 6;
+    let run = null;
+    const tellRun = () => {
+      if (run && run.to - run.from >= EMPTY_HIGH) console.error(`From ${run.from} to ${run.to} px down the page its ${run.side} ${Math.round(run.room * 100)}% is empty. Lay the parts there out over the whole width`);
+      run = null;
+    };
+    for (let y = 0; y < edge.height; y += STEP) {
+      const line = ink.filter(([, , top, bottom]) => top <= edge.top + y + STEP && bottom >= edge.top + y);
+      // The room between two parts belongs to what is over it.
+      if (!line.length) continue;
+      const right = (edge.right - Math.max(...line.map((box) => box[1]))) / edge.width;
+      const left = (Math.min(...line.map((box) => box[0])) - edge.left) / edge.width;
+      const [side, room] = right >= left ? ["right", right] : ["left", left];
+      if (room < EMPTY_WIDE || (run && run.side !== side)) tellRun();
+      if (room >= EMPTY_WIDE) run = { side, from: run?.from ?? y, to: y + STEP, room: Math.min(room, run?.room ?? 1) };
+    }
+    tellRun();
+  };
   /** What sticks out of the page or lies on other words, told where the app looks it over. */
   const lookOver = () => {
     const edge = document.body.getBoundingClientRect();
@@ -483,26 +559,31 @@
     const labels = [...document.querySelectorAll("svg text")].slice(0, 200).map((el) => [el, el.getBoundingClientRect()]).filter(([, box]) => box.width);
     const hits = labels.flatMap(([a, one], i) => labels.slice(i + 1).filter(([, two]) => one.left + 1 < two.right && two.left + 1 < one.right && one.top + 3 < two.bottom && two.top + 3 < one.bottom).map(([b]) => `The words "${text(a)}" and "${text(b)}" lie on each other`));
     for (const hit of hits.slice(0, 5)) console.error(hit);
+    measure(edge);
   };
 
   let across = 0;
   const size = () => {
     root.toggleAttribute("data-narrow", innerWidth < NARROW);
     // Out of view it has no height to tell, and before it settles only a wrong one.
-    if (!settled || !document.body?.checkVisibility()) return;
+    if (!document.body?.checkVisibility()) return;
+    arrange();
+    if (!settled) return;
     openable();
     // The app keeps a height for each width it shows the page at: a new width tells it again, also the same one.
     if (across !== innerWidth) delete sent.height;
     across = innerWidth;
     // With the room a sideways scrollbar takes.
-    tell("height", { px: Math.ceil(document.body.getBoundingClientRect().height) + Math.max(0, innerHeight - root.clientHeight), wide: Boolean(document.querySelector(".full")) });
+    tell("height", { px: Math.ceil(document.body.getBoundingClientRect().height) + Math.max(0, innerHeight - root.clientHeight) });
   };
 
   const sync = () => {
     waiting = 0;
     wire();
     // A page the app has put out of view has nothing visible to read.
-    if (locked || !document.body.checkVisibility()) return;
+    if (!document.body.checkVisibility()) return;
+    arrange();
+    if (locked) return;
     restore(controls());
     const found = controls();
     for (const [el] of found.values()) {
