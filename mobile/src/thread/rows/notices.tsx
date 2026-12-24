@@ -256,7 +256,7 @@ const { retries, keep: keepRetry, rewindRetry, useRetrying } = retryState();
 const RECHECK_MS = 3000;
 /**
  * Try again on computer `mac`, asked again under the same id while its answer is lost, whatever is on screen: a rewind
- * that ran takes the failed row with it, so no row is left to ask. Refused in the end with the row gone, the message comes back.
+ * that ran takes the failed row with it, so no row is left to ask. Not done in the end with the row gone, the message comes back.
  */
 async function retry(mac: string, id: string, entry: Retrying) {
   const { run, sends } = forMac(mac);
@@ -268,9 +268,18 @@ async function retry(mac: string, id: string, entry: Retrying) {
     if (!computers.get()[mac] || left?.op !== entry.op) return;
     came = await rewindRetry(run, sends.sendMessage, id, left);
   }
+  // Only the open chat, its end loaded, shows whether the row is gone: until then the retry keeps its id, as its rewind may still settle.
+  const opened = () => {
+    const open = thread.get();
+    return macNow() === mac && open?.id === id && open.status === "ready" && open.session.after == null ? open.session : null;
+  };
+  while (!opened()) {
+    await new Promise<void>((go) => {
+      const off = thread.subscribe(() => (off(), go()));
+    });
+  }
   const left = retries.get().get(id);
-  const open = macNow() === mac && thread.get()?.id === id ? thread.get()?.session : null;
-  if (left?.op !== entry.op || open?.items.some((each) => each.turnId === entry.turn)) return;
+  if (left?.op !== entry.op || left.asking || left.unknown || opened()?.items.some((each) => each.turnId === entry.turn)) return;
   putBack(mac, id, left);
   say(`Couldn’t retry: ${left.error}`);
 }
