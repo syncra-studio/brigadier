@@ -176,18 +176,22 @@
       else for (const name of ["tabindex", "role"]) each.removeAttribute(name);
     }
   };
-  /** The picture opened where the app has no viewer: over the page, as large as that allows, till the next press. */
+  /** The picture opened where the app has no viewer: as large as the page allows, till the next press. That lands on the clear cover it is in, on nothing under it. */
   let over = null;
   const lay = async (pressed) => {
     const { alt, src } = pressed;
     const { top, bottom } = pressed.getBoundingClientRect();
-    const picture = Object.assign(document.createElement("img"), { id: "brigadier-large", popover: "manual", alt, src });
-    over = picture;
+    const picture = Object.assign(document.createElement("img"), { alt, src });
+    const cover = Object.assign(document.createElement("div"), { id: "brigadier-large", popover: "manual" });
+    cover.append(picture);
+    // iOS takes a press outside the picture only where the cover itself listens.
+    cover.addEventListener("click", view);
+    over = cover;
     await picture.decode().catch(() => {});
-    if (over !== picture) return;
-    root.append(picture);
+    if (over !== cover) return;
+    root.append(cover);
     // iOS before 17 has no popovers: there it is shown in the page itself.
-    picture.togglePopover?.(true);
+    cover.togglePopover?.(true);
     const { width, height } = picture.getBoundingClientRect();
     picture.attributeStyleMap.set("left", CSS.px((root.clientWidth - width) / 2));
     picture.attributeStyleMap.set("top", CSS.px(clamp(0, (top + bottom - height) / 2, innerHeight - height)));

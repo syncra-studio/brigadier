@@ -37,7 +37,8 @@ section,
 :is(body, section, .stack) > :is(button, output, .segmented) {
   align-self: start;
 }
-/* A form's questions share its width: two side by side while both fit, the last one alone over the whole line. */
+/* A form's questions share its width: two side by side while both fit, the last one alone over the whole line. One with
+   its error after it takes a line of its own, the error right under it. */
 form {
   display: flex;
   min-inline-size: 0;
@@ -48,7 +49,7 @@ form > * {
   min-inline-size: 0;
   flex: 1 1 calc(var(--spacing) * 70);
 }
-form > :is(h1, h2, h3, h4, p, hr, ul, ol, div, section, table, svg, figure, fieldset:has(> .choice)) {
+form > :is(h1, h2, h3, h4, p, hr, ul, ol, div, section, table, svg, figure, .error, :has(+ .error), fieldset:has(> .choice)) {
   flex-basis: calc(var(--spacing) * 300);
 }
 form > :is(button, output) {
@@ -772,17 +773,23 @@ img {
 img[data-opens] {
   cursor: zoom-in;
 }
-/* One opened where the app has no viewer: over the page, whole. */
+/* One opened where the app has no viewer: over the page, whole, in a clear cover that takes the press closing it. */
 #brigadier-large {
   position: fixed;
-  inset: auto;
-  max-block-size: -webkit-fill-available;
-  max-block-size: stretch;
+  inset: 0;
+  inline-size: auto;
+  block-size: auto;
   margin: 0;
   border: 0;
-  background: var(--color-popover);
+  background: none;
   padding: 0;
   cursor: zoom-out;
+}
+#brigadier-large > img {
+  position: absolute;
+  max-block-size: -webkit-fill-available;
+  max-block-size: stretch;
+  background: var(--color-popover);
 }
 
 /* A row that scrolls sideways and rests on its parts. data-snap says how many show at once, 1.2 if nothing: what is
