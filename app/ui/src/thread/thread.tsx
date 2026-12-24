@@ -9,6 +9,7 @@ import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER } from "./follow";
+import { SelectionBar } from "./selection-bar";
 import { KeptHold } from "./kept";
 import { heights, keepHeights, keepOpened, opened, type Heights, type Phase, type Space } from "./left";
 import { arrive, drawnAt, glides, onShow, shownRow, takePlace, takeShown } from "./place";
@@ -470,6 +471,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
       <p role="status" className="sr-only">{running ? `${agent} is working` : ran.current ? `${agent} finished` : ""}</p>
       <MessageRail rows={data} items={items ?? []} list={list} scroller={scroller} box={box} away={leaveEnd} />
       <Find id={id} source={source} scroller={scroller} rows={data} items={items ?? []} onOpen={openAll} toIndex={toIndex} away={leaveEnd} />
+      <SelectionBar source={source} scroller={scroller} />
       {/* Over the composer, the old app's: solid up to the jump button's top while it shows, then the text fades out. */}
       <ScrollFade raised={jumps} />
       {/* Kept in place and faded in and out (the old app's look). Centred on the reading column, which the pinned card

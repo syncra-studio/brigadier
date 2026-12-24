@@ -2,11 +2,12 @@
 // in sending order (its glyph, its words and ⋯ with Steer, Edit, Move up and Move down in place of the drag, and Delete),
 // the list scrolling past 30% of the screen; over them, each `!` command they wait for, with Run in background.
 import { choose } from "../ask";
-import type { ComponentType } from "react";
+import { type ComponentType, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal } from "../../../app/ui/src/icons";
 import { preview, pushOf, type QueuedMessage, useHeldOrder } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
+import { plainText } from "../../../app/shared/draft";
 import { haptic } from "../haptics";
 import { color, radius, opacity, mono, touch } from "../theme";
 import { FadeIn } from "./motion";
@@ -42,6 +43,8 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
 }) {
   const { shown, move } = useHeldOrder(items, onMove);
   const { height } = useWindowDimensions();
+  // The row whose message shows whole, by a tap on its words.
+  const [read, setRead] = useState<string | null>(null);
   if (items.length === 0 && running.length === 0 && !pulled) return null;
   return (
     <View accessibilityLabel={QUEUE_WORDS.label}>
@@ -92,13 +95,14 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
             ];
             choose(undefined, actions.map((each) => each.title), { message: note, destructiveButtonIndex: actions.length - 1, disabledButtonIndices: actions.flatMap((each, at) => (each.off ? [at] : [])) }).then((at) => at !== null && !actions[at]?.off && actions[at]?.go());
           };
-          const words = preview(item.draft);
+          const whole = read === item.id;
+          const words = whole ? plainText(item.draft.parts).trim() : preview(item.draft);
           const files = attached(item.draft);
           return (
             <FadeIn key={item.id}>
               <View style={[st.row, item.note === "handed" && { opacity: opacity.disabled }]}>
                 <View style={st.glyph}>{item.shell ? <View accessible accessibilityLabel="Shell command"><Terminal width={15} height={15} color={color.queueGlyph} /></View> : <QueueGlyph width={15} height={15} color={color.queueGlyph} />}</View>
-                <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 15 }]} numberOfLines={1}>
+                <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 15 }, whole && { paddingVertical: 8 }]} numberOfLines={whole ? undefined : 1} accessibilityRole="button" accessibilityHint={QUEUE_WORDS.read} accessibilityState={{ expanded: whole }} onPress={() => setRead(whole ? null : item.id)}>
                   {words ? (
                     <>
                       {words}

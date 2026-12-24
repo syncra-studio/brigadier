@@ -14,7 +14,7 @@ export const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
 export const TOO_LARGE = "File is too large to upload (maximum 10 MB)";
 /** Plain text this long, pasted, goes in as a "Pasted text" chip instead of as text. */
 export const PASTE_CHIP_CHARS = 800;
-export const prependParts = (back: Draft["parts"], typed: Draft["parts"]): Draft["parts"] => (isEmpty({ parts: typed, attachmentIds: [] }) ? back : [...back, "\n\n", ...typed]);
+export const prependParts = (back: Draft["parts"], typed: Draft["parts"]): Draft["parts"] => (isEmpty({ parts: typed, attachmentIds: [] }) ? back : isEmpty({ parts: back, attachmentIds: [] }) ? typed : [...back, "\n\n", ...typed]);
 const SAVE_MS = 400;
 /** `project`: read only, the one picked in New chat's draft of before each project had its own. */
 type Saved = Draft & { project?: string | null };

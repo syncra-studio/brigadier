@@ -360,7 +360,8 @@ export function SentAttachments({
                 hint={file.name}
                 icon={<FileTypeIcon name={file.name} className="size-icon-md" />}
                 title={file.pasted ? "Pasted text" : file.name}
-                detail={`${kindOf(file.name, file.mime)} · ${formatBytes(file.bytes)}`}
+                // One still on its way has no size yet.
+                detail={kindOf(file.name, file.mime) + (file.bytes ? ` · ${formatBytes(file.bytes)}` : "")}
                 remove={null}
               />
             </button>

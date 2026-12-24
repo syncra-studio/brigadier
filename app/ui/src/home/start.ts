@@ -347,8 +347,8 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   carryPanel(key, id);
 }
 
-/** Forks session `source` at answer `at` and opens the fork at once, pending, under the title Rust gives it [D30, D1063]. */
-export function startFork(source: string, project: string | null, at: string, where: string, fingerprint: string, title: string, to?: ModelChoice): void {
+/** Forks session `source` at answer `at` and opens the fork at once, pending, under the title Rust gives it [D30, D1063]; the fork's id. */
+export function startFork(source: string, project: string | null, at: string, where: string, fingerprint: string, title: string, to?: ModelChoice): string {
   const id = sessionId();
   const args = forkArgs(source, id, at, where, fingerprint, to);
   const entry: Starting = { id, cid: at, project, text: "", title, args, sent: Date.now(), asking: true, fork: { source, where } };
@@ -356,6 +356,7 @@ export function startFork(source: string, project: string | null, at: string, wh
   holdRuns(id);
   window.location.hash = `#thread/${encodeURIComponent(id)}`;
   runStart(entry);
+  return id;
 }
 
 /** Again: Rust's recover for a message logged but not delivered; otherwise Rust's `retry` of the same start under the same ids. */

@@ -148,12 +148,21 @@ export const NOTE_KINDS: Record<string, string> = { "image/png": "png", "image/j
 export const nameFor = (name: string, extension: string) =>
   `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "image"}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
 
+/** The note a draft in a reply opens as: by its words, so it's the same one each time and on each device. */
+export const draftNote = (session: string, text: string) => {
+  let hash = 0;
+  for (const char of text) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) | 0;
+  return `draft-${session}-${(hash >>> 0).toString(36)}-${text.length}`;
+};
+
 export const NOTE_WORDS = {
   search: "Search notes",
   new: "New note",
   none: "No notes yet.",
   noMatch: "No notes match.",
   save: "Save as note",
+  /** On a finished draft in a reply. */
+  edit: "Edit in Notes",
   chat: "Chat about this note",
   deleteTitle: "Delete this note?",
   /** After the note's name, in quotes. */

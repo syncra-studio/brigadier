@@ -60,6 +60,7 @@ export function UserBubble({
   files,
   owner,
   parts,
+  whole = false,
 }: {
   /** Keeps its fold while it scrolls out of view. */
   keep: string;
@@ -95,6 +96,8 @@ export function UserBubble({
   owner?: string;
   /** The draft it was sent from: its mentions, images and pastes drawn as the composer's chips, in place [D2107]. */
   parts?: Draft["parts"];
+  /** Uncut, over the full width: a queued message read in its popover. */
+  whole?: boolean;
 }) {
   // An attachment its surroundings already hold keeps that look.
   const known = useContext(AttachmentsContext);
@@ -107,7 +110,8 @@ export function UserBubble({
     const open = { onOpen: (kind: OpenKind, id: string, name?: string) => openChip(owner, kind, id, undefined, undefined, name), commands: new Map() };
     return { markdown, numbers: numbersOf(parts), files: new Map(files), open, chip: (n: number) => list[n] && <ComposerChip chip={list[n]} /> };
   }, [owner, parts, known]);
-  const [more, setMore] = useKept(`${keep}:more`);
+  const [unfolded, setMore] = useKept(`${keep}:more`);
+  const more = whole || unfolded;
   const box = useRef<HTMLDivElement>(null);
   const [clipped, setClipped] = useState(false);
   useLayoutEffect(() => {
@@ -136,7 +140,8 @@ export function UserBubble({
     return () => observer.disconnect();
   }, [more]);
   // Stacked: the agent's full column, the bubble kept so it stands apart; files and actions stay left [D914, D915].
-  const stacked = useSettings().value?.message_layout === "stacked";
+  const layout = useSettings().value?.message_layout;
+  const stacked = whole || layout === "stacked";
   // Cut: the text runs to the bubble's foot and fades out under a Show more laid over it, no row of its own [D121].
   const collapsed = clipped && !more;
   const side = stacked ? "items-start" : "items-end";
@@ -171,7 +176,7 @@ export function UserBubble({
               <ChevronRightAlt className="size-icon-xs" />
             </span>
           )}
-          {(clipped || more) && (
+          {(clipped || unfolded) && (
             <button
               type="button"
               aria-expanded={more}
