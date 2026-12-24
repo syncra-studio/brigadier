@@ -98,13 +98,15 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
   const [name] = useState(() => states.get(keptBy) ?? "");
   const hold = useContext(KeptHold);
   const hear = useEffectEvent((said: FromPage) => {
-    if (said.type === "height" && over) setLargeHeight(said.px);
-    else if (said.type === "height") {
-      // Grown by what the user does in it: it stays under their pointer, as a row they open does.
-      if (said.px !== height && document.activeElement === ref.current) hold();
-      keep(sizes, keptBy, { px: said.px, wide: said.wide });
-      localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries(sizes)));
-      setHeight(said.px);
+    if (said.type === "height") {
+      if (over) setLargeHeight(said.px);
+      else {
+        // Grown by what the user does in it: it stays under their pointer, as a row they open does.
+        if (said.px !== height && document.activeElement === ref.current) hold();
+        keep(sizes, keptBy, { px: said.px, wide: said.wide });
+        localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries(sizes)));
+        setHeight(said.px);
+      }
       setMeasured(true);
       onSaid(said);
     } else if (said.type === "state") keep(states, keptBy, said.state);

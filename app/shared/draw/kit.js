@@ -178,20 +178,23 @@
   };
 
   /** The words shown over what is pointed at or focused: a [data-tip], or a point of a chart. */
-  const tip = Object.assign(document.createElement("div"), { id: "brigadier-tip", className: "tip", popover: "manual", role: "tooltip" });
+  const tip = Object.assign(document.createElement("div"), { id: "brigadier-tip", className: "tip", popover: "manual", role: "tooltip", hidden: true });
   let tipped = null;
   const clamp = (low, value, high) => Math.max(low, Math.min(value, high));
   /** Shows the tip where `at` says, given its size; kept inside the page. */
   const showTip = (at) => {
     if (!tip.isConnected) root.append(tip);
-    if (!tip.matches(":popover-open")) tip.showPopover();
+    tip.hidden = false;
+    // iOS before 17 has no popovers: there it is shown in the page itself.
+    tip.togglePopover?.(true);
     const { width, height } = tip.getBoundingClientRect();
     const [x, y] = at(width, height);
     tip.attributeStyleMap.set("left", CSS.px(clamp(0, x, root.clientWidth - width)));
     tip.attributeStyleMap.set("top", CSS.px(clamp(0, y, innerHeight - height)));
   };
   const hideTip = () => {
-    if (tip.matches(":popover-open")) tip.hidePopover();
+    if (!tip.hidden) tip.togglePopover?.(false);
+    tip.hidden = true;
     tipped?.removeAttribute("aria-describedby");
     tipped = null;
   };
@@ -342,8 +345,10 @@
       if (!width) return;
       const names = typeof x === "function" ? x() : x;
       const values = [typeof y === "function" ? y() : y].flat(Infinity);
-      const range = values[0]?.to === undefined ? { from: Math.min(0, ...values.filter(Number.isFinite)), to: Math.max(...values.filter(Number.isFinite)) } : values[0];
+      const range = values[0]?.to === undefined ? { from: Math.min(0, ...values.filter(Number.isFinite)), to: Math.max(0, ...values.filter(Number.isFinite)) } : values[0];
       const rows = ticksOf(range.from, range.to, range.ticks ?? 5);
+      /** Where bars and areas stand: 0, or the end of the axis nearest to it. */
+      const zero = clamp(rows[0], 0, rows.at(-1));
       const from = left ?? Math.max(...rows.map((row) => String(words(row)).length)) * 7 + 12;
       const to = width - right;
       const scaled = names.every((name) => typeof name === "number");
@@ -358,8 +363,13 @@
       c = {
         width, height: high, left: from, right: to, top, bottom, slot, at,
         x: xOf, y: yOf, along, line,
-        area: (list, base = list.map(() => Math.max(0, rows[0]))) => `M${points(list).join("L")}L${points(base).reverse().join("L")}Z`,
-        bar(i, value, { from: start = Math.max(0, rows[0]), part = 0, parts = 1 } = {}) {
+        area(list, base = list.map(() => zero)) {
+          const under = points(base);
+          const runs = [[]];
+          points(list).forEach((point, i) => (point && under[i] ? runs.at(-1).push([point, under[i]]) : runs.push([])));
+          return runs.filter((run) => run.length).map((run) => `M${[...run.map(([point]) => point), ...run.map(([, low]) => low).reverse()].join("L")}Z`).join("");
+        },
+        bar(i, value, { from: start = zero, part = 0, parts = 1 } = {}) {
           bars = true;
           const room = Math.min(slot * 0.72, 56 * parts);
           const wide = room / parts - (parts > 1 ? 2 : 0);
@@ -388,7 +398,7 @@
       svg.setAttribute("width", width);
       svg.setAttribute("height", high);
       svg.innerHTML =
-        rows.map((row) => `<path class="${row === Math.max(0, rows[0]) ? "axis" : "rule"}" d="M${from},${yOf(row)}H${to}"/><text x="${from - 10}" y="${yOf(row) + 4}" text-anchor="end">${escaped(words(row))}</text>`).join("") +
+        rows.map((row) => `<path class="${row === zero ? "axis" : "rule"}" d="M${from},${yOf(row)}H${to}"/><text x="${from - 10}" y="${yOf(row) + 4}" text-anchor="end">${escaped(words(row))}</text>`).join("") +
         pointed + marks +
         under.map(([place, name]) => `<text x="${place}" y="${high - 6}" text-anchor="middle">${escaped(name)}</text>`).join("");
     };
@@ -419,6 +429,8 @@
       svg.addEventListener("pointermove", near);
       svg.addEventListener("pointerleave", ({ pointerType }) => pointerType === "mouse" && point(null));
       svg.addEventListener("blur", () => point(null));
+      // A finger leaves by pressing elsewhere; heard first, so what is pressed can show its own tip.
+      addEventListener("pointerdown", ({ target }) => svg.contains(target) || point(null), true);
       svg.addEventListener("keydown", (event) => {
         const last = (typeof x === "function" ? x() : x).length - 1;
         const to = { ArrowLeft: (at ?? last + 1) - 1, ArrowRight: (at ?? -1) + 1, Home: 0, End: last }[event.key];
@@ -473,11 +485,15 @@
     for (const hit of hits.slice(0, 5)) console.error(hit);
   };
 
+  let across = 0;
   const size = () => {
     root.toggleAttribute("data-narrow", innerWidth < NARROW);
     // Out of view it has no height to tell, and before it settles only a wrong one.
     if (!settled || !document.body?.checkVisibility()) return;
     openable();
+    // The app keeps a height for each width it shows the page at: a new width tells it again, also the same one.
+    if (across !== innerWidth) delete sent.height;
+    across = innerWidth;
     // With the room a sideways scrollbar takes.
     tell("height", { px: Math.ceil(document.body.getBoundingClientRect().height) + Math.max(0, innerHeight - root.clientHeight), wide: Boolean(document.querySelector(".full")) });
   };
@@ -578,7 +594,7 @@
     const tab = target.closest?.("[role=tab]");
     if (listOf(tab)) choose(tab);
     // A finger has no hover: a press shows the tip, the next one elsewhere takes it away.
-    if (coarse.matches) tipFor(target);
+    if (coarse.matches && !target.closest?.("svg.chart")) tipFor(target);
   });
   addEventListener("keydown", step);
   addEventListener("scroll", rest, true);
@@ -588,13 +604,14 @@
   addEventListener("focusout", () => tipped && hideTip());
   addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    const own = document.querySelector(":modal, :popover-open:not(.tip)");
+    const own = document.querySelector(":is(:modal, :popover-open:not(.tip))");
     hideTip();
     // Once the page has had it: the app may close the large view it shows this page in.
     setTimeout(() => event.defaultPrevented || own || post("escape"));
   });
 
-  const started = Promise.withResolvers();
+  let start;
+  const started = new Promise((done) => (start = done));
   const settle = () => {
     if (settled) return;
     settled = true;
@@ -611,7 +628,7 @@
       // The app waits for values after init, also when nothing changed.
       delete sent.values;
       sync();
-      started.resolve();
+      start();
     } else if (data.type === "theme") paint(data.theme);
     else if (data.type === "check") {
       checked = true;
@@ -636,7 +653,7 @@
     size();
     // Its height is told once, whole: its theme is on and the pictures at its start are drawn.
     const drawn = [...document.images].filter((each) => each.loading !== "lazy" && each.checkVisibility()).slice(0, 12).map((each) => each.decode().catch(() => undefined));
-    void Promise.all([looked || started.promise, ...drawn]).then(settle);
+    void Promise.all([looked || started, ...drawn]).then(settle);
     setTimeout(settle, SETTLE_MS);
     if (!looked) return;
     root.toggleAttribute("data-looked", true);

@@ -783,6 +783,7 @@ img[data-opens] {
 
 /* The words over what is pointed at or focused: kit.js shows them for a data-tip and for a chart's points. */
 .tip {
+  position: fixed;
   inset: auto;
   max-inline-size: calc(var(--spacing) * 72);
   margin: calc(var(--spacing) * 1.5) 0;
