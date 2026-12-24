@@ -5,6 +5,7 @@ import { Sheet } from "../components/dialog";
 import { EmptyState } from "../components/empty-state";
 import { NavBadge, NavList, NavRow, NavSection } from "../components/nav";
 import { MagnifyingGlassSearch, XCircleFilled } from "../icons";
+import { foundIn, SEARCH_WORDS } from "../../../shared/settings-search";
 import { openFeedback } from "../feedback/state";
 import { store } from "../onboarding/api";
 import { matches } from "../shortcuts";
@@ -134,8 +135,8 @@ export function SettingsNav({ current }: { current: string }) {
           <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
           <input
             ref={field}
-            aria-label="Search settings"
-            placeholder="Search"
+            aria-label={SEARCH_WORDS.label}
+            placeholder={SEARCH_WORDS.placeholder}
             value={query}
             autoComplete="off"
             autoCorrect="off"
@@ -177,7 +178,7 @@ export function SettingsNav({ current }: { current: string }) {
       <div className="scroll-edge-fade edge-fade-settings-nav scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-1 pb-2">
         {results ? (
           results.length === 0 ? (
-            <EmptyState title="No settings match." />
+            <EmptyState title={SEARCH_WORDS.none} />
           ) : (
             <NavList>
               {results.map((result, index) => (
@@ -188,8 +189,7 @@ export function SettingsNav({ current }: { current: string }) {
                         <span className="truncate">{result.row?.label ?? result.page.label}</span>
                         {result.row && (
                           <span className="truncate text-xs text-faint-foreground">
-                            {result.page.label}
-                            {result.row.section ? ` › ${result.row.section}` : ""}
+                            {foundIn(result.page.label, result.row)}
                           </span>
                         )}
                       </span>

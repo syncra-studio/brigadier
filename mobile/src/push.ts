@@ -1,12 +1,15 @@
 // Notifications from each Mac (relay-wire rev 4): this phone's APNs token and its notification key N go to the Mac it
 // signed in to, which seals each notice to N for this phone alone. Asked for once, at the first sign-in.
 import * as Notifications from "expo-notifications";
+import { AppState } from "react-native";
 import Link from "../modules/link";
 import Notify from "../modules/notify";
 import { pushWords } from "../../app/shared/away";
+import { store } from "../../app/shared/store";
 import { linkOf } from "./link";
 import { locked } from "./Lock";
 import { computers, thread, threadMacNow } from "./mac/mac";
+import { refusal } from "./powers/powers";
 
 export type PushTarget = { session: string; title?: string; kind?: string; mac?: string };
 
@@ -55,25 +58,58 @@ Notifications.addPushTokenListener((ev) => {
 const sessionListeners = new Set<(target: PushTarget) => void>();
 let pendingSession: PushTarget | null = null;
 
-/** The native APNs token, not Expo's service. A failure only leaves this Mac without notifications. */
+/** What iOS allows here ("hidden": allowed, but shown nowhere; null until read), and why a computer couldn't be told where to send. */
+type Allowed = "on" | "blocked" | "hidden" | "unasked" | null;
+export const notices = store<{ allowed: Allowed; failed: Record<string, string> }>({ allowed: null, failed: {} });
+
+const setFailed = (pk: string, error?: string) => {
+  const { [pk]: was, ...failed } = notices.get().failed;
+  if (was !== error) notices.set({ ...notices.get(), failed: error ? { ...failed, [pk]: error } : failed });
+};
+
+function allowedOf(asked: Notifications.NotificationPermissionsStatus): Allowed {
+  const { ios } = asked;
+  const hidden = ios && [ios.allowsAlert, ios.allowsDisplayOnLockScreen, ios.allowsDisplayInNotificationCenter].every((each) => each === false);
+  const allowed = asked.granted ? (hidden ? "hidden" : "on") : asked.canAskAgain ? "unasked" : "blocked";
+  if (allowed !== notices.get().allowed) notices.set({ ...notices.get(), allowed });
+  return allowed;
+}
+
+/** Reads what iOS allows again, and tells each connected computer that doesn't know this phone yet. */
+export async function checkNotices() {
+  const was = notices.get().allowed;
+  const allowed = allowedOf(await Notifications.getPermissionsAsync());
+  if (was !== null && was !== allowed && allowed === "on") retryNotices();
+}
+// Turned on or off in iOS's Settings, then back here.
+AppState.addEventListener("change", (state) => state === "active" && void checkNotices().catch(() => {}));
+
+/** Registers with each connected computer that hasn't taken this phone's token, asking iOS first where it may. */
+export function retryNotices() {
+  for (const [pk, comp] of Object.entries(computers.get())) if (comp.ready || notices.get().failed[pk]) void register(pk);
+}
+
+/** The native APNs token, not Expo's service. A failure leaves this Mac without notifications, and Settings says so. */
 export async function register(pk: string) {
   try {
     const asked = await Notifications.getPermissionsAsync();
-    const granted = asked.granted || (asked.canAskAgain && (await Notifications.requestPermissionsAsync()).granted);
+    const allowed = allowedOf(!asked.granted && asked.canAskAgain ? await Notifications.requestPermissionsAsync() : asked);
     const macs = await Link.macs();
     rememberMacIds(macs);
     const device = macs.find((m) => m.pk === pk)?.device;
-    if (!granted || !device) return;
+    if ((allowed !== "on" && allowed !== "hidden") || !device) return setFailed(pk);
     const token = lastToken ?? String((await Notifications.getDevicePushTokenAsync()).data);
     lastToken = token;
     const n = lastKey?.device === device ? lastKey.n : await Notify.key(device, pushWords(false));
     lastKey = { device, n };
     const sig = `${device}|${token}|${n}`;
-    if (sent.get(pk) === sig) return;
+    if (sent.get(pk) === sig) return setFailed(pk);
     const reply = await linkOf(pk).ask({ op: "push", n, token });
     if (reply.ok) sent.set(pk, sig);
+    setFailed(pk, reply.ok ? undefined : refusal(reply));
   } catch (e) {
     console.warn("notifications:", e);
+    setFailed(pk, e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -128,6 +164,7 @@ export const clearActivitySent = (pk: string) => sentActivity.delete(pk);
 
 export const forgetPush = (pk: string) => {
   sent.delete(pk);
+  setFailed(pk);
   clearActivitySent(pk);
 };
 

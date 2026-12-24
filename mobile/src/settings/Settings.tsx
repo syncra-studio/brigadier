@@ -4,10 +4,10 @@
 // Keyboard shortcuts (no keyboard), Archived (the sessions list's own dock), Routing and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, Link, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
+import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, Link, MagnifyingGlassSmSearch, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
 import { Bell, Phone } from "../../../app/ui/src/icons/settings";
 import { Lock } from "../../../app/ui/src/icons/browser";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
 import { haptic } from "../haptics";
@@ -16,9 +16,11 @@ import { refusal } from "../powers/powers";
 import { color } from "../theme";
 import { Browser, ComputerUse, General, Git, Notifications, Permissions, Vault } from "./General";
 import { Project, Projects } from "./Projects";
-import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
+import { Chevron, Found, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId, requireWords } from "../Lock";
 import { Agent, forget, Providers, reload, useProviders } from "./Providers";
+import { NOTICE_ROW, NoticeRow } from "./Notices";
+import { findSettings, Results } from "./Search";
 import { Unlimited } from "./Unlimited";
 import { paidLine, plan } from "../plan";
 import { keptOf, keepSettings, settings } from "./state";
@@ -26,17 +28,19 @@ import { lists, showing } from "../mac/mac";
 import { GIT_STYLES, KEEP_AWAKE, LINK_TARGETS, NOTIFY_FINISHED, VAULT_AGENT_ACCESS } from "../../../app/shared/settings";
 import { stateOf, standing } from "../../../app/shared/accounts";
 import { REACH_WORDS } from "../../../app/shared/away";
+import { SEARCH_WORDS, settingMatches } from "../../../app/shared/settings-search";
 import { CONNECTION_WORDS } from "../../../app/shared/words";
 import { LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { isLinux } from "../pair/pair";
 import { focus, macNow, ways } from "../link";
-import { Live } from "../kit";
+import { Input, Live } from "../kit";
 import { Skeleton } from "../Loader";
 import { ComputerArt } from "../mac/Computer";
 import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity";
 
 export type At =
-  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" | "unlimited" }
+  /** `row`: the row, by its label, the page opens at. */
+  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" | "unlimited"; row?: string }
   | { page: "agent"; name: string }
   | { page: "project"; id: string };
 export type Go = (at: At) => void;
@@ -96,6 +100,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
       <View style={{ flex: 1 }}>
         <Pushed.Provider value>
         <PageTitle.Provider value={setTitle}>
+        <Found.Provider value={"row" in at ? at.row : undefined}>
         {at.page === "home" ? <Home computers={computers} go={go} /> : null}
         {at.page === "general" ? <General /> : null}
         {at.page === "notifications" ? <Notifications /> : null}
@@ -109,6 +114,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
         {at.page === "projects" ? <Projects go={go} /> : null}
         {at.page === "project" ? <Project id={at.id} /> : null}
         {at.page === "unlimited" ? <Unlimited computers={computers} /> : null}
+        </Found.Provider>
         </PageTitle.Provider>
         </Pushed.Provider>
       </View>
@@ -168,6 +174,41 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   const live = useSyncExternalStore(liveActivitiesEnabled.subscribe, liveActivitiesEnabled.get);
   const { receipt } = useSyncExternalStore(plan.subscribe, plan.get);
   const name = computers[pk] ?? "";
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const found = findSettings(GROUPS.flatMap((group) => shown(group)), query);
+  // This phone's rows are on this page already, so the search leaves the ones it finds, controls and all.
+  const own = [
+    { label: NOTICE_ROW, row: <NoticeRow key="notices" computers={computers} /> },
+    {
+      label: requireWords,
+      row: (
+        <Row key="lock" label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
+          <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
+        </Row>
+      ),
+    },
+    ...(Platform.OS === "ios"
+      ? [{
+          label: "Live Activities",
+          row: (
+            <Row key="live" label="Live Activities" line="Shows active chats on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
+              <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
+            </Row>
+          ),
+        }]
+      : []),
+    {
+      label: REACH_WORDS.unlimited,
+      row: (
+        <Pressable key="unlimited" accessibilityRole="button" onPress={() => (haptic.soft(), go({ page: "unlimited" }))} style={({ pressed }) => pressed && st.pressed}>
+          <Row label={REACH_WORDS.unlimited} line={receipt ? paidLine(receipt) : "No monthly limit on Brigadier's relay."} icon={tile(Link)}>
+            <Chevron />
+          </Row>
+        </Pressable>
+      ),
+    },
+  ].filter((each) => settingMatches(query, each.label));
   return (
     <Page
       title="Settings"
@@ -176,7 +217,8 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
       hero={{ art: <ComputerArt name={name} size={110} />, title: name, live: via ? <Live center tone="ready" words={`${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}`} /> : undefined }}
       actions={several ? <DialogButton title="Change computer" Icon={ChevronUpDown} variant="soft" size="sm" onPress={choose("Computer", pk, Object.entries(computers).map(([value, label]) => ({ value, label })), pick)} /> : undefined}
     >
-      {off ? (
+      <Input label={SEARCH_WORDS.label} placeholder={SEARCH_WORDS.placeholder} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
+      {searching ? (found.length > 0 ? <Results found={found} go={go} /> : own.length > 0 ? null : <Text style={home.none}>{SEARCH_WORDS.none}</Text>) : off ? (
         <Section>
           <Row label={off}>
             <DialogButton title="Try again" variant="soft" size="sm" onPress={read} />
@@ -196,21 +238,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
         ))
       ) : <Skeleton words="Reading your computer's settings…" />}
       {/* This phone's own, there even when the computer's Settings can't be read. */}
-      <Section title={Platform.OS === "ios" && Platform.isPad ? "This iPad" : "This iPhone"}>
-        <Row label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
-          <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
-        </Row>
-        {Platform.OS === "ios" ? (
-          <Row label="Live Activities" line="Shows active chats on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
-            <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
-          </Row>
-        ) : null}
-        <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), go({ page: "unlimited" }))} style={({ pressed }) => pressed && st.pressed}>
-          <Row label={REACH_WORDS.unlimited} line={receipt ? paidLine(receipt) : "No monthly limit on Brigadier's relay."} icon={tile(Link)}>
-            <Chevron />
-          </Row>
-        </Pressable>
-      </Section>
+      {own.length > 0 ? <Section title={Platform.OS === "ios" && Platform.isPad ? "This iPad" : "This iPhone"}>{own.map((each) => each.row)}</Section> : null}
     </Page>
   );
 }
@@ -218,4 +246,5 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
 
 const home = StyleSheet.create({
   lives: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 2, paddingLeft: 41 },
+  none: { fontSize: 15, color: color.mutedForeground, textAlign: "center" },
 });

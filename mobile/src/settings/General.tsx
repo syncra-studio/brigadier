@@ -1,6 +1,7 @@
 // Settings › General, Notifications, Permissions, Git, Computer use, Browser and Brigadier Vault, matching the
 // desktop's settings/{general,notifications,configuration,git,computer-use,browser,vault}.tsx.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
@@ -230,10 +231,12 @@ export function Git() {
   const [groups, setGroups] = useState<ModelGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { ask, failed, sheet } = useChanges();
-  useEffect(() => {
+  const readWriter = () => {
+    setError(null);
     void run(["profile"]).then((reply) => (reply.ok ? setWriter(reply.git_writer ?? null) : setError(refusal(reply))));
-    void run(["models"]).then((reply) => reply.ok && setGroups(asGroups(reply.groups)));
-  }, []);
+    void run(["models"]).then((reply) => (reply.ok ? setGroups(asGroups(reply.groups)) : setError(refusal(reply))));
+  };
+  useEffect(readWriter, []);
   const models = (groups ?? []).filter((group) => !group.unavailable).flatMap((group) => group.models.filter((m) => !m.legacy).map((model) => ({ value: `${group.provider}/${model.id}`, label: `${model.name} · ${group.short ?? group.label}` })));
   const value = writer ? `${writer.backend}/${writer.model}` : "";
   const writerAvailable = !writer || models.some((each) => each.value === value);
@@ -241,15 +244,21 @@ export function Git() {
   const commitStyles = GIT_STYLES("commits");
   const prStyles = GIT_STYLES("pull requests");
   return (
-    <Page title="Git" line={error ?? "How Brigadier and its agents write commit messages and pull requests, and name new branches."}>
+    <Page title="Git" line="How Brigadier and its agents write commit messages and pull requests, and name new branches.">
       {retry}
       <Section title="Messages">
-        <Row label={GIT_ROWS.writer.label} line={writerLine} error={failed.writer}>
-          {writer !== undefined && groups ? (
+        <Row
+          label={GIT_ROWS.writer.label}
+          line={writerLine}
+          error={failed.writer ?? error}
+          below={error ? <View style={{ alignSelf: "flex-start" }}><DialogButton title="Try again" variant="soft" size="sm" onPress={readWriter} /></View> : undefined}
+        >
+          {(writer !== undefined && groups) || error ? (
             <Choice
               label={GIT_ROWS.writer.label}
               value={value}
-              options={models.some((each) => each.value === value) ? models : [{ value, label: writer?.model ?? (models.length ? "Automatic" : "No models yet") }, ...models]}
+              disabled={writer === undefined || models.length === 0}
+              options={models.some((each) => each.value === value) ? models : [{ value, label: writer?.model ?? (writer === undefined || !groups ? "Not read" : models.length ? "Automatic" : "No models yet") }, ...models]}
               onChange={(key) => {
                 const at = key.indexOf("/");
                 if (at < 0) return;
