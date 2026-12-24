@@ -217,9 +217,10 @@ function WorkerPage({ lead, worker, onBack, onClose }: { lead: string; worker: W
   // An answer given here shows in its row at once, as the thread's.
   const answers = useSyncExternalStore(answering.subscribe, () => answering.get().get(worker.id));
   const session = useMemo(() => held && overlay(held), [held, answers]);
-  // The composer reads it as it reads the open thread: its own asks, turns and messages, never the lead's.
+  // The composer reads it as it reads the open thread: its own asks, turns and messages, never the lead's. As Rust has
+  // it, without the answers on their way: a card gone from here would drop its answer, and come back.
   const [source] = useState(() => store<Thread | null>(null));
-  useLayoutEffect(() => source.set(session && { id: worker.id, status: "ready", session }), [source, worker.id, session]);
+  useLayoutEffect(() => source.set(held && { id: worker.id, status: "ready", session: held }), [source, worker.id, held]);
   const composer = useMemo(() => <View style={styles.composer}><Composer id={worker.id} source={source} placeholder={messageTo(worker.name)} bar={AROUND} /></View>, [worker.id, worker.name, source]);
   const { busy, error, act } = useAct(lead);
   const [details, setDetails] = useState(false);
