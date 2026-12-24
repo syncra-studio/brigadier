@@ -19,7 +19,7 @@ import { run as daemonRun } from "../onboarding/api";
 import { SessionApprovals, SessionQuestions, useDecisions, withAnswers } from "../session/decisions";
 import { Path, PathBar } from "../shell/path-bar";
 import { sideSource } from "../thread/side";
-import { atWords, firstRun, SCHEDULE_STARTERS, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
+import { atWords, SCHEDULE_STARTERS, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { DeleteAsk } from "./delete";
 import { MoreOptions, ProjectPick } from "./options";
@@ -39,7 +39,27 @@ const EXAMPLES = SCHEDULE_STARTERS.filter((each) => each.when);
 const SAME_STEP = 2000;
 
 /** Whether Rust would take it: a time still to come, words to send. */
-const takes = { when: (when: Schedule["when"]) => firstRun(when) !== null, start: (start: string[]) => textOf(start).trim() !== "" };
+const takes = { when: (when: Schedule["when"]) => (when.kind === "once" ? when.at > Date.now() : when.kind !== "weekly" || when.days.length > 0), start: (start: string[]) => textOf(start).trim() !== "" };
+
+/** When a schedule not saved yet would first run, as Rust says; asked again once that passes. */
+function useFirstRun(when: string | null): number | null {
+  const [said, setSaid] = useState<{ when: string; next: number } | null>(null);
+  const { daemon } = useDaemonStatus();
+  useEffect(() => {
+    if (!when || !daemon) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let live = true;
+    const read = () =>
+      void daemonRun(["schedule", "next", when]).then((reply) => {
+        if (!live) return;
+        setSaid({ when, next: reply.next });
+        timer = setTimeout(read, Math.min(Math.max(reply.next - Date.now(), 1000), 2 ** 31 - 1));
+      }, () => {});
+    read();
+    return () => ((live = false), clearTimeout(timer));
+  }, [when, daemon]);
+  return said && said.when === when ? said.next : null;
+}
 
 /** One schedule, changed right on its page: each change is saved as it's made; a new one once it's scheduled. */
 export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGone }: Props) {
@@ -103,10 +123,12 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
   const empty = !text.trim();
   const name = each.name.trim() || nameOf(text) || "this schedule";
   const live = each.on && !each.archived;
-  const next = local.when || fresh ? firstRun(each.when) : (each.next ?? firstRun(each.when));
+  const timed = takes.when(each.when);
+  const first = useFirstRun(fresh && timed ? JSON.stringify(each.when) : null);
+  const next = fresh ? first : each.next;
   const running = ran.some((run) => run.end === "working");
   const asking = ran.find((run) => run.end === "needs");
-  const line = !live ? "Paused. It runs again once you turn it on." : next === null ? (each.when.kind === "weekly" ? "Pick a day or more." : "Pick a time that's still to come.") : `${ran.length ? "Next" : "First"} run ${atWords(next)}`;
+  const line = !live ? "Paused. It runs again once you turn it on." : !timed ? (each.when.kind === "weekly" ? "Pick a day or more." : "Pick a time that's still to come.") : next === null ? "\u00a0" : `${ran.length ? "Next" : "First"} run ${atWords(next)}`;
   const writeOn = (event: KeyboardEvent) => event.key === "Enter" && !event.metaKey && !event.ctrlKey && (event.preventDefault(), task.current?.focus());
   const draft = useMemo(() => draftOfStart(each.start), [each.start]);
 
@@ -114,11 +136,11 @@ export function Editor({ saved, fresh, ran, held, enter, left, back, onRun, onGo
     const args = empty ? null : form.args(text);
     const add = (on: boolean) => {
       if (!args) return;
-      addSchedule({ ...each, on, name: each.name.trim() || nameOf(text), start: args });
+      addSchedule({ ...each, on, next, name: each.name.trim() || nameOf(text), start: args });
       scheduleDraft.set(blankSchedule(projectOf(each)));
       if (!on) runSchedule(each.id);
     };
-    const ready = args !== null && next !== null;
+    const ready = args !== null && timed;
     // `accountWarning` is `accountBlocked` once its agent's list is in: till then, with no error, it's only being read.
     const wrong = form.accountWarning ?? form.modelError ?? (args || empty || form.accountBlocked || !form.groups ? undefined : "No models yet");
     const waits = wrong ? undefined : (form.accountBlocked ?? (args || empty ? undefined : "Reading models…"));

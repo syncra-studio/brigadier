@@ -61,6 +61,7 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
     // On the file it opened on, in the scope last picked.
     case "review": return { kind: "changes", file: target ? { path: target, from: null, status: "", insertions: 0, deletions: 0 } : undefined, scope: (tab.scope ?? undefined) as Scope | undefined, fromTabs: true };
     case "background": return { kind: "background", fromTabs: true };
+    case "actions": return { kind: "actions", fromTabs: true };
     case "mockup":
     case "mockups": return { kind: "board", fromTabs: true };
     // `<id>/<name>`: a sent file, or a picture `brigadier show` opened, read as the desktop's attachment tab reads it.
@@ -242,6 +243,9 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
         </Line>
         <Line icon={icon(PullRequestOpen)} end={chevron} onPress={() => inSheet({ kind: "prs", fromTabs: true })} label="Pull requests">
           <Text style={st.lineText}>Pull requests</Text>
+        </Line>
+        <Line icon={icon(PlayCircle)} end={chevron} onPress={() => inSheet({ kind: "actions", fromTabs: true })} label={TAB_NAMES.actions}>
+          <Text style={st.lineText}>{TAB_NAMES.actions}</Text>
         </Line>
         <Line icon={icon(Link)} end={chevron} onPress={() => inSheet({ kind: "sources", fromTabs: true })} label="Sources">
           <Text style={st.lineText}>Sources</Text>

@@ -115,9 +115,6 @@ export function tookWords(ms: number): string {
   return minutes < 60 ? `${minutes} min` : [`${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
 }
 
-/** "Next tomorrow 10:00", a schedule's row. */
-export const nextWords = (at: number, now = Date.now()) => `Next ${dayWords(at, now)} ${clock(new Date(at))}`;
-
 /** "tomorrow at 09:00". */
 export const atWords = (at: number, now = Date.now()) => `${dayWords(at, now)} at ${clock(new Date(at))}`;
 
@@ -147,35 +144,6 @@ export function whenWords(when: When, now = Date.now()): string {
     case "weekly":
       return `${list(DAYS.filter((each) => when.days.includes(each.day)).map((each) => each.name)) || "No day"} at ${when.time}`;
   }
-}
-
-/**
- * When `when` would first run after `now`, for the form's read-back before anything is made; Rust works out the real
- * `next` and the page shows that. null for a time that has passed or no day picked.
- */
-export function firstRun(when: When, now = Date.now()): number | null {
-  if (when.kind === "once") return when.at > now ? when.at : null;
-  const at = new Date(now);
-  at.setSeconds(0, 0);
-  if (when.kind === "hourly") {
-    at.setMinutes(when.minute);
-    return at.getTime() > now ? at.getTime() : at.getTime() + 3_600_000;
-  }
-  if (when.kind === "every") {
-    // Each `hours` from midnight, the day's last then the next day's midnight.
-    for (let step = 0; step < 2; step++, at.setDate(at.getDate() + 1))
-      for (let hour = 0; hour < 24; hour += when.hours) if (at.setHours(hour, when.minute) > now) return at.getTime();
-    return null;
-  }
-  const [hours, minutes] = when.time.split(":").map(Number);
-  if (when.kind === "monthly") {
-    const run = (step: number) => new Date(at.getFullYear(), at.getMonth() + step, when.day, hours, minutes).getTime();
-    return run(0) > now ? run(0) : run(1);
-  }
-  at.setHours(hours!, minutes!);
-  const days = when.kind === "daily" ? [0, 1, 2, 3, 4, 5, 6] : when.kind === "weekdays" ? [1, 2, 3, 4, 5] : when.days;
-  for (let step = 0; step < 8; step++, at.setDate(at.getDate() + 1)) if (at.getTime() > now && days.includes(at.getDay())) return at.getTime();
-  return null;
 }
 
 /** A run that started no chat, or started late, in plain words. */

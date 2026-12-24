@@ -1,6 +1,7 @@
 // Settings › General, Notifications, Permissions, Git, Computer use, Browser and Brigadier Vault, matching the
 // desktop's settings/{general,notifications,configuration,git,computer-use,browser,vault}.tsx.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
@@ -10,6 +11,7 @@ import {
   AGENTS_START_LINE,
   BROWSER_ROWS,
   CHAT_LAYOUTS,
+  chatLayout,
   COMPUTER_USE_ROWS,
   COMPUTER_USE_WORDS,
   CONFIGURATION_LINE,
@@ -38,7 +40,7 @@ import { macNow } from "../link";
 import { computers } from "../mac/mac";
 import { forMac } from "../compose/state";
 import { isMac } from "../pair/pair";
-import { Choice, Page, Row, Section, settingsPending, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
+import { Choice, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
 import { change, keepSettings, onOff, readOrder, RECHECK_MS, settings } from "./state";
 
 const labelOf = (options: readonly { value: string; label: string }[], value: string) => options.find((each) => each.value === value)?.label ?? value;
@@ -49,7 +51,6 @@ function useSettings(live = false) {
   const { run } = forMac(pk);
   const [error, setError] = useState<string | null>(null);
   const reload = () => {
-    if (settingsPending(pk)) return;
     const keep = keepSettings(pk);
     setError(null);
     void run(["settings"]).then((reply) => keep(reply) && setError(reply.ok ? null : refusal(reply)));
@@ -60,7 +61,7 @@ function useSettings(live = false) {
     let closed = false;
     let reading = false;
     const timer = setInterval(async () => {
-      if (reading || settingsPending(pk)) return;
+      if (reading) return;
       const keep = keepSettings(pk);
       reading = true;
       const reply = await run(["settings"]);
@@ -83,7 +84,7 @@ function useSet() {
   // Shown at once in the value's own type, as Settings holds it [D98].
   const typed = (was: unknown, value: string) => (typeof was === "boolean" ? value === "true" : typeof was === "number" ? Number(value) : value);
   const set = <K extends keyof Settings>(key: K, what: string, value: string, shownLabel: string, body?: string) =>
-    changes.ask(key, change(what, shownLabel, ["settings", key, value], body), keepSettings(macNow(), true), showSetting(key, typed(settings.get()?.[key], value) as Settings[K]));
+    changes.ask(key, change(what, shownLabel, ["settings", key, value], body), keepSettings(macNow(), true), showSetting({ [key]: typed(settings.get()?.[key], value) }));
   return { ...changes, set };
 }
 
@@ -99,10 +100,8 @@ export function General() {
   useEffect(() => void run(["awake", "lid"]).then((reply) => reply.ok && setLid(reply.lid)), [now?.awake, now?.awake_lid]);
   if (!now) return <Page title="General">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   const W = GENERAL_WORDS;
-  const setAwake = (value: string) => {
-    const keep = keepSettings(macNow(), true);
-    ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, value), ["awake", value]), (reply) => keep({ ...now, ...reply }), showSetting("awake", value as Settings["awake"]));
-  };
+  const setAwake = (value: string) =>
+    ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, value), ["awake", value]), undefined, showSetting({ awake: value as Settings["awake"] }));
   return (
     <Page title="General">
       {retry}
@@ -123,17 +122,12 @@ export function General() {
         ) : null}
         <Row label={W.chatLayout.label} line={W.chatLayout.description} error={failed["chat-layout"]}>
           <Choice label={W.chatLayout.label} value={now.message_layout} options={CHAT_LAYOUTS} onChange={(mode) => {
-            const width = mode === "bubbles" ? "centered" : "full";
-            ask("chat-layout", change(W.chatLayout.label, labelOf(CHAT_LAYOUTS, mode), ["settings", "chat-layout", mode]), keepSettings(macNow(), true), () => {
-              const layout = showSetting("message_layout", mode)();
-              const column = showSetting("thread_width", width)();
-              return (ok) => { layout(ok); column(ok); };
-            });
+            ask("chat-layout", change(W.chatLayout.label, labelOf(CHAT_LAYOUTS, mode), ["settings", "chat-layout", mode]), keepSettings(macNow(), true), showSetting(chatLayout(mode)));
           }} />
         </Row>
         <Row label={W.a2ui.label} line={W.a2ui.description} error={failed.a2ui}>
           <Toggle label={W.a2ui.label} on={now.a2ui !== false} onChange={(on) => {
-            ask("a2ui", change(W.a2ui.label, onOff(on), ["settings", "a2ui", String(on)]), keepSettings(macNow(), true), showSetting("a2ui", on));
+            ask("a2ui", change(W.a2ui.label, onOff(on), ["settings", "a2ui", String(on)]), keepSettings(macNow(), true), showSetting({ a2ui: on }));
           }} />
         </Row>
       </Section>
@@ -230,10 +224,12 @@ export function Git() {
   const [groups, setGroups] = useState<ModelGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { ask, failed, sheet } = useChanges();
-  useEffect(() => {
+  const readWriter = () => {
+    setError(null);
     void run(["profile"]).then((reply) => (reply.ok ? setWriter(reply.git_writer ?? null) : setError(refusal(reply))));
-    void run(["models"]).then((reply) => reply.ok && setGroups(asGroups(reply.groups)));
-  }, []);
+    void run(["models"]).then((reply) => (reply.ok ? setGroups(asGroups(reply.groups)) : setError(refusal(reply))));
+  };
+  useEffect(readWriter, []);
   const models = (groups ?? []).filter((group) => !group.unavailable).flatMap((group) => group.models.filter((m) => !m.legacy).map((model) => ({ value: `${group.provider}/${model.id}`, label: `${model.name} · ${group.short ?? group.label}` })));
   const value = writer ? `${writer.backend}/${writer.model}` : "";
   const writerAvailable = !writer || models.some((each) => each.value === value);
@@ -241,15 +237,21 @@ export function Git() {
   const commitStyles = GIT_STYLES("commits");
   const prStyles = GIT_STYLES("pull requests");
   return (
-    <Page title="Git" line={error ?? "How Brigadier and its agents write commit messages and pull requests, and name new branches."}>
+    <Page title="Git" line="How Brigadier and its agents write commit messages and pull requests, and name new branches.">
       {retry}
       <Section title="Messages">
-        <Row label={GIT_ROWS.writer.label} line={writerLine} error={failed.writer}>
-          {writer !== undefined && groups ? (
+        <Row
+          label={GIT_ROWS.writer.label}
+          line={writerLine}
+          error={failed.writer ?? error}
+          below={error ? <View style={{ alignSelf: "flex-start" }}><DialogButton title="Try again" variant="soft" size="sm" onPress={readWriter} /></View> : undefined}
+        >
+          {(writer !== undefined && groups) || error ? (
             <Choice
               label={GIT_ROWS.writer.label}
               value={value}
-              options={models.some((each) => each.value === value) ? models : [{ value, label: writer?.model ?? (models.length ? "Automatic" : "No models yet") }, ...models]}
+              disabled={writer === undefined || models.length === 0}
+              options={models.some((each) => each.value === value) ? models : [{ value, label: writer?.model ?? (writer === undefined || !groups ? "Not read" : models.length ? "Automatic" : "No models yet") }, ...models]}
               onChange={(key) => {
                 const at = key.indexOf("/");
                 if (at < 0) return;

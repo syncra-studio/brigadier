@@ -17,6 +17,7 @@ import type { Mac } from "../../modules/link";
 import { Feedback, recordFeedbackScreen } from "../feedback/Feedback";
 import { Drawer, drawerWidth, type Paired, Pushed } from "./Drawer";
 import { sheet } from "../sheets/open";
+import { useDown } from "../compose/Live";
 import { Start } from "../start/Start";
 import { color, space, touch } from "../theme";
 import { Thread } from "../thread/Thread";
@@ -151,10 +152,10 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             headerTransparent: true,
             scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
             title: route.params?.title ?? "",
-            headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} mac={route.params.mac} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }}>
-          {(props) => <Thread {...props} paired={paired} onConnect={onConnect} />}
+            headerTitle: () => (route.params?.id ? <ChatTitle paired={paired} onConnect={onConnect} id={route.params.id} mac={route.params.mac} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }}>
+          {(props) => <Thread {...{ ...props, paired, onConnect }} />}
         </Stack.Screen>
-        <Stack.Screen name="start" options={{ title: "New chat", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
+        <Stack.Screen name="start" options={{ title: "New chat", headerTitle: () => <StartTitle paired={paired} onConnect={onConnect} />, headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
           {({ navigation, route }) => (
             <Start
               // Another project is another draft: the page is made again for it.
@@ -162,8 +163,6 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
               project={route.params.project}
               folder={route.params.folder}
               name={route.params.name}
-              paired={paired}
-              onConnect={onConnect}
               onProject={(picked) => navigation.setParams({ project: picked?.id, folder: undefined, name: picked?.name ?? "" })}
               onStarted={(id, title) => {
                 const owner = macNow();
@@ -240,17 +239,24 @@ function ListTitle({ named }: { named: string }) {
   );
 }
 
+type Connection = { paired: Paired; onConnect: (mac: Mac) => void };
+
+function StartTitle({ paired, onConnect }: Connection) {
+  return useDown("start", macNow(), paired, onConnect) ?? <Text style={{ color: color.chatTitle, fontSize: 17, fontWeight: "600" }}>New chat</Text>;
+}
+
 /**
  * The thread's header as the desktop's lone chat tab draws it (shell/chat-tab.tsx, plain): its project's badge, a chat's
  * bubble, the amber ring when it failed or Archive's box; its title, white; then its "…" just after it, the spinner in
  * its square while it works [D196 D200 D287]. iOS centres it, with the back button at the start.
  */
-function ChatTitle({ id, mac, title, setOptions }: { id: string; mac?: string; title: string; setOptions: (options: NativeStackNavigationOptions) => void }) {
+function ChatTitle({ id, mac, title, setOptions, paired, onConnect }: Connection & { id: string; mac?: string; title: string; setOptions: (options: NativeStackNavigationOptions) => void }) {
   const pk = mac ?? macNow();
   const row = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.rows.find((each) => each.id === id));
   const projectId = row?.project;
   const project = useSyncExternalStore(computers.subscribe, () => (projectId ? computers.get()[pk]?.projects.find((each) => each.id === projectId) : undefined));
   useThreadMenu(id, pk, setOptions);
+  const down = useDown(id, pk, paired, onConnect);
   const { width } = useWindowDimensions();
   const archived = Boolean(row?.archived);
   // Keep the optimistic title while Rust is still creating/auto-titling the session so the header never flickers to "Chat".
@@ -261,11 +267,13 @@ function ChatTitle({ id, mac, title, setOptions }: { id: string; mac?: string; t
   return (
     // A glass capsule between the bar's round buttons: its project's badge (or Archive), title, and trailing status mark (matching desktop chat-tab.tsx).
     <Glass style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
+      {down ?? <>
       {icon}
       <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>
         {named}
       </Text>
       {!archived && row ? <SidebarMark row={row} label={words ?? ""} /> : null}
+      </>}
     </Glass>
   );
 }
@@ -275,10 +283,14 @@ function ChatTitle({ id, mac, title, setOptions }: { id: string; mac?: string; t
  * lost-rewind retries), keeping the open-tab count on its accessibility label.
  */
 function useThreadMenu(id: string, mac: string, setOptions: (options: NativeStackNavigationOptions) => void) {
-  const tabCount = useSyncExternalStore(thread.subscribe, () => {
+  const open = useSyncExternalStore(thread.subscribe, () => {
     const open = thread.get();
-    return open?.id === id && (!mac || threadMacNow() === mac) ? (open.session?.tabs?.open.length ?? 0) : 0;
+    return open?.id === id && (!mac || threadMacNow() === mac) ? (open.session?.tabs?.open.length ?? 0) : null;
   });
+  // Closing the chat keeps its last count: a header updated as its screen leaves comes back over the list's own.
+  const last = useRef(0);
+  if (open !== null) last.current = open;
+  const tabCount = last.current;
   useLayoutEffect(() => {
     setOptions({
       unstable_headerRightItems: () => [

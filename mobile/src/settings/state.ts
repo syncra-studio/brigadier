@@ -2,7 +2,7 @@
 // are; every change is signed by this iPhone's key over the exact command, with no prompt. Every paired iPhone has the
 // power (D55).
 import type { Runner } from "../../../app/shared/session/run";
-import type { Settings } from "../../../app/shared/settings";
+import { changesOver, type Settings } from "../../../app/shared/settings";
 import { store } from "../../../app/shared/store";
 import { cached, keep, readOrder } from "../cache";
 import { macNow } from "../link";
@@ -23,7 +23,13 @@ export const loadThreadSettings = (run: Runner) => {
 };
 
 /** Each computer's settings as it last gave them, on the device, so its pages open on them while it's asked again [D87, D98]. */
-export const keptOf = (pk: string) => cached<Settings>(pk, "settings");
+const kepts = new Map<string, ReturnType<typeof changesOver<Settings | null>>>();
+export function settingsOf(pk: string) {
+  const of = kepts.get(pk) ?? changesOver<Settings | null>({ get: () => cached(pk, "settings"), set: (to) => to && keep(pk, "settings", to) }, (to) => macNow() === pk && settings.set(to));
+  kepts.set(pk, of);
+  return of;
+}
+export const keptOf = (pk: string) => settingsOf(pk).now();
 
 /** Capture the computer and request order before a settings read or change starts. */
 export function keepSettings(pk = macNow(), changed = false) {
@@ -42,11 +48,8 @@ export const onOff = (on: boolean) => (on ? "On" : "Off");
 export const settings = store<Settings | null>(null);
 
 /** A reply that holds the whole of Settings (`settings`, and each change of one) keeps it. */
-export function kept(reply: Record<string, any>, pk = macNow()) {
-  if (macNow() !== pk) return;
-  if (!reply.ok || typeof reply.default_level !== "string") return;
-  keep(pk, "settings", reply);
-  settings.set(reply as Settings);
+function kept(reply: Record<string, any>, pk: string) {
+  if (reply.ok && typeof reply.default_level === "string") settingsOf(pk).land(reply as Settings);
 }
 
 /** The sheet before a change: what it is, its value whole, the command it signs. */

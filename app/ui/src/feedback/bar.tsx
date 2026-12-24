@@ -106,9 +106,8 @@ export function FeedbackBar() {
   const going = onItsWay(phase);
   const markup = marking && !going && shot !== null;
   const names = sentNames(state).filter((name) => !state.left.includes(name));
-  const primary = () =>
-    phase.at === "error" && phase.withoutShot ? void sendFeedback(true) : phase.at === "write" || phase.at === "duplicate" || phase.at === "error" ? void sendFeedback() : undefined;
-  const sending = sendWords(phase, state.add);
+  const primary = () => (phase.at === "write" || phase.at === "duplicate" || phase.at === "error") && sendFeedback();
+  const sending = sendWords(phase);
   return (
     <Dialog
       open={state.open}
@@ -215,8 +214,8 @@ export function FeedbackBar() {
                   <Segmented
                     label="Where it goes"
                     fill
-                    value={state.add ? "add" : "new"}
-                    onChange={(pick) => feedback.set({ ...state, add: pick === "add" })}
+                    value={phase.add ? "add" : "new"}
+                    onChange={(pick) => feedback.set({ ...state, phase: { ...phase, add: pick === "add" } })}
                     options={[
                       { value: "add", label: "Add yours there" },
                       { value: "new", label: "Post as new" },

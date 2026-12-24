@@ -4,19 +4,18 @@
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { asGroups, choiceOf, loadModels, loginOf, type ModelChoice, type ModelGroup, type ModelRow, modelScope, retiringOf, retiringWords, setArgs } from "../../../app/shared/session/model";
-import { loginName as nameLogin, modelSetSettled, pickedLabel as pickedName, trackSet } from "../../../app/shared/session/start";
+import { loginName as nameLogin, trackSet } from "../../../app/shared/session/start";
 import { signed } from "../act/act";
 import { Bolt } from "../../../app/ui/src/icons";
-import { color, text } from "../theme";
+import { color } from "../theme";
 import { cached, keep, readOrder } from "../cache";
 import { macNow } from "../link";
-import { Spinning } from "../Loader";
 import { ProviderMark } from "./KindIcons";
 import { ModelSheet } from "./ModelSheet";
 import { filled, Pill } from "./Pill";
 import type { Runner } from "../../../app/shared/session/run";
-import { forMac, modelPicks, newId } from "./state";
-import { afterTurn, effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
+import { forMac, modelPicks, newId, sayProblem } from "./state";
+import { effortLabel, MODEL_WORDS, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
 import { accountChoices, accountId, effectiveAccount, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
 import type { Connections } from "../../../app/shared/words";
@@ -24,7 +23,7 @@ import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
 import { pickedLine } from "../../../app/shared/session/picks";
 
-export { modelSetSettled };
+
 
 /** Opens the open chat's model sheet: its /model, /effort and /fast [D54]. */
 export const askModel = store(0);
@@ -44,11 +43,7 @@ export function warmModels(pk: string) {
   });
 }
 
-/**
- * The session's model: its pill for the footer; its notes for above the footer, as "Loading models…" and "‹Agent› after
- * this turn" while another agent waits for the turn's end [D98]; and its sheet, which the composer mounts outside its
- * glass and its one-line look, so a blur never unmounts it mid-show.
- */
+/** The composer mounts the sheet outside its glass so a blur never unmounts it mid-show. */
 export function useModelPill({ id, row, connected, open: opened = false }: { id: string; row: ModelRow | undefined; connected: boolean; /** Open at first (a sample screen). */ open?: boolean }) {
   const pk = macNow();
   const { models: lists, run } = forMac(pk);
@@ -59,7 +54,6 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   if (ownGroups) lists.keep(ownGroups, scope);
   const groups = ownGroups ?? lists.last() ?? cached<ModelGroup[]>(pk, "models");
   const [pending, setPending] = useState<{ id: string; op: string; choice: ModelChoice; account?: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(opened);
   // Another agent's model, waiting on its confirm, as the desktop asks.
   const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice; account?: string; connections?: Connections } | null>(null);
@@ -67,8 +61,6 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   const [accounts, setAccounts] = useState<SwitchAgent[] | null>(null);
   // Explicit account selected while browsing another provider before tapping one of its models.
   const [otherAccounts, setOtherAccounts] = useState<Record<string, string>>({});
-  // A login's look on its way: said, so a slow one isn't a lost tap.
-  const [checking, setChecking] = useState(false);
   // A chat just sent isn't the computer's yet: asked then, it refuses.
   const there = row !== undefined;
   useEffect(() => {
@@ -95,7 +87,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     return () => void off();
   }, []);
   opener.current = null;
-  if (!value) return { pill: null, notes: null, sheet: null };
+  if (!value) return { pill: null, sheet: null };
   const picked = row?.picked;
 
   const show = () => {
@@ -105,7 +97,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       list: (list, fresh) => {
         if (fresh) setListed((now) => now?.scope === scope ? { scope, groups: list } : now);
       },
-      failed: (cause) => setError(String(cause)),
+      failed: (cause) => sayProblem(String(cause)),
     });
   };
   /** Another login of the chat's agent or another provider: what its connections change, then "Switch to X?" signed [D225, D226]. */
@@ -124,13 +116,11 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
     const op = newId();
     const mine = ++looked.current;
     // Its own login picked back only cancels the login picked: no "Switch to X?" for it.
-    if (provider === row?.backend && accountId(own, account) === accountId(own, row?.account ?? "")) return (setChecking(false), go({ op, choice: targetChoice, account }));
-    setChecking(true);
+    if (provider === row?.backend && accountId(own, account) === accountId(own, row?.account ?? "")) return go({ op, choice: targetChoice, account });
     void run(setArgs(id, targetChoice, op, account, true)).then((reply) => {
       if (mine !== looked.current) return;
-      setChecking(false);
       if (reply.ok) setSwitching({ op, choice: reply.choice ?? targetChoice, account, connections: reply.connections });
-      else setError(refusal(reply));
+      else sayProblem(refusal(reply));
     });
   };
   /** Its line under the thread at once, as the desktop's [D76]. */
@@ -142,7 +132,6 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   const go = (to: { op: string; choice: ModelChoice; account?: string }) => {
     drawPick(to);
     setPending({ ...to, id });
-    setError(null);
     const args = setArgs(id, to.choice, to.op, to.account);
     const mac = pk;
     const mine = looked.current;
@@ -150,19 +139,18 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       if (reply.ok) {
         modelPicks.settle(id, to.op);
         // Saved, but the running reply couldn't take it.
-        if (reply.missed && mine === looked.current) setError(String(reply.missed));
+        if (reply.missed && mine === looked.current) sayProblem(String(reply.missed));
         setTimeout(() => setPending((now) => (now?.op === to.op ? null : now)), 3000);
         return;
       }
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === to.op ? null : now));
       if (modelPicks.picks.get().get(id)?.op === to.op) modelPicks.pick(id, null);
-      setError(refusal(reply));
+      sayProblem(refusal(reply));
     });
   };
   const change = (choice: ModelChoice) => {
     looked.current++;
-    setChecking(false);
     const op = newId();
     if (choice.provider === row?.backend) return go({ op, choice });
     // The agent already picked, only its model, effort or Fast changed: asked once, so not again.
@@ -184,17 +172,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
   const modelName = model?.name ?? (value.model || group?.label || value.provider);
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
-  const pickedLabel = pickedName(row, groups, loginName);
   const retiring = retiringOf(groups, shown);
-  const notes = (
-    <>
-      {connected && !ownGroups && !error ? <Spinning words="Loading models…" /> : null}
-      {error ? <Text style={st.error} numberOfLines={2}>{error}</Text> : null}
-      {checking ? <Text style={st.muted} numberOfLines={1}>{MODEL_WORDS.checking}</Text> : null}
-      {retiring ? <Text style={st.muted} numberOfLines={2}>{retiringWords(retiring)}</Text> : null}
-      {pickedLabel && row?.running ? <Text style={st.muted} numberOfLines={1}>{afterTurn(pickedLabel)}</Text> : null}
-    </>
-  );
   const pill = (
     <Pill label={`Model: ${modelName}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !ownGroups || Boolean(row?.worker)} onPress={show} style={filled}>
       <ProviderMark mark={group?.mark} />
@@ -208,6 +186,7 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
       {open && ownGroups ? (
         <ModelSheet
           groups={ownGroups}
+          description={retiring && retiringWords(retiring)}
           value={value}
           accounts={accounts}
           logins={loginsOf}
@@ -237,13 +216,13 @@ export function useModelPill({ id, row, connected, open: opened = false }: { id:
               setPending({ ...switching, id });
               modelPicks.settle(id, switching.op);
               setTimeout(() => setPending((now) => (now?.op === switching.op ? null : now)), 3000);
-            } else if (reply) setError(refusal(reply));
+            } else if (reply) sayProblem(refusal(reply));
           }}
         />
       ) : null}
     </>
   );
-  return { pill, notes, sheet };
+  return { pill, sheet };
 }
 
 /** "Switch to X?" as the desktop asks it, the agent and model named whole, then signed. */
@@ -257,10 +236,8 @@ function SwitchAsk({ id, mac, to, groups, name: login, onDone }: { id: string; m
   return <Confirm title={ask.title} body={ask.description} confirm={ask.confirm} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op, to.account)} mac={mac} onDone={onDone} />;
 }
 
-// The pill's words 15 pt; the notes small.
+// The pill's words 15 pt.
 const st = StyleSheet.create({
   pillText: { fontSize: 15, color: color.foreground, flexShrink: 1 },
   effort: { fontSize: 15, color: color.mutedForeground, flexShrink: 0 },
-  muted: { ...text.sm, color: color.mutedForeground, flexShrink: 1 },
-  error: { ...text.xs, color: color.destructive, flexShrink: 1 },
 });

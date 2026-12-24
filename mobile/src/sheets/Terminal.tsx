@@ -8,7 +8,7 @@ import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, Pressable, Scro
 import { SafeAreaView } from "react-native-safe-area-context";
 import { confirm } from "../ask";
 import type { Frame } from "../../../app/shared/client";
-import { ANSI, bytesOf, TERMINAL_WORDS } from "../../../app/shared/terminal";
+import { ANSI, TERMINAL_WORDS, terminalStream } from "../../../app/shared/terminal";
 import { ArrowLeft, Copy, Dock, Trash, X } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
@@ -208,7 +208,6 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
     const t = xterm;
     let gone = false;
     const current = () => !gone && connected();
-    let mine = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       if (timer) return;
@@ -217,39 +216,6 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         if (current()) setScreen(screenOf(t, spawn.current !== undefined));
       }, 33);
     };
-    const inOrder = (apply: () => void) => t.write("", () => current() && (apply(), draw()));
-    const handler = (frame: Frame) => {
-      if (!current() || frame.term !== term || frame.watch !== mine) return;
-      if (frame.reset) return void (mine = watch());
-      if (frame.error) {
-        spawn.current = undefined;
-        setState("loading");
-        return setError(frame.error === "not_found" ? TERMINAL_WORDS.gone : refusal(frame));
-      }
-      if (frame.start) {
-        const { spawn: started, cols, rows } = frame.start;
-        inOrder(() => {
-          spawn.current = started;
-          t.reset();
-          t.resize(cols, rows);
-          setState("live");
-          const want = sizeRef.current;
-          if (cols !== want.cols || rows !== want.rows) {
-            void ask({ op: "resize", session: term, spawn: started, cols: want.cols, rows: want.rows }).catch(() => {});
-          }
-        });
-      } else if (frame.resize) inOrder(() => t.resize(frame.resize.cols, frame.resize.rows));
-      else if (frame.exited) inOrder(() => ((spawn.current = undefined), setState("exited")));
-      else if (frame.data) {
-        const bytes = bytesOf(frame.data);
-        t.write(bytes, () => {
-          if (!current() || frame.watch !== mine) return;
-          try { send({ op: "term_ack", term, bytes: bytes.length }); } catch {}
-          draw();
-        });
-      }
-    };
-    termHandlers.add(handler);
     const watch = () => {
       try {
         return request({ op: "terminal", session: term }, (reply) => {
@@ -262,6 +228,31 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         return 0;
       }
     };
+    const frames = terminalStream(t, {
+      current,
+      watch,
+      ack: (bytes) => { try { send({ op: "term_ack", term, bytes }); } catch {} },
+      error: (frame) => {
+        spawn.current = undefined;
+        setState("loading");
+        setError(frame.error === "not_found" ? TERMINAL_WORDS.gone : refusal(frame));
+      },
+      start: (started, cols, rows) => {
+        spawn.current = started;
+        setState("live");
+        const want = sizeRef.current;
+        if (cols !== want.cols || rows !== want.rows) {
+          void ask({ op: "resize", session: term, spawn: started, cols: want.cols, rows: want.rows }).catch(() => {});
+        }
+      },
+      exited: () => {
+        spawn.current = undefined;
+        setState("exited");
+      },
+      drawn: draw,
+    });
+    const take = (frame: Frame) => frame.term === term && frames.take(frame);
+    termHandlers.add(take);
     // Only a newly created tab has a grant already. On another stream, sign for
     // that same tab. "start" attaches to a shell even if it has since exited.
     const attach = async () => {
@@ -273,7 +264,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         ? await signed(terminalStart(id, tab, sizeRef.current), undefined, link.pk)
         : answer;
       if (!current()) return;
-      if (reply.ok) mine = watch();
+      if (reply.ok) frames.open();
       else setError(refusal(reply));
     };
     void attach();
@@ -281,7 +272,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
       gone = true;
       spawn.current = undefined;
       clearTimeout(timer);
-      termHandlers.delete(handler);
+      termHandlers.delete(take);
       if (link.streamNow() === stream) try { send({ op: "terminal", session: term, stop: true }); } catch {}
     };
   }, [id, term, xterm, stream, attempt]);

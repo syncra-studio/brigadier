@@ -3,7 +3,7 @@ import { type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ANSI, bytesOf, TERMINAL_WORDS } from "../../../shared/terminal";
+import { ANSI, TERMINAL_WORDS, terminalStream } from "../../../shared/terminal";
 import { openLink, swapped } from "../browser/links";
 import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
@@ -102,7 +102,6 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
   useEffect(() => {
     const t = term.current;
     if (!t || !daemon) return;
-    let mine = -1;
     // The size the pane offers once the stream settles; the host logs it, and it comes back.
     let settle = 0;
     const offerSize = () => {
@@ -113,52 +112,37 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
         ask({ op: "resize", session: id, spawn: t.spawn, cols: size.cols, rows: size.rows });
       }, 150);
     };
-    // Sizes, starts and ends apply after the bytes before them are drawn: xterm writes later.
-    const inOrder = (apply: () => void) => t.xterm.write("", apply);
-    const handler = (frame: Record<string, any>) => {
-      if (frame.watch !== mine) return;
-      if (frame.reset) return void (mine = ask({ op: "terminal", session: id }, opened));
-      if (frame.error === "not_found" && onGone) return onGone();
-      if (frame.error) return setState({ is: "error", message: frame.error === "not_found" ? TERMINAL_WORDS.gone : frame.error });
-      if (frame.start) {
-        const { spawn, cols, rows } = frame.start;
-        inOrder(() => {
-          t.spawn = spawn;
-          t.xterm.reset();
-          t.xterm.resize(cols, rows);
-          setState({ is: "live" });
-          offerSize();
-        });
-      } else if (frame.resize) {
-        const { cols, rows } = frame.resize;
-        inOrder(() => {
-          t.xterm.resize(cols, rows);
-          offerSize();
-        });
-      } else if (frame.exited) {
-        inOrder(() => {
-          t.spawn = undefined;
-          setState({ is: "exited" });
-        });
-      } else if (frame.data) {
-        const bytes = bytesOf(frame.data);
-        // Acked once drawn, so the daemon sends no faster than xterm draws.
-        t.xterm.write(bytes, () => ask({ op: "term_ack", term: id, bytes: bytes.length }));
-      }
-    };
-    termHandlers.add(handler);
+    const stream = terminalStream(t.xterm, {
+      watch: () => ask({ op: "terminal", session: id }, opened),
+      ack: (bytes) => ask({ op: "term_ack", term: id, bytes }),
+      error: ({ error }) => {
+        if (error === "not_found" && onGone) return onGone();
+        setState({ is: "error", message: error === "not_found" ? TERMINAL_WORDS.gone : error });
+      },
+      start: (spawn) => {
+        t.spawn = spawn;
+        setState({ is: "live" });
+        offerSize();
+      },
+      resized: offerSize,
+      exited: () => {
+        t.spawn = undefined;
+        setState({ is: "exited" });
+      },
+    });
+    termHandlers.add(stream.take);
     function opened(reply: Record<string, any>) {
       if (!reply.ok && reply.error === "not_found" && onGone) return onGone();
       if (!reply.ok) return setState({ is: "error", message: reply.error });
       if (!reply.found) setState({ is: "closed" });
     }
-    mine = ask({ op: "terminal", session: id }, opened);
+    stream.open();
     const observer = new ResizeObserver(offerSize);
     observer.observe(host.current!);
     return () => {
       clearTimeout(settle);
       observer.disconnect();
-      termHandlers.delete(handler);
+      termHandlers.delete(stream.take);
       ask({ op: "terminal", session: id, stop: true });
     };
   }, [id, daemon]);
