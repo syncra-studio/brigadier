@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { PIN_WORDS, type FolderPin } from "../../../shared/pins";
+import { isPullsFiltered, pullCountText } from "../../../shared/live-pulls";
 import type { Folder } from "../../../shared/spaces";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
@@ -10,8 +11,8 @@ import { spacingPx, Tooltip, TooltipContent, TooltipTrigger } from "../component
 import { ArrowLeft, Filter, Reload } from "../icons";
 import { StarFilled } from "../icons/composer";
 import { LiveIcon, QuietLine } from "./live-parts";
-import { pullCountText, pullRows, PullsMenu, usePulls } from "./live-pulls";
-import { isPullsFiltered, PullsFilterForm } from "./live-pulls-filter";
+import { pullRows, PullsMenu, usePulls } from "./live-pulls";
+import { PullsFilterForm } from "./live-pulls-filter";
 import { useKeptRuns } from "./live-scheduled";
 import { SPRINGS, spring } from "./motion";
 import { unpin } from "./pin-store";

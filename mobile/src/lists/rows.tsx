@@ -305,7 +305,7 @@ export const Held = ({ menu, children }: { menu?: Choice[]; children: ReactNode 
   );
 
 /** A folder row inside a Space or Project (matching desktop `sidebar/folders.tsx`), with native iOS context menu; a live one has its own `icon` and `end`. */
-export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0, pinned, icon, end, onToggle, menu }: { name: string; open: boolean; count: number; indent?: number; pinned?: boolean; icon?: ReactNode; end?: ReactNode; onToggle: () => void; menu?: Choice[] }) {
+export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0, pinned, icon, end, onToggle, menu }: { name: string; open: boolean; count: number | string | null; indent?: number; pinned?: boolean; icon?: ReactNode; end?: ReactNode; onToggle: () => void; menu?: Choice[] }) {
   return (
     <Held menu={menu}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle())} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed]}>
@@ -315,7 +315,7 @@ export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0
         <View style={{ flex: 1 }} />
         {end}
         {pinned ? <Pin width={13} height={13} color={color.faintForeground} /> : null}
-        {count > 0 ? <Text style={st.count}>{count}</Text> : null}
+        {count ? <Text style={st.count}>{count}</Text> : null}
       </Pressable>
     </Held>
   );

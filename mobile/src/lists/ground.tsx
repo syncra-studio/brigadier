@@ -6,7 +6,7 @@ import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedSt
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { store } from "../../../app/shared/store";
 import { tintOf } from "../../../app/shared/sidebar";
-import { ALL_SPACES, type Space } from "../../../app/shared/spaces";
+import { ALL_SPACES, type AllSpaces, type Space } from "../../../app/shared/spaces";
 import { computers, type ListedSpace, showing } from "../mac/mac";
 import { color } from "../theme";
 
@@ -23,15 +23,24 @@ function readActiveSpace(): string {
 }
 
 export const activeSpace = store(readActiveSpace());
+/** The last of the user's own spaces shown, where new things go from All spaces. */
+let last = "";
+try {
+  last = localStorage.getItem("last-space") ?? "";
+} catch {}
+export const ownSpace = () => (activeSpace.get() === INBOX_SPACE ? last : activeSpace.get());
 activeSpace.subscribe(() => {
+  last = ownSpace();
   try {
     localStorage.setItem(SPACE_KEY, activeSpace.get());
+    localStorage.setItem("last-space", last);
   } catch {}
 });
 
 /** All spaces' look till a computer says its own; one that still calls it the Inbox sends that with no icon. */
-const INBOX: Space = { id: ALL_SPACES, name: "All spaces", icon: "glyph:Spaces", colour: 4 };
-const changed = ({ name, icon, colour }: Space) => (name !== INBOX.name || icon !== INBOX.icon || colour !== INBOX.colour) && (name !== "Inbox" || Boolean(icon) || colour != null);
+const INBOX: Space = { id: ALL_SPACES, name: "All spaces", icon: "glyph:Spaces", colour: 4, view: "projects" };
+const changed = ({ name, icon, colour, intensity, hue, depth, view, folded, hidden_live }: Space) =>
+  ((name !== INBOX.name || icon !== INBOX.icon || colour !== INBOX.colour) && (name !== "Inbox" || Boolean(icon) || colour != null)) || view === "inbox" || Boolean(folded || hue != null || depth || hidden_live?.length) || (intensity ?? 100) !== 100;
 
 /** The computer whose Inbox look shows: the picked one, on All computers the first whose Inbox was changed. */
 const inboxMac = () =>
@@ -45,6 +54,21 @@ export function useInboxLook(): Space & { mac?: string } {
   const mac = useSyncExternalStore(computers.subscribe, inboxMac);
   const look = useSyncExternalStore(computers.subscribe, () => (mac ? computers.get()[mac]?.inbox : undefined)) ?? INBOX;
   return useMemo(() => ({ ...look, mac }), [look, mac]);
+}
+
+/** The computers shown that All spaces can be changed on: connected, and new enough to have it. */
+export const allSpacesMacs = () => Object.entries(computers.get()).flatMap(([pk, { ready, inbox }]) => (ready && inbox && (showing.get() === "all" || showing.get() === pk) ? [pk] : []));
+/** Removed on every computer that can say so now, else as last heard; one too old to have it says nothing. */
+function allOff() {
+  const its = Object.entries(computers.get()).flatMap(([pk, each]) => (each.inbox && (showing.get() === "all" || showing.get() === pk) ? [each] : []));
+  const now = its.some((each) => each.ready) ? its.filter((each) => each.ready) : its;
+  return now.length > 0 && now.every(({ inbox }: { inbox?: AllSpaces }) => inbox?.off);
+}
+/** All spaces, the list's first slide; null once removed. */
+export function useAllSpaces(): ListedSpace | null {
+  const look = useInboxLook();
+  const off = useSyncExternalStore(computers.subscribe, allOff);
+  return useMemo(() => (off ? null : { ...look, mac: look.mac ?? "" }), [look, off]);
 }
 
 /** What the Inbox's ground is tinted by: nothing till a colour is picked. */

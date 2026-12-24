@@ -3,8 +3,8 @@
 // tap on the page [D126 D134 D146]. It picks what the list shows (All, or one computer) and stays open as it does. It is
 // the connections list too: rows of one height, All computers one of them, each with its live dot and route, ⋯ or a hold
 // for Try again or Forget, the picked one ringed and the front computer's grown by its Usage and Keep awake; Add a
-// computer, the relay's use while on it, and a dock of Pull requests, Scheduled, Notes, Feedback and Settings, each
-// pushed over it [phone-polish D31 D38 D120 D135 D136].
+// computer, the front computer's favorites, the relay's use while on it, and a dock of Pull requests, Scheduled, Notes,
+// Feedback and Settings, each pushed over it [phone-polish D31 D38 D120 D135 D136].
 import { type DrawerContentComponentProps, useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { type ComponentType, type ReactNode, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -15,6 +15,7 @@ import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed
 import { Clock } from "../../../app/ui/src/icons/source";
 import { openFeedback } from "../feedback/Feedback";
 import { ComputerCard, ROW_TEXT } from "./Computer";
+import { Favorites } from "./Favorites";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
 import { notesAsk, settingsAsk } from "../lists/Sessions";
@@ -99,6 +100,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
             <Plus width={20} height={20} color={color.link} />
             <Text style={st.addText} maxFontSizeMultiplier={ROW_TEXT}>Add a computer</Text>
           </Pressable>
+          {front ? <Favorites key={front.pk} pk={front.pk} of={paired.macs.length > 1 ? names[front.pk] : undefined} width={w - 28} open={open} navigation={navigation} /> : null}
           <RelayUse macs={paired.macs} status={paired.status} onUnlimited={() => away(() => settingsAsk.set({ at: { page: "unlimited" } }))} />
         </ScrollView>
         <View style={st.dock}>

@@ -45,9 +45,9 @@ const byNewest = (a: NoteRow, b: NoteRow) => Number(b.pinned) - Number(a.pinned)
 const STARTER_ICONS = [StickyNote, ListBullets, Chats, Bug];
 
 /** `note`: one opened from the start (Save as note); `onChat`: its chat, made (signed) when it has none. */
-export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string; note?: string; onChat?: (note: string, name: string, chat: string | null) => void; onOpen?: (id: string, title: string) => void; onClose: () => void }) {
+export function Notes({ id, note: first, project: its = "", onChat, onOpen, onClose }: { id: string; note?: string; project?: string; onChat?: (note: string, name: string, chat: string | null) => void; onOpen?: (id: string, title: string) => void; onClose: () => void }) {
   const home = id === "@home";
-  const [open, setOpen] = useState<Open | null>(first ? { project: "", note: first } : null);
+  const [open, setOpen] = useState<Open | null>(first ? { project: its, note: first } : null);
   const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const [saved, setSaved] = useState(() => kept("notes.project", ALL));

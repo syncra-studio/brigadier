@@ -1,6 +1,8 @@
 // Pinned places in the sidebar, kept by Rust across every project: app pages, web pages, single notes, sessions, a
 // session's tabs, live folders, Settings and Extensions pages and devices.
 
+import { store } from "./store";
+
 export type AppPagePinId = "notes" | "scheduled" | "extensions";
 
 export type PagePin = { id: string; kind: "page"; page: AppPagePinId };
@@ -73,3 +75,62 @@ export const PIN_WORDS = {
   listLabel: "Favorites",
   failed: (error: string) => `Couldn't update favorites: ${error}`,
 } as const;
+
+type Reply = { ok?: boolean; rev?: number; pins?: Pin[]; error?: unknown };
+type Action = { args: string[]; change: (now: Pin[]) => Pin[]; out?: boolean };
+
+/**
+ * One computer's pins as Rust keeps them (crates/cli/src/pins.rs): each change shows at once and goes out in turn, one at
+ * a time; answered, the shown list reconciles by `rev`; refused, only it goes. `run` runs `pins` with `args`; one it
+ * answers `disconnected` waits for the next `pump`. `landed`: a change Rust took, at its `rev`.
+ */
+export function pinBook(first: readonly Pin[], run: (args: string[], answer: (reply: Reply) => void) => void, { landed, failed }: { landed?: (rev: number | null) => void; failed: (reply: Reply) => void }) {
+  let rev: number | null = null;
+  let rust: Pin[] = [...first];
+  const pending: Action[] = [];
+  const shown = store(rust);
+  const draw = () => shown.set(pending.reduce((now, action) => action.change(now), rust));
+  const land = (reply: Reply) => {
+    if (rev === null || (typeof reply.rev === "number" && reply.rev >= rev)) {
+      rev = typeof reply.rev === "number" ? reply.rev : (rev ?? 0);
+      if (Array.isArray(reply.pins)) rust = reply.pins;
+    }
+    draw();
+  };
+  /** Reads Rust's pins again: one it changed on its own. */
+  const read = () => run(["pins"], (reply) => reply.ok && land(reply));
+  const pump = () => {
+    const action = pending[0];
+    if (!action || action.out) return;
+    action.out = true;
+    run(["pins", ...action.args], (reply) => {
+      if (pending[0] !== action) return;
+      if (reply.error === "disconnected") return void (action.out = false);
+      pending.shift();
+      if (reply.ok) (land(reply), landed?.(rev));
+      else (draw(), failed(reply), read());
+      pump();
+    });
+  };
+  const act = (action: Action) => {
+    pending.push(action);
+    draw();
+    pump();
+  };
+  return {
+    get: shown.get,
+    subscribe: shown.subscribe,
+    read,
+    pump,
+    act,
+    idle: () => pending.length === 0,
+    unpin: (id: string) => act({ args: ["remove", id], change: (now) => now.filter((each) => each.id !== id) }),
+    order: (ids: string[]) => {
+      const rank = (id: string) => {
+        const at = ids.indexOf(id);
+        return at < 0 ? ids.length : at;
+      };
+      act({ args: ["order", ...ids], change: (now) => [...now].sort((a, b) => rank(a.id) - rank(b.id)) });
+    },
+  };
+}

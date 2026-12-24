@@ -125,7 +125,8 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     }
 }
 
-/// Validates desktop-parity `space ...` and `folder ...` sidebar organization commands from mobile.
+/// Validates desktop-parity `space ...`, `folder ...` and `pins ...` sidebar organization commands from
+/// mobile. The favorites it reads, reorders and removes; it adds none.
 pub(super) fn space_or_folder(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let n = args.len();
@@ -140,7 +141,13 @@ pub(super) fn space_or_folder(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
         }
         Ok(v)
     };
+    let pin = |id: &String| brigadier::check_pin_id(id).map_err(|_| REFUSED);
+    if n == 1 && a(0)? == "pins" {
+        return Ok(());
+    }
     match (a(0)?, a(1)?) {
+        ("pins", "order") if n >= 3 => rest(2).iter().try_for_each(pin)?,
+        ("pins", "remove") if n == 3 => pin(&args[2])?,
         ("space", "add") if n >= 3 => {
             safe_json(a(2)?)?;
             for id in rest(3) {

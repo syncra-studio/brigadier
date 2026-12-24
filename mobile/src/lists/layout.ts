@@ -1,16 +1,17 @@
 // The sessions list's slides, the desktop's sidebar (app/ui/src/sidebar/slide.tsx) laid out by the same rules
-// (app/shared/sidebar.ts): one slide a space, each computer's spaces in turn. A slide is New chat, its pinned over a hairline,
+// (app/shared/sidebar.ts): All spaces first while it's on, then one slide a space, each computer's spaces in turn. A slide is New chat, its pinned over a hairline,
 // its Pull requests and Scheduled, its folders, then its chats as its view has them (the Inbox view by what needs you,
 // works and is quiet, or the Projects view with Chats and each project a group), Snoozed and Archived at its foot.
 import { attentionOf, isHelper, needsYou } from "../../../app/shared/rows";
 import { rankRuns } from "../../../app/shared/live-folders";
 import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
 import { archivedOf, deleting } from "../../../app/shared/session/actions";
-import { type FolderEntry, type Laid, lay, placing, SECTIONS, type Slide, spaceSlides } from "../../../app/shared/sidebar";
-import type { Space } from "../../../app/shared/spaces";
+import { allSlide, type FolderEntry, type Laid, lay, placing, SECTIONS, type Slide, spaceSlides } from "../../../app/shared/sidebar";
+import { ALL_SPACES, type Space } from "../../../app/shared/spaces";
 import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, shown } from "../mac/mac";
 import type { ArchiveFilter } from "./actions";
-import { autoAt, keptAt, type ListedPull, type LiveMark, type LiveReads, type PullsAt, stays, troubled } from "./LiveFolders";
+import { INBOX_SPACE } from "./ground";
+import { autoAt, keptAt, type ListedPull, type LiveMark, type LiveReads, type PullsAt, troubled } from "./LiveFolders";
 
 export type Hit = { id: string; snippet: string };
 export type Group = Laid<Listed, ListedProject>;
@@ -19,10 +20,10 @@ export type Line =
   | { kind: "newchat"; space: ListedSpace }
   | { kind: "divider"; key: string }
   | { kind: "group"; laid: Group; slideKey: string; space: ListedSpace }
-  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number; indent: number; mark?: LiveMark; pulls?: PullsAt[]; rows?: Listed[] }
-  | { kind: "auto"; live: "pulls" | "runs"; key: string; name: string; open: boolean; count: number; mark: LiveMark; pulls?: PullsAt[]; space: ListedSpace }
+  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number | string | null; indent: number; mark?: LiveMark; pulls?: PullsAt[]; rows?: Listed[] }
+  | { kind: "auto"; live: "pulls" | "runs"; key: string; name: string; open: boolean; count: number | string | null; mark: LiveMark; pulls?: PullsAt[]; space: ListedSpace }
   | { kind: "pull"; pull: ListedPull; indent: number }
-  | { kind: "quiet"; key: string; words: string; indent: number }
+  | { kind: "quiet"; key: string; words: string; indent: number; press?: () => void }
   /** `key`: its own, where the same chat is also listed elsewhere on the slide. */
   | { kind: "row"; key?: string; row: Listed; indent: number; badged: boolean; named?: boolean; dim?: boolean; snippet?: string }
   | { kind: "more"; groupKey: string; count: number };
@@ -35,8 +36,8 @@ export type Section = { key: string; title: string; data: Line[]; open: boolean;
 function archiveSection(rows: Listed[], open: boolean, set: ArchiveFilter, projectOf: ReadonlyMap<string, ListedProject>, connected: ReadonlySet<string>): Section {
   const title = `Archived  ${rows.length}`;
   if (!open) return { key: "archived", title, open, data: [] };
-  const projects = [...new Set(rows.flatMap((r) => (r.project ? [r.project] : [])))]
-    .map((id) => ({ value: id, label: projectOf.get(`${rows[0]!.mac}:${id}`)?.name ?? id }))
+  const projects = [...new Map(rows.flatMap((r) => (r.project ? [[r.project, r.mac] as const] : [])))]
+    .map(([id, mac]) => ({ value: id, label: projectOf.get(`${mac}:${id}`)?.name ?? id }))
     .sort((a, b) => a.label.localeCompare(b.label));
   const filter = projects.some((each) => each.value === set.project) ? set : { ...set, project: "all" };
   const found = rows
@@ -60,6 +61,8 @@ export type LayoutParams = {
   projects: ListedProject[];
   everyProjects: ListedProject[];
   spaces: ListedSpace[];
+  /** All spaces, of every computer shown; null once removed. */
+  all: ListedSpace | null;
   folders: ListedFolder[];
   connectedSet: ReadonlySet<string>;
   /** The live folders open, `mac:id`, and those that show by themselves, `live:kind:slide`: each starts folded. */
@@ -78,7 +81,7 @@ const FALLBACK_SPACE = (mac: string): ListedSpace => ({ id: "main", name: "Defau
 const listed = (row: Listed) => shown(row) && !deleting(row);
 const within = (row: Listed) => row.within ?? null;
 
-export function buildSlides({ pc, activeKey, rows, projects, everyProjects, spaces }: Pick<LayoutParams, "pc" | "activeKey" | "rows" | "projects" | "everyProjects" | "spaces">) {
+export function buildSlides({ pc, activeKey, rows, projects, everyProjects, spaces, all }: Pick<LayoutParams, "pc" | "activeKey" | "rows" | "projects" | "everyProjects" | "spaces" | "all">) {
   const projectOf = new Map(everyProjects.map((p) => [`${p.mac}:${p.id}`, p]));
   const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
   const onTwo = new Set(byName.filter((p, i) => byName.some((o, j) => i !== j && o.name === p.name && o.mac !== p.mac)).map((p) => p.name));
@@ -86,6 +89,7 @@ export function buildSlides({ pc, activeKey, rows, projects, everyProjects, spac
   const macs = pc === "all" ? [...new Set([...spaces.map((s) => s.mac), ...projects.map((p) => p.mac), ...rows.map((r) => r.mac)])] : [pc];
   const placed = new Map<string, ReturnType<typeof placing>>();
   const slides: SlideMeta[] = [];
+  const [allRows, allProjects]: [Listed[], ListedProject[]] = [[], []];
   for (const mac of macs) {
     const own = spaces.filter((s) => s.mac === mac);
     const list = own.length ? own : [FALLBACK_SPACE(mac)];
@@ -95,10 +99,18 @@ export function buildSlides({ pc, activeKey, rows, projects, everyProjects, spac
     const at = placing(list, mine);
     placed.set(mac, at);
     const its = rows.filter((r) => r.mac === mac && listed(r) && !(r.project && leaving.has(r.project)));
+    allRows.push(...its);
+    allProjects.push(...mine);
     spaceSlides(list, its, mine, { ...at, within }).forEach((slide, i) => {
       const space = list[i]!;
       slides.push({ key: `${mac}:${space.id}`, space, slide, attention: attentionOf(slide.rows, null) });
     });
+  }
+
+  const spaceList = slides.map((s) => s.space);
+  if (all && slides.length) {
+    const slide = allSlide(all, allRows, allProjects, within);
+    slides.unshift({ key: INBOX_SPACE, space: all, slide, attention: attentionOf(slide.rows, null) });
   }
 
   const currentKey = slides.some((s) => s.key === activeKey) ? activeKey : (slides[0]?.key ?? "");
@@ -109,7 +121,7 @@ export function buildSlides({ pc, activeKey, rows, projects, everyProjects, spac
     projectOf,
     byName,
     onTwo,
-    spaceList: slides.map((s) => s.space),
+    spaceList,
     slides,
     activeIndex,
     currentKey,
@@ -152,18 +164,22 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   if (!here) return { sections, isEmptySpace: false };
   const { space, slide } = here;
   const mac = space.mac;
+  const isAll = space.id === ALL_SPACES;
+  const inHere = (r: Listed) => isAll || (r.mac === mac && meta.spaceKeyOfRow(r) === slideKey);
   const opened = (key: string) => openLive.includes(key);
   // A live folder's open is this phone's alone, and starts folded; any other's is Rust's, the same everywhere.
-  const own = folders.filter((f) => f.mac === mac).map((f) => (f.live ? { ...f, open: opened(`${mac}:${f.id}`) } : f));
+  const own = folders.filter((f) => isAll || f.mac === mac).map((f) => (f.live ? { ...f, open: opened(`${f.mac}:${f.id}`) } : f));
   const more = expandedGroups.flatMap((key) => (key.startsWith(`${slideKey}|`) ? [key.slice(slideKey.length + 1)] : []));
   const laid = lay(slide, null, more, { folders: own, within, folded: (project) => Boolean(project.folded), hides: true });
+  // All spaces' folders go space by space.
+  const itsFolders = isAll ? meta.spaceList.flatMap((each) => laid.folders.filter(({ folder }) => (folder as ListedFolder).mac === each.mac && folder.space === each.id)) : laid.folders;
 
   const row = (each: Listed, indent: number, badged: boolean, key?: string): Line => ({ kind: "row", key, row: each, indent, badged });
   const pullLines = (key: string, at: PullsAt[], indent: number): Line[] => {
-    const { pulls, stale, read } = live.pulls(at);
+    const { pulls, lines } = live.pulls(at);
     return [
       ...pulls.map((pull): Line => ({ kind: "pull", pull, indent })),
-      ...(stale || (read && !pulls.length) ? [{ kind: "quiet" as const, key: `quiet:${key}`, words: stale ?? "No pull requests", indent }] : []),
+      ...lines.map((line): Line => ({ ...line, kind: "quiet", key: `quiet:${key}:${line.key}`, indent })),
     ];
   };
   const groupLines = (each: Group): Line[] => [
@@ -174,8 +190,8 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   const folderLines = ({ folder, entries, rows: inside }: FolderEntry<Listed>, indent: number): Line[] => {
     const its = folder as ListedFolder;
     const pulls = its.live?.kind === "pulls" ? [keptAt(its)] : undefined;
-    const prs = pulls && live.pulls(pulls).pulls;
-    const head: Line = { kind: "folder", folder: its, open: its.open, count: prs?.length ?? inside.length, indent, mark: prs ? troubled(prs) : null, pulls, rows: prs ? undefined : inside };
+    const read = pulls && live.pulls(pulls);
+    const head: Line = { kind: "folder", folder: its, open: its.open, count: read ? read.count : inside.length, indent, mark: read ? troubled(read.pulls) : null, pulls, rows: read ? undefined : inside };
     if (!its.open) return [head];
     if (pulls) return [head, ...pullLines(its.id, pulls, indent + 1)];
     return [head, ...entries.flatMap((entry) => (entry.folder ? folderLines(entry, indent + 1) : [row(entry.row, indent + 1, its.project === null)]))];
@@ -183,33 +199,33 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   /** The folders a slide has by itself, while they hold anything and aren't hidden: its pull requests, and its schedules by their chats. */
   const autoLines = (): Line[] => {
     const hidden = space.hidden_live ?? [];
-    const at = hidden.includes("pulls") ? [] : live.auto(autoAt(space, [mac]));
-    const { pulls } = live.pulls(at);
-    const runs = hidden.includes("runs") ? [] : rankRuns(rows.filter((r) => r.mac === mac && listed(r) && meta.spaceKeyOfRow(r) === slideKey));
+    const at = hidden.includes("pulls") ? [] : live.auto(autoAt(space));
+    const { pulls, count, stays } = live.pulls(at);
+    const runs = hidden.includes("runs") ? [] : rankRuns(rows.filter((r) => listed(r) && inHere(r)));
     const top = runs[0]?.stand;
-    const head = (kind: "pulls" | "runs", name: string, count: number, mark: LiveMark, pullsAt?: PullsAt[]) => {
+    const head = (kind: "pulls" | "runs", name: string, count: number | string | null, mark: LiveMark, pullsAt?: PullsAt[]) => {
       const key = `live:${kind}:${slideKey}`;
       return { kind: "auto" as const, live: kind, key, name, count, mark, pulls: pullsAt, open: opened(key), space };
     };
-    const prs = head("pulls", "Pull requests", pulls.length, troubled(pulls), at);
+    const prs = head("pulls", "Pull requests", count, troubled(pulls), at);
     const scheduled = head("runs", SCHEDULE_WORDS.title, runs.length, top === "needs" ? "needs" : top === "running" ? "working" : null);
     return [
-      ...(pulls.length || stays(at) ? [prs, ...(prs.open ? pullLines(prs.key, at, 1) : [])] : []),
+      ...(pulls.length || stays ? [prs, ...(prs.open ? pullLines(prs.key, at, 1) : [])] : []),
       ...(runs.length ? [scheduled, ...(scheduled.open ? runs.map(({ run }) => row(run, 1, false, `run:${run.mac}:${run.id}`)) : [])] : []),
     ];
   };
 
   const auto = autoLines();
-  const archived = archivedOf(rows.filter((r) => r.mac === mac && !deleting(r) && !r.worker && !r.noteChat && meta.spaceKeyOfRow(r) === slideKey));
-  if (ready && slide.rows.length === 0 && !slide.projects?.length && !own.some((f) => f.space === space.id) && !auto.length && !archived.length) return { sections, isEmptySpace: true };
+  const archived = archivedOf(rows.filter((r) => !deleting(r) && !r.worker && !r.noteChat && inHere(r)));
+  if (ready && slide.rows.length === 0 && !slide.projects?.length && !own.some((f) => isAll || f.space === space.id) && !auto.length && !archived.length) return { sections, isEmptySpace: true };
 
   const pinned = laid.pinned.flatMap((item): Line[] => ("row" in item ? [row(item.row, 0, true)] : "group" in item ? groupLines(item.group) : folderLines(item.folder, 0)));
   const top: Line[] = [
-    ...(ready && connectedSet.has(mac) ? [{ kind: "newchat" as const, space }] : []),
+    ...(ready && (isAll && pc === "all" ? connectedSet.size : connectedSet.has(mac)) ? [{ kind: "newchat" as const, space }] : []),
     ...pinned,
     ...(pinned.length ? [{ kind: "divider" as const, key: `div:${slideKey}` }] : []),
     ...auto,
-    ...laid.folders.flatMap((entry) => folderLines(entry, 0)),
+    ...itsFolders.flatMap((entry) => folderLines(entry, 0)),
   ];
   if (top.length) sections.push({ key: `top:${slideKey}`, title: "", open: true, noFold: true, data: top });
   for (const [title, its] of laid.sections) {
@@ -232,6 +248,16 @@ export function findSpaceFor(pk: string, projectId?: string | null, rowSpace?: s
   const sid = proj?.space ?? rowSpace;
   return (sid ? spaces.find((s) => s.id === sid) : undefined) ?? spaces[0] ?? null;
 }
+
+/** What each line of the list is known by. */
+export const lineKey = (line: Line) =>
+  line.kind === "group" ? `g:${line.slideKey}:${line.laid.key}`
+  : line.kind === "folder" ? `f:${line.folder.mac}:${line.folder.id}`
+  : line.kind === "row" ? line.key ?? `${line.row.mac}:${line.row.id}`
+  : line.kind === "pull" ? `pr:${line.pull.at.mac}:${line.pull.at.id}:${line.pull.ref}`
+  : line.kind === "more" ? `m:${line.groupKey}`
+  : line.kind === "divider" || line.kind === "auto" || line.kind === "quiet" ? line.key
+  : `nc:${line.space.mac}:${line.space.id}`;
 
 /** Most recently messaged project in `projects`, matching desktop Home default. */
 export function lastProject(rows: readonly Listed[], projects: readonly ListedProject[]): ListedProject | undefined {

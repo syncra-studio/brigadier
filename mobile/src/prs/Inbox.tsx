@@ -11,6 +11,7 @@ import { failure } from "../../../app/shared/session/run";
 import { Check, PR_LOOK } from "../../../app/ui/src/icons";
 import { forMac } from "../compose/state";
 import { focus, macNow } from "../link";
+import { sawPr } from "../lists/LiveFolders";
 import { computers, lists } from "../mac/mac";
 import { Segmented, Select } from "../kit";
 import { haptic } from "../haptics";
@@ -55,6 +56,7 @@ function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode
   const chats = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
   const wrote = useRef(false);
   const saw = (pr: PullRequest) => {
+    sawPr(pc, pr);
     const row = prRowOf(pr);
     const at = pr.checkedAtMs ?? 0;
     if (row) setPages((was) => ((was[row.ref.toLowerCase()]?.at ?? -1) < at ? { ...was, [row.ref.toLowerCase()]: { row, at } } : was));
