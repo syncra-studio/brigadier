@@ -32,7 +32,9 @@ export function drawingOf(board: Board | undefined, names: readonly string[]): (
   const shown = (board?.frames ?? []).filter((frame) => frame.kind === "direction" && frame.url).map(designOf);
   // Where none were given, the row's one name is the set's title: no design.
   const coming = [...(board?.stage?.names ?? []), ...names.filter((name) => names.length > 1 || find(shown, name))].map((name) => ({ name }));
-  const all = [...shown, ...drafts, ...coming];
+  const all: Drawn[] = [...shown, ...drafts, ...coming];
+  // A first drawing has all its places from the start: one not named yet goes by its number.
+  if (!shown.length) while (all.length < (board?.count ?? 0)) all.push({ name: `Design ${all.length + 1}` });
   return all.filter((each, at) => all.indexOf(find(all, each.name)!) === at).map((each) => {
     const old = find(coming, each.name) && find(shown, each.name);
     return find(drafts, each.name) ?? (old ? { ...old, coming: true as const } : each);
@@ -131,6 +133,8 @@ export type Board = {
   level: BoardLevel;
   /** Absent on a board from before design cards: its frames are pictures only. */
   screen?: BoardScreen;
+  /** How many designs its first drawing is to have. */
+  count?: number;
   /** Raised by every show and drop; the newest card in the thread has it. */
   version?: number;
   frames: BoardFrame[];

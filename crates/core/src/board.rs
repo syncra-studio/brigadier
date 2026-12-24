@@ -152,6 +152,9 @@ pub struct Board {
     /// `desktop` or `phone`; empty on a board from before design cards.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub screen: String,
+    /// How many designs its first drawing is to have.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub count: u32,
     /// Raised by every show and drop; the thread's newest card has it.
     #[serde(skip_serializing_if = "is_zero")]
     pub version: u32,

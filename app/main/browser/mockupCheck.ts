@@ -151,6 +151,21 @@ const FIELD = `(() => {
   return !!document.activeElement?.matches(fields);
 })()`;
 
+// The same page always gives the same picture, which is how a design left alone is told from one changed (relay/mockup/pages.rs
+// `same`): its text cursor hidden, a movement without end at its start, any other at its end.
+const STILL = `new Promise((done) => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync("* { caret-color: transparent !important; }");
+  document.adoptedStyleSheets.push(sheet);
+  for (const move of document.getAnimations()) {
+    try {
+      if (move.effect?.getComputedTiming().endTime === Infinity) move.pause(), (move.currentTime = 0);
+      else move.finish();
+    } catch {}
+  }
+  requestAnimationFrame(() => requestAnimationFrame(done));
+})`;
+
 /** Runs an agent's steps with real input; what stopped it, or null. */
 async function run(contents: Electron.WebContents, steps: Step[]): Promise<string | null> {
   for (const step of steps) {
@@ -293,6 +308,7 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
         })`));
       }
     }
+    if (answers) await within(contents.executeJavaScript(STILL));
     const picture = design && !answers ? null : await within(contents.capturePage());
     if (!design) answers = !!picture;
     const png = !picture || picture.isEmpty() ? null : picture.toPNG().toString("base64");
