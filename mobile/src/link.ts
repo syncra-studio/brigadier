@@ -74,6 +74,7 @@ function make(pk: string) {
   let stream = -1;
   let received = 0;
   let heartbeat = 0;
+  let silentRelay = false;
   let checking = false;
   const pending = new Set<number>();
   // The stream the screens show as live: the open one, or the one that ended while hushed until it comes back.
@@ -224,6 +225,9 @@ function make(pk: string) {
       const n = stream, mine = ++heartbeat, before = received;
       const current = () => mine === heartbeat && n === stream && hushedUntil(pk) !== Infinity;
       const silent = () => current() && before === received;
+      const relay = ways.get()[pk]?.via === "relay";
+      // A ping queued behind an upload needs the full timeout even on a healthy relay.
+      const timeout = relay && !race && !pending.size ? 4000 + Math.random() * 1000 : 10_000;
       checking = !!race;
       if (race) setTimeout(() => silent() && race(silent), 1500);
       try {
@@ -233,8 +237,11 @@ function make(pk: string) {
           if (r.ok || (r.error === "timeout" && !silent())) {
             alive();
             for (const done of [...waiters]) done(true);
-          } else close(n, true);
-        }, 10_000);
+          } else {
+            silentRelay = relay && r.error === "timeout";
+            close(n, true);
+          }
+        }, timeout);
       } catch {
         close(n, true);
       }
@@ -283,7 +290,11 @@ function make(pk: string) {
       lost();
       // The stream this replaces ends here, as in `close`: its signed-in pushes stop catching the new stream's frames.
       if (was) tellClosed();
-      const r = await Link.connect(mode, pk, targets, secret);
+      const recover = silentRelay && mode === "device" && quietOn(pk) && hushedUntil(pk) !== Infinity;
+      silentRelay = false;
+      const r = recover && Link.raceRelay
+        ? await Link.connect(mode, pk, targets, secret, true)
+        : await Link.connect(mode, pk, targets, secret);
       if (mine !== attempt) return { error: "closed" as const };
       live = r.stream !== undefined;
       stream = r.stream ?? -1;
