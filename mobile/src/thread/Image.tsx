@@ -14,7 +14,7 @@ import { PICTURE_HIGH } from "../../../app/shared/markdown";
 import { ArrowUpRight as ShareIcon, Copy, Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass, ToastLayer } from "../Glass";
 import { macNow } from "../link";
-import { lists } from "../mac/mac";
+import { computers } from "../mac/mac";
 import { useThreadSession } from "./session-context";
 import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, radius, space, touch } from "../theme";
@@ -71,11 +71,12 @@ export type Picture = { owner?: string | null; attachment: string; mime?: string
 
 /** Loads a picture from the disk cache or Mac, tracking loading/failed states and supporting tap-to-retry. */
 export function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
-  const open = useThreadSession().id || undefined;
-  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
-  const from = owner ?? open;
-  const key = `${macNow()}\n${from ?? ""}\n${attachment}\n${rev}`;
-  const syncUri = from ? peekImageUri(from, attachment, mime, rev) : null;
+  const open = useThreadSession();
+  const pk = open.mac || macNow();
+  const ready = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.ready);
+  const from = owner ?? (open.id || undefined);
+  const key = `${pk}\n${from ?? ""}\n${attachment}\n${rev}`;
+  const syncUri = from ? peekImageUri(from, attachment, mime, rev, pk) : null;
   const [got, setGot] = useState<{ key: string; uri: string | null; done: boolean }>(() =>
     syncUri ? { key, uri: syncUri, done: true } : { key: "", uri: null, done: false },
   );
@@ -85,8 +86,8 @@ export function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
 
   useEffect(() => {
     let live = true;
-    if (from && (ready || tries > 0) && !uri) {
-      void imageUri(from, attachment, mime, rev).then((read) => {
+    if (from && !uri) {
+      void imageUri(from, attachment, mime, rev, pk).then((read) => {
         if (live) setGot({ key, uri: read, done: true });
       });
     }
@@ -97,12 +98,12 @@ export function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
 
   const retry = useCallback(() => {
     if (!from) return;
-    forgetImage(from, attachment, rev);
+    forgetImage(from, attachment, rev, pk);
     setGot({ key: "", uri: null, done: false });
     setTries((n) => n + 1);
-  }, [from, attachment, rev]);
+  }, [from, attachment, rev, pk]);
 
-  return { uri, from, failed, retry };
+  return { uri, from, failed, retry, ready };
 }
 
 // Kept, so one scrolled back into view has its room at once.
@@ -302,7 +303,7 @@ function ZoomPage({
   onToggleChrome: () => void;
   onClose: () => void;
 }) {
-  const { uri, failed, retry } = usePicture(picture);
+  const { uri, failed, retry, ready } = usePicture(picture);
   const [zoomed, setZoomed] = useState(false);
   const zoom = (on: boolean) => (setZoomed(on), onZoomChange(on));
   const scale = useSharedValue(1);
@@ -436,7 +437,7 @@ function ZoomPage({
             <Text style={vs.retryHint}>Tap to retry</Text>
           </Pressable>
         ) : (
-          <ActivityIndicator color={color.foreground} />
+          <View style={vs.retryModal}><ActivityIndicator color={color.foreground} /><Text style={vs.retryText}>{ready ? "Loading picture…" : "Connecting to your computer…"}</Text></View>
         )}
       </View>
     </GestureDetector>

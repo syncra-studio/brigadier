@@ -21,11 +21,13 @@ type Read = { text: string; cut: boolean } | { uri: string } | { error: string }
 /** The sheet of sent or attached file `id` of `owner`'s (the open thread's session, or this phone's own unsent one). */
 export function AttachmentSheet({ owner, file, onClose }: { owner: string; file: { id: string; name: string; mime: string }; onClose: () => void }) {
   const [read, setRead] = useState<Read>(null);
+  const [tries, setTries] = useState(0);
   // A picture shows in the sheet itself; one a tab opened comes by its name alone, read as the thread reads one.
   const picture = IMAGE_FILE.test(file.name) || (file.mime.startsWith("image/") && !file.mime.includes("svg"));
   const mime = file.mime || (picture ? "image/png" : "application/octet-stream");
   useEffect(() => {
     let live = true;
+    setRead(null);
     void (async (): Promise<Read> => {
       const uri = await imageUri(owner, file.id, mime);
       if (!uri) return { error: "Couldn't read this file from your computer." };
@@ -39,7 +41,7 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
       .catch((e: any) => ({ error: String(e?.message ?? e) }))
       .then((next) => live && setRead(next));
     return () => void (live = false);
-  }, [owner, file.id]);
+  }, [owner, file.id, tries]);
   const name = baseName(file.name);
   // Its copy on the phone lasts only while QuickLook shows it.
   const preview = (uri: string) => asFile(uri, (f) => Link.preview!(f.uri), name).catch(() => undefined);
@@ -52,9 +54,9 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
   return (
     <Sheet title={name} description={kindOf(file.name, file.mime)} onClose={onClose}>
       {read === null ? (
-        <ActivityIndicator color={color.mutedForeground} />
+        <><ActivityIndicator color={color.mutedForeground} /><Text style={st.note}>Loading this file from your computer…</Text></>
       ) : "error" in read ? (
-        <Text accessibilityRole="alert" style={st.error}>{read.error}</Text>
+        <><Text accessibilityRole="alert" style={st.error}>{read.error}</Text><DialogButton title="Try again" onPress={() => setTries((n) => n + 1)} /></>
       ) : "text" in read ? (
         <>
           <FileText code={read.text} path={name} cut={read.cut} keep={`attachment:${owner}:${file.id}`} />

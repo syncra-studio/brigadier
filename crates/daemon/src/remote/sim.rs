@@ -1,6 +1,10 @@
 //! Simulator and emulator streaming + controls for paired phones (device.ts wire).
 use super::allow::{Ctx, Fail, REFUSED};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 fn safe_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 128 && !s.contains('/') && !s.contains("..") && !s.contains('\0')
@@ -142,4 +146,58 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Value, Fail> {
     }
 
     Ok(Value::Object(out))
+}
+
+// One pump thread per bridge. Count base64 bytes before sealing, leaving room for
+// chat on a 1 Mbit/s relay. A whole picture can exceed the budget on its own.
+const VIDEO_BYTES_SEC: f64 = 84_000.;
+const BURST: Duration = Duration::from_millis(180);
+
+struct Video {
+    paid: Instant,
+    recovery: Option<Arc<()>>,
+}
+
+thread_local! {
+    static VIDEO: RefCell<HashMap<String, Video>> = RefCell::default();
+}
+
+/// Skip a burst before it enters the ordered stream. After skipping even one H.264
+/// frame, resume only at a keyframe. A screen that stopped moving needs one too.
+pub(super) fn pass(stream: &super::link::Stream, frame: &Value) -> bool {
+    let (Some(id), Some(n)) = (frame["sim"].as_str(), stream.bridge_n()) else { return true };
+    if frame["ev"] != "frame" {
+        return true;
+    }
+    let now = Instant::now();
+    VIDEO.with_borrow_mut(|views| {
+        views.retain(|_, v| now.saturating_duration_since(v.paid) < Duration::from_secs(30));
+        let v = views.entry(id.to_owned()).or_insert(Video { paid: now, recovery: None });
+        let whole = frame["key"] == true || frame["codec"] == "png";
+        let waiting = v.recovery.is_some();
+        if waiting && (now < v.paid || (!whole && now < v.paid + Duration::from_secs(2))) {
+            return false;
+        }
+        if v.paid > now + BURST || (waiting && !whole) {
+            let weak = Arc::downgrade(v.recovery.insert(Arc::new(())));
+            // At most two requests a second even under continuous motion.
+            v.paid = v.paid.max(now + Duration::from_millis(500));
+            let when = v.paid;
+            let id = id.to_string();
+            // bridge::open reserves the high bit for a remote connection.
+            // Never wait on a device helper under STATE.
+            let conn = 1 << 63 | n;
+            let _ = std::thread::Builder::new().spawn(move || {
+                std::thread::sleep(when.saturating_duration_since(Instant::now()));
+                if weak.upgrade().is_some() {
+                    brigadier::sim::live::input(conn, &json!({"watch": id, "keyframe": true}));
+                }
+            });
+            return false;
+        }
+        v.recovery = None;
+        let bytes = frame["data"].as_str().map_or(0, str::len);
+        v.paid = v.paid.max(now) + Duration::from_secs_f64(bytes as f64 / VIDEO_BYTES_SEC);
+        true
+    })
 }

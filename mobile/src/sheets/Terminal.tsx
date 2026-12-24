@@ -3,7 +3,7 @@
 // tap-to-focus keyboard, and an iOS accessory keybar pinned above the keyboard.
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { type ComponentRef, memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentRef, memo, useCallback, useEffect, useRef, useState } from "react";
 import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { confirm } from "../ask";
@@ -14,9 +14,11 @@ import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
 import { Glass } from "../Glass";
 import { Skeleton, Spinning } from "../Loader";
-import { ask, holdStream, onClosed as onLinkClosed, request, send } from "../link";
-import { lists, termHandlers } from "../mac/mac";
-import { refusal } from "../powers/powers";
+import { macNow } from "../link";
+import { signed } from "../act/act";
+import { useLiveStream } from "../site/stream";
+import { termHandlers } from "../mac/mac";
+import { refusal, terminalStart } from "../powers/powers";
 import { color, colorOf, fontWeight, mono, radius, space, touch } from "../theme";
 import { ErrorLine, ErrorState } from "../thread/rows/parts";
 import { chevron, Card, icon } from "./group";
@@ -146,12 +148,6 @@ const KEYS: KeySpec[] = [
   { label: "-", send: () => "-" },
 ];
 
-function tell(frame: object) {
-  try {
-    send(frame);
-  } catch {}
-}
-
 const control = (typed: string) => (/^[@-_a-z]$/i.test(typed) ? String.fromCharCode(typed.toUpperCase().charCodeAt(0) & 0x1f) : typed);
 
 const TermRow = memo(function TermRow({ runs, onFocus }: { runs: Run[]; onFocus: () => void }) {
@@ -173,7 +169,10 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   const size = phoneSize(dims);
   const sizeRef = useRef(size);
   sizeRef.current = size;
-  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
+  const { link, stream } = useLiveStream(false);
+  const { ask, request, send } = link;
+  const opened = useRef(start);
+  const connected = () => stream >= 0 && stream === link.streamNow() && link.pk === macNow();
   const [xterm] = useState<Term>(() => new Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, scrollback: 1000 }));
   const spawn = useRef<number>(undefined);
   const [screen, setScreen] = useState<Run[][]>([]);
@@ -182,47 +181,42 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   const [ctrl, setCtrl] = useState(false);
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [reconnectTick, setReconnectTick] = useState(0);
-  const dropped = useRef(false);
+  const [attempt, setAttempt] = useState(0);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const vList = useRef<FlatList<Run[]>>(null);
   const sticky = useRef(true);
 
-  useEffect(() => holdStream(), []);
   useEffect(() => () => { clearTimeout(copyTimer.current); xterm.dispose(); }, [xterm]);
-  useEffect(() => onLinkClosed(() => { dropped.current = true; }), []);
-  useEffect(() => {
-    if (ready && dropped.current) {
-      dropped.current = false;
-      setError(null);
-      setReconnectTick((n) => n + 1);
-    }
-  }, [ready]);
 
   useEffect(() => {
     if (spawn.current === undefined) return;
     const t = setTimeout(() => {
-      if (spawn.current === undefined) return;
+      if (!connected() || spawn.current === undefined) return;
       void ask({ op: "resize", session: term, spawn: spawn.current, cols: size.cols, rows: size.rows }).catch(() => {});
     }, 200);
     return () => clearTimeout(t);
-  }, [term, size.cols, size.rows]);
+  }, [term, stream, size.cols, size.rows]);
 
   useEffect(() => {
+    setState("loading");
+    setError(null);
+    if (!connected()) return;
     const t = xterm;
+    let gone = false;
+    const current = () => !gone && connected();
     let mine = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       if (timer) return;
       timer = setTimeout(() => {
         timer = undefined;
-        setScreen(screenOf(t, spawn.current !== undefined));
+        if (current()) setScreen(screenOf(t, spawn.current !== undefined));
       }, 33);
     };
-    const inOrder = (apply: () => void) => t.write("", () => (apply(), draw()));
+    const inOrder = (apply: () => void) => t.write("", () => current() && (apply(), draw()));
     const handler = (frame: Frame) => {
-      if (frame.watch !== mine) return;
+      if (!current() || frame.term !== term || frame.watch !== mine) return;
       if (frame.reset) return void (mine = watch());
       if (frame.error) return setError(frame.error === "not_found" ? TERMINAL_WORDS.gone : refusal(frame));
       if (frame.start) {
@@ -242,7 +236,8 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
       else if (frame.data) {
         const bytes = bytesOf(frame.data);
         t.write(bytes, () => {
-          tell({ op: "term_ack", term, bytes: bytes.length });
+          if (!current() || frame.watch !== mine) return;
+          try { send({ op: "term_ack", term, bytes: bytes.length }); } catch {}
           draw();
         });
       }
@@ -251,6 +246,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
     const watch = () => {
       try {
         return request({ op: "terminal", session: term }, (reply) => {
+          if (!current()) return;
           if (!reply.ok) setError(reply.error === "not_found" ? TERMINAL_WORDS.gone : refusal(reply));
           else if (!reply.found) setState("closed");
         });
@@ -259,22 +255,35 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         return 0;
       }
     };
-    let gone = false;
-    if (!start || reconnectTick > 0) mine = watch();
-    else void forMac().run(start).then((reply) => gone || (reply.ok ? (mine = watch()) : setError(refusal(reply))));
+    // Only a newly created tab has a grant already. On another stream, sign for
+    // that same tab. "start" attaches to a shell even if it has since exited.
+    const attach = async () => {
+      const fresh = opened.current;
+      opened.current = undefined;
+      const answer = fresh && await forMac(link.pk).run(fresh);
+      if (!current()) return;
+      const reply = !answer || answer.error === "Needs Face ID"
+        ? await signed(terminalStart(id, tab, sizeRef.current), undefined, link.pk)
+        : answer;
+      if (!current()) return;
+      if (reply.ok) mine = watch();
+      else setError(refusal(reply));
+    };
+    void attach();
     return () => {
       gone = true;
+      spawn.current = undefined;
       clearTimeout(timer);
       termHandlers.delete(handler);
-      tell({ op: "terminal", session: term, stop: true });
+      if (link.streamNow() === stream) try { send({ op: "terminal", session: term, stop: true }); } catch {}
     };
-  }, [term, xterm, reconnectTick]);
+  }, [id, term, xterm, stream, attempt]);
 
   const type = (bytes: string) => {
-    if (spawn.current === undefined || !bytes) return;
+    if (!connected() || spawn.current === undefined || !bytes) return;
     void ask({ op: "keys", session: term, spawn: spawn.current, bytes }).then(
-      (reply) => setError(reply.ok ? null : refusal(reply)),
-      () => setError(refusal({ error: "closed" })),
+      (reply) => connected() && setError(reply.ok ? null : refusal(reply)),
+      () => connected() && setError(refusal({ error: "closed" })),
     );
   };
   const typed = (words: string) => {
@@ -299,14 +308,14 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   };
   const closeTerm = () =>
     void confirm({ title: `${TERMINAL_WORDS.close}?`, body: "Its shell stops on your computer, with what is running in it.", confirm: "Close", destructive: true }).then((ok) => {
-      if (!ok) return;
+      if (!ok || !connected()) return;
       setClosing(true);
-      void forMac()
+      void forMac(link.pk)
         .run(["tabs", id, "close", tab])
         .then((reply) => (reply.ok ? onClosed() : (setClosing(false), Alert.alert("Couldn't close terminal", refusal(reply)))));
     });
-  const restart = () => void forMac().run(["terminal", id, "restart", tab, String(size.cols), String(size.rows)]).then((reply) => setError(reply.ok ? null : refusal(reply)));
-  const live = state === "live";
+  const restart = () => connected() && void forMac(link.pk).run(["terminal", id, "restart", tab, String(size.cols), String(size.rows)]).then((reply) => setError(reply.ok ? null : refusal(reply)));
+  const live = state === "live" && stream >= 0;
   const focusInput = useCallback(() => { if (live) input.current?.focus(); }, [live]);
   const renderLine = useCallback(({ item }: { item: Run[] }) => <TermRow runs={item} onFocus={focusInput} />, [focusInput]);
   const lineKey = useCallback((_: Run[], index: number) => String(index), []);
@@ -359,10 +368,10 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
                 onContentSizeChange={() => { if (sticky.current) vList.current?.scrollToEnd({ animated: false }); }}
               />
             </ScrollView>
-            {state === "closed" || state === "loading" ? <Spinning style={st.over} words={TERMINAL_WORDS.starting} /> : null}
+            {!error && (state === "closed" || state === "loading") ? <Spinning style={st.over} words={stream < 0 ? "Connecting to your computer…" : "Opening the terminal…"} /> : null}
           </View>
 
-          {error ? <View style={st.padH}><ErrorLine error={error} /></View> : null}
+          {error ? <View style={st.padH}>{state === "loading" ? <ErrorState summary={error} onRetry={() => setAttempt((n) => n + 1)} /> : <ErrorLine error={error} />}</View> : null}
           {state === "exited" ? (
             <View style={st.exitedBar}>
               <Text style={sheet.muted}>{TERMINAL_WORDS.ended}</Text>

@@ -2,8 +2,8 @@
 // streams via native AVSampleBufferDisplayLayer (SimView), forwards direct touch/drag/edge/multi-touch gestures via
 // sim_input, auto-adapts resolution on Relay, and gives one-thumb Liquid Glass hardware controls + device picker.
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, AppState, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Frame } from "../../../app/shared/client";
 import { DEVICE_WORDS as W, type DeviceState, type Edge, type Listed, type Platform, type SimPush } from "../../../app/shared/device";
@@ -11,7 +11,8 @@ import { ArrowLeft, ChevronDown, Phone, Reload, X } from "../../../app/ui/src/ic
 import Link, { SimView } from "../../modules/link";
 import { DialogButton } from "../Button";
 import { Glass } from "../Glass";
-import { ask, holdStream, onClosed, request, send, way } from "../link";
+import { macNow, way } from "../link";
+import { useLiveStream } from "../site/stream";
 import { deviceShown } from "../mac/focus";
 import { lists, simHandlers } from "../mac/mac";
 import { useSheetHold } from "../sheets/hold";
@@ -23,7 +24,8 @@ import { deviceStateCopy, edgeOf, fitRect, type Layout, stateCanRetry, stateIsEr
 export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }: { id: string; initialDevice?: string; onBack?: () => void; onClose: () => void; onOpenChat: (chat: string, title: string) => void }) {
   useSheetHold();
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((r) => r.id === id));
-  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
+  const { link, stream } = useLiveStream();
+  const { ask, send, request } = link;
   const project = row?.project ?? "";
   const route = useSyncExternalStore(way.subscribe, way.get);
   const relayed = route.via === "relay";
@@ -51,7 +53,9 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const watchRef = useRef("");
   const watchGen = useRef(0);
   const mounted = useRef(true);
-  const disconnected = useRef(false);
+  const watchStream = useRef(-1);
+  const [attempt, setAttempt] = useState(0);
+  const retried = useRef(false);
   const earlyPushes = useRef<Map<string, SimPush[]>>(new Map());
   const keyframeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const boxRef = useRef(box);
@@ -62,26 +66,25 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const rotRef = useRef(0);
   const platformRef = useRef(platform);
   platformRef.current = platform;
-  const dragging = useRef<{ edge?: Edge; lastAt: number; multi?: { x: number; y: number }[] }>({ lastAt: 0 });
+  const dragging = useRef<{ edge?: Edge; last?: { x: number; y: number }; lastAt: number; multi?: { x: number; y: number }[] }>({ lastAt: 0 });
   const lastEdit = useRef("");
   const tapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     mounted.current = true;
-    const release = holdStream();
     return () => {
       mounted.current = false;
       clearTimeout(tapTimer.current);
       clearTimeout(keyframeTimer.current);
       earlyPushes.current.clear();
-      release();
     };
   }, []);
 
   const loadDevices = useCallback(async () => {
+    if (stream < 0 || stream !== link.streamNow()) return;
     try {
       const reply = await ask({ op: "sim_devices", project, session: id });
-      if (!mounted.current) return;
+      if (!mounted.current || stream !== link.streamNow()) return;
       if (!reply.ok) {
         setListError(String(reply.error ?? "Couldn't read devices"));
         setDevices([]);
@@ -98,11 +101,11 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
         if (!cur) setPickerOpen(false);
       }
     } catch {
-      if (!mounted.current) return;
+      if (!mounted.current || stream !== link.streamNow()) return;
       setListError("Not connected to your computer");
       setDevices([]);
     }
-  }, [project, id]);
+  }, [project, id, stream]);
 
   useEffect(() => {
     void loadDevices();
@@ -113,11 +116,13 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const applyPush = useCallback((push: SimPush) => {
     if (push.ev === "frame") rotRef.current = push.rot ?? push.turn ?? 0;
     if (push.ev === "frame" && push.codec !== "native") {
+      if (!frameRef.current && push.codec === "h264" && push.key === false) return;
       clearTimeout(keyframeTimer.current);
+      retried.current = false;
       const turns = ((push.rot ?? 0) + (push.turn ?? 0)) % 2;
       const w = turns ? push.h : push.w;
       const h = turns ? push.w : push.h;
-      if (!frameRef.current || frameRef.current.w !== w || frameRef.current.h !== h) setFrameDim({ w, h });
+      if (!frameRef.current || frameRef.current.w !== w || frameRef.current.h !== h) setFrameDim(frameRef.current = { w, h });
       Link.simFrame?.(push.sim, push.codec, push.data, push.rot ?? 0, push.turn ?? 0);
     } else if (push.ev === "state") {
       setDevState(push.state);
@@ -128,7 +133,11 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
       clearTimeout(tapTimer.current);
       tapTimer.current = setTimeout(() => setTapDot((cur) => (cur?.key === key ? null : cur)), 550);
     } else if (push.ev === "ended") {
-      setError(push.error || "Stream ended");
+      clearTimeout(keyframeTimer.current);
+      if (push.retry !== false && !retried.current) {
+        retried.current = true;
+        setAttempt((n) => n + 1);
+      } else setError(push.error || "Stream ended");
     }
   }, [onLooking]);
 
@@ -139,22 +148,26 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
     const w = watchRef.current;
     watchRef.current = "";
     setWatchId("");
+    setFrameDim(frameRef.current = null);
     if (w) {
       Link.simReset?.(w);
-      try { send({ op: "sim_watch", watch: w, stop: true }); } catch {}
+      if (watchStream.current === link.streamNow()) try { send({ op: "sim_watch", watch: w, stop: true }); } catch {}
     }
-  }, []);
+    watchStream.current = -1;
+    dragging.current = { lastAt: 0 };
+  }, [link]);
 
   const startWatch = useCallback(async (dev: string, again = false) => {
     stopWatch();
-    if (!dev || pausedStream) return;
+    if (!dev || pausedStream || stream < 0 || stream !== link.streamNow()) return;
     const gen = ++watchGen.current;
     setError(null);
-    setFrameDim(null);
-    setDevState({ kind: "starting" });
+    watchStream.current = stream;
+    setDevState({ kind: again ? "reconnecting" : "starting" });
     try {
-      const side = relayed ? 480 : 1080;
-      const reply = await ask({ op: "sim_watch", device: dev, project, session: id, side, ...(again ? { again: true } : {}) });
+      const side = way.get().via === "relay" ? 480 : 1080;
+      const reply = await ask({ op: "sim_watch", device: dev, project, session: id, side, ...(again ? { again: true } : {}) }, 90_000);
+      if (stream !== link.streamNow()) return;
       if (!mounted.current || gen !== watchGen.current) {
         if (reply.ok && typeof reply.watch === "string") try { send({ op: "sim_watch", watch: reply.watch, stop: true }); } catch {}
         return;
@@ -170,49 +183,32 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
       earlyPushes.current.clear();
       if (queued) for (const item of queued) applyPush(item);
       if (!frameRef.current) {
+        try { send({ op: "sim_input", watch: reply.watch, keyframe: true }); } catch {}
         keyframeTimer.current = setTimeout(() => {
-          if (mounted.current && watchRef.current === reply.watch && !frameRef.current) {
-            try { send({ op: "sim_input", watch: reply.watch, keyframe: true }); } catch {}
+          if (watchRef.current === reply.watch && !frameRef.current) {
+            applyPush({ ev: "ended", sim: reply.watch, error: "No picture arrived from your computer." });
           }
-        }, 250);
+        }, 10_000);
       }
     } catch {
       if (mounted.current && gen === watchGen.current) setError("Not connected to your computer");
     }
-  }, [id, project, relayed, pausedStream, stopWatch, applyPush]);
+  }, [id, project, stream, pausedStream, stopWatch, applyPush]);
 
   useEffect(() => {
-    if (!deviceId || pausedStream || booting === deviceId) return stopWatch;
-    void startWatch(deviceId);
-    const offClosed = onClosed(() => {
-      disconnected.current = true;
-      stopWatch();
+    if (stream < 0) {
+      setError(null);
       setDevState({ kind: "reconnecting" });
-    });
-    const app = AppState.addEventListener("change", (s) => {
-      if (s === "active") { if (!watchRef.current) void startWatch(deviceId, true); }
-      else if (s === "background") stopWatch();
-    });
-    return () => {
-      offClosed();
-      app.remove();
-      stopWatch();
-    };
-  }, [deviceId, pausedStream, booting, startWatch, stopWatch]);
-
-  // Automatically reattach after a stream drop once the link comes back.
-  useEffect(() => {
-    if (ready && disconnected.current && deviceId && !pausedStream && booting !== deviceId && !watchRef.current) {
-      disconnected.current = false;
-      void startWatch(deviceId, true);
+    } else if (deviceId && !pausedStream && booting !== deviceId) {
+      void startWatch(deviceId, retried.current);
     }
-  }, [ready, deviceId, pausedStream, booting, startWatch]);
+    return stopWatch;
+  }, [stream, deviceId, pausedStream, booting, attempt, startWatch, stopWatch]);
 
-  // Listen to incoming `sim` frames from mac.ts and feed H.264/PNG straight to native VideoToolbox SimView.
   useEffect(() => {
     const handler = (raw: Frame) => {
       const push = raw as SimPush;
-      if (!push.sim) return;
+      if (!push.sim || watchStream.current < 0 || watchStream.current !== link.streamNow()) return;
       if (!watchRef.current) {
         const list = earlyPushes.current.get(push.sim) ?? [];
         if (list.length >= 8) list.shift();
@@ -230,7 +226,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const sendInput = useCallback((body: Record<string, unknown>) => {
     const w = watchRef.current;
     // Looking on, only the picture's own asks go: the rest Rust refuses.
-    if (!w || (lookingRef.current && !("keyframe" in body))) return;
+    if (!w || link.pk !== macNow() || watchStream.current !== link.streamNow() || (lookingRef.current && !("keyframe" in body))) return;
     // Moves ride on their press's answer; the rest are asked, so a refusal still arriving is shown.
     const quiet = (body.press as { phase?: string } | undefined)?.phase === "move" || "keyframe" in body;
     try {
@@ -239,12 +235,13 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
     } catch {}
   }, [lookingRef, onRefused]);
 
+  // The picker unmounts the native decoder. Ask once when it comes back.
   useEffect(() => {
-    if (!pickerOpen && watchId) sendInput({ keyframe: true });
-  }, [pickerOpen, watchId, sendInput]);
+    if (!pickerOpen && watchRef.current) sendInput({ keyframe: true });
+  }, [pickerOpen]);
 
   const control = useCallback(async (body: Record<string, unknown>) => {
-    if (!deviceId) return;
+    if (!deviceId || stream < 0 || stream !== link.streamNow()) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       const reply = await ask({ op: "sim_control", device: deviceId, project, session: id, ...body });
@@ -254,64 +251,61 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
       Alert.alert("Not connected", "Reconnect to your computer to control the simulator.");
       return null;
     }
-  }, [deviceId, id, project, onRefused]);
+  }, [deviceId, id, project, onRefused, stream]);
 
   const toNorm = (lx: number, ly: number) => {
     const r = fitRect(boxRef.current, frameRef.current);
     if (!r.w || !r.h) return null;
     const x = (lx - r.x) / r.w;
     const y = (ly - r.y) / r.h;
-    if (x < -0.05 || x > 1.05 || y < -0.05 || y > 1.05) return null;
+    if (!Number.isFinite(x + y) || x < -0.05 || x > 1.05 || y < -0.05 || y > 1.05) return null;
     const [u, v] = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
     const [dx, dy] = unturn(u, v, rotRef.current);
     // `x`, `y` the device's own point; `u`, `v` where it shows, which picks the edge (desktop's live.tsx press).
     return { x: dx, y: dy, u, v };
   };
 
-  const pairPts = (touches: readonly { locationX: number; locationY: number }[]) =>
-    touches.slice(0, 2).map((t, i) => { const p = toNorm(t.locationX, t.locationY); return p ? { id: i + 1, x: p.x, y: p.y, down: true } : null; }).filter((x): x is { id: number; x: number; y: number; down: boolean } => x !== null);
-  const finishPan = (lx: number, ly: number, keepEdge: boolean) => {
+  const finishPan = (point: { x: number; y: number } | null, keepEdge: boolean) => {
     if (dragging.current.multi) {
       sendInput({ touches: dragging.current.multi.map((pt, i) => ({ id: i + 1, x: pt.x, y: pt.y, down: false })) });
-    } else {
-      const p = toNorm(lx, ly);
-      if (p) sendInput({ press: { phase: "up", x: p.x, y: p.y, ...(keepEdge && dragging.current.edge ? { edge: dragging.current.edge } : {}) } });
+    } else if (dragging.current.last) {
+      const p = point ?? dragging.current.last;
+      sendInput({ press: { phase: "up", x: p.x, y: p.y, ...(keepEdge && dragging.current.edge ? { edge: dragging.current.edge } : {}) } });
     }
     dragging.current = { lastAt: 0 };
   };
 
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => Boolean(watchRef.current),
-      onMoveShouldSetPanResponder: () => Boolean(watchRef.current),
+  const pair = (touches: readonly { locationX: number; locationY: number }[]) => {
+    const [a, b] = touches.slice(0, 2).map((t) => toNorm(t.locationX, t.locationY));
+    if (!a || !b) return;
+    if (dragging.current.last) finishPan(null, false);
+    dragging.current.multi = [a, b];
+    sendInput({ touches: [a, b].map(({ x, y }, i) => ({ id: i + 1, x, y, down: true })) });
+  };
+  const pan = useMemo(() => PanResponder.create({
+      onStartShouldSetPanResponder: () => Boolean(watchRef.current && frameRef.current),
+      onMoveShouldSetPanResponder: () => Boolean(watchRef.current && frameRef.current),
       onPanResponderGrant: (e) => {
-        if (e.nativeEvent.touches.length >= 2) {
-          const pts = pairPts(e.nativeEvent.touches);
-          if (pts.length === 2) { dragging.current.multi = pts.map(({ x, y }) => ({ x, y })); sendInput({ touches: pts }); }
-          return;
-        }
+        if (e.nativeEvent.touches.length >= 2) return pair(e.nativeEvent.touches);
         const p = toNorm(e.nativeEvent.locationX, e.nativeEvent.locationY);
         if (!p) return;
         const edge = platformRef.current === "ios" ? edgeOf(p.u, p.v, rotRef.current) : undefined;
-        dragging.current = { edge, lastAt: Date.now() };
+        dragging.current = { edge, last: p, lastAt: Date.now() };
         sendInput({ press: { phase: "down", x: p.x, y: p.y, ...(edge ? { edge } : {}) } });
       },
       onPanResponderMove: (e) => {
         const now = Date.now();
         if (now - dragging.current.lastAt < 16) return;
         dragging.current.lastAt = now;
-        if (e.nativeEvent.touches.length >= 2) {
-          const pts = pairPts(e.nativeEvent.touches);
-          if (pts.length === 2) { dragging.current.multi = pts.map(({ x, y }) => ({ x, y })); sendInput({ touches: pts }); }
-          return;
-        }
+        if (e.nativeEvent.touches.length >= 2) return pair(e.nativeEvent.touches);
         const p = toNorm(e.nativeEvent.locationX, e.nativeEvent.locationY);
-        if (p) sendInput({ press: { phase: "move", x: p.x, y: p.y, ...(dragging.current.edge ? { edge: dragging.current.edge } : {}) } });
+        if (!p || !dragging.current.last || dragging.current.multi) return;
+        dragging.current.last = p;
+        sendInput({ press: { phase: "move", x: p.x, y: p.y, ...(dragging.current.edge ? { edge: dragging.current.edge } : {}) } });
       },
-      onPanResponderRelease: (e) => finishPan(e.nativeEvent.locationX, e.nativeEvent.locationY, true),
-      onPanResponderTerminate: (e) => finishPan(e.nativeEvent.locationX, e.nativeEvent.locationY, false),
-    }),
-  ).current;
+      onPanResponderRelease: (e) => finishPan(toNorm(e.nativeEvent.locationX, e.nativeEvent.locationY), true),
+      onPanResponderTerminate: (e) => finishPan(toNorm(e.nativeEvent.locationX, e.nativeEvent.locationY), false),
+    }), [sendInput]);
 
   const onType = (next: string) => {
     const prev = lastEdit.current;
@@ -332,9 +326,11 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
 
   // One watch, started by the effect once the boot lands; a failed boot says why, as the desktop's (live.tsx boot).
   const boot = (dev: string) => {
+    if (stream < 0 || stream !== link.streamNow()) return;
     setBooting(dev); setError(null); setDevState({ kind: "booting", seconds: 0 });
-    ask({ op: "sim_boot", project, device: dev, session: id }).then((reply) => {
-      if (!mounted.current) return;
+    ask({ op: "sim_boot", project, device: dev, session: id }, 120_000).then((reply) => {
+      if (!mounted.current || deviceIdRef.current !== dev) return;
+      if (reply.error === "closed") return setBooting("");
       if (!reply.ok) return setDevState({ kind: reply.timedOut === true ? "bootTimedOut" : "helperFailed", reason: String(reply.error ?? "") });
       setBooting((was) => (was === dev ? "" : was));
       void loadDevices();
@@ -370,7 +366,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
           </View>
 
           {/* Status banners: Relay low-bandwidth notice or Agent paused banner */}
-          {relayed && watchId && !pickerOpen ? (
+          {(pausedStream || (relayed && watchId)) && !pickerOpen ? (
             <View style={st.banner}>
               <Text style={st.bannerText}>{pausedStream ? "Stream paused (saving relay)" : "Relay · low-bandwidth mode"}</Text>
               <Pressable onPress={() => setPausedStream((p) => !p)} hitSlop={8}>
@@ -398,7 +394,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
                   <Reload width={16} height={16} color={color.mutedForeground} />
                 </Pressable>
               </View>
-              {devices === null ? (
+              {stream < 0 ? <View style={st.center}><Text style={st.muted}>{W.reconnecting}</Text></View> : devices === null ? (
                 <View style={st.center}><ActivityIndicator color={color.foreground} /><Text style={st.muted}>{W.finding}</Text></View>
               ) : listError ? (
                 <View style={st.center}><Text style={st.errText}>{listError}</Text><DialogButton title={W.retry} variant="soft" size="sm" onPress={() => void loadDevices()} /></View>
@@ -425,10 +421,10 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
               {tapDot ? (
                 <View pointerEvents="none" style={[st.tapRing, { left: fit.x + tapDot.x * fit.w - 18, top: fit.y + tapDot.y * fit.h - 18 }]} />
               ) : null}
-              {!frameDim && !error ? (
+              {!frameDim && !error && !pausedStream ? (
                 <View pointerEvents={stateCanRetry(devState) ? "auto" : "none"} style={st.center}>
-                  {stateSpinning(devState) ? <ActivityIndicator color={color.foreground} /> : null}
-                  <Text style={stateIsError(devState) ? st.errText : st.muted}>{deviceStateCopy(devState)}</Text>
+                  {stateSpinning(devState) || devState.kind === "live" ? <ActivityIndicator color={color.foreground} /> : null}
+                  <Text style={stateIsError(devState) ? st.errText : st.muted}>{devState.kind === "live" ? "Waiting for the first picture…" : deviceStateCopy(devState)}</Text>
                   {stateCanRetry(devState) ? (
                     <DialogButton title={W.retry} variant="soft" size="sm" onPress={retry} />
                   ) : null}
@@ -443,7 +439,6 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
             </View>
           )}
 
-          {/* Optional inline keyboard input bar for typing directly into simulator fields */}
           {keyboardOpen && !looking && !pickerOpen ? (
             <View style={st.keyBar}>
               <TextInput autoFocus style={st.keyInput} placeholder="Type into simulator…" placeholderTextColor={color.placeholder} keyboardAppearance="dark" selectionColor={color.link}
@@ -457,7 +452,6 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
             </View>
           ) : null}
 
-          {/* Bottom Liquid Glass Hardware Control Dock */}
           {!pickerOpen && deviceId ? (
             <Dock android={platform === "android"} keys={keyboardOpen} looking={Boolean(looking)} onButton={(name) => sendInput({ button: { name } })} onKeys={() => setKeyboardOpen((k) => !k)} onDark={() => void control({ control: "appearance", value: "toggle" })} onShot={() => void control({ control: "screenshot" }).then((r) => r?.ok && Alert.alert("Screenshot saved", "Saved to your computer's Desktop."))} />
           ) : null}

@@ -22,18 +22,20 @@ export function pictureOf(f: Pick<BoardFrame, "shot" | "name">): Picture | null 
 const HEAD = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${DESIGN_CSP}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=no"><style>html{-webkit-text-size-adjust:100%}</style>`;
 
 /** A design's page, from the phone's own copy or brought over; null till then, and for a board from before live designs. */
-function useHtml(url: string): string | null {
+function useHtml(url: string, mac: string) {
   const connected = useConnected();
-  const [html, setHtml] = useState<string | null>(null);
+  const [html, setHtml] = useState<string | null>();
   useEffect(() => {
     const [, owner, n] = /^mockup:\/\/([^/]+)\/p(\d+)\/page/.exec(url) ?? [];
     if (!owner || html) return;
+    setHtml(undefined);
     let live = true;
-    void imageUri(owner, `board/pages/${n}.html`, "text/html")
+    void imageUri(owner, `board/pages/${n}.html`, "text/html", "", mac)
       .then((uri) => (uri ? new File(uri).text() : null))
-      .then((page) => live && page && setHtml(HEAD + withHelper(page, color.mockupPin)), () => undefined);
+      .then((page) => live && setHtml(page ? HEAD + withHelper(page, color.mockupPin) : null))
+      .catch(() => live && setHtml(null));
     return () => void (live = false);
-  }, [url, connected]);
+  }, [url, mac, connected]);
   return html;
 }
 
@@ -48,7 +50,7 @@ export function LiveDesign(props: Props) {
 function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
-  const html = useHtml(url);
+  const html = useHtml(url, mac);
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
   const [kept] = useState(() => stateOf(id));
@@ -63,7 +65,8 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
     return () => void (page.current === own && (page.current = null));
   }, [own, page]);
 
-  useEffect(() => onBroken?.(broken ? onAgain : undefined), [broken]);
+  const failed = broken || html === null;
+  useEffect(() => onBroken?.(failed ? onAgain : undefined), [failed]);
 
   const fail = (error: string) => {
     if (broken || ready) return;
@@ -104,7 +107,8 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
           onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}
         />
       ) : null}
-      {broken && !onBroken ? (
+      {shown && !ready && !failed && !picture && url.startsWith("mockup://") && <Text style={s.quiet}>Loading design…</Text>}
+      {failed && !onBroken ? (
         <View accessibilityRole="alert" style={s.broken}>
           <Text style={s.quiet}>This design didn’t open</Text>
           <Pressable accessibilityRole="button" hitSlop={12} onPress={onAgain}><Text style={s.again}>Try again</Text></Pressable>

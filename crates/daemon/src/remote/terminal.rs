@@ -218,11 +218,14 @@ pub(super) fn ended(stream: &mut Stream) -> Option<Checked> {
 }
 
 /// Whether a frame from the op table goes on to the phone: a terminal's only under the stream's
-/// grant and its current watch, its marks the phone's id again; any other as it is.
+/// grant and its current watch, its marks the phone's id again. Relay video is paced here too.
 pub(super) fn pass(stream: &Stream, frame: &mut Value, signed: Option<Instant>) -> bool {
     let at = match (frame["watch"].as_str(), frame["re"].as_str()) {
         (Some(w), _) if w.starts_with("terminal ") || frame["term"].is_string() => "watch",
         (None, Some(re)) if re.starts_with("terminal ") => "re",
+        _ if frame["sim"].is_string() && stream.source.starts_with("relay:") => {
+            return super::sim::pass(stream, frame);
+        }
         _ => return true,
     };
     // Nor once the device's sign-in has run out, before the next pass ends its stream.

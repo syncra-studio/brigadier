@@ -4,6 +4,7 @@
 // and delivers compact Int16 PCM chunks to the daemon's `screen_audio` pump.
 
 const TARGET_RATE = 24_000;
+const RELAY_RATE = 12_000;
 const BUFFER_SIZE = 2048;
 const MAX_CHUNKS = 6;
 const SILENCE_RMS = 0.00035;
@@ -93,10 +94,10 @@ async function beginStream(cap: Capture): Promise<void> {
       return;
     }
 
-    const ctx = new AudioContext({ sampleRate: TARGET_RATE });
+    const ctx = new AudioContext({ sampleRate: cap.rate });
     if (ctx.state === "suspended") await ctx.resume().catch(() => {});
     const source = ctx.createMediaStreamSource(stream);
-    const node = ctx.createScriptProcessor(BUFFER_SIZE, 1, 1);
+    const node = ctx.createScriptProcessor(cap.rate === RELAY_RATE ? BUFFER_SIZE / 2 : BUFFER_SIZE, 1, 1);
     const zero = ctx.createGain();
     zero.gain.value = 0;
 
@@ -104,7 +105,7 @@ async function beginStream(cap: Capture): Promise<void> {
     cap.ctx = ctx;
     cap.source = source;
     cap.node = node;
-    cap.rate = ctx.sampleRate || TARGET_RATE;
+    cap.rate = ctx.sampleRate;
     cap.silentFrames = 0;
 
     node.onaudioprocess = (event) => {
@@ -139,9 +140,9 @@ async function beginStream(cap: Capture): Promise<void> {
 }
 
 /** Starts capturing Chromium tab audio for `(tab, token)` while a phone watches it. */
-export function startTabAudio(tab: string, token: unknown, guest: number): void {
+export function startTabAudio(tab: string, token: unknown, guest: number, relay: boolean): void {
   stopTabAudio(tab);
-  const cap: Capture = { tab, token, guest, muted: false, ended: false, rate: TARGET_RATE, seq: 0, chunks: [], silentFrames: 0 };
+  const cap: Capture = { tab, token, guest, muted: false, ended: false, rate: relay ? RELAY_RATE : TARGET_RATE, seq: 0, chunks: [], silentFrames: 0 };
   captures.set(tab, cap);
   void beginStream(cap);
 }
