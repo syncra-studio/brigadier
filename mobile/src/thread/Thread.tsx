@@ -37,6 +37,7 @@ import { SentBubbles } from "./rows/message";
 import { useStarting } from "../start/starting";
 import { forMac } from "../compose/state";
 import { Trouble } from "../pair/PairCard";
+import { ScheduleBar } from "../scheduled/Bar";
 
 const Composer = memo(Input);
 const Sheets = memo(SessionSheets);
@@ -61,8 +62,9 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
   // Scrolled up: the way back to the newest row.
   const [jump, setJump] = useState<(() => void) | null>(null);
   const top = useSafeAreaInsets().top;
-  // The floating bar's height: the oldest row starts under it.
-  const head = top + 52;
+  // The floating bar's height, and its schedule's bar under it: the oldest row starts under them.
+  const [bar, setBar] = useState(0);
+  const head = top + 52 + bar;
   // A Stop on its way shows its turn stopped at once, as the desktop's [D30, D693].
   useSyncExternalStore(stopping.subscribe, stopping.get);
   const stopped = asStopped(id, open?.session ?? null);
@@ -115,6 +117,7 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
           </Centered>
         )}
         {problem ? null : <TopFade top={top} head={head} bg={bg} />}
+        {status !== "missing" && <ScheduleBar id={id} mac={pk} top={top + 52} onHeight={setBar} />}
         {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
         {status !== "missing" && (
           <Sticky style={styles.float} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
