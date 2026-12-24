@@ -10,7 +10,7 @@ import { type FolderEntry, type Laid, lay, placing, SECTIONS, type Slide, spaceS
 import type { Space } from "../../../app/shared/spaces";
 import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, shown } from "../mac/mac";
 import type { ArchiveFilter } from "./actions";
-import { autoAt, keptAt, type ListedPull, type LiveMark, type LiveReads, type PullsAt, stays, troubled } from "./LiveFolders";
+import { autoAt, keptAt, type ListedPull, type LiveMark, type LiveReads, type PullsAt, troubled } from "./LiveFolders";
 
 export type Hit = { id: string; snippet: string };
 export type Group = Laid<Listed, ListedProject>;
@@ -19,10 +19,10 @@ export type Line =
   | { kind: "newchat"; space: ListedSpace }
   | { kind: "divider"; key: string }
   | { kind: "group"; laid: Group; slideKey: string; space: ListedSpace }
-  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number; indent: number; mark?: LiveMark; pulls?: PullsAt[]; rows?: Listed[] }
-  | { kind: "auto"; live: "pulls" | "runs"; key: string; name: string; open: boolean; count: number; mark: LiveMark; pulls?: PullsAt[]; space: ListedSpace }
+  | { kind: "folder"; folder: ListedFolder; open: boolean; count: number | string | null; indent: number; mark?: LiveMark; pulls?: PullsAt[]; rows?: Listed[] }
+  | { kind: "auto"; live: "pulls" | "runs"; key: string; name: string; open: boolean; count: number | string | null; mark: LiveMark; pulls?: PullsAt[]; space: ListedSpace }
   | { kind: "pull"; pull: ListedPull; indent: number }
-  | { kind: "quiet"; key: string; words: string; indent: number }
+  | { kind: "quiet"; key: string; words: string; indent: number; press?: () => void }
   /** `key`: its own, where the same chat is also listed elsewhere on the slide. */
   | { kind: "row"; key?: string; row: Listed; indent: number; badged: boolean; named?: boolean; dim?: boolean; snippet?: string }
   | { kind: "more"; groupKey: string; count: number };
@@ -160,10 +160,10 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
 
   const row = (each: Listed, indent: number, badged: boolean, key?: string): Line => ({ kind: "row", key, row: each, indent, badged });
   const pullLines = (key: string, at: PullsAt[], indent: number): Line[] => {
-    const { pulls, stale, read } = live.pulls(at);
+    const { pulls, lines } = live.pulls(at);
     return [
       ...pulls.map((pull): Line => ({ kind: "pull", pull, indent })),
-      ...(stale || (read && !pulls.length) ? [{ kind: "quiet" as const, key: `quiet:${key}`, words: stale ?? "No pull requests", indent }] : []),
+      ...lines.map((line): Line => ({ ...line, kind: "quiet", key: `quiet:${key}:${line.key}`, indent })),
     ];
   };
   const groupLines = (each: Group): Line[] => [
@@ -174,8 +174,8 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   const folderLines = ({ folder, entries, rows: inside }: FolderEntry<Listed>, indent: number): Line[] => {
     const its = folder as ListedFolder;
     const pulls = its.live?.kind === "pulls" ? [keptAt(its)] : undefined;
-    const prs = pulls && live.pulls(pulls).pulls;
-    const head: Line = { kind: "folder", folder: its, open: its.open, count: prs?.length ?? inside.length, indent, mark: prs ? troubled(prs) : null, pulls, rows: prs ? undefined : inside };
+    const read = pulls && live.pulls(pulls);
+    const head: Line = { kind: "folder", folder: its, open: its.open, count: read ? read.count : inside.length, indent, mark: read ? troubled(read.pulls) : null, pulls, rows: read ? undefined : inside };
     if (!its.open) return [head];
     if (pulls) return [head, ...pullLines(its.id, pulls, indent + 1)];
     return [head, ...entries.flatMap((entry) => (entry.folder ? folderLines(entry, indent + 1) : [row(entry.row, indent + 1, its.project === null)]))];
@@ -184,17 +184,17 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   const autoLines = (): Line[] => {
     const hidden = space.hidden_live ?? [];
     const at = hidden.includes("pulls") ? [] : live.auto(autoAt(space, [mac]));
-    const { pulls } = live.pulls(at);
+    const { pulls, count, stays } = live.pulls(at);
     const runs = hidden.includes("runs") ? [] : rankRuns(rows.filter((r) => r.mac === mac && listed(r) && meta.spaceKeyOfRow(r) === slideKey));
     const top = runs[0]?.stand;
-    const head = (kind: "pulls" | "runs", name: string, count: number, mark: LiveMark, pullsAt?: PullsAt[]) => {
+    const head = (kind: "pulls" | "runs", name: string, count: number | string | null, mark: LiveMark, pullsAt?: PullsAt[]) => {
       const key = `live:${kind}:${slideKey}`;
       return { kind: "auto" as const, live: kind, key, name, count, mark, pulls: pullsAt, open: opened(key), space };
     };
-    const prs = head("pulls", "Pull requests", pulls.length, troubled(pulls), at);
+    const prs = head("pulls", "Pull requests", count, troubled(pulls), at);
     const scheduled = head("runs", SCHEDULE_WORDS.title, runs.length, top === "needs" ? "needs" : top === "running" ? "working" : null);
     return [
-      ...(pulls.length || stays(at) ? [prs, ...(prs.open ? pullLines(prs.key, at, 1) : [])] : []),
+      ...(pulls.length || stays ? [prs, ...(prs.open ? pullLines(prs.key, at, 1) : [])] : []),
       ...(runs.length ? [scheduled, ...(scheduled.open ? runs.map(({ run }) => row(run, 1, false, `run:${run.mac}:${run.id}`)) : [])] : []),
     ];
   };

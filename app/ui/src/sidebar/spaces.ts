@@ -5,8 +5,9 @@ import { type Project, type Row, useDaemonProjects, useDaemonSpaces } from "../d
 import { run, store } from "../onboarding/api";
 import { goSpace, setSpaceHere, spaceHere } from "./here";
 import { deleteTarget, nextProjectTint, placing } from "../../../shared/sidebar";
-import { dismissal, dismissArgs, type LivePull, PULL_PREFS } from "../../../shared/live-folders";
-import { ALL_SPACES, type AllSpaces, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type PullFilter, type PullFolderPrefs, type Space } from "../../../shared/spaces";
+import { type LivePull, PULL_PREFS } from "../../../shared/live-folders";
+import { pullCommands } from "../../../shared/live-pulls";
+import { ALL_SPACES, type AllSpaces, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -14,33 +15,20 @@ import { ALL_SPACES, type AllSpaces, type Folder, type FolderSpot, type Live, ne
  * what is where: these only guess the same till then.
  */
 
-type Change = {
-  spaces?: (list: Space[]) => Space[];
-  all?: Partial<AllSpaces>;
-  folders?: (list: Folder[]) => Folder[];
-  /** A project's or a loose chat's space, by its id. */
-  at?: Record<string, string>;
-  /** A deleted space's things, to the space they go to. */
-  moved?: Record<string, string>;
-  folded?: Record<string, boolean>;
-  /** A chat's folder, by its id. */
-  within?: Record<string, string | null>;
-  pulls?: (all: Record<string, PullFolderPrefs>) => Record<string, PullFolderPrefs>;
-};
-const changes = store<Change[]>([]);
+const changes = store<SpaceChange[]>([]);
 
 /** The live folders open: a kept one by its id, one that shows by itself by `kind:space`. Each starts folded, every run. */
 export const openLive = store<string[]>([]);
 export const foldLive = (key: string, open: boolean) => openLive.set([...openLive.get().filter((each) => each !== key), ...(open ? [key] : [])]);
 
 /** Sends `args`, showing `what` till Rust answers; a refusal throws Rust's words. */
-function send(args: string[], what: Change): Promise<unknown> {
+function send(args: string[], what: SpaceChange): Promise<unknown> {
   changes.set([...changes.get(), what]);
   return run(args).finally(() => changes.set(changes.get().filter((each) => each !== what)));
 }
 
 /** `send`, a refusal said as `failed` with Rust's words, once however often it repeats. */
-export const change = (args: string[], what: Change, failed: string): Promise<boolean> =>
+export const change = (args: string[], what: SpaceChange, failed: string): Promise<boolean> =>
   send(args, what).then(
     () => true,
     (error: Error) => (showToast(`${failed}: ${error.message || "it failed"}`, { tone: "error", id: failed }), false),
@@ -75,21 +63,7 @@ export function useSpaces(): Spaces {
   const pending = changes.use();
   const opened = openLive.use();
   return useMemo(() => {
-    let list = spaces?.length ? spaces : ONE;
-    let all = inbox;
-    let held = folders ?? NONE;
-    let pulls = pullPrefs;
-    const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
-    for (const each of pending) {
-      if (each.spaces) list = each.spaces(list);
-      if (each.all && all) all = { ...all, ...each.all };
-      if (each.folders) held = each.folders(held);
-      if (each.pulls) pulls = each.pulls(pulls);
-      Object.assign(at, each.at);
-      Object.assign(moved, each.moved);
-      Object.assign(folded, each.folded);
-      Object.assign(within, each.within);
-    }
+    const { spaces: list, inbox: all, folders: held, pullPrefs: pulls = NO_PREFS, at, moved, folded, within } = pendingSpaces({ spaces: spaces?.length ? spaces : ONE, inbox, folders: folders ?? NONE, pullPrefs }, pending);
     const { ofProject, ofRow } = placing(list, projects, at, moved);
     return {
       list,
@@ -135,11 +109,10 @@ export function createSpace(): Promise<boolean> {
   const picks = draftPicks.get();
   draftSpace.set(null);
   draftPicks.set([]);
-  return change(["space", "add", JSON.stringify(draft), ...picks], { spaces: (list) => (list.some((each) => each.id === draft.id) ? list : [...list, draft]), at: Object.fromEntries(picks.map((id) => [id, draft.id])) }, "Couldn't make the space");
+  return change(...spaceCommands.add(draft, picks), "Couldn't make the space");
 }
 
-const edited = (id: string, part: Partial<AllSpaces>): Change => (id === ALL_SPACES ? { all: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) });
-export const editSpace = (id: string, part: Partial<AllSpaces>) => change(["space", "edit", id, JSON.stringify(part)], edited(id, part), "Couldn't change the space");
+export const editSpace = (id: string, part: Partial<AllSpaces>) => change(...spaceCommands.edit(id, part), "Couldn't change the space");
 
 /** All spaces brought back, in every window, and shown in this one. */
 export function addAllSpaces() {
@@ -158,20 +131,20 @@ export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {
 }
 
 /** What Space settings changed while a space's last save was on its way: shown at once, sent next as one. */
-const waiting = new Map<string, { part: Partial<Space>; what: Change; sent: PromiseWithResolvers<unknown> } | null>();
+const waiting = new Map<string, { part: Partial<Space>; what: SpaceChange; sent: PromiseWithResolvers<unknown> } | null>();
 
 /** Space settings' save as it's typed, picked or slid: one at a time for a space, so the last one made is the one kept. A refusal throws Rust's words. */
 export function saveSpace(id: string, part: Partial<Space>): Promise<unknown> {
   const was = waiting.get(id);
   if (was !== undefined) {
     const all = { ...was?.part, ...part };
-    const next = { part: all, what: edited(id, all), sent: was?.sent ?? Promise.withResolvers<unknown>() };
+    const next = { part: all, what: spaceCommands.edit(id, all)[1], sent: was?.sent ?? Promise.withResolvers<unknown>() };
     waiting.set(id, next);
     changes.set([...changes.get().filter((each) => each !== was?.what), next.what]);
     return next.sent.promise;
   }
   waiting.set(id, null);
-  const sent = send(["space", "edit", id, JSON.stringify(part)], edited(id, part));
+  const sent = send(...spaceCommands.edit(id, part));
   const then = () => {
     const next = waiting.get(id);
     waiting.delete(id);
@@ -183,8 +156,7 @@ export function saveSpace(id: string, part: Partial<Space>): Promise<unknown> {
   return sent;
 }
 
-export const orderSpaces = (ids: string[]) =>
-  change(["space", "order", ...ids], { spaces: (list) => list.toSorted((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }, "Couldn't move the space");
+export const orderSpaces = (ids: string[]) => change(...spaceCommands.order(ids), "Couldn't move the space");
 
 /** Moves a kept space one place along; none at the end it would pass, or for one not kept yet. */
 export function spaceStep(list: Space[], id: string | null, by: -1 | 1): (() => void) | undefined {
@@ -198,18 +170,17 @@ export function spaceStep(list: Space[], id: string | null, by: -1 | 1): (() => 
 export function deleteSpace(id: string, list: Space[]) {
   const to = deleteTarget(list, id)?.id;
   if (!to) return;
-  void change(["space", "delete", id], { spaces: (all) => all.filter((each) => each.id !== id), moved: { [id]: to } }, "Couldn't delete the space");
+  void change(...spaceCommands.delete(id, to), "Couldn't delete the space");
 }
 
-const put = (id: string, space: string): [string[], Change] => [["space", "put", space, "project", id], { at: { [id]: space } }];
-export const putProject = (project: Pick<Project, "id" | "name">, space: string) => change(...put(project.id, space), `Couldn't move ${project.name}`);
+export const putProject = (project: Pick<Project, "id" | "name">, space: string) => change(...spaceCommands.put("project", project.id, space), `Couldn't move ${project.name}`);
 /** Its settings' Space, which says a refusal itself. */
-export const moveProject = (id: string, space: string) => send(...put(id, space));
+export const moveProject = (id: string, space: string) => send(...spaceCommands.put("project", id, space));
 
 /** A loose chat; one in a project goes with its project. */
-export const putChat = (row: Placed, space: string) => change(["space", "put", space, "chat", row.id], { at: { [row.id]: space } }, "Couldn't move the chat");
+export const putChat = (row: Placed, space: string) => change(...spaceCommands.put("chat", row.id, space), "Couldn't move the chat");
 
-export const foldProject = (project: Project, on: boolean) => change(["space", "fold", project.id, on ? "on" : "off"], { folded: { [project.id]: on } }, `Couldn't ${on ? "close" : "open"} ${project.name}`);
+export const foldProject = (project: Project, on: boolean) => change(...spaceCommands.fold(project.id, on), `Couldn't ${on ? "close" : "open"} ${project.name}`);
 
 /** The new space made before Create, as something put in it asks (a project, a chat): one call, however many
  *  ask; still unnamed, it's Untitled. */
@@ -225,61 +196,37 @@ export function keepDraft(): Promise<boolean> {
 /** The folder whose name shows as a field, selected to type over: one just made, or Rename's. */
 export const namingFolder = store<string | null>(null);
 
-const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));
-
 /** New Folder: Untitled at `spot`, holding `chats`, showing at once with its name selected; a live one named already. */
 export function newFolder(spot: FolderSpot, chats: string[], made?: { id?: string; name: string; live: Live; prefs?: PullFolderPrefs }) {
   const { prefs, id: given, ...meta } = made ?? {};
   const folder: Folder = { id: given ?? newFolderId(), name: "Untitled", ...spot, open: true, ...meta };
   if (made) foldLive(folder.id, true);
   else namingFolder.set(folder.id);
-  const { open: _, ...asked } = folder;
-  const payload = prefs ? { ...asked, prefs } : asked;
+  const [args, what] = spaceCommands.addFolder(folder, chats, prefs);
   // On a new space not kept yet, kept first: the folder is its first change.
   const kept = draftSpace.get()?.id === spot.space ? keepDraft() : Promise.resolve(true);
   return kept.then(
     (ok) =>
       ok &&
-      change(
-        ["folder", "add", JSON.stringify(payload), ...chats],
-        {
-          folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, folder]),
-          within: intoFolder(chats, folder.id),
-          ...(prefs && { pulls: (all) => ({ ...all, [folder.id]: { ...PULL_PREFS, ...prefs } }) }),
-        },
-        "Couldn't make the folder",
-      ),
+      change(args, prefs ? { ...what, pulls: (all) => ({ ...all, [folder.id]: { ...PULL_PREFS, ...prefs } }) } : what, "Couldn't make the folder"),
   );
 }
 
 /** Opens or folds a folder: a live one in this window only, till the app restarts. */
 export const openFolder = (folder: Folder, open: boolean) => void (folder.live ? foldLive(folder.id, open) : editFolder(folder.id, { open }));
 
-export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) =>
-  change(["folder", "edit", id, JSON.stringify(part)], { folders: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }, "Couldn't change the folder");
-
-export const moveFolder = (id: string, spot: FolderSpot) =>
-  change(["folder", "move", id, JSON.stringify(spot)], { folders: (list) => list.map((each) => (each.id === id ? { ...each, ...spot } : each)) }, "Couldn't move the folder");
-
+export const editFolder = (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>) => change(...spaceCommands.editFolder(id, part), "Couldn't change the folder");
+export const moveFolder = (id: string, spot: FolderSpot) => change(...spaceCommands.moveFolder(id, spot), "Couldn't move the folder");
 /** Its chats (`chats`, those right in it) and folders go up a level. */
-export const deleteFolder = (folder: Folder, chats: string[]) =>
-  change(
-    ["folder", "delete", folder.id],
-    { folders: (list) => list.flatMap((each) => (each.id === folder.id ? [] : each.parent === folder.id ? [{ ...each, parent: folder.parent }] : [each])), within: intoFolder(chats, folder.parent) },
-    "Couldn't delete the folder",
-  );
-
+export const deleteFolder = (folder: Folder, chats: string[]) => change(...spaceCommands.deleteFolder(folder, chats), "Couldn't delete the folder");
 /** Chats into a folder, or (null) out to their level's list. */
-export const putInFolder = (folder: string | null, chats: string[]) => change(["folder", "put", folder ?? "--out", ...chats], { within: intoFolder(chats, folder) }, "Couldn't move the chat");
+export const putInFolder = (folder: string | null, chats: string[]) => change(...spaceCommands.putInFolder(folder, chats), "Couldn't move the chat");
 
 /** A pull requests folder's own filter, drafts and dismissed ones: by its id, or its space's for the one that shows by itself. */
-const editPulls = (id: string, args: string[], to: (prefs: PullFolderPrefs) => Partial<PullFolderPrefs>) =>
-  change(["folder", "pulls", id, ...args], { pulls: (all) => ({ ...all, [id]: { ...PULL_PREFS, ...all[id], ...to(all[id] ?? PULL_PREFS) } }) }, "Couldn't change the folder");
+const changePulls = (command: SpaceCommand) => change(...command, "Couldn't change the folder");
 
 export type PullPrefsPatch = Partial<Pick<PullFolderPrefs, "filter" | "includeDrafts" | "states" | "query" | "project" | "account">>;
 
-export const filterPulls = (id: string, filter: PullFilter) => editPulls(id, ["filter", filter], () => ({ filter }));
-export const draftPulls = (id: string, on: boolean) => editPulls(id, ["drafts", on ? "on" : "off"], () => ({ includeDrafts: on }));
-export const setPullsPrefs = (id: string, patch: PullPrefsPatch) => editPulls(id, ["set", JSON.stringify(patch)], () => patch);
-export const dismissPull = (id: string, pull: LivePull) => editPulls(id, dismissArgs(pull), (prefs) => ({ dismissed: { ...prefs.dismissed, [pull.ref]: dismissal(pull) } }));
-export const restorePulls = (id: string) => editPulls(id, ["restore", "all"], () => ({ dismissed: {} }));
+export const setPullsPrefs = (id: string, patch: PullPrefsPatch) => changePulls(pullCommands.set(id, patch));
+export const dismissPull = (id: string, pull: LivePull) => changePulls(pullCommands.dismiss(id, pull));
+export const restorePulls = (id: string) => changePulls(pullCommands.restore(id));

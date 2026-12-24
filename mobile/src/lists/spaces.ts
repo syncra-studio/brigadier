@@ -1,11 +1,12 @@
 // Mobile Space & Folder mutations matching desktop app/ui/src/sidebar/spaces.ts.
 import { failure } from "../../../app/shared/session/run";
-import { type FolderSpot, type Live, newFolderId, newSpaceId, type Space } from "../../../app/shared/spaces";
+import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { askText } from "../ask";
 import { forMac } from "../compose/state";
 import { haptic } from "../haptics";
-import { type Listed, type ListedFolder, type ListedProject, type ListedSpace, showProject, showSpaces } from "../mac/mac";
+import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, show } from "../mac/mac";
+import { unanswered } from "../mac/pending";
 import { type Choice, say } from "./actions";
 import { activeSpace } from "./ground";
 
@@ -17,40 +18,39 @@ export type SpaceSheetReq =
 /** Opens the Space options, look editor, or create-space sheet from header pill, dock, or row menus. */
 export const spaceSheetAsk = store<SpaceSheetReq | null>(null);
 
-export async function sendSpaceCmd(mac: string, args: string[], failLabel: string): Promise<boolean> {
-  try {
-    const reply = await forMac(mac).run(args);
-    if (reply.ok) return true;
-    say(`${failLabel}: ${failure(reply)}`);
-    return false;
-  } catch (err) {
-    say(`${failLabel}: ${err instanceof Error ? err.message : "failed"}`);
-    return false;
-  }
+/** Computer `mac` shows `what` till its `answer`, the push with it having come first; refused, only that one goes [D98]. */
+function showTill<T>(mac: string, what: SpaceChange, answer: Promise<T>): Promise<T> {
+  const set = (to: SpaceChange[]) => (unanswered.set(mac, to), show(mac));
+  set([...(unanswered.get(mac) ?? []), what]);
+  return answer.finally(() => set(unanswered.get(mac)!.filter((each) => each !== what)));
 }
+
+/** Sends a change to the spaces or folders, shown at once; refused, only it goes, and Rust's words say why. */
+export const change = (mac: string, [args, what]: SpaceCommand, failed: string): Promise<boolean> =>
+  showTill(mac, what, forMac(mac).run(args)).then(
+    (reply) => (reply.ok || say(`${failed}: ${failure(reply)}`), reply.ok),
+    (error) => (say(`${failed}: ${error instanceof Error ? error.message : "failed"}`), false),
+  );
 
 export async function addSpace(mac: string, space: Omit<Space, "id"> & { id?: string }, projects: string[] = []): Promise<string | null> {
   const id = space.id ?? newSpaceId();
   const payload: Space = { ...space, id, name: space.name.trim() || "Space" };
   haptic.light();
-  const ok = await sendSpaceCmd(mac, ["space", "add", JSON.stringify(payload), ...projects], "Couldn't create space");
+  const ok = await change(mac, spaceCommands.add(payload, projects), "Couldn't create space");
   if (!ok) return null;
   activeSpace.set(`${mac}:${id}`);
   return id;
 }
 
-/** Shown at once; refused, put back. */
-const shownTill = (undo: () => void, sent: Promise<boolean>) => sent.then((ok) => (ok || undo(), ok));
-
 export async function editSpace(mac: string, id: string, patch: Partial<Omit<Space, "id">>): Promise<boolean> {
   haptic.select();
-  return shownTill(showSpaces(mac, "spaces", id, patch), sendSpaceCmd(mac, ["space", "edit", id, JSON.stringify(patch)], "Couldn't update space"));
+  return change(mac, spaceCommands.edit(id, patch), "Couldn't update space");
 }
 
 /** A project's group closed (`on`) or open, in every window. */
 export function foldProject(project: ListedProject, on: boolean) {
   haptic.soft();
-  return shownTill(showProject(project.mac, project.id, { folded: on }), sendSpaceCmd(project.mac, ["space", "fold", project.id, on ? "on" : "off"], `Couldn't ${on ? "close" : "open"} ${project.name}`));
+  return change(project.mac, spaceCommands.fold(project.id, on), `Couldn't ${on ? "close" : "open"} ${project.name}`);
 }
 
 /** The live folders open on this phone: a kept one by `mac:id`, one that shows by itself by `live:kind:slide`. Each starts folded. */
@@ -63,45 +63,49 @@ export const hideLive = (space: ListedSpace, kind: Live["kind"], hidden: boolean
 
 export async function orderSpaces(mac: string, ids: string[]): Promise<boolean> {
   haptic.select();
-  return sendSpaceCmd(mac, ["space", "order", ...ids], "Couldn't reorder spaces");
+  return change(mac, spaceCommands.order(ids), "Couldn't reorder spaces");
 }
 
-export async function deleteSpace(mac: string, id: string, fallbackKey: string): Promise<boolean> {
+/** Its projects and chats go to space `to`, which shows in its place. */
+export async function deleteSpace(mac: string, id: string, to: string): Promise<boolean> {
   haptic.warning();
-  const ok = await sendSpaceCmd(mac, ["space", "delete", id], "Couldn't delete space");
-  if (ok && activeSpace.get() === `${mac}:${id}`) activeSpace.set(fallbackKey);
+  const here = activeSpace.get() === `${mac}:${id}`;
+  if (here) activeSpace.set(`${mac}:${to}`);
+  const ok = await change(mac, spaceCommands.delete(id, to), "Couldn't delete space");
+  if (!ok && here && activeSpace.get() === `${mac}:${to}`) activeSpace.set(`${mac}:${id}`);
   return ok;
 }
 
 export async function putProjectInSpace(mac: string, projectId: string, spaceId: string): Promise<boolean> {
   haptic.select();
-  return sendSpaceCmd(mac, ["space", "put", spaceId, "project", projectId], "Couldn't move project");
+  return change(mac, spaceCommands.put("project", projectId, spaceId), "Couldn't move project");
 }
 
 export async function putChatInSpace(mac: string, chatId: string, spaceId: string): Promise<boolean> {
   haptic.select();
-  return sendSpaceCmd(mac, ["space", "put", spaceId, "chat", chatId], "Couldn't move chat");
+  return change(mac, spaceCommands.put("chat", chatId, spaceId), "Couldn't move chat");
 }
 
 export async function addFolder(mac: string, name: string, spot: FolderSpot, chats: string[] = []): Promise<boolean> {
   haptic.light();
-  const payload = { id: newFolderId(), name: name.trim() || "Folder", ...spot };
-  return sendSpaceCmd(mac, ["folder", "add", JSON.stringify(payload), ...chats], "Couldn't create folder");
+  return change(mac, spaceCommands.addFolder({ id: newFolderId(), name: name.trim() || "Folder", ...spot, open: true }, chats), "Couldn't create folder");
 }
 
 export async function editFolder(mac: string, id: string, patch: { name?: string; open?: boolean; pinned?: number | null }): Promise<boolean> {
   haptic.select();
-  return shownTill(showSpaces(mac, "folders", id, patch), sendSpaceCmd(mac, ["folder", "edit", id, JSON.stringify(patch)], "Couldn't update folder"));
+  return change(mac, spaceCommands.editFolder(id, patch), "Couldn't update folder");
 }
 
-export async function deleteFolder(mac: string, id: string): Promise<boolean> {
+/** Its chats and folders go up a level. */
+export async function deleteFolder(folder: ListedFolder): Promise<boolean> {
   haptic.warning();
-  return sendSpaceCmd(mac, ["folder", "delete", id], "Couldn't delete folder");
+  const chats = (computers.get()[folder.mac]?.rows ?? []).filter((row) => row.within === folder.id).map((row) => row.id);
+  return change(folder.mac, spaceCommands.deleteFolder(folder, chats), "Couldn't delete folder");
 }
 
 export async function putChatInFolder(mac: string, chatId: string, folderId: string | null): Promise<boolean> {
   haptic.select();
-  return sendSpaceCmd(mac, ["folder", "put", folderId ?? "--out", chatId], "Couldn't move chat");
+  return change(mac, spaceCommands.putInFolder(folderId, [chatId]), "Couldn't move chat");
 }
 
 /** Space & folder choices added to a Project row's long-press menu (desktop sidebar/project-row.tsx + space-menu.tsx); its Pin is projectChoices'. */
@@ -124,7 +128,7 @@ export function folderChoices(folder: ListedFolder): Choice[] {
   return [
     { label: "Rename folder", icon: "Pencil", run: () => void askText("Rename folder", folder.name, { confirm: "Rename" }).then((name) => name?.trim() && name.trim() !== folder.name && void editFolder(folder.mac, folder.id, { name: name.trim() })) },
     { label: folder.pinned ? "Unpin folder" : "Pin folder", icon: folder.pinned ? "Unpin" : "Pin", run: () => void editFolder(folder.mac, folder.id, { pinned: folder.pinned ? null : Date.now() }) },
-    { label: "Delete folder", icon: "Trash", destructive: true, cut: true, run: () => void deleteFolder(folder.mac, folder.id) },
+    { label: "Delete folder", icon: "Trash", destructive: true, cut: true, run: () => void deleteFolder(folder) },
   ];
 }
 

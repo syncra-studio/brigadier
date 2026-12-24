@@ -101,8 +101,6 @@ export const newFolderId = () => fresh("f");
  * A chat's order beside its neighbours stays `place` (sessions' own). A new loose chat says where it starts with
  * `start … --space <id>`; without it, or with a space that's gone, it's the first space's.
  */
-export type SpacesReply = { ok: true; rev: number } | { ok: false; error: string };
-
 /** All spaces, every space's projects and chats together: its id, never a space's. Things always go in a space of the user's. */
 export const ALL_SPACES = "all";
 /** Its look and view, kept as a space's; `off`: the user took it away, and nothing of it shows till they bring it back. */
@@ -127,3 +125,66 @@ export function applySpacesFrame(frame: Record<string, any>, held: SpacesHeld): 
     pullPrefs: (frame.pull_prefs as SpacesHeld["pullPrefs"]) ?? held.pullPrefs,
   };
 }
+
+/** One change Rust hasn't answered yet, as each app guesses it; Rust alone decides what is where. */
+export type SpaceChange = {
+  spaces?: (list: Space[]) => Space[];
+  all?: Partial<AllSpaces>;
+  folders?: (list: Folder[]) => Folder[];
+  /** A project's or a loose chat's space, by its id. */
+  at?: Record<string, string>;
+  /** A deleted space's things, to the space they go to. */
+  moved?: Record<string, string>;
+  folded?: Record<string, boolean>;
+  /** A chat's folder, by its id. */
+  within?: Record<string, string | null>;
+  pulls?: (all: Record<string, PullFolderPrefs>) => Record<string, PullFolderPrefs>;
+};
+/** A command as `run` takes it, and what it shows till its answer. */
+export type SpaceCommand = [args: string[], what: SpaceChange];
+
+/** `held` with the unanswered `changes` on top, in the order made: one refused goes alone, and the others stand. */
+export function pendingSpaces(held: SpacesHeld, changes: readonly SpaceChange[]) {
+  let { spaces, inbox, folders, pullPrefs } = held;
+  const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
+  for (const each of changes) {
+    if (each.spaces) spaces = each.spaces(spaces);
+    if (each.all && inbox) inbox = { ...inbox, ...each.all };
+    if (each.folders) folders = each.folders(folders);
+    if (each.pulls) pullPrefs = each.pulls(pullPrefs ?? {});
+    Object.assign(at, each.at);
+    Object.assign(moved, each.moved);
+    Object.assign(folded, each.folded);
+    Object.assign(within, each.within);
+  }
+  return { spaces, inbox, folders, pullPrefs, at, moved, folded, within };
+}
+
+const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));
+const folderAs = (id: string, part: Partial<Folder>): SpaceChange => ({ folders: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) });
+
+/** Each change to the spaces and folders. */
+export const spaceCommands = {
+  /** Made with the projects `picks` moved in. */
+  add: (space: Space, picks: string[]): SpaceCommand => [["space", "add", JSON.stringify(space), ...picks], { spaces: (list) => (list.some((each) => each.id === space.id) ? list : [...list, space]), at: Object.fromEntries(picks.map((id) => [id, space.id])) }],
+  edit: (id: string, part: Partial<AllSpaces>): SpaceCommand => [["space", "edit", id, JSON.stringify(part)], id === ALL_SPACES ? { all: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }],
+  order: (ids: string[]): SpaceCommand => [["space", "order", ...ids], { spaces: (list) => [...list].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }],
+  /** Its projects and chats go to space `to`. */
+  delete: (id: string, to: string): SpaceCommand => [["space", "delete", id], { spaces: (list) => list.filter((each) => each.id !== id), moved: { [id]: to } }],
+  put: (kind: "project" | "chat", id: string, space: string): SpaceCommand => [["space", "put", space, kind, id], { at: { [id]: space } }],
+  fold: (project: string, on: boolean): SpaceCommand => [["space", "fold", project, on ? "on" : "off"], { folded: { [project]: on } }],
+  /** Made holding `chats`; `prefs`, a pull requests one's. */
+  addFolder: ({ open: _, ...folder }: Folder, chats: string[], prefs?: Partial<PullFolderPrefs>): SpaceCommand => [
+    ["folder", "add", JSON.stringify(prefs ? { ...folder, prefs } : folder), ...chats],
+    { folders: (list) => (list.some((each) => each.id === folder.id) ? list : [...list, { ...folder, open: true }]), within: intoFolder(chats, folder.id) },
+  ],
+  editFolder: (id: string, part: Partial<Pick<Folder, "name" | "open" | "pinned">>): SpaceCommand => [["folder", "edit", id, JSON.stringify(part)], folderAs(id, part)],
+  moveFolder: (id: string, spot: FolderSpot): SpaceCommand => [["folder", "move", id, JSON.stringify(spot)], folderAs(id, spot)],
+  /** Its chats (`chats`, those right in it) and folders go up a level. */
+  deleteFolder: (folder: Folder, chats: string[]): SpaceCommand => [
+    ["folder", "delete", folder.id],
+    { folders: (list) => list.flatMap((each) => (each.id === folder.id ? [] : each.parent === folder.id ? [{ ...each, parent: folder.parent }] : [each])), within: intoFolder(chats, folder.parent) },
+  ],
+  /** Chats into a folder, or (null) out to their level's list. */
+  putInFolder: (folder: string | null, chats: string[]): SpaceCommand => [["folder", "put", folder ?? "--out", ...chats], { within: intoFolder(chats, folder) }],
+};

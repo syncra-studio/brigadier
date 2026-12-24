@@ -226,7 +226,7 @@ export function SpaceSheet({
     const words = deleteSpaceWords(live.name, pc, cc, to.name);
     Alert.alert(words.title, words.description, [
       { text: "Cancel", style: "cancel" },
-      { text: words.confirm, style: "destructive", onPress: () => (close(), void deleteSpace(live.mac, live.id, `${to.mac}:${to.id}`)) },
+      { text: words.confirm, style: "destructive", onPress: () => (close(), void deleteSpace(live.mac, live.id, to.id)) },
     ]);
   };
 

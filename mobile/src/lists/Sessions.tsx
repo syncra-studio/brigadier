@@ -17,7 +17,7 @@ import { Confirm } from "../act/Confirm";
 import { forMac } from "../compose/state";
 import { barIcon } from "../desk";
 import { haptic } from "../haptics";
-import { focus, linkOf, macNow, quiet, quietOn } from "../link";
+import { focus, macNow, quiet, quietOn } from "../link";
 import { Connecting, covering, Loader } from "../Loader";
 import { computers, type Listed, type ListedProject, type ListedSpace, openThread, showing, shown, useSessions } from "../mac/mac";
 import { type Status, useNames, useStanding } from "../macs/Macs";
@@ -29,11 +29,12 @@ import { color, opacity, space } from "../theme";
 import { actionsOf, archiveFilter, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone, restoreRows } from "./actions";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
-import { buildSlides, buildSlideSections, type Group, type Hit, lastProject, type LayoutParams, type Line, type Section } from "./layout";
+import { buildSlides, buildSlideSections, type Group, lastProject, type LayoutParams, type Line, type Section } from "./layout";
 import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
 import { ArchiveMenu, cardAnswered, ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
+import { SearchTrouble, useSearch } from "./search";
 import { standingOf } from "./standing";
 import { editFolder, editSpace, folderChoices, foldLive, foldProject, hideLive, openLive, projectSpaceChoices, spaceSheetAsk } from "./spaces";
 
@@ -168,20 +169,11 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const projectSettings = useCallback((row: Listed) => setSettings({ at: { page: "project", id: row.project! }, mac: row.mac }), []);
 
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<{ q: string; hits: (Hit & { mac: string })[] }>({ q: "", hits: [] });
   const needle = query.trim();
-  const searching = pc === "all" ? pcs.map((each) => each.pk).join() : pc;
-  useEffect(() => {
-    if (!needle) return;
-    let live = true;
-    const asking = setTimeout(async () => {
-      const pks = searching.split(",").filter(Boolean);
-      const replies = await Promise.all(pks.map((pk) => linkOf(pk).ask({ op: "search", q: needle }).catch(() => null)));
-      if (!live) return;
-      setHits({ q: needle, hits: replies.flatMap((reply, i) => (reply?.ok ? (reply.hits as Hit[]).map((hit) => ({ ...hit, mac: pks[i]! })) : [])) });
-    }, 200);
-    return () => { live = false; clearTimeout(asking); };
-  }, [needle, searching]);
+  // The picked computer, or every paired one: one that isn't connected says so.
+  const inView = pc === "all" ? [...new Set([...(paired?.macs ?? []).map((mac) => mac.pk), ...connectedSet])] : [pc];
+  const search = useSearch(needle, inView, connectedSet);
+  const { hits } = search;
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -338,7 +330,8 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         renderSectionHeader={({ section: { title, open, noFold, archive } }: { section: Section }) =>
           title ? <SectionHeader title={title} open={open} noFold={noFold} trailing={archive && <ArchiveMenu of={archive} onSelect={(rows) => (haptic.select(), setPicked(new Map(rows.map((row) => [`${row.mac}:${row.id}`, row]))))} />} onToggle={() => (haptic.soft(), setDockOpen(!dockOpen))} /> : null
         }
-        ListHeaderComponent={!ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? (hushed ? undefined : <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>)) : undefined}
+        ListFooterComponent={needle && search.waiting ? <Text accessibilityLiveRegion="polite" style={st.empty}>Searching…</Text> : undefined}
+        ListHeaderComponent={needle ? <SearchTrouble search={search} name={(pk) => (inView.length > 1 ? (names[pk] ?? all[pk]?.name) : undefined)} trying={(pk) => standingOf(paired, pk).trying} /> : !ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? (hushed ? undefined : <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>)) : undefined}
         renderItem={({ item }) =>
           item.kind === "newchat" ? (
             <NewChatLine
@@ -357,19 +350,19 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
               onToggle={() => (item.folder.live ? foldLive(`${item.folder.mac}:${item.folder.id}`, !item.open) : void editFolder(item.folder.mac, item.folder.id, { open: !item.open }))}
               icon={item.folder.live ? liveIcon(item.folder.live.kind) : undefined}
               end={<LiveEnd mark={item.open ? null : item.mark} rows={item.open ? undefined : item.rows} />}
-              menu={connectedSet.has(item.folder.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs) : []), ...folderChoices(item.folder)] : undefined}
+              menu={connectedSet.has(item.folder.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs, live.pulls(item.pulls).again) : []), ...folderChoices(item.folder)] : undefined}
             />
           ) : item.kind === "auto" ? (
             <FolderRow
               name={item.name} open={item.open} count={item.count} icon={liveIcon(item.live)}
               end={<LiveEnd mark={item.open ? null : item.mark} />}
               onToggle={() => foldLive(item.key, !item.open)}
-              menu={connectedSet.has(item.space.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs) : []), { label: "Hide folder", icon: "EyeOff", cut: Boolean(item.pulls), run: () => void hideLive(item.space, item.live, true) }] : undefined}
+              menu={connectedSet.has(item.space.mac) ? [...(item.pulls ? pullsChoices(item.pulls, pullPrefs, live.pulls(item.pulls).again) : []), { label: "Hide folder", icon: "EyeOff", cut: Boolean(item.pulls), run: () => void hideLive(item.space, item.live, true) }] : undefined}
             />
           ) : item.kind === "pull" ? (
             <PullRow pull={item.pull} indent={item.indent} live={connectedSet.has(item.pull.at.mac)} />
           ) : item.kind === "quiet" ? (
-            <QuietRow words={item.words} indent={item.indent} />
+            <QuietRow words={item.words} indent={item.indent} press={item.press} />
           ) : item.kind === "more" ? (
             <MoreRow count={item.count} onPress={() => setExpandedGroups((prev) => [...prev, item.groupKey])} />
           ) : (
@@ -395,7 +388,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         }
         ListEmptyComponent={
           needle ? (
-            <Text style={st.empty}>{`No chats match “${needle}”`}</Text>
+            search.settled ? <Text style={st.empty}>{`Nothing matches “${needle}”.`}</Text> : undefined
           ) : isEmptySpace && slideSpace ? (
             <SpaceWelcomeCard space={slideSpace} onNewChat={() => startNewInSpace(slideSpace)} onAddProject={() => (ensureConnectedFocus(), focus(slideSpace.mac), setAddProjectSpace(slideSpace))} />
           ) : (

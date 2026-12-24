@@ -17,6 +17,7 @@ import { focus, linkOf, macNow, onClosed } from "../link";
 import { onCard } from "../liveActivity";
 import { keepRoute } from "../pair/pair";
 import { dismissSessionNotifications, forgetPush } from "../push";
+import { laidOver } from "./pending";
 import { onTcp } from "../site/site";
 import { applySide, followSide, isSide, send, side, sideMacNow, signedStreams } from "./side";
 
@@ -38,13 +39,21 @@ const mirror = () => {
 };
 // The focus moved (or the focused stream ended): the screens read the computer in front now.
 onClosed(mirror);
+/** Each computer's lists as it sent them; `computers` shows them with its unanswered space changes on top, in their order. */
+const sent = new Map<string, Lists>();
+export const show = (pk: string) => {
+  const l = sent.get(pk);
+  if (!l) return;
+  computers.set({ ...computers.get(), [pk]: laidOver(pk, l) });
+  if (pk === macNow()) mirror();
+};
 const put = (pk: string, l: Partial<Lists>, save = true) => {
-  const was = computers.get()[pk] ?? { rows: [], projects: [], spaces: [], folders: [], ready: false, name: "" };
+  const was = sent.get(pk) ?? computers.get()[pk] ?? { rows: [], projects: [], spaces: [], folders: [], ready: false, name: "" };
   const next = { ...was, ...l };
   if (save && !("n" in l)) next.cursor = undefined; // An optimistic edit isn't a server snapshot.
-  computers.set({ ...computers.get(), [pk]: next });
+  sent.set(pk, next);
   if (save && !next.indexing) keep(pk, "lists", { cursor: next.cursor, n: next.n, rows: next.rows, projects: next.projects, spaces: next.spaces, inbox: next.inbox, folders: next.folders, pullPrefs: next.pullPrefs, name: next.name, picks: next.picks });
-  if (pk === macNow()) mirror();
+  show(pk);
 };
 
 /** The paired computers' lists as last kept on the device, shown not live until each signs in [D98, D108]. */
@@ -60,22 +69,12 @@ export function seed(macs: readonly { pk: string; name: string }[]) {
 
 /** Project `id` of computer `pk` shows `change` at once, till the next list push says; returns the undo [D98]. */
 export function showProject(pk: string, id: string, change: Partial<Project>) {
-  const of = () => computers.get()[pk]?.projects ?? [];
+  const of = () => sent.get(pk)?.projects ?? [];
   const was = of().find((each) => each.id === id);
   const set = (to: Partial<Project>) => put(pk, { projects: of().map((each) => (each.id === id ? { ...each, ...to } : each)) });
   if (!was) return () => {};
   set(change);
   return () => set(Object.fromEntries(Object.keys(change).map((key) => [key, was[key as keyof Project]])));
-}
-
-/** Space or folder `id` of computer `pk` shows `change` at once, till the next spaces push says; returns the undo [D98]. */
-export function showSpaces(pk: string, kind: "spaces" | "folders", id: string, change: Partial<Space & Folder>) {
-  const of = () => (computers.get()[pk]?.[kind] ?? []) as (Space | Folder)[];
-  const was = of().find((each) => each.id === id);
-  const set = (to: object) => put(pk, { [kind]: of().map((each) => (each.id === id ? { ...each, ...to } : each)) });
-  if (!was) return () => {};
-  set(change);
-  return () => set(Object.fromEntries(Object.keys(change).map((key) => [key, was[key as keyof typeof was]])));
 }
 
 /** Each computer's picks as its list last sent them. */
@@ -269,6 +268,7 @@ export function stop(pk: string) {
 export function drop(pk: string) {
   stop(pk);
   subs.delete(pk);
+  sent.delete(pk);
   forgetPush(pk);
   for (const key of [...places.keys()]) if (key.startsWith(`${pk}\n`)) places.delete(key);
   const { [pk]: _, ...rest } = computers.get();
@@ -279,7 +279,7 @@ export function drop(pk: string) {
 function subscribe(pk: string, partial = true) {
   const sub = subOf(pk);
   sub.n = undefined;
-  const held = computers.get()[pk];
+  const held = sent.get(pk);
   const req = partial ? { op: "subscribe", partial: true, ...since(pk, held?.indexing ? null : held) } : { op: "subscribe" };
   const re = send(pk, req, (reply) => {
     if (re !== sub.re) return;
@@ -455,7 +455,7 @@ function onFrame(pk: string, frame: Frame) {
  * sidebar only, and nothing is kept on the device, so the last whole list stays what the rest reads and what opens next.
  */
 function putList(pk: string, sub: Sub, indexing: boolean, rest: Partial<Lists>, change?: Frame) {
-  const was = computers.get()[pk];
+  const was = sent.get(pk);
   const rows = was && change && !change.rows.length && !change.gone.length ? was.indexing ?? was.rows : [...sub.rows.values()];
   const projects = was && change && !change.projects?.length && !change.projects_gone?.length ? was.projects : [...sub.projects.values()];
   // A local edit invalidated the saved cursor. Only a new snapshot can vouch for those rows.

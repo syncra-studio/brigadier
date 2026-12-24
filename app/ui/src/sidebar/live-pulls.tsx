@@ -21,12 +21,12 @@ import { useUpdateBranch, useWatch } from "../pull-requests/watch";
 import { useSettings } from "../settings/api";
 import { FOLDER_DRAG, heldFolder } from "./drop";
 import { AutoFolder, InCard, openChat, QuietLine } from "./live-parts";
-import { isPullsFiltered, openPrInPeek, openPullsFilter, projectOfPr, useLiveScopes } from "./live-pulls-filter";
+import { openPrInPeek, openPullsFilter, projectOfPr, useLiveScopes } from "./live-pulls-filter";
 import { pinPlace } from "./pin-store";
 import { ROW_SLOT } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
-import { inPullRepos, inTrouble, livePulls, type LivePull, normPullRef, PULL_PREFS, pullBadge, pullsQuery, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
-import { ownPulls, pickedScope, pullChats, pullRepos } from "../../../shared/live-pulls";
+import { inTrouble, type LivePull, normPullRef, PULL_PREFS, pullBadge, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
+import { folderPulls, isPullsFiltered, pullChats, pullCountText, pullsAbout, pullsLines } from "../../../shared/live-pulls";
 import { pastedRef } from "../../../shared/prs";
 import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
 
@@ -40,10 +40,6 @@ const TONES: Record<PullTone, string> = { bad: "text-destructive", warn: "text-w
 /** The folders you last changed: one that shows by itself stays while that left it empty, so it can be put back; one whose pull requests are all done goes. */
 const touched = store<string[]>([]);
 
-/** Visible count text for live folders and tiles: lower bound (`30+`) while incomplete, capped at `max` (`99+`), null at zero. */
-export const pullCountText = (count: number, lowerBound: boolean, max?: number): string | null =>
-  count <= 0 ? null : max != null && count > max ? `${max}+` : lowerBound ? `${count}+` : String(count);
-
 /** A folder's pull requests and what it says of their read; `on`: it's to be read, `here`: it's the one showing. */
 export function usePulls(id: string, space: string, on: boolean, here: boolean) {
   const projects = useDaemonProjects();
@@ -52,10 +48,8 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
   const prefs = pullPrefs[id] ?? PULL_PREFS;
   const scopes = useLiveScopes(on);
   const inside = useMemo(() => new Set(projects?.filter((each) => ofProject(each) === space).map((each) => each.id)), [projects, ofProject, space]);
-  const pickedProject = pickedScope(prefs, scopes?.projects);
-  const scoped = !pickedProject || pickedProject.repos.length > 0;
-  const repos = useMemo(() => (scopes ? pullRepos(prefs, scopes.projects, (id) => inside.has(id)) : []), [scopes, prefs, inside]);
-  const query = on && scopes && scoped ? pullsQuery(prefs, repos, prefs.project === "all") : null;
+  const { picked: pickedProject, scoped, repos, query: about } = useMemo(() => pullsAbout(prefs, scopes, (id) => inside.has(id)), [prefs, scopes, inside]);
+  const query = on ? about : null;
   const search = useLiveSearch(query, here);
   const accountScoped = Boolean(prefs.account?.trim());
   const chats = useMemo(() => {
@@ -75,7 +69,7 @@ export function usePulls(id: string, space: string, on: boolean, here: boolean) 
   }, [on, accountScoped, search.found?.prs, chats]);
   const seen = useSeenPrs(candidateRefs, on && !accountScoped);
   const pulls = useMemo(
-    () => livePulls(chats, search.found?.prs ?? [], prefs, { rowAt: search.rowAt, seen, own: ownPulls(prefs, repos, scopes?.accountKeys), wholeAt: search.hasMore ? null : search.found?.okAt }),
+    () => folderPulls(chats, prefs, repos, scopes?.accountKeys, search, seen),
     [chats, search.found, search.hasMore, prefs, search.rowAt, seen, scopes, repos],
   );
   const stale = staleWords(search.found?.authIssue, search.found?.error);
@@ -118,25 +112,15 @@ export const TroubleMark = ({ pulls }: { pulls: LivePull[] }) =>
 
 /** A folder's rows: its pull requests, on-demand Load more when incomplete, defined loading/offline/empty/error lines. */
 export function pullRows(id: string, depth: number, { pulls, space, projectOf, prefs, scoped, again, more, hasMore, loadingMore, stale, why, read, complete, online }: Pulls, onPicked?: () => void): ReactNode[] {
-  if (!scoped) return [<QuietLine key="unscoped" id={`unscoped:${id}`} depth={depth}>No connected git host repository</QuietLine>];
   const urls = pulls.map((pull) => pull.url);
   const place = { account: prefs.account, space, projectOf };
-  const empty = isPullsFiltered(prefs) ? "None match these filters" : "No pull requests";
-  const rows: ReactNode[] = pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} place={place} again={again} onPicked={onPicked} />);
-  if (hasMore) {
+  const rows: ReactNode[] = scoped ? pulls.map((pull) => <PullRow key={pull.ref} id={id} pull={pull} urls={urls} place={place} again={again} onPicked={onPicked} />) : [];
+  for (const line of pullsLines(prefs, pulls.length, { scoped, read, complete, hasMore, loadingMore, online, stale }))
     rows.push(
-      <QuietLine key="more" id={`more:${id}`} depth={depth} onClick={loadingMore || !online ? undefined : more}>
-        {loadingMore ? "Loading more…" : "Load more"}
+      <QuietLine key={line.key} id={`${line.key}:${id}`} depth={depth} title={line.key === "stale" ? why : undefined} onClick={line.does && (line.does === "more" ? more : again)}>
+        {line.words}
       </QuietLine>,
     );
-  }
-  if (!pulls.length && !hasMore && !stale) {
-    if (!online) rows.push(<QuietLine key="offline" id={`offline:${id}`} depth={depth}>Offline</QuietLine>);
-    else if (!read) rows.push(<QuietLine key="loading" id={`loading:${id}`} depth={depth}>Loading…</QuietLine>);
-    else if (complete) rows.push(<QuietLine key="none" id={`none:${id}`} depth={depth}>{empty}</QuietLine>);
-  }
-  if (stale) rows.push(<QuietLine key="stale" id={`stale:${id}`} depth={depth} title={why} onClick={online ? again : undefined}>{stale}</QuietLine>);
-  else if (!online && (pulls.length > 0 || hasMore)) rows.push(<QuietLine key="offline" id={`offline:${id}`} depth={depth}>Offline</QuietLine>);
   return rows;
 }
 
