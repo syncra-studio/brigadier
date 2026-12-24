@@ -147,7 +147,7 @@ pub(super) fn undo(job: &Job, did: &Value) -> io::Result<()> {
             };
             let same = note("read")?["revision"] == did["revision"];
             if same {
-                note("delete")?;
+                super::setup::said(note("delete"))?;
             }
             same
         }

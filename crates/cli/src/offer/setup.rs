@@ -125,7 +125,7 @@ pub(super) fn check(job: &Job, id: &str, acted: bool) -> At {
             let s = crate::computer::run(data, &words(&["computer", "status"])).unwrap_or_default();
             computer(&s, id, acted)
         }
-        "sim-on" => yes(crate::mods::simulators_on(data)),
+        "sim-on" => yes(crate::mods::simulators_ready(data)),
         "sim-helper" | "xcode" | "ios" | "jdk" | "android" => {
             let s = crate::sim::run(data, &words(&["sim", "status"])).unwrap_or_default();
             sim(&s, id)

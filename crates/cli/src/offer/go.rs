@@ -28,7 +28,7 @@ impl From<io::Error> for At {
     }
 }
 
-/// How long a started step may show nothing, and a waiting one the user.
+/// How long a step may show nothing, and a waiting one the user.
 const STARTS: Duration = Duration::from_secs(60);
 const WAITS: Duration = Duration::from_secs(30 * 60);
 pub(super) const RESTARTED: &str = "Brigadier restarted before this finished.";
@@ -199,6 +199,7 @@ fn step(job: &Job, n: u64, id: &str) -> Result<bool, At> {
     };
     let mut acted: Option<Instant> = None;
     let mut waits: Option<Instant> = None;
+    let mut quiet = Instant::now();
     loop {
         if core::ending() {
             return Ok(false);
@@ -216,7 +217,8 @@ fn step(job: &Job, n: u64, id: &str) -> Result<bool, At> {
                     return Ok(false);
                 }
                 let did = setup::act(job, id)?;
-                acted = Some(Instant::now());
+                quiet = Instant::now();
+                acted = Some(quiet);
                 // Kept even if it was cancelled meanwhile, for the undo once it's accepted again.
                 if !did.is_null() {
                     job.card.change(|note| {
@@ -242,9 +244,10 @@ fn step(job: &Job, n: u64, id: &str) -> Result<bool, At> {
                 if !show(what)? {
                     return Ok(false);
                 }
+                quiet = Instant::now();
             }
             _ => {
-                if acted.is_some_and(|a| a.elapsed() > STARTS) {
+                if quiet.elapsed() > STARTS {
                     return Err(At::Failed("It didn't start.".into()));
                 }
                 if !show(json!({"state": "running"}))? {

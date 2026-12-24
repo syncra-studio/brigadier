@@ -136,7 +136,7 @@ fn begin(
 }
 
 fn undo(card: &Card, f: &'static Feature) -> io::Result<()> {
-    // Taken off first, so a second press finds nothing to take back.
+    // Taken off first, so a second press finds nothing to take back; back again if it fails.
     let claimed = card.change(|n| {
         let on = n["offer"]["state"] == "done" && n["offer"]["undo"].is_string();
         if on {
@@ -147,13 +147,25 @@ fn undo(card: &Card, f: &'static Feature) -> io::Result<()> {
     let Some(note) = claimed else { return Ok(()) };
     let job = Job::of(card, f, &note, kept(f, &note));
     let did = &note["made"]["did"];
+    let mut left = did.clone();
     let undone = match did.get("it") {
         Some(it) => add::undo(&job, it),
         None => (f.steps.iter().rev())
             .filter_map(|(id, _)| did.get(id).map(|d| (id, d)))
-            .try_for_each(|(id, d)| setup::undo(&job, id, d)),
+            .try_for_each(|(id, d)| {
+                setup::undo(&job, id, d)?;
+                left.as_object_mut().map(|l| l.remove(*id));
+                Ok(())
+            }),
     };
-    undone?;
+    if let Err(e) = undone {
+        card.change(|n| {
+            n["offer"]["undo"] = f.undo.into();
+            n["made"]["did"] = left;
+            true
+        })?;
+        return Err(e);
+    }
     if let Some(note) = card.change(|n| {
         n["offer"]["state"] = "undone".into();
         n["made"]["did"] = Value::Null;

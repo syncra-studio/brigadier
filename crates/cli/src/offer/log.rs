@@ -83,12 +83,19 @@ impl Card {
             core::fold(&core::session_dir(&self.data, id), true)
                 .is_ok_and(|f| f.fold.turn.is_some())
         };
-        let to = if by != self.chat && works(by) {
-            by
-        } else {
-            &self.chat
-        };
-        crate::control::tell(&self.data, to, &format!("{}.{key}", self.id), &text, true);
+        let cid = format!("{}.{key}", self.id);
+        if by == self.chat || !works(by) {
+            return crate::control::tell(&self.data, &self.chat, &cid, &text, true);
+        }
+        let (data, chat, id, words) = (
+            self.data.clone(),
+            self.chat.clone(),
+            cid.clone(),
+            text.clone(),
+        );
+        crate::control::tell_or(&self.data, by, &cid, &text, false, move || {
+            crate::control::tell(&data, &chat, &id, &words, true);
+        });
     }
 
     /// Whether the agent has heard how it went.
