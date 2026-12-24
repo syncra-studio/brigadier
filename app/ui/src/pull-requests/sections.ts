@@ -2,13 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "r
 
 import { ask, onPulls, useDaemon, useOnline } from "../daemon";
 import { useStored } from "../sidebar/sidebar";
-import { LOOK_MS, mergePullUnits, normPullRef, parsePullRead, prRowOf, type PullHostKind, pullReadKey, pullReads, type PullsFound, type SeenPull, wholeSha } from "../../../shared/live-folders";
+import { LOOK_MS, parsePullRead, type PullHostKind, pullReadKey, pullReads, type PullsFound, type SeenPull } from "../../../shared/live-folders";
+import { pullsStand, type PullsStand, pullUnits, seenPull } from "../../../shared/live-pulls";
 import type { PullRequest } from "../../../shared/pull-requests";
 
 /* Shared live PR folder searches, hover-detail updates (`sawPr`), and host account/project scopes [D159 D262]. */
-
-/** `authIssue`: the account or the host's limit stands in the way; `prs` are then the last read's. */
-export type Found = PullsFound | null;
 
 const seenDetail = new Map<string, SeenPull>();
 const seenSubs = new Map<string, Set<() => void>>();
@@ -16,16 +14,11 @@ const EMPTY_SEEN: ReadonlyMap<string, SeenPull> = new Map();
 
 /** PR hover read `pr` as the lists' rows take it; one read no later than theirs is left. */
 export function sawPr(pr: PullRequest): void {
-  const row = prRowOf(pr);
-  const at = pr.checkedAtMs ?? 0;
-  if (!row || at <= 0) return;
-  const key = normPullRef(row.ref, row.url);
+  const [key, seen] = seenPull(pr) ?? [];
+  if (!key || !seen) return;
   const prev = seenDetail.get(key);
-  if (prev && at <= prev.at) return;
-  const failing = pr.checks.filter((each) => each.state === "failed").map((each) => ({ name: each.name, url: each.url }));
-  const viewer = pr.viewer?.trim().toLowerCase();
-  const asked = viewer ? pr.reviewers.some((each) => each.state === "requested" && each.login.toLowerCase() === viewer) : undefined;
-  seenDetail.set(key, { row, at, sha: wholeSha(pr.head), failed: failing.length, failedCheckItems: row.checks != null ? failing : undefined, asked });
+  if (prev && seen.at <= prev.at) return;
+  seenDetail.set(key, seen);
   for (const fn of seenSubs.get(key) ?? []) fn();
 }
 
@@ -64,30 +57,9 @@ export function useSeenPrs(refs: readonly string[], enabled: boolean): ReadonlyM
 
 const folders = pullReads((args) => new Promise((resolve) => ask({ op: "run", args }, resolve)));
 
-export type LiveSearch = {
-  found: Found | undefined;
-  again: () => void;
-  more: () => void;
-  hasMore: boolean;
-  loadingMore: boolean;
-  complete: boolean;
-  lowerBound: boolean;
-  loaded: boolean;
-  online: boolean;
-  rowAt: Readonly<Record<string, number>>;
-};
+export type LiveSearch = PullsStand & { again: () => void; more: () => void; online: boolean };
 
-type SpecSnap = {
-  found: Found | undefined;
-  hasMore: boolean;
-  loadingMore: boolean;
-  complete: boolean;
-  lowerBound: boolean;
-  loaded: boolean;
-  rowAt: Readonly<Record<string, number>>;
-};
-
-const EMPTY_SNAP: SpecSnap = { found: undefined, hasMore: false, loadingMore: false, complete: false, lowerBound: false, loaded: false, rowAt: {} };
+const EMPTY_SNAP: PullsStand = { found: undefined, hasMore: false, loadingMore: false, complete: false, lowerBound: false, loaded: false, rowAt: {} };
 const activeSpecs = new Map<string, number>();
 let ticker: ReturnType<typeof setInterval> | null = null;
 let unbind: (() => void) | null = null;
@@ -133,14 +105,10 @@ function watchSpec(key: string): () => void {
 export function useLiveSearch(query: string | null, on: boolean, account?: string | null): LiveSearch {
   const online = useOnline();
   const key = query ? pullReadKey(query, account) : null;
-  const unitKeys = useMemo(() => {
-    if (!key) return [];
-    const parsed = parsePullRead(key);
-    return parsed.queries.map((q) => pullReadKey(q, parsed.account));
-  }, [key]);
-  const cache = useRef<{ key: string | null; entries: (PullsFound | undefined)[]; more: boolean[]; snap: SpecSnap }>({ key: null, entries: [], more: [], snap: EMPTY_SNAP });
+  const unitKeys = useMemo(() => (key ? pullUnits(key) : []), [key]);
+  const cache = useRef<{ key: string | null; entries: (PullsFound | undefined)[]; more: boolean[]; snap: PullsStand }>({ key: null, entries: [], more: [], snap: EMPTY_SNAP });
   const subscribe = useCallback((listener: () => void) => (unitKeys.length ? folders.onUnits(unitKeys, listener) : () => {}), [unitKeys]);
-  const getSnapshot = useCallback((): SpecSnap => {
+  const getSnapshot = useCallback((): PullsStand => {
     if (!key || !unitKeys.length) return EMPTY_SNAP;
     const entries = unitKeys.map((u) => folders.units.get(u));
     const more = unitKeys.map((u) => folders.isLoadingMore(u));
@@ -148,18 +116,7 @@ export function useLiveSearch(query: string | null, on: boolean, account?: strin
     if (prev.key === key && prev.entries.length === entries.length && prev.entries.every((e, i) => e === entries[i]) && prev.more.every((m, i) => m === more[i])) {
       return prev.snap;
     }
-    const merged = mergePullUnits(key, unitKeys, folders.units, folders.rowAts);
-    const loadingMore = more.some(Boolean);
-    const hasErr = Boolean(merged.found?.error || merged.found?.authIssue);
-    const snap: SpecSnap = {
-      found: merged.found ?? undefined,
-      hasMore: merged.hasMore,
-      loadingMore,
-      complete: merged.allOk && !merged.hasMore && !hasErr,
-      lowerBound: merged.hasMore || !merged.allOk,
-      loaded: merged.loaded,
-      rowAt: merged.rowAt,
-    };
+    const snap = pullsStand(folders, key, unitKeys);
     cache.current = { key, entries, more, snap };
     return snap;
   }, [key, unitKeys]);

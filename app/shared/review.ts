@@ -78,8 +78,10 @@ export type Review = {
   deletions: number;
   /** Last turn's or a night's two captures, which its files' contents are read between, and what they leave out (D1192). */
   turn?: { before: string; after: string; live: boolean; missed: boolean; excluded: readonly string[] };
-  /** Last turn or a night with nothing to compare, and why. */
+  /** Nothing to compare, and why. */
   none?: NoTurn;
+  /** Its folder is in no git repository: no branch, base or pull request either. */
+  plain?: boolean;
   /** Another session works in this folder: its changes may be in the diff (D1078). */
   shared?: boolean;
   /** The brief's last run; null with none this session. Absent where Rust sent no brief. */

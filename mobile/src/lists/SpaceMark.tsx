@@ -192,19 +192,24 @@ export function SpaceWelcomeCard({ space, onNewChat, onAddProject }: { space: Sp
   );
 }
 
-export function ListActionBar({ pickedCount, onDone, onArchive, onDelete }: {
+export function ListActionBar({ pickedCount, archived: unarchive, low, onDone, onArchive, onDelete }: {
   pickedCount: number;
+  /** The picked chats are archived: Archive is Unarchive. */
+  archived?: boolean;
+  /** Search is away: the bar sits in its place. */
+  low?: boolean;
   onDone: () => void;
-  onArchive: () => void;
+  /** None: nothing picked can be archived or unarchived. */
+  onArchive?: () => void;
   onDelete: () => void;
 }) {
   return (
-    <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={s.wrap}>
+    <SafeAreaView edges={{ bottom: "maximum" }} pointerEvents="box-none" style={[s.wrap, low && { bottom: 0 }]}>
       <Glass style={s.actionBar}>
         <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), onDone())}><Text style={s.actionBtn}>Done</Text></Pressable>
         <Text style={s.actionText}>{`${pickedCount} selected`}</Text>
         <View style={s.actionEnd}>
-          <Pressable accessibilityRole="button" disabled={pickedCount === 0} onPress={() => (haptic.light(), onArchive())} style={pickedCount === 0 && { opacity: opacity.disabled }}><Text style={s.actionBtn}>Archive</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={!onArchive} onPress={onArchive} style={!onArchive && { opacity: opacity.disabled }}><Text style={s.actionBtn}>{unarchive ? "Unarchive" : "Archive"}</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={pickedCount === 0} onPress={() => (haptic.warning(), onDelete())} style={pickedCount === 0 && { opacity: opacity.disabled }}><Text style={[s.actionBtn, { color: color.destructive }]}>Delete</Text></Pressable>
         </View>
       </Glass>

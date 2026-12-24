@@ -33,6 +33,7 @@ mod push;
 mod relay;
 mod route;
 mod rows;
+mod schedule;
 mod screen;
 mod send;
 mod settings;
@@ -66,7 +67,7 @@ struct State {
     public: [u8; 32],
     /// The running gateway's port and the Mac's name, and the way to it.
     live: Option<(u16, String)>,
-    out: Option<Arc<Mutex<Stream>>>,
+    out: Option<Arc<gateway::Writer>>,
     streams: HashMap<u32, link::Stream>,
     opens: HashMap<String, Vec<Instant>>,
     /// The last `link::tick`, and the first after this daemon was stopped (`link::FROZEN`).
@@ -100,6 +101,7 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub(super) use bridge::Device;
+pub(super) use fresh::tracked;
 pub(super) use lookup::{lookup as paths, results};
 
 type Lookup = dyn Fn(&str) -> Option<Value> + Send + Sync;

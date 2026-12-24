@@ -1,22 +1,25 @@
 // The sessions list's rows (Sessions.tsx): projects, sessions and their shared styles.
-import { memo, type ReactNode, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { haptic } from "../haptics";
 import { SvgCss } from "react-native-svg/css";
-import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
+import { accessibilityLabel, ContextMenu, frame, Host, Image as UIImage, Menu, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { type Project, projectInitials, resetAhead, type Row, statusWords } from "../../../app/shared/rows";
-import { effectiveMark, iconOf, liveTurnOf, markGlyph, RESET_POLL_MS, rolledMark, tintOf } from "../../../app/shared/sidebar";
+import { effectiveMark, iconOf, type LiveTurn, liveTurnOf, markGlyph, RESET_POLL_MS, rolledMark, tintOf } from "../../../app/shared/sidebar";
+import { answering, answerOf, overlay } from "../../../app/shared/cards-state";
 import { closed } from "../../../app/shared/session/actions";
 import { snoozedWords } from "../../../app/shared/snooze";
 import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, CheckCircle, ChevronDown, Folder, FolderPlus, HandRaised, Pin, Plus, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/icons/source";
 import { Spin } from "../compose/motion";
-import { computers, type Listed, thread, threadMacNow } from "../mac/mac";
+import { computers, type Listed, type ListedSpace, type ListedFolder, thread, threadMacNow } from "../mac/mac";
 import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
-import { type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
+import { ARCHIVE_KINDS, ARCHIVE_ORDERS, type ArchiveFilter, archiveFilter, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
+import type { ArchiveShown } from "./layout";
 import { getProjectLogo, logoSvg, logoUri, macOf, SHARED_PX, subscribeLogos, svgShot, svgShots } from "./logos";
+import { rowSpaceChoices } from "./spaces";
 import { Tilt, Turn } from "./motion";
 
 export { FoldCell } from "./motion";
@@ -137,15 +140,28 @@ export function Rolled({ rows }: { rows: Row[] }) {
   return rolled ? <SidebarMark mark={rolled.top.mark} label={`${rolled.hidden} hidden`} row={rolled.top} /> : null;
 }
 
+/** What `row`'s thread shows of its turn where it's the chat open on this phone, its answers on their way already in. */
+function liveOf(row: Listed): LiveTurn {
+  const open = thread.get();
+  return open?.id === row.id && threadMacNow() === row.mac && open.session ? liveTurnOf(overlay(open.session, answering.get().get(row.id))) : "";
+}
+const onLive = (heard: () => void) => {
+  const offs = [thread.subscribe(heard), answering.subscribe(heard)];
+  return () => offs.forEach((off) => off());
+};
+/** Whether the card `row` waits on, the one Rust's notice names, is answered here with none left; refused, it isn't. */
+export function cardAnswered(row: Listed) {
+  const notice = (row as { notice?: { id?: string } | null }).notice?.id;
+  const answer = notice?.startsWith("ask:") ? answerOf(row.id, notice.slice(4)) : undefined;
+  return answer !== undefined && answer.error === undefined && liveOf(row) !== "card";
+}
+
 /**
  * The mark a row draws, the desktop's useMark: Rust's, and for the chat open on this phone what its thread already shows
- * (shared effectiveMark). Waiting on a usage limit, it draws again till the reset has passed: a poll, as timers sleep.
+ * (shared effectiveMark). A send or an answer on its way is in the row already (Sessions.tsx). Waiting on a usage limit, it draws again till the reset has passed: a poll, as timers sleep.
  */
 function useMark(row: Listed): Row["mark"] {
-  const live = useSyncExternalStore(thread.subscribe, () => {
-    const open = thread.get();
-    return open?.id === row.id && threadMacNow() === row.mac ? liveTurnOf(open.session) : "";
-  });
+  const live = useSyncExternalStore(onLive, () => liveOf(row));
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const ahead = resetAhead(row.resets);
   useEffect(() => {
@@ -180,11 +196,11 @@ export const ProjectRow = memo(function ProjectRow({ project, computer, count, o
     </View>
   );
   return (
-    <Host matchContents={{ vertical: true }}>
+    <Host ignoreSafeArea="all">
       <ContextMenu modifiers={[disabled(!menu)]}>
         <ContextMenu.Items>{menuOf(menu ?? [])}</ContextMenu.Items>
         <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
+          <RNHostView matchContents boundedByHost>{line}</RNHostView>
         </ContextMenu.Trigger>
       </ContextMenu>
     </Host>
@@ -193,27 +209,45 @@ export const ProjectRow = memo(function ProjectRow({ project, computer, count, o
 
 /**
  * A session on one line, the desktop's SessionRowItem: with `badged` (the dock's) its project's badge first; its title and
- * its mark; under its project, at the name's x. A search's hit has its message under the title. `badge` in place of its project's. `mac`, the Mac its list
+ * its mark; under its project, at the name's x. A search's hit has its message under the title. `mac`, the Mac its list
  * came from; none, a stale list's, its actions wait. `named`: its computer after the title, out of its project's place.
  */
-export const SessionRow = memo(function SessionRow({ row, badged, badge, project, computer, named, indent, snippet, mac, labels, extraMenu, onOpen, opens, picking, onSelect }: { row: Listed; badged?: boolean; badge?: ReactNode; project?: Project; computer?: string; named?: boolean; indent: number | boolean; snippet?: string; mac?: string; labels?: readonly string[]; extraMenu?: Choice[]; onOpen: (row: Listed) => void; opens: Opens; picking?: { on: boolean; toggle: () => void }; onSelect: () => void }) {
-  // Selecting, a tap picks a live row; an archived one isn't picked.
-  const pickable = picking && mac !== undefined && !closed(row);
+type ChatProps = {
+  row: Listed; badged?: boolean; project?: Project; computer?: string; named?: boolean; indent: number; snippet?: string; mac?: string;
+  labels?: readonly string[]; spaces: ListedSpace[]; folders: ListedFolder[]; picked?: boolean;
+  /** Selecting, whether the chats picked are archived ones: only their like is picked with them, as on the desktop. */
+  pickedClosed?: boolean;
+  onOpen: (row: Listed) => void; onFork: (row: Listed) => void; projectSettings: (row: Listed) => void; pick: (row: Listed) => void;
+};
+
+// The card lives in the menu overlay. Keep its height out of the list cell's Yoga layout.
+const previewHost = { matchContents: true, style: { position: "absolute" } } as const;
+
+export const SessionRow = memo(function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, labels, spaces, folders, onOpen, onFork, projectSettings, picked, pickedClosed, pick }: ChatProps) {
+  // iOS needs the trigger immediately, but the menu and card only when a finger lands.
+  const [touched, setTouched] = useState(false);
+  const opens: Opens = { fork: () => onFork(row), projectSettings: () => projectSettings(row) };
+  const onSelect = () => pick(row);
+  const picking = picked === undefined ? undefined : { on: picked, toggle: onSelect };
+  const pickable = picking && mac !== undefined && (pickedClosed ?? closed(row)) === closed(row);
+  // Only what can be picked has a circle; a picked one keeps its check if its computer goes away.
+  const box = picking && (picking.on || pickable);
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
   const kept = mac !== undefined || hasCached(row.mac, `thread:${row.id}`);
   const onPress = picking ? (pickable ? picking.toggle : undefined) : kept ? () => (haptic.soft(), onOpen(row)) : undefined;
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
-  const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
+  const choices = (at: string): Choice[] => [{ label: "Select", icon: "CheckCircle", run: onSelect }, ...rowSpaceChoices(row, spaces, folders), ...rowChoices(row, at, opens, labels)];
+  const onActions = mac === undefined ? undefined : () => rowMenu(row, choices(mac));
   const title = row.title || SIDEBAR_WORDS.untitled;
   const marked = useMark(row);
   const staleWorking = mac === undefined && marked === "working";
   const mark = staleWorking ? null : marked;
-  const words = staleWorking ? undefined : statusWords({ ...row, mark: marked });
+  const words = staleWorking ? undefined : statusWords({ ...row, mark: marked, state: marked === "working" && row.state === "waiting_answer" ? "working" : row.state });
   const line = (
-    <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, typeof indent === "number" ? (indent > 0 && { paddingLeft: space(2) + indent * space(6) }) : (indent && st.indent), pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
+    <Pressable onTouchStart={onActions && !picking && !touched ? () => setTouched(true) : undefined} accessibilityRole={box ? "checkbox" : "button"} accessibilityState={picking ? { checked: box ? picking.on : undefined, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
-      {picking ? picking.on ? <CheckCircle width={22} height={22} color={color.link} /> : <View style={{ width: 18, height: 18, margin: 2, borderRadius: 9, borderWidth: 2, borderColor: color.faintForeground }} /> : null}
-      {badge ?? (badged && <ProjectBadge project={project} />)}
+      {box ? picking.on ? <CheckCircle width={22} height={22} color={color.link} /> : <View style={{ width: 18, height: 18, margin: 2, borderRadius: 9, borderWidth: 2, borderColor: color.faintForeground }} /> : null}
+      {badged && <ProjectBadge project={project} />}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[st.chatTitle, row.archived ? { color: color.markerForeground } : null]} numberOfLines={1}>{title}{named && computer ? <Text style={st.computer}>{` · ${computer}`}</Text> : null}</Text>
         {/* Only a search's hit has a line under it; what it's doing is its mark and its held card's, as the desktop's [D51]. */}
@@ -233,18 +267,20 @@ export const SessionRow = memo(function SessionRow({ row, badged, badge, project
       </View>
     </Pressable>
   );
-  const items = mac === undefined || picking ? [] : menuOf([{ label: "Select", icon: "CheckCircle", run: onSelect }, ...(extraMenu ?? []), ...rowChoices(row, mac, opens, labels)]);
-  const left = leftWords(row);
+  // Disabling the SwiftUI menu also disables taps on its trigger, including the checkbox.
+  if (mac === undefined || picking) return line;
+  const items = touched && menuOf(choices(mac));
+  const left = touched && leftWords(row);
   // Held, iOS's own context menu lifts a card of the row (the desktop's hover card) over its actions.
   return (
-    <Host matchContents={{ vertical: true }}>
-      <ContextMenu modifiers={[disabled(mac === undefined || Boolean(picking))]}>
+    <Host ignoreSafeArea="all">
+      <ContextMenu>
         <ContextMenu.Items>{left ? <UISection title={left}>{items}</UISection> : items}</ContextMenu.Items>
         <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}>{line}</RNHostView>
+          <RNHostView matchContents boundedByHost>{line}</RNHostView>
         </ContextMenu.Trigger>
         <ContextMenu.Preview>
-          <RNHostView matchContents>
+          {touched && <RNHostView {...previewHost}>
             <View style={st.preview}>
               <Text style={st.previewTitle} numberOfLines={3}>{title}</Text>
               {project || computer ? (
@@ -255,28 +291,31 @@ export const SessionRow = memo(function SessionRow({ row, badged, badge, project
               ) : null}
               <Text style={st.snippet}>{words ?? `Last message ${sentAt(row.sent)}`}</Text>
             </View>
-          </RNHostView>
+          </RNHostView>}
         </ContextMenu.Preview>
       </ContextMenu>
     </Host>
   );
-});
+}, (a, b) => (Object.keys(a) as (keyof ChatProps)[]).every((key) => {
+  const prev = a[key], next = b[key];
+  return prev === next || (Array.isArray(prev) && Array.isArray(next) && prev.length === next.length && prev.every((v, i) => v === next[i]));
+}));
 
-/** A row with its menu, held in iOS's own; with none, the row alone. */
+/** As in Expo's MenuView, Yoga sizes the trigger in one pass, including wrapped text. */
 export const Held = ({ menu, children }: { menu?: Choice[]; children: ReactNode }) =>
   !menu?.length ? children : (
-    <Host matchContents={{ vertical: true }}>
+    <Host ignoreSafeArea="all">
       <ContextMenu>
         <ContextMenu.Items>{menuOf(menu)}</ContextMenu.Items>
         <ContextMenu.Trigger>
-          <RNHostView matchContents={{ vertical: true }}><View>{children}</View></RNHostView>
+          <RNHostView matchContents boundedByHost><View>{children}</View></RNHostView>
         </ContextMenu.Trigger>
       </ContextMenu>
     </Host>
   );
 
 /** A folder row inside a Space or Project (matching desktop `sidebar/folders.tsx`), with native iOS context menu; a live one has its own `icon` and `end`. */
-export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0, pinned, icon, end, onToggle, menu }: { name: string; open: boolean; count: number; indent?: number; pinned?: boolean; icon?: ReactNode; end?: ReactNode; onToggle: () => void; menu?: Choice[] }) {
+export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0, pinned, icon, end, onToggle, menu }: { name: string; open: boolean; count: number | string | null; indent?: number; pinned?: boolean; icon?: ReactNode; end?: ReactNode; onToggle: () => void; menu?: Choice[] }) {
   return (
     <Held menu={menu}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (haptic.soft(), onToggle())} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed]}>
@@ -286,7 +325,7 @@ export const FolderRow = memo(function FolderRow({ name, open, count, indent = 0
         <View style={{ flex: 1 }} />
         {end}
         {pinned ? <Pin width={13} height={13} color={color.faintForeground} /> : null}
-        {count > 0 ? <Text style={st.count}>{count}</Text> : null}
+        {count ? <Text style={st.count}>{count}</Text> : null}
       </Pressable>
     </Held>
   );
@@ -335,7 +374,7 @@ export const SpaceDivider = () => <View style={st.spaceDivider} />;
 
 /** Section header for Inbox groups (Needs you, Working, Quiet, Snoozed, Archived). */
 export const SectionHeader = ({ title, open, noFold, trailing, onToggle }: { title: string; open: boolean; noFold?: boolean; trailing?: ReactNode; onToggle: () => void }) => (
-  <View style={st.headRow}>
+  <View style={[st.headRow, trailing != null && st.headMenu]}>
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} disabled={noFold} onPress={onToggle} style={st.head}>
       <Text style={st.sectionTitle} numberOfLines={1}>{title}</Text>
       {!noFold && <Fold open={open} />}
@@ -343,6 +382,27 @@ export const SectionHeader = ({ title, open, noFold, trailing, onToggle }: { tit
     {trailing ?? null}
   </View>
 );
+
+/** Archived's "…": which chats show and in what order, the desktop's Archived page's menus, and Select all of them. */
+export function ArchiveMenu({ of, onSelect }: { of: ArchiveShown; onSelect: (rows: Listed[]) => void }) {
+  const { filter, projects, rows } = of;
+  const set = (to: Partial<ArchiveFilter>) => archiveFilter.set({ ...archiveFilter.get(), ...to });
+  const one = <K extends keyof ArchiveFilter>(label: string, key: K, choices: readonly { value: ArchiveFilter[K]; label: string }[]): Choice => ({
+    label, run: () => {}, sub: choices.map((each) => ({ label: each.label, on: filter[key] === each.value, run: () => set({ [key]: each.value }) })),
+  });
+  return (
+    <Host matchContents>
+      <Menu label={<UIImage systemName="ellipsis" size={15} color={color.mutedForeground} modifiers={[frame({ width: 36, height: touch }), accessibilityLabel("Filter archived chats")]} />}>
+        {menuOf([
+          ...(rows.length ? [{ label: "Select all", icon: "CheckCircle", run: () => onSelect(rows) }] : []),
+          one("Type", "kind", ARCHIVE_KINDS),
+          ...(projects.length ? [one("Project", "project", [{ value: "all", label: "All projects" }, ...projects])] : []),
+          one("Sort by", "order", ARCHIVE_ORDERS),
+        ])}
+      </Menu>
+    </Host>
+  );
+}
 
 /** Compact "N more" expander row inside a collapsed/capped group. */
 export const MoreRow = ({ count, onPress }: { count: number; onPress: () => void }) => (
@@ -371,6 +431,8 @@ export const st = StyleSheet.create({
   previewLine: { flexDirection: "row", alignItems: "center", gap: 8 },
   // NavSection's title row, a section's gap (gap-4) over it.
   headRow: { flexDirection: "row", alignItems: "center", gap: space(2), marginTop: space(4), marginBottom: space(1), paddingRight: space(1.5) },
+  // With a menu, as tall as a finger needs, out of its margins: the title stays where it was.
+  headMenu: { marginTop: space(4) - (touch - spacing.sectionTitle) / 2, marginBottom: space(1) - (touch - spacing.sectionTitle) / 2 },
   head: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1), minHeight: spacing.sectionTitle, paddingLeft: space(2) },
   sectionTitle: { fontSize: 15, fontWeight: fontWeight.medium, color: color.faintForeground, flexShrink: 1 },
   sectionUpper: { fontSize: 12, fontWeight: fontWeight.semibold, letterSpacing: 0.65, textTransform: "uppercase", color: color.faintForeground, flexShrink: 1 },

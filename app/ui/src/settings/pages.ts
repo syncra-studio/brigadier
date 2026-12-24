@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 
+import { type SettingsRowCopy, searchPages } from "../../../shared/settings-search";
 import { PROVIDERS_ROWS, ProvidersPage } from "../accounts/providers";
 import { Archive, Bell, Branch, Globe, type IconProps, Key, KeyboardShortcut, RobotHead, SettingsCog, ShieldTerminal, Shuffle, Storage } from "../icons";
 import { BROWSER_ROWS, BrowserPage } from "./browser";
@@ -18,9 +19,6 @@ import { VAULT_ROWS, VaultPage } from "./vault";
  * The pages of Settings [D2004, D2022], in the order the nav lists them. A page's rows
  * (label and line) are what Settings search finds; each page exports the words it draws, so the two never drift.
  */
-
-/** A row search finds; `section` is the part of the page it sits in, `detail` opens a sub-page directly. */
-export type SettingsRowCopy = { readonly label: string; readonly description?: string; readonly section?: string; /** Its old names, still found by search. */ readonly formerly?: readonly string[]; readonly detail?: string };
 
 /** A group of the nav; "top" is untitled at the top, followed by named sections. */
 type SettingsGroup = "top" | "Agents" | "Browser" | "Data";
@@ -82,13 +80,4 @@ export function settingsPage(route: string): SettingsPageEntry {
 
 export type SettingsSearchResult = { page: SettingsPageEntry; row: SettingsRowCopy | null };
 
-/** Pages, then rows, whose words hold every word of the query. */
-export function searchSettings(query: string): SettingsSearchResult[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word));
-  return [
-    ...SETTINGS_PAGES.filter((page) => matches([page.label, ...(page.formerly ?? [])].join(" "))).map((page) => ({ page, row: null })),
-    ...SETTINGS_PAGES.flatMap((page) => page.rows.filter((row) => matches(`${row.label} ${row.description ?? ""} ${row.section ?? ""} ${row.formerly?.join(" ") ?? ""}`)).map((row) => ({ page, row }))),
-  ];
-}
+export const searchSettings = (query: string): SettingsSearchResult[] => searchPages(SETTINGS_PAGES, query);

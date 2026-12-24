@@ -15,12 +15,11 @@ import { DeleteForm } from "../sessions/archived";
 import { useShown } from "../sidebar/actions";
 import { openChat } from "../sidebar/live-parts";
 import type { SessionRow } from "../sidebar/words";
-import { SCHEDULE_WORDS as W, whenWords } from "../../../shared/scheduled";
+import { runKey, SCHEDULE_WORDS as W, unmergedIn, whenWords } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { Editor, type Left } from "./editor";
 import { newSchedule, scheduleDraft, schedulePlace } from "./route";
 import { RunView } from "./run";
-import { runKey, unmergedIn } from "./runs";
 import { nameOf, ranOf, StateLine, stateOf, textOf, useHeld } from "./state";
 import { archiveSchedule, dismissFailed, rereadScheduled, runSchedule, setScheduleOn, useScheduled } from "./store";
 

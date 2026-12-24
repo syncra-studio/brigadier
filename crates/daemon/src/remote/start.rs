@@ -154,9 +154,34 @@ pub(super) fn retry_names_login(cx: &Ctx, args: &[String]) -> Result<bool, Fail>
     names_login(cx, id, &f)
 }
 
+/// The model a new chat there starts on: a tap's own, signed by none.
+pub(super) fn pick(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
+    let spec = [
+        ("--project", true),
+        ("--agent", true),
+        ("--model", true),
+        ("--effort", true),
+        ("--fast", false),
+    ];
+    let f = Flags::parse(args, &spec)?;
+    f.get("--project").map(|p| cx.project(p)).transpose()?;
+    plain(f.get("--agent").ok_or(REFUSED)?)?;
+    words(f.get("--model").ok_or(REFUSED)?)?;
+    f.get("--effort").map(plain).transpose()?;
+    Ok(())
+}
+
 /// A phone may refresh a cached model list for a new chat or its explicit one-chat account; how
 /// often its agents check again is the CLI's (`models`, `cached`).
-pub(super) fn models(cx: &Ctx, f: &Flags) -> Result<(), Fail> {
+pub(super) fn models(cx: &Ctx, args: &[String]) -> Result<(), Fail> {
+    let spec = [
+        ("--session", true),
+        ("--project", true),
+        ("--accounts", true),
+        ("--fresh", false),
+        ("--older", false),
+    ];
+    let f = Flags::parse(args, &spec)?;
     let session = f.get("--session");
     let project = f.get("--project");
     let accounts = f.get("--accounts");

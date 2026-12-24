@@ -1,5 +1,5 @@
 // The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, terminal, background, plan, pull
-// requests, sources, tabs), a message's Edit (rewind to it) or an answer's Fork [D66], a `!` command's row (its output), a reply's file
+// requests, actions, sources, tabs), a message's Edit (rewind to it) or an answer's Fork [D66], a `!` command's row (its output), a reply's file
 // (it, read only) or a Mockups board's card (the board). A held message selects its
 // text, so nothing hangs on that.
 import { type ReactNode, useState, useSyncExternalStore } from "react";
@@ -7,7 +7,8 @@ import { Alert } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Draft } from "../../../app/shared/draft";
 import { failure } from "../../../app/shared/session/run";
-import { Clock, Compare, Dock, EditPencil, Folder, Globe, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { Clock, Compare, Dock, EditPencil, Folder, Globe, Link, PlayCircle, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
+import { TAB_NAMES } from "../../../app/shared/tabs";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { forcePushWords } from "../../../app/shared/update";
 import { signed } from "../act/act";
@@ -18,6 +19,7 @@ import { lists, thread } from "../mac/mac";
 import { macNow } from "../link";
 import { type Power, refusal } from "../powers/powers";
 import { lostRewinds, Rewind } from "../rewind/Rewind";
+import { Actions } from "./Actions";
 import { Background } from "./Background";
 import { Changes, FileSheet } from "./Changes";
 import { Files } from "./Files";
@@ -25,7 +27,7 @@ import { BoardSheet } from "./Board";
 import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { openTerminal, Tabs } from "./Tabs";
-import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
+import { AttachPr, CreatePr, prCreated, Prs, PrView } from "./Prs";
 import { MenuItem, MenuLabel, MenuSheet, SheetFlow } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Servers } from "./Servers";
@@ -101,6 +103,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<Globe className={ICON} />} title="Tabs" onPress={() => go({ kind: "tabs" })} />
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
           <MenuItem icon={<PullRequestOpen className={ICON} />} title="Pull requests" onPress={() => go({ kind: "prs" })} />
+          <MenuItem icon={<PlayCircle className={ICON} />} title={TAB_NAMES.actions} onPress={() => go({ kind: "actions" })} />
           <MenuItem icon={<Link className={ICON} />} title="Sources" onPress={() => go({ kind: "sources" })} />
           <MenuItem icon={<TeamGlyph className="size-icon-md" />} title="Workers" onPress={() => go({ kind: "workers" })} />
           <MenuItem icon={<Search className={ICON} />} title="Find in chat" onPress={() => (finding.set(id), go(null))} />
@@ -204,6 +207,8 @@ export function Sheets({ id: lead, onOpen }: { id: string; onOpen: (id: string, 
           />
         </SheetFlow>
       );
+    case "actions":
+      return <SheetFlow key={open.fromTabs ? "tabs" : "actions"} onBack={open.fromTabs ? backToTabs : undefined}><Actions id={id} onClose={close} /></SheetFlow>;
     case "pr": {
       const backPr = open.fromPrs ? () => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs }) : open.fromTabs ? backToTabs : () => sheet.set({ id, kind: "prs" });
       return <SheetFlow key={open.fromTabs ? "tabs" : "prs"} onBack={backPr}><PrView id={id} pr={open.pr} onClose={close} /></SheetFlow>;
@@ -220,11 +225,14 @@ export function Sheets({ id: lead, onOpen }: { id: string; onOpen: (id: string, 
           {...open.power}
           onDone={(reply) => {
             const back = () => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs });
-            if (!reply) return open.kind === "pr-sign" ? sheet.set({ id, kind: "pr-create", fromTabs: open.fromTabs }) : back();
-            if (!reply.ok) return Alert.alert("Couldn't create the pull request", refusal(reply), [{ text: "OK", onPress: back }]);
+            // Cancelled or refused: the form again as it was written, why under it.
+            const form = () => sheet.set({ id, kind: "pr-create", fromTabs: open.fromTabs });
+            if (!reply) return form();
+            if (!reply.ok) return (prCreated(id, refusal(reply)), form());
             // Refused as after a rebase: Force push with lease, pinned to the branch and remote named, behind its own confirm [D13].
             if (reply.rebased) return sheet.set({ id, kind: "pr-force", power: forcePower(open.power, reply), fromTabs: open.fromTabs });
             if (reply.existing) return Alert.alert("A pull request already exists for this branch", String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
+            prCreated(id, null);
             Alert.alert(`Created PR #${reply.number}`, String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
           }}
         />

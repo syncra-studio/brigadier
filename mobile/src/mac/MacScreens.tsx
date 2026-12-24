@@ -7,7 +7,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
 import { Archive, ChevronDown } from "../../../app/ui/src/icons";
-import { activeSpace, INBOX_SPACE, useInboxLook } from "../lists/ground";
+import { activeSpace, allSpacesMacs, INBOX_SPACE, useAllSpaces, useInboxLook } from "../lists/ground";
 import { ActionToasts, SpaceMark } from "../lists/SpaceMark";
 import { spaceSheetAsk } from "../lists/spaces";
 import { Sessions } from "../lists/Sessions";
@@ -17,6 +17,7 @@ import type { Mac } from "../../modules/link";
 import { Feedback, recordFeedbackScreen } from "../feedback/Feedback";
 import { Drawer, drawerWidth, type Paired, Pushed } from "./Drawer";
 import { sheet } from "../sheets/open";
+import { useDown } from "../compose/Live";
 import { Start } from "../start/Start";
 import { color, space, touch } from "../theme";
 import { Thread } from "../thread/Thread";
@@ -31,8 +32,10 @@ import { onSessionOpen, type PushTarget } from "../push";
 import { PrInbox } from "../prs/Inbox";
 import { PrNavigation } from "../prs/Navigation";
 import { goPrChat } from "../prs/open";
+import { ScheduledNavigation } from "../scheduled/Navigation";
+import { Scheduled } from "../scheduled/Page";
 
-export type Screens = { main: undefined; page: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean; mac?: string }; prs: undefined };
+export type Screens = { main: undefined; page: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean; mac?: string }; prs: undefined; scheduled: { id?: string; mac?: string } | undefined };
 // The pages above the drawer [D136 D146]: `main` is React Navigation's drawer, its page the list (`Home`, a native stack
 // of one, so the list keeps iOS's own bar and it moves with the page). Every other page pushes over both, so one opened
 // from the open drawer slides in over it and back (button or edge swipe) shows it again, open, in one step.
@@ -41,7 +44,7 @@ const Side = createDrawerNavigator<Screens>();
 const Home = createNativeStackNavigator<Screens>();
 const navRef = createNavigationContainerRef<Screens>();
 
-const screenNames: Record<keyof Screens, string> = { sessions: "Chats", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", main: "Home", page: "Home" };
+const screenNames: Record<keyof Screens, string> = { sessions: "Chats", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", scheduled: "Scheduled", main: "Home", page: "Home" };
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
 
@@ -91,6 +94,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
       }}
     >
       <PrNavigation />
+      <ScheduledNavigation />
       <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal", orientation: "portrait_up" }}>
         <Stack.Screen name="main" options={{ headerShown: false }}>
           {() => (
@@ -151,10 +155,10 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             headerTransparent: true,
             scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
             title: route.params?.title ?? "",
-            headerTitle: () => (route.params?.id ? <ChatTitle id={route.params.id} mac={route.params.mac} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }}>
-          {(props) => <Thread {...props} paired={paired} onConnect={onConnect} />}
+            headerTitle: () => (route.params?.id ? <ChatTitle paired={paired} onConnect={onConnect} id={route.params.id} mac={route.params.mac} title={route.params.title} setOptions={navigation.setOptions} /> : null) })} listeners={{ beforeRemove: closeThread }}>
+          {(props) => <Thread {...{ ...props, paired, onConnect }} />}
         </Stack.Screen>
-        <Stack.Screen name="start" options={{ title: "New chat", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
+        <Stack.Screen name="start" options={{ title: "New chat", headerTitle: () => <StartTitle paired={paired} onConnect={onConnect} />, headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }} initialParams={open === "start" ? { project: "p1", name: "brigadier" } : undefined}>
           {({ navigation, route }) => (
             <Start
               // Another project is another draft: the page is made again for it.
@@ -162,8 +166,6 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
               project={route.params.project}
               folder={route.params.folder}
               name={route.params.name}
-              paired={paired}
-              onConnect={onConnect}
               onProject={(picked) => navigation.setParams({ project: picked?.id, folder: undefined, name: picked?.name ?? "" })}
               onStarted={(id, title) => {
                 const owner = macNow();
@@ -176,10 +178,13 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         {/* Edgeless: no band in the bar, the page's name its title beside the floating back [D52 D62]; its edge effects go
             with the title (settings/Settings.tsx), once the page's rows are there to take them [D87]. */}
         <Stack.Screen name="settings" options={{ title: "Settings", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" }, contentStyle: { backgroundColor: color.ground } }}>
-          {({ navigation, route }) => <Settings computers={names} at={route.params?.at} mac={route.params?.mac} inner={route.params?.inner} go={(at) => navigation.push("settings", { at, inner: true })} />}
+          {({ navigation, route }) => <Settings paired={paired} onConnect={onConnect} computers={names} at={route.params?.at} mac={route.params?.mac} inner={route.params?.inner} go={(at) => navigation.push("settings", { at, inner: true })} />}
         </Stack.Screen>
         <Stack.Screen name="prs" options={{ title: "Pull requests", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }}>
           {() => <PrInbox onChat={goPrChat} />}
+        </Stack.Screen>
+        <Stack.Screen name="scheduled" options={({ route }) => ({ title: route.params?.id ? "" : "Scheduled", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } })}>
+          {({ navigation, route }) => <Scheduled id={route.params?.id} mac={route.params?.mac} onOpen={(id, mac) => navigation.push("scheduled", { id, mac })} onChat={goPrChat} onBack={navigation.goBack} />}
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
@@ -208,8 +213,10 @@ function ListTitle({ named }: { named: string }) {
     return list.find((s) => s.id === sid) ?? null;
   });
   const computerCount = useSyncExternalStore(computers.subscribe, () => Object.keys(computers.get()).length);
+  const all = useAllSpaces();
+  const canChangeAll = useSyncExternalStore(computers.subscribe, () => allSpacesMacs().length > 0);
   const resolved = spaceKey === INBOX_SPACE
-    ? null
+    ? (canChangeAll ? all : null)
     : (() => {
         const at = spaceKey.indexOf(":");
         if (at <= 0) return null;
@@ -240,17 +247,24 @@ function ListTitle({ named }: { named: string }) {
   );
 }
 
+type Connection = { paired: Paired; onConnect: (mac: Mac) => void };
+
+function StartTitle({ paired, onConnect }: Connection) {
+  return useDown("start", macNow(), paired, onConnect) ?? <Text style={{ color: color.chatTitle, fontSize: 17, fontWeight: "600" }}>New chat</Text>;
+}
+
 /**
  * The thread's header as the desktop's lone chat tab draws it (shell/chat-tab.tsx, plain): its project's badge, a chat's
  * bubble, the amber ring when it failed or Archive's box; its title, white; then its "…" just after it, the spinner in
  * its square while it works [D196 D200 D287]. iOS centres it, with the back button at the start.
  */
-function ChatTitle({ id, mac, title, setOptions }: { id: string; mac?: string; title: string; setOptions: (options: NativeStackNavigationOptions) => void }) {
+function ChatTitle({ id, mac, title, setOptions, paired, onConnect }: Connection & { id: string; mac?: string; title: string; setOptions: (options: NativeStackNavigationOptions) => void }) {
   const pk = mac ?? macNow();
   const row = useSyncExternalStore(computers.subscribe, () => computers.get()[pk]?.rows.find((each) => each.id === id));
   const projectId = row?.project;
   const project = useSyncExternalStore(computers.subscribe, () => (projectId ? computers.get()[pk]?.projects.find((each) => each.id === projectId) : undefined));
   useThreadMenu(id, pk, setOptions);
+  const down = useDown(id, pk, paired, onConnect);
   const { width } = useWindowDimensions();
   const archived = Boolean(row?.archived);
   // Keep the optimistic title while Rust is still creating/auto-titling the session so the header never flickers to "Chat".
@@ -261,11 +275,13 @@ function ChatTitle({ id, mac, title, setOptions }: { id: string; mac?: string; t
   return (
     // A glass capsule between the bar's round buttons: its project's badge (or Archive), title, and trailing status mark (matching desktop chat-tab.tsx).
     <Glass style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
+      {down ?? <>
       {icon}
       <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>
         {named}
       </Text>
       {!archived && row ? <SidebarMark row={row} label={words ?? ""} /> : null}
+      </>}
     </Glass>
   );
 }
@@ -275,10 +291,14 @@ function ChatTitle({ id, mac, title, setOptions }: { id: string; mac?: string; t
  * lost-rewind retries), keeping the open-tab count on its accessibility label.
  */
 function useThreadMenu(id: string, mac: string, setOptions: (options: NativeStackNavigationOptions) => void) {
-  const tabCount = useSyncExternalStore(thread.subscribe, () => {
+  const open = useSyncExternalStore(thread.subscribe, () => {
     const open = thread.get();
-    return open?.id === id && (!mac || threadMacNow() === mac) ? (open.session?.tabs?.open.length ?? 0) : 0;
+    return open?.id === id && (!mac || threadMacNow() === mac) ? (open.session?.tabs?.open.length ?? 0) : null;
   });
+  // Closing the chat keeps its last count: a header updated as its screen leaves comes back over the list's own.
+  const last = useRef(0);
+  if (open !== null) last.current = open;
+  const tabCount = last.current;
   useLayoutEffect(() => {
     setOptions({
       unstable_headerRightItems: () => [

@@ -21,6 +21,7 @@ pub(super) struct Grant {
     to: SyncSender<(u64, Value)>,
     seq: u64,
     waiting: bool,
+    sent: Option<Instant>,
     width: f64,
     height: f64,
     held: bool,
@@ -138,7 +139,12 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             .map(|st| st.device.clone())
             .unwrap_or_default();
         if s.streams.iter().any(|(other, st)| {
-            *other != id && st.device != device && st.screen.as_ref().is_some_and(|g| g.tab == tab)
+            *other != id
+                && st.device != device
+                && st
+                    .screen
+                    .as_ref()
+                    .is_some_and(|g| g.tab == tab && live(s, *other, &g.token))
         }) {
             return fail(s, id, &re, "This tab is open on another phone.");
         }
@@ -175,6 +181,7 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             to,
             seq: 0,
             waiting: true,
+            sent: None,
             width: 0.,
             height: 0.,
             held: false,
@@ -272,23 +279,9 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             return;
         }
         let ok = result["ok"] == true || result["done"] == true;
-        if is_tabs && args[2] == "user" && ok {
-            s.streams
-                .get_mut(&id)
-                .unwrap()
-                .screen
-                .as_mut()
-                .unwrap()
-                .held = true;
-        }
-        if is_tabs && args[2] == "drive" && ok {
-            s.streams
-                .get_mut(&id)
-                .unwrap()
-                .screen
-                .as_mut()
-                .unwrap()
-                .held = false;
+        if is_tabs && ok {
+            let g = s.streams.get_mut(&id).unwrap().screen.as_mut().unwrap();
+            g.held = args[2] == "user";
         }
         let answer = if ok {
             json!({"ok": true})
@@ -326,6 +319,7 @@ pub(super) fn ack(s: &mut State, id: u32, req: &Value) -> Result<(), String> {
     }
     let g = s.streams.get_mut(&id).unwrap().screen.as_mut().unwrap();
     g.waiting = true;
+    g.sent = None;
     if g.to.try_send((g.seq, req["id"].clone())).is_err() {
         return fail(s, id, &req["id"], REFUSED);
     }
@@ -368,25 +362,12 @@ fn pump(
     let mut op = json!({"op": "screen_watch", "tab": tab, "token": token, "maxWidth": if wide { 1280 } else { 780 }});
     while here() {
         let frame = brigadier::browser::screen(&owner, &op, &here);
-        if !audio_started && frame["seq"].is_u64() {
-            audio_started = true;
-            let (o, t, tok, a) = (
-                owner.clone(),
-                tab.clone(),
-                token.clone(),
-                Arc::clone(&alive),
-            );
-            thread::spawn(move || audio_pump(id, o, t, tok, a));
-        }
-        let sent = Instant::now();
-        let relay;
         {
             let mut s = lock(&STATE);
             if !live(&s, id, &token) {
                 break;
             }
             let way = super::site::shown(&s, id);
-            relay = way["via"] == "relay";
             let Some(seq) = frame["seq"].as_u64() else {
                 let _ = fail(
                     &mut s,
@@ -399,6 +380,7 @@ fn pump(
             };
             let g = s.streams.get_mut(&id).unwrap().screen.as_mut().unwrap();
             if frame["op"] == "frame" {
+                g.sent = Some(Instant::now());
                 g.width = frame["w"].as_f64().unwrap_or(0.);
                 g.height = frame["h"].as_f64().unwrap_or(0.);
             }
@@ -427,9 +409,15 @@ fn pump(
         };
         re = next;
         awaiting = true;
-        // Delay the CDP ack, so relay-only fallback never queues a full-rate stream.
-        if relay && frame["op"] == "frame" {
-            thread::sleep(Duration::from_secs(1).saturating_sub(sent.elapsed()));
+        if !audio_started && frame["op"] == "frame" {
+            audio_started = true;
+            let (o, t, tok, a) = (
+                owner.clone(),
+                tab.clone(),
+                token.clone(),
+                Arc::clone(&alive),
+            );
+            thread::spawn(move || audio_pump(id, o, t, tok, a, !wide));
         }
         op = json!({"op": "screen_ack", "tab": tab, "token": token, "seq": seq});
     }
@@ -456,7 +444,14 @@ fn pump(
 }
 
 /// Long-polls non-silent PCM16 chunks from the desktop tab and pushes them to the watching phone.
-fn audio_pump(id: u32, owner: String, tab: String, token: String, alive: Arc<AtomicBool>) {
+fn audio_pump(
+    id: u32,
+    owner: String,
+    tab: String,
+    token: String,
+    alive: Arc<AtomicBool>,
+    relay: bool,
+) {
     let here = || alive.load(Ordering::Relaxed);
     let op = json!({"op": "screen_audio", "tab": tab, "token": token});
     while here() {
@@ -473,6 +468,14 @@ fn audio_pump(id: u32, owner: String, tab: String, token: String, alive: Arc<Ato
         let mut s = lock(&STATE);
         if !live(&s, id, &token) {
             break;
+        }
+        // No stale sound bursts, and no more sound while a picture is backed up.
+        if relay {
+            let sent = s.streams[&id].screen.as_ref().and_then(|g| g.sent);
+            if pcm.len() > 6_000 || sent.is_some_and(|at| at.elapsed() > Duration::from_millis(400))
+            {
+                continue;
+            }
         }
         let push =
             json!({"screenAudio": tab, "pcm": pcm, "rate": chunk["rate"], "ch": chunk["ch"]});

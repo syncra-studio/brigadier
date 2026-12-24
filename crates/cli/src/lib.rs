@@ -39,6 +39,7 @@ pub mod owner;
 mod panel;
 pub mod peers;
 mod pins;
+pub use pins::check_pin_id;
 mod plugins;
 pub mod preview;
 pub mod queue;

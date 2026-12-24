@@ -24,7 +24,7 @@ import { UNCONFIRMED } from "../../../app/shared/session/uncertain";
 import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
-import { macNow, sendOn, shownStream } from "../link";
+import { macNow, shownStream } from "../link";
 import { ArrowUp, Bolt, Branch } from "../../../app/ui/src/icons";
 import { ProjectBadge } from "../lists/rows";
 import { Glass, useUnderSheet } from "../Glass";
@@ -35,17 +35,14 @@ import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from ".
 import { PlusButton, PlusSheet } from "../compose/Plus";
 import { useImagePaste } from "../compose/image-prep";
 import { useLevel } from "../powers/Level";
-import { NOT_CONNECTED } from "../powers/powers";
-import { NoticeRow, useDown, useNotices } from "../compose/Live";
-import type { Mac } from "../../modules/link";
-import type { Status } from "../macs/Macs";
+import { say } from "../lists/actions";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInPick } from "../../../app/shared/projects";
 import { Field, Link, type Named, named, partsOf, st as cs, Tile } from "../compose/parts";
 import { type Command, Commands, Mentions, OVERNIGHT, useCommands, useMenu, usePlaced } from "../compose/Menus";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
-import { type Attachment, canned, forMac, newId, pasteClipboard, type Picked } from "../compose/state";
+import { type Attachment, canned, forMac, newId, pasteClipboard, type Picked, sayProblem } from "../compose/state";
 import { computers, lists, showProject } from "../mac/mac";
 import { color, fontWeight, opacity, space, text, touch, tracking } from "../theme";
 import { useStartAgent } from "./agent";
@@ -64,7 +61,7 @@ const filesOf = (draft: Pick<Draft, "parts" | "attachmentIds"> | undefined): Fil
 
 
 /** `onProject`: another project picked on the page, or none (a chat of its own), as the desktop's project pill [D47]. */
-export function Start({ project, folder, name, onStarted, onProject, paired, onConnect }: { project?: string; folder?: string; name: string; onStarted: (id: string, title: string) => void; onProject: (picked: { id: string; name: string } | null) => void; paired: { macs: Mac[]; status: Record<string, Status> }; onConnect: (mac: Mac) => void }) {
+export function Start({ project, folder, name, onStarted, onProject }: { project?: string; folder?: string; name: string; onStarted: (id: string, title: string) => void; onProject: (picked: { id: string; name: string } | null) => void }) {
   const { run, drafts, unsaved, uncertain, files: fileStore, models } = forMac();
   // Home's files are kept under bare `@home` as the desktop's [D50]; its tiles are this project's draft's.
   const home = useSyncExternalStore(fileStore.owners.subscribe, () => fileStore.of(HOME_DRAFT));
@@ -88,8 +85,6 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // A sample screen's canned replies stand in for the Mac.
   const connected = conn >= 0 || !!canned.reply;
-  useDown(key, macNow(), paired, onConnect);
-  const notices = useNotices(key, connected);
   const [words, setWords] = useState(() => plainText(drafts.draftOf(key)?.parts ?? []));
   const words$ = useRef(words);
   // Where the caret last was, so dictated words go in there, as the session composer's [D163].
@@ -111,7 +106,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   };
   const draftNow = (): Draft => ({ parts: [...partsOf(words$.current, named$.current), ...files$.current.chips], attachmentIds: readyNow() });
   // A start refused while New chat was closed says why once it opens.
-  const [error, setError] = useState<string | null>(() => drafts.givenError(key));
+  useEffect(() => sayProblem(drafts.givenError(key)), [drafts, key]);
   // Starts on their way or unsettled, kept per Mac under this draft's key as the desktop keeps them (uncertain.ts),
   // Rust's book's ones coming in with the draft's read: each with Try again (the same command, the same ids) and
   // Discard, the field free meanwhile [C65].
@@ -151,7 +146,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       named$.current = [...back.parts.filter(named), ...named$.current];
       put(next, { chips: [...theirs.chips, ...files$.current.chips], ids: [...new Set([...theirs.ids, ...files$.current.ids])] });
       fileStore.restore(HOME_DRAFT, theirs.ids);
-      if (back.error) setError(back.error);
+      sayProblem(back.error);
       return draftNow();
     });
     releaseDraft.current = release;
@@ -199,13 +194,13 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     void signed(["projects", "set", project, "--work-in", pick.arg]).then((reply) => {
       if (reply.ok) return showProject(pk, project, { work_in: reply.project.work_in, work_in_worktree: reply.project.work_in_worktree });
       setPicked((now) => (now === mine ? null : now));
-      setError(`Couldn't save where this project's chats work: ${failure(reply)}`);
+      sayProblem(`Couldn't save where this project's chats work: ${failure(reply)}`);
     });
   };
   const PLACES = Object.keys(WORK_IN_WORDS) as WorkIn[];
   const WORK_IN = PLACES.map((each) => WORK_IN_WORDS[each]);
   const pickWorkIn = () =>
-    picker({ title: "Work in", options: WORK_IN, selected: PLACES.indexOf(workIn) }).then((at) => at !== null && savePlace(PLACES[at]!));
+    picker({ title: "Work in", note: localHolder ? `${localHolder.title || "Another chat"} works in the local checkout. Pick a new worktree.` : undefined, options: WORK_IN, selected: PLACES.indexOf(workIn) }).then((at) => at !== null && savePlace(PLACES[at]!));
   // Rust's list already leaves out the project's own checkout.
   const others = repo?.worktrees ?? [];
   const pickWorktree = () =>
@@ -230,10 +225,10 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(HOME_DRAFT, each, choice?.provider));
   useImagePaste(focused, (picked) => add([picked]));
   const photos = () => {
-    void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
+    void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => sayProblem("Couldn't open your photos"));
   };
   const documents = () => {
-    void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
+    void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => sayProblem("Couldn't open Files"));
   };
   const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
   const showProjectPicker = Boolean(project || folder || byName.length);
@@ -248,9 +243,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       const next = at === null ? undefined : local[at];
       if (!next || !project || next === repo?.current) return;
       setSwitching(next);
-      setError(null);
       void signed(["source", "--project", project, "switch", next]).then((reply) => {
-        if (!reply.ok) return (setSwitching(null), setError(failure(reply)));
+        if (!reply.ok) return (setSwitching(null), sayProblem(failure(reply)));
         void run(["projects", "branches", project]).then((fresh) => (fresh.ok && setRepo(fresh.repo), setSwitching(null)));
       });
     });
@@ -269,18 +263,16 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     const sentFiles = readyNow();
     if (submitted.current || (!message && !withFiles) || !choice || accountBlocked || localHolder) return;
     // The Mac reads words that start with `--` as a flag, so it refuses them.
-    if (message.startsWith("--")) return (haptic.warning(), setError("A message can't start with --"));
+    if (message.startsWith("--")) return (haptic.warning(), sayProblem("A message can't start with --"));
     submitted.current = true;
-    const reached = sendOn(connected);
     releaseDraft.current();
     haptic.light();
-    setError(null);
     const rev = drafts.revOf(key);
     const cid = newId();
     const op = ["start", sessionId(), ...place, "--cid", cid, "--draft", JSON.stringify(draft), "--draft-rev", String(rev), "--text", message, ...(parts ? ["--parts", parts] : []), "--backend", choice.provider, ...(account === undefined ? [] : ["--account", account]), "--model", choice.model, ...(choice.effort ? ["--effort", choice.effort] : []), ...(choice.fast ? ["--fast"] : []), ...(!project || isFolderProject ? [] : workIn === "local" ? ["--local"] : workIn === "existing" ? ["--local", "--cwd", worktree!] : [...(base ? ["--base", base] : []), ...(carryShown && carry ? ["--carry-changes"] : [])]), ...(agent && !agent.held && shownLevel !== agent.level ? ["--level", shownLevel] : []), ...(overnight ? ["--overnight"] : [])];
     // Kept before the field empties, so a give-back by any way takes this copy once, and nothing typed since.
     // With no connection it waits, kept, and goes in turn once the computer is back [D98].
-    const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(reached ? {} : { offline: true, reached: false }) });
+    const entry = uncertain.keepGoing(key, { cid, kind: "start", op, draft, rev, at: Date.now(), ...(connected ? {} : { offline: true, reached: false }) });
     named$.current = [];
     setMenu(null);
     put("", NO_FILES);
@@ -288,7 +280,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
     drafts.keepDraft(run, key, EMPTY_DRAFT);
     // Its thread opens now on the message; the start is signed and run behind it, as the desktop's.
     const from = project && !isFolderProject && workIn === "worktree" ? base ?? repo?.current : null;
-    const started = begin(macNow(), key, { project, folder, name }, entry, reached, from ? { base: from, cli: agent?.label ?? null } : undefined);
+    const started = begin(macNow(), key, { project, folder, name }, entry, connected, from ? { base: from, cli: agent?.label ?? null } : undefined);
     onStarted(started.id, started.title);
   };
 
@@ -297,8 +289,15 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const uploading = home.tiles.some((each) => home.all.get(each)?.state !== "ready" && home.all.get(each)?.state !== "failed");
   // With no connection a chat starts from what the phone holds: a project's new or existing worktree needs the computer's branches.
   const images = model?.images === false && home.tiles.some((each) => home.all.get(each)?.state === "ready" && home.all.get(each)!.mime.startsWith("image/"));
-  const waits = !connected && project && !isFolderProject && workIn !== "local" ? COMPOSER_WORDS.reconnecting : localHolder ? `${localHolder.title || "Another chat"} works in the local checkout.` : accountBlocked ?? (groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : images ? COMPOSER_WORDS.noImages : project && !isFolderProject && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined);
-  const off = blank || !choice || waits !== undefined;
+  const needsRepo = !connected && !!project && !isFolderProject && workIn !== "local";
+  const waits = localHolder ? `${localHolder.title || "Another chat"} works in the local checkout.` : accountBlocked ?? (groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : images ? COMPOSER_WORDS.noImages : project && !isFolderProject && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined);
+  const off = blank || !choice || needsRepo || waits !== undefined;
+  const modelProblem = accountBlocked ?? (groups && !choice ? HOME_WORDS.noModel : undefined);
+  useEffect(() => {
+    if (localHolder) say(`${localHolder.title || "Another chat"} works in the local checkout. Pick a new worktree.`);
+    else if (modelProblem && !canPick) say(modelProblem);
+    else if (waits && !modelProblem && waits !== COMPOSER_WORDS.uploading) say(waits);
+  }, [localHolder?.id, modelProblem, canPick, waits]);
   const inside = others.find((each) => each.path === worktree);
   const branch = workIn === "local" ? (switching ?? repo?.current ?? "No branch") : workIn === "existing" ? (inside ? (inside.branch ?? inside.path.split("/").pop()!) : "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
   // Dictated words go in at the caret, spaced off what's around them [D163]; ↑ while dictating starts the chat with them.
@@ -338,12 +337,12 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   /** A `/` or + pick: /overnight turns the page's on or off; an instant one needs a chat, as the desktop's; any other goes in as its chip. */
   const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
     if (command.id === OVERNIGHT.id) return (replace(""), setOvernight(!overnight));
-    if (command.instant) return (replace(""), setError("Send a message before compacting."));
+    if (command.instant) return (replace(""), sayProblem("Send a message before compacting."));
     put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
   };
   const under = useUnderSheet();
   const bg = useTint(project);
-  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: choice && waits === undefined ? start : undefined, style: cs.waits });
+  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: choice && !needsRepo && waits === undefined ? start : undefined });
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
       <View collapsable={false} style={{ height: 0 }} />
@@ -361,9 +360,6 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       <TopFade top={top} head={head} bg={bg} />
       <Reanimated.View style={ride}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={cs.column}>
-        {/* Why Start waits: the desktop's tip for its Send, which a phone can't hover. */}
-        {waits && !accountBlocked && waits !== COMPOSER_WORDS.reconnecting && !blank ? <Text style={cs.waits}>{waits}</Text> : null}
-        {voice.notice}
         {held.map((entry) => (
           <View key={entry.cid} style={cs.going}>
             <Text style={cs.goingText} numberOfLines={2}>{textOf(entry.op) || plainText(entry.draft.parts)}</Text>
@@ -382,29 +378,14 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
             <Text style={cs.link} accessibilityRole="button" onPress={() => typed(words$.current, NO_FILES)}>Remove</Text>
           </Text>
         )}
-        {/* The desktop's NoticeRow over the composer: the whole refusal, never cut. */}
-        {error && error !== NOT_CONNECTED ? <Text style={cs.error}>{`${HOME_WORDS.couldntStart} ${error}`}</Text> : null}
-        {accountBlocked ? (
-          <View style={cs.going}>
-            <Text style={cs.error} accessibilityLiveRegion="polite">{accountBlocked}</Text>
-            {canPick ? <View style={cs.actions}><Link title="Choose agent" onPress={() => setModelOpen(true)} /></View> : null}
-          </View>
-        ) : null}
-        {localHolder ? (
-          <View style={cs.going}>
-            <Text style={cs.error} accessibilityLiveRegion="polite">{`${localHolder.title || "Another chat"} works in the local checkout. Start this chat in a new worktree.`}</Text>
-            <View style={cs.actions}><Link title="New worktree" onPress={() => savePlace("worktree")} /></View>
-          </View>
-        ) : null}
         {/* The project strip on the card's top edge, as the desktop's rail and the session's [D104 D157]; the branch pill held unseen in its place until the first read. */}
         {/* The `/` and `@` lists in the rail's place, as the session composer's. */}
         {menu?.kind === "/" ? (
           <Commands key={menu.from} id={HOME_DRAFT} listed={commands} extra={extra} query={menu.query} onPick={pickCommand} onErase={() => (replace(menu.kind), setMenu({ ...menu, query: "" }))} />
         ) : menu?.kind === "@" ? (
           <Mentions key={menu.from} id={HOME_DRAFT} project={project} listed={commands} query={menu.query} onCommand={pickCommand} onErase={() => (replace(menu.kind), setMenu({ ...menu, query: "" }))} onPick={(item) => replace(`${item.label} `, { kind: "mention", id: item.id, type: item.type as Extract<Named, { kind: "mention" }>["type"], label: item.label })} />
-        ) : (showProjectPicker || notices.length > 0) && <Glass style={cs.rail}>
-          {notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />)}
-          {showProjectPicker && <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={notices.length > 0 && cs.ruled} contentContainerStyle={st.bar}>
+        ) : showProjectPicker && <Glass style={cs.rail}>
+          <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={st.bar}>
             <Pill label={`Project: ${name || "No project"}`} onPress={pickProject} style={{ maxWidth: space(60) }}>
               <ProjectBadge project={record} />
               <Text style={st.pillText} numberOfLines={1}>{name || (folder ? folder.split("/").pop() : "No project")}</Text>
@@ -426,7 +407,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
                 <Text style={st.effort} numberOfLines={1} onPress={() => setCarry(!carry)} accessible={false}>{HOME_WORDS.carry}</Text>
               </View>
             ) : null}
-          </ScrollView>}
+          </ScrollView>
         </Glass>}
         {/* The session's composer card, as the Claude app's [D45]: the field, then the model, the mic and Send. */}
         <Glass style={cs.card}>
@@ -439,8 +420,6 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
             </View>
           ) : null}
           <Field input={inputRef} words={words} chips={named$.current} shell={false} placeholder={overnight ? "What should be done by morning?" : COMPOSER_WORDS.placeholder} dim={voice.up} caret={placed} onChange={edit} onCursor={lookAt} onFocus={setFocused} />
-          {/* Why there's no model, over the footer, so the footer stays one row. */}
-          {!error && !accountBlocked && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
           <View style={cs.footer}>
             <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), setPlusOpen(true))} />
             {/* The model alone, as the session's: its login is in the sheet, never on the pill [D127]. */}
@@ -478,7 +457,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
           />
         ) : null}
         {viewing ? <AttachmentSheet owner={HOME_DRAFT} file={viewing} onClose={() => setViewing(null)} /> : null}
-        {modelOpen && groups ? <ModelSheet groups={groups} value={choice ?? { provider: agent?.provider ?? "", model: "", effort: null }} accounts={accounts} logins={logins} on={on} onLogin={login} onPick={pickChoice} onClose={() => setModelOpen(false)} /> : null}
+        {modelOpen && groups ? <ModelSheet description={modelProblem} groups={groups} value={choice ?? { provider: agent?.provider ?? "", model: "", effort: null }} accounts={accounts} logins={logins} on={on} onLogin={login} onPick={pickChoice} onClose={() => setModelOpen(false)} /> : null}
       </SafeAreaView>
       </Reanimated.View>
     </View>

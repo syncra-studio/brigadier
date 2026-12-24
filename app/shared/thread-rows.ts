@@ -3,32 +3,40 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./draft";
 import type { Raise } from "./offer-state";
-import { type Group, isStep, type Line, running } from "./lines";
+import { type Group, isStep, type Line, running, type StepLine } from "./lines";
 import { stepTitle, type Surface } from "./live-work";
 import { retryWords } from "./rows";
+import { type RewindOutcome, rewindOutcome } from "./session/rewind";
 import { failure, type Runner } from "./session/run";
 import { type liveLine, STATUS_LINES, workingWord } from "./session/turn";
 import { store } from "./store";
-import type { FileChange, Item, Progress, StepKind, Turn } from "./thread";
+import type { FileChange, Item, Progress, Session, StepKind, Turn } from "./thread";
 import { actionWords, countedWords, FILE_VERBS, groupWords, ORDER, toolObject, type ToolFix, VERBS } from "./words";
 
-/** The time, to the second; it ticks only while `live`, on one timer shared by every live time. */
+/**
+ * The time, to the second; it ticks only while `live`, on one timer shared by every live time. Each app pauses it while
+ * nobody sees it (`pauseClock`), so nothing is drawn again each second behind their back; back, it's right at once.
+ */
 let second = Date.now();
+let hidden = false;
 const ticking = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
+const beat = () => {
+  second = Date.now();
+  for (const each of ticking) each();
+};
+function wind() {
+  const runs = !hidden && ticking.size > 0;
+  if (runs === (timer !== undefined)) return;
+  if (!runs) return (clearInterval(timer), (timer = undefined));
+  beat();
+  timer = setInterval(beat, 1000);
+}
+export const pauseClock = (off: boolean) => ((hidden = off), wind());
 function subscribe(listener: () => void) {
   ticking.add(listener);
-  if (ticking.size === 1) {
-    second = Date.now();
-    timer = setInterval(() => {
-      second = Date.now();
-      for (const each of ticking) each();
-    }, 1000);
-  }
-  return () => {
-    ticking.delete(listener);
-    if (ticking.size === 0) clearInterval(timer);
-  };
+  wind();
+  return () => (ticking.delete(listener), wind());
 }
 const still = () => () => {};
 const read = () => second;
@@ -259,6 +267,25 @@ export const toolFixTarget = (fix: ToolFix): { page: "providers"; agent?: string
 /** A failed turn's Try again under way: back to its message, then it again in that attempt's place (D492). */
 export type Retrying = { turn: string; text: string; draft?: Draft | null; origin?: string; op: string; asking: boolean; unknown?: boolean; error?: string };
 type Send = (run: Runner, id: string, text: string, retryOf?: string, draft?: Draft | null, origin?: string) => Promise<unknown>;
+type FailedTurn = Pick<Extract<Item, { reason: "failed" }>, "turnId" | "why" | "cause">;
+
+/**
+ * What a failed turn's Try again does, null with nothing to try again: `reconnect`, the last turn, cut by a passing
+ * failure, carries on with its work kept, never rewound [D339]; `send`, an agent that never started left nothing to
+ * rewind, so its message just goes again [D476]; `rewind`, while it's the last turn and Rust offers a rewind to it: back to
+ * its message, files kept, and it again in that attempt's place (D492). `state`: the session's row's.
+ */
+export function retryOf(session: Pick<Session, "items" | "rewind">, { turnId: turn, why, cause }: FailedTurn, state: string | undefined, retrying: Retrying | undefined) {
+  if (why === "ended-for-safety") return null;
+  const last = session.items.findLast((item) => item.kind === "notice" && "why" in item);
+  if (cause && state === "failed" && last?.turnId === turn) return { by: "reconnect" as const };
+  const message = session.items.findLast((item) => item.kind === "message" && item.role === "user");
+  if (message?.kind !== "message" || message.turnId !== turn) return null;
+  if (why === "start-failed") return { by: "send" as const, message };
+  if (!session.rewind?.includes(turn) || (retrying && retrying.turn !== turn)) return null;
+  const entry: Retrying = retrying ?? { turn, text: message.text, draft: message.draft, origin: message.origin, op: crypto.randomUUID(), asking: false };
+  return { by: "rewind" as const, entry };
+}
 
 // shortcut: pending retries live while the app runs; use durable commands if a relaunch must keep them.
 export function retryState() {
@@ -269,20 +296,28 @@ export function retryState() {
     else next.delete(id);
     retries.set(next);
   }
-  /** Back to the failed turn's message, files kept, then it again; its op kept for a Try again. */
-  function rewindRetry(run: Runner, send: Send, id: string, entry: Retrying) {
+  /** Back to the failed turn's message, files kept, then it again, only once Rust says the rewind is done; its op kept for a Try again. What came of the rewind; undefined when another try has it. */
+  async function rewindRetry(run: Runner, send: Send, id: string, entry: Retrying): Promise<RewindOutcome | undefined> {
     if (retries.get().get(id)?.asking) return;
     keep(id, { ...entry, asking: true, unknown: false, error: undefined });
-    void run(["rewind", id, entry.turn, "--op", entry.op]).then(
-      async (back) => {
-        if (retries.get().get(id)?.op !== entry.op) return;
-        if (!back.ok) return keep(id, { ...entry, asking: false, unknown: back.error === "disconnected", error: failure(back) });
-        await send(run, id, entry.text, entry.turn, entry.draft, entry.origin);
-        keep(id, null);
-      },
-      () => keep(id, { ...entry, asking: false, unknown: true }),
-    );
+    const back = await run(["rewind", id, entry.turn, "--op", entry.op]).catch(() => ({ ok: false, error: "disconnected" }) as Record<string, any>);
+    if (retries.get().get(id)?.op !== entry.op) return;
+    const came = rewindOutcome(back, entry.unknown);
+    if (came !== "done") return keep(id, { ...entry, asking: false, unknown: came === "lost", error: failure(back) }), came;
+    await send(run, id, entry.text, entry.turn, entry.draft, entry.origin);
+    keep(id, null);
+    return came;
   }
   const useRetrying = (id: string | undefined) => useSyncExternalStore(retries.subscribe, () => (id ? retries.get().get(id) : undefined));
   return { retries, keep, rewindRetry, useRetrying };
+}
+
+type Steps = Pick<StepLine, "id" | "item" | "turn" | "step" | "results">[];
+/** An opened group's rows: the running steps last, whole: a skill's own steps, a command's output. */
+export const openedSteps = (steps: Steps, members: readonly Item[], turn: Turn | undefined): Steps => [...steps, ...members.filter(running).map((step) => ({ id: step.id, item: step, turn, step: false }))];
+/** A skill's own steps as one group `id`, as the thread groups steps: its ended ones, and its running one in its line [D227]. */
+export function skillGroup(id: string, run: boolean, log: readonly Item[], counts: Group["steps"], turn: Turn | undefined) {
+  const item: Group = { id, turnId: turn?.id ?? "", kind: "group", steps: counts, span: [0, 0], run };
+  const steps: Steps = log.filter((step) => !running(step)).map((step) => ({ id: step.id, item: step, turn, step: true }));
+  return { item, turn, steps, live: log.findLast(running), members: log };
 }

@@ -3,12 +3,15 @@
 import { Fragment, type ReactNode, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { answersLine, answerWords, approvalSubject, approvalWords, ASKED, type AskWords, askWords, PARENT, type PendingApproval, type PendingQuestion, questionWords } from "../../../../app/shared/cards";
-import type { ApprovalAction, Item, SentFile, Turn } from "../../../../app/shared/thread";
+import { questionPairs } from "../../../../app/shared/cards-state";
+import type { ApprovalAction, Item, Turn } from "../../../../app/shared/thread";
 import { haptic } from "../../haptics";
 import { color, fontWeight, mono, space, text } from "../../theme";
 import { Chat, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
-import { type IconType, Line, Opening, s, StepIcon, Words } from "./parts";
+import { Files } from "./message";
+import { type IconType, Line, lineWash, Opening, s, StepIcon, Words } from "./parts";
 import { lists } from "../../mac/mac";
+import { useWash, washEach, washed } from "../Find";
 import { useThreadSession } from "../session-context";
 
 /** A card's words with their backticked names as code; `exact` (a command, a tool's input) keeps the backticks as written. */
@@ -42,7 +45,7 @@ export function CardBox({ prose = false, clamp = false, children }: { prose?: bo
   );
 }
 
-/** Files a card asks about, the desktop's ActionFileList: the folder dim, the name bright, `trailing` at the end. */
+/** Files a card asks about, the desktop's ActionFileList: each whole path, to read and copy, the folder dim, the name bright, `trailing` at the end. */
 function FileList({ files }: { files: { path: string; trailing?: ReactNode }[] }) {
   return (
     <View style={st.files}>
@@ -50,7 +53,7 @@ function FileList({ files }: { files: { path: string; trailing?: ReactNode }[] }
         const slash = path.lastIndexOf("/");
         return (
           <View key={path} style={[st.file, index > 0 && st.fileRuled]}>
-            <Text style={st.path} numberOfLines={1} ellipsizeMode="middle">
+            <Text style={st.path} selectable>
               {slash > 0 && <Text style={{ color: color.mutedForeground }}>{path.slice(0, slash + 1)}</Text>}
               {path.slice(slash + 1)}
             </Text>
@@ -180,6 +183,7 @@ export function ApprovalRow({ item, turn }: { item: Extract<Item, { kind: "appro
 export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }> }) {
   // Not by its turn's status: a question to the user ends its turn's block while it waits.
   const waiting = item.answer === null && !item.withdrawn;
+  const wash = useWash(item.id);
   const round: PendingQuestion | undefined = item.request;
   const items = round?.items ?? [];
   const parent = useParentOf(item.to);
@@ -187,33 +191,37 @@ export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }
   const icon = <StepIcon icon={QuestionMarkCircle} />;
   if (item.answer === null) return <Line>{icon}<Words verb={verb} live={waiting} /></Line>;
   const answers = item.answers;
-  const pairs = items.length > 0 ? items.map((each, at) => ({ text: each.text, given: answerWords(each, answers ? (answers[at] ?? null) : at === 0 ? item.answer : null) })) : [{ text: item.question, given: item.answer }];
+  const pairs = questionPairs(items, answers, item.question, item.answer, answerWords);
+  // The questions, then the answers, as Rust reads them.
+  const washes = washEach([...pairs.map((pair) => pair.text), ...pairs.map((pair) => pair.given ?? "")], wash);
   return (
     <Opening
       keep={item.id}
       label={`${verb} ${answersLine(items, answers, item.answer)}`}
+      wash={wash}
       detail={
         <View style={{ gap: space(3), paddingTop: space(2), paddingBottom: space(1) }}>
-          {pairs.map((pair, at) => (
-            <View key={at} style={{ gap: space(1) }}>
-              <Text style={s.row} selectable>{pair.text}</Text>
-              <Text style={[s.row, { color: color.liveTextQuiet }]} selectable>{pair.given}</Text>
-              <Files files={item.files?.[at]} />
-            </View>
-          ))}
+          {pairs.map((pair, at) => {
+            const files = item.files?.[at]?.filter((file) => !file.pasted) ?? [];
+            return (
+              <View key={at} style={{ gap: space(1) }}>
+                <Text style={s.row} selectable>{washed(pair.text, washes[at])}</Text>
+                <Text style={[s.row, { color: color.liveTextQuiet }]} selectable>{washed(pair.given ?? "", washes[pairs.length + at])}</Text>
+                {files.length > 0 && <Files files={files} start />}
+              </View>
+            );
+          })}
         </View>
       }
     >
-      {icon}
-      <Words verb={verb} object={answersLine(items, answers, item.answer)} />
+      {(open) => (
+        <>
+          {icon}
+          <Words verb={verb} object={answersLine(items, answers, item.answer)} wash={lineWash(wash, wash, open)} />
+        </>
+      )}
     </Opening>
   );
-}
-
-/** An answer's files by name; the desktop's tiles open them, which the phone's thread doesn't. */
-function Files({ files }: { files?: SentFile[] | null }) {
-  const shown = files?.filter((file) => !file.pasted) ?? [];
-  return shown.length ? <Text style={s.small}>{shown.map((file) => file.name).join(", ")}</Text> : null;
 }
 
 const st = StyleSheet.create({

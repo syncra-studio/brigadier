@@ -111,10 +111,13 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
     };
     let num = |v: &Value| v.is_u64();
     let text = |v: &Value| v.is_string();
+    if matches!(op, "subscribe" | "thread") {
+        copy("since", &|v| v.as_str().is_some_and(|s| s.len() <= 64))?;
+    }
     let fields: &[&str] = match op {
         "subscribe" => {
             copy("partial", &|v| v.is_boolean())?;
-            &["partial"]
+            &["partial", "since"]
         }
         // `side`: a worker's thread beside its lead's, as the desktop's, the lead's left watched.
         "thread" | "peek" | "thread_unwatch" => {
@@ -122,7 +125,11 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             copy("to", &num)?;
             copy("side", &|v| v.is_boolean())?;
             out.insert("phone".into(), true.into());
-            &["from", "to", "side"]
+            if op == "thread" {
+                &["from", "to", "side", "since"]
+            } else {
+                &["from", "to", "side"]
+            }
         }
         "thread_older" | "thread_around" | "thread_find" => {
             for key in ["before", "after", "n", "limit"] {
@@ -155,8 +162,11 @@ pub(super) fn check(cx: &Ctx, req: &Value) -> Result<Checked, Fail> {
             let args: Vec<String> = (req["args"].as_array().ok_or(REFUSED)?.iter())
                 .map(|a| a.as_str().map(String::from).ok_or(REFUSED))
                 .collect::<Result<_, _>>()?;
+            copy("receipt", &|v| {
+                v.as_str().is_some_and(|key| plain(key).is_ok())
+            })?;
             out.insert("args".into(), json!(run(cx, args, true, &mut need)?));
-            &["args", "act"]
+            &["args", "act", "receipt"]
         }
         _ => return Err(REFUSED),
     };
@@ -227,8 +237,14 @@ fn run(
         }
         "stop" if n == 2 => drop(cx.visible(a(1)?)?),
         // The sidebar's own marks on one visible session (`sidebar/actions.ts`), a label's [D28].
-        "pin" if n == 2 || n == 3 && a(2)? == "--off" => drop(cx.visible(a(1)?)?),
-        "space" | "folder" => super::projects::space_or_folder(cx, &args)?,
+        "pin"
+            if n == 2
+                || n == 3 && a(2)? == "--off"
+                || n == 4 && a(2)? == "--at" && number(a(3)?).is_ok() =>
+        {
+            drop(cx.visible(a(1)?)?)
+        }
+        "space" | "folder" | "pins" => super::projects::space_or_folder(cx, &args)?,
         "restore" if n == 2 => drop(cx.visible(a(1)?)?),
         "label" if (n == 3 || n == 4 && a(3)? == "--off") && words(a(2)?).is_ok() => {
             drop(cx.visible(a(1)?)?)
@@ -362,36 +378,8 @@ fn run(
                 }
             }
         }
-        "models" => {
-            super::start::models(
-                cx,
-                &Flags::parse(
-                    rest(1),
-                    &[
-                        ("--session", true),
-                        ("--project", true),
-                        ("--accounts", true),
-                        ("--fresh", false),
-                        ("--older", false),
-                    ],
-                )?,
-            )?;
-        }
-        // The model a new chat there starts on: a tap's own, signed by none.
-        "pick" => {
-            let spec = [
-                ("--project", true),
-                ("--agent", true),
-                ("--model", true),
-                ("--effort", true),
-                ("--fast", false),
-            ];
-            let f = Flags::parse(rest(1), &spec)?;
-            f.get("--project").map(|p| cx.project(p)).transpose()?;
-            plain(f.get("--agent").ok_or(REFUSED)?)?;
-            words(f.get("--model").ok_or(REFUSED)?)?;
-            f.get("--effort").map(plain).transpose()?;
-        }
+        "models" => super::start::models(cx, rest(1))?,
+        "pick" => super::start::pick(cx, rest(1))?,
         "commands" => match a(1)? {
             // A pick of its `/` or `@` menu, for the likely picks: only an id, never a path.
             id if n == 4 && a(2)? == "picked" => {
@@ -433,13 +421,14 @@ fn run(
             cx.visible(a(1)?)?;
             plain(a(3)?)?;
         }
-        "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
+        "answer" | "level" | "overnight" => *need = fresh::row(cx, &args, &mut slot)?,
         "screen" | "tabs" if super::screen::ours(&args) => *need = super::screen::row(cx, &args)?,
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
         "workers" | "peers" => *need = super::workers::row(cx, &args)?,
         "voice" => *need = super::voice::row(cx, &args)?,
         "offer" => *need = super::offer::row(cx, &args)?,
+        "schedule" => *need = super::schedule::row(cx, &args)?,
         // Feedback, the desktop's form sent through this computer [phone D43]: writing it starts an
         // agent and filing it posts as the user's own gh, so both are signed afresh. Signing in to
         // GitHub stays the Mac's (`sign-in` opens its code flow there).

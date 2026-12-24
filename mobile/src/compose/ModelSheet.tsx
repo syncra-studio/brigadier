@@ -52,8 +52,9 @@ function CompactLimit({ limits, burned }: { limits: Quota["limits"]; burned?: bo
   );
 }
 
-export function ModelSheet({ groups, value: saved, accounts, logins = () => [], on, onLogin, onPick, onClose }: {
+export function ModelSheet({ groups, description, value: saved, accounts, logins = () => [], on, onLogin, onPick, onClose }: {
   groups: ModelGroup[];
+  description?: string;
   value: ModelChoice;
   accounts: readonly SwitchAgent[] | null;
   logins?: (provider: string) => Login[];
@@ -129,7 +130,7 @@ export function ModelSheet({ groups, value: saved, accounts, logins = () => [], 
   };
 
   return (
-    <Sheet title={MODEL_WORDS.title} onClose={close}>
+    <Sheet title={MODEL_WORDS.title} description={description} onClose={close}>
       {/* Compact search + provider tabs at the very top */}
       <Input label={MODEL_WORDS.search} icon={<MagnifyingGlassSmSearch width={15} height={15} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search" clearButtonMode="while-editing" />
       {needle ? null : (

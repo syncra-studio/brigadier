@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import { uuid } from "expo-modules-core";
 import { chipState, type CommentRange } from "../../../app/shared/chips";
+import { type Attached, attachState } from "../../../app/shared/files";
 import { type Draft, isEmpty, swapWords } from "../../../app/shared/draft";
 import { draftState, HOME_DRAFT, MAX_ATTACH_BYTES, PASTE_CHIP_CHARS, TOO_LARGE } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
@@ -17,7 +18,8 @@ import { type Going, uncertainState } from "../../../app/shared/session/uncertai
 import { store } from "../../../app/shared/store";
 import type { Session } from "../../../app/shared/thread";
 import { cached } from "../cache";
-import { linkOf, macNow, onClosed, streamNow } from "../link";
+import { runOn } from "../act/act";
+import { linkOf, macNow } from "../link";
 import { say } from "../lists/actions";
 import { computers, thread } from "../mac/mac";
 import { prepareImage } from "./image-prep";
@@ -31,6 +33,10 @@ g.crypto.randomUUID ??= () => uuid.v4();
 
 export const newId = (): string => crypto.randomUUID();
 
+export function sayProblem(words: string | null | undefined) {
+  if (words && words !== NOT_CONNECTED) say(words);
+}
+
 /**
  * A message to a worker whose reply was lost (`queued`: through this session's queue, else a steer), with why; or one
  * the Mac refused (`refused`: its words and files, for Edit). `busy`: a Try again or Discard of it under way.
@@ -38,7 +44,6 @@ export const newId = (): string => crypto.randomUUID();
 export type ToLost = { cid: string; target: { id: string; name: string }; args: string[]; text: string; queued: boolean; error: string; refused?: { parts: Draft["parts"]; tiles: string[] }; busy?: boolean };
 const NO_LOST: readonly ToLost[] = [];
 
-/** A `brigadier` command on the connected Mac, answered with its reply, a refusal included; with no stream, refused with why. */
 /** The sample screens' replies, set by mac/sample.ts: no Mac there. */
 export const canned: { reply?: (args: string[]) => Record<string, any> | undefined } = {};
 /** Words a card puts in a session's composer, or takes back out of it (the morning's Change to this). */
@@ -48,20 +53,6 @@ export const withWords = (typed: Draft["parts"], given: { put?: string; take?: s
   given.take ? swapWords(typed, given.take, "") : given.put ? (isEmpty({ parts: typed, attachmentIds: [] }) ? [given.put] : [given.put, "\n\n", ...typed]) : null;
 /** A chip picked elsewhere (the Mac browser) for session `id`'s composer, which puts it in where the caret was. */
 export const chipInto = store<{ id: string; chip: Extract<Draft["parts"][number], { kind: "mention" }> } | null>(null);
-
-/** Runs a command on computer `pk`, over its own link. */
-const askOn = (pk: string): Runner => (args) =>
-  new Promise((done) => {
-    const sample = canned.reply?.(args);
-    if (sample) return done(sample);
-    const closed = { ok: false, error: "closed", message: NOT_CONNECTED };
-    try {
-      linkOf(pk).request({ op: "run", args }, (reply) => done(reply.error === "closed" && !reply.message ? closed : reply));
-    } catch {
-      // Not connected: no host was asked, so a message waits to be delivered [D98].
-      done({ ...closed, offline: true });
-    }
-  });
 
 /**
  * What waits above a session's composer for the agent (the diff comments, a Fix or Resolve with agent), as the
@@ -74,10 +65,7 @@ function chipsOf(uncertain: ReturnType<typeof uncertainState>, run: Runner) {
   return { ...state, writing: new Map<string, { path: string; range: CommentRange; text: string }>() };
 }
 
-/** A file of the composer's: stored by Rust under its session's folder, settled by its id, failed with why [D127, D487]. */
-export type Attachment = { id: string; name: string; mime: string; state: "uploading" | "ready" | "failed"; error?: string };
-type Files = { all: ReadonlyMap<string, Attachment>; tiles: readonly string[] };
-const NO_FILES: Files = { all: new Map(), tiles: [] };
+export type Attachment = Attached;
 /** A file picked on this phone, as a copy in the app's cache. */
 export type Picked = { uri: string; name: string; mime?: string | null; size?: number | null };
 export { PASTE_CHIP_CHARS };
@@ -85,14 +73,12 @@ export { PASTE_CHIP_CHARS };
 export type Pasted = { type: "image"; data: string } | { type: "text"; text: string };
 
 /**
- * Each session's files, as the desktop's session/files.tsx keeps them: every one there (`all`) and the tiles over the
- * field, which go with the next message as its `attachmentIds`. Kept while the app runs, so leaving the thread keeps them.
+ * Each session's files, by the shared `attachState`: here, this phone's own copies, stored one at a time, and what
+ * Rust's folder has. Kept while the app runs, so leaving the thread keeps them.
  */
-function fileState(run: Runner) {
-  const owners = store<ReadonlyMap<string, Files>>(new Map());
-  const of = (owner: string) => owners.get().get(owner) ?? NO_FILES;
-  const change = (owner: string, next: (files: Files) => Files) => owners.set(new Map(owners.get()).set(owner, next(of(owner))));
-  const set = (owner: string, file: Attachment) => change(owner, (files) => ({ ...files, all: new Map(files.all).set(file.id, file) }));
+function fileState(run: Runner, pk: string) {
+  const files = attachState<Attachment>();
+  const { owners, of, set } = files;
   const listed = new Set<string>();
   // Moves on at each list asked and each file attached: a list answers only for files attached before it was asked.
   let tick = 0;
@@ -120,28 +106,47 @@ function fileState(run: Runner) {
       }
     });
   }
-  // One store at a time, so each counts the files before it (`--in`), as Rust holds a message to 20.
+  // One store at a time, so a phone's link carries one file's bytes.
   let storing: Promise<void> = Promise.resolve();
-  // Each file's store, which a remove of it waits for, so its add never lands after the remove.
-  const stores = new Map<string, Promise<void>>();
-  /** Shows `picked` at once and hands it to Rust; its copy in the cache goes once it has been read and sent. */
-  function attach(owner: string, picked: Picked, backend: string | undefined) {
+  /**
+   * Resolves true once a file has waited 30 s with its computer away for the last 10, false once its store is `over`.
+   * Counted in ticks, so time asleep in the background isn't waiting; one still moving on a signed-in link never ends here.
+   */
+  const waited = (over: () => boolean) =>
+    new Promise<boolean>((resolve) => {
+      let ticks = 0;
+      let away = 0;
+      const timer = setInterval(() => {
+        const link = linkOf(pk);
+        away = link.streamNow() >= 0 && link.shownNow() === link.streamNow() ? 0 : away + 1;
+        if (!over() && (++ticks < 30 || away < 10)) return;
+        clearInterval(timer);
+        resolve(!over());
+      }, 1000);
+    });
+  /** Shows `picked` at once and hands it to Rust; its copy in the cache goes once it has been read and sent. `draft`: whose tile it is (a question card's). */
+  function attach(owner: string, picked: Picked, backend: string | undefined, draft = owner) {
     const id = newId();
     // Rust keeps it by a name with no folder in it, not hidden, never read as a flag.
     const name = picked.name.replace(/\//g, "_").replace(/^[.-]+/, "") || "File";
     const mime = picked.mime || "application/octet-stream";
-    const fail = (error: string) => set(owner, { id, name, mime, state: "failed", error });
+    const fail = (error: string) => {
+      set(owner, { id, name, mime, state: "failed", error });
+      if (of(draft).tiles.includes(id)) sayProblem(error);
+    };
     const isImg = mime.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(name);
     if (isImg) keepImage(owner, id, picked.uri);
     began.set(id, ++tick);
     set(owner, { id, name, mime, state: "uploading" });
-    change(owner, (files) => ({ ...files, tiles: [...files.tiles, id] }));
+    files.add(draft, [id]);
     const origFile = new File(picked.uri);
-    const job = (storing = storing.then(async () => {
+    let over = false;
+    let gaveUp = false;
+    const job = storing.then(async () => {
       let uploadFile = origFile;
       try {
-        // Taken out before its turn: not stored.
-        if (!of(owner).tiles.includes(id)) return;
+        // Taken out, or shown failed, before its turn: not stored.
+        if (gaveUp || !of(draft).tiles.includes(id)) return;
         const prepped = isImg ? await prepareImage(picked, picked.size ?? origFile.size ?? 0) : picked;
         uploadFile = prepped.uri === picked.uri ? origFile : new File(prepped.uri);
         const upName = prepped.name.replace(/\//g, "_").replace(/^[.-]+/, "") || name;
@@ -150,9 +155,9 @@ function fileState(run: Runner) {
         if ((prepped.size ?? uploadFile.size) > MAX_ATTACH_BYTES) return fail(TOO_LARGE);
         const data = await uploadFile.base64();
         // Taken out while it was read.
-        if (!of(owner).tiles.includes(id)) return;
-        const others = of(owner).tiles.filter((each) => each !== id && of(owner).all.get(each)?.state === "ready");
-        const reply = await run(["attach", owner, "add", id, upName, ...(backend ? ["--backend", backend] : []), ...(others.length > 0 ? ["--in", others.join(",")] : []), "--data", data]);
+        if (!of(draft).tiles.includes(id)) return;
+        const reply = await files.admit(run, owner, id, (others) => run(["attach", owner, "add", id, upName, ...(backend ? ["--backend", backend] : []), ...(others.length > 0 ? ["--in", others.join(",")] : []), "--data", data]), { draft });
+        if (!reply) return;
         if (!reply.ok) return fail(String(reply.message ?? reply.error ?? "Couldn't attach this file"));
         if (upMime.startsWith("image/")) keepImage(owner, id, `data:${upMime};base64,${data}`);
         // A list asked before this add went through can't speak for it.
@@ -161,15 +166,21 @@ function fileState(run: Runner) {
       } catch {
         fail("Couldn't read this file");
       } finally {
+        over = true;
         for (const f of uploadFile === origFile ? [origFile] : [origFile, uploadFile]) {
           try {
             if (f.uri.startsWith(Paths.cache.uri) && f.exists) f.delete();
           } catch {}
         }
       }
-    }));
-    stores.set(id, job);
-    void job.then(() => stores.delete(id));
+    });
+    files.track(id, job);
+    // The next file's turn comes then too. A store already asked for goes on: its late answer still settles the tile.
+    storing = Promise.race([job, waited(() => over).then((away) => {
+      if (!away) return;
+      gaveUp = true;
+      if (of(draft).tiles.includes(id)) fail(NOT_CONNECTED);
+    })]);
   }
   /**
    * A paste, as the desktop's clipboard.ts: an image goes as "Pasted image", text of PASTE_CHIP_CHARS or more as
@@ -186,48 +197,45 @@ function fileState(run: Runner) {
       else if (image) file.write(image[2]!, { encoding: "base64" });
       else throw new Error("not an image");
     } catch {
-      // A tile that says so, to be removed, as a file that couldn't be read.
+      say("Couldn't read what was pasted");
       const id = newId();
       set(owner, { id, name, mime, state: "failed", error: "Couldn't read what was pasted" });
-      change(owner, (files) => ({ ...files, tiles: [...files.tiles, id] }));
+      files.add(owner, [id]);
       return true;
     }
     attach(owner, { uri: file.uri, name, mime, size: file.size }, backend);
     return true;
   }
-  const remove = (owner: string, id: string) => {
-    change(owner, (files) => ({ ...files, tiles: files.tiles.filter((each) => each !== id) }));
-    void (stores.get(id) ?? Promise.resolve()).then(() => run(["attach", owner, "remove", id]));
-  };
-  /** Tiles back (a draft read, a message given back), anything added meanwhile kept; ones not listed yet are read. */
-  const restore = (owner: string, tiles: readonly string[]) => {
+  const remove = (owner: string, id: string, draft = owner) => files.remove(run, owner, id, draft);
+  /** The shared `restore`; ones not listed yet are read. */
+  const restore = (owner: string, tiles: readonly string[], draft = owner) => {
     if (tiles.length === 0) return;
-    change(owner, (files) => ({ ...files, tiles: [...new Set([...tiles, ...files.tiles])] }));
+    files.restore(draft, tiles);
     if (tiles.some((id) => !of(owner).all.has(id))) {
       listed.delete(owner);
       load(owner);
     }
   };
   /** The tiles leave with a message (`ids`: only those it took): its files are the session's now. */
-  const sent = (owner: string, ids?: readonly string[]) => change(owner, (files) => ({ ...files, tiles: ids ? files.tiles.filter((each) => !ids.includes(each)) : [] }));
+  const sent = (owner: string, ids?: readonly string[]) => files.drop(owner, ids ?? of(owner).tiles);
   /** Once its tiles' stores are in, none failed: saved before Rust takes a refused new chat back [C80]. */
-  const flush = async (owner: string) => {
-    const ids = of(owner).tiles;
-    await Promise.allSettled(ids.map((id) => stores.get(id)));
-    return ids.every((id) => of(owner).all.get(id)?.state !== "failed");
-  };
+  const flush = (owner: string) => files.flush(owner, of(owner).tiles);
   return { owners, of, load, attach, paste, remove, restore, sent, flush };
 }
+
+/** A long clip takes the computer longer than a command's usual wait. */
+const CLIP_MS = 120_000;
+/** A big file on a slow line takes minutes to leave the phone; a dead link still ends the wait at once. */
+const UPLOAD_MS = 10 * 60_000;
 
 function macState(pk: string) {
   /** The sessions whose draft couldn't be saved or read here: their composer does it again once this Mac is connected. */
   const unsaved = new Set<string>();
   /** This computer's commands, over its own link, never another's, whichever computer is in front [phone-polish D25]. */
-  const ask = askOn(pk);
   const run: Runner = async (args) => {
-    const reply = await ask(args);
+    const reply = canned.reply?.(args) ?? await runOn(pk, args, false, args[0] === "voice" && args[1] === "transcribe" ? CLIP_MS : args[0] === "attach" && args[2] === "add" ? UPLOAD_MS : undefined);
     if (args[0] === "draft" && reply.error === "closed") unsaved.add(args[1]);
-    return reply;
+    return reply.error === "closed" && !reply.message ? { ...reply, message: NOT_CONNECTED } : reply;
   };
   const prefix = `brigadier.uncertain.${pk}.`;
   const uncertain = uncertainState(prefix);
@@ -243,7 +251,9 @@ function macState(pk: string) {
   }
   const drafts = draftState(uncertain);
   const moving = sentRows(uncertain.goingOf);
-  const sends = sendState(uncertain, drafts, { connection: () => linkOf(pk).streamNow(), sendFailed: (cid, queued) => queued || moving.dropped(cid), told: say });
+  const connection = () => linkOf(pk).streamNow();
+  const offline = () => !canned.reply && connection() < 0 ? NOT_CONNECTED : undefined;
+  const sends = sendState(uncertain, drafts, { connection, offline, sendFailed: (cid, queued) => queued || moving.dropped(cid), told: say });
   /** The queued message this phone pulled back to edit, by session: Rust's one `editing` may be another device's. */
   const edits = new Map<string, Held>();
   /** Each `!` command whose reply was lost, by session and line: confirmed again, it keeps its id till the Mac takes it, so it runs once. */
@@ -261,7 +271,7 @@ function macState(pk: string) {
       toWorkers.set(new Map(toWorkers.get()).set(id, entry ? [...rest, entry] : rest));
     },
   };
-  return { run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
+  return { pk, run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run, pk), models: modelState(), edits, shells, sides, lostTo };
 }
 
 const macs = new Map<string, ReturnType<typeof macState>>();
@@ -281,22 +291,23 @@ export function forgetMac(pk: string) {
 /** Home's new chats sent with no connection, each signed and landed as start/Start.tsx does: set by it. */
 export const startDelivery: { start: (pk: string, key: string, entry: Going) => Promise<void> } = { start: async () => {} };
 // Each computer back: what was sent to it with no connection goes, in the order it was typed [D98].
-const live = new Set<string>();
+const live = new Map<string, number>();
 const deliver = (pk: string) => {
   const { sends, run } = forMac(pk);
   void sends.deliver(run, (key, entry) => startDelivery.start(pk, key, entry));
 };
 computers.subscribe(() => {
   const all = computers.get();
-  for (const pk of live) if (!all[pk]?.ready) live.delete(pk);
-  for (const pk of Object.keys(all).filter((each) => all[each]!.ready && !live.has(each))) {
-    live.add(pk);
+  for (const pk of live.keys()) if (!all[pk]?.ready) live.delete(pk);
+  // A quiet reconnect changes streams without ever taking the list offline.
+  for (const [pk, list] of Object.entries(all)) {
+    if (!list.ready) continue;
+    const stream = linkOf(pk).shownNow();
+    if (stream < 0 || live.get(pk) === stream) continue;
+    live.set(pk, stream);
     deliver(pk);
   }
 });
-// A start is signed on the computer in front only: one that waited for another goes once that one comes in front.
-onClosed(() => live.has(macNow()) && deliver(macNow()));
-
 /**
  * The + menu's Paste: the clipboard's image, else its text, as a paste into session `owner`'s composer (`paste` above).
  * Resolves with text short enough for the field to put in itself, else null; iOS asks to allow the paste first.

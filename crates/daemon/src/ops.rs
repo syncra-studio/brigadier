@@ -2,11 +2,11 @@
 
 use super::caller;
 use super::git;
-use super::lists::snapshot;
+use super::lists;
 use super::ops_run::{run_command, run_op};
 use super::store::Store;
 use super::watch::{self, Shown};
-use super::{PROTOCOL_VERSION, Shared, Sub, WRITE_TIMEOUT, lock, term};
+use super::{PROTOCOL_VERSION, Shared, WRITE_TIMEOUT, lock, term};
 use brigadier::index;
 use brigadier_core::check_id;
 use brigadier_frames::wire;
@@ -164,24 +164,7 @@ pub(super) fn serve(
             continue;
         }
         match req["op"].as_str().unwrap_or("") {
-            "subscribe" => {
-                let mut s = lock(state);
-                // The app's sidebar takes the rows as they're folded; the rest wait for every one.
-                let partial = req["partial"] == true;
-                let ready = s.ready && (partial || !s.indexing);
-                if ready {
-                    let _ = out.send(snapshot(&re, &s));
-                }
-                let waiting = (!ready).then_some(re);
-                s.subs.insert(
-                    conn,
-                    Sub {
-                        out: out.clone(),
-                        waiting,
-                        partial,
-                    },
-                );
-            }
+            "subscribe" => lists::subscribe(&mut lock(state), conn, &out, re, &req),
             "thread_unwatch" => {
                 let (watching, shown) = match req["side"] == true {
                     true => (&side, &side_shown),
@@ -234,23 +217,23 @@ pub(super) fn serve(
                 let held = |shown: &Shown| {
                     let held = lock(shown);
                     held.as_ref()
-                        .filter(|(s, _)| s == id)
-                        .map(|(_, t)| t.clone())
+                        .filter(|(s, _, _)| s == id)
+                        .map(|(_, t, page)| (t.clone(), page.clone()))
                 };
                 let thread = held(&shown).or_else(|| held(&side_shown));
                 // Off the connection's reads: a find reads the whole thread. Answered under the lock.
                 let (op, id, data) = (op.to_string(), id.to_string(), PathBuf::from(data));
                 run_op(re, &out, move |re, out| {
-                    let mut locked = thread.as_ref().map(|t| lock(t));
+                    let mut locked = thread.as_ref().map(|(t, _)| lock(t));
                     let n = |key: &str| req[key].as_u64();
                     let mut reply = match &mut locked {
                         Some(saved) => {
                             let thread = &mut saved.thread;
                             let found = match op.as_str() {
                                 "thread_older" => {
-                                    thread.older(n("before").unwrap_or(0), n("after"))
+                                    thread.older(n("before").unwrap_or(0), n("after"), n("limit"))
                                 }
-                                "thread_around" => thread.around(n("n").unwrap_or(0)),
+                                "thread_around" => thread.around(n("n").unwrap_or(0), n("limit")),
                                 _ => {
                                     let res = thread.find(
                                         n("before").unwrap_or(0),
@@ -271,6 +254,11 @@ pub(super) fn serve(
                         None => json!({"ok": false, "error": "not_watching"}),
                     };
                     watch::made(&data, &id, &req, &mut reply);
+                    if let Some((_, Some(page))) = &thread
+                        && reply["items"].is_array()
+                    {
+                        lock(page).older(&reply);
+                    }
                     reply["re"] = re;
                     if reply["ok"].is_null() {
                         reply["ok"] = true.into();
@@ -462,7 +450,7 @@ pub(super) fn serve(
                 });
             }
             "run" => {
-                let args: Vec<String> = req["args"]
+                let args: Vec<_> = req["args"]
                     .as_array()
                     .into_iter()
                     .flatten()
@@ -470,9 +458,11 @@ pub(super) fn serve(
                     .collect();
                 let (data, state, store) = (PathBuf::from(data), state.clone(), store.clone());
                 let cmd = args.first().cloned().unwrap_or_default();
-                // A start waits for its host to answer: never hold up this connection's reads.
+                let execute = super::remote::tracked(&caller, &req, move || {
+                    super::ops_run::execute(&data, &args, &state, &store, &ROUTED)
+                });
                 run_command(&cmd, re, &out, move |re, out| {
-                    let mut reply = super::ops_run::execute(&data, &args, &state, &store, &ROUTED);
+                    let mut reply = execute();
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
                 });

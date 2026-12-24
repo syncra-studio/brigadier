@@ -18,7 +18,7 @@ import { LiveFolderItems } from "./live";
 import { SpaceMark } from "./space-mark";
 import { deleteSpace, editSpace, newFolder, newSpace, putProject, removeAllSpaces, removingAll, spaceStep, useSpaces } from "./spaces";
 import { deleteSpaceWords, deleteTarget } from "../../../shared/sidebar";
-import { ALL_SPACES, type Space } from "../../../shared/spaces";
+import { ALL_SPACES, REMOVE_ALL_WORDS, type Space } from "../../../shared/spaces";
 
 /*
  * A space's menu (add a project, its settings, its view, delete with its one-line ask), a project's Move to space,
@@ -168,9 +168,7 @@ export function RemoveAllSpacesAsk() {
     <ConfirmDialog
       open={removingAll.use()}
       onOpenChange={(open) => !open && removingAll.set(false)}
-      title="Remove All spaces?"
-      description="Your spaces, projects and chats all stay. You can add All spaces back from + at the bottom."
-      confirm="Remove"
+      {...REMOVE_ALL_WORDS}
       onConfirm={() => {
         removingAll.set(false);
         closePanel();

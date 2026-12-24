@@ -11,7 +11,7 @@ export type Via = "wifi" | "tailscale" | "direct" | "relay";
 export type Usage = { month: string; used: number; ceiling: number; until: number; paused: "ceiling" | "budget" | null; paid?: number };
 
 const day = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", timeZone: "UTC" });
-const mb = (bytes: number) => (bytes < 10e6 ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6)));
+export const mb = (bytes: number) => (bytes < 10e6 ? (bytes / 1e6).toFixed(1) : String(Math.round(bytes / 1e6)));
 
 /** "Used 112 of 150 MB this month"; paid, "Unlimited · Used 112 MB this month". */
 export const used = (u: Usage) => `${u.paid ? "Unlimited · " : ""}${usedOf(u)}`;
@@ -119,6 +119,8 @@ export const REACH_WORDS = {
   newCode: "New code",
   cantScan: "Can't scan? Enter a code",
   showQr: "Show QR code",
+  /** On the phone: where the computer shows the characters it asks for. */
+  codeWhere: "On your computer, click “Can't scan? Enter a code” under the QR code, and type the 16 characters it shows.",
   typeTitle: "Enter the pairing code",
   typeLine: "On your iPhone, tap Enter code and type this.",
   reused: "This code was already used, so a new one was made. Scan the new one.",

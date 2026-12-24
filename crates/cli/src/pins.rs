@@ -12,7 +12,8 @@ use std::io;
 use std::path::Path;
 
 mod valid;
-use valid::{check_pin_id, validate};
+pub use valid::check_pin_id;
+use valid::validate;
 
 const MAX_PINS: usize = 64;
 

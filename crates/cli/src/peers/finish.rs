@@ -101,11 +101,19 @@ pub(super) fn finish(
     data: &Path,
     from: &str,
     states: &BTreeMap<String, String>,
+    stamps: &BTreeMap<String, Value>,
 ) -> io::Result<Option<BTreeSet<String>>> {
+    let settled =
+        |o: &Out| DONE.contains(&o.state.as_str()) || reply::ASKS.contains(&o.state.as_str());
     let mut open = false;
     let mut recheck = false;
     let mut waiting = BTreeSet::new();
+    // Each receiver's queue and log, read once a pass: they only tell what still waits, never settle.
+    let mut seen = BTreeMap::new();
     for out in all::<Out>(data, from, "out") {
+        if settled(&out) && out.state != "uncertain" {
+            continue;
+        }
         let Some(mut out) = held::current(data, from, out) else {
             open = true;
             recheck = true;
@@ -113,7 +121,12 @@ pub(super) fn finish(
         };
         // A Recover that died before it reopened this one left its link in the receiver's log:
         // that link settles it, as the Recover would have [D66].
-        if out.state == "uncertain" && relinked(data, &out.to, &out.mid) {
+        if out.state == "uncertain"
+            && (seen.entry(out.to.clone()))
+                .or_insert_with_key(|to| Seen::read(data, to))
+                .may_link(&out.mid)
+            && relinked(data, &out.to, &out.mid)
+        {
             held::reopen(data, &out.to, &serde_json::json!([out.mid]));
             let Some(now) = workers::read_json(&path(data, from, "out", &out.mid)) else {
                 continue;
@@ -121,7 +134,7 @@ pub(super) fn finish(
             out = now;
         }
         // A worker's question is its parent's to settle, by its answer.
-        if DONE.contains(&out.state.as_str()) || reply::ASKS.contains(&out.state.as_str()) {
+        if settled(&out) {
             continue;
         }
         let to = out.to.clone();
@@ -141,12 +154,23 @@ pub(super) fn finish(
             };
             rec = workers::read_json(&at);
         }
+        let state = states.get(&to).map_or("", String::as_str);
+        if rec.as_ref().is_some_and(|r| r.state == "held") {
+            open = true;
+            let tried = held::hand_once(data, &to, stamps.get(&to).unwrap_or(&Value::Null));
+            // Held for a chat that was stopped: only that chat's next turn moves it on.
+            match tried && matches!(state, "stopped" | "idle_jobs") {
+                true => _ = waiting.insert(to),
+                false => recheck = true,
+            }
+            continue;
+        }
         // Cut short before its receiver had it, or while it was being queued: once now, under
         // the receiver's lock, which drops a repeat.
         let cut = match &rec {
             None => true,
             Some(r) => {
-                matches!(r.state.as_str(), "adding" | "held")
+                r.state == "adding"
                     || (r.state == "steering"
                         && !core::fold(&dir, true)?.fold.cids.contains_key(&out.mid))
             }
@@ -154,26 +178,20 @@ pub(super) fn finish(
         if cut {
             open = true;
             reply::again(data, from, &mut out, rec.is_none())?;
-            // Held for a chat that was stopped: only that chat's next turn moves it on.
-            let state = states.get(&to).map_or("", String::as_str);
-            match rec.is_some_and(|r| r.state == "held") && matches!(state, "stopped" | "idle_jobs")
-            {
-                true => _ = waiting.insert(to),
-                false => recheck = true,
-            }
+            recheck = true;
             continue;
         }
         let Some(mut rec) = rec else { continue };
-        // Archived sessions hold paused queues that cannot drain until restored; skip folding
-        // multi-megabyte archived logs when the message is still pending in `queue.json`.
-        if rec.state == "queued" && dir.join("archived").exists() && queue::pending(&dir, &out.mid)
+        if rec.state == "queued"
+            && (seen.entry(to.clone()))
+                .or_insert_with_key(|to| Seen::read(data, to))
+                .waits(&out.mid)
         {
             open = true;
             waiting.insert(to);
             continue;
         }
         let f = core::fold(&dir, true)?.fold;
-        let state = states.get(&to).map_or("", String::as_str);
         let settled = if f.cids.contains_key(&out.mid) {
             match rec.state.as_str() {
                 "steering" => proof(data, &to, &f, &out.mid),
@@ -206,13 +224,47 @@ pub(super) fn finish(
     }
     // Read again under its lock: one opened since this pass read them stays open [D66].
     let mut set = OPEN.lock().unwrap();
-    let settled =
-        |o: &Out| DONE.contains(&o.state.as_str()) || reply::ASKS.contains(&o.state.as_str());
     if !open && all::<Out>(data, from, "out").iter().all(settled) {
         set.as_mut().map(|o| o.remove(from));
         return Ok(Some(BTreeSet::new()));
     }
     Ok((!recheck).then_some(waiting))
+}
+
+/// A receiver as a pass first found it: what its queue holds, and its log.
+struct Seen {
+    queued: BTreeSet<String>,
+    /// None for an archived one, its log maybe many megabytes, or one that can't be read.
+    fold: Option<Fold>,
+}
+
+impl Seen {
+    fn read(data: &Path, id: &str) -> Seen {
+        let dir = core::session_dir(data, id);
+        let q = queue::row(&dir);
+        let items = q["items"].as_array().into_iter().flatten();
+        let ids = items
+            .chain([&q["editing"]])
+            .filter_map(|i| i["id"].as_str());
+        let archived = dir.join("archived").exists();
+        Seen {
+            queued: ids.map(String::from).collect(),
+            fold: (!archived)
+                .then(|| core::fold(&dir, true).ok().map(|f| f.fold))
+                .flatten(),
+        }
+    }
+
+    /// Whether `mid` waits in the queue still. An archived one's is paused till it's restored.
+    fn waits(&self, mid: &str) -> bool {
+        let logged = |f: &Fold| f.cids.contains_key(mid);
+        self.queued.contains(mid) && !self.fold.as_ref().is_some_and(logged)
+    }
+
+    /// Whether its log may hold a Recover's link for `mid`.
+    fn may_link(&self, mid: &str) -> bool {
+        (self.fold.as_ref()).is_none_or(|f| f.replies.contains_key(mid))
+    }
 }
 
 /// Whether a Recover logged where `mid` went, and that settles it or may yet: taken, resent, or

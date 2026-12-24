@@ -137,7 +137,9 @@ pub fn answer(data: &Path, args: &[String]) -> io::Result<Value> {
         .transpose()
         .map_err(|e| io::Error::other(format!("--answers: {e}")))?;
     let given = match &answers {
-        Some(given) => answers_of(data, &core::load(data, id)?, given, flag(args, "--from"))?,
+        Some(given) => {
+            answers_of(data, &core::load(data, id)?, given, flag(args, "--from")).map_err(unsent)?
+        }
         None => Answers::default(),
     };
     // A worker's routing hold: Rust's own question, the user's call [D2028].

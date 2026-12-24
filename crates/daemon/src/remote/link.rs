@@ -13,13 +13,12 @@ use super::pair;
 use super::{State, gateway, lock};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use brigadier_frames::wire::Stream as WireStream;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::{Value, json};
 use snow::TransportState;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 pub(super) const PATTERN: &str = "Noise_IKpsk2_25519_ChaChaPoly_SHA256";
@@ -40,7 +39,15 @@ const FROZEN: Duration = Duration::from_secs(10);
 const THAW: Duration = Duration::from_secs(5);
 /// Proposed: the largest frame a phone may send (an attachment's base64, from M4).
 const MAX_IN: usize = 16 << 20;
-const CHUNK: usize = 65535 - 16;
+/// Receipts only cover this daemon's lifetime.
+pub(super) fn epoch() -> &'static str {
+    static ID: LazyLock<String> = LazyLock::new(|| {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).expect("daemon id");
+        devices::hex(&bytes)
+    });
+    &ID
+}
 
 #[derive(PartialEq)]
 pub(super) enum Step {
@@ -58,7 +65,8 @@ pub(super) struct Stream {
     pub(super) source: String,
     pub(super) step: Step,
     since: Instant,
-    t: Option<TransportState>,
+    t: Option<Arc<Mutex<TransportState>>>,
+    deflate: bool,
     pub(super) h: Vec<u8>,
     pub(super) rs: Vec<u8>,
     /// Message 1's payload: its mode, and when pairing the phone's name, model, OS and `u`.
@@ -144,14 +152,16 @@ fn open(s: &mut State, id: u32, peer: &str) {
         gateway::send(s, id, gateway::CLOSE, &[]);
         return;
     }
+    let since = Instant::now();
     if !held {
-        opens.push(Instant::now());
+        opens.push(since);
     }
     let stream = Stream {
         source,
         step: Step::New,
-        since: Instant::now(),
+        since,
         t: None,
+        deflate: false,
         h: vec![],
         rs: vec![],
         info: Value::Null,
@@ -181,9 +191,15 @@ fn data(s: &mut State, id: u32, bytes: &[u8]) -> Result<(), Fail> {
     }
     let t = stream.t.as_mut().ok_or("no channel")?;
     let mut plain = vec![0; bytes.len()];
-    let n = t.read_message(bytes, &mut plain)?;
+    let n = lock(t).read_message(bytes, &mut plain)?;
     stream.buf.extend_from_slice(&plain[..n]);
     if stream.step == Step::Proving {
+        // Once the PSK is proven this was a real phone. Only unproven opens spend the minute's budget.
+        if let Some(opens) = s.opens.get_mut(&stream.source)
+            && let Some(at) = opens.iter().position(|at| *at == stream.since)
+        {
+            opens.swap_remove(at);
+        }
         (stream.step, stream.since) = (Step::Signing, Instant::now());
     }
     let mut frames = vec![];
@@ -258,7 +274,7 @@ fn first(s: &mut State, id: u32, bytes: &[u8]) -> Result<(), Fail> {
     let t = hs.into_transport_mode()?;
     gateway::send(s, id, gateway::DATA, &out[..n]);
     let stream = s.streams.get_mut(&id).ok_or("gone")?;
-    (stream.step, stream.since, stream.t) = (Step::Proving, Instant::now(), Some(t));
+    (stream.step, stream.t) = (Step::Proving, Some(Arc::new(Mutex::new(t))));
     (stream.h, stream.rs, stream.info) = (h, rs, info);
     (stream.device, stream.offer) = (device, offer);
     Ok(())
@@ -334,6 +350,7 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
             };
             session.last = Instant::now();
             let answer = match req["op"].as_str() {
+                Some("hello") if hello && req["ping"] == true => json!({"ok": true}),
                 Some("hello") => {
                     let route = super::route::now(s);
                     super::route::kept(s, &device, &route);
@@ -342,6 +359,7 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                     if let Some(st) = s.streams.get_mut(&id) {
                         st.step = Step::Device { hello: fits };
                         if fits && st.bridge.is_none() {
+                            st.deflate = id & gateway::TOP != 0 && req["deflate"] == true;
                             st.bridge = Some(bridge::open(id, &device)?);
                         }
                     }
@@ -351,7 +369,8 @@ fn request(s: &mut State, id: u32, req: &Value) -> Result<(), Fail> {
                         // The phone's words name the computer by it; none (an older daemon) is macOS.
                         "os": std::env::consts::OS,
                         // It says REMOVED, so any other refusal is one to retry [phone-polish D184].
-                        "removed": 1})
+                        "removed": 1, "deflate": s.streams[&id].deflate,
+                        "receipts": epoch(), "fastChats": true, "answerFiles": true})
                 }
                 _ if !hello => json!({"ok": false, "error": "proto"}),
                 _ => return Ok(bridge::request(s, id, &device, req)?),
@@ -382,38 +401,30 @@ pub(super) fn signed_in(s: &mut State, id: u32, device: &str) {
     );
 }
 
-/// The gateway handle, and a frame's sealed chunks to write to it.
-type Sealed = (Option<Arc<Mutex<WireStream>>>, Vec<Vec<u8>>);
-
-/// Seals one JSON frame into Noise chunks and grabs the gateway handle so callers can write off-lock.
-pub(super) fn seal_frame(s: &mut State, id: u32, frame: &Value) -> Result<Sealed, Fail> {
-    let body = frame.to_string();
-    let mut plain = (body.len() as u32).to_be_bytes().to_vec();
-    plain.extend_from_slice(body.as_bytes());
-    let mut sealed = vec![];
-    let t = (s.streams.get_mut(&id).and_then(|st| st.t.as_mut())).ok_or("no channel")?;
-    for chunk in plain.chunks(CHUNK) {
-        let mut out = vec![0; chunk.len() + 16];
-        let n = t.write_message(chunk, &mut out)?;
-        out.truncate(n);
-        sealed.push(out);
-    }
-    Ok((s.out.clone(), sealed))
-}
-
-/// One JSON frame to the phone, split into transport messages. One not sent ends the rest: a later
-/// one after the gap would fail its nonce.
-pub(super) fn reply(s: &mut State, id: u32, frame: &Value) -> Result<(), Fail> {
-    let (out, sealed) = seal_frame(s, id, frame)?;
-    if let Some(out) = out {
-        let mut out = lock(&out);
-        for chunk in sealed {
-            if !gateway::send_out(&mut out, id, gateway::DATA, &chunk) {
-                return Err("gateway gone".into());
-            }
-        }
+/// The bridge hands over ownership of large frames and waits for the writer only after unlocking.
+pub(super) fn forward(
+    s: &State,
+    id: u32,
+    frame: Value,
+    done: Option<mpsc::Sender<()>>,
+) -> Result<(), Fail> {
+    let st = s.streams.get(&id).ok_or("gone")?;
+    let t = st.t.clone().ok_or("no channel")?;
+    let out = s.out.as_ref().ok_or("gateway gone")?;
+    let pack = st.deflate
+        && (frame["rows"].is_array()
+            || frame["items"].is_array()
+            || frame["session"].is_object()
+            || frame["thread"].is_string()
+            || frame["cursor"].is_string());
+    if !out.reply(id, t, frame, pack, done) {
+        return Err("gateway gone".into());
     }
     Ok(())
+}
+
+pub(super) fn reply(s: &mut State, id: u32, frame: &Value) -> Result<(), Fail> {
+    forward(s, id, frame.clone(), None)
 }
 
 /// Ends a stream from this side.

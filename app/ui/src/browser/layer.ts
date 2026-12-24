@@ -4,9 +4,8 @@
 //
 // A page behind its tab is hidden with opacity 0 and inert, never visibility:hidden, which stops it drawing: it came
 // back stale, and an agent's input and pictures needed it shown under the app, where it painted over the tab in front.
-// It's never moved or removed until its tab closes, since
-// Electron destroys a <webview>'s page when its element leaves the DOM (the same finding as Orca's
-// and others'; no code comes from them). The layer lies under #root: the app cuts a hole in itself where
+// A page stays put until its tab closes because Electron destroys a <webview> when it leaves the DOM.
+// The layer lies under #root. The app cuts a hole in itself where
 // a page shows (hole.ts), so its own menus and floating controls draw over the live page in one compositor.
 // Where a page shows is in data attributes, which the theme reads (theme.css's #brigadier-tab-layer).
 
@@ -104,6 +103,7 @@ type Webview = HTMLElement & {
   isCurrentlyAudible?(): boolean;
 };
 
+type PageHold = "agent" | "phone" | "peek" | symbol;
 type Page = {
   id: string;
   element: Webview;
@@ -117,8 +117,7 @@ type Page = {
   /** The element's own methods throw until its first dom-ready, so this follows the events. */
   url: string;
   loading: boolean;
-  /** True while an agent or phone stream needs this hidden page to keep painting. */
-  awake: boolean;
+  awake: Set<PageHold>;
   /** Cancels an in-flight makePage if closePage runs before dom-ready. */
   abort?: () => void;
   /** The page loads so far: an agent's refs and the user's yes hold within one. */
@@ -201,15 +200,16 @@ function need(id: string): Page {
 }
 
 function syncVisibility(page: Page): void {
-  const idleHidden = !page.shown && !page.awake && !page.element.hasAttribute("data-canvas");
+  const idleHidden = !page.shown && !page.awake.size && !page.element.hasAttribute("data-canvas");
   page.element.toggleAttribute("data-idle-hidden", idleHidden);
 }
 
-/** Keeps an off-screen page painting while an agent or mobile live view uses it; idle hidden tabs sleep with visibility:hidden. */
-export function setPageAwake(id: string, awake: boolean): void {
+/** Taking over from an agent releases its hold while the phone still needs the page to paint. */
+export function setPageAwake(id: string, awake: boolean, holder: PageHold): void {
   const page = pages.get(id);
-  if (!page || page.awake === awake) return;
-  page.awake = awake;
+  if (!page || page.awake.has(holder) === awake) return;
+  if (awake) page.awake.add(holder);
+  else page.awake.delete(holder);
   syncVisibility(page);
 }
 
@@ -317,12 +317,13 @@ export function openPage(id: string, url: string, profileId: string, bounds: Bro
 
 async function makePage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void, canvas: boolean): Promise<void> {
   const element = document.createElement("webview") as Webview;
-  // A fit belongs to this canvas page, never the profile's shared site zoom.
-  if (canvas) { element.setAttribute("webpreferences", "zoomMode=isolated"); element.toggleAttribute("data-canvas", true); }
+  // JPEG drops transparency. Let browser pages paint their own background and keep canvas zoom isolated.
+  element.setAttribute("webpreferences", canvas ? "zoomMode=isolated" : "transparent=no");
+  element.toggleAttribute("data-canvas", canvas);
   element.setAttribute("partition", await window.brigadierShell.profilePartition(profileId));
   element.setAttribute("allowpopups", "");
   element.dataset.tab = id;
-  const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, hiddenAt: Date.now(), url, loading: true, awake: canvas, generation: 0 };
+  const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, hiddenAt: Date.now(), url, loading: true, awake: new Set(), generation: 0 };
   pages.set(id, page);
   listen(page);
   place(page, bounds);

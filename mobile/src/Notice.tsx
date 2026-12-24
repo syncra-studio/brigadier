@@ -1,4 +1,5 @@
 import { ScrollView, Text, View } from "react-native";
+import { REACH_WORDS } from "../../app/shared/away";
 import { Warning } from "../../app/ui/src/icons";
 import Link from "../modules/link";
 import { DialogButton } from "./Button";
@@ -23,7 +24,7 @@ export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
     title: `No computer is waiting for a code`,
     body: `On your computer, open Brigadier › Extensions › Phone Connections, where the code shows. The first time, be on the same Wi-Fi as your computer.`,
   },
-  wrongCode: { title: "That code didn't match", body: `Check the 16 characters under the code on your computer and try again.` },
+  wrongCode: { title: "That code didn't match", body: `${REACH_WORDS.codeWhere} Then try again.` },
   notPaired: {
     title: `Your computer doesn't know this iPhone any more`,
     body: `Its access may have been revoked. Forget this computer and pair again.`,

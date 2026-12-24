@@ -10,7 +10,7 @@ import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { showToast } from "../components/toast";
 import { errorText, run } from "../onboarding/api";
-import { VAULT_AGENT_ACCESS, VAULT_AUTO_LOCK, VAULT_ROWS } from "../../../shared/settings";
+import { VAULT_AGENT_ACCESS, VAULT_AUTO_LOCK, VAULT_ROWS, vaultLine } from "../../../shared/settings";
 import { type Settings, setSetting, useSettings } from "./api";
 import { setVaultModal as setOpen, useVaultModal } from "./browser-parts";
 import { useSave } from "./general";
@@ -24,7 +24,7 @@ export { VAULT_ROWS };
 const PLATFORM = window.brigadier?.platform;
 const MAC = PLATFORM === "darwin";
 const STORE_NAME = MAC ? "your Mac's Keychain" : PLATFORM === "win32" ? "Windows data protection" : "your system keyring";
-const DESCRIPTION = `Saved logins, browser passwords and secrets, encrypted with ${STORE_NAME}. Agents fill them by reference and never see the values.`;
+const DESCRIPTION = vaultLine(`with ${STORE_NAME}`);
 
 function SwitchRow({ setting, row, disabled }: { setting: "vault_autofill" | "vault_auto_submit" | "vault_allow_insecure"; row: { label: string; description: string }; disabled?: boolean }) {
   const value = useSettings().value?.[setting];

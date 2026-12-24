@@ -62,20 +62,6 @@ export function useLiveScopes(on: boolean): Scopes | null {
   return shown;
 }
 
-/** Whether `prefs` narrows or changes the default open-involved folder. */
-export function isPullsFiltered(prefs: PullFolderPrefs): boolean {
-  const states = normalizePullStates(prefs.states);
-  return (
-    prefs.filter !== PULL_PREFS.filter ||
-    !prefs.includeDrafts ||
-    states.length !== 1 ||
-    states[0] !== "open" ||
-    Boolean(prefs.query?.trim()) ||
-    Boolean(prefs.project) ||
-    Boolean(prefs.account)
-  );
-}
-
 /** Compact label-and-control row inside the filter popover. */
 function FilterRow({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   return (

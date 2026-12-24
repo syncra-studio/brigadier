@@ -1,3 +1,4 @@
+import Compression
 import CryptoKit
 import Foundation
 import Network
@@ -10,6 +11,7 @@ final class Channel {
     /// relay refused this phone's token or invite. `removed`: the Mac said in plain that it doesn't know this phone, or the
     /// relay has no such token (the Mac's own list) [phone-polish D184]. `offline`: the relay has no computer; when it last had one (unix s).
     /// `paused`: the relay carries none of this Mac's streams now, until then (unix s; 0 with no date).
+    private enum Restart: Error { case relay }
     enum Failure: Error { case unreachable, refused, removed, closed, limited, offline(Int), paused(Int) }
     /// What a Mac sends in place of message 2 to a phone it doesn't know; no Noise message 2 is this short.
     static let removed = Array(#"{"removed":1}"#.utf8)
@@ -29,7 +31,7 @@ final class Channel {
     private let writeLock = NSLock()
     var onData: ((Data) -> Void)?
     /// With the relay's pause, until when (unix s; 0 with no date), when that is why the stream ended.
-    var onClosed: ((Int?) -> Void)?
+    var onClosed: ((Int?, NWConnection?) -> Void)?
 
     private init(_ conn: NWConnection, _ queue: DispatchQueue, _ noise: BrigadierNoise, _ mac: [UInt8], relayed: Bool, direct: Bool) {
         (self.conn, self.queue, self.noise, self.mac, self.relayed, self.direct) = (conn, queue, noise, mac, relayed, direct)
@@ -41,33 +43,64 @@ final class Channel {
         }
     }
 
-    private enum DialOutcome { case opened(Channel), failed(Failure, Bool), timer }
+    private enum DialOutcome { case opened(Channel), failed(Failure, Bool), timer, retry }
 
     /// Races direct targets concurrently (Happy Eyeballs) with a 300 ms head-start before any relay targets,
     /// or starts the relay immediately if all direct targets fail sooner. Short-circuits on `removed`.
     static func open(_ targets: [String], mac: [UInt8], psk: [UInt8], static key: Curve25519.KeyAgreement.PrivateKey,
-                     payload: [UInt8], ticket: String) async throws -> Channel {
+                     payload: [UInt8], ticket: String, reuse: NWConnection?, recover: (@Sendable () async -> Bool)?) async throws -> Channel {
         let filtered = onTailnet() ? targets : targets.filter { !isTailnet($0) }
         let direct = filtered.filter { !isRelay($0) }
         let relays = filtered.filter { isRelay($0) }
-        guard !direct.isEmpty || !relays.isEmpty else { throw Failure.unreachable }
+        guard !direct.isEmpty || !relays.isEmpty else { reuse?.cancel(); throw Failure.unreachable }
+        // A relay restart preserves only the WebSocket. Recheck the destination before sending a new ticket.
+        let saved: NWConnection?
+        if let reuse, case .url(let old) = reuse.endpoint, let target = relays.first,
+           let new = URL(string: target), new.scheme == old.scheme, new.host == old.host, new.port == old.port, new.path == old.path {
+            saved = reuse
+        } else {
+            reuse?.cancel()
+            saved = nil
+        }
 
         return try await withThrowingTaskGroup(of: DialOutcome.self) { group in
             var directLeft = direct.count
             var relaysStarted = relays.isEmpty
+            var relayPending = 0
+            var reached = false, limited = false
+            var relayAttempts = 0
+            let race = recover != nil && saved == nil && relays.count == 1 ? RelayRace() : nil
+            let until = DispatchTime.now() + 60
             for target in direct {
                 let wait: Double = (!relays.isEmpty && !isTailnet(target)) ? 2.5 : 3.0
                 group.addTask {
                     await dial(target, wait: wait, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: true)
                 }
             }
-            if direct.isEmpty {
+            func startRelays() {
                 relaysStarted = true
                 for target in relays {
+                    if saved == nil && !RelayRace.allow(target) {
+                        if relayPending == 0 { limited = true }
+                        continue
+                    }
+                    relayAttempts += 1
+                    relayPending += 1
                     group.addTask {
-                        await dial(target, wait: 8.0, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: false)
+                        await dial(target, wait: 8.0, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: false, reuse: saved, race: race)
                     }
                 }
+                // A lost WebSocket upgrade can sit for the full deadline. Leave slow opens alive.
+                if race != nil && relayPending > 0 {
+                    let delay = RelayRace.delay(after: relayAttempts)
+                    group.addTask {
+                        try? await Task.sleep(nanoseconds: delay)
+                        return .retry
+                    }
+                }
+            }
+            if direct.isEmpty || saved != nil {
+                startRelays()
             } else if !relays.isEmpty {
                 group.addTask {
                     try? await Task.sleep(nanoseconds: 300_000_000)
@@ -75,7 +108,6 @@ final class Channel {
                 }
             }
 
-            var reached = false, limited = false
             var seen: Int?, paused: Int?
             while let outcome = try await group.next() {
                 switch outcome {
@@ -87,7 +119,7 @@ final class Channel {
                     }
                     return channel
                 case let .failed(err, isDirect):
-                    if isDirect { directLeft -= 1 }
+                    if isDirect { directLeft -= 1 } else { relayPending -= 1 }
                     switch err {
                     case .removed:
                         group.cancelAll()
@@ -98,23 +130,16 @@ final class Channel {
                     case let .paused(until): paused = until
                     case .unreachable, .closed: break
                     }
-                    if !relaysStarted && directLeft == 0 {
-                        relaysStarted = true
-                        for target in relays {
-                            group.addTask {
-                                await dial(target, wait: 8.0, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: false)
-                            }
-                        }
+                    if directLeft == 0 && !relaysStarted { startRelays() }
+                    if race != nil && directLeft == 0 && (relayPending == 0 || limited || seen != nil || paused != nil) {
+                        group.cancelAll()
                     }
                 case .timer:
-                    if !relaysStarted {
-                        relaysStarted = true
-                        for target in relays {
-                            group.addTask {
-                                await dial(target, wait: 8.0, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: false)
-                            }
-                        }
-                    }
+                    if !relaysStarted { startRelays() }
+                case .retry:
+                    guard let recover, !group.isCancelled, relayPending > 0, DispatchTime.now() < until,
+                          await recover(), race?.answered == false else { continue }
+                    startRelays()
                 }
             }
             if reached { throw Failure.refused }
@@ -125,17 +150,19 @@ final class Channel {
 
     private static func dial(_ target: String, wait: Double, mac: [UInt8], psk: [UInt8],
                              static key: Curve25519.KeyAgreement.PrivateKey, payload: [UInt8],
-                             ticket: String, isDirect: Bool) async -> DialOutcome {
+                             ticket: String, isDirect: Bool, reuse: NWConnection? = nil, race: RelayRace? = nil) async -> DialOutcome {
         let relayed = isRelay(target)
-        guard let conn = connection(target) else { return .failed(.unreachable, isDirect) }
+        guard let conn = reuse ?? connection(target) else { return .failed(.unreachable, isDirect) }
         let queue = DispatchQueue(label: "sh.brigadier.link")
         let late = AtomicFlag()
         let deadline = DispatchWorkItem { late.set(); conn.cancel() }
         queue.asyncAfter(deadline: .now() + wait, execute: deadline)
         return await withTaskCancellationHandler {
             do {
-                if Task.isCancelled { throw Failure.unreachable }
-                try await ready(conn, queue)
+                if Task.isCancelled || race?.join(conn) == false { throw Failure.unreachable }
+                if reuse == nil { try await ready(conn, queue) }
+                // Only the first open socket may send a ticket or begin the handshake.
+                if let race, !race.claim(conn) { throw Failure.closed }
                 if relayed { try await hello(conn, ticket) }
                 let noise = try BrigadierNoise(staticKey: key, macKey: mac, psk: psk)
                 put(conn, relayed, try noise.start(payload))
@@ -198,22 +225,59 @@ final class Channel {
         try write(Array(plain))
     }
 
+    private var report: NWConnection.PendingDataTransferReport?
+    /// Bytes put on the network since the last call (0 at the first), resends left out. Not `.contentProcessed`: that is
+    /// told as the socket's buffer takes bytes, so it stands still while a full buffer drains.
+    func sent() async -> Int {
+        let last = writeLock.withLock { () -> NWConnection.PendingDataTransferReport? in
+            defer { report = conn.startDataTransferReport() }
+            return report
+        }
+        guard let last else { return 0 }
+        return await withCheckedContinuation { done in
+            last.collect(queue: queue) {
+                let path = $0.aggregatePathReport
+                done.resume(returning: Int(clamping: path.sentTransportByteCount) - Int(clamping: path.retransmittedTransportByteCount))
+            }
+        }
+    }
+
     func close() { conn.cancel() }
 
     /// Reads until the stream ends, once `onData` and `onClosed` are set; a failed write or `close` ends it too.
     func run() {
         Task {
             var paused: Int?
+            var reuse: NWConnection?
             while true {
                 let m: [UInt8]
-                do { m = try await Self.message(conn, relayed) } catch let Failure.paused(until) { paused = until; break } catch { break }
+                do { m = try await Self.message(conn, relayed) }
+                catch Restart.relay { reuse = conn; break }
+                catch let Failure.paused(until) { paused = until; break }
+                catch { break }
                 // A message that doesn't open means the stream can't be trusted any more.
                 guard let plain = try? noise.open(m) else { break }
-                onData?(Data(plain))
+                if relayed && plain.first == 0xff {
+                    guard let bytes = Self.inflate(plain) else { break }
+                    onData?(bytes)
+                } else {
+                    onData?(Data(plain))
+                }
             }
-            close()
-            onClosed?(paused)
+            if reuse == nil { close() }
+            onClosed?(paused, reuse)
         }
+    }
+
+    /// Raw DEFLATE for a single authenticated chunk. One extra byte detects truncated output.
+    private static func inflate(_ chunk: [UInt8]) -> Data? {
+        guard chunk.count > 1 else { return nil }
+        var out = [UInt8](repeating: 0, count: BrigadierNoise.maxPlain + 1)
+        let n = chunk.withUnsafeBufferPointer { bytes in
+            compression_decode_buffer(&out, BrigadierNoise.maxPlain + 1, bytes.baseAddress! + 1, bytes.count - 1, nil, COMPRESSION_ZLIB)
+        }
+        guard n > 0, n <= BrigadierNoise.maxPlain else { return nil }
+        return Data(out.prefix(n))
     }
 
     private static func isRelay(_ target: String) -> Bool { target.hasPrefix("ws://") || target.hasPrefix("wss://") }
@@ -242,20 +306,18 @@ final class Channel {
 
     private static func connection(_ target: String) -> NWConnection? {
         if target.hasPrefix("quic:") { return Direct.connection(target) }
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 15
+        tcp.keepaliveInterval = 5
+        tcp.keepaliveCount = 3
         guard isRelay(target) else {
-            let tcp = NWProtocolTCP.Options()
-            tcp.noDelay = true
-            tcp.enableKeepalive = true
-            tcp.keepaliveIdle = 15
-            tcp.keepaliveInterval = 5
-            tcp.keepaliveCount = 3
             let params = NWParameters(tls: nil, tcp: tcp)
             return endpoint(target).map { NWConnection(to: $0, using: params) }
         }
         guard let url = URL(string: target) else { return nil }
         // TLS is Apple's own here too (D74); plain ws:// is only the local relay's.
-        let tcp = NWProtocolTCP.Options()
-        tcp.noDelay = true
         let parameters = NWParameters(tls: target.hasPrefix("wss://") ? NWProtocolTLS.Options() : nil, tcp: tcp)
         let ws = NWProtocolWebSocket.Options()
         ws.autoReplyPing = true
@@ -285,7 +347,7 @@ final class Channel {
     /// The relay's first exchange: this phone's token or invite, then `ok`, or `offline` with when the computer was
     /// last there, or `paused` with until when; 4401 is a refusal, any other close a relay that can't carry it now.
     private static func hello(_ conn: NWConnection, _ ticket: String) async throws {
-        put(conn, true, Array(#"{"t":"hello","v":"\#(ticket)"}"#.utf8), text: true)
+        put(conn, true, Array(#"{"t":"hello","restart":true,"v":"\#(ticket)"}"#.utf8), text: true)
         let (data, meta, _) = try await receive(conn)
         if meta?.opcode == .close {
             if meta?.closeCode == .privateCode(4401) { throw Failure.removed }
@@ -383,6 +445,7 @@ final class Channel {
                 }
             case .text?:
                 let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                if said?["t"] as? String == "restart" { throw Restart.relay }
                 if said?["t"] as? String == "paused" { until = said?["until"] as? Int ?? 0 }
             case .ping?, .pong?: continue
             case .close?:

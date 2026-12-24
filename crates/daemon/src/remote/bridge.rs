@@ -13,6 +13,7 @@ use serde_json::Value;
 use std::io::{self, Write};
 use std::net::Shutdown;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
@@ -31,25 +32,24 @@ impl Device {
 }
 
 pub(super) struct Bridge {
-    to: wire::Stream,
+    to: mpsc::SyncSender<(Checked, Option<String>)>,
+    stop: wire::Stream,
     pub(super) n: u64,
 }
 
 impl Drop for Bridge {
     /// Ends both threads: `ops::serve` reads the end of its stream, the pump its last frame.
     fn drop(&mut self) {
-        let _ = self.to.shutdown(Shutdown::Both);
+        let _ = self.stop.shutdown(Shutdown::Both);
     }
 }
 
 impl Bridge {
     /// `key`: the bridge's own id to send it under, as a terminal's watch takes.
     pub(super) fn send(&mut self, req: Checked, key: Option<String>) -> io::Result<()> {
-        let mut req = req.value().clone();
-        if let Some(key) = marked(&req).or(key) {
-            req["id"] = key.into();
-        }
-        wire::write_frame(&mut self.to, &req.to_string())
+        self.to
+            .try_send((req, key))
+            .map_err(|_| io::Error::other("phone bridge stalled"))
     }
 }
 
@@ -77,7 +77,21 @@ pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
     thread::spawn(move || (host.serve)(theirs, conn, device));
     let from = ours.try_clone()?;
     thread::spawn(move || pump(from, id, n));
-    Ok(Bridge { to: ours, n })
+    let stop = ours.try_clone()?;
+    let (to, requests) = mpsc::sync_channel::<(Checked, Option<String>)>(128);
+    thread::spawn(move || {
+        for (checked, key) in requests {
+            let mut req = checked.value().clone();
+            if let Some(key) = marked(&req).or(key) {
+                req["id"] = key.into();
+            }
+            if wire::write_frame(&mut ours, &req.to_string()).is_err() {
+                let _ = ours.shutdown(Shutdown::Both);
+                break;
+            }
+        }
+    });
+    Ok(Bridge { to, stop, n })
 }
 
 /// The op table's frames to the phone, until either side ends. Its greeting is the daemon's own
@@ -112,16 +126,13 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
                 super::lookup::found(&mut frame);
             }
         }
-        let Ok((out, sealed)) = link::seal_frame(&mut s, id, &frame) else {
-            return;
-        };
-        if let Some(out) = out {
-            // Reserve the writer in Noise nonce order before another reply can be sealed.
-            let mut out = lock(&out);
-            drop(s);
-            for chunk in sealed {
-                super::gateway::send_out(&mut out, id, super::gateway::DATA, &chunk);
-            }
+        let (done, sent) = mpsc::channel();
+        if link::forward(&s, id, frame, Some(done)).is_err() {
+            break;
+        }
+        drop(s);
+        if sent.recv().is_err() {
+            break;
         }
     }
     let mut s = lock(&STATE);
@@ -161,8 +172,8 @@ fn no_paths(data: &std::path::Path, frame: &mut Value) {
 const MARKS: usize = 8;
 
 /// A phone's request after `hello`: through the table and on, or refused here.
-/// Proposed: `attachment` pieces (256 KB each) a stream may take per minute, about 60 MB.
-const PIECES: (usize, std::time::Duration) = (240, std::time::Duration::from_secs(60));
+/// A stream may take up to 60 MiB of attachment pieces per minute on any route.
+const PIECES: u64 = 60 << 20;
 
 pub(super) fn request(
     s: &mut super::State,
@@ -189,8 +200,11 @@ pub(super) fn request(
     }
     if req["op"] == "attachment" {
         let stream = s.streams.get_mut(&id).ok_or("gone")?;
-        stream.pieces.retain(|at| at.elapsed() < PIECES.1);
-        if stream.pieces.len() >= PIECES.0 {
+        let piece = super::files::piece_size(id & super::gateway::TOP != 0);
+        stream
+            .pieces
+            .retain(|at| at.elapsed() < std::time::Duration::from_secs(60));
+        if stream.pieces.len() >= (PIECES / piece) as usize {
             let busy = serde_json::json!({"re": req["id"], "ok": false, "error": "busy"});
             return link::reply(s, id, &busy).map_err(|e| e.to_string());
         }
@@ -207,7 +221,7 @@ pub(super) fn request(
                 resolved: Default::default(),
                 term,
             };
-            let mut answer = super::files::attachment(&cx, &req);
+            let mut answer = super::files::attachment(&cx, &req, piece);
             // Each file once in the device's Activity, at its first piece.
             if answer["ok"] == true && req["offset"].as_u64().unwrap_or(0) == 0 {
                 let names = [

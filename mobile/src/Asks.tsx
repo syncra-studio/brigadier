@@ -75,7 +75,7 @@ function Picker({ title, options, selected, Icon, note, lines, more = [], onDone
   const shown = [...options, ...more].map((label, at) => ({ label, at })).filter(({ label, at }) => (needle ? label.toLowerCase().includes(needle) : at < options.length));
   return (
     <Sheet fit title={title} shut={picked !== null} onClose={() => onDone(picked)}>
-      {options.length > 7 || more.length > 0 ? <Input label={`Search ${title.toLowerCase()}`} value={query} onChange={setQuery} icon={icon(MagnifyingGlassSmSearch)} autoCapitalize="none" autoCorrect={false} /> : null}
+      {options.length > 7 || more.length > 0 ? <Input label={`Search ${title.toLowerCase()}`} onChange={setQuery} icon={icon(MagnifyingGlassSmSearch)} autoCapitalize="none" autoCorrect={false} /> : null}
       <ScrollView ref={scroll} style={{ maxHeight: height * 0.55 }} keyboardShouldPersistTaps="handled" bounces={false}>
         <SheetScroll.Provider value={scroll}>
           <Card inset={Icon ? 52 : 16}>

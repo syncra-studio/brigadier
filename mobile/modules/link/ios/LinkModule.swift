@@ -10,6 +10,7 @@ public class LinkModule: Module {
     /// superseded stream's. All only under `lock` (JS calls come on several executors; the stream's own on its queue).
     private var channels: [String: Channel] = [:]
     private var streams: [String: Int] = [:]
+    private var restarting: [String: NWConnection] = [:]
     /// A second stream on a better way to the same computer, opened beside the one in use and signed in before it takes
     /// its place (`probe`, then `promote`), so a way that fails never costs the one that works [D11]. Its number is
     /// `probing`'s; every stream's number comes from `serial`. All under `lock`.
@@ -53,6 +54,8 @@ public class LinkModule: Module {
         }
 
         Constant("screen") { UserDefaults.standard.string(forKey: "screen") }
+        Constant("deflate") { true }
+        Constant("raceRelay") { true }
         Constant("build") { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "" }
         // TestFlight (and Xcode) installs carry a sandbox receipt; the App Store's is "receipt".
         Constant("store") { Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "TestFlight" : "App Store" }
@@ -96,9 +99,10 @@ public class LinkModule: Module {
         // `check`, the 6 digits, and `stream`, or `error`: "unreachable", "refused" (a Mac answered, but not with this
         // psk, or the relay refused it), "removed" (a device sign-in the Mac or its relay said it doesn't know), "closed" (`close` or another `connect` came first), with `seen` when the relay
         // knows when the Mac was last online, or `paused` (until, unix s; 0 with no date) when it carries none now.
-        AsyncFunction("connect") { (mode: String, mac: String, targets: [String], secret: String?) -> [String: Any] in
+        AsyncFunction("connect") { (mode: String, mac: String, targets: [String], secret: String?, recover: Bool?) -> [String: Any] in
+            let saved = self.lock.withLock { self.restarting.removeValue(forKey: mac) }
             let n = self.drop(mac)
-            let (opened, failed) = try await self.open(mode, mac, targets, secret)
+            let (opened, failed) = try await self.open(mode, mac, targets, secret, saved, recover == true ? n : nil)
             guard let channel = opened else { return failed }
             self.wire(channel, n, mac)
             let mine = self.lock.withLock { () -> Bool in
@@ -178,6 +182,9 @@ public class LinkModule: Module {
 
         Function("close") { (mac: String) in _ = self.drop(mac) }
 
+        // Bytes `mac`'s stream really put on the network since the last call.
+        AsyncFunction("sent") { (mac: String) -> Int in await self.current(mac)?.sent() ?? 0 }
+
         // U's public key, which a Mac holding the old U is handed on signing in (`signOld`).
         AsyncFunction("key") { () -> String in try Enclave.publicKey().base64EncodedString() }
 
@@ -249,9 +256,7 @@ public class LinkModule: Module {
         Function("simFrame") { (watch: String, codec: String, b64: String, rot: Int, turn: Int) in
             SimRegistry.shared.pushBase64(watch: watch, codec: codec, b64: b64, rot: rot, turn: turn)
         }
-        Function("simReset") { (watch: String) in
-            SimRegistry.shared.reset(watch: watch)
-        }
+        Function("simReset") { (watch: String) in SimRegistry.shared.reset(watch: watch) }
 
         // Low-latency native PCM16 audio playback for live computer browser tabs.
         Function("tabAudioFeed") { (b64: String, sampleRate: Int, channels: Int) in
@@ -260,9 +265,7 @@ public class LinkModule: Module {
         Function("tabAudioMute") { (muted: Bool) in
             TabAudio.shared.setMuted(muted)
         }
-        Function("tabAudioStop") { () in
-            TabAudio.shared.stop()
-        }
+        Function("tabAudioStop") { () in TabAudio.shared.stop() }
 
         // Native on-device Apple Speech dictation.
         Function("speechSupported") { () -> Bool in SpeechEngine.shared.supported() }
@@ -283,6 +286,7 @@ public class LinkModule: Module {
     /// old stream's callbacks stay (they are set once, before it reads): its events carry its own number, which JS drops.
     private func drop(_ mac: String) -> Int {
         lock.withLock {
+            restarting.removeValue(forKey: mac)?.cancel()
             channels.removeValue(forKey: mac)?.close()
             dropCandidate(mac)
             serial += 1
@@ -301,9 +305,21 @@ public class LinkModule: Module {
     /// task ends when it closes, and nothing else keeps the stream. Passes raw `Data` over JSI (no base64).
     private func wire(_ channel: Channel, _ n: Int, _ mac: String) {
         channel.onData = { data in self.sendEvent("data", ["d": data, "n": n, "mac": mac]) }
-        channel.onClosed = { paused in
+        channel.onClosed = { paused, reuse in
             self.lock.withLock {
-                if self.streams[mac] == n { self.channels[mac] = nil }
+                if self.streams[mac] == n {
+                    self.channels[mac] = nil
+                    if let reuse {
+                        self.restarting[mac] = reuse
+                        DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                            self.lock.withLock {
+                                if self.restarting[mac] === reuse {
+                                    self.restarting.removeValue(forKey: mac)?.cancel()
+                                }
+                            }
+                        }
+                    }
+                } else { reuse?.cancel() }
                 if self.probing[mac] == n { (self.candidates[mac], self.probing[mac]) = (nil, nil) }
             }
             self.sendEvent("closed", paused.map { ["n": n, "mac": mac, "paused": $0] } ?? ["n": n, "mac": mac])
@@ -311,7 +327,9 @@ public class LinkModule: Module {
     }
 
     /// Opens a stream to `mac` (base64url) for `connect` or `probe`, or says why not, as they return it.
-    private func open(_ mode: String, _ mac: String, _ targets: [String], _ secret: String?) async throws -> (Channel?, [String: Any]) {
+    private func open(_ mode: String, _ mac: String, _ targets: [String], _ secret: String?, _ reuse: NWConnection? = nil, _ recover: Int? = nil) async throws -> (Channel?, [String: Any]) {
+        var transferred = false
+        defer { if !transferred { reuse?.cancel() } }
         guard let macKey = Derive.base64url(mac), macKey.count == 32 else { throw Exception(name: "Mac", description: "bad key") }
         let psk: [UInt8], ticket: [UInt8]
         var payload: [String: Any] = ["mode": mode]
@@ -336,9 +354,14 @@ public class LinkModule: Module {
         }
         let channel: Channel
         do {
+            let current: @Sendable () async -> Bool = {
+                guard self.monitor.currentPath.status == .satisfied, await UIApplication.shared.applicationState == .active else { return false }
+                return self.lock.withLock { self.streams[mac] == recover }
+            }
             channel = try await Channel.open(targets, mac: macKey, psk: psk, static: try Self.staticKey(),
                                              payload: Array(try JSONSerialization.data(withJSONObject: payload)),
-                                             ticket: Derive.hex(ticket))
+                                             ticket: Derive.hex(ticket), reuse: mode == "device" ? reuse : nil, recover: recover == nil ? nil : current)
+            transferred = mode == "device"
         } catch Channel.Failure.refused {
             return (nil, ["error": "refused"])
         } catch Channel.Failure.removed {

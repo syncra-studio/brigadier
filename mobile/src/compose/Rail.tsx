@@ -1,4 +1,4 @@
-// The composer rail's items in the desktop's order (session/composer.tsx): Live work, the night, the notices, the queue,
+// The composer rail's items in the desktop's order (session/composer.tsx): Live work, the night, the queue,
 // then that the night starts once its questions are answered; the question and the approval waiting take the composer
 // card's place, so nothing covers them [D104 D109 D133]; a collapsed card stays within reach above it.
 import type { ReactNode } from "react";
@@ -11,7 +11,7 @@ import { Glass } from "../Glass";
 import { type Night, OvernightStrip } from "../powers/Overnight";
 import { color, space } from "../theme";
 import { CardSurface, useWaiting } from "../thread/Cards";
-import { LiveWork, NoticeRow, useLiveWork, useNotices } from "./Live";
+import { LiveWork, useLiveWork } from "./Live";
 import { st } from "./parts";
 
 type Waits = { approvals?: PendingApproval[]; questions?: PendingQuestion[] } | null | undefined;
@@ -21,23 +21,21 @@ type Waits = { approvals?: PendingApproval[]; questions?: PendingQuestion[] } | 
  * the composer card's place; `cap`, the column's most height then, so a card never runs under the bar or the keyboard:
  * past the room between them it scrolls inside [D133].
  */
-export function useRail({ id, session, night, connected, queue }: { id: string; session: Waits; night: Night; connected: boolean; queue: ReactNode }) {
+export function useRail({ id, session, night, connected, queue, bar = 52 }: { id: string; bar?: number; session: Waits; night: Night; connected: boolean; queue: ReactNode }) {
   const { question, approval, bars, asking } = useWaiting(id, session?.approvals, session?.questions);
   const workers = useLiveWork(id);
-  const notices = useNotices(id, connected);
   const rail = [
     ...bars,
     workers.length > 0 ? <LiveWork key="workers" id={id} workers={workers} /> : null,
     night.now?.state === "night" ? <OvernightStrip key="night" night={night} connected={connected} /> : null,
-    ...notices.map((notice) => <NoticeRow key={notice.id} notice={notice} />),
     queue,
     night.now?.state === "asking" && asking ? <Text key="starts" style={{ fontSize: 13, color: color.mutedForeground, paddingHorizontal: space(4), paddingVertical: space(2) }}>{NIGHT_WORDS.starts}</Text> : null,
   ].filter(Boolean);
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  // The keyboard lifts the composer by its height less Thread's useLift; the bar is Thread's 52 under the inset.
+  // The keyboard lifts the composer by its height less Thread's useLift; the bar is below the inset.
   const keyboard = useKeyboardState((now) => (now.isVisible ? now.height - Math.max(0, insets.bottom - 8) : 0));
-  const available = Math.max(0, height - insets.top - 52 - keyboard - 12);
+  const available = Math.max(0, height - insets.top - bar - keyboard - 12);
   const cardCap = keyboard ? available : Math.min(available, Math.round(height * 0.72));
   const cards = question || approval ? <CardSurface maxHeight={cardCap}>{question ?? approval}</CardSurface> : null;
   return { rail, cards, cap: cards ? { maxHeight: available } : undefined };

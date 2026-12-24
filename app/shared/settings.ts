@@ -3,6 +3,33 @@
 
 import { hhmm } from "./words";
 
+/**
+ * What Rust last said (`base`) with the changes still on their way on top, oldest first: each is shown at once, and a
+ * refused one drops only itself [D30]. Save them one at a time, so Rust's replies come in order.
+ */
+export function changesOver<T>(base: { get: () => T; set: (value: T) => void }, show: (value: T) => void) {
+  const going: ((was: T) => T)[] = [];
+  const now = () => going.reduce((all, change) => change(all), base.get());
+  return {
+    now,
+    busy: () => going.length > 0,
+    land(value: T) {
+      base.set(value);
+      show(now());
+    },
+    /** Gives what settles it: whether it was taken, and what Rust then said, where it says it whole. */
+    add(change: (was: T) => T) {
+      going.push(change);
+      show(now());
+      return (ok: boolean, value = change(base.get())) => {
+        going.splice(going.indexOf(change), 1);
+        if (ok) base.set(value);
+        show(now());
+      };
+    },
+  };
+}
+
 /** The app's settings as Rust keeps them, each with Rust's default [D71, D2004]. */
 export type Settings = {
   default_level: "ask" | "auto" | "full";
@@ -91,6 +118,8 @@ export const CHAT_LAYOUTS: readonly { value: Settings["message_layout"]; label: 
   { value: "bubbles", label: "Bubbles" },
   { value: "stacked", label: "Stacked" },
 ];
+/** Bubbles or Stacked: the thread's width and its messages in one save, so a failure never leaves them apart [D914, D915]. */
+export const chatLayout = (mode: Settings["message_layout"]): Partial<Settings> => ({ thread_width: mode === "bubbles" ? "centered" : "full", message_layout: mode });
 
 export const KEEP_AWAKE: readonly { value: Settings["awake"]; label: string; hint: string }[] = [
   { value: "off", label: "Off", hint: "The computer sleeps as it normally would" },
@@ -271,6 +300,9 @@ export const otherBrowser = (feature?: string | null) =>
   feature === "browser"
     ? { text: "Agents can open web pages in Brigadier's own browser, beside the chat.", feature, label: "Use Brigadier's browser" }
     : { text: COMPUTER_USE_ROWS.browser.label, feature: "browser-import", label: COMPUTER_USE_WORDS.importSignIns };
+
+/** The Vault page's own line; `encrypted`: how, as each app can say it. */
+export const vaultLine = (encrypted: string) => `Saved logins, browser passwords and secrets, encrypted ${encrypted}. Agents fill them by reference and never see the values.`;
 
 /** The Brigadier Vault page's rows, for the page and for Settings search. */
 export const VAULT_ROWS = {

@@ -1,6 +1,8 @@
 // Rust's rewind preview as both apps read it, and the rewind's words [D384, D481].
 import { files, named, REWIND_CANT } from "../words";
+import type { Draft } from "../draft";
 import type { ComposerRow } from "./queued";
+import { startOutcome } from "./uncertain";
 
 /**
  * Rust's answer: what a restore would put back and leave alone. No paths, no file choice [D481]. `sharer`: the files
@@ -16,10 +18,26 @@ export type RewindPreview = { paths: string[]; hand: string[]; leftOut: string[]
 export const unreachable = (reply: Record<string, any>) =>
   ["closed", "disconnected", "no_host"].includes(reply.error) || /\(os error \d+\)/.test(String(reply.message ?? reply.error ?? ""));
 
+/**
+ * What came of a rewind's command. `lost`: no answer came, so it may have run; `unsure`: Rust can't tell yet. Either is
+ * asked again only under its own id, which Rust answers as already done. One that reached no computer (`offline`) is
+ * refused, unless a try before it was lost (`before`).
+ */
+export type RewindOutcome = "done" | "lost" | "unsure" | "refused";
+export function rewindOutcome(reply: Record<string, any>, before = false): RewindOutcome {
+  if (reply.ok) return "done";
+  if (startOutcome(reply) === "unknown") return reply.offline && !before ? "refused" : "lost";
+  return reply.error === "uncertain" || reply.error === "unfinished" ? "unsure" : "refused";
+}
+
+/** A rewound message as the composer takes it back: a `!` command as it was typed, else its parts and its files. */
+export const messageBack = (text: string, draft?: Draft | null): Draft =>
+  draft?.shell ? { parts: [`!${draft.shell}`], attachmentIds: [] } : { parts: draft?.parts ?? [text], attachmentIds: draft?.attachmentIds ?? [] };
+
 /** Why a rewind's command was refused, or its answer lost. */
 export const why = (reply: Record<string, any>) => {
   if (reply.error === "disconnected") return "Brigadier isn't running, so the outcome isn't known yet.";
-  if (reply.error === "uncertain" || reply.error === "unfinished") return "Rewind couldn't be confirmed yet. Try again to check.";
+  if (reply.error === "uncertain" || reply.error === "unfinished") return REWIND_WORDS.unsure;
   if (reply.error === "no_host") return "This chat isn't reachable right now. Try again.";
   const message = String(reply.message ?? reply.error ?? "Refused");
   return unreachable(reply) ? "Rewind isn't available right now. Try again." : message;
@@ -60,6 +78,8 @@ export const REWIND_WORDS = {
   sharer: (name: string | undefined, now: boolean) => `Files stay: ${name ?? "another chat"} ${now ? "is working in this folder now" : "was working in this folder during this turn"}.`,
   redo: "Redo file changes",
   puttingBack: "Putting the agent's changes back…",
+  unsure: "Rewind couldn't be confirmed yet. Try again to check.",
+  unconfirmed: "Rewind not confirmed yet. It’s checked once Brigadier reconnects.",
 };
 
 /** What stays as it is, a line each: edited since, too big to keep, nested repositories, repos with no snapshot. */

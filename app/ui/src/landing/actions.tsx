@@ -18,30 +18,18 @@ import { Note } from "../panel/source/rows";
 import { SelectTrigger } from "../components/select";
 import { SearchField } from "../settings/archived-toolbar";
 import { useSecond } from "../thread/words";
-import { type Found, lasted, Ref, type Run, RunPage, StateIcon, duration, plural, useRerun, useSend, type Workflow } from "./action-run";
+import { began, choices, duration, type Found, FRESH_MS, lasted, named, plural, type Run, STATUSES, withWord, wordOf, type Workflow } from "../../../shared/actions";
+import { Ref, RunPage, StateIcon, useRerun, useSend } from "./action-run";
 import { useHost } from "./host";
 import { Sparkles } from "./icons";
 import { CheckAgain } from "./pr-parts";
-import { ago, FRESH_MS } from "./pr-words";
+import { ago } from "./pr-words";
 
 /*
  * The Actions tab [D264]: GitHub's All workflows page from our kit, then a run's page in the same tab, without the
  * job graph. Rust reads and keeps it all (`host <id> runs|run|job-log|rerun`); this draws it. Each view paints its last
  * read at once and reads again when older than the watch's quickest pace, and on Check again [D207, D208].
  */
-
-const STATUSES = [
-  ["queued", "Queued"],
-  ["in_progress", "In progress"],
-  ["waiting", "Waiting"],
-  ["success", "Success"],
-  ["failure", "Failure"],
-  ["cancelled", "Cancelled"],
-  ["skipped", "Skipped"],
-  ["action_required", "Action required"],
-  ["timed_out", "Timed out"],
-].map(([value, label]) => ({ value: `is:${value}`, label }));
-
 
 /** One of the bar's menus: its pill, then its choices; a pick puts its word in the query. */
 function Filter({ label, value, choices, onPick }: { label: string; value?: string; choices: { value: string; label: string }[]; onPick: (word: string) => void }) {
@@ -68,43 +56,20 @@ function Filter({ label, value, choices, onPick }: { label: string; value?: stri
   );
 }
 
-/** The query's words, a quoted one ("Bump Go") whole, as Rust reads them. */
-const tokens = (query: string) => query.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
-const keyOf = (word: string) => word.split(":")[0].replace(/^status$/, "is");
-const wordOf = (query: string, key: string) => tokens(query).find((w) => keyOf(w) === key);
-/** The query with `word` in place of the one of its kind; picking the one already there takes it away. */
-const withWord = (query: string, word: string) => {
-  const rest = tokens(query).filter((w) => keyOf(w) !== keyOf(word));
-  return (wordOf(query, keyOf(word)) === word ? rest : [...rest, word]).join(" ");
-};
-const named = (name: string) => `workflow:${/\s/.test(name) ? `"${name}"` : name}`;
-
-/** "Commit 3d5a9e3 pushed by ana", "Pull request #12 by ana", "Scheduled", as GitHub's runs list says how each began. */
+/** How a run began, its pull request a link. */
 function How({ owner, run }: { owner: string; run: Run }) {
-  const by = run.actor ? ` by ${run.actor}` : "";
-  if (run.event === "push")
-    return (
-      <>
-        Commit {run.sha.slice(0, 7)} pushed{by}
-      </>
-    );
-  if (run.event === "schedule") return <>Scheduled</>;
-  if (run.event === "workflow_dispatch") return <>Manually run{by}</>;
-  if (run.event.startsWith("pull_request"))
-    return (
-      <>
-        Pull request{" "}
-        {run.pr !== null && (
-          <button type="button" className="cursor-pointer text-link hover:underline focus-visible:focus-ring" onClick={() => openPr(owner, { url: run.url.replace(/\/actions\/.*$/, `/pull/${run.pr}`) })}>
-            #{run.pr}
-          </button>
-        )}
-        {by}
-      </>
-    );
+  const { how, pr, by } = began(run);
   return (
     <>
-      {run.event.replaceAll("_", " ")}
+      {how}
+      {pr !== null && (
+        <>
+          {" "}
+          <button type="button" className="cursor-pointer text-link hover:underline focus-visible:focus-ring" onClick={() => openPr(owner, { url: run.url.replace(/\/actions\/.*$/, `/pull/${pr}`) })}>
+            #{pr}
+          </button>
+        </>
+      )}
       {by}
     </>
   );
@@ -232,13 +197,6 @@ function RunList({ owner, hidden, onOpen }: { owner: string; hidden: boolean; on
   const error = found?.error ?? failed;
   // A search on one workflow is that workflow's view, as GitHub's.
   const flow = workflows?.find((w) => named(w.name) === wordOf(query, "workflow"));
-  // Filters offer what the reads held: every event, branch and actor seen in them.
-  const seen = (pick: (run: Run) => string | null) => [...new Set(Object.values(reads).flatMap((f) => f?.runs.map(pick) ?? []))].filter((v): v is string => !!v).sort();
-  const choices = (key: string, values: string[]) =>
-    values.map((v) => ({
-      value: `${key}:${/\s/.test(v) ? `"${v}"` : v}`,
-      label: v,
-    }));
   const refine = (word: string) => search(withWord(query, word));
   const { dialog, rerun } = useRerun(owner, () => read([query]));
 
@@ -288,29 +246,20 @@ function RunList({ owner, hidden, onOpen }: { owner: string; hidden: boolean; on
             <Filter
               label="Event"
               value={wordOf(query, "event")}
-              choices={choices(
-                "event",
-                seen((r) => r.event),
-              )}
+              choices={choices(reads, "event")}
               onPick={refine}
             />
             <Filter label="Status" value={wordOf(query, "is")} choices={STATUSES} onPick={refine} />
             <Filter
               label="Branch"
               value={wordOf(query, "branch")}
-              choices={choices(
-                "branch",
-                seen((r) => r.branch),
-              )}
+              choices={choices(reads, "branch")}
               onPick={refine}
             />
             <Filter
               label="Actor"
               value={wordOf(query, "actor")}
-              choices={choices(
-                "actor",
-                seen((r) => r.actor),
-              )}
+              choices={choices(reads, "actor")}
               onPick={refine}
             />
           </li>

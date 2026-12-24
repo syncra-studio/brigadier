@@ -1,5 +1,5 @@
 //! `schedule [list | add <json> [--after <id>] | edit <id> <json> | on|off|archive|unarchive|run <id>
-//! | holds <id> | delete <id> [--chats [--unmerged <chat>]…]]`:
+//! | next <when json> | holds <id> | delete <id> [--chats [--unmerged <chat>]…]]`:
 //! scheduled chats, each a saved New chat and a time, kept in `schedules.json` in the data folder
 //! across every project. The daemon's pass starts each one due as an ordinary new session, or as
 //! the next message of the one chat its runs share, so every agent works. Times are the computer's local time. Every change
@@ -305,6 +305,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             .into_iter()
             .find(|s| args.get(2) == Some(&s.id));
         return Ok(json!({"ok": true, "chats": s.map_or(vec![], |s| holds::holds(data, &s))}));
+    }
+    // When one not saved yet would first run, for the form.
+    if cmd == "next" {
+        let when = serde_json::from_str(arg(args, 2)?)
+            .map_err(|e| io::Error::other(format!("bad when: {e}")))?;
+        return Ok(json!({"ok": true, "next": next_after(&check_when(when)?, now)}));
     }
     let (mut repick, mut gone) = (None, None);
     change(data, |saved| {

@@ -35,32 +35,43 @@ export const sendOp = (id: string, text: string, cid: string, how: { parts?: str
  * again); `sendFailed`: a send refused, or (`queued`) queued by Rust, so the thread gives up the space it kept for it; `told`, where
  * the app has toasts: another CLI's own command refused, said there, not under the field [D175, D388].
  */
-export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, sendFailed, told }: { connection: () => unknown; sendFailed: (cid: string, queued?: boolean) => void; told?: (why: string) => void }) {
+export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, offline, sendFailed, told }: { connection: () => unknown; offline?: () => string | undefined; sendFailed: (cid: string, queued?: boolean) => void; told?: (why: string) => void }) {
   const { forget, keepGoing, keptOf, markGoing, tellDrops, keptChipsBack } = uncertain;
   const { resyncDraft, takeBack } = drafts;
   // The connection each message went on, or was last handed over on: only a later one hands it to Rust again.
   const asked = new Map<string, unknown>();
+  // A runner can wait through sign-in or be recovering its reply on the new connection.
+  // Never let a simultaneous draft adoption mark that message unconfirmed.
+  const pending = new Set<string>();
 
   /** A runner's `offline` reply asked no host: one that may have reached one before stays uncertain, never sent by itself [D98]. */
   const away = (entry: Going, reply: Record<string, any>): Partial<Going> => (reply.offline && !entry.reached ? { offline: true, reached: false } : {});
 
   /** Message `entry` kept here as it goes on this connection, before the field empties. */
   function keep(id: string, entry: Going): Going {
+    // Save the delivery decision before any await. The phone can close during sign-in.
+    const stuck = !entry.reached && offline?.();
+    if (stuck) return keepGoing(id, { ...entry, offline: true, reached: false, stuck });
+    pending.add(entry.cid);
     asked.set(entry.cid, connection());
     return keepGoing(id, entry);
   }
 
   /** Message `entry` goes: kept here first, so a reload loses nothing, then run with the draft it came from and the field's revision then. */
   function go(run: Runner, id: string, entry: Going, rev: number | null): Promise<void> {
-    keep(id, { ...entry, rev });
+    if (keep(id, { ...entry, rev }).offline) return Promise.resolve();
     return run([...entry.op, ...(entry.peer ? [] : draftArgs(entry.draft, rev))]).then(
       (reply) => answered(run, id, entry, reply),
-      (cause) => markGoing(id, entry.cid, { stuck: String(cause) }),
+      (cause) => {
+        pending.delete(entry.cid);
+        markGoing(id, entry.cid, { stuck: String(cause) });
+      },
     );
   }
 
   /** What Rust's reply says of message `entry`: given back into the draft, gone where it went, or held by Rust's book unsettled; no reply, it stays kept here. */
   function answered(run: Runner, id: string, entry: Going, reply: Record<string, any>): void {
+    pending.delete(entry.cid);
     if (entry.kind === "send" && !reply.ok) sendFailed(entry.cid);
     if (reply.offline) return markGoing(id, entry.cid, { stuck: failure(reply), ...away(entry, reply) });
     if (reply.given_back) {
@@ -99,11 +110,13 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
 
   /** Try again or Add again: Rust runs the message's own command again under its id (`retry`), once its book has it. */
   async function again(run: Runner, id: string, entry: Going): Promise<void> {
+    if (entry.offline && offline?.()) return;
     // Sent again now: its bubble's time and its row's place are this try's, not the failed one's.
     // One Rust's book gave back at a start has no time yet: a send's is this click's all the same.
     const at = entry.kind === "send" ? Date.now() : entry.at;
-    markGoing(id, entry.cid, { stuck: undefined, offline: undefined, at });
-    if (entry.peer) return go(run, id, { ...entry, stuck: undefined, at }, null);
+    const retry = { stuck: undefined, offline: undefined, at };
+    if (entry.peer) return go(run, id, { ...entry, ...retry }, null);
+    markGoing(id, entry.cid, retry);
     const adopted = entry.booked ? { kept: true } : await adopt(run, id, entry, true);
     // Whether it reached its agent is what Rust's book just said, not what the app thought before.
     if (adopted.kept) return answered(run, id, { ...(keptOf(id, entry.cid) ?? entry), booked: true }, await run(["draft", id, "retry", entry.cid]));
@@ -135,6 +148,7 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
   function handOver(run: Runner, id: string, mine: readonly Going[], on: unknown): void {
     // One sent with no connection is `deliver`'s.
     for (const each of mine.filter((one) => (!one.booked || one.removing) && !(one.offline && !one.removing) && asked.get(one.cid) !== on)) {
+      if (pending.has(each.cid) && !each.removing) continue;
       asked.set(each.cid, on);
       if (each.peer && !each.removing) {
         if (each.stuck === undefined) markGoing(id, each.cid, { stuck: UNCONFIRMED });

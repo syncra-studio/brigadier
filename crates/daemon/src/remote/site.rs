@@ -1,7 +1,5 @@
-//! A mockup's page on the phone, live [D5, D9, D12, D16]: the phone's mockup viewer reaches the
-//! pages its record names through this stream, as a preview tunnel does; a session's other pages
-//! it watches live in their tabs on the computer instead (screen.rs) [w08]. `run ["site", <session>,
-//! <port>]` (power "site", Live tabs, every paired phone's [D55]) adds that port to this stream's grant; under it the phone
+//! The phone watches a local page in its tab on the computer (screen.rs). A mockup's page comes
+//! as an attachment (files.rs). No port is listed for a new tunnel grant. Under a grant, the phone
 //! opens TCP connections, each naming its port (`tcp_open {cid, port}`), writes (`tcp {cid, d}`),
 //! acks what it took (`tcp_ack {cid, n}`) and closes them (`tcp_close {cid}`). The daemon connects
 //! only to loopback on a granted port and sends what it reads as `{tcp: cid, n, z|d}` (`n` bytes,
@@ -71,14 +69,19 @@ impl Drop for Conn {
 /// reach [phone D70].
 const PHONE_TAB: &str = "phone-";
 
-/// Mockup HTML pages are now served directly via `mockup <session> page <mid> <key>`, not TCP proxying.
+/// Mockup HTML pages come through `attachment` now.
 fn listed(_cx: &Ctx, _owner: &str, _port: u16) -> bool {
     false
 }
 
-/// A plain http address on a loopback name the tunnel reaches, and its port.
-fn local(url: &str) -> Option<u16> {
-    let origin = url.strip_prefix("http://")?.split(['/', '?', '#']).next()?;
+/// A local development URL the phone opens in the desktop browser (shared/browser.ts).
+/// This never grants a connection to its port.
+fn local(url: &str) -> Option<()> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let origin = rest.split(['/', '?', '#']).next()?;
     // Only a plain host and port: a browser reads `\` as `/`, so `a.com\@x.localhost` is a.com.
     let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
     if url.contains('\\') || !origin.chars().all(plain) {
@@ -89,13 +92,13 @@ fn local(url: &str) -> Option<u16> {
         _ => origin,
     }
     .to_ascii_lowercase();
-    // Only names `connect` reaches: 127.0.0.2 would be another server than 127.0.0.1's on that port.
     let named = host == "localhost"
         || host.ends_with(".localhost")
-        || host == "127.0.0.1"
+        || host.ends_with(".test")
+        || host.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
         || host == "[::1]"
         || host == "0.0.0.0";
-    named.then(|| port_of(origin)).flatten()
+    (named && port_of(origin).is_some()).then_some(())
 }
 
 /// An http origin's port; with none (`localhost`, `[::1]`), HTTP's 80.

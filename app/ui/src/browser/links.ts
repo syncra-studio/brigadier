@@ -12,18 +12,9 @@ import { HOME, openTab } from "../shell/tab-store";
 
 const MAC = window.brigadier?.platform === "darwin";
 
+import { localUrl } from "../../../shared/browser";
 import { isPrUrl } from "../../../shared/prs";
-import { isLocalHost } from "./address";
 import { openPeek } from "./peek";
-
-/** Hosts a local development server answers on: loopback addresses, `*.localhost`, and `*.test`. */
-function localUrl(url: string): boolean {
-  try {
-    return isLocalHost(new URL(url).hostname.toLowerCase());
-  } catch {
-    return false;
-  }
-}
 
 /** The click asked for the other place: ⌘ on a Mac, Ctrl elsewhere. */
 export const swapped = (event: { metaKey: boolean; ctrlKey: boolean }): boolean => (MAC ? event.metaKey : event.ctrlKey);

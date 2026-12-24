@@ -483,11 +483,11 @@ export const plural = (count: number, one: string, many = `${one}s`) => `${count
 export const REVIEW_SCOPES = { last: "Last turn", uncommitted: "Uncommitted changes", staged: "Staged Changes", unstaged: "Changes" } as const;
 export const branchSince = (base: string | null) => `Branch since ${base ?? "base"}`;
 
-/** Last turn or a night with nothing to compare: Rust's reason in words (D30). */
+/** A review with nothing to compare: Rust's reason in words (D30). */
 export const NO_TURN_WORDS = {
   noNight: "This night's start or end wasn't captured, so there's nothing to compare.",
   noProject: "This chat has no project folder, so there's no turn's files to show.",
-  notGit: "This folder isn't a git checkout, so Review can't show the last turn.",
+  notGit: "This folder isn't a git repository, so there are no changes to show.",
   noTurn: "No turn yet. What the next one changes shows here.",
   midTurn: "The last message was sent while a turn ran, so it has no capture of its own.",
   noSnapshot: "The last turn's start wasn't captured, so there's nothing to compare.",
@@ -497,4 +497,4 @@ export const NO_TURN_WORDS = {
 export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "This kind of file has no lines to compare", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
 export const couldntReadDiff = (error: string) => `Couldn't read this diff: ${error}`;
 /** A row from a computer yet to update, which sends no words for it. */
-export const OLD_WIDGET = "An old widget was here.";
+export const OLD_WIDGET = "Update Brigadier on your computer to see this widget.";

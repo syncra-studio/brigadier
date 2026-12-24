@@ -12,14 +12,14 @@ function clearWatch(tab: string, token: unknown): void {
   stopTabAudio(tab, token);
   if (watches.get(tab) === token) {
     watches.delete(tab);
-    setPageAwake(tab, false);
+    setPageAwake(tab, false, "phone");
   }
 }
 
 export async function screenCall(owner: string, op: Record<string, any>, take: (tab: string) => void): Promise<object> {
   if (op.op === "screen_watch") {
     watches.set(op.tab, op.token);
-    setPageAwake(op.tab, true);
+    setPageAwake(op.tab, true, "phone");
   }
   if (op.op === "screen_stop") {
     clearWatch(op.tab, op.token);
@@ -40,9 +40,9 @@ export async function screenCall(owner: string, op: Record<string, any>, take: (
     if (!pageReady(tab.id)) {
       if (op.op !== "screen_watch") throw new Error("This live view ended.");
       await openPage(owner, tab.id, browserPage(tab.id)?.url || tab.target || "about:blank", { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
-      setPageAwake(tab.id, true);
     }
     if (!current()) throw new Error("This live view ended.");
+    if (op.op === "screen_watch") setPageAwake(tab.id, true, "phone");
     if (op.op === "screen_mute") return muteTabAudio(op.tab, op.token, op.muted === true, agentPage(tab.id).guest);
     if (op.op === "screen_take" || op.op === "screen_give") {
       if (op.op === "screen_take") { take(tab.id); await window.brigadierShell.agent({ call: "release", guest: agentPage(tab.id).guest }); }
@@ -51,7 +51,7 @@ export async function screenCall(owner: string, op: Record<string, any>, take: (
       return { ok: true };
     }
     const { guest, element } = agentPage(tab.id);
-    if (op.op === "screen_watch") startTabAudio(op.tab, op.token, guest);
+    if (op.op === "screen_watch") startTabAudio(op.tab, op.token, guest, op.maxWidth === 780);
     if (op.op === "screen_input") {
       if (tab.driver) throw new Error("Take over this tab first.");
       if (userComposing()) throw new Error("The computer’s keyboard is composing text. Try again in a moment.");

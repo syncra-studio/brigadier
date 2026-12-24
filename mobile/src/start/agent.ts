@@ -1,10 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { accountId, type Agent, effectiveAccount, hasRoom, providerHasRoom, type SwitchAgent } from "../../../app/shared/accounts";
+import { accountId, type Agent, effectiveAccount, type SwitchAgent } from "../../../app/shared/accounts";
 import { projectAgentChoices } from "../../../app/shared/projects";
 import type { Project } from "../../../app/shared/rows";
 import type { PermissionLevel } from "../../../app/shared/session/composer";
 import { asGroups, type ModelChoice, type ModelGroup, type ModelRow, pickArgs, samePick } from "../../../app/shared/session/model";
-import { pickedOn, startChoice } from "../../../app/shared/session/start";
+import { pickedOn, startChoice, startRoom } from "../../../app/shared/session/start";
 import type { Runner } from "../../../app/shared/session/run";
 import { cached } from "../cache";
 import { forMac } from "../compose/state";
@@ -56,20 +56,9 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
     showPick(pk, id ?? "", next);
     void run(pickArgs(id, next)).then((reply) => reply.ok || showPick(pk, id ?? ""));
   };
-  const availableProvider = switchAgents && accounts.length > 0
-    ? (provider: string) => providerHasRoom(accounts.find((each) => each.name === provider), now)
-    : undefined;
-  const rawDefaultAgent = project?.default_agent;
-  const defaultAgent = rawDefaultAgent && (!availableProvider || availableProvider(rawDefaultAgent)) ? rawDefaultAgent : undefined;
-  const rawDefaultAccount = defaultAgent ? project?.default_account ?? undefined : undefined;
-  const defaultAccount = (() => {
-    if (rawDefaultAccount === undefined || !allowAccountSwitch || !defaultAgent) return rawDefaultAccount;
-    const own = accounts.find((each) => each.name === defaultAgent);
-    const matched = own?.accounts?.list.find((each) => each.id === accountId(own, rawDefaultAccount));
-    return matched && !hasRoom(matched, now) ? undefined : rawDefaultAccount;
-  })();
+  const { available, projectLogin } = startRoom({ accounts, project, wish: picked ?? (keepsLocal ? null : saved), switchAgents, switchAccounts, now });
   const accountArgs = override?.account != null ? ["--accounts", JSON.stringify({ [override.provider]: override.account })] : [];
-  const key = JSON.stringify([id, defaultAgent, defaultAccount, accountArgs]);
+  const key = JSON.stringify([id, project?.default_agent, project?.default_account, accountArgs]);
   // Warm from cached model list immediately so New chat renders the model pill on frame 0 without waiting for RPC.
   const [listed, setListed] = useState<{ key: string; groups: LevelGroup[]; fresh: boolean } | undefined>(() => {
     const warm = (forMac().models.last() ?? cached<ModelGroup[]>(macNow(), "models")) as LevelGroup[] | null;
@@ -95,12 +84,12 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   // A saved pick is a wish, not a lock: one gone or out of room falls back to another agent, as on the desktop.
   const sameLogin = (provider: string, each: string | null | undefined) => (each == null ? each : accountId(accounts.find((agent) => agent.name === provider), each));
   const { preferred, model: choice, agent, badPick } = startChoice({
-    groups, freshOf: () => fresh, pinned: picked, saved: keepsLocal ? null : saved, project, last, sameLogin, available: availableProvider, chosen: override?.provider,
-    accountFor: (provider) => (override?.provider === provider ? (override.account ?? "") : provider === defaultAgent ? defaultAccount : undefined),
+    groups, freshOf: () => fresh, pinned: picked, saved: keepsLocal ? null : saved, project, last, sameLogin, available, chosen: override?.provider,
+    accountFor: (provider) => (override?.provider === provider ? (override.account ?? "") : projectLogin(provider)),
   });
   const found = (each: ModelChoice) => groups?.find((group) => group.provider === each.provider)?.models.find((model) => model.id === each.model);
   const account = choice?.provider === override?.provider ? override?.account ?? undefined
-    : choice?.provider === defaultAgent ? defaultAccount : undefined;
+    : choice ? projectLogin(choice.provider) : undefined;
   const model = choice ? found(choice) : undefined;
   const healthyFor = (provider: string) => {
     const sw = accounts.find((each) => each.name === provider);
@@ -108,8 +97,7 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
     return routed !== undefined ? accountId(sw, routed) : undefined;
   };
   const actual = agent?.provider === override?.provider ? override?.account
-    : agent?.provider === defaultAgent && defaultAccount !== undefined ? defaultAccount
-    : (agent ? healthyFor(agent.provider) ?? agent.account : undefined);
+    : agent ? projectLogin(agent.provider) ?? healthyFor(agent.provider) ?? agent.account : undefined;
   const label = agentOptions.find((each) => each.provider === agent?.provider && each.account === (actual ?? null))?.label;
   const blocked = (groups && preferred && !choice) || badPick
     ? "Choose an available agent and account to start this chat." : undefined;
@@ -130,7 +118,8 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const on = (provider: string) => {
     const sw = accounts.find((each) => each.name === provider);
     if (provider === override?.provider && override.account !== null) return accountId(sw, override.account);
-    if (provider === defaultAgent && defaultAccount !== undefined) return accountId(sw, defaultAccount);
+    const own = projectLogin(provider);
+    if (own !== undefined) return accountId(sw, own);
     return healthyFor(provider) ?? (provider === agent?.provider ? accountId(sw, agent.account ?? "") : undefined);
   };
 

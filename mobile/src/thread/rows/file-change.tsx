@@ -5,6 +5,7 @@ import type { PendingApproval } from "../../../../app/shared/cards";
 import type { FileChange, Item, Progress } from "../../../../app/shared/thread";
 import { diffShown, fileChangeRowWords, fileName } from "../../../../app/shared/thread-rows";
 import { lists } from "../../mac/mac";
+import { useWash, type Wash, washEach } from "../Find";
 import { useThreadSession } from "../session-context";
 import { sheet } from "../../sheets/open";
 import { color, mono, radius, space, text } from "../../theme";
@@ -20,10 +21,11 @@ function useReview() {
 }
 
 export function FileChangeItem({ item }: { item: Extract<Item, { kind: "fileChange" }> }) {
+  const washes = washEach(item.changes.map((change) => change.path), useWash(item.id));
   return (
     <View style={{ gap: space(1) }}>
       {item.changes.map((change, at) => (
-        <FileChangeRow key={at} keep={`${item.id}:${at}`} change={change} progress={item.progress} approval={at === 0 ? item.approval : undefined} />
+        <FileChangeRow key={at} wash={washes[at]!} keep={`${item.id}:${at}`} change={change} progress={item.progress} approval={at === 0 ? item.approval : undefined} />
       ))}
     </View>
   );
@@ -33,14 +35,14 @@ export function FileChangeItem({ item }: { item: Extract<Item, { kind: "fileChan
  * One changed file: "Edited blocks.ts", then its counts (+7 −2, green and red) and a red dot for a deleted file. A
  * finished one opens to its diff. A declined change reads "Rejected".
  */
-function FileChangeRow({ keep, change, progress, approval }: { keep: string; change: FileChange; progress: Progress; approval?: PendingApproval }) {
+function FileChangeRow({ keep, wash, change, progress, approval }: { keep: string; wash: Wash | null; change: FileChange; progress: Progress; approval?: PendingApproval }) {
   const { added, removed } = change;
   const review = useReview();
   const { live, verb, what } = fileChangeRowWords(change, progress);
   const head = (
     <>
       <StepIcon kind="edit" />
-      <Words verb={verb} object={what} live={progress === "running"} />
+      <Words verb={verb} object={what} live={progress === "running"} wash={wash} />
     </>
   );
   if (live) return <Line>{head}</Line>;

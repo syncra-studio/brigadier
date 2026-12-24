@@ -10,17 +10,18 @@ use super::allow::{Ctx, REFUSED, plain};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use brigadier_core::draw;
-use brigadier_core::message::{is_image, notes};
+use brigadier_core::message::{MAX_BYTES, is_image, notes};
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-const PIECE: u64 = 256 << 10;
-/// `MAX_BYTES` (`crates/core/src/message.rs`).
-const MOST: u64 = 10 << 20;
+// A reply goes out in one turn. At 1 Mbit/s, 48 KiB becomes half a second of base64.
+pub(super) fn piece_size(relay: bool) -> u64 {
+    if relay { 48 << 10 } else { 256 << 10 }
+}
 
-pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
+pub(super) fn attachment(cx: &Ctx, req: &Value, limit: u64) -> Value {
     let allowed = ["id", "op", "owner", "attachment", "offset", "sentRaster"];
     let fields = req.as_object().into_iter().flat_map(|m| m.keys());
     if fields.into_iter().any(|k| !allowed.contains(&k.as_str())) {
@@ -83,7 +84,7 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
     };
     let page = design_page(id).filter(|_| !sent_raster && !owner.starts_with('@'));
     // A design's page has no size it's refused at.
-    let most = if page.is_some() { u64::MAX } else { MOST };
+    let most = if page.is_some() { u64::MAX } else { MAX_BYTES };
     let found = found.or_else(|| {
         let path = data.join("sessions").join(owner).join(page?);
         Some(path).filter(|p| unlinked(&data, p))
@@ -91,7 +92,7 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
     let Some(path) = found else {
         return json!({"ok": false, "error": "not_found"});
     };
-    match piece(&path, offset, most) {
+    match piece(&path, offset, most, limit) {
         Ok((size, bytes)) => {
             json!({"ok": true, "name": path.file_name().map(|n| n.to_string_lossy()),
             "size": size, "offset": offset, "data": B64.encode(&bytes),
@@ -121,7 +122,7 @@ fn unlinked(data: &Path, path: &Path) -> bool {
     }) && fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
-fn piece(path: &PathBuf, offset: u64, most: u64) -> std::io::Result<(u64, Vec<u8>)> {
+fn piece(path: &Path, offset: u64, most: u64, limit: u64) -> std::io::Result<(u64, Vec<u8>)> {
     // Its last part a link swapped in since the check: not opened (a note's chat writes there).
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -151,6 +152,6 @@ fn piece(path: &PathBuf, offset: u64, most: u64) -> std::io::Result<(u64, Vec<u8
     }
     file.seek(SeekFrom::Start(offset.min(size)))?;
     let mut bytes = vec![];
-    file.take(PIECE).read_to_end(&mut bytes)?;
+    file.take(limit).read_to_end(&mut bytes)?;
     Ok((size, bytes))
 }

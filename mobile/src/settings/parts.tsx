@@ -3,20 +3,21 @@
 // sheet's bar, inset-grouped sections (a bold heading over a rounded group of rows, a grey footer under it), a row's
 // label and line with its control at the end. A choice is iOS's own menu picker; a switch the kit's, as buttons are
 // [D77]; a change is signed with no prompt, through `<Confirm>` first only where the desktop asks.
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { disabled as off, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { type HostInstance, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
 import { Card, Heading, Hero, Input, Switch, TopFade } from "../kit";
 import { useActiveGround } from "../lists/ground";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight } from "../../../app/ui/src/icons";
 import type { Frame } from "../../../app/shared/client";
-import type { Settings } from "../../../app/shared/settings";
+import { changesOver, type Settings } from "../../../app/shared/settings";
+import { store } from "../../../app/shared/store";
 import { macNow } from "../link";
-import { readOrder, settings } from "./state";
+import { readOrder, settingsOf } from "./state";
 import { type Limit, usageTone } from "../../../app/shared/accounts";
 import { signed } from "../act/act";
 import { Confirm } from "../act/Confirm";
@@ -33,6 +34,11 @@ export const PageTitle = createContext<(title: string) => void>(() => {});
 /** A page pushed under the stack's own bar (Settings), not in a sheet under `SheetBar` [phone-polish D44]. */
 export const Pushed = createContext(false);
 
+/** The row Settings search opens a page at, by its label. */
+export const Found = createContext<string | undefined>(undefined);
+/** Brings that row to the page's middle, once. */
+const Bring = createContext<((row: HostInstance) => void) | undefined>(undefined);
+
 /** `scroll` false holds the page still, as while a row is dragged. `hero`: the page's top as a card, the pairing stills'
  * look, its line and actions in it [D122]. `foot`: what sits at the screen's bottom, after the rows once they fill it. */
 export function Page({ title, line, actions, hero, foot, scroll = true, children }: { title: string; line?: string; actions?: ReactNode; hero?: { art?: ReactNode; title?: string; live?: ReactNode }; foot?: ReactNode; scroll?: boolean; children: ReactNode }) {
@@ -41,22 +47,31 @@ export function Page({ title, line, actions, hero, foot, scroll = true, children
   const pushed = useContext(Pushed);
   const ground = useActiveGround();
   useLayoutEffect(() => setTitle(title), [setTitle, title]);
+  const scroller = useRef<ScrollViewInstance>(null);
+  const brought = useRef(false);
+  const bring = useCallback((row: HostInstance) => {
+    if (brought.current) return;
+    brought.current = true;
+    const view = scroller.current;
+    requestAnimationFrame(() => view?.measureInWindow((_x, _y, _w, tall) => view.getInnerViewRef()?.measureInWindow((_ix, start, _iw, all) => row.measureInWindow((_rx, y, _rw, h) => view.scrollTo({ y: Math.max(0, Math.min(all - tall, y - start - (tall - h) / 2)), animated: false })))));
+  }, []);
   // Rows scroll on under the floating bar, which they start just under, with no band, and fade out under it as the thread's
   // do [D52 D77 D91 D165]. The ScrollView is the screen's first native view, the ground its own, so react-native-screens
   // finds it to hide iOS's edge effect [D91].
   return (
     <>
-      <ScrollView style={[st.page, ground.style]} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroller} style={[st.page, ground.style]} scrollEnabled={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={[st.column, pushed && { paddingTop: top + 52 }]} keyboardShouldPersistTaps="handled">
         {hero ? <Hero {...hero} line={line}>{actions}</Hero> : line || actions ? (
           <View style={st.header}>
             <Text style={st.pageLine}>{line}</Text>
             {actions}
           </View>
         ) : null}
-        {children}
+        <Bring.Provider value={bring}>{children}</Bring.Provider>
         {foot ? <View style={st.foot}>{foot}</View> : null}
       </ScrollView>
-      {pushed ? <TopFade top={top} head={top + 52} bg={ground.top} /> : null}
+      {/* Whole behind the title too, and gone by the first row's start, so no row reads through the bar. */}
+      {pushed ? <TopFade top={top + 36} head={top + 36} bg={ground.top} /> : null}
     </>
   );
 }
@@ -85,8 +100,11 @@ export const Chevron = () => <ChevronRight width={14} height={14} color={color.f
 export function Row({ label, line, error, icon, children, below }: { label: string; line?: string | null; error?: string | null; icon?: ReactNode; children?: ReactNode; below?: ReactNode }) {
   // The words' share grows with the text size, so a large one puts the control under them.
   const words = { minWidth: `${Math.min(100, 45 * useWindowDimensions().fontScale)}%` } as const;
+  const found = useContext(Found);
+  const bring = useContext(Bring);
+  const box = useRef<HostInstance>(null);
   return (
-    <View style={st.rowBox}>
+    <View ref={box} onLayout={found === label ? () => box.current && bring?.(box.current) : undefined} style={st.rowBox}>
       <View style={st.row}>
         {icon}
         <View style={[st.rowText, words]}>
@@ -115,6 +133,8 @@ export function Choice<V extends string>({ label, value, options, disabled, onCh
   );
 }
 
+// One shown change at a time on each computer, so its replies come in the order they were made.
+const saving = new Map<string, Promise<unknown>>();
 /**
  * A page's changes: `ask` signs one (after its sheet, if it has `confirm`); taken, `onDone` gets the Mac's reply, else
  * the row that asked keeps why under it (`failed[key]`). `now`, for one with no sheet, shows it at once and gives what
@@ -128,8 +148,12 @@ export function useChanges() {
   const ask = (key: string, power: Power, onDone?: (reply: Frame) => void, now?: () => (ok: boolean) => void) => {
     setFailed(({ [key]: _, ...rest }) => rest);
     if (power.confirm) return setAsked({ key, power, onDone });
+    const pk = macNow();
     const settle = now?.();
-    void signed(power.args).then((reply) => (settle?.(Boolean(reply.ok)), took(key, reply, onDone)));
+    const send = () => signed(power.args, undefined, pk);
+    const sent = settle ? (saving.get(pk) ?? Promise.resolve()).then(send) : send();
+    if (settle) saving.set(pk, sent);
+    void sent.then((reply) => (settle?.(Boolean(reply.ok)), took(key, reply, onDone)));
   };
   const sheet = asked && (
     <Confirm
@@ -143,34 +167,31 @@ export function useChanges() {
   return { ask, failed, sheet };
 }
 
-// Changes on their way by what they change: the value last taken there, and how many are still going.
-const going = new Map<string, { base: unknown; n: number }>();
-/** A settings read returns all keys, so wait for any optimistic setting on this computer to settle. */
-export const settingsPending = (pk: string) => [...going.keys()].some((id) => id.startsWith(`${pk}\nsettings:`));
+// Changes on their way, by what they change.
+const going = new Map<string, ReturnType<typeof changesOver<any>>>();
 /**
  * Computer `pk`'s `what` shows `value` at once through `write` (a read asked before never putting the old one back);
- * refused, it shows the value last taken, not one shown since; on another computer by then, nothing [D98].
+ * refused, it shows the value last taken, or one chosen since; on another computer by then, nothing [D98].
  */
 export function shown<T>(pk: string, what: string, read: () => T, write: (value: T) => void, value: T) {
   const id = `${pk}\n${what}`;
-  const now = going.get(id) ?? { base: read(), n: 0 };
-  going.set(id, { ...now, n: now.n + 1 });
-  write(value);
+  const at = going.get(id) ?? changesOver(store(read()), (to) => macNow() === pk && write(to));
+  going.set(id, at);
+  const settle = at.add(() => value);
   return (ok: boolean) => {
-    const at = going.get(id)!;
-    if (ok) at.base = value;
-    else if (macNow() === pk) write(at.base as T);
-    if (--at.n === 0) going.delete(id);
+    settle(ok);
+    if (!at.busy()) going.delete(id);
   };
 }
-/** Settings' `key` shown at once, as `shown`. */
-export const showSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => () => {
+/** Settings with `change` shown at once; a read asked before it settles never lands over it. */
+export const showSetting = (change: Partial<Settings>) => () => {
   const pk = macNow();
   readOrder(pk, "settings")();
-  return shown(pk, `settings:${String(key)}`, () => settings.get()?.[key], (to) => {
-    const was = settings.get();
-    if (was) settings.set({ ...was, [key]: to });
-  }, value);
+  const settle = settingsOf(pk).add((was) => was && { ...was, ...change });
+  return (ok: boolean) => {
+    readOrder(pk, "settings")();
+    settle(ok);
+  };
 };
 
 /** A limit's figure: its name, the share used, in the desktop's tone. */

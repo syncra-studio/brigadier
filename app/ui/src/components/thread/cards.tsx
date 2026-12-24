@@ -17,6 +17,7 @@ import { WithTip } from "./tip";
 import { ToolBox } from "./tool";
 import { COMPACTION_TIP, compactionWords, movedConnections, switchWords, UNKNOWN_STEP } from "../../../../shared/words";
 import { answersLine, answerWords, approvalWords, PARENT, questionWords } from "../../../../shared/cards";
+import { questionPairs } from "../../../../shared/cards-state";
 
 /** Hangs under a row's words on a hairline, from its icon. */
 
@@ -152,7 +153,7 @@ export function QuestionRow({
       </p>
     );
   }
-  const pairs = items.length > 0 ? items.map((item, at) => ({ text: item.text, given: answerWords(item, answers ? (answers[at] ?? null) : at === 0 ? answer : null) })) : [{ text: question, given: answer }];
+  const pairs = questionPairs(items, answers, question, answer, answerWords);
   return (
     <OpeningRow
       keep={keep}

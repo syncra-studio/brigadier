@@ -1,17 +1,18 @@
 // Answers on their way, in the store the desktop's session/decisions.tsx keeps them in: the card goes at once; a refusal
 // brings it back with its words; one the Mac took stays hidden until Rust no longer lists it. Nothing is ever resent by itself.
 import { refusalWords } from "../../../app/shared/cards";
-import { answerOf, answering, type CardAnswer, overlay as overlaid, sendAnswer, setAnswer } from "../../../app/shared/cards-state";
+import { answerOf, answering, type CardAnswer, overlay as overlaid, saidDraft, sendAnswer, setAnswer } from "../../../app/shared/cards-state";
 import type { Frame } from "../../../app/shared/client";
 import type { Session } from "../../../app/shared/thread";
 import * as Haptics from "expo-haptics";
-import { signed } from "../act/act";
-import { ask } from "../link";
+import { runOn, signed } from "../act/act";
+import { forMac } from "../compose/state";
+import { macNow } from "../link";
 
 export { answering };
 
 /** The thread with the answers on their way already in its rows, and their cards gone, as the desktop's. */
-export const overlay = (session: Session) => overlaid(session, answering.get().get(session.id));
+export const overlay = (session: Session) => overlaid(session, answering.get().get(session.id), (draft, images) => saidDraft(forMac().files.of(session.id).all, draft, images));
 
 /** Rust's refusal in words, and the phone's own two. */
 function refusal(reply: Frame): string {
@@ -25,7 +26,7 @@ function refusal(reply: Frame): string {
 /** Nothing took the answer, as its card closed first. A reply lost on the way isn't this: the answer may have been taken. */
 const closedFirst = (reply: Frame) => reply.error === "Not from the phone" || reply.error === "not_running" || (reply.error === "not_pending" && reply.why !== "uncertain");
 
-const once = (args: string[]): Promise<Frame> => ask({ op: "run", args }).catch(() => ({ ok: false, error: "closed" }));
+const once = (args: string[]): Promise<Frame> => runOn(macNow(), args);
 
 /**
  * An answer through Rust (`brigadier answer`): one-time straight through, a lasting one signed with no prompt. With

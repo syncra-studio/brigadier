@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
 import { plural, sentAt } from "../../../app/shared/words";
 import type { ComposerRow } from "../../../app/shared/session/queued";
-import { previewOf, redoneWords, rewindBlocked, rewindStays, REWIND_WORDS as W, type RewindPreview, rewoundWords, unreachable, why } from "../../../app/shared/session/rewind";
+import { messageBack, previewOf, redoneWords, rewindBlocked, rewindOutcome, rewindStays, REWIND_WORDS as W, type RewindPreview, rewoundWords, unreachable, why } from "../../../app/shared/session/rewind";
 import { DialogButton } from "../Button";
 import { forMac, newId } from "../compose/state";
 import { store } from "../../../app/shared/store";
@@ -80,16 +80,17 @@ export function Rewind({ id, cid, text, draft, lost: was, onBack, onClose }: { i
         going.current = false;
         // A try after a lost one stays unknown when refused ("queued" comes before Rust looks for it done): only an
         // answer that it went settles it.
-        const unknown = lost !== null || ["closed", "disconnected", "uncertain", "unfinished"].includes(reply.error);
+        const came = rewindOutcome(reply);
+        const unknown = lost !== null || came !== "refused";
         setLost(unknown ? restore : null);
         keepLost(op, unknown ? { mac, id, cid, op, restore, text, draft } : null);
         if (!unknown) setTries((n) => n + 1);
-        return setError(why(reply));
+        return setError(came === "refused" ? why(reply) : W.unsure);
       }
       // The message back in the composer, above what's typed there, its files with it; a `!` command's report as the
       // command. Under the dialog's one id, so it comes back once.
       keepLost(op, null);
-      drafts.takeBack(run, id, { cid: op, parts: draft?.shell ? [`!${draft.shell}`] : (draft?.parts ?? [text]), attachmentIds: draft?.shell ? [] : (draft?.attachmentIds ?? []) });
+      drafts.takeBack(run, id, { cid: op, ...messageBack(text, draft) });
       // An undo done already (its first answer lost) says no count: Redo stays offered for it.
       setDone({ words: rewoundWords(reply, restore), redo: restore && (reply.restored > 0 || reply.already === true) });
     });

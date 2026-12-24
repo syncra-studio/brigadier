@@ -1,39 +1,43 @@
 // Notices, lines across the thread, compaction and the limit's switch, after the desktop's components/thread/{body,cards,line}.tsx and accounts/limit.tsx.
 import { useNavigation } from "@react-navigation/native";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import { accountId, accountName, type SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
 import { DialogButton } from "../../Button";
 import { askModel } from "../../compose/Model";
-import { forMac, newId, wordsInto } from "../../compose/state";
+import { forMac } from "../../compose/state";
 import { settingsAsk } from "../../lists/Sessions";
 import { ProviderMark } from "../../compose/KindIcons";
-import { shownStream } from "../../link";
+import { say } from "../../lists/actions";
+import { macNow, shownStream } from "../../link";
 import { failure } from "../../../../app/shared/session/run";
 import { MODEL_WORDS } from "../../../../app/shared/session/composer";
-import { retryState } from "../../../../app/shared/thread-rows";
+import { messageBack, REWIND_WORDS } from "../../../../app/shared/session/rewind";
+import { sends as sendsIn } from "../../../../app/shared/session/sent";
+import { type Retrying, retryOf, retryState } from "../../../../app/shared/thread-rows";
 import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
 import { otherBrowser } from "../../../../app/shared/settings";
 import { SIMULATOR_WORDS } from "../../../../app/shared/device";
 import { COMPACTION_TIP, compactionWords, type Connections, FAILED_CAUSE, gainsLoses, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
-import { lists } from "../../mac/mac";
-import { useThreadSession } from "../session-context";
+import { computers, lists, thread } from "../../mac/mac";
+import { useWash, type Wash, washed } from "../Find";
+import { ThreadItems, useThreadSession } from "../session-context";
 import { color, space } from "../../theme";
 import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
 import { RaiseAction } from "./raise";
 import { Divider, ErrorState, Glyph, type IconType, Live, RowIcon, s } from "./parts";
 
 /** Something the app or agent wants seen after its icon, the desktop's NoticeRow; an error in red, announced as it comes [D120]. */
-function NoticeRow({ level, text, link }: {
-  level: "info" | "warning" | "error"; text: string; /** After its words: where it's fixed. */ link?: ReactNode;
+function NoticeRow({ level, text, wash, link }: {
+  level: "info" | "warning" | "error"; text: string; /** Find's, on them. */ wash?: Wash | null; /** After its words: where it's fixed. */ link?: ReactNode;
 }) {
   const error = level === "error";
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }} accessibilityRole={error ? "alert" : undefined}>
       <Glyph>{error ? <RowIcon icon={ExclamationMarkCircle} tint={color.destructive} /> : level === "warning" ? <RowIcon icon={Warning} tint={color.warning} /> : <RowIcon icon={Info} />}</Glyph>
-      <Text style={[s.row, s.shrink, error && { color: color.destructive }]}>{text}</Text>
+      <Text style={[s.row, s.shrink, error && { color: color.destructive }]}>{washed(text, wash)}</Text>
       {link}
     </View>
   );
@@ -43,7 +47,8 @@ const OtherBrowser = ({ text, feature, label }: ReturnType<typeof otherBrowser>)
 
 /** A notice; a failed turn's Try again as the desktop's; what isn't set up yet puts up its setup card here. */
 export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }) {
-  if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} />;
+  const wash = useWash(item.id);
+  if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} wash={wash} />;
   switch (item.reason) {
     case "blocked":
       return <Divider icon={ShieldExclamation} tip={item.text || undefined} inline>{NOTICE_WORDS.blocked}</Divider>;
@@ -59,7 +64,7 @@ export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }
       return <NoticeRow level="info" text={SIMULATOR_WORDS.outsideHint} link={<RaiseAction to={{ feature: "sim", target: item.target ?? "ios" }} label={SIMULATOR_WORDS.installExtension} />} />;
     case "sign-in":
       // A library server's is a quiet line, its Sign in the Mac's; an agent's is an error, its sign-in on Settings › Providers [D347, D381].
-      return item.plugin ? <Divider icon={Plug} after={<RaiseAction to={{ feature: "mcp", target: item.plugin }} label="Sign in" done="Signed in" />}>{item.text}</Divider> : <NoticeRow level="error" text={item.text} link={<Action label="Open Providers" onPress={() => settingsAsk.set({ at: { page: "providers" } })} />} />;
+      return item.plugin ? <Divider icon={Plug} after={<RaiseAction to={{ feature: "mcp", target: item.plugin }} label="Sign in" done="Signed in" />}>{washed(item.text, wash)}</Divider> : <NoticeRow level="error" text={item.text} wash={wash} link={<Action label="Open Providers" onPress={() => settingsAsk.set({ at: { page: "providers" } })} />} />;
   }
 }
 
@@ -201,13 +206,14 @@ const Action = ({ label, disabled, onPress }: { label: string; disabled?: boolea
  */
 function Failed({ item }: { item: Failed }) {
   const { id, row } = useOnlineRow();
+  const wash = useWash(item.id);
   const { id: sessionId, session } = useThreadSession();
   const navigation = useNavigation<{ navigate: (screen: "start", params: { project?: string; name: string }) => void }>();
-  const isLastFailed = session?.items.findLast((each) => each.kind === "notice" && "why" in each)?.turnId === item.turnId;
-  const canRewind = Boolean(session?.rewind?.includes(item.turnId));
-  const msg = session?.items.findLast((each) => each.kind === "message" && each.role === "user");
-  const retryMessage = msg?.kind === "message" && msg.turnId === item.turnId ? msg : null;
-  const retrying = useRetrying(id);
+  const items = useContext(ThreadItems);
+  const rows = session?.items ?? items;
+  const { run, sends, uncertain } = forMac();
+  const onItsWay = useSyncExternalStore(uncertain.subscribe, () => sendsIn(uncertain.goingOf(sessionId)).some((each) => each.stuck === undefined));
+  const retrying = useRetrying(sessionId);
   const [asking, setAsking] = useState<{ words: string; error?: string } | null>(null);
   const summary = item.cause ? FAILED_CAUSE[item.cause] : TURN_FAILED[item.why];
   if (row?.reconnect?.turn === item.turnId && !item.resumed) return <Live>Reconnecting…</Live>;
@@ -219,33 +225,70 @@ function Failed({ item }: { item: Failed }) {
   const offer = item.why === "ended-for-safety" ? <Action label="Start a new one" onPress={fresh} /> : item.why === "model-unavailable" ? <Action label="Choose another model" onPress={() => askModel.set(askModel.get() + 1)} /> : null;
   const shown = (onRetry?: () => void, error?: string, more?: ReactNode) => (
     <>
-      <ErrorState summary={summary} details={item.text} onRetry={onRetry} actions={offer} />
+      <ErrorState summary={summary} details={item.text} wash={wash} onRetry={onRetry} actions={offer} />
       {error ? <View style={s.wrap}><Text style={[s.row, { color: color.destructive }]}>Couldn’t try again: {error}</Text>{more}</View> : null}
     </>
   );
-  if (!id || item.why === "ended-for-safety") return shown();
+  // Its answer lost, or its check waiting for the computer: asked again by itself (`retry`), never a second rewind.
+  if (retrying?.turn === item.turnId && (retrying.unknown || (retrying.asking && !id))) return <>{shown()}<NoticeRow level="info" text={REWIND_WORDS.unconfirmed} /></>;
+  if (!id) return shown();
   if (asking && !asking.error) return <>{shown()}<Live>{asking.words}</Live></>;
-  const { run, sends } = forMac();
-  if (item.cause && row?.state === "failed" && isLastFailed) {
+  const again = retryOf({ items: rows, rewind: session?.rewind }, item, row?.state, retrying);
+  if (!again) return shown();
+  if (again.by === "reconnect") {
     const go = () => {
       setAsking({ words: "Reconnecting…" });
       void run(["reconnect", id, "--now"]).then((back) => !back.ok && setAsking({ words: "", error: failure(back) }));
     };
     return shown(go, asking?.error);
   }
-  if (!retryMessage) return shown();
-  // An agent that never started left nothing to rewind: its message just goes again [D476].
-  if (item.why === "start-failed") return shown(() => void sends.sendMessage(run, id, retryMessage.text, item.turnId, retryMessage.draft, retryMessage.origin));
-  if (!canRewind || (retrying && retrying.turn !== item.turnId)) return shown();
-  if (retrying && !retrying.error && !retrying.unknown) return <>{shown()}<Live>Retrying…</Live></>;
-  const entry = retrying ?? { turn: item.turnId, text: retryMessage.text, draft: retryMessage.draft, origin: retryMessage.origin, op: newId(), asking: false };
-  // A refused retry's message back in the composer, as the desktop's Put back message.
-  const back = retrying?.error && !retrying.unknown ? <Action label="Put back message" onPress={() => (wordsInto.set({ id, put: retrying.text }), keepRetry(id, null))} /> : undefined;
-  return shown(retrying?.asking ? undefined : () => rewindRetry(run, sends.sendMessage, id, entry), retrying?.error, back);
+  // None while it's on its way, so a second tap never sends it twice.
+  if (again.by === "send") return shown(onItsWay ? undefined : () => void sends.sendMessage(run, id, again.message.text, item.turnId, again.message.draft, again.message.origin));
+  if (retrying && !retrying.error) return <>{shown()}<Live>Retrying…</Live></>;
+  // A refused retry's message back in the composer, its files with it, as the desktop's Put back message.
+  const back = retrying ? <Action label="Put back message" onPress={() => putBack(macNow(), id, retrying)} /> : undefined;
+  return shown(() => void retry(macNow(), id, again.entry), retrying?.error, back);
 }
 
 // shortcut: pending retries live while the app runs, as the desktop's; use durable commands if a relaunch must keep them.
-const { keep: keepRetry, rewindRetry, useRetrying } = retryState();
+const { retries, keep: keepRetry, rewindRetry, useRetrying } = retryState();
+
+const RECHECK_MS = 3000;
+/**
+ * Try again on computer `mac`, asked again under the same id while its answer is lost, whatever is on screen: a rewind
+ * that ran takes the failed row with it, so no row is left to ask. Not done in the end with the row gone, the message comes back.
+ */
+async function retry(mac: string, id: string, entry: Retrying) {
+  const { run, sends } = forMac(mac);
+  let came = await rewindRetry(run, sends.sendMessage, id, entry);
+  if (came !== "lost") return;
+  while (came === "lost") {
+    await new Promise((go) => setTimeout(go, RECHECK_MS));
+    const left = retries.get().get(id);
+    if (!computers.get()[mac] || left?.op !== entry.op) return;
+    came = await rewindRetry(run, sends.sendMessage, id, left);
+  }
+  // Only the open chat, its end loaded, shows whether the row is gone: until then the retry keeps its id, as its rewind may still settle.
+  const opened = () => {
+    const open = thread.get();
+    return macNow() === mac && open?.id === id && open.status === "ready" && open.session.after == null ? open.session : null;
+  };
+  while (!opened()) {
+    await new Promise<void>((go) => {
+      const off = thread.subscribe(() => (off(), go()));
+    });
+  }
+  const left = retries.get().get(id);
+  if (left?.op !== entry.op || left.asking || left.unknown || opened()?.items.some((each) => each.turnId === entry.turn)) return;
+  putBack(mac, id, left);
+  say(`Couldn’t retry: ${left.error}`);
+}
+
+function putBack(mac: string, id: string, { op, text, draft }: Retrying) {
+  const { run, drafts } = forMac(mac);
+  drafts.takeBack(run, id, { cid: op, ...messageBack(text, draft) });
+  keepRetry(id, null);
+}
 
 /** The rebirth loop guard's Continue [D144]: the task carries on in a fresh conversation; gone once the row no longer says stalled. */
 function GoOn({ turn }: { turn: string }) {

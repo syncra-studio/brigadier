@@ -1,4 +1,4 @@
-import { chosenDraft, diagnostics, evidenceNames, going, issueOf, type Phase, prepare, publish, redact, sentPhase, shotFailed, whereOf, WRITE, type Evidence, type EvidenceName, type Mark, type Posted, type PublicDraft } from "../../../shared/feedback";
+import { canSend, diagnostics, evidenceNames, going, issueOf, type Phase, redact, sendReport, stopSignIn, whereOf, WRITE, type Evidence, type EvidenceName, type Mark } from "../../../shared/feedback";
 
 export { issueOf, type Phase };
 import { openLink } from "../browser/links";
@@ -20,11 +20,9 @@ type Feedback = {
   loading: boolean;
   /** The diagnostics the user unticked. */
   left: EvidenceName[];
-  /** A likely duplicate's choice: add to it, else post as new. */
-  add: boolean;
   phase: Phase;
 };
-export const feedback = store<Feedback>({ open: false, note: "", shot: null, marks: [], where: "", actions: [], evidence: {}, loading: false, left: [], add: true, phase: WRITE });
+export const feedback = store<Feedback>({ open: false, note: "", shot: null, marks: [], where: "", actions: [], evidence: {}, loading: false, left: [], phase: WRITE });
 const patch = (next: Partial<Feedback>) => feedback.set({ ...feedback.get(), ...next });
 const SENT_MS = 4000;
 const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -47,7 +45,7 @@ export async function openFeedback(error = "") {
     const context = locationNow();
     const shot = await snapshot().catch(() => null);
     const evidence = { "Error shown": redact([error, context.error].filter(Boolean).join("\n")) };
-    patch({ open: true, shot, marks: [], where: context.where, actions: context.actions, evidence, loading: true, left: [], add: true, phase: WRITE });
+    patch({ open: true, shot, marks: [], where: context.where, actions: context.actions, evidence, loading: true, left: [], phase: WRITE });
     run(["feedback", "context", ...(context.session ? [context.session] : [])])
       .then((reply) => patch({ evidence: { ...feedback.get().evidence, ...diagnostics(reply) } }))
       .catch(() => {})
@@ -65,58 +63,29 @@ export function evidenceOf(state: Feedback): Evidence {
 }
 export const sentNames = (state: Feedback) => evidenceNames.filter((name) => name !== "Screenshot" && evidenceOf(state)[name]);
 
-let stopped = false;
-/** Enter: checks for the same report, asks GitHub's sign-in the first time, then posts. */
-export async function sendFeedback(withoutShot = false) {
-  const state = feedback.get();
-  if (!state.note.trim() || going(state.phase)) return;
-  if (!navigator.onLine) return waitOnline();
-  const shot = withoutShot ? null : state.shot;
-  if (withoutShot) patch({ shot: null });
-  stopped = false;
-  try {
-    let draft: PublicDraft;
-    if (state.phase.at === "duplicate") draft = chosenDraft(state.phase.draft, state.add);
-    else {
-      patch({ phase: { at: "busy", words: "Checking GitHub for the same report…" } });
-      const prepared = await prepare(run, "", state.note, !!shot);
-      draft = prepared.drafts[0]!;
-      if (shot && prepared.screenshotNotice) return patch({ open: true, phase: { at: "error", why: prepared.screenshotNotice, withoutShot: true } });
-      if (draft.duplicate) return patch({ open: true, add: true, phase: { at: "duplicate", draft } });
-    }
-    const posting: Phase = { at: "busy", words: "Posting to GitHub…" };
-    patch({ phase: posting });
-    // The diagnostics as they are now: some may have come in while it checked.
-    const latest = feedback.get();
-    const png = shot ? (await pngOf(shot, latest.marks)).split(",")[1]! : null;
-    picture = png;
-    const included = evidenceNames.filter((name) => !latest.left.includes(name));
-    let posted: Posted[] = [];
-    await publish(run, {
-      drafts: [draft],
-      evidence: evidenceOf(latest),
-      included,
-      png,
-      posted,
-      onPosted: (done) => (posted = done),
-      onCode: (code) => patch(code ? { open: true, phase: { at: "signin", ...code } } : { phase: posting }),
-      onBrowser: (result) => copyFeedback(result.text, result.url),
-    });
-    const result = posted[0]!;
-    if (result.browser) return patch({ open: true, phase: { at: "handoff", posted: result, duplicate: draft.duplicate } });
-    sent(result.url, draft);
-  } catch (cause) {
-    if (stopped) return patch({ phase: WRITE });
-    if (!navigator.onLine) return waitOnline();
-    const why = redact(errorText(cause));
-    patch({ phase: { at: "error", why, withoutShot: shotFailed(why, !!shot) } });
-    if (!feedback.get().open) showToast("Your feedback didn't send. Your note is kept.", { tone: "error", report: false, actions: [{ label: "Open", run: () => void openFeedback() }] });
-  }
+/** Enter: sends the note; a failure while hidden is a toast. */
+export function sendFeedback() {
+  if (!navigator.onLine && canSend(feedback.get())) return waitOnline();
+  void sendReport(run, {
+    now: () => ({ ...feedback.get(), evidence: evidenceOf(feedback.get()) }),
+    draw: async (drop) => {
+      if (drop) patch({ shot: null });
+      const { shot, marks } = feedback.get();
+      return (picture = shot && (await pngOf(shot, marks)).split(",")[1]!);
+    },
+    show: (phase, open) => (phase.at === "sent" ? sent(phase) : patch({ phase, ...(open && { open }) })),
+    failed: (phase) => {
+      if (!navigator.onLine) return waitOnline();
+      patch({ phase });
+      if (!feedback.get().open) showToast("Your feedback didn't send. Your note is kept.", { tone: "error", report: false, actions: [{ label: "Open", run: () => void openFeedback() }] });
+    },
+    browser: (result) => copyFeedback(result.text, result.url),
+  });
 }
 
 /** Posted: the bar says so in one line and closes by itself; hidden, a toast says it. */
-function sent(url: string, draft: PublicDraft) {
-  const phase = sentPhase(url, draft);
+function sent(phase: Extract<Phase, { at: "sent" }>) {
+  const { url } = phase;
   if (!feedback.get().open) {
     showToast(`Feedback sent · #${issueOf(url)}`, { tone: "success", actions: [{ label: "Open", run: () => openLink(url, { among: [url] }) }] });
     return done();
@@ -131,14 +100,12 @@ export const done = () => patch({ open: false, note: "", shot: null, marks: [], 
 function waitOnline() {
   const phase: Phase = { at: "offline" };
   patch({ phase });
-  addEventListener("online", () => feedback.get().phase === phase && (patch({ phase: WRITE }), void sendFeedback()), { once: true });
+  addEventListener("online", () => feedback.get().phase === phase && (patch({ phase: WRITE }), sendFeedback()), { once: true });
 }
 /** Stops waiting: for GitHub's sign-in, or to be online again. */
 export function stopFeedback() {
-  if (feedback.get().phase.at === "signin") {
-    stopped = true;
-    void run(["feedback", "sign-in", "cancel"]).catch(() => {});
-  } else patch({ phase: WRITE });
+  if (feedback.get().phase.at === "signin") stopSignIn(run);
+  else patch({ phase: WRITE });
 }
 
 let picture: string | null = null;

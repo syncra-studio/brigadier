@@ -2,15 +2,20 @@
 //! shows each as waiting until the agent has it. Never in its log, so nothing else counts them.
 
 use super::{DONE, In, Out, all, path, save};
+use crate::control::enter;
 use crate::{queue, workers};
 use brigadier_core as core;
 use brigadier_frames::take_lock;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Proposed: how soon a pass tries what a receiver holds again while its row says nothing changed.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// Holds `rec` for `to`'s running turn: recorded once, as every pass tries it again.
 pub(super) fn hold(data: &Path, to: &str, rec: &mut In) -> io::Result<Option<&'static str>> {
@@ -178,35 +183,80 @@ fn left(data: &Path, from: &str, out: &Out) -> io::Result<()> {
 /// the order they came, though each sender's pass runs by itself.
 pub(super) fn hand(data: &Path, from: &str, out: &mut Out) -> io::Result<&'static str> {
     left(data, from, out)?;
-    let waits = |r: &In| r.state == "held";
-    let mine: Option<In> = workers::read_json(&path(data, &out.to, "in", &out.mid)).filter(waits);
-    let mut before = all::<In>(data, &out.to, "in");
-    before.retain(|r| {
-        let key = |r: &In| (r.at, r.mid.clone());
-        waits(r) && r.mid != out.mid && mine.as_ref().is_none_or(|m| key(r) < key(m))
-    });
-    before.sort_by(|a, b| (a.at, &a.mid).cmp(&(b.at, &b.mid)));
-    for r in before {
-        let sent: Option<Out> = workers::read_json(&path(data, &r.from, "out", &r.mid));
-        let Some(mut sent) = sent.filter(|o| !DONE.contains(&o.state.as_str())) else {
-            continue;
-        };
-        match super::hand(data, &r.from, &mut sent) {
-            // Its sender's earlier one still waits, so this one does too, by the order its sender
-            // sent them, which overlapping sends can record the other way; another sender's waits
-            // only on its own [D67].
-            Ok("held")
-                if mine.is_some()
-                    && r.from == from
-                    && (sent.at, &sent.mid) < (out.at, &out.mid) =>
-            {
-                return Ok("held");
-            }
-            Ok(_) => {}
-            Err(e) => eprintln!("brigadierd: message {} to {}: {e}", r.mid, out.to),
-        }
+    let mine: Option<In> = workers::read_json(&path(data, &out.to, "in", &out.mid));
+    let mine = mine.filter(|r| r.state == "held");
+    let (stay, _) = hand_held(data, &out.to, mine.as_ref());
+    // Its sender's earlier one still waits, so this one does too, by the order its sender sent
+    // them, which overlapping sends can record the other way; another sender's waits only on its
+    // own [D67].
+    if mine.is_some() && (stay.get(from)).is_some_and(|o| (o.at, &o.mid) < (out.at, &out.mid)) {
+        return Ok("held");
     }
     super::hand(data, from, out)
+}
+
+/// Hands on what `to` holds, all of it or what came before `until`, in the order it came and each
+/// sender's in the order it sent them. Once one stays held, its sender's later ones wait behind it
+/// untried [D67]: with many waiting, only each sender's first takes the receiver's lock. Says
+/// which stayed, by sender, and whether each try was answered.
+fn hand_held(data: &Path, to: &str, until: Option<&In>) -> (BTreeMap<String, Out>, bool) {
+    let key = |r: &In| (r.at, r.mid.clone());
+    let open = |from: &str, mid: &str| {
+        let out: Option<Out> = workers::read_json(&path(data, from, "out", mid));
+        out.filter(|o| !DONE.contains(&o.state.as_str()))
+    };
+    let mut ins = all::<In>(data, to, "in");
+    ins.retain(|r| r.state == "held" && until.is_none_or(|m| key(r) < key(m)));
+    ins.sort_by_key(key);
+    let mut sent: BTreeMap<String, BTreeSet<(u64, String)>> = BTreeMap::new();
+    for r in &ins {
+        if let Some(o) = open(&r.from, &r.mid) {
+            sent.entry(r.from.clone())
+                .or_default()
+                .insert((o.at, o.mid));
+        }
+    }
+    let (mut stay, mut answered) = (BTreeMap::new(), true);
+    for In { from, .. } in ins {
+        let next = sent.get_mut(&from).and_then(BTreeSet::pop_first);
+        // Read again: another hand may have moved it on meanwhile.
+        let Some(mut out) = next.and_then(|(_, mid)| open(&from, &mid)) else {
+            continue;
+        };
+        match super::hand(data, &from, &mut out) {
+            Ok("held") => {
+                sent.remove(&from);
+                stay.insert(from, out);
+            }
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("brigadierd: message {} to {to}: {e}", out.mid);
+                sent.remove(&from);
+                answered = false;
+            }
+        }
+    }
+    (stay, answered)
+}
+
+/// The senders' passes hand on what `to` holds once for all of them, one at a time, and again only
+/// once its row's `stamp` moves or `AGAIN` is over. Whether it was tried as it stands.
+pub(super) fn hand_once(data: &Path, to: &str, stamp: &Value) -> bool {
+    static HANDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    static TRIED: Mutex<BTreeMap<String, (Value, Instant)>> = Mutex::new(BTreeMap::new());
+    let Some(_going) = enter(&HANDING, to.to_string()) else {
+        return false;
+    };
+    let tried = TRIED.lock().unwrap().get(to).cloned();
+    if tried.is_some_and(|(was, at)| was == *stamp && at.elapsed() < AGAIN) {
+        return true;
+    }
+    let answered = hand_held(data, to, None).1;
+    if answered {
+        let now = (stamp.clone(), Instant::now());
+        TRIED.lock().unwrap().insert(to.into(), now);
+    }
+    answered
 }
 
 /// What `from` has sent `to` that isn't on its way yet: their ids, in order.

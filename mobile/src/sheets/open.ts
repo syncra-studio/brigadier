@@ -12,7 +12,7 @@ export type Open =
   | { kind: "file"; path: string; line?: number; shut?: boolean; fromTabs?: boolean }
   | { kind: "notes"; note?: string; fromTabs?: boolean }
   | { kind: "files"; file?: string; at?: string; mac?: string; fromTabs?: boolean }
-  | { kind: "background" | "plan" | "terminals" | "prs"; fromTabs?: boolean }
+  | { kind: "background" | "plan" | "terminals" | "prs" | "actions"; fromTabs?: boolean }
   | { kind: "sources"; reply?: readonly PageSource[]; fromTabs?: boolean }
   | { kind: "tabs" | "servers" }
   | { kind: "screen"; tab: string }

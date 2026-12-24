@@ -336,6 +336,30 @@ pub(crate) fn room(
     room_in(v, &u, name, id, model, local, n, log::now_ms())
 }
 
+/// The same word for the screens, nothing reserved: whether `id` has room for a model with no limit of its own, and
+/// each model that differs, by its id: one at its own limit, or one running on this computer.
+pub(crate) fn rooms(data: &Path, v: &Value, u: &Value, name: &str, id: &str) -> (bool, Value) {
+    let now = log::now_ms();
+    let has = |model: &str, local| room_in(v, u, name, id, model, local, 0, now).is_ok();
+    let any = has("", false);
+    let windows = usage::of_in(u, name, id, now).into_iter();
+    let marked = format!("{name}/");
+    let marks = (v["limited"].as_object().into_iter().flatten())
+        .filter_map(|(k, _)| Some(k.strip_prefix(&marked)?.split_once('#')?.1.to_string()));
+    let locals = (crate::commit::models(data, name).into_iter()).filter(|m| m.local);
+    let own = (windows
+        .flat_map(|w| w.models.unwrap_or_default())
+        .chain(marks))
+    .map(|m| (m, false))
+    .chain(locals.map(|m| (m.id, true)));
+    let differs: serde_json::Map<String, Value> = own
+        .map(|(m, local)| (has(&m, local), m))
+        .filter(|(room, _)| *room != any)
+        .map(|(room, m)| (m, room.into()))
+        .collect();
+    (any, differs.into())
+}
+
 fn local(data: &Path, agent: &str, model: &str) -> bool {
     (crate::commit::models(data, agent).iter()).any(|m| m.local && m.id == model)
 }

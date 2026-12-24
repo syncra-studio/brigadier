@@ -484,7 +484,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         let epoch = finish::wake_gen();
         let data = data.to_path_buf();
         thread::spawn(move || {
-            match finish::finish(&data, &id, &states) {
+            match finish::finish(&data, &id, &states, &stamps) {
                 Ok(Some(waiting)) if !waiting.is_empty() => {
                     finish::park(&id, waiting, &stamps, epoch)
                 }

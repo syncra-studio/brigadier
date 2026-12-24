@@ -9,20 +9,20 @@ import { heldKey, heldOf, liveOps, pushes, queueShown } from "../../../app/share
 import { turnState } from "../../../app/shared/session/turn";
 import { modelScope } from "../../../app/shared/session/model";
 import { sends } from "../../../app/shared/session/sent";
-import { compactionWords } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, forgetQueued, messageTo, nightPlaceholder, sendTo, stuckWords, useStuck } from "../../../app/shared/session/composer";
+import { features } from "../../../app/shared/board";
+import { boardsAtWork } from "../../../app/shared/session/stopping";
 import { signed } from "../act/act";
-import { sendOn, shownStream } from "../link";
+import { shownStream } from "../link";
 import { lists, thread } from "../mac/mac";
 import { loadThreadSettings } from "../settings/state";
-import { color, spacing, opacity, touch } from "../theme";
+import { color, opacity, touch } from "../theme";
 import { useLevel } from "../powers/Level";
 import { useNight } from "../powers/Overnight";
-import { backgroundArgs, NOT_CONNECTED, refusal, type Signing } from "../powers/powers";
+import { backgroundArgs, refusal, type Signing } from "../powers/powers";
 import { isEscaped, shellLine } from "../../../app/shared/shell";
 import { composerSample } from "../mac/sample";
 import { ArrowUp, PlayTriangle, Stop } from "../../../app/ui/src/icons";
-import { Shimmer } from "./motion";
 import { haptic } from "../haptics";
 import { Glass, useUnderSheet } from "../Glass";
 import { type Command, Commands, Mentions, NEW_SESSION, OVERNIGHT, tools, useCommands, useMenu, usePlaced } from "./Menus";
@@ -31,14 +31,20 @@ import { PlusButton, PlusSheet } from "./Plus";
 import { useModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { RailCard, useRail } from "./Rail";
-import { Chips, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
+import { useQuit } from "./Live";
+import { Chips, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions, toOf } from "./send";
-import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
+import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, sayProblem, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
 import { AttachmentSheet } from "../thread/Attachment";
-import { Problem } from "../thread/CardParts";
-export function Composer({ id, onHeight }: { id: string; onHeight?: (height: number) => void }) {
+import { say } from "../lists/actions";
+
+function useProblem(words: string | null | undefined) {
+  useEffect(() => sayProblem(words), [words]);
+}
+
+export function Composer({ id, onHeight, source = thread, placeholder: hint = W.placeholder, bar }: { id: string; source?: Pick<typeof thread, "subscribe" | "get">; placeholder?: string; bar?: number; onHeight?: (height: number) => void }) {
   const mac = forMac();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
@@ -47,22 +53,21 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   useEffect(() => void (conn >= 0 && loadThreadSettings(run)), [id, conn]);
   // A sample screen draws as if connected: nothing it asks goes anywhere.
   const connected = conn >= 0 || composerSample !== null;
-  const turn = useSyncExternalStore(thread.subscribe, () => {
-    const s = thread.get()?.id === id ? thread.get()?.session : null;
+  const turn = useSyncExternalStore(source.subscribe, () => {
+    const s = source.get()?.id === id ? source.get()?.session : null;
     return s?.after == null ? s?.turns.at(-1) : undefined;
   });
-  const asked = useSyncExternalStore(thread.subscribe, () => {
-    const s = thread.get()?.id === id ? thread.get()?.session : null;
+  const asked = useSyncExternalStore(source.subscribe, () => {
+    const s = source.get()?.id === id ? source.get()?.session : null;
     const lastTurn = s?.turns.at(-1)?.id;
     return lastTurn !== undefined && (s?.items.some((item) => item.kind === "question" && item.turnId === lastTurn) ?? false);
   });
-  const approvals = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.approvals : undefined));
-  const questions = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.questions : undefined));
-  const compactKey = useSyncExternalStore(thread.subscribe, () => { const h = thread.get()?.id === id ? thread.get()?.session?.items.findLast((i) => i.kind === "compaction" && (i.progress === "running" || i.progress === "pending")) : undefined; return h ? (h.turnId ? `${h.turnId}:${h.id}` : h.id) : undefined; });
-  const shellCmdsKey = useSyncExternalStore(thread.subscribe, () => {
+  const approvals = useSyncExternalStore(source.subscribe, () => (source.get()?.id === id ? source.get()?.session?.approvals : undefined));
+  const questions = useSyncExternalStore(source.subscribe, () => (source.get()?.id === id ? source.get()?.session?.questions : undefined));
+  const shellCmdsKey = useSyncExternalStore(source.subscribe, () => {
     const runningIds = row?.queue?.running;
     if (!runningIds?.length) return "";
-    const s = thread.get()?.id === id ? thread.get()?.session : null;
+    const s = source.get()?.id === id ? source.get()?.session : null;
     return runningIds.map((cmd) => {
       const ran = s?.items.find((each) => each.kind === "shell" && each.cmd === cmd);
       return `${cmd}\t${ran?.kind === "shell" ? ran.command : ""}`;
@@ -115,9 +120,9 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const [ops, setOps] = useState<Op[]>([]);
   // Only whether a message or action of ours is in the thread now, its turns' and commands' too: a streaming delta never redraws the composer.
   const want = [...ops.map((op) => op.qid), ...(row?.queue?.items.map((each) => each.id) ?? []), ...going.map((each) => each.cid)];
-  const deliveredKey = useSyncExternalStore(thread.subscribe, () => heldKey(thread.get()?.id === id ? (thread.get()?.session ?? null) : null, want));
+  const deliveredKey = useSyncExternalStore(source.subscribe, () => heldKey(source.get()?.id === id ? (source.get()?.session ?? null) : null, want));
   const delivered = useMemo(() => heldOf(deliveredKey), [deliveredKey]);
-  const [error, setError] = useState<string | null>(() => drafts.givenError(id));
+  useEffect(() => sayProblem(drafts.givenError(id)), [drafts, id]);
   const [stopAsked, setStopping] = useState(false);
   // One power at a time, as its sheet was: a second tap before the Mac answers isn't a second command.
   const signing = useRef(false);
@@ -125,13 +130,11 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     if (signing.current) return;
     signing.current = true;
     start?.();
-    void signed(args).then((reply) => {
+    void signed(args, undefined, mac.pk).then((reply) => {
       signing.current = false;
       then(reply);
     });
   };
-  /** A power's refusal, shown on its own line: the queue's errors don't hide it. */
-  const [powerError, setPowerError] = useState<string | null>(null);
   /** A file tile opened (an image's opens in its own viewer). */
   const [viewing, setViewing] = useState<Attachment | null>(null);
   const editing = { get: () => edits.get(id) ?? null, set: (pulled: Pulled) => void (pulled ? edits.set(id, pulled) : edits.delete(id)) };
@@ -169,7 +172,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
         const parts = prependParts(back.parts, typed);
         cur.setField(parts, false);
         cur.fileStore.restore(id, tilesOf(back));
-        if (back.error) setError(back.error);
+        sayProblem(back.error);
         return { parts: escaped$.current ? cur.partsNow() : parts, attachmentIds: [...new Set([...tilesOf(back), ...cur.tilesNow()])] };
       }),
     [drafts, id],
@@ -189,19 +192,22 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
 
   const onItsWay = sends(going).some((each) => each.stuck === undefined);
   const { running, turning, busy, waits: resetWaits, resumable, stopping: stopShown } = turnState(turn, row, onItsWay);
+  // The chat's mockups work for it: its Stop stops them too, as the desktop's.
+  const boardBusy = useSyncExternalStore(source.subscribe, () => !worker && source.get()?.id === id && boardsAtWork(features(source.get()?.session?.board)));
+  const stoppable = busy || resetWaits;
   useEffect(() => {
-    if (!busy && !resetWaits) setStopping(false);
-  }, [busy, resetWaits]);
+    if (!stoppable && !boardBusy) setStopping(false);
+  }, [stoppable, boardBusy]);
   const stopping = stopAsked || stopShown;
   const canSteer = row?.steer === true;
-  const canStop = (busy || resetWaits) && connected && !worker;
+  const canStop = (stoppable || boardBusy) && connected && !worker;
   const night = useNight(id, row);
   const inProject = Boolean(row?.project) && !worker;
   const { listed, chats } = useCommands(id, running, opened);
   const own = useOwn(id, !worker, () => (setMenu(null), setPlusOpen(true)));
   const extra: Command[] = worker ? [] : [...own.rows, ...(inProject ? [NEW_SESSION] : []), OVERNIGHT];
 
-  const liveSession = ops.length > 0 && thread.get()?.id === id ? (thread.get()?.session ?? null) : null;
+  const liveSession = ops.length > 0 && source.get()?.id === id ? (source.get()?.session ?? null) : null;
   const live = liveOps(ops, row, liveSession);
   useEffect(() => {
     if (live.length === ops.length) return;
@@ -229,13 +235,12 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(target?.picked?.backend ?? target?.backend, target?.picked?.model ?? target?.model, modelScope(toRow?.id ?? id, target))) return W.noImages;
     return undefined;
   };
-  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping };
-  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions(scope);
+  const scope = { id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, turning, stoppable, boardBusy, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, sentParts, fieldParts, setField, waitsFor, words$, setOps, sign, setToSending, setTo, setStopping };
+  const { act, steerQueued, edit, show, submit: submitAs, toAgain, toEdit, toDiscard, stop, resume, move, letGo, again } = sendActions(scope);
   const submit = (other: boolean) => {
-    const reached = sendOn(connected);
     // Brigadier's own, typed and sent without picking it, runs its control: never the CLI's text [D54].
     if (!shell && !to && !toWorker && own.typed(partsNow(), setField)) return;
-    (reached === connected ? submitAs : sendActions({ ...scope, connected: false }).submit)(other);
+    submitAs(other);
   };
   useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
@@ -286,7 +291,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   };
   const runCommand = (command: Command) => {
     replace("");
-    void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && setError(String(reply.error ?? `Couldn't run ${command.label}`)));
+    void run(["command", id, command.label.slice(1)]).then((reply) => !reply.ok && sayProblem(refusal(reply)));
   };
   /** A `/` or + pick: /overnight turns it on or off, an instant command runs, any other goes in the text as its chip. */
   const pickCommand = (command: Command, put = (chip: Named) => replace(`${chip.label} `, chip)) => {
@@ -329,9 +334,9 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
 
   const waits = waitsFor();
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.picked?.backend ?? row?.backend));
-  const camera = () => void pickCamera().then((got) => got && add(got), () => setError("Couldn't open the camera"));
-  const photos = () => void pickPhotos().then((got) => got && add(got), () => setError("Couldn't open your photos"));
-  const documents = () => void pickDocuments().then((got) => got && add(got), () => setError("Couldn't open Files"));
+  const camera = () => void pickCamera().then((got) => got && add(got), () => sayProblem("Couldn't open the camera"));
+  const photos = () => void pickPhotos().then((got) => got && add(got), () => sayProblem("Couldn't open your photos"));
+  const documents = () => void pickDocuments().then((got) => got && add(got), () => sayProblem("Couldn't open Files"));
 
   const blank = empty && panel.every((chip) => chip.kind === "pick");
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
@@ -341,12 +346,12 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const hold = () => (steers ? (haptic.medium(), submit(true)) : press());
   // A block only held open takes a message as its next turn: Send, not Queue [D521].
   const verb = (turning || commands) && !blank ? W.queue : W.send;
-  const held = connected || (!shell && !toWorker && !to) ? undefined : W.reconnecting;
+  const held = !connected && (shell || to !== null);
   const gone = toGone ? `${to.name} is no longer on your computer` : undefined;
-  const blocked = held ?? waits ?? gone ?? (toSending ? sendTo(toWorker?.name ?? "the worker") : undefined);
+  const blocked = waits ?? gone ?? (toSending ? sendTo(toWorker?.name ?? "the worker") : undefined);
   const runs = state === "send" && shell;
   const tip = state === "stop" ? W.stop : state === "resume" ? W.resume : (blocked ?? (runs ? (turning || commands ? W.runAfter : W.runNow) : toWorker ? sendTo(toWorker.name) : verb));
-  const off = (state === "send" && (blank || blocked !== undefined)) || (state === "stop" && stopping) || (state === "resume" && (resuming || !connected));
+  const off = (state === "send" && (blank || held || blocked !== undefined)) || (state === "stop" && stopping) || (state === "resume" && (resuming || !connected));
   const pulled = foreign && !live.some((op) => op.qid === foreign.id) ? { text: foreign.parts ? plainText(foreign.parts.parts) : foreign.text, onPutBack: () => act({ kind: "add", qid: foreign.id, text: foreign.text, slot: foreign.slot }, ["restore"]) } : null;
   const queue =
     items.length > 0 || runningCommands.length > 0 || pulled ? (
@@ -358,29 +363,31 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
         resuming={resuming || stopping || !connected}
         {...pushes(row, running, canSteer, commands)}
         canEdit={empty}
-        error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.drawing !== undefined) : null) ?? (items.length > 0 ? error : null)}
+        error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.drawing !== undefined) : null)}
         onResume={worker ? undefined : resume}
-        onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => setPowerError(reply.ok ? null : refusal(reply)) })}
+        onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => !reply.ok && sayProblem(refusal(reply)) })}
         onSteer={(qid) => (tap(), steerQueued(qid))}
         onRemove={(qid) => (lost(qid) ? sending.discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid], undefined, forgetQueued(qid)))}
         onEdit={edit}
         onAddAgain={(qid) => void sending.again(run, id, lost(qid)!)}
         onToSession={(qid) => {
           const parts = row?.queue?.items.find((each) => each.id === qid)?.parts;
-          act({ kind: "add", qid, text: textOf(qid) }, ["add", textOf(qid), "--qid", qid, ...(parts ? ["--parts", JSON.stringify(parts)] : [])]);
+          // Only while the Mac still has it, as an edited one: deleted from another device meanwhile, it never comes back.
+          again(qid, ["add", textOf(qid), "--qid", qid, ...(parts ? ["--parts", JSON.stringify(parts)] : []), "--edited"]);
         }}
         onMove={move}
         pulled={pulled}
       />
     ) : null;
   const waitsObj = useMemo(() => (approvals || questions ? { approvals, questions } : null), [approvals, questions]);
-  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue });
-  // A send given back while a card hides the field: why shows on the rail, first as the rail may scroll; its words wait under the card.
-  const railed = cards && error && items.length === 0 ? [<Problem key="error" error={error} onDismiss={() => setError(null)} style={st.problem} />, ...rail] : rail;
+  const quit = useQuit(id, row?.quit === true && connected && !worker && !resuming && !stopping, run, resume);
+  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue: quit && queue ? <>{quit}<View style={st.ruled}>{queue}</View></> : (quit ?? queue), bar });
   const look = shell ? st.shell : null;
   const level = useLevel(id, row);
   const [plusOpen, setPlusOpen] = useState(false);
-  const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null].map((each) => (each === NOT_CONNECTED ? null : each)));
+  useProblem(night.error);
+  useProblem(worker ? null : level.error);
+  useEffect(() => { if (gone || waits === W.noImages) say(gone ?? W.noImages); }, [gone, waits]);
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(composerSample === "composer-model");
   const covered = !!cards && focused;
@@ -388,7 +395,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     if (covered) Keyboard.dismiss();
   }, [covered]);
   useImagePaste(focused, (picked) => add([picked]));
-  const compact = !focused && !words && fileTiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
+  const compact = !focused && !words && fileTiles.length === 0 && panel.length === 0 && !toWorker;
   // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
   const plus = <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), warmHome(), setPlusOpen(true))} />;
   // Its sheet mounts outside the glass and the one-line look, so a blur never unmounts it mid-show.
@@ -413,7 +420,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   ) : worker ? null : (
     level.confirm
   );
-  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: blocked === undefined ? () => (tap(), submit(false)) : undefined, style: st.waits });
+  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: !held && blocked === undefined ? () => (tap(), submit(false)) : undefined });
   const [mic, under] = [voice.mic, useUnderSheet()];
   // Nothing to send: the mic alone at the end, no greyed Send; Send comes with the words, the mic just left of it [D164].
   const send = state === "send" && blank ? null : (
@@ -431,13 +438,10 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       {state === "stop" ? <Stop width={14} height={14} color={color.primaryFg} /> : state === "resume" ? <PlayTriangle width={14} height={14} color={color.primaryFg} /> : runs ? <Text style={st.runText}>{W.run}</Text> : <ArrowUp width={17} height={17} color={color.primaryFg} />}
     </Pressable>
   );
-  const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? W.placeholder);
+  const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? hint);
   return (
     <View onLayout={(e) => { const h = e.nativeEvent.layout.height; if (h) onHeight?.(h); }}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>
-        {/* Why Send waits: the desktop's tip for it, which a phone can't hover. */}
-        {(waits ?? gone) && (!blank || gone) ? <Text style={st.waits}>{waits ?? gone}</Text> : null}
-        {voice.notice}
         {toLost.map((lost) => <LostTo key={lost.cid} lost={lost} editable={empty} onEdit={toEdit} onAgain={toAgain} onDiscard={toDiscard} />)}
         {!cards && menu?.kind === "/" ? (
           <Commands key={menu.from} id={id} listed={listed} extra={extra} query={menu.query} onPick={pickCommand} onErase={() => (replace(menu.kind), setMenu({ ...menu, query: "" }))} />
@@ -452,8 +456,8 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
               setTo({ id: target.id, name: target.name ?? target.label });
             }}
           />
-        ) : railed.length > 0 ? (
-          <RailCard items={railed} cap={cap} />
+        ) : rail.length > 0 ? (
+          <RailCard items={rail} cap={cap} />
         ) : null}
         {cards}
         {/* Kept, hidden, while a card has its place, so the draft stays. */}
@@ -476,18 +480,11 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
             {compact ? <>{mic}{send}{voice.row}</> : null}
           </View>
           {compact ? null : (
-            <>
-              {/* What's going on, over the footer, so the footer stays one row. */}
-              <View style={st.notes}>
-                {shell ? null : model.notes}
-                {row?.optimizing ? <Shimmer style={st.status}>{compactionWords("running", compactKey)}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
-              </View>
-              <View style={st.footer}>
-                {shell ? <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text> : <>{plus}{model.pill}</>}
-                <View style={st.end}>{mic}{send}</View>
-                {voice.row}
-              </View>
-            </>
+            <View style={st.footer}>
+              {shell ? <Text style={st.shellWords} numberOfLines={1}>{W.shell}</Text> : <>{plus}{model.pill}</>}
+              <View style={st.end}>{mic}{send}</View>
+              {voice.row}
+            </View>
           )}
         </Glass>
         {viewing ? <AttachmentSheet owner={id} file={viewing} onClose={() => setViewing(null)} /> : null}

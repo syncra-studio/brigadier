@@ -30,7 +30,7 @@ pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, un
 pub(crate) use jobs::{REVIEW, picked};
 pub(crate) use now::current_now;
 pub(crate) use pick::{next, resolve};
-pub(crate) use place::{account_for, room, starts_on};
+pub(crate) use place::{account_for, room, rooms, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
 pub(crate) use retry::plan as retry;
 use rules::{FULL, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, rules_of, unusable};

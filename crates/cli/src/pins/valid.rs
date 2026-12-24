@@ -25,7 +25,7 @@ const TAB_KINDS: [&str; 10] = [
     "schedule",
 ];
 
-pub(super) fn check_pin_id(id: &str) -> io::Result<()> {
+pub fn check_pin_id(id: &str) -> io::Result<()> {
     let ok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':');
     if id.is_empty() || id.len() > 128 || id.starts_with('-') || !id.chars().all(ok) {
         return Err(io::Error::other(format!("invalid pin id {id:?}")));

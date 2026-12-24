@@ -262,7 +262,7 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
   if (!on) {
     dropOverlay(id, true);
     tellSeen(id);
-    setPageAwake(id, false);
+    setPageAwake(id, false, "agent");
     const page = maybePage(id);
     if (!page || stale()) return;
     await agent({ call: "release", guest: page.guest });
@@ -274,7 +274,7 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
   const page = maybePage(id);
   const element = page?.element;
   if (!element || !driverOf(id)) return;
-  setPageAwake(id, true);
+  setPageAwake(id, true, "agent");
   raiseShield(id, element, pageBounds(id), () => {
     // Take over: the tab is the user's until they hand it back, and so is the keyboard.
     dropOverlay(id);
@@ -334,13 +334,14 @@ export function agentQuiet(guest: number, most: number, startUntil = 0): Promise
 /** A picture of the page, as base64. Temporarily wakes hidden tabs so Chromium paints a fresh frame. */
 export async function agentCapture(id: string, options: { full?: boolean; ref?: string; mayScroll?: boolean } = {}): Promise<{ png: string; url: string }> {
   const tabId = tabOf(id);
-  setPageAwake(tabId, true);
+  const capture = Symbol();
+  setPageAwake(tabId, true, capture);
   try {
     const shot = await agent({ call: "capture", guest: agentPage(id).guest, ...options }) as { png: Uint8Array; url: string };
     let text = "";
     for (let at = 0; at < shot.png.length; at += 0x8000) text += String.fromCharCode(...shot.png.subarray(at, at + 0x8000));
     return { png: btoa(text), url: shot.url };
   } finally {
-    if (!driverOf(tabId) || isPaused(tabId)) setPageAwake(tabId, false);
+    setPageAwake(tabId, false, capture);
   }
 }

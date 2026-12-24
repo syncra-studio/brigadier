@@ -46,7 +46,7 @@ type Mac = {
   free: boolean;
   paid: number;
 };
-type Phone = { mac: false; ok: boolean; stream: number; addr: string; at: number };
+type Phone = { mac: false; ok: boolean; stream: number; addr: string; at: number; restart?: boolean; waiting?: string };
 type Seat = Mac | Phone;
 
 const HELLO_MS = 10_000;
@@ -257,6 +257,7 @@ export class Room extends DurableObject<Env> {
       const held = this.paused(s);
       if (held) return this.cut(held);
       const why = await this.settle(ws, b.length - 5, this.price.message);
+      if (!seat(ws).ok || !seat(phone).ok) return;
       try {
         phone.send(b.subarray(5));
       } catch {
@@ -278,6 +279,15 @@ export class Room extends DurableObject<Env> {
       const set = p.set;
       if (!Array.isArray(set) || set.length > MAX_TOKENS || !set.every(isHash)) return this.gone(ws, MALFORMED);
       await store.put("tokens", set);
+      // A returning Mac has just renewed its token list. Start a fresh Noise exchange on each waiting socket.
+      for (const phone of this.ctx.getWebSockets("phone")) {
+        const pending = seat(phone);
+        if (!pending.mac && !pending.ok && pending.waiting) {
+          if (!set.includes(pending.waiting)) { shut(phone, REFUSED); continue; }
+          phone.serializeAttachment({ ...pending, waiting: "" } satisfies Phone);
+          await this.admit(phone, pending, ws);
+        }
+      }
     } else if (p.t === "invite") {
       if (!isHash(p.h) || !Number.isInteger(until)) return this.gone(ws, MALFORMED);
       const invites = await this.invites();
@@ -300,16 +310,29 @@ export class Room extends DurableObject<Env> {
   }
 
   private async hello(ws: WebSocket, s: Phone, msg: string | ArrayBuffer) {
+    // Bytes in flight when the old Mac disappeared belong to its old Noise session only.
+    if (s.restart && typeof msg !== "string" && msg.byteLength <= MAX_MESSAGE) return;
+    if (s.waiting !== undefined) return shut(ws, MALFORMED);
     const p = parse(msg);
     if (p?.t !== "hello" || !isHash(p.v)) return shut(ws, MALFORMED);
+    // Claim this hello before awaiting storage or the budget. Never open its stream twice.
+    ws.serializeAttachment({ ...s, waiting: "" } satisfies Phone);
     const h = hex(await sha256(unhex(p.v)));
     const tokens = (await this.ctx.storage.get<string[]>("tokens")) ?? [];
     if (!tokens.includes(h) && !((await this.invites())[h] > now())) return shut(ws, REFUSED);
     const mac = this.mac();
     if (!mac) {
+      if (s.restart && tokens.includes(h)) {
+        ws.serializeAttachment({ ...s, waiting: h } satisfies Phone);
+        return;
+      }
       ws.send(JSON.stringify({ t: "offline", seen: (await this.ctx.storage.get<number>("seen")) ?? 0 }));
       return shut(ws, OFFLINE);
     }
+    await this.admit(ws, { ...s, restart: p.restart === true && tokens.includes(h) }, mac);
+  }
+
+  private async admit(ws: WebSocket, s: Phone, mac: WebSocket) {
     // Every new stream is reported, so a spent budget is known before it carries anything.
     const why = await this.settle(mac, 0, this.price.request + this.price.message, true);
     if (why) {
@@ -317,7 +340,8 @@ export class Room extends DurableObject<Env> {
       shut(ws, PAUSED);
       return this.cut(why);
     }
-    ws.serializeAttachment({ ...s, ok: true } satisfies Phone);
+    if (this.mac() !== mac || ws.readyState !== WebSocket.OPEN) return shut(ws, OFFLINE);
+    ws.serializeAttachment({ ...s, ok: true, waiting: undefined } satisfies Phone);
     ws.send(JSON.stringify({ t: "ok" }));
     mac.send(frame(s.stream, OPEN, utf8(s.addr)));
   }
@@ -346,16 +370,22 @@ export class Room extends DurableObject<Env> {
     this.mac()?.send(frame(s.stream, CLOSE));
   }
 
-  // The computer socket is done: its count and time are kept, its phones' streams end with it.
+  // The old Noise streams must end. A phone that can restart keeps its WebSocket for a fresh hello.
   private async retire(ws: WebSocket, s: Mac) {
     ws.serializeAttachment({ ...s, ok: false } satisfies Mac);
-    await this.ctx.storage.put({ usage: { month: s.month, used: s.used, cost: s.cost }, seen: now() });
+    const at = Date.now();
+    let restarting = false;
     for (const phone of this.ctx.getWebSockets("phone")) {
       const p = seat(phone);
-      if (!p.ok) continue;
-      phone.serializeAttachment({ ...p, ok: false });
-      shut(phone, OFFLINE);
+      if (p.mac || !p.ok) continue;
+      phone.serializeAttachment({ ...p, ok: false, at } satisfies Phone);
+      if (p.restart && phone.readyState === WebSocket.OPEN) {
+        restarting = true;
+        try { phone.send(JSON.stringify({ t: "restart" })); } catch { shut(phone, OFFLINE); }
+      } else shut(phone, OFFLINE);
     }
+    await this.ctx.storage.put({ usage: { month: s.month, used: s.used, cost: s.cost }, seen: now() });
+    if (restarting) await this.wake(at + HELLO_MS);
   }
 
   /**

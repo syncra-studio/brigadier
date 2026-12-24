@@ -1,5 +1,8 @@
 // A checkout's files as both apps' Files show them [D1002]: the listing Rust sends (git's), and the tree it makes, a
 // folder chat's repos each one folder however deep [D776]. Data and its rules only; each app draws its own.
+import type { Frame } from "./client";
+import type { Runner } from "./session/run";
+import { store } from "./store";
 
 /** How a changed file differs from git's last commit. */
 export type FileStatus = "modified" | "added" | "deleted" | "renamed" | "copied" | "typeChanged" | "untracked" | "conflicted";
@@ -139,4 +142,76 @@ export function buildTree(list: FileList, marks: ChangeMarks, loaded: Readonly<R
     }
   }
   return { root, ignoredFiles, repos: Boolean(list.repos) };
+}
+
+/** A composer's file: stored by Rust under its session's folder, settled by its id, failed with why [D127, D487]. */
+export type Attached = { id: string; name: string; mime: string; state: "uploading" | "ready" | "failed"; error?: string };
+export type OwnerFiles<T extends Attached> = { all: ReadonlyMap<string, T>; tiles: string[] };
+
+/**
+ * Each composer's files, for both apps: every one of its `owner`'s (`all`), and a draft's tiles, which go with its next
+ * message. A draft is the owner itself unless named. Each app reads the bytes and draws; how a file settles is here.
+ */
+export function attachState<T extends Attached>() {
+  const owners = store<ReadonlyMap<string, OwnerFiles<T>>>(new Map());
+  const none: OwnerFiles<T> = { all: new Map(), tiles: [] };
+  const of = (owner: string) => owners.get().get(owner) ?? none;
+  const change = (owner: string, next: (files: OwnerFiles<T>) => OwnerFiles<T>) => owners.set(new Map(owners.get()).set(owner, next(of(owner))));
+  const set = (owner: string, file: T) => change(owner, (files) => ({ ...files, all: new Map(files.all).set(file.id, file) }));
+  const add = (draft: string, ids: readonly string[]) => change(draft, (files) => ({ ...files, tiles: [...new Set([...files.tiles, ...ids])] }));
+  const drop = (draft: string, ids: readonly string[]) => change(draft, (files) => ({ ...files, tiles: files.tiles.filter((each) => !ids.includes(each)) }));
+  /** Tiles back (a draft read, a message given back), anything added meanwhile kept after them. */
+  const restore = (draft: string, ids: readonly string[]) => change(draft, (files) => ({ ...files, tiles: [...new Set([...ids, ...files.tiles])] }));
+  // Each file's store till its tile says how it went, and each owner's files in the order they were attached.
+  const storing = new Map<string, Promise<unknown>>();
+  const admitted = new Map<string, string[]>();
+  const settled = async (ids: readonly string[]) => void (await Promise.allSettled(ids.map((id) => storing.get(id))));
+  const track = (id: string, job: Promise<unknown>) => {
+    storing.set(id, job);
+    const done = () => void storing.delete(id);
+    job.then(done, done);
+  };
+  /**
+   * Stores file `id` through `put` (Rust's `attach add`, told the message's other files, so it holds it to 20 [D2022,
+   * D487]): Rust's answer, or null once it was taken out. `inText`: a chip among the words, not a tile; `inField`: those there now.
+   */
+  async function admit(run: Runner, owner: string, id: string, put: (others: string[]) => Promise<Frame>, { draft = owner, inText = false, inField = () => [] }: { draft?: string; inText?: boolean; inField?: () => string[] } = {}): Promise<Frame | null> {
+    const order = (admitted.get(owner) ?? []).concat(id);
+    admitted.set(owner, order);
+    // Those taken in, or on their way and attached before this one: a wait is only ever on earlier files.
+    const earlier = (each: string) => order.indexOf(each) > -1 && order.indexOf(each) < order.indexOf(id);
+    const state = (each: string) => of(owner).all.get(each)?.state;
+    const counted = () => [...new Set([...of(draft).tiles, ...inField()])].filter((each) => each !== id && (state(each) === "ready" || (state(each) === "uploading" && earlier(each))));
+    try {
+      let others = counted();
+      let reply = await put(others);
+      // Refused for room: once the files it counted have settled it counts again and asks again if that changed, so one
+      // that failed or was taken out, even before the reply came, doesn't keep its place; a tile taken out isn't stored.
+      while (reply.full) {
+        await settled(others);
+        if (!inText && !of(draft).tiles.includes(id)) return null;
+        const now = counted();
+        if (now.length === others.length && now.every((each) => others.includes(each))) break;
+        others = now;
+        reply = await put(others);
+      }
+      if (reply.ok || reply.offline || !["closed", "timeout", "disconnected"].includes(reply.error)) return reply;
+      // Sent, and the answer was lost: Rust's folder says whether it's there.
+      const { files } = await run(["attach", owner, "list"]);
+      return files?.some((each: { id: string }) => each.id === id) ? { ok: true } : reply;
+    } catch {
+      return { ok: false, error: "Couldn't read this file" };
+    }
+  }
+  /** Taken out at once; Rust lets it go once its store is in, so an add never lands after the remove. */
+  const remove = (run: Runner, owner: string, id: string, draft = owner) => {
+    drop(draft, [id]);
+    void settled([id]).then(() => run(["attach", owner, "remove", id]));
+  };
+  /** Once these files' stores are in: whether none failed. */
+  const flush = async (owner: string, ids: readonly string[]) => {
+    await settled(ids);
+    return ids.every((id) => of(owner).all.get(id)?.state !== "failed");
+  };
+  return { owners, of, change, set, add, drop, restore, track, admit, remove, flush };
 }

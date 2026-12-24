@@ -1,6 +1,6 @@
 // CDP's own screencast, with one frame handed to the phone until it draws and acknowledges it.
 import type { WebContents } from "electron";
-import { keepAwake } from "./browserAgentSecrets";
+import { AGENT_WORLD, keepAwake, pictureOf } from "./browserAgentSecrets";
 
 type Frame = { op: "frame"; seq: number; w: number; h: number; jpeg: string };
 type Watch = { awake?: ReturnType<typeof setInterval>; dialogs: Set<() => void>; control: boolean; input: Promise<unknown>; ready: Promise<void>; dialog?: object; ended: boolean; token: unknown; seq: number; delivered: number; sessions: number[]; frame?: Frame; queued?: Record<string, any>; next?: (frame: object) => void; timer?: ReturnType<typeof setTimeout>; end: () => Promise<void> };
@@ -63,15 +63,15 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
   const watch: Watch = { dialogs: new Set(), control: false, input: Promise.resolve(), ready: Promise.resolve(), ended: false, token: op.token, seq: 0, delivered: 0, sessions: [], end: async () => {} };
   const maxWidth = op.maxWidth === 1280 ? 1280 : 780;
+  const quality = maxWidth === 780 ? 48 : 60;
   const start = () => watch.ready = watch.ready.then(async () => {
     if (watch.ended) return;
+    // A new document has a new compositor; its old frame acknowledgments cannot unblock it.
     await guest.debugger.sendCommand("Page.stopScreencast");
     watch.sessions = [];
     watch.queued = undefined;
-    // A new document has a new compositor; its old frame acknowledgments cannot unblock it.
-    await guest.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride", { color: { r: 255, g: 255, b: 255, a: 1 } });
     // Keep the final paint when the phone's acknowledgments fill Chromium's frame queue.
-    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth, maxFramesInFlight: 1, sendLastFrame: true });
+    await guest.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality, maxWidth, maxFramesInFlight: 1, sendLastFrame: true });
   });
   const navigated = () => { void start().catch(() => { void watch.end(); }); };
   const message = (_event: Electron.Event, method: string, params: Record<string, any>) => {
@@ -113,7 +113,6 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     await watch.ready.catch(() => {});
     if (!guest.isDestroyed() && guest.debugger.isAttached()) {
       await guest.debugger.sendCommand("Page.stopScreencast").catch(() => {});
-      await guest.debugger.sendCommand("Emulation.setDefaultBackgroundColorOverride").catch(() => {});
       if (!held() && !guest.isDestroyed() && guest.debugger.isAttached()) guest.debugger.detach();
     }
     if (watches.get(guest.id) === watch) watches.delete(guest.id);
@@ -132,7 +131,25 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   try {
     await guest.debugger.sendCommand("Page.enable");
     await start();
-    return await frame;
+    // A still tab may never produce a compositor event. Use the desktop's own capture
+    // once, keeping the screencast attached and the next real frame queued as usual.
+    const first = await Promise.race([frame, new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))]);
+    if (first) return first;
+    const capture = pictureOf(guest).then(async (shot) => {
+      // Match the screencast's DIP bounds, including scrollbars. The bitmap is in physical pixels.
+      const [width, height] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: "[innerWidth, innerHeight]" }]);
+      if (!watch.next || watch.ended || watch.seq) return frame;
+      const zoom = guest.getZoomFactor();
+      const image = shot.getSize().width > maxWidth ? shot.resize({ width: maxWidth }) : shot;
+      const jpeg = image.toJPEG(quality).toString("base64");
+      watch.frame = { op: "frame", seq: ++watch.seq, w: width * zoom, h: height * zoom, jpeg };
+      watch.delivered = watch.seq;
+      clearTimeout(watch.timer);
+      watch.next(watch.frame);
+      watch.next = undefined;
+      return frame;
+    });
+    return await Promise.race([frame, capture]);
   } catch (error) {
     await watch.end();
     throw error;

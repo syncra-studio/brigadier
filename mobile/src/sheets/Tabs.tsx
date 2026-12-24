@@ -2,9 +2,9 @@
 // one-tap close, quick-create actions (+ Terminal, + Device, Changes, Files, Notes, Workers), and restorable closed tabs.
 import * as Haptics from "expo-haptics";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
-import { Alert, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
-import { ago } from "../../../app/shared/rows";
+import { ago, planStep } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import type { SessionTab } from "../../../app/shared/thread";
 import { Clock, Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, Grid, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, ThumbMixed, X } from "../../../app/ui/src/icons";
@@ -12,7 +12,7 @@ import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { confirm } from "../ask";
 import { signed } from "../act/act";
 import { forMac, newId } from "../compose/state";
-import { macNow } from "../link";
+import { linkOf, macNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
 import { openFeedback } from "../feedback/Feedback";
@@ -50,7 +50,7 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
 }
 
 /** Where a tab opens on iPhone ("ref": a PR named in full, on the PR page); null means desktop-only. */
-function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | "ref" | null {
+export function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | "ref" | null {
   const target = tab.target ?? undefined;
   switch (tab.kind) {
     case "browser": return "live";
@@ -61,6 +61,7 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
     // On the file it opened on, in the scope last picked.
     case "review": return { kind: "changes", file: target ? { path: target, from: null, status: "", insertions: 0, deletions: 0 } : undefined, scope: (tab.scope ?? undefined) as Scope | undefined, fromTabs: true };
     case "background": return { kind: "background", fromTabs: true };
+    case "actions": return { kind: "actions", fromTabs: true };
     case "mockup":
     case "mockups": return { kind: "board", fromTabs: true };
     // `<id>/<name>`: a sent file, or a picture `brigadier show` opened, read as the desktop's attachment tab reads it.
@@ -78,13 +79,27 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
   }
 }
 
-/** Terminal tab `tab` of session `id` in its full-screen workspace, once signed for. */
+// Sign only the creation here. Each existing terminal's screen gets its own grant.
+async function createTerminal(id: string, tab: string, size: ReturnType<typeof phoneSize>) {
+  const pk = macNow();
+  const open = sheet.get();
+  const ready = await linkOf(pk).ready();
+  if (pk !== macNow() || open !== sheet.get()) return false;
+  if (!ready) {
+    Alert.alert("Couldn't open a new terminal", refusal({ error: "closed" }));
+    return false;
+  }
+  const reply = await signed(terminalArgs(id, tab, size, true), undefined, pk);
+  if (pk !== macNow() || open !== sheet.get()) return false;
+  if (!reply.ok) Alert.alert("Couldn't open a new terminal", refusal(reply));
+  return !!reply.ok;
+}
+
 export function openTerminal(id: string, tab: { id: string; name: string; fresh?: boolean; fromTabs?: boolean }) {
   const size = phoneSize(Dimensions.get("window"));
-  void signed(terminalArgs(id, tab.id, size, tab.fresh)).then((reply) => {
-    if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
-    sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined, fromTabs: tab.fromTabs });
-  });
+  const show = () => sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined, fromTabs: tab.fromTabs });
+  if (tab.fresh) void createTerminal(id, tab.id, size).then((ok) => ok && show());
+  else show();
 }
 
 export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
@@ -93,6 +108,11 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   const older = useSyncExternalStore(thread.subscribe, () => {
     const open = thread.get();
     return Boolean(open?.id === id && open.status === "ready" && !open.session?.tabs);
+  });
+  // How far the agent is in its plan while it works, as the desktop's panel/plan-pill.tsx.
+  const step = useSyncExternalStore(lists.subscribe, () => {
+    const row = lists.get().rows.find((each) => each.id === id);
+    return row?.mark === "working" ? planStep(row.plan ?? [])?.words : undefined;
   });
   const allLost = useSyncExternalStore(lostRewinds.subscribe, lostRewinds.get);
   const lost = allLost.filter((each) => each.mac === macNow() && each.id === id);
@@ -112,16 +132,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   const pick = (tab: SessionTab, all: SessionTab[]) => {
     const to = destination(id, tab);
     if (!to) return Alert.alert("Open on your computer", "This tab kind is currently desktop-only.");
-    if (to === "terminal") {
-      setBusyTerminal(true);
-      const size = phoneSize(Dimensions.get("window"));
-      void signed(terminalArgs(id, tab.id, size, false)).then((reply) => {
-        setBusyTerminal(false);
-        if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
-        launch(() => sheet.set({ id, kind: "terminal", tab: tab.id, name: title(tab, all)[0], fromTabs: true }));
-      });
-      return;
-    }
+    if (to === "terminal") return launch(() => openTerminal(id, { id: tab.id, name: title(tab, all)[0], fromTabs: true }));
     if (to === "ref") return launch(() => (sheet.set(null), openPr(macNow(), tab.target!)));
     if (to === "live") return launch(() => sheet.set({ id, kind: "screen", tab: tab.id }));
     if (to.kind === "device") return launch(() => sheet.set({ ...to, id }));
@@ -135,9 +146,9 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
     const existing = (tabs?.open ?? []).filter((each) => each.kind === "terminal").length;
     const name = existing > 0 ? `${TERMINAL_WORDS.name} ${existing + 1}` : TERMINAL_WORDS.name;
     const size = phoneSize(Dimensions.get("window"));
-    void signed(terminalArgs(id, tabId, size, true)).then((reply) => {
+    void createTerminal(id, tabId, size).then((ok) => {
       setBusyTerminal(false);
-      if (!reply.ok) return Alert.alert("Couldn't open a new terminal", refusal(reply));
+      if (!ok) return;
       launch(() => sheet.set({ id, kind: "terminal", tab: tabId, name, start: terminalStart(id, tabId, size), fromTabs: true }));
     });
   };
@@ -161,15 +172,15 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
 
   return (
     <Sheet title={shown.length ? `Tabs · ${shown.length}` : "Tabs"} start="large" shut={then !== undefined} onClose={then ?? onClose}>
-      {/* Quick-launch strip for creating/opening workspace views right from Tabs. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.quickStrip} contentContainerStyle={styles.quickRow}>
+      {/* Quick-launch chips for creating/opening workspace views right from Tabs. */}
+      <View style={styles.quickRow}>
         <QuickChip Icon={Plus} label={busyTerminal ? "Opening…" : "Terminal"} disabled={busyTerminal} onPress={newTerminal} />
         <QuickChip Icon={Phone} label="Device" onPress={() => launch(() => sheet.set({ id, kind: "device", fromTabs: true }))} />
         <QuickChip Icon={Compare} label="Changes" onPress={() => inSheet({ kind: "changes", fromTabs: true })} />
         <QuickChip Icon={Folder} label="Files" onPress={() => inSheet({ kind: "files", fromTabs: true })} />
         <QuickChip Icon={StickyNote} label="Notes" onPress={() => inSheet({ kind: "notes", fromTabs: true })} />
         <QuickChip Icon={TeamGlyph as ComponentType<IconProps>} label="Workers" onPress={() => inSheet({ kind: "workers", fromTabs: true })} />
-      </ScrollView>
+      </View>
 
       {shown.length === 0 ? (
         <View style={styles.emptyCard}>
@@ -181,7 +192,9 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
           {shown.map((tab) => {
             const [name, rest] = title(tab, shown);
             const Icon = ICONS[tab.kind] ?? Globe;
-            const live = tab.kind === "browser" || tab.kind === "terminal" || tab.kind === "device";
+            // A terminal's comes from the computer: nothing is claimed until it's known, or from an older one.
+            const shell = tab.kind === "terminal" ? tab.live : undefined;
+            const live = tab.kind === "browser" || shell === true || tab.kind === "device";
             const supported = destination(id, tab) !== null;
             return (
               <Pressable
@@ -194,7 +207,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
                 <View style={styles.tileTop}>
                   <View style={styles.tileBadge}>
                     <Icon width={15} height={15} color={color.foreground} />
-                    <Text style={styles.tileKind} numberOfLines={1}>{kindName(tab.kind)}</Text>
+                    <Text style={styles.tileKind}>{kindName(tab.kind)}</Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"
@@ -210,6 +223,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
                 {rest ? <Text style={styles.tileDetail} numberOfLines={1}>{rest}</Text> : null}
                 <View style={styles.tileFoot}>
                   {live ? <View style={styles.liveRow}><View style={styles.dot} /><Text style={styles.liveText}>Live</Text></View> : null}
+                  {shell === false ? <Text style={styles.tag}>Ended</Text> : null}
                   {tab.driver ? <Text style={styles.tag}>Agent</Text> : null}
                   {!supported ? <Text style={styles.tag}>Desktop</Text> : null}
                 </View>
@@ -227,11 +241,14 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
         <Line icon={icon(Clock)} end={chevron} onPress={() => inSheet({ kind: "background", fromTabs: true })} label="Background">
           <Text style={st.lineText}>Background</Text>
         </Line>
-        <Line icon={icon(Tasks)} end={chevron} onPress={() => inSheet({ kind: "plan", fromTabs: true })} label="Plan">
+        <Line icon={icon(Tasks)} end={<View style={styles.end}>{step ? <Text style={[styles.detail, { fontVariant: ["tabular-nums"] }]}>{step}</Text> : null}{chevron}</View>} onPress={() => inSheet({ kind: "plan", fromTabs: true })} label={step ? `Plan, ${step}` : "Plan"}>
           <Text style={st.lineText}>Plan</Text>
         </Line>
         <Line icon={icon(PullRequestOpen)} end={chevron} onPress={() => inSheet({ kind: "prs", fromTabs: true })} label="Pull requests">
           <Text style={st.lineText}>Pull requests</Text>
+        </Line>
+        <Line icon={icon(PlayCircle)} end={chevron} onPress={() => inSheet({ kind: "actions", fromTabs: true })} label={TAB_NAMES.actions}>
+          <Text style={st.lineText}>{TAB_NAMES.actions}</Text>
         </Line>
         <Line icon={icon(Link)} end={chevron} onPress={() => inSheet({ kind: "sources", fromTabs: true })} label="Sources">
           <Text style={st.lineText}>Sources</Text>
@@ -309,8 +326,7 @@ function QuickChip({ Icon, label, disabled, onPress }: { Icon: ComponentType<Ico
 }
 
 const styles = StyleSheet.create({
-  quickStrip: { marginHorizontal: -16 },
-  quickRow: { paddingHorizontal: 16, gap: space(2) },
+  quickRow: { flexDirection: "row", flexWrap: "wrap", gap: space(2) },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 38, paddingHorizontal: 14, borderRadius: radius.capsule, backgroundColor: color.fill },
   chipText: { fontSize: 14, fontWeight: fontWeight.medium, color: color.foreground },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space(2.5) },

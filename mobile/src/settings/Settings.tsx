@@ -4,21 +4,24 @@
 // Keyboard shortcuts (no keyboard), Archived (the sessions list's own dock), Routing and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, Link, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
+import { Branch, ChevronUpDown, Cursor, Folder, Globe, Key, Link, MagnifyingGlassSmSearch, RobotHead, SettingsCog, ShieldTerminal } from "../../../app/ui/src/icons";
 import { Bell, Phone } from "../../../app/ui/src/icons/settings";
 import { Lock } from "../../../app/ui/src/icons/browser";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { DialogButton } from "../Button";
 import { haptic } from "../haptics";
+import { useDown } from "../compose/Live";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
 import { Browser, ComputerUse, General, Git, Notifications, Permissions, Vault } from "./General";
 import { Project, Projects } from "./Projects";
-import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
+import { Chevron, Found, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId, requireWords } from "../Lock";
 import { Agent, forget, Providers, reload, useProviders } from "./Providers";
+import { NOTICE_ROW, NoticeRow } from "./Notices";
+import { findSettings, Results } from "./Search";
 import { Unlimited } from "./Unlimited";
 import { paidLine, plan } from "../plan";
 import { keptOf, keepSettings, settings } from "./state";
@@ -26,20 +29,25 @@ import { lists, showing } from "../mac/mac";
 import { GIT_STYLES, KEEP_AWAKE, LINK_TARGETS, NOTIFY_FINISHED, VAULT_AGENT_ACCESS } from "../../../app/shared/settings";
 import { stateOf, standing } from "../../../app/shared/accounts";
 import { REACH_WORDS } from "../../../app/shared/away";
+import { SEARCH_WORDS, settingMatches } from "../../../app/shared/settings-search";
 import { CONNECTION_WORDS } from "../../../app/shared/words";
 import { LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { isLinux } from "../pair/pair";
 import { focus, macNow, ways } from "../link";
-import { Live } from "../kit";
+import { Input, Live } from "../kit";
 import { Skeleton } from "../Loader";
 import { ComputerArt } from "../mac/Computer";
+import type { Paired } from "../mac/Drawer";
+import type { Mac } from "../../modules/link";
 import { liveActivitiesEnabled, setLiveActivitiesEnabled } from "../liveActivity";
 
 export type At =
-  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" | "unlimited" }
+  /** `row`: the row, by its label, the page opens at. */
+  | { page: "home" | "general" | "notifications" | "permissions" | "providers" | "git" | "computerUse" | "browser" | "vault" | "projects" | "unlimited"; row?: string }
   | { page: "agent"; name: string }
   | { page: "project"; id: string };
 export type Go = (at: At) => void;
+type Connection = { paired: Paired; onConnect: (mac: Mac) => void };
 
 /** iOS Settings' order [D52]: the most used first, the rarely used lower, each group under a small heading [D122]. */
 const HEADINGS = ["Everyday", "How agents work", "On this computer"];
@@ -73,7 +81,7 @@ const tile = (Icon: (props: { width: number; height: number; color: string }) =>
 const EDGELESS = { top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" } as const;
 
 /** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
-export function Settings({ computers, at = { page: "home" }, mac, inner, go }: { computers: Record<string, string>; at?: At; mac?: string; inner?: boolean; go: Go }) {
+export function Settings({ computers, at = { page: "home" }, mac, inner, go, ...connection }: Connection & { computers: Record<string, string>; at?: At; mac?: string; inner?: boolean; go: Go }) {
   const [ready, setReady] = useState(Boolean(inner));
   // Before the first paint, so the page slides in with its rows, not empty and then filled [D91].
   useLayoutEffect(() => {
@@ -96,7 +104,8 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
       <View style={{ flex: 1 }}>
         <Pushed.Provider value>
         <PageTitle.Provider value={setTitle}>
-        {at.page === "home" ? <Home computers={computers} go={go} /> : null}
+        <Found.Provider value={"row" in at ? at.row : undefined}>
+        {at.page === "home" ? <Home computers={computers} go={go} {...connection} /> : null}
         {at.page === "general" ? <General /> : null}
         {at.page === "notifications" ? <Notifications /> : null}
         {at.page === "permissions" ? <Permissions /> : null}
@@ -109,6 +118,7 @@ export function Settings({ computers, at = { page: "home" }, mac, inner, go }: {
         {at.page === "projects" ? <Projects go={go} /> : null}
         {at.page === "project" ? <Project id={at.id} /> : null}
         {at.page === "unlimited" ? <Unlimited computers={computers} /> : null}
+        </Found.Provider>
         </PageTitle.Provider>
         </Pushed.Provider>
       </View>
@@ -124,7 +134,7 @@ const choose = (label: string, value: string, options: { value: string; label: s
   });
 
 /** The pages, once the Mac has read its settings; else its words alone. */
-function Home({ computers, go }: { computers: Record<string, string>; go: Go }) {
+function Home({ computers, go, paired, onConnect }: Connection & { computers: Record<string, string>; go: Go }) {
   const [pk, setPk] = useState(macNow);
   const { run } = forMac(pk);
   const [off, setOff] = useState<string | null | undefined>(() => keptOf(pk) ? null : undefined);
@@ -139,6 +149,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   const now = useSyncExternalStore(settings.subscribe, settings.get);
   const { projects } = useSyncExternalStore(lists.subscribe, lists.get);
   const via = useSyncExternalStore(ways.subscribe, ways.get)[pk]?.via;
+  const down = useDown("settings", pk, paired, onConnect);
   const { agents, accounts } = useProviders();
   // Each page's line: how it stands now, from what the phone already has; none where it would need its own read [D122].
   const awake = KEEP_AWAKE.find((each) => each.value === now?.awake)?.label;
@@ -168,15 +179,52 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   const live = useSyncExternalStore(liveActivitiesEnabled.subscribe, liveActivitiesEnabled.get);
   const { receipt } = useSyncExternalStore(plan.subscribe, plan.get);
   const name = computers[pk] ?? "";
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const found = findSettings(GROUPS.flatMap((group) => shown(group)), query);
+  // This phone's rows are on this page already, so the search leaves the ones it finds, controls and all.
+  const own = [
+    { label: NOTICE_ROW, row: <NoticeRow key="notices" computers={computers} /> },
+    {
+      label: requireWords,
+      row: (
+        <Row key="lock" label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
+          <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
+        </Row>
+      ),
+    },
+    ...(Platform.OS === "ios"
+      ? [{
+          label: "Live Activities",
+          row: (
+            <Row key="live" label="Live Activities" line="Shows active chats on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
+              <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
+            </Row>
+          ),
+        }]
+      : []),
+    {
+      label: REACH_WORDS.unlimited,
+      row: (
+        <Pressable key="unlimited" accessibilityRole="button" onPress={() => (haptic.soft(), go({ page: "unlimited" }))} style={({ pressed }) => pressed && st.pressed}>
+          <Row label={REACH_WORDS.unlimited} line={receipt ? paidLine(receipt) : "No monthly limit on Brigadier's relay."} icon={tile(Link)}>
+            <Chevron />
+          </Row>
+        </Pressable>
+      ),
+    },
+  ].filter((each) => settingMatches(query, each.label));
   return (
     <Page
       title="Settings"
       line={several ? undefined : "The computer these settings are on."}
       // Whose settings these are, as the pairing stills draw a computer; with several, Change computer picks [D61 D122].
-      hero={{ art: <ComputerArt name={name} size={110} />, title: name, live: via ? <Live center tone="ready" words={`${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}`} /> : undefined }}
+      hero={{ art: <ComputerArt name={name} size={110} />, title: name, live: down ?? (via ? <Live center tone="ready" words={`${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[via]}`} /> : undefined) }}
       actions={several ? <DialogButton title="Change computer" Icon={ChevronUpDown} variant="soft" size="sm" onPress={choose("Computer", pk, Object.entries(computers).map(([value, label]) => ({ value, label })), pick)} /> : undefined}
     >
-      {off ? (
+      {/* No `value`: handed back a beat late, it swaps letters typed fast. */}
+      <Input label={SEARCH_WORDS.label} placeholder={SEARCH_WORDS.placeholder} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
+      {searching ? (found.length > 0 ? <Results found={found} go={go} /> : own.length > 0 ? null : <Text style={home.none}>{SEARCH_WORDS.none}</Text>) : off ? (
         <Section>
           <Row label={off}>
             <DialogButton title="Try again" variant="soft" size="sm" onPress={read} />
@@ -196,21 +244,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
         ))
       ) : <Skeleton words="Reading your computer's settings…" />}
       {/* This phone's own, there even when the computer's Settings can't be read. */}
-      <Section title={Platform.OS === "ios" && Platform.isPad ? "This iPad" : "This iPhone"}>
-        <Row label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
-          <Toggle label={requireWords} on={locks} onChange={requireFaceId} />
-        </Row>
-        {Platform.OS === "ios" ? (
-          <Row label="Live Activities" line="Shows active chats on your Lock Screen and Dynamic Island." icon={tile(Phone)}>
-            <Toggle label="Live Activities" on={live} onChange={setLiveActivitiesEnabled} />
-          </Row>
-        ) : null}
-        <Pressable accessibilityRole="button" onPress={() => (haptic.soft(), go({ page: "unlimited" }))} style={({ pressed }) => pressed && st.pressed}>
-          <Row label={REACH_WORDS.unlimited} line={receipt ? paidLine(receipt) : "No monthly limit on Brigadier's relay."} icon={tile(Link)}>
-            <Chevron />
-          </Row>
-        </Pressable>
-      </Section>
+      {own.length > 0 ? <Section title={Platform.OS === "ios" && Platform.isPad ? "This iPad" : "This iPhone"}>{own.map((each) => each.row)}</Section> : null}
     </Page>
   );
 }
@@ -218,4 +252,5 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
 
 const home = StyleSheet.create({
   lives: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 2, paddingLeft: 41 },
+  none: { fontSize: 15, color: color.mutedForeground, textAlign: "center" },
 });

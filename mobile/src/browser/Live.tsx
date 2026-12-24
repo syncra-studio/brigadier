@@ -6,7 +6,7 @@ import { askText } from "../ask";
 import { Asks } from "../Asks";
 import * as Haptics from "expo-haptics";
 import { type ComponentType, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, type IconProps, Reload, X } from "../../../app/ui/src/icons";
@@ -18,8 +18,9 @@ import Link from "../../modules/link";
 import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { Glass } from "../Glass";
-import { linkOf, macNow, onClosed } from "../link";
-import { lists, screenAudioHandlers, thread } from "../mac/mac";
+import { macNow } from "../link";
+import { useLiveStream } from "../site/stream";
+import { screenAudioHandlers, thread } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, radius, space, touch } from "../theme";
@@ -53,6 +54,7 @@ const LiveFrame = memo(function LiveFrame({
   }
   return (
     <Image
+      key={frame.generation}
       style={[StyleSheet.absoluteFill, closed && styles.dim]}
       resizeMode="contain"
       source={{ uri: `data:image/jpeg;base64,${frame.d}` }}
@@ -64,8 +66,9 @@ const LiveFrame = memo(function LiveFrame({
 
 export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; onBack: () => void; onClose: () => void }) {
   useSheetHold();
-  const pk = useRef(macNow()).current;
-  const link = linkOf(pk);
+  const { link, stream } = useLiveStream();
+  const pk = link.pk;
+  const connected = () => stream >= 0 && link.streamNow() === stream && macNow() === pk;
   const { run } = forMac(pk);
   const frameStore = useMemo(() => store<Frame | null>(null), []);
   const [frameMeta, setFrameMeta] = useState<{ w: number; h: number; generation: number } | null>(null);
@@ -89,7 +92,6 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const seq = useRef(-1);
   const loaded = useRef(-1);
   const drawn = useRef<string | null>(null);
-  const disconnected = useRef(false);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef({ held });
   latest.current = { held };
@@ -98,11 +100,10 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const editing = useRef("");
   const resetText = () => { editing.current = ""; setText(""); };
 
-  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   // Narrow selector for this single tab so assistant text streaming deltas never re-render Live.
   const tabTarget = useSyncExternalStore(thread.subscribe, () => {
     const snap = thread.get();
-    if (snap?.id !== id) return undefined;
+    if (snap?.id !== id || snap.status !== "ready" || !snap.session.tabs) return undefined;
     const found = snap.session?.tabs?.open.find((each) => each.id === tab);
     return found ? (found.target ?? "") : null;
   });
@@ -117,8 +118,12 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const cut = bare.indexOf("/");
 
   const receive = (reply: Frame, gen: number) => {
-    if (!active.current || gen !== generation.current) return;
-    if (!reply.ok) return void (active.current = false, setError(refusal(reply)), setHeld(false));
+    if (!connected() || !active.current || gen !== generation.current) return;
+    if (!reply.ok) {
+      stop();
+      setError(refusal(reply));
+      return;
+    }
     const firstOfGen = seq.current === -1;
     seq.current = reply.seq;
     if (firstOfGen && mutedRef.current) {
@@ -128,7 +133,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     setDriver(reply.driver || "");
     if (reply.dialog) {
       const dialog = reply.dialog;
-      const answer = (accept: boolean, prompt = "") => { void input("dialog", String(accept), prompt).then(() => ack(reply.seq, gen)); };
+      const answer = (accept: boolean, prompt = "") => { if (gen === generation.current) void input("dialog", String(accept), prompt).then(() => ack(reply.seq, gen)); };
       const cancel = { text: "Cancel", style: "cancel" as const, onPress: () => answer(false) };
       if (dialog.type === "prompt") void askText("This page asks", dialog.prompt, { message: dialog.message, confirm: "OK" }).then((value) => answer(value !== null, value ?? ""));
       else Alert.alert("This page says", dialog.message, [...(dialog.type === "confirm" ? [cancel] : []), { text: "OK", onPress: () => answer(true) }]);
@@ -141,21 +146,22 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     if (reply.d === drawn.current) { loaded.current = reply.seq; ack(reply.seq, gen); }
   };
   const ack = (n: number, gen: number) => {
-    if (!active.current || generation.current !== gen) return;
+    if (!connected() || !active.current || generation.current !== gen) return;
     try { link.request({ op: "frame_ack", tab, seq: n }, (reply) => receive(reply, gen), 60_000); }
-    catch { active.current = false; disconnected.current = true; setError("Not connected to your computer"); }
+    catch { stop(); setError("Not connected to your computer"); }
   };
   const stop = () => {
+    const watching = active.current;
     active.current = false;
     generation.current++;
     Keyboard.dismiss();
     resetText();
     setHeld(false);
     Link.tabAudioStop?.();
-    try { link.send({ op: "run", args: ["screen", id, tab, "stop"] }); } catch {}
+    if (watching && stream >= 0 && stream === link.streamNow()) try { link.send({ op: "run", args: ["screen", id, tab, "stop"] }); } catch {}
   };
   const start = () => {
-    if (active.current || shut.current) return;
+    if (!connected() || active.current || shut.current) return;
     active.current = true;
     const gen = ++generation.current;
     handing.current = false;
@@ -166,39 +172,26 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     setError(null);
     setHeld(false);
     try { link.request({ op: "run", args: ["screen", id, tab, "watch"] }, (reply) => receive(reply, gen), 60_000); }
-    catch { active.current = false; disconnected.current = true; setError("Not connected to your computer"); }
+    catch { stop(); setError("Not connected to your computer"); }
   };
   useEffect(() => {
-    const release = link.holdStream();
-    Link.tabAudioMute?.(false);
+    if (stream < 0 || closed) return;
+    Link.tabAudioMute?.(mutedRef.current);
     const onAudio = (frame: Frame) => {
-      if (mutedRef.current || !active.current || frame.screenAudio !== tab || typeof frame.pcm !== "string") return;
+      if (!connected() || mutedRef.current || !active.current || frame.screenAudio !== tab || typeof frame.pcm !== "string") return;
       Link.tabAudioFeed?.(frame.pcm, typeof frame.rate === "number" ? frame.rate : 24_000, typeof frame.ch === "number" ? frame.ch : 1);
     };
     screenAudioHandlers.add(onAudio);
     start();
-    const offClosed = onClosed(() => { active.current = false; disconnected.current = true; setHeld(false); Link.tabAudioStop?.(); setError("Reconnecting…"); });
-    const app = AppState.addEventListener("change", (state) => {
-      if (state === "active") { if (!active.current) start(); }
-      else if (state === "background") stop();
-    });
-    return () => { clearTimeout(hintTimer.current); screenAudioHandlers.delete(onAudio); stop(); offClosed(); release(); app.remove(); };
-  }, [id, tab]);
-  // Reconnect ONLY after a disconnect when the link recovers (never spin on permanent refusal errors).
-  useEffect(() => {
-    if (ready && disconnected.current && !active.current && !closed) {
-      disconnected.current = false;
-      start();
-    }
-  }, [ready, closed]);
-  useEffect(() => { if (closed) stop(); }, [closed]);
+    return () => { clearTimeout(hintTimer.current); screenAudioHandlers.delete(onAudio); stop(); };
+  }, [id, tab, stream, closed]);
 
   const input = (kind: string, ...values: string[]): Promise<void> => {
     if (handing.current && kind !== "dialog") return Promise.resolve();
     if (kind === "click" || kind === "rightclick" || (kind === "key" && values[0] === "Tab")) resetText();
     const gen = generation.current;
     const sendOp = async () => {
-      if (!latest.current.held || !active.current || generation.current !== gen) return;
+      if (!connected() || !latest.current.held || !active.current || generation.current !== gen) return;
       const reply = await run(["screen", id, tab, kind, ...values]);
       if (!reply.ok && active.current && generation.current === gen) setError(refusal(reply));
     };
@@ -207,9 +200,9 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     return (inputs.current = inputs.current.then(sendOp, sendOp));
   };
   const take = async () => {
-    if (busy || !active.current) return;
+    if (!connected() || busy || !active.current) return;
     const gen = generation.current;
-    const current = () => active.current && generation.current === gen && macNow() === pk;
+    const current = () => active.current && generation.current === gen && connected();
     handing.current = true;
     setBusy(true);
     setError(null);
@@ -230,7 +223,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
         args = ["tabs", id, "drive", tab, address.current, driver];
       }
       if (!current()) return;
-      const reply = await signed(args);
+      const reply = await signed(args, undefined, pk);
       if (!current()) return;
       if (reply.ok) { resetText(); setHeld(!held); }
       else setError(refusal(reply));
@@ -254,7 +247,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   // A tab no agent drives is the user's: taken over at once, once per stream.
   const auto = useRef(-1);
   useEffect(() => {
-    if (!frameMeta || held || driver || busy || closed || auto.current === frameMeta.generation) return;
+    if (!frameMeta || frameMeta.generation !== generation.current || held || driver || busy || closed || auto.current === frameMeta.generation) return;
     auto.current = frameMeta.generation;
     void take();
   }, [frameMeta?.generation, held, driver, busy, closed]);
@@ -276,9 +269,9 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     mutedRef.current = next;
     setMuted(next);
     Link.tabAudioMute?.(next);
-    if (active.current) void run(["screen", id, tab, next ? "mute" : "unmute"]).catch(() => {});
+    if (connected() && active.current) void run(["screen", id, tab, next ? "mute" : "unmute"]).catch(() => {});
   };
-  const showTake = !closed && (!!driver || !held);
+  const showTake = !closed && stream >= 0 && !!frameMeta && (!!driver || !held);
 
   const leave = (to: () => void) => { stop(); to(); };
   return (
@@ -353,7 +346,8 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
               ) : null}
             </View>
 
-            {error && !closed && (
+            {stream < 0 && !closed && <Text style={styles.reconnecting}>Reconnecting to your computer…</Text>}
+            {error && stream >= 0 && !closed && (
               <Pressable accessibilityRole="button" accessibilityLabel="Retry live view" onPress={() => { stop(); start(); }}>
                 <Text style={styles.error}>{error} · Tap to retry</Text>
               </Pressable>
@@ -437,6 +431,7 @@ const styles = StyleSheet.create({
   detail: { flex: 1, color: color.mutedForeground, fontSize: 13 },
   screen: { flex: 1, justifyContent: "center", alignItems: "stretch" },
   show: { position: "absolute", top: 0, right: 0, paddingTop: space(1), paddingRight: space(3) },
+  reconnecting: { textAlign: "center", color: color.mutedForeground, padding: space(2) },
   error: { color: color.destructive, fontSize: 13, textAlign: "center", padding: space(2) },
   inputBar: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3), paddingVertical: space(2), borderTopWidth: 1, borderTopColor: color.border },
   input: { flex: 1, minHeight: 38, backgroundColor: color.composer, borderRadius: radius.control, paddingHorizontal: space(3), color: color.foreground, fontSize: 15 },

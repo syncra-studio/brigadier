@@ -14,6 +14,8 @@ export function toBase64(b: Uint8Array): string {
   return btoa(s);
 }
 
+export const greeting = () => ({ op: "hello", proto: PROTO, build: Link.build, deflate: Link.deflate });
+
 type Way = { via: Via | null; usage: Usage | null };
 const NO_WAY: Way = { via: null, usage: null };
 /** How each computer's stream reaches it (null with none), and its relay use this month while its relay is on [D11]. */
@@ -26,33 +28,26 @@ const ended = new Set<(pk: string, paused?: number) => void>();
 const closed = new Set<(paused?: number) => void>();
 const moved = new Set<() => void>();
 let focused = "";
-// Until when (ms) a stream's end isn't shown: iOS cuts the app's sockets once it is suspended, a network moves, a
-// computer restarts; the app signs in again quietly before anything says it is reconnecting [w01]. Every computer's
-// (a launch, a return to the app), unless one has its own since (its stream cut, a send that ends it).
-let hushedAll = 0;
+// Quiet deadlines belong to individual computers. Waking a healthy link mustn't hide another one's outage.
 const hushedOne = new Map<string, number>();
-const hushedUntil = (pk: string) => hushedOne.get(pk) ?? hushedAll;
+const hushedUntil = (pk: string) => hushedOne.get(pk) ?? 0;
 let hushTimer: ReturnType<typeof setTimeout> | undefined;
 /** Whether computer `pk` is in such a quiet time: what says "Connecting…" for it waits till it ends. */
 export const quietOn = (pk: string) => Date.now() < hushedUntil(pk);
 /** Changes as any computer's quiet time starts or ends. */
 export const quiet = store(0);
-/** Hushes computer `pk`'s stream ends until `until`; with no `pk`, every computer's. */
-export function hush(until: number, pk?: string) {
-  if (pk !== undefined) hushedOne.set(pk, until);
-  else (hushedAll = until), hushedOne.clear();
+export function hush(pk: string, until = Date.now() + QUIET_MS) {
+  hushedOne.set(pk, until);
   changed();
 }
 /** Told at each change, and again as the next quiet time ends. */
 function changed() {
   clearTimeout(hushTimer);
   const now = Date.now();
-  const next = Math.min(...[hushedAll, ...hushedOne.values()].filter((at) => at > now));
+  const next = Math.min(...[...hushedOne.values()].filter((at) => at > now));
   if (next !== Infinity) hushTimer = setTimeout(changed, next - now);
   quiet.set(quiet.get() + 1);
 }
-/** A live stream cut on its own (not a close of ours) comes back quietly for a while, if nothing longer hushes it already. */
-const grace = (pk: string) => hushedUntil(pk) < Date.now() + QUIET_MS && hush(Date.now() + QUIET_MS, pk);
 
 /** What a request whose reply its page couldn't read is answered with: an error and Try again, not a page waiting on. */
 const BAD_REPLY = { ok: false, error: "bad_reply", message: "Couldn't read your computer's answer" };
@@ -72,8 +67,16 @@ function make(pk: string) {
   let stream = -1;
   let received = 0;
   let heartbeat = 0;
+  /** When a ping last timed out behind an upload still leaving. */
+  let uploadedAt = 0;
+  let silentRelay = false;
+  let checking = false;
+  const pending = new Set<number>();
   // The stream the screens show as live: the open one, or the one that ended while hushed until it comes back.
   let shown = -1;
+  // The stream signed in on (`settle`), and who waits for one (`ready`).
+  let settled = -1;
+  const waiters = new Set<(ok: boolean) => void>();
   // Moves on at each connect and close, so an older connect's late result changes nothing.
   let attempt = 0;
   // How many times `close` was called: a flow that saw it change was cancelled.
@@ -131,8 +134,10 @@ function make(pk: string) {
     waiting = null;
   }
 
-  function lost() {
-    live = false;
+  function lost(dead = false) {
+    // Only losing a signed-in stream starts a quiet time. Failed sign-ins can't renew it.
+    if (dead && live && stream === settled && hushedUntil(pk) !== Infinity) hush(pk);
+    live = checking = false;
     stream = -1;
     if (!quietOn(pk)) shown = -1;
     forget();
@@ -155,8 +160,7 @@ function make(pk: string) {
     closes++;
     const was = live;
     Link.close(pk);
-    if (dead && shown === stream) grace(pk);
-    lost();
+    lost(dead);
     if (!dead) shown = -1;
     // Its native `closed` event is dropped now (the stream's number is gone), so the open stream's end is told here.
     if (was) tellClosed();
@@ -174,9 +178,11 @@ function make(pk: string) {
     }, ms);
     try {
       id = wire.ask(req, (reply) => {
+        pending.delete(id);
         clearTimeout(timer);
         onReply(reply);
       });
+      pending.add(id);
       return id;
     } catch (e) {
       clearTimeout(timer);
@@ -186,34 +192,65 @@ function make(pk: string) {
 
   return {
     pk,
+    receipts: undefined as string | undefined,
     /** The native module's events for this computer (raw Uint8Array over JSI, or legacy base64). */
     data(n: number, b: Uint8Array | string) {
       const raw = typeof b === "string" ? fromBase64(b) : b;
       if (n === stream) {
         received++;
+        if (checking && hushedUntil(pk) !== Infinity) {
+          checking = false;
+          for (const done of [...waiters]) done(true);
+        }
         wire.receive(raw);
       } else if (n === probe) probeWire.receive(raw);
     },
     ended(n: number, paused?: number) {
       if (n === probe) return endProbe();
       if (n !== stream) return;
-      if (paused === undefined && shown === stream) grace(pk);
-      lost();
+      lost(paused === undefined);
       tellClosed(paused);
+    },
+    background(away: boolean) {
+      if (away) {
+        if (live && stream === settled) hush(pk, Infinity);
+      } else if (hushedUntil(pk) === Infinity) hush(pk);
     },
     closeCount: () => closes,
     /** The open stream's number, -1 when none: a flow that saw it change is on another stream, or none. */
     streamNow: () => stream,
-    /** Only the latest foreground ping can end its stream. A large frame may be arriving ahead of its reply. */
-    ping(ms: number, alive: () => void) {
-      if (!live) return;
+    /** A late wake-up starts another route beside this one. Any traffic on this one wins the race. */
+    ping(alive: () => void, race?: (silent: () => boolean) => void) {
+      if (!live || stream !== settled || (checking && !race)) return;
       const n = stream, mine = ++heartbeat, before = received;
+      const current = () => mine === heartbeat && n === stream && hushedUntil(pk) !== Infinity;
+      const silent = () => current() && before === received;
+      const relay = ways.get()[pk]?.via === "relay";
+      // A ping queued behind an upload needs the full timeout even on a healthy relay.
+      const timeout = relay && !race && !pending.size ? 4000 + Math.random() * 1000 : 10_000;
+      // Whether more than `min` upload bytes left the phone since the last call: the ping only waits behind them. A dead
+      // Direct link still puts out up to 28 KB of probes in 10 s.
+      const uploading = (min: number) => Promise.resolve(Link.sent?.(pk)).then((n = 0) => n > min, () => false);
+      void uploading(0);
+      checking = !!race;
+      if (race) setTimeout(async () => silent() && !(await uploading(8192)) && silent() && race(silent), 1500);
       try {
-        request({ op: "hello", proto: PROTO, build: Link.build }, (r) => {
-          if (mine !== heartbeat || n !== stream || hushedUntil(pk) === Infinity) return;
-          if (r.ok || (r.error === "timeout" && received !== before)) alive();
-          else close(n, true);
-        }, ms);
+        request({ op: "hello", proto: PROTO, build: Link.build, ping: true }, async (r) => {
+          if (!current()) return;
+          const late = r.error === "timeout" && silent();
+          if (late && (await uploading(32_768))) uploadedAt = Date.now();
+          // Its last bytes can sit in a slow network, the ping behind them, after all has left the phone: one more heartbeat.
+          const alone = late && Date.now() - uploadedAt > 20_000 && silent();
+          if (!current()) return;
+          checking = false;
+          if (r.ok || (r.error === "timeout" && !alone)) {
+            alive();
+            for (const done of [...waiters]) done(true);
+          } else {
+            silentRelay = relay && r.error === "timeout";
+            close(n, true);
+          }
+        }, timeout);
       } catch {
         close(n, true);
       }
@@ -222,7 +259,20 @@ function make(pk: string) {
     shownNow: () => shown,
     /** Signed in on the open stream: the screens take it as live, and only now ask on it (a request sent before the
      * sign-in would be read as one, and refused). */
-    settle: () => void (shown = stream),
+    settle() {
+      checking = false;
+      shown = settled = stream;
+      for (const done of [...waiters]) done(true);
+    },
+    /** Whether the open stream is signed in, waiting up to `ms` for the sign-in under way; false once that has passed. */
+    ready(ms = 10_000): Promise<boolean> {
+      if (live && settled === stream && !checking) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        const done = (ok: boolean) => (clearTimeout(timer), waiters.delete(done), resolve(ok));
+        const timer = setTimeout(() => done(false), ms);
+        waiters.add(done);
+      });
+    },
     /** A hushed end shows now; whether there was one. */
     reveal() {
       const was = shown >= 0 && shown !== stream;
@@ -249,93 +299,56 @@ function make(pk: string) {
       lost();
       // The stream this replaces ends here, as in `close`: its signed-in pushes stop catching the new stream's frames.
       if (was) tellClosed();
-      const r = await Link.connect(mode, pk, targets, secret);
+      const recover = silentRelay && mode === "device" && quietOn(pk) && hushedUntil(pk) !== Infinity;
+      silentRelay = false;
+      const r = recover && Link.raceRelay
+        ? await Link.connect(mode, pk, targets, secret, true)
+        : await Link.connect(mode, pk, targets, secret);
       if (mine !== attempt) return { error: "closed" as const };
       live = r.stream !== undefined;
       stream = r.stream ?? -1;
-      // A hushed end keeps showing its stream until the sign-in on this one (`settle`).
-      if (live && shown < 0) shown = stream;
       setWay(pk, { via: r.via ?? null });
       return r;
     },
-    /**
-     * Moves the open stream to a better way to its computer, `targets` (Wi-Fi's before Tailscale's), without dropping
-     * it: a candidate stream signs in with `resume` beside it and takes its place only once the computer says it is
-     * signed in; any failure leaves the open stream as it was. On a move, requests waiting on the old stream get
-     * "closed" and its pushes stop, without the closed listeners: the caller says `hello` and subscribes again.
-     * Returns the new way, else null [D11].
-     */
-    async upgrade(targets: string[], verify?: (ask: (req: object) => Promise<Frame>) => Promise<boolean>): Promise<Via | null> {
-      if (!live || probe >= 0 || holds > 0 || targets.length === 0) return null;
+    /** A voluntary move waits for idle. A rescue is only allowed while the old route stays silent. */
+    idle: () => live && settled === stream && !checking && !holds && !pending.size && probe < 0,
+    async upgrade(targets: string[], canMove: () => boolean, rescue = false): Promise<Frame | null> {
       const was = stream;
-      // 0 while it opens: one upgrade at a time.
+      const allowed = () => live && stream === was && canMove() && (rescue || (!checking && !pending.size && !holds));
+      if (probe >= 0 || !targets.length || !allowed()) return null;
       probe = 0;
-      // A native call that throws (a build without it, a candidate closed under a write) leaves no upgrade stuck open.
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const r: Awaited<ReturnType<typeof Link.probe>> = await Promise.resolve()
-          .then(() => Link.probe(pk, targets))
-          .catch(() => ({ error: "unreachable" }));
-        if (stream === was && probe === 0) probe = -1;
-        if (r.stream === undefined) return null;
-        const n = r.stream;
-        // A connect or close since then has ended the candidate natively: still drop to prevent any leak.
-        if (stream !== was || !live) {
-          Link.dropProbe(pk);
-          return null;
-        }
-        probe = n;
-        probeWire.reset();
+        const r = await Link.probe(pk, targets);
+        if (stream !== was || r.stream === undefined || !allowed()) return null;
+        const n = probe = r.stream;
+        const u = await Link.key();
+        if (probe !== n || !allowed()) return null;
         const answer = new Promise<Frame | null>((done) => (probeWaiting = done));
-        timer = setTimeout(endProbe, 10_000);
-        probeWire.send({ resume: true });
+        timer = setTimeout(() => probe === n && endProbe(), 8000);
+        probeWire.send({ resume: true, u });
         const said = await answer;
-        clearTimeout(timer);
-        if (said?.signed !== true || stream !== was || probe !== n || holds > 0) {
-          if (probe === n) endProbe();
-          Link.dropProbe(pk);
-          return null;
-        }
-        if (verify) {
-          const probeAsk = (req: object) =>
-            new Promise<Frame>((done) => {
-              let id = 0;
-              const t = setTimeout(() => {
-                probeWire.cancel(id)?.({ ok: false, error: "timeout" });
-              }, 10_000);
-              try {
-                id = probeWire.ask(req, (reply) => {
-                  clearTimeout(t);
-                  done(reply);
-                });
-              } catch {
-                clearTimeout(t);
-                done({ ok: false, error: "closed" });
-              }
-            });
-          const ok = await verify(probeAsk).catch(() => false);
-          if (!ok || stream !== was || probe !== n || holds > 0) {
-            if (probe === n) endProbe();
-            Link.dropProbe(pk);
-            return null;
-          }
-        }
+        if (said?.signed !== true || said.u !== u || probe !== n || !allowed()) return null;
+        const hello = await new Promise<Frame>((done) => {
+          probeWire.ask(greeting(), done, 8000);
+        });
+        if (!hello.ok || probe !== n || !allowed() || !Link.promote(pk)) return null;
         probe = -1;
         probeWire.reset();
-        if (!Link.promote(pk)) return null;
-        stream = n;
-        shown = n;
+        stream = shown = n;
         forget();
-        if (pk === focused) for (const f of moved) f();
+        if (pk === focused) for (const f of rescue ? closed : moved) f();
         setWay(pk, { via: r.via ?? null });
-        return r.via ?? null;
+        return hello;
       } catch {
-        clearTimeout(timer);
-        endProbe();
-        try {
-          Link.dropProbe(pk);
-        } catch {}
         return null;
+      } finally {
+        clearTimeout(timer);
+        // A newer connect owns the candidate slot now.
+        if (stream === was) {
+          endProbe();
+          Link.dropProbe(pk);
+        }
       }
     },
     /**
@@ -344,9 +357,10 @@ function make(pk: string) {
      * while the stream is held, the relay is off on the computer, or either side has no public address.
      */
     async directTargets(): Promise<string[]> {
+      const was = stream;
       if (!live || holds > 0) return [];
       const { port, cands } = await Link.gather();
-      if (!cands.length || !live) return [];
+      if (!cands.length || stream !== was || !live) return [];
       const a = await new Promise<Frame>((done) => void request({ op: "direct", cands }, done));
       const hex = (v: unknown) => typeof v === "string" && /^[0-9a-f]+$/.test(v);
       if (a.ok !== true || !hex(a.ticket) || !hex(a.pin) || !Array.isArray(a.cands)) return [];
@@ -413,15 +427,9 @@ export const streamNow = () => on().streamNow();
 /** The focused computer's stream as its screens show it: a hushed end still counts as live. */
 export const shownStream = () => on().shownNow();
 export const holdStream = () => on().holdStream();
-/**
- * A send on the focused computer, its screens showing it connected or not (`shown`): with none, or on a hushed cut, its
- * quiet time ends and it says it is reconnecting. Whether the send goes on the open stream; else it waits as one sent
- * with no connection, not on the stream that is gone.
- */
+/** A send during silent recovery waits for the new stream, leaving the quiet time in place. */
 export function sendOn(shown: boolean) {
-  const cut = on().shownNow() >= 0 && on().shownNow() !== on().streamNow();
-  if (!shown || cut) hush(0, focused);
-  return shown && !cut;
+  return shown && on().streamNow() >= 0 && on().shownNow() === on().streamNow();
 }
 export const close = (n?: number) => on().close(n);
 export const send = (frame: object) => on().send(frame);

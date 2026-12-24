@@ -29,6 +29,9 @@ declare class Link extends NativeModule<{
   feedbackScreenshot?(): Promise<Snapshot>;
   /** This app's build number. */
   build: string;
+  deflate?: boolean;
+  /** Can stagger WebSocket opens on a silent relay while keeping the original dial alive. */
+  raceRelay?: boolean;
   /** Where this install came from, so an update is fetched there (undefined on a build from before it). */
   store?: "TestFlight" | "App Store";
   /** "Touch ID" on a Touch ID phone, else "Face ID" (undefined on a build from before it). */
@@ -54,6 +57,7 @@ declare class Link extends NativeModule<{
     mac: string,
     targets: string[],
     secret: string | null,
+    recover?: boolean,
   ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed" | "limited"; seen?: number; paused?: number }>;
   /**
    * A candidate stream to the paired Mac `mac` over `targets`, beside its open one, which it doesn't touch; its events
@@ -71,6 +75,8 @@ declare class Link extends NativeModule<{
   write(mac: string, b64: string): void;
   /** Plain bytes into `mac`'s stream directly over JSI. */
   writeBytes?(mac: string, data: Uint8Array): void;
+  /** Bytes `mac`'s stream put on the network since the last call, 0 at the first (undefined on a build from before it). */
+  sent?(mac: string): Promise<number>;
   close(mac: string): void;
   /** U's public key (SEC1, base64). */
   key(): Promise<string>;
