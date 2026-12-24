@@ -39,7 +39,6 @@ export function FileBody({ id, path, line, shut, onClose }: { id: string; path: 
   const asks = useThreadSession().id === id;
   const [got, setGot] = useState<Got | null>(null);
   const [tries, setTries] = useState(0);
-  const [view, setView] = useState<"table" | "text">(line ? "text" : "table");
   useEffect(() => {
     if (shut) return;
     let live = true;
@@ -67,8 +66,6 @@ export function FileBody({ id, path, line, shut, onClose }: { id: string; path: 
         <DialogButton title={FILE_WORDS.again} variant="secondary" onPress={() => setTries(tries + 1)} />
       </View>
     );
-  const name = baseName(path);
-  const table = "code" in got && TABLE_FILE.test(path) && got.code.trim() !== "";
   const ask = () => {
     chipInto.set({ id, chip: { kind: "mention", type: "file", id: path, label: path } });
     onClose();
@@ -83,12 +80,7 @@ export function FileBody({ id, path, line, shut, onClose }: { id: string; path: 
         <Text style={st.note}>{FILE_WORDS.empty}</Text>
       ) : (
         <>
-          {table ? <Segmented label="View" value={view} options={VIEWS} onChange={setView} /> : null}
-          {table && view === "table" ? (
-            <Table text={got.code} path={path} cut={got.cut} />
-          ) : (
-            <CodeBlock code={got.code.replace(/\n$/, "")} language={got.cut || !name.includes(".") ? "" : name.slice(name.lastIndexOf(".") + 1)} keep={`file:${path}`} live={false} line={line} />
-          )}
+          <FileText code={got.code} path={path} cut={got.cut} keep={`file:${path}`} line={line} />
           {got.cut ? (
             <>
               <Text style={st.note}>{`This file is too large to show whole: here is the first ${formatBytes(got.code.length)} of ${formatBytes(got.size)}.`}</Text>
@@ -99,6 +91,23 @@ export function FileBody({ id, path, line, shut, onClose }: { id: string; path: 
       )}
       {asks ? <DialogButton title={FILE_WORDS.ask} variant="secondary" Icon={ChatCompose} onPress={ask} /> : null}
     </View>
+  );
+}
+
+/** A file's text in the reply's code block, or a CSV as a table, with a switch to its text. */
+export function FileText({ code, path, cut, keep, line }: { code: string; path: string; cut: boolean; keep: string; line?: number }) {
+  const [view, setView] = useState<"table" | "text">(line ? "text" : "table");
+  const name = baseName(path);
+  const table = TABLE_FILE.test(path) && code.trim() !== "";
+  return (
+    <>
+      {table ? <Segmented label="View" value={view} options={VIEWS} onChange={setView} /> : null}
+      {table && view === "table" ? (
+        <Table text={code} path={path} cut={cut} />
+      ) : (
+        <CodeBlock code={code.replace(/\n$/, "")} language={cut || !name.includes(".") ? "" : name.slice(name.lastIndexOf(".") + 1)} keep={keep} live={false} line={line} />
+      )}
+    </>
   );
 }
 
@@ -149,13 +158,13 @@ function Table({ text, path, cut }: { text: string; path: string; cut: boolean }
   }, [text, path, cut]);
   return (
     <>
-      <ScrollView horizontal style={st.table}>
-        {head.slice(0, COLUMNS).map((title, at) => {
+      <ScrollView horizontal style={st.table} contentContainerStyle={st.wide}>
+        {head.slice(0, COLUMNS).map((title, at, shown) => {
           const end = isNumeric(rows.map((row) => row[at] ?? "")) && st.end;
           return (
-            <View key={at}>
-              <Text style={[st.cell, st.head, end]} numberOfLines={1}>{title || " "}</Text>
-              {rows.map((row, r) => <Text key={r} style={[st.cell, r > 0 && st.rule, end]} numberOfLines={1}>{row[at] || " "}</Text>)}
+            <View key={at} style={at === shown.length - 1 && st.last}>
+              <View style={st.head}><Text style={[st.cell, st.strong, end]} numberOfLines={1}>{title || " "}</Text></View>
+              {rows.map((row, r) => <View key={r} style={r > 0 && st.rule}><Text style={[st.cell, end]} numberOfLines={1}>{row[at] || " "}</Text></View>)}
             </View>
           );
         })}
@@ -175,8 +184,12 @@ const st = StyleSheet.create({
   error: { fontSize: 15, color: color.destructive },
   image: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.thread },
   table: { borderWidth: 1, borderColor: color.border, borderRadius: radius.thread },
+  wide: { minWidth: "100%" },
+  // The rest of the box is its, so each row's line runs the whole way.
+  last: { flexGrow: 1 },
   cell: { fontSize: 15, lineHeight: 20, maxWidth: space(72), paddingHorizontal: space(3), paddingVertical: space(2), color: color.chatForeground },
-  head: { fontWeight: fontWeight.semibold, borderBottomWidth: 1, borderBottomColor: color.border },
+  strong: { fontWeight: fontWeight.semibold },
+  head: { borderBottomWidth: 1, borderBottomColor: color.border },
   rule: { borderTopWidth: 1, borderTopColor: color.tableRule },
-  end: { textAlign: "right", fontVariant: ["tabular-nums"] },
+  end: { alignSelf: "flex-end", textAlign: "right", fontVariant: ["tabular-nums"] },
 });
