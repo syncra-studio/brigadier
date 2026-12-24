@@ -11,6 +11,9 @@
   /** An empty side this high and wide is told too: a part of the page's width. */
   const EMPTY_HIGH = 110;
   const EMPTY_WIDE = 0.36;
+  /** What a finger needs: a control this wide and high, and this far from the next. */
+  const FINGER = 44;
+  const APART = 8;
   /** The longest a page may take to settle before its height is told, and how long a value glides. */
   const SETTLE_MS = 1200;
   const GLIDE_MS = 250;
@@ -160,25 +163,52 @@
     }
   };
 
-  /** Marks the pictures a press opens in the app's viewer, where it has one. */
+  /** Marks the pictures a press opens. */
   const openable = () => {
     for (const each of document.images) {
       const { width, height } = each.getBoundingClientRect();
       // One in a part that is hidden counts by its own size; one in a row is there to be looked at.
       const large = Math.max(width || each.naturalWidth, height || each.naturalHeight) >= OPENS || each.closest("[data-snap]");
-      const opens = Boolean(viewer && large && !each.closest("button, a"));
+      const opens = Boolean(large && !each.closest("button, a"));
       if (opens === each.hasAttribute("data-opens")) continue;
       each.toggleAttribute("data-opens", opens);
       if (opens) Object.assign(each, { tabIndex: 0, role: "button" });
       else for (const name of ["tabindex", "role"]) each.removeAttribute(name);
     }
   };
+  /** The picture opened where the app has no viewer: as large as the page allows, till the next press. That lands on the clear cover it is in, on nothing under it. */
+  let over = null;
+  const lay = async (pressed) => {
+    const { alt, src } = pressed;
+    const { top, bottom } = pressed.getBoundingClientRect();
+    const picture = Object.assign(document.createElement("img"), { alt, src });
+    const cover = Object.assign(document.createElement("div"), { id: "brigadier-large", popover: "manual" });
+    cover.append(picture);
+    // iOS takes a press outside the picture only where the cover itself listens.
+    cover.addEventListener("click", view);
+    over = cover;
+    await picture.decode().catch(() => {});
+    if (over !== cover) return;
+    root.append(cover);
+    // iOS before 17 has no popovers: there it is shown in the page itself.
+    cover.togglePopover?.(true);
+    const { width, height } = picture.getBoundingClientRect();
+    picture.attributeStyleMap.set("left", CSS.px((root.clientWidth - width) / 2));
+    picture.attributeStyleMap.set("top", CSS.px(clamp(0, (top + bottom - height) / 2, innerHeight - height)));
+  };
   /** A press on such a picture: large in the app, with the page's others. In a choice it chooses nothing. */
   const view = (event) => {
+    if (over) {
+      event.preventDefault();
+      over.remove();
+      over = null;
+      return;
+    }
     const all = [...document.querySelectorAll("img[data-opens]")];
     const at = all.indexOf(event.target);
     if (at < 0 || event.defaultPrevented) return;
     event.preventDefault();
+    if (!viewer) return void lay(event.target);
     post("picture", { at, images: all.map(({ alt, src }) => ({ name: alt.slice(0, 200), url: src })) });
   };
 
@@ -530,6 +560,12 @@
     for (const el of document.body.querySelectorAll("*:not(textarea, select)")) {
       if (/auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1 && el.checkVisibility()) console.error(`<${el.localName}> scrolls up and down inside the chat. Let it be as high as it is, and show less`);
     }
+    // Pictures in rows, squeezed into another shape than their own.
+    const squeezed = [...document.querySelectorAll("[data-snap][data-rows] img")].filter((el) => {
+      const shape = (el.naturalWidth * el.clientHeight) / (el.naturalHeight * el.clientWidth);
+      return getComputedStyle(el).objectFit === "contain" && (shape < 0.8 || shape > 1.25);
+    });
+    if (squeezed.length > 2) console.error(`${squeezed.length} pictures have empty bars beside them. Give the row the aspect-ratio most of its pictures have, with object-fit: cover`);
     const ink = inked(edge);
     const STEP = 6;
     let run = null;
@@ -569,6 +605,14 @@
     const labels = [...document.querySelectorAll("svg text")].slice(0, 200).map((el) => [el, el.getBoundingClientRect()]).filter(([, box]) => box.width);
     const hits = labels.flatMap(([a, one], i) => labels.slice(i + 1).filter(([, two]) => one.left + 1 < two.right && two.left + 1 < one.right && one.top + 3 < two.bottom && two.top + 3 < one.bottom).map(([b]) => `The words "${text(a)}" and "${text(b)}" lie on each other`));
     for (const hit of hits.slice(0, 5)) console.error(hit);
+    if (root.hasAttribute("data-touch")) {
+      const pressed = [...document.querySelectorAll("button, summary, select, textarea, input:not(.segmented *)")].filter((el) => el.checkVisibility()).map((el) => (tick(el) && el.closest("label")) || el).map((el) => [el, el.getBoundingClientRect()]);
+      const small = pressed.filter(([, { width, height }]) => Math.min(width, height) < FINGER - 0.5);
+      for (const [el, { width, height }] of small.slice(0, 5)) console.error(`${name(el)} is ${Math.round(width)} by ${Math.round(height)} px on a phone, too small to press: ${FINGER} by ${FINGER} at the least`);
+      const apart = (one, two) => Math.max(one.left - two.right, two.left - one.right, one.top - two.bottom, two.top - one.bottom);
+      const close = pressed.flatMap(([a, one], i) => pressed.slice(i + 1).filter(([b, two]) => apart(one, two) < APART - 0.5 && !(a.parentElement === b.parentElement && a.parentElement.matches(".segmented"))).map(([b, two]) => `${name(a)} and ${name(b)} are ${Math.max(0, Math.round(apart(one, two)))} px apart on a phone: leave ${APART} between them`));
+      for (const each of close.slice(0, 5)) console.error(each);
+    }
     if (!root.hasAttribute("data-full")) measure(edge);
   };
 
@@ -581,6 +625,8 @@
   let across = 0;
   const size = () => {
     root.toggleAttribute("data-narrow", innerWidth < NARROW);
+    // Looked over narrow, it is a phone's.
+    root.toggleAttribute("data-touch", coarse.matches || (looked && innerWidth < NARROW));
     // Out of view it has no height to tell, and before it settles only a wrong one.
     if (!document.body?.checkVisibility()) return;
     arrange();

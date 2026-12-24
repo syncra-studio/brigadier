@@ -18,7 +18,7 @@ import { lists } from "../../mac/mac";
 import { refusal } from "../../powers/powers";
 import { settings } from "../../settings/state";
 import { Sheet } from "../../sheets/Sheet";
-import { color, fontWeight, space, text } from "../../theme";
+import { color, fontWeight, space, text, touch } from "../../theme";
 import { DrawingPage, heightOf, Room, tell } from "../drawing-page";
 import { usePicture } from "../Image";
 import { useThreadSession } from "../session-context";
@@ -166,8 +166,8 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
   if (able && rev > 0) {
     foot = (
       <View style={d.foot}>
-        <DialogButton title={ask} disabled={!now} onPress={submit} />
-        <DialogButton title={D.skip} variant="ghost" onPress={skip} />
+        <DialogButton title={ask} size="card" disabled={!now} onPress={submit} />
+        <DialogButton title={D.skip} variant="ghost" size="card" onPress={skip} />
       </View>
     );
   } else if (!able && !item.inherited) foot = <Text style={s.small}>{D.reconnect}</Text>;
@@ -184,12 +184,13 @@ export function DrawingRow({ item, session, mac }: { item: Extract<Item, { kind:
 }
 
 const d = StyleSheet.create({
-  reply: { paddingVertical: space(1.5), gap: space(2.5) },
-  head: { flexDirection: "row", alignItems: "flex-start", gap: space(4) },
-  // Its touch capsule reaches past the title's line and the page's edge, so its words line up with both.
-  full: { marginVertical: -space(1), marginEnd: -space(2.5) },
+  reply: { paddingBottom: space(1.5), gap: space(2) },
+  // As high as a finger needs for its button, which so stays off the page's own.
+  head: { flexDirection: "row", alignItems: "center", gap: space(4), minHeight: touch },
+  // Its touch capsule reaches past the page's edge, so its words line up with it.
+  full: { marginEnd: -space(2.5) },
   title: { ...text.base, flex: 1, fontWeight: fontWeight.medium, color: color.foreground },
   failed: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(2) },
-  box: { padding: space(4), gap: space(3) },
-  foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1) },
+  box: { padding: space(4), paddingTop: space(2), gap: space(2) },
+  foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2.5) },
 });
