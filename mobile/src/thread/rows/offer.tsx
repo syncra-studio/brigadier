@@ -21,7 +21,7 @@ import { useThreadSession } from "../session-context";
 import { ErrorLine, Glyph, Live, RowIcon } from "./parts";
 
 /** A refusal's words; a lost answer may still have reached the computer. */
-const words = (reply: Frame) =>
+export const words = (reply: Frame) =>
   reply.error === "closed" || reply.error === "timeout" ? "This may not have reached your computer. Check that it's on." : reply.error === "Not from the phone" ? "Nothing is waiting for this answer" : failure(reply);
 
 export function OfferRow({ item: { offer } }: { item: Extract<Item, { kind: "offer" }> }) {

@@ -97,10 +97,9 @@ pub(super) fn finish(job: &Job, n: u64, end: Result<(Value, String), At>) -> io:
                 if !did.is_null() {
                     note["made"]["did"]["it"] = did;
                 }
-                let undo = job.feature.undo;
-                let can = !undo.is_empty() && note["made"]["did"].is_object();
+                let undo = undo_word(job.feature, &note["made"]["did"]);
                 let o = &mut note["offer"];
-                o["undo"] = can.then_some(undo).into();
+                o["undo"] = undo.into();
                 o["state"] = "done".into();
                 o["result"] = result.into();
             }
@@ -114,6 +113,22 @@ pub(super) fn finish(job: &Job, n: u64, end: Result<(Value, String), At>) -> io:
         job.card.tell(&note);
     }
     Ok(())
+}
+
+/// What Undo's button says it does to `did`, none when there's nothing to take back.
+pub(super) fn undo_word(f: &Feature, did: &Value) -> Option<&'static str> {
+    let did = did.as_object()?;
+    // Its switch as it was, when it was here already.
+    let was = ["mcp-on", "install"]
+        .iter()
+        .find_map(|id| did.get(*id)?.get("was"));
+    let word = match was {
+        Some(was) if did.len() == 1 && was["on"] == false => "Turn off",
+        Some(_) => "Undo",
+        None if did.len() == 1 && did.contains_key("extension-sign-in") => "Sign out",
+        None => f.undo,
+    };
+    (!word.is_empty()).then_some(word)
 }
 
 pub(super) fn fail(note: &mut Value, why: &str) {

@@ -121,6 +121,19 @@ fn switch(data: &Path, key: &Value, to: &Value) -> io::Result<Value> {
     ))
 }
 
+/// Whether it's on for the card's chat.
+fn is_on(job: &Job, item: &Value) -> At {
+    let spec = core::load(&job.card.data, &job.card.chat).ok();
+    yes(library::on(item, spec.as_ref().and_then(library::scope)))
+}
+
+/// One that's here, turned on for every chat; how its switch was, for Undo.
+fn turn_on(data: &Path, item: &Value) -> io::Result<Value> {
+    let to = json!({"on": true, "scope": {"all": true}});
+    switch(data, &item["key"], &to)?;
+    Ok(json!({"key": item["key"], "was": {"on": item["on"], "scope": item["scope"]}}))
+}
+
 fn forge(data: &Path, name: &str) -> Value {
     let page = crate::setup::run(data, &words(&["forges"])).unwrap_or_default();
     (page["forges"].as_array().into_iter().flatten())
@@ -153,15 +166,17 @@ pub(super) fn check(job: &Job, id: &str, acted: bool) -> At {
         "extension-sign-in" if entry(data, &job.target).is_some_and(|e| e["kind"] == "skill") => {
             At::Done
         }
+        "mcp-on" => match server(data, &job.target) {
+            Some(item) => is_on(job, &item),
+            None => At::Failed("It's no longer there.".into()),
+        },
         "mcp" | "extension-sign-in" => match signs(job, id) {
             Some(item) => signed(job, &item, acted),
             None => At::Failed("It's no longer there.".into()),
         },
         "install" => match entry(data, &job.target) {
             Some(e) if !e["installed"].is_null() => {
-                let spec = core::load(data, &job.card.chat).ok();
-                let project = spec.as_ref().and_then(library::scope);
-                yes(held(data, &e["installed"]).is_some_and(|i| library::on(&i, project)))
+                held(data, &e["installed"]).map_or(At::Todo, |i| is_on(job, &i))
             }
             Some(e) if e["app"].is_object() => waits(
                 "It signs in through an app of your own. Set it up, then this goes on by itself.",
@@ -338,12 +353,7 @@ pub(super) fn act(job: &Job, id: &str) -> Result<Value, At> {
                 entry(data, &job.target).ok_or_else(|| no("Brigadier doesn't offer that one."))?;
             // There already, but off or not for this chat.
             if let Some(i) = held(data, &e["installed"]) {
-                switch(
-                    data,
-                    &i["key"],
-                    &json!({"on": true, "scope": {"all": true}}),
-                )?;
-                return Ok(json!({"key": i["key"], "was": {"on": i["on"], "scope": i["scope"]}}));
+                return Ok(turn_on(data, &i)?);
             }
             let id = e["id"].as_str().unwrap_or("");
             said(crate::plugins::run(
@@ -352,6 +362,10 @@ pub(super) fn act(job: &Job, id: &str) -> Result<Value, At> {
             ))?;
             let key = entry(data, id).map_or(Value::Null, |e| e["installed"].clone());
             json!({"key": key})
+        }
+        "mcp-on" => {
+            let item = server(data, &job.target).ok_or_else(|| no("It's no longer there."))?;
+            turn_on(data, &item)?
         }
         "mcp" | "extension-sign-in" => sign_in(
             job,
@@ -413,7 +427,7 @@ pub(super) fn undo(job: &Job, id: &str, did: &Value) -> io::Result<()> {
         "mcp" | "extension-sign-in" => {
             said(Ok(crate::signin::run(data, &["signout", word("key")]))).map(drop)
         }
-        "install" => {
+        "mcp-on" | "install" => {
             let Some(i) = held(data, &did["key"]) else {
                 return Ok(());
             };

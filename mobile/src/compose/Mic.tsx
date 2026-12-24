@@ -1,13 +1,15 @@
 // The composer's mic and, while it records, the row that takes the composer's bottom row's place [D151, D163]:
 // ✕ · a waveform scrolling in from the right · ■ (a spinner while the words are made) · ↑. It lies over that row, so
 // the box keeps its size and the keyboard stays as it was.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { type AudioRecorder, useAudioRecorderState } from "expo-audio";
 import { ArrowUp, X } from "../../../app/ui/src/icons";
 import { Mic } from "../../../app/ui/src/icons/browser";
 import { VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
 import { haptic } from "../haptics";
+import { RaiseAction } from "../thread/rows/raise";
+import { SessionOfThread } from "../thread/session-context";
 import { color, opacity, radius, touch } from "../theme";
 import type { Runner } from "../../../app/shared/session/run";
 import { canDictateLocally, loudness, speechFeed, useVoice, VOICE_BARS } from "./voice";
@@ -136,10 +138,19 @@ export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void 
   );
 }
 
-/** What the mic has to say under the composer: offline, no mic access (with Settings), the model's download. */
+/** What the mic has to say under the composer: offline, no mic access (with Settings), turned off (with its card), the model's download. */
 export function VoiceNotice({ voice, style }: { voice: Voice; style: object }) {
+  const chat = useContext(SessionOfThread);
   if (voice.mode === "getting") return <Text style={style}>{W.phoneGetting(voice.pct)}</Text>;
   if (!voice.notice || voice.mode === "failed") return null;
+  // In a chat, its setup card turns it on there.
+  if (chat && voice.notice.text === W.off)
+    return (
+      <View>
+        <Text style={style}>{W.offHere}</Text>
+        <RaiseAction to={{ feature: "dictation" }} label={W.turnOn} />
+      </View>
+    );
   return (
     <Text style={style} onPress={voice.notice.settings ? voice.settings : undefined}>
       {voice.notice.text}

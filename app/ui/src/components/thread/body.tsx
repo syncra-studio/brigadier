@@ -33,6 +33,7 @@ import { SubagentRow } from "../../workers/subagents";
 import { ToolRow } from "./tool";
 import { GroupRow, ThoughtRow } from "./work";
 import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, OLD_WIDGET, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
+import { RaiseAction } from "../../offer/raise";
 import { ToolFixLine } from "../../session/tool-fix";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
 import type { Used } from "../../../../shared/live-work";
@@ -257,9 +258,9 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
             level="info"
             text={COMPUTER_USE_ROWS.browser.label}
             link={
-              <a href="#settings/browser/import" className="ms-1.5 whitespace-nowrap text-link hover:underline">
-                {COMPUTER_USE_WORDS.importSignIns}
-              </a>
+              <span className="ms-1.5">
+                <RaiseAction to={{ feature: "browser-import" }}>{COMPUTER_USE_WORDS.importSignIns}</RaiseAction>
+              </span>
             }
           />
         );
@@ -270,9 +271,9 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
             level="info"
             text={SIMULATOR_WORDS.outsideHint}
             link={
-              <a href="#settings/plugins/mod%3Asimulators" className="ms-1.5 whitespace-nowrap text-link hover:underline">
-                {SIMULATOR_WORDS.installExtension}
-              </a>
+              <span className="ms-1.5">
+                <RaiseAction to={{ feature: "sim", target: item.target ?? "ios" }}>{SIMULATOR_WORDS.installExtension}</RaiseAction>
+              </span>
             }
           />
         );
@@ -282,7 +283,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
         return (
           <ThreadLine icon={Plug}>
             {item.text}
-            <span className="ms-1.5 whitespace-nowrap">{again}</span>
+            <span className="ms-1.5">{again}</span>
           </ThreadLine>
         );
       }

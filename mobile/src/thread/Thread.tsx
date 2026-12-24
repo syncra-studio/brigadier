@@ -26,6 +26,7 @@ import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
 import { cameUnder } from "../../../app/shared/arrivals";
+import { useRaised } from "../../../app/shared/offer-state";
 import { type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows } from "./Find";
 import { PlanPill } from "./PlanPill";
@@ -274,6 +275,8 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
     findRows.set(next);
   }, [session.id]);
   useFindGoTo(session.id, lines, hidden, reach, list, setOpened, leave);
+  // A setup card a button put up comes into view.
+  useRaised(session.id, session.items, (item) => findGoTo.set({ id: session.id, item: item.id, turn: item.turnId, at: Date.now() }));
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
   const toggle = useCallback(
     (id: string) => setOpened((was) => toggleLine(was, id, current.current.lines)),

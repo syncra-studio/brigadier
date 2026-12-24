@@ -1,7 +1,7 @@
 // The way back to a setup card that waits on the user, on the composer's rail while the card itself is scrolled away.
 import { type RefObject, useEffect, useState, useSyncExternalStore } from "react";
 
-import { offerWaits } from "../../../shared/offer-state";
+import { offerWaits, useRaised } from "../../../shared/offer-state";
 import { store } from "../../../shared/store";
 import { WaitingRow } from "../components/composer/rail";
 import { showRow } from "../thread/place";
@@ -32,11 +32,14 @@ const SETTLE_MS = 400;
 
 export function WaitingOffer({ session, source }: { session: string; source: Source }) {
   const seen = useSyncExternalStore(inView.subscribe, inView.get);
-  // Its row's number, the first that waits out of view.
-  const n = useSyncExternalStore(source.subscribe, () => {
+  const items = useSyncExternalStore(source.subscribe, () => {
     const thread = source.get();
-    return thread?.id === session ? thread.items.find((item) => item.kind === "offer" && offerWaits(item.offer) && !seen.has(item.offer.id))?.n : undefined;
+    return thread?.id === session ? thread.items : undefined;
   });
+  // One a button put up comes into view.
+  useRaised(session, items, (item) => item.n !== undefined && showRow(session, item.n));
+  // Its row's number, the first that waits out of view.
+  const n = items?.find((item) => item.kind === "offer" && offerWaits(item.offer) && !seen.has(item.offer.id))?.n;
   const [shown, setShown] = useState<number>();
   useEffect(() => {
     const timer = setTimeout(() => setShown(n), n === undefined ? 0 : SETTLE_MS);

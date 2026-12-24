@@ -1,6 +1,6 @@
 //! A setup or suggestion card's button from the phone, always signed afresh. It accepts what the
 //! phone may already change; a sign-in, a download, a permission, a schedule or another
-//! phone stays the computer's.
+//! phone stays the computer's. It may put any setup card up, as that changes nothing by itself.
 
 use super::allow::{Ctx, Fail, REFUSED, plain};
 use super::fresh::{self, Need};
@@ -13,6 +13,14 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let (chat, id) = (a(1)?, a(2)?);
     cx.visible(chat)?;
     plain(id)?;
+    // `offer <session> raise <feature> [target]`.
+    if id == "raise" {
+        let setup = brigadier_core::offer::find(a(3)?).is_some_and(|f| f.setup);
+        if !setup || args.len() > 5 || (args.len() == 5 && super::allow::words(a(4)?).is_err()) {
+            return Err(REFUSED);
+        }
+        return Ok(fresh::signed(args));
+    }
     match (a(3)?, args.len()) {
         ("decline" | "cancel", 4) => return Ok(fresh::signed(args)),
         ("retry" | "undo", 4) => {}

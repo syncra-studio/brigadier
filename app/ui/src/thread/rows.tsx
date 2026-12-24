@@ -10,7 +10,7 @@ import { SwitchRow } from "../accounts/limit";
 import { SideLine } from "../session/side";
 import { BangRow } from "../session/bang-row";
 import { ForkAction, ForkedLine } from "../session/fork";
-import { FailedNotice, GoOn, PluginSignIn } from "../session/notices";
+import { FailedNotice, GoOn } from "../session/notices";
 import { SetupRow } from "../components/thread/setup";
 import { DrawBoundary } from "../components/thread/error-state";
 import { Pictures } from "../components/thread/pictures";
@@ -19,6 +19,7 @@ import { OvernightRow } from "../sessions/overnight-row";
 import { SubagentRow } from "../workers/subagents";
 import { BoardLineRow, BoardRow } from "../mockup/board-card";
 import { OfferRow } from "../offer/card";
+import { RaiseAction } from "../offer/raise";
 import { AppRow } from "./app-card";
 import { DrawingRow } from "./drawing";
 import { type Gap, isLive, type Line } from "./lines";
@@ -95,7 +96,9 @@ export const LineRow = memo(function LineRow(props: LineProps) {
           fork={fork}
           again={
             props.item.kind === "notice" && "plugin" in props.item && props.item.plugin ? (
-              <PluginSignIn plugin={props.item.plugin} />
+              <RaiseAction to={{ feature: "mcp", target: props.item.plugin }} done="Signed in">
+                Sign in
+              </RaiseAction>
             ) : (
               props.item.kind === "line" && props.item.reason === "stalled" && <GoOn turn={props.item.turnId} />
             )

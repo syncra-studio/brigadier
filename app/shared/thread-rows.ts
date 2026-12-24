@@ -2,6 +2,7 @@
 // components/thread/* and the phone's thread/rows/*.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft } from "./draft";
+import type { Raise } from "./offer-state";
 import { type Group, isStep, type Line, running } from "./lines";
 import { stepTitle, type Surface } from "./live-work";
 import { retryWords } from "./rows";
@@ -251,9 +252,9 @@ export function userMessageText(item: { text: string; draft?: Draft | null }) {
   return shell ? { shown: "```sh\n" + shell + "\n```", copy: `!${shell}` } : { shown: item.text, copy: item.text };
 }
 
-/** Where a failed `brigadier` command's one button goes [D60]: Settings › Providers (an agent's own page there), an extension's page, or Retry. */
-export const toolFixTarget = (fix: ToolFix): { page: "providers"; agent?: string } | { page: "simulators" | "computerUse" } | "retry" =>
-  fix.fix === "Retry" ? "retry" : fix.fix === "Accounts" ? { page: "providers" } : fix.extension ? { page: fix.extension === "sim" ? "simulators" : "computerUse" } : { page: "providers", ...(fix.agent ? { agent: fix.agent } : {}) };
+/** What a failed `brigadier` command's one button does [D60]: an extension's setup card, Settings › Providers (an agent's own page there), or Retry. */
+export const toolFixTarget = (fix: ToolFix): { page: "providers"; agent?: string } | Raise | "retry" =>
+  fix.fix === "Retry" ? "retry" : fix.fix === "Accounts" ? { page: "providers" } : fix.extension ? { feature: fix.extension, ...(fix.extension === "sim" && { target: fix.device }) } : { page: "providers", ...(fix.agent ? { agent: fix.agent } : {}) };
 
 /** A failed turn's Try again under way: back to its message, then it again in that attempt's place (D492). */
 export type Retrying = { turn: string; text: string; draft?: Draft | null; origin?: string; op: string; asking: boolean; unknown?: boolean; error?: string };

@@ -160,7 +160,7 @@ fn undo(card: &Card, f: &'static Feature) -> io::Result<()> {
     };
     if let Err(e) = undone {
         card.change(|n| {
-            n["offer"]["undo"] = f.undo.into();
+            n["offer"]["undo"] = go::undo_word(f, &left).into();
             n["made"]["did"] = left;
             true
         })?;

@@ -140,12 +140,11 @@ pub static FEATURES: &[Feature] = &[
         id: "mcp",
         title: "Sign in to {}",
         explain: "You sign in on its own page. Agents then use its tools, never your password.",
-        when: "a server or extension you have says it needs sign-in",
+        when: "a server or extension you have says it needs sign-in, or the task needs one that's off",
         target: "<server>",
-        steps: &[("mcp", "Sign in")],
+        steps: &[("mcp-on", "Turn it on"), ("mcp", "Sign in")],
         accept: "Sign in",
         undo: "Sign out",
-        done: "Signed in",
         ..SETUP
     },
     Feature {

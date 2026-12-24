@@ -317,12 +317,6 @@ function onFrame(frame: Record<string, any>): void {
   if (frame.sim !== undefined && frame.re === undefined) return simHandlers.forEach((handler) => handler(frame));
   if (frame.git !== undefined && frame.re === undefined) return onGit?.(frame);
   if (frame.browser !== undefined && frame.re === undefined) return onBrowser?.(frame.browser);
-  // Try it on a computer-use offer card: its page in the Extensions sheet, its switch first on it, even from the
-  // menu-bar item, as Try it may come from the phone [archived-bench D61]. Only the main window asks.
-  if (frame.settings !== undefined && frame.re === undefined) {
-    void import("./settings/shell").then(({ openSettingsRoute }) => openSettingsRoute(frame.settings, undefined, undefined, true));
-    return;
-  }
   // A page an accepted card was about, over the chat.
   if (frame.peek !== undefined && frame.re === undefined) {
     void import("./browser/peek").then(({ openPeek }) => openPeek(frame.peek, frame.session ?? HOME));
