@@ -1,24 +1,25 @@
 // Setup and suggestion cards in the thread, after the desktop's offer/card.tsx, with the phone's own controls. What only
 // the computer can do says so.
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ReactNode } from "react";
 import type { Frame } from "../../../../app/shared/client";
 import type { Offer, OfferAct, OfferStep } from "../../../../app/shared/offer";
-import { isCard, listsSteps, OFFER_WORDS as W, offerLine, pastWords, stepsAhead, useOffer, useOfferFields, useOfferStates } from "../../../../app/shared/offer-state";
+import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, pastWords, stepAt, stepWords, termsLink, useOffer, useOfferFields, useOfferStates } from "../../../../app/shared/offer-state";
 import { failure } from "../../../../app/shared/session/run";
 import type { Item } from "../../../../app/shared/thread";
-import { Check, Spinner, X } from "../../../../app/ui/src/icons";
+import { Check, ChevronDown, Spinner, X } from "../../../../app/ui/src/icons";
 import { signed } from "../../act/act";
 import { confirm } from "../../ask";
 import { CopyButton, DialogButton } from "../../Button";
 import { Spin } from "../../compose/motion";
+import { haptic } from "../../haptics";
 import { Card } from "../../kit";
 import { StateDot } from "../../StateDot";
-import { color, fontWeight, mono, radius, space } from "../../theme";
+import { color, fontWeight, mono, radius, space, touch } from "../../theme";
 import { useThreadSession } from "../session-context";
 import { Fields } from "./offer-fields";
 import { OfferMark } from "./offer-look";
-import { ErrorLine, Glyph, Live, RowIcon } from "./parts";
+import { ErrorLine, Glyph, Live, RowIcon, useKept } from "./parts";
 import { RaiseAction } from "./raise";
 
 /** A refusal's words; a lost answer may still have reached the computer. */
@@ -41,30 +42,7 @@ function OfferCard({ offer, boxed }: { offer: Offer; boxed: boolean }) {
   const { state, busy, error, send } = useOffer(id, offer, (args) => signed(args, undefined, mac), words);
   const pressed: Pressed = { offer, busy, error, send: (act, fields) => void send(act, fields) };
   if (!isCard(state)) return <View style={boxed && s.pastRow}><Past {...pressed} words={pastWords(offer, state)} /></View>;
-  if (state === "open") return <OpenForm {...pressed} session={id} />;
-  const steps = listsSteps(offer);
-  const failed = state === "failed";
-  // The step that failed says why itself.
-  const why = failed && !(steps && offer.steps.some((step) => step.state === "failed" && step.detail)) ? (offer.steps.find((step) => step.state === "failed")?.detail ?? offer.error) : null;
-  return (
-    <Layout
-      offer={offer}
-      error={error ?? why}
-      line={!steps && !failed && offer.steps[0] ? <StepNow step={offer.steps[0]} title={offer.title} /> : null}
-      buttons={
-        failed ? (
-          <>
-            <NotNow {...pressed} />
-            <DialogButton title={W.retry} size="sm" disabled={busy !== null} busy={busy === "retry"} onPress={() => pressed.send("retry")} />
-          </>
-        ) : (
-          <DialogButton title={W.cancel} variant="ghost" size="sm" disabled={busy !== null} busy={busy === "cancel"} onPress={() => pressed.send("cancel")} />
-        )
-      }
-    >
-      {steps ? <Steps steps={offer.steps} /> : null}
-    </Layout>
-  );
+  return state === "open" ? <OpenForm {...pressed} session={id} /> : <Started {...pressed} />;
 }
 
 /** Settled: one quiet line, with the way back while Rust has one. */
@@ -76,8 +54,12 @@ function Past({ offer, words, busy, error, send }: Pressed & { words: string }) 
     <View style={s.past}>
       <View style={s.line}>
         <OfferMark offer={offer} small />
-        <Text style={[s.quiet, s.shrink]} numberOfLines={2}>{offer.title} · {words}</Text>
-        {done && offer.undo ? <DialogButton title={offer.undo} variant="link-blue" size="inline" busy={busy !== null} onPress={() => void undo()} /> : null}
+        {/* What came of it stays whole; the title gives way. */}
+        <View style={s.settledWords}>
+          <Text style={[s.why, s.shrink]} numberOfLines={1}>{offer.title}</Text>
+          <Text style={[s.why, s.result]} numberOfLines={done ? 1 : 2}> · {words}</Text>
+        </View>
+        {done && offer.undo ? <DialogButton title={offer.undo} variant="quiet" size="inline" busy={busy !== null} onPress={() => void undo()} /> : null}
       </View>
       {done && offer.next ? <View style={s.under}><RaiseAction to={{ feature: offer.next.feature }} label={offer.next.label} /></View> : null}
       <ErrorLine error={error} xs />
@@ -85,71 +67,128 @@ function Past({ offer, words, busy, error, send }: Pressed & { words: string }) 
   );
 }
 
-/** As Settings' rows: its tile, its title over one line, what's to fill in or its steps, its buttons at the foot. */
-function Layout({ offer, line, error, note, buttons, children }: { offer: Offer; line?: ReactNode; error?: string | null; note?: ReactNode; buttons: ReactNode; children?: ReactNode }) {
-  const says = offerLine(offer);
+type Slim = { offer: Offer; line?: string | null; live?: boolean; /** Words that can't be cut to one line. */ whole?: boolean; error?: string | null; terms?: string | null; opened: boolean; onOpened: (opened: boolean) => void; /** What the press shows, and what it comes to. */ more?: { label: string; words?: string } | false; aside?: ReactNode; buttons: ReactNode; children?: ReactNode };
+
+/**
+ * One slim row: its badge, its title, then its reason muted beside its buttons. A tap anywhere on it shows the rest of
+ * its words, and `children` under them.
+ */
+function Row({ offer, line, live = false, whole = false, error, terms, opened, onOpened, more, aside, buttons, children }: Slim) {
+  const link = terms ? termsLink(terms) : null;
+  const toggle = () => (haptic.soft(), onOpened(!opened));
+  const lines = opened ? undefined : whole || error ? 2 : 1;
   return (
-    <View style={s.card}>
-      <View style={s.head}>
-        <OfferMark offer={offer} />
+    <View>
+      {/* Not one element to VoiceOver, which reaches each button in it. */}
+      <Pressable accessible={false} onPress={toggle} style={s.row}>
+        <OfferMark offer={offer} small />
         <View style={s.words}>
-          <Text style={s.title}>{offer.title}</Text>
-          {line || (says ? <Text style={s.why}>{says}</Text> : null)}
+          <View style={s.line}>
+            <Text style={[s.title, s.fill]} numberOfLines={opened ? undefined : 1}>{offer.title}</Text>
+            {aside}
+            {more ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={more.words ? `${more.label}: ${more.words}` : more.label} accessibilityState={{ expanded: opened }} hitSlop={(touch - 20) / 2} onPress={toggle} style={s.more}>
+                {more.words ? <Text style={[s.why, s.shrink]} numberOfLines={1}>{more.words}</Text> : null}
+                <View style={opened && s.turned}><RowIcon icon={ChevronDown} size={13} /></View>
+              </Pressable>
+            ) : null}
+          </View>
+          <View style={s.foot}>
+            <View style={s.says}>
+              {error ? <Text style={[s.why, { color: color.destructive }]} accessibilityRole="alert" numberOfLines={lines}>{error}</Text> : live ? <Live style={s.why}>{line}</Live> : line ? <Text style={s.why} numberOfLines={lines}>{line}</Text> : null}
+              {link ? <Text style={[s.why, { color: color.link }]} accessibilityRole="link" onPress={() => void Linking.openURL(link.url)}>{link.words}</Text> : null}
+            </View>
+            {buttons}
+          </View>
         </View>
-      </View>
-      {children}
-      {error ? <ErrorLine error={error} xs /> : note ? <Text style={s.hint}>{note}</Text> : null}
-      <View style={s.foot}>{buttons}</View>
+      </Pressable>
+      {opened && more ? <View style={s.panel}>{children}</View> : null}
     </View>
   );
 }
 
-const NotNow = ({ busy, send }: Pressed) => <DialogButton title={W.notNow} variant="ghost" size="sm" disabled={busy !== null} onPress={() => send("decline")} />;
+const NotNow = ({ busy, send }: Pressed) => <DialogButton title={W.notNow} variant="quiet" size="sm" disabled={busy !== null} onPress={() => send("decline")} />;
 
-/** Its details and the accept. Its secrets go with it once it's accepted. */
+/** Its details behind one press, and the accept. Its secrets go with it once it's accepted. */
 function OpenForm({ session, ...pressed }: Pressed & { session: string }) {
   const { offer, busy, error, send } = pressed;
   const of = useOfferFields(session, offer);
-  const asks = offer.fields.length > 0;
+  const [opened, setOpened] = useKept(`offer:${offer.id}`);
   return (
-    <Layout
+    <Row
       offer={offer}
+      line={offerLine(offer)}
       error={error ?? offer.error}
-      note={offer.terms ? <Terms words={offer.terms} /> : asks ? offer.why && offer.explain : stepsAhead(offer)}
+      terms={offer.terms}
+      opened={opened}
+      onOpened={setOpened}
+      more={offer.fields.length > 0 && { label: W.details, words: of.summary }}
       buttons={
         <>
           <NotNow {...pressed} />
-          <DialogButton title={offer.accept} size="sm" disabled={busy !== null || of.missing} busy={busy === "accept"} onPress={() => send("accept", of.all())} />
+          {/* What it can't go on without is asked for first. */}
+          <DialogButton title={offer.accept} size="sm" disabled={busy !== null || (opened && of.missing)} busy={busy === "accept"} onPress={() => (of.missing ? setOpened(true) : send("accept", of.all()))} />
         </>
       }
     >
-      {asks ? <Fields of={of} locked={busy !== null} /> : null}
-    </Layout>
+      <Fields of={of} locked={busy !== null} />
+    </Row>
   );
 }
 
-/** What accepting agrees to, its page a link. */
-const Terms = ({ words }: { words: string }) =>
-  words.split(/(https:\/\/\S+)/).map((part) => (part.startsWith("https://") ? <Text key={part} accessibilityRole="link" style={{ color: color.link }} onPress={() => void Linking.openURL(part)}>{part}</Text> : part));
-
-/** A card's only step, in place of its line: what it is at, never the title again. */
-function StepNow({ step, title }: { step: OfferStep; title: string }) {
-  if (step.state !== "running") return <Step step={step.label === title ? { ...step, label: W.waiting } : step} />;
-  if (step.progress != null) return <Step step={step} />;
-  return <Live>{step.detail || (step.label === title ? W.working : step.label)}</Live>;
-}
-
-function Steps({ steps }: { steps: OfferStep[] }) {
-  if (!steps.length) return null;
+/** Running or failed: the step it's at, alone on its line; the full list only when opened. */
+function Started(pressed: Pressed) {
+  const { offer, busy, error, send } = pressed;
+  const [opened, setOpened] = useKept(`offer:${offer.id}:steps`);
+  const failed = offer.state === "failed";
+  const at = stepAt(offer);
+  const waits = !failed && at?.state === "waiting" ? at : undefined;
+  // A code can be typed on any device; a page without one, a system switch and the app's own dialogs are the computer's.
+  const page = waits?.code && waits.open?.kind === "url" && /^https:\/\//i.test(waits.open.target) ? waits.open : null;
   return (
-    <View style={s.steps}>
-      {steps.map((step) => (
-        <View key={step.id} style={s.step}>
-          <Glyph><Mark state={step.state} /></Glyph>
-          <View style={s.words}><Step step={step} /></View>
-        </View>
-      ))}
-    </View>
+    <Row
+      offer={offer}
+      line={failed ? "" : waits?.open && !page ? `${stepWords(offer)}. ${W.onComputer}` : stepWords(offer)}
+      live={!failed && !waits}
+      whole={!!waits}
+      error={error ?? (failed ? failedWords(offer) : null)}
+      opened={opened}
+      onOpened={setOpened}
+      more={listsSteps(offer) && { label: W.steps }}
+      aside={
+        page ? (
+          <View style={s.code}>
+            <Text style={s.codeText} selectable>{waits!.code}</Text>
+            <CopyButton text={waits!.code!} copied={W.copied} size="xs" />
+          </View>
+        ) : null
+      }
+      buttons={
+        failed ? (
+          <>
+            <NotNow {...pressed} />
+            <DialogButton title={W.retry} size="sm" disabled={busy !== null} busy={busy === "retry"} onPress={() => send("retry")} />
+          </>
+        ) : (
+          <>
+            <DialogButton title={W.cancel} variant="quiet" size="sm" disabled={busy !== null} busy={busy === "cancel"} onPress={() => send("cancel")} />
+            {page ? <DialogButton title={page.label} size="sm" onPress={() => void Linking.openURL(page.target)} /> : null}
+          </>
+        )
+      }
+    >
+      <View style={s.steps}>
+        {offer.steps.map((step) => (
+          <View key={step.id} style={s.step}>
+            <Glyph><Mark state={step.state} /></Glyph>
+            <View style={s.says}>
+              <Text style={[s.stepText, (step.state === "waiting" || step.state === "failed") && { color: color.foreground }]}>{step.label}</Text>
+              {step.state === "failed" ? <ErrorLine error={step.detail} xs /> : step.detail ? <Text style={s.why}>{step.detail}</Text> : null}
+            </View>
+          </View>
+        ))}
+      </View>
+    </Row>
   );
 }
 
@@ -160,65 +199,31 @@ function Mark({ state }: { state: OfferStep["state"] }) {
   return <StateDot tone={state === "waiting" ? "needs" : "off"} />;
 }
 
-function Step({ step }: { step: OfferStep }) {
-  const share = step.state === "running" && step.progress != null ? Math.round(Math.min(1, Math.max(0, step.progress)) * 100) : null;
-  const { open } = step;
-  // A code can be typed on any device; a page without one, a system switch and the app's own dialogs are the computer's.
-  const here = step.code && open?.kind === "url" && /^https:\/\//i.test(open.target) ? open : null;
-  return (
-    <>
-      <View style={s.line}>
-        <View style={s.fill}>
-          {step.state === "running" ? <Live>{step.label}</Live> : <Text style={[s.stepText, (step.state === "waiting" || step.state === "failed") && { color: color.foreground }]}>{step.label}</Text>}
-        </View>
-        {share !== null ? <Text style={s.share}>{share}%</Text> : null}
-      </View>
-      {share !== null ? (
-        <View style={s.track} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: share }}>
-          <View style={[s.bar, { width: `${share}%` }]} />
-        </View>
-      ) : null}
-      {step.state === "failed" ? <ErrorLine error={step.detail} xs /> : step.detail ? <Text style={s.hint}>{step.detail}</Text> : null}
-      {step.state === "waiting" && (here || open) ? (
-        here ? (
-          <View style={s.act}>
-            <View style={s.code}>
-              <Text style={s.codeText} selectable>{step.code}</Text>
-              <CopyButton text={step.code!} copied={W.copied} size="xs" />
-            </View>
-            <DialogButton title={here.label} size="sm" onPress={() => void Linking.openURL(here.target)} />
-          </View>
-        ) : (
-          <Text style={s.hint}>{W.onComputer}</Text>
-        )
-      ) : null}
-    </>
-  );
-}
-
+/** Its words start after its 20 badge. */
+const INDENT = space(3.5) + 20 + space(2.5);
 const s = StyleSheet.create({
-  card: { paddingHorizontal: space(4), paddingVertical: space(3.5), gap: space(3) },
-  head: { flexDirection: "row", gap: space(3) },
-  words: { flex: 1, minWidth: 0, gap: space(0.5) },
+  row: { flexDirection: "row", gap: space(2.5), paddingHorizontal: space(3.5), paddingVertical: space(1.5) },
+  words: { flex: 1, minWidth: 0 },
+  line: { flexDirection: "row", alignItems: "center", gap: space(2) },
   fill: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  title: { fontSize: 16, lineHeight: 21, fontWeight: fontWeight.medium, color: color.foreground },
-  why: { fontSize: 14, lineHeight: 19, color: color.mutedForeground },
-  hint: { fontSize: 13, lineHeight: 18, color: color.quietForeground },
-  foot: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: space(2) },
-  steps: { gap: space(2.5) },
-  step: { flexDirection: "row", gap: space(2) },
-  stepText: { fontSize: 15, lineHeight: 20, color: color.mutedForeground },
-  share: { fontFamily: mono, fontSize: 13, lineHeight: 20, color: color.mutedForeground },
-  track: { height: 2, borderRadius: radius.capsule, backgroundColor: color.fillHover, overflow: "hidden" },
-  bar: { height: 2, backgroundColor: color.progress },
-  act: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(3), paddingTop: space(1) },
-  code: { flexDirection: "row", alignItems: "center", gap: space(2), minHeight: space(9), paddingHorizontal: space(3), borderRadius: radius.capsule, backgroundColor: color.fill },
-  codeText: { fontFamily: mono, fontSize: 15, color: color.foreground },
+  title: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium, color: color.foreground },
+  why: { fontSize: 13, lineHeight: 18, color: color.quietForeground },
+  more: { flexDirection: "row", alignItems: "center", gap: space(1), maxWidth: "50%" },
+  turned: { transform: [{ rotate: "180deg" }] },
+  // At a large text size the buttons go under the words.
+  foot: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", columnGap: space(1) },
+  says: { flex: 1, minWidth: 96 },
+  panel: { paddingLeft: INDENT, paddingRight: space(3.5), paddingBottom: space(2) },
+  steps: { gap: space(1.5) },
+  step: { flexDirection: "row", gap: space(1.5) },
+  stepText: { fontSize: 14, lineHeight: 20, color: color.mutedForeground },
+  code: { flexDirection: "row", alignItems: "center", gap: space(1), paddingLeft: space(2), borderRadius: radius.capsule, backgroundColor: color.fill },
+  codeText: { fontFamily: mono, fontSize: 13, lineHeight: 20, color: color.foreground },
   settled: { gap: space(2) },
-  pastRow: { paddingHorizontal: space(4), paddingVertical: space(3) },
+  pastRow: { paddingHorizontal: space(3.5), paddingVertical: space(2) },
   past: { gap: space(1) },
   under: { paddingLeft: 20 + space(2) },
-  line: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  quiet: { fontSize: 13, lineHeight: 18, color: color.mutedForeground },
+  settledWords: { flex: 1, minWidth: 0, flexDirection: "row" },
+  result: { flexShrink: 0, maxWidth: "65%" },
 });

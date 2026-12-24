@@ -1,24 +1,25 @@
 // Setup and suggestion cards in the thread: what each does and why, its details, what is missing, then one quiet line once it's settled.
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { Offer, OfferAct, OfferStep } from "../../../shared/offer";
-import { isCard, listsSteps, OFFER_WORDS as W, offerLine, offerWaits, pastWords, stepsAhead, useOffer, useOfferFields, useOfferStates } from "../../../shared/offer-state";
+import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, offerWaits, pastWords, stepAt, stepWords, termsLink, useOffer, useOfferFields, useOfferStates } from "../../../shared/offer-state";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
-import { Collapsible, CollapsibleContent } from "../components/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { CARD_SURFACE, RowText } from "../components/settings-card";
+import { CARD_SURFACE } from "../components/settings-card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Spinner } from "../icons";
+import { ChevronDown, Spinner } from "../icons";
 import { daemonRun } from "../session/composer";
 import { KeptHold } from "../thread/kept";
 import { Fields } from "./fields";
 import { OfferMark } from "./look";
 import { type OfferDialog, openStep, StepDialog } from "./open";
 import { RaiseAction } from "./raise";
-import { Steps, StepNow } from "./steps";
+import { Code, Steps } from "./steps";
 import { useInView } from "./waiting";
 
 type Press = (act: OfferAct, fields?: Record<string, string>) => void;
@@ -81,18 +82,23 @@ function OfferCard({ offer, boxed }: { offer: Offer; boxed: boolean }) {
 /** Settled: one quiet line, with the way back while Rust has one. */
 function Past({ offer, boxed, words, busy, error, offline, press }: { offer: Offer; boxed: boolean; words: string; busy: boolean; error: string | null; offline: boolean; press: Press }) {
   const undo = offer.state === "done" && offer.undo && (
-    <Button variant="ghost" size="xs" disabled={busy || offline} aria-busy={busy} onClick={() => press("undo")}>
+    <Button variant="ghost" size="xs" className="font-normal" disabled={busy || offline} aria-busy={busy} onClick={() => press("undo")}>
       {busy && <Spinner aria-hidden className="animate-spin" />}
       {offer.undo}
     </Button>
   );
   return (
-    <div className={cx(boxed && "px-4 py-2.5")}>
-      <div className="flex min-h-control-xs min-w-0 items-center gap-2 text-sm text-muted-foreground">
+    <div className={cx(boxed && "px-4 py-1.5")}>
+      <div className="flex min-h-control-xs min-w-0 items-center gap-2.5 text-label text-quiet-foreground">
         <OfferMark offer={offer} small />
-        <span className="min-w-0 truncate" title={`${offer.title} · ${words}`}>
+        <span className={cx("min-w-0 truncate", boxed && "flex-1")} title={`${offer.title} · ${words}`}>
           {offer.title} · {words}
         </span>
+        {offer.state === "done" && offer.next && (
+          <span className="shrink-0 text-xs">
+            <RaiseAction to={{ feature: offer.next.feature }}>{offer.next.label}</RaiseAction>
+          </span>
+        )}
         {undo &&
           (offer.keeps ? (
             <Tooltip>
@@ -102,140 +108,147 @@ function Past({ offer, boxed, words, busy, error, offline, press }: { offer: Off
           ) : (
             undo
           ))}
-        {offer.state === "done" && offer.next && (
-          <span className="shrink-0">
-            <RaiseAction to={{ feature: offer.next.feature }}>{offer.next.label}</RaiseAction>
-          </span>
-        )}
       </div>
-      <ErrorLine error={error} className="ps-7" />
+      <ErrorLine error={error} className="ps-7.5" />
     </div>
   );
 }
 
 function Card({ onDialog, ...live }: Live & { onDialog: (name: OfferDialog | null) => void }) {
-  const { session, offer, busy, offline } = live;
-  const main = offer.state === "running" ? offer.steps.find((step) => step.state === "waiting" && step.open) : undefined;
-  const open = (to: NonNullable<OfferStep["open"]>) => onDialog(openStep(to, session));
+  const { session, offer, busy, error, offline, press } = live;
+  const [opened, setOpened] = useState(false);
   if (offer.state === "open") return <OpenForm {...live} />;
-  const steps = listsSteps(offer);
   const failed = offer.state === "failed";
-  // The step that failed says why itself.
-  const why = failed && !(steps && offer.steps.some((step) => step.state === "failed" && step.detail)) ? (offer.steps.find((step) => step.state === "failed")?.detail ?? offer.error) : null;
+  const at = stepAt(offer);
+  const main = at?.state === "waiting" ? at : undefined;
+  const locked = offline || busy !== null;
+  const open = (to: NonNullable<OfferStep["open"]>) => onDialog(openStep(to, session));
   return (
-    <Layout
+    <Row
       offer={offer}
-      error={live.error ?? why}
-      line={!steps && !failed && offer.steps[0] && <StepNow step={offer.steps[0]} title={offer.title} />}
-      buttons={failed ? <Failed {...live} /> : <Running {...live} main={main?.open} onOpen={open} />}
+      error={error ?? (failed ? failedWords(offer) : null)}
+      line={failed ? null : <span className={cx(!main && "shimmer")}>{stepWords(offer)}</span>}
+      opened={opened}
+      onOpened={setOpened}
+      more={listsSteps(offer) && <More label={W.steps} />}
+      buttons={
+        <>
+          {main?.code && <Code code={main.code} />}
+          <Quiet {...live} act={failed ? "decline" : "cancel"} words={failed ? W.notNow : W.cancel} />
+          {failed && (
+            <Button size="xs" disabled={locked} aria-busy={busy === "retry"} onClick={() => press("retry")}>
+              {busy === "retry" && <Spinner aria-hidden className="animate-spin" />}
+              {W.retry}
+            </Button>
+          )}
+          {main?.open && (
+            <Button size="xs" disabled={locked} onClick={() => open(main.open!)}>
+              {main.open.label}
+            </Button>
+          )}
+        </>
+      }
     >
-      {steps && <Steps steps={offer.steps} main={main} disabled={offline || busy !== null} onOpen={open} />}
-    </Layout>
+      <Steps steps={offer.steps} main={main} disabled={locked} onOpen={open} />
+    </Row>
   );
 }
 
 /**
- * One row, as Settings': its tile, its title over one line, its buttons at the end, or under it all where `children`
- * come between. `line` or `error` takes the line's place.
+ * One slim row: its badge, its title, its reason muted on the same line and cut there, its buttons at the end. In a
+ * narrow thread the reason wraps under the title. `more`, the press that shows `children` under it.
  */
-function Layout({ offer, line, error, note, buttons, children }: { offer: Offer; line?: ReactNode; error?: string | null; note?: ReactNode; buttons: ReactNode; children?: ReactNode }) {
-  const foot = Boolean(children);
-  const end = <div className="ms-auto flex shrink-0 items-center gap-2">{buttons}</div>;
+function Row({ offer, line, error, terms, opened, onOpened, more, buttons, children }: { offer: Offer; line: ReactNode; error?: string | null; terms?: ReactNode; opened: boolean; onOpened: (opened: boolean) => void; more: ReactNode; buttons: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 gap-3 px-4 py-3">
-      <OfferMark offer={offer} />
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5">
-          <div className="flex min-w-48 flex-1 flex-col gap-1">
-            <RowText title={offer.title} line={(!foot && error && <ErrorLine error={error} />) || line || offerLine(offer)} className="wrap-anywhere" />
-            {!foot && note && <p className="text-xs wrap-anywhere text-quiet-foreground">{note}</p>}
+    <Collapsible open={opened} onOpenChange={onOpened}>
+      <div className="flex min-h-10 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 px-4 py-1.5 @card-narrow:flex-nowrap">
+        <OfferMark offer={offer} small />
+        <div className="flex min-w-40 flex-1 flex-col gap-x-2 @card-narrow:flex-row @card-narrow:items-baseline">
+          <span className="min-w-0 text-label font-medium wrap-anywhere @card-narrow:truncate">{offer.title}</span>
+          <div className="min-w-0 text-xs text-quiet-foreground @card-narrow:flex-1 @card-narrow:truncate" title={error ? undefined : [offerLine(offer), offer.why && offer.explain].filter(Boolean).join("\n")}>
+            {error ? <ErrorLine error={error} actions={null} /> : line}
           </div>
-          {!foot && end}
+          {terms}
         </div>
-        {children}
-        {foot && (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5">
-            {(error || note) && <div className="min-w-48 flex-1 text-xs wrap-anywhere text-quiet-foreground">{error ? <ErrorLine error={error} /> : note}</div>}
-            {end}
-          </div>
-        )}
+        <div className="ms-auto flex shrink-0 items-center gap-1">
+          {more}
+          {buttons}
+        </div>
       </div>
-    </div>
+      {more && (
+        <CollapsibleContent>
+          <div className="ps-11.5 pe-4 pt-1 pb-3">{children}</div>
+        </CollapsibleContent>
+      )}
+    </Collapsible>
   );
 }
 
-const NotNow = ({ busy, offline, press }: Live) => (
-  <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={busy !== null || offline} onClick={() => press("decline")}>
-    {W.notNow}
+/** Shows and hides what's under a card's row; `words`, what it comes to. */
+const More = ({ label, words }: { label: string; words?: string }) => (
+  <CollapsibleTrigger
+    render={
+      <Button variant="ghost" size="xs" aria-label={words ? `${label}: ${words}` : label} className="group/more min-w-0 font-normal text-muted-foreground">
+        {words && <span className="max-w-48 truncate">{words}</span>}
+        <ChevronDown aria-hidden className="transition-transform group-data-panel-open/more:rotate-180" />
+      </Button>
+    }
+  />
+);
+
+/** The way out, as quiet as a button gets. */
+const Quiet = ({ busy, offline, press, act, words }: Live & { act: OfferAct; words: string }) => (
+  <Button variant="ghost" size="xs" className="font-normal text-quiet-foreground" disabled={busy !== null || offline} aria-busy={busy === act} onClick={() => press(act)}>
+    {words}
   </Button>
 );
 
-/** Its details to change, and the accept, on Enter from any of them. Its secrets go with it once it's accepted. */
+/** Its details behind one press, and the accept, on Enter from any of them. Its secrets go with it once it's accepted. */
 function OpenForm(live: Live) {
   const { session, offer, busy, error, offline, press } = live;
   const fields = useOfferFields(session, offer);
+  const [opened, setOpened] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const asks = offer.fields.length > 0;
+  const locked = busy !== null || offline;
+  const terms = offer.terms ? termsLink(offer.terms) : null;
   return (
     <form
+      ref={form}
       onSubmit={(event) => {
         event.preventDefault();
-        press("accept", fields.all());
+        if (!fields.missing) return press("accept", fields.all());
+        // What it can't go on without is asked for now.
+        flushSync(() => setOpened(true));
+        [...form.current!.querySelectorAll<HTMLInputElement>("input, textarea")].find((input) => !input.value)?.focus();
       }}
     >
-      <Layout
+      <Row
         offer={offer}
+        line={offerLine(offer)}
         error={error ?? offer.error}
-        note={offer.terms ? <Terms words={offer.terms} /> : asks ? offer.why && offer.explain : stepsAhead(offer)}
+        terms={
+          terms && (
+            <a href={terms.url} className="shrink-0 text-xs text-link hover:underline">
+              {terms.words}
+            </a>
+          )
+        }
+        opened={opened}
+        onOpened={setOpened}
+        more={asks && <More label={W.details} words={fields.summary} />}
         buttons={
           <>
-            <NotNow {...live} />
-            <Button type="submit" size="sm" disabled={busy !== null || offline || fields.missing} aria-busy={busy === "accept"}>
+            <Quiet {...live} act="decline" words={W.notNow} />
+            <Button type="submit" size="xs" disabled={locked || (opened && fields.missing)} aria-busy={busy === "accept"}>
               {busy === "accept" && <Spinner aria-hidden className="animate-spin" />}
               {offer.accept}
             </Button>
           </>
         }
       >
-        {asks && <Fields of={fields} disabled={busy !== null || offline} />}
-      </Layout>
+        <Fields of={fields} disabled={locked} />
+      </Row>
     </form>
   );
 }
-
-/** What accepting agrees to, its page a link. */
-const Terms = ({ words }: { words: string }) =>
-  words.split(/(https:\/\/\S+)/).map((part) =>
-    part.startsWith("https://") ? (
-      <a key={part} href={part} className="text-link hover:underline">
-        {part}
-      </a>
-    ) : (
-      part
-    ),
-  );
-
-function Running({ busy, offline, press, main, onOpen }: Live & { main: OfferStep["open"]; onOpen: (open: NonNullable<OfferStep["open"]>) => void }) {
-  return (
-    <>
-      <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={busy !== null || offline} aria-busy={busy === "cancel"} onClick={() => press("cancel")}>
-        {busy === "cancel" && <Spinner aria-hidden className="animate-spin" />}
-        {W.cancel}
-      </Button>
-      {main && (
-        <Button size="sm" disabled={busy !== null || offline} onClick={() => onOpen(main)}>
-          {main.label}
-        </Button>
-      )}
-    </>
-  );
-}
-
-const Failed = (live: Live) => (
-  <>
-    <NotNow {...live} />
-    <Button size="sm" disabled={live.busy !== null || live.offline} aria-busy={live.busy === "retry"} onClick={() => live.press("retry")}>
-      {live.busy === "retry" && <Spinner aria-hidden className="animate-spin" />}
-      {W.retry}
-    </Button>
-  </>
-);

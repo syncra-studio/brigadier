@@ -437,7 +437,7 @@ fn shown(
         .map(|(id, label)| json!({"id": id, "label": label, "state": "todo"}))
         .collect();
     // Said even with it there now: it may be gone, and be got again, by the time they accept.
-    let terms = (f.id == "sim" && target == "android").then_some("Setting it up accepts Google's licence for its tools: https://developer.android.com/studio/terms");
+    let terms = (f.id == "sim" && target == "android").then_some("Accepts Google's licence: https://developer.android.com/studio/terms");
     json!({
         "id": id,
         "feature": f.id,

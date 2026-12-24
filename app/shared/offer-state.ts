@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { cardKey } from "./cards-state";
 import type { Frame } from "./client";
 import type { Offer, OfferAct, OfferField } from "./offer";
+import { whenWords } from "./scheduled";
 import type { Item } from "./thread";
 import { failure, type Runner } from "./session/run";
 import { store } from "./store";
@@ -12,6 +13,9 @@ export const OFFER_WORDS = {
   notNow: "Not now",
   cancel: "Cancel",
   retry: "Retry",
+  /** Opens its details, or its steps. */
+  details: "Details",
+  steps: "Steps",
   optional: "Optional",
   copyCode: "Copy code",
   copied: "Copied",
@@ -78,8 +82,26 @@ export const offerLine = (offer: Offer) => offer.why || offer.explain;
 /** Its steps are a list only when there are several: one alone says what its title does. */
 export const listsSteps = (offer: Offer) => offer.steps.length > 1;
 
-/** What several steps will be, in one line, before it's accepted; the one its title already says is left out. */
-export const stepsAhead = (offer: Offer) => (listsSteps(offer) ? offer.steps.map((step) => step.label).filter((label) => label !== offer.title).join(" · ") : null);
+/** The step it is at: the one at work, waiting on the user or failed, else the next. */
+export const stepAt = (offer: Offer) => offer.steps.find((step) => step.state !== "done" && step.state !== "todo") ?? offer.steps.find((step) => step.state === "todo");
+
+/** Its line while it runs: "Allow Accessibility, 3 of 4", or what its only step is at, never the title again. */
+export function stepWords(offer: Offer): string {
+  const step = stepAt(offer);
+  if (!step) return OFFER_WORDS.working;
+  const share = step.state === "running" && step.progress != null ? ` · ${Math.round(Math.min(1, Math.max(0, step.progress)) * 100)}%` : "";
+  if (listsSteps(offer)) return `${step.label}, ${offer.steps.indexOf(step) + 1} of ${offer.steps.length}${share}`;
+  return (step.detail || (step.label !== offer.title ? step.label : step.state === "waiting" ? OFFER_WORDS.waiting : OFFER_WORDS.working)) + share;
+}
+
+/** Why it failed: its step's own reason, else the card's. */
+export const failedWords = (offer: Offer) => offer.steps.find((step) => step.state === "failed")?.detail || offer.error;
+
+/** What accepting agrees to, as a link's words and its page. */
+export function termsLink(terms: string): { words: string; url: string } | null {
+  const [, words, url] = /^(.*?):? (https:\/\/\S+)$/.exec(terms) ?? [];
+  return words && url ? { words, url } : null;
+}
 
 /** What its one quiet line says after its title. */
 export function pastWords(offer: Offer, state: State): string {
@@ -139,6 +161,24 @@ export function useOffer(session: string, offer: Offer, run: Runner, words: (rep
   return { state: busy === "decline" ? ("declined" as const) : offer.state, busy, error: press?.error ?? null, send };
 }
 
+/** What its details come to, in one line: "Weekdays at 09:00", "While agents work". */
+function summary(asked: OfferField[], value: (field: OfferField) => string): string {
+  const at = (key: string) => asked.filter((field) => field.key === key).map(value)[0] ?? "";
+  const time = at("time");
+  const kind = at("repeat");
+  if (kind === "hourly") return whenWords({ kind, minute: Number(at("minute")) });
+  if (kind === "daily" || kind === "weekdays") return whenWords({ kind, time });
+  if (kind === "weekly") return whenWords({ kind, days: at("days").split(",").filter(Boolean).map(Number), time });
+  if (kind === "monthly") return whenWords({ kind, day: Number(at("day")), time });
+  const once = kind === "once" ? new Date(`${at("date")}T${time}`).getTime() : NaN;
+  if (!Number.isNaN(once)) return whenWords({ kind: "once", at: once });
+  return asked
+    .filter((field) => field.type === "text" || field.type === "choice")
+    .map((field) => field.options?.find((option) => option.value === value(field))?.label ?? value(field).trim())
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** The card's details as they stand: Rust's first values under what the user typed. */
 export function useOfferFields(session: string, offer: Offer) {
   const key = cardKey(session, offer.id);
@@ -150,6 +190,7 @@ export function useOfferFields(session: string, offer: Offer) {
   return {
     value,
     asked,
+    summary: summary(asked, value),
     set(field: OfferField, next: string) {
       if (field.type === "secret") return setSecrets((was) => ({ ...was, [field.key]: next }));
       const all = { ...typed.get(key), [field.key]: next };
