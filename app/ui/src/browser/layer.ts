@@ -320,6 +320,8 @@ async function makePage(id: string, url: string, profileId: string, bounds: Brow
   const element = document.createElement("webview") as Webview;
   // A fit belongs to this canvas page, never the profile's shared site zoom.
   if (canvas) { element.setAttribute("webpreferences", "zoomMode=isolated"); element.toggleAttribute("data-canvas", true); }
+  // A JPEG loses the transparent backdrop supplied by the desktop. Let the page paint its own.
+  else element.setAttribute("webpreferences", "transparent=no");
   element.setAttribute("partition", await window.brigadierShell.profilePartition(profileId));
   element.setAttribute("allowpopups", "");
   element.dataset.tab = id;
