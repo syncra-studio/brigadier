@@ -193,7 +193,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
             const [name, rest] = title(tab, shown);
             const Icon = ICONS[tab.kind] ?? Globe;
             // A terminal's comes from the computer: nothing is claimed until it's known, or from an older one.
-            const shell = tab.kind === "terminal" ? (tab as SessionTab & { live?: boolean | null }).live : undefined;
+            const shell = tab.kind === "terminal" ? tab.live : undefined;
             const live = tab.kind === "browser" || shell === true || tab.kind === "device";
             const supported = destination(id, tab) !== null;
             return (
