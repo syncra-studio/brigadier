@@ -28,6 +28,7 @@ import { color, space, text } from "../theme";
 import { cameUnder } from "../../../app/shared/arrivals";
 import { type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding, findRows } from "./Find";
+import { PlanPill } from "./PlanPill";
 import { useSeen } from "./seen";
 import { SessionOfThread } from "./session-context";
 import { asStopped, stopping } from "../../../app/shared/session/stopping";
@@ -305,6 +306,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   );
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
+  const planAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - 4 }] }));
   const keyOf = useCallback((line: Line) => line.id, []);
   const freshRef = useRef(fresh);
   freshRef.current = fresh;
@@ -396,6 +398,10 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
           </Reanimated.View>
         </Sticky>
       )}
+      {/* In the room under the newest row, clear of the jump button. */}
+      <Sticky style={styles.plan}>
+        <Reanimated.View style={planAt}><PlanPill id={session.id} /></Reanimated.View>
+      </Sticky>
     </View>
   );
 }
@@ -464,6 +470,7 @@ const styles = StyleSheet.create({
   // A wrapper with no colour of its own, so Fabric flattens it and the list stays the screen's first native view [D91].
   fill: { flex: 1 },
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  plan: { position: "absolute", left: space(4), bottom: 0 },
   jump: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // The desktop's COLUMN, px-4. Each row's gap is above it (Row.tsx).

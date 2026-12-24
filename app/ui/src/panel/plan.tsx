@@ -9,7 +9,7 @@ import { PLAN_ENDED, PLAN_TITLE, planSaid } from "../../../shared/rows";
 type Step = { text: string; status: string };
 
 /** How much is done, as an arc; in its middle whether the agent is on it (a soft dot) or stopped (two bars). Over, a check or a warning. */
-function Ring({ done, of, working, over }: { done: number; of: number; working: boolean; over?: "done" | "failed" }) {
+export function Ring({ done, of, working, over }: { done: number; of: number; working: boolean; over?: "done" | "failed" }) {
   if (over === "done") return <CheckCircle className="size-5 text-success motion-safe:animate-glyph-in" />;
   if (over === "failed") return <Warning className="size-5 text-warning motion-safe:animate-glyph-in" />;
   const share = of ? done / of : 0;
@@ -83,6 +83,8 @@ type Places = Readonly<Record<string, number>> | undefined;
 
 /** Lists opened by hand, by session: hiding the summary unmounts them, and they come back as left. */
 const opened = new Map<string, boolean>();
+/** Its list open the next time the summary shows it, for a press elsewhere. */
+export const openPlan = (owner: string) => void opened.set(owner, true);
 
 /** Each session's plan as last drawn, and as it was before its steps changed, until the list is opened and closed. */
 const drawn = new Map<string, { plan: readonly Step[]; before: readonly Step[] | null }>();
