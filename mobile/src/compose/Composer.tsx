@@ -38,7 +38,7 @@ import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWor
 import { warmHome } from "../sheets/Files";
 import { AttachmentSheet } from "../thread/Attachment";
 import { Problem } from "../thread/CardParts";
-export function Composer({ id, onHeight }: { id: string; onHeight?: (height: number) => void }) {
+export function Composer({ id, onHeight, source = thread, placeholder: hint = W.placeholder, bar }: { id: string; source?: Pick<typeof thread, "subscribe" | "get">; placeholder?: string; bar?: number; onHeight?: (height: number) => void }) {
   const mac = forMac();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
@@ -47,22 +47,22 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   useEffect(() => void (conn >= 0 && loadThreadSettings(run)), [id, conn]);
   // A sample screen draws as if connected: nothing it asks goes anywhere.
   const connected = conn >= 0 || composerSample !== null;
-  const turn = useSyncExternalStore(thread.subscribe, () => {
-    const s = thread.get()?.id === id ? thread.get()?.session : null;
+  const turn = useSyncExternalStore(source.subscribe, () => {
+    const s = source.get()?.id === id ? source.get()?.session : null;
     return s?.after == null ? s?.turns.at(-1) : undefined;
   });
-  const asked = useSyncExternalStore(thread.subscribe, () => {
-    const s = thread.get()?.id === id ? thread.get()?.session : null;
+  const asked = useSyncExternalStore(source.subscribe, () => {
+    const s = source.get()?.id === id ? source.get()?.session : null;
     const lastTurn = s?.turns.at(-1)?.id;
     return lastTurn !== undefined && (s?.items.some((item) => item.kind === "question" && item.turnId === lastTurn) ?? false);
   });
-  const approvals = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.approvals : undefined));
-  const questions = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session?.questions : undefined));
-  const compactKey = useSyncExternalStore(thread.subscribe, () => { const h = thread.get()?.id === id ? thread.get()?.session?.items.findLast((i) => i.kind === "compaction" && (i.progress === "running" || i.progress === "pending")) : undefined; return h ? (h.turnId ? `${h.turnId}:${h.id}` : h.id) : undefined; });
-  const shellCmdsKey = useSyncExternalStore(thread.subscribe, () => {
+  const approvals = useSyncExternalStore(source.subscribe, () => (source.get()?.id === id ? source.get()?.session?.approvals : undefined));
+  const questions = useSyncExternalStore(source.subscribe, () => (source.get()?.id === id ? source.get()?.session?.questions : undefined));
+  const compactKey = useSyncExternalStore(source.subscribe, () => { const h = source.get()?.id === id ? source.get()?.session?.items.findLast((i) => i.kind === "compaction" && (i.progress === "running" || i.progress === "pending")) : undefined; return h ? (h.turnId ? `${h.turnId}:${h.id}` : h.id) : undefined; });
+  const shellCmdsKey = useSyncExternalStore(source.subscribe, () => {
     const runningIds = row?.queue?.running;
     if (!runningIds?.length) return "";
-    const s = thread.get()?.id === id ? thread.get()?.session : null;
+    const s = source.get()?.id === id ? source.get()?.session : null;
     return runningIds.map((cmd) => {
       const ran = s?.items.find((each) => each.kind === "shell" && each.cmd === cmd);
       return `${cmd}\t${ran?.kind === "shell" ? ran.command : ""}`;
@@ -115,7 +115,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const [ops, setOps] = useState<Op[]>([]);
   // Only whether a message or action of ours is in the thread now, its turns' and commands' too: a streaming delta never redraws the composer.
   const want = [...ops.map((op) => op.qid), ...(row?.queue?.items.map((each) => each.id) ?? []), ...going.map((each) => each.cid)];
-  const deliveredKey = useSyncExternalStore(thread.subscribe, () => heldKey(thread.get()?.id === id ? (thread.get()?.session ?? null) : null, want));
+  const deliveredKey = useSyncExternalStore(source.subscribe, () => heldKey(source.get()?.id === id ? (source.get()?.session ?? null) : null, want));
   const delivered = useMemo(() => heldOf(deliveredKey), [deliveredKey]);
   const [error, setError] = useState<string | null>(() => drafts.givenError(id));
   const [stopAsked, setStopping] = useState(false);
@@ -201,7 +201,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const own = useOwn(id, !worker, () => (setMenu(null), setPlusOpen(true)));
   const extra: Command[] = worker ? [] : [...own.rows, ...(inProject ? [NEW_SESSION] : []), OVERNIGHT];
 
-  const liveSession = ops.length > 0 && thread.get()?.id === id ? (thread.get()?.session ?? null) : null;
+  const liveSession = ops.length > 0 && source.get()?.id === id ? (source.get()?.session ?? null) : null;
   const live = liveOps(ops, row, liveSession);
   useEffect(() => {
     if (live.length === ops.length) return;
@@ -374,7 +374,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       />
     ) : null;
   const waitsObj = useMemo(() => (approvals || questions ? { approvals, questions } : null), [approvals, questions]);
-  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue });
+  const { rail, cards, cap } = useRail({ id, session: waitsObj, night, connected, queue, bar });
   // A send given back while a card hides the field: why shows on the rail, first as the rail may scroll; its words wait under the card.
   const railed = cards && error && items.length === 0 ? [<Problem key="error" error={error} onDismiss={() => setError(null)} style={st.problem} />, ...rail] : rail;
   const look = shell ? st.shell : null;
@@ -431,7 +431,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       {state === "stop" ? <Stop width={14} height={14} color={color.primaryFg} /> : state === "resume" ? <PlayTriangle width={14} height={14} color={color.primaryFg} /> : runs ? <Text style={st.runText}>{W.run}</Text> : <ArrowUp width={17} height={17} color={color.primaryFg} />}
     </Pressable>
   );
-  const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? W.placeholder);
+  const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? hint);
   return (
     <View onLayout={(e) => { const h = e.nativeEvent.layout.height; if (h) onHeight?.(h); }}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>

@@ -21,7 +21,7 @@ type Waits = { approvals?: PendingApproval[]; questions?: PendingQuestion[] } | 
  * the composer card's place; `cap`, the column's most height then, so a card never runs under the bar or the keyboard:
  * past the room between them it scrolls inside [D133].
  */
-export function useRail({ id, session, night, connected, queue }: { id: string; session: Waits; night: Night; connected: boolean; queue: ReactNode }) {
+export function useRail({ id, session, night, connected, queue, bar = 52 }: { id: string; bar?: number; session: Waits; night: Night; connected: boolean; queue: ReactNode }) {
   const { question, approval, bars, asking } = useWaiting(id, session?.approvals, session?.questions);
   const workers = useLiveWork(id);
   const notices = useNotices(id, connected);
@@ -35,9 +35,9 @@ export function useRail({ id, session, night, connected, queue }: { id: string; 
   ].filter(Boolean);
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  // The keyboard lifts the composer by its height less Thread's useLift; the bar is Thread's 52 under the inset.
+  // The keyboard lifts the composer by its height less Thread's useLift; the bar is below the inset.
   const keyboard = useKeyboardState((now) => (now.isVisible ? now.height - Math.max(0, insets.bottom - 8) : 0));
-  const available = Math.max(0, height - insets.top - 52 - keyboard - 12);
+  const available = Math.max(0, height - insets.top - bar - keyboard - 12);
   const cardCap = keyboard ? available : Math.min(available, Math.round(height * 0.72));
   const cards = question || approval ? <CardSurface maxHeight={cardCap}>{question ?? approval}</CardSurface> : null;
   return { rail, cards, cap: cards ? { maxHeight: available } : undefined };
