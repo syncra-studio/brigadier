@@ -10,10 +10,11 @@ import { IMAGE_WORDS } from "../../../../shared/words";
 import { Button } from "../button";
 import { cx } from "../cx";
 import { ImageContextMenu, ImagePreview } from "../image-viewer";
-import { ImageWords, revealIn, type Size, useReplyPictures, widthOf } from "./image";
+import { pictureSize } from "../../../../shared/markdown";
+import { ImageWords, revealIn, sizes, useReplyPictures, widthOf } from "./image";
 
 const TILE = "relative aspect-square w-full overflow-hidden rounded-surface";
-const LARGE = "relative aspect-square w-full max-w-100 overflow-hidden rounded-image";
+const LARGE = "relative aspect-square w-full max-w-80 overflow-hidden rounded-image";
 const OPENS = "block cursor-zoom-in focus-visible:focus-ring";
 /** Narrower than this, the grid is three across. */
 const NARROW = 400;
@@ -115,7 +116,8 @@ function Grid({ pictures, label, other, onBroken, className }: { pictures: reado
  */
 export function Pictures({ pictures, retry = false }: { pictures: readonly Picture[]; retry?: boolean }) {
   const owner = useContext(SessionOfThread)?.id;
-  const [size, setSize] = useState<Size | null>(null);
+  const [, setLoaded] = useState(false);
+  const [broken, setBroken] = useState<string>();
   const shown = pictures.map(({ progress, attachment, name }) => (owner && progress === "done" && attachment && name ? { name, url: urlOf(owner, attachment), reveal: () => revealIn(owner, attachment) } : null));
   const alone = pictures.length === 1;
   const other = (at: number) => {
@@ -124,14 +126,21 @@ export function Pictures({ pictures, retry = false }: { pictures: readonly Pictu
   };
   if (!alone) return <Grid pictures={shown} label={(at) => pictures[at]!.prompt} other={other} />;
   const image = shown[0];
-  if (!image) return other(0);
+  if (!image || broken === image.url) return other(0);
+  // Its square, as while it was made, till its size is known.
+  const size = sizes.get(image.url) ?? null;
   return (
-    <Opens image={image} images={[image]} label={`Open image: ${pictures[0]!.prompt ?? image.name}`} className={cx("w-full overflow-hidden rounded-image", widthOf(size))}>
+    <Opens image={image} images={[image]} label={`Open image: ${pictures[0]!.prompt ?? image.name}`} className={cx("w-fit overflow-hidden rounded-image", widthOf(size))}>
       <img
         src={image.url}
         alt=""
-        onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-        className="block h-auto w-full animate-fade-in"
+        {...(size && pictureSize(size))}
+        onLoad={(event) => {
+          sizes.set(image.url, { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
+          setLoaded(true);
+        }}
+        onError={() => setBroken(image.url)}
+        className={cx("block max-w-full animate-fade-in", size ? "h-auto" : "aspect-square w-80")}
       />
     </Opens>
   );

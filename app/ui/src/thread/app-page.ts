@@ -9,7 +9,7 @@ import { pressedIn, pressIn, themeNow, use } from "./drawing-frame";
 
 const VERSION = "2026-01-26";
 /** The highest a page gets in the chat; past it, it scrolls in itself. */
-const MOST_HEIGHT = 800;
+const MOST_HEIGHT = 400;
 const MOST_BYTES = 64 << 10;
 const MOST_TEXT = 4_000;
 /** What a page may send in each ten seconds: past it messages are dropped, and requests answered with an error. */

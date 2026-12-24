@@ -4,15 +4,16 @@ import { codeFileName, copyWords, FOLDED_LINES, wrapWords, foldWords, isPage, is
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { ArrowCurvedLeft, ChevronDown, ChevronUp, Code, Eye } from "../icons";
+import { ArrowCurvedLeft, Code, Eye } from "../icons";
 import { CodeFile, CodePage } from "./code-tools";
+import { FullView, ShowMore } from "./fold";
 import { useFindSearching } from "./find-text";
 import { useHighlight } from "../../../shared/highlight";
 import { foldedCode } from "../../../shared/markdown";
 import { useKept } from "./kept";
 import "./code.css";
 
-const PRESSED = "aria-pressed:bg-fill-subtle aria-pressed:text-foreground";
+export const PRESSED = "aria-pressed:bg-fill-subtle aria-pressed:text-foreground";
 
 /** A reply's code block, a card [D92], or a file change's diff card: the same drawing, each in its own frame. */
 export const LOOKS = {
@@ -101,6 +102,7 @@ export function CodeBlock({
             </TooltipIconButton>
           )}
           {!live && <CopyButton text={code} tooltip={copyWords(false)} copiedTooltip={copyWords(true, long ? count : undefined)} size={frame.button} />}
+          {paged && <FullView title="Preview" size={frame.button}><CodePage code={code} full /></FullView>}
         </div>
       </div>
       {paged ? <CodePage code={code} /> : <div className="relative">
@@ -109,18 +111,7 @@ export function CodeBlock({
         </pre>
         {long && !open && <div aria-hidden className={cx("pointer-events-none absolute inset-x-0 h-11.5", tail ? "top-0 bg-linear-to-b" : "bottom-0 bg-linear-to-t", frame.fade)} />}
       </div>}
-      {long && !paged && (
-        <button
-          type="button"
-          aria-expanded={open}
-          data-kept={keep}
-          onClick={() => setOpen(!open)}
-          className="flex h-control-md w-full cursor-pointer items-center gap-1.5 border-t border-divider px-3 text-xs text-muted-foreground transition-colors hover:bg-fill-subtle hover:text-foreground focus-visible:focus-ring"
-        >
-          {open ? <ChevronUp className="size-icon-sm" /> : <ChevronDown className="size-icon-sm" />}
-          {foldWords(open, count, tail)}
-        </button>
-      )}
+      {long && !paged && <ShowMore keep={keep} open={open} onOpen={setOpen} words={foldWords(open, count, tail)} />}
     </div>
   );
 }

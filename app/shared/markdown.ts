@@ -205,6 +205,13 @@ export const imageWidthBucket = (ratio: number | null): "full" | "wide" | "narro
   return shape >= 2 ? "full" : shape > 1.01 ? "wide" : "narrow";
 };
 
+/** A reply's picture or video as it draws, at most 320 high, so its room is held before it loads. */
+export const PICTURE_HIGH = 320;
+export const pictureSize = ({ width, height }: { width: number; height: number }) => {
+  const by = Math.min(1, PICTURE_HIGH / height);
+  return { width: Math.round(width * by), height: Math.round(height * by) };
+};
+
 /** A link's or image's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` URL's `#part` and `?query` left off. */
 export function pathOf(url: string): string {
   const path = (/^file:/i.test(url) ? url.replace(/[?#].*$/s, "") : url).replace(/^file:(\/\/(localhost)?)?(?=\/)/i, "");

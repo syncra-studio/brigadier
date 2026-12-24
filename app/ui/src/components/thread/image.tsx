@@ -4,7 +4,7 @@ import { SessionOfThread } from "../../accounts/limit";
 import { daemonRun } from "../../session/composer";
 import { urlOf } from "../../session/files";
 import type { Item } from "../../thread/item";
-import { imageWidthBucket, linkPath } from "../../../../shared/markdown";
+import { imageWidthBucket, linkPath, pictureSize } from "../../../../shared/markdown";
 import { FileRef } from "../../thread/refs";
 import { cx } from "../cx";
 import { ImageContextMenu, ImagePreview } from "../image-viewer";
@@ -159,8 +159,11 @@ function pictureOf(key: string, owner: string, src: string, streaming: boolean) 
   return entry;
 }
 
+type Video = { url: string; at?: string };
 /** A video a reply names by its path (a device's recording): played from this Mac's own copy (`attach peek`), read once a place. */
-const videos = new Map<string, Promise<{ url: string; at?: string }>>();
+const videos = new Map<string, { got?: Video; read: Promise<Video> }>();
+/** The size of each picture and video that has loaded, by its URL, so its row scrolled back holds its room. */
+export const sizes = new Map<string, Size>();
 
 /**
  * A thread's video by its path, sized as its image would be, with the platform's own controls. Nothing while it's
@@ -169,20 +172,22 @@ const videos = new Map<string, Promise<{ url: string; at?: string }>>();
 export function ReplyVideo({ src, alt, owner, keep }: { src: string; alt?: string; owner: string; keep: string }) {
   const key = `${owner}\n${keep}\n${src}`;
   const streaming = useContext(Streaming);
-  const [video, setVideo] = useState<{ url: string; at?: string } | null>(null);
-  const [size, setSize] = useState<Size | null>(null);
+  const [video, setVideo] = useState<Video | null>(() => videos.get(key)?.got ?? null);
+  const [size, setSize] = useState<Size | null>(() => (video && sizes.get(video.url)) ?? null);
   const [broken, setBroken] = useState(false);
   useEffect(() => {
-    let read = videos.get(key);
-    if (!read) {
-      read = daemonRun(["attach", owner, "peek", pathOf(src)]).then(
+    let kept = videos.get(key);
+    if (!kept) {
+      const read = daemonRun(["attach", owner, "peek", pathOf(src)]).then(
         (reply) => ({ url: reply.ok ? `${urlOf(owner, reply.id)}?${++reads}` : "", at: reply.at ?? undefined }),
         () => ({ url: "" }),
       );
-      videos.set(key, read);
+      videos.set(key, (kept = { read }));
     }
+    const entry = kept;
     let live = true;
-    void read.then((got) => {
+    void entry.read.then((got) => {
+      entry.got = got;
       if (!got.url) videos.delete(key);
       if (live) {
         setVideo(got);
@@ -202,7 +207,12 @@ export function ReplyVideo({ src, alt, owner, keep }: { src: string; alt?: strin
         playsInline
         preload="metadata"
         aria-label={alt || "Video"}
-        onLoadedMetadata={(event) => setSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
+        {...(size && pictureSize(size))}
+        onLoadedMetadata={(event) => {
+          const got = { width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight };
+          sizes.set(video.url, got);
+          setSize(got);
+        }}
         onError={() => setBroken(true)}
         className="block h-auto max-w-full"
       />
@@ -238,7 +248,7 @@ export function ReplyImage({ src, alt, title, owner, keep }: { src: string; alt?
   const { name, url, size, at } = picture;
   const reveal = at ? () => revealIn(owner, at) : undefined;
   if (!size || broken) return <ImageWords src={src} alt={alt} onOpen={reveal} />;
-  const drawn = <img src={url} alt={alt || name} title={title} width={size.width} height={size.height} onError={() => setBroken(true)} className="block h-auto max-w-full" />;
+  const drawn = <img src={url} alt={alt || name} title={title} {...pictureSize(size)} onError={() => setBroken(true)} className="block h-auto max-w-full" />;
   const look = cx("my-3 block w-fit overflow-hidden rounded-image", widthOf(size));
   if (inLink) return <span data-slot="reply-image" className={look}>{drawn}</span>;
   return (

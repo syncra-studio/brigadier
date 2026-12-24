@@ -41,12 +41,13 @@ export const linesWords = (count: number) => `· ${count.toLocaleString()} lines
 /** `tail`: still streaming, its last lines on show, so the rest is above them. */
 export const foldWords = (open: boolean, count: number, tail = false) =>
   open ? "Show less" : tail ? `Show more · lines 1–${(count - FOLDED_LINES).toLocaleString()}` : `Show more · lines ${FOLDED_LINES + 1}–${count.toLocaleString()}`;
+/** A cut table's or formula's, by its `rows` when it has them. */
+export const moreWords = (open: boolean, rows?: number) => (open ? "Show less" : rows ? `Show more · ${rows.toLocaleString()} rows` : "Show more");
 /** A code block's or card's Copy, and its words once copied: a long block's say how many lines. */
 export const wrapWords = (wrap: boolean) => (wrap ? "Don't wrap lines" : "Wrap lines");
 export const copyWords = (copied: boolean, lines?: number) => (!copied ? "Copy" : lines ? `Copied ${lines.toLocaleString()} lines` : "Copied");
-/** A diagram's toggle between its drawing and its Mermaid source, its enlarge, and why it can't be drawn [D53]. */
+/** A diagram's toggle between its drawing and its Mermaid source, and why it can't be drawn [D53]. */
 export const sourceWords = (shown: boolean) => (shown ? "Show diagram" : "Show code");
-export const ENLARGE = "Enlarge";
 export const undrawnWords = (why: string) => `Can't draw this diagram: ${why}`;
 /** A diagram still being written, in its place. */
 export const DRAWING_DIAGRAM = "Drawing the diagram";

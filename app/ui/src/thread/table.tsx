@@ -3,9 +3,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { copyWords } from "../../../shared/code";
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
-import { Sheet } from "../components/dialog";
-import { TooltipIconButton } from "../components/icon-button";
-import { Expand } from "../icons";
+import { Fold, FullView } from "./fold";
 
 /** The drawn table as plain cells, for a spreadsheet: each cell's words, a formula's as written. */
 function cells(table: HTMLTableElement): string {
@@ -41,35 +39,30 @@ function Scroller({ children, className }: { children: ReactNode; className?: st
 }
 
 /**
- * A reply's table. Once written (`live` over) it offers Copy, as cells and as its Markdown (`source`), and Expand, in
- * the room its last header cell always keeps for them (markdown.css), so nothing moves as they come.
+ * A reply's table, a long one cut to its first rows. Once written (`live` over) it offers Copy, as cells and as its
+ * Markdown (`source`), and its full view, in the room its last header cell always keeps for them (markdown.css), so
+ * nothing moves as they come.
  */
-export function Table({ children, source, live }: { children: ReactNode; source: string; live: boolean }) {
+export function Table({ children, source, live, keep }: { children: ReactNode; source: string; live: boolean; keep: string }) {
   const table = useRef<HTMLTableElement>(null);
-  const [open, setOpen] = useState(false);
-  const copy = <CopyButton text={source} write={() => navigator.clipboard.write([new ClipboardItem({ "text/plain": source, "text/html": cells(table.current!) })])} tooltip={copyWords(false)} copiedTooltip={copyWords(true)} size="icon-xs" />;
+  const copy = <CopyButton text={source} write={() => navigator.clipboard.write([new ClipboardItem({ "text/plain": source, "text/html": cells(table.current!) })])} tooltip={copyWords(false)} copiedTooltip={copyWords(true)} size="icon-sm" />;
   return (
     <div className="table-frame group/table">
-      <Scroller className="overflow-x-auto">
-        <table ref={table}>{children}</table>
-      </Scroller>
+      <Fold keep={keep} rows={source.trim().split("\n").length - 2}>
+        <Scroller className="overflow-x-auto">
+          <table ref={table}>{children}</table>
+        </Scroller>
+      </Fold>
       {!live && (
-        <div className="absolute end-0 top-1 flex rounded-icon-button bg-background opacity-0 transition-opacity group-focus-within/table:opacity-100 group-hover/table:opacity-100">
-          {copy}
-          <TooltipIconButton tooltip="Expand" size="icon-xs" onClick={() => setOpen(true)}>
-            <Expand />
-          </TooltipIconButton>
+        <div className="absolute end-0 top-1 flex rounded-icon-button bg-background">
+          <span className="opacity-0 transition-opacity group-focus-within/table:opacity-100 group-hover/table:opacity-100">{copy}</span>
+          <FullView title="Table" tools={copy}>
+            <Scroller className="markdown table-large min-h-0 flex-1 overflow-auto">
+              <table>{children}</table>
+            </Scroller>
+          </FullView>
         </div>
       )}
-      <Sheet open={open} onClose={() => setOpen(false)} title="Table">
-        <div className="flex h-12 shrink-0 items-center gap-2 ps-5">
-          <span className="text-sm font-medium">Table</span>
-          <span className="ms-auto">{copy}</span>
-        </div>
-        <Scroller className="markdown table-large min-h-0 flex-1 overflow-auto">
-          <table>{children}</table>
-        </Scroller>
-      </Sheet>
     </div>
   );
 }
