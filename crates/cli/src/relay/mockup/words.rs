@@ -12,10 +12,11 @@ brigadier mockup list                                                    every s
 
 One worker draws a set and makes each later change to it. You never draw, and never open its files, pictures or pages.
 
-1) Before a new set, ask on one question card only what the user hasn't said:
+1) Before a new set, always ask both of these on one question card. Leave one out only when the user's own words in this
+   chat answer it. What they chose in another chat, your notes or a guess never does: each new chat asks again.
    - How many directions? One, Three, Five.
    - How should they look? My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2).
-   Never ask before changing a set that is there.
+   Put nothing before these two, and ask before you research. Never ask before changing a set that is there.
 2) draw, with the user's words as they wrote them, then the facts: which screen, its files, what it has to do, what
    must stay, the path of any picture they gave. Leave the layout to the worker, which sees the screen and you don't:
    no invented rules, sizes, states or styles. Always --design \"<name>|<idea>\" for each direction, in the user's words
@@ -39,7 +40,7 @@ The worker's own: `brigadier mockup look <folder | file.html>` checks what it dr
 const GUIDE: &str = include_str!("guide.txt");
 
 /// Before a new set, unless the user said.
-pub(super) const ASK: &str = "This would be a new set. Ask the user first, on one question card, what they haven't said yet: how many directions (One, Three, Five), and how they should look: My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2). Then run this again with --level.";
+pub(super) const ASK: &str = "This would be a new set. Ask the user first, on one question card, unless their own words in this chat say it (what they chose in another chat never counts): how many directions (One, Three, Five), and how they should look: My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2). Then run this again with --level.";
 
 /// How far from the app's own look a set goes.
 fn level(level: u8) -> &'static str {
