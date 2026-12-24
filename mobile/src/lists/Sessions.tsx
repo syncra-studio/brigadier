@@ -28,16 +28,17 @@ import { Notes } from "../sheets/Notes";
 import { starts } from "../start/starting";
 import { color, opacity, space } from "../theme";
 import { actionsOf, archiveFilter, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone, restoreRows } from "./actions";
+import { useBegin } from "./begin";
 import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager, useAllSpaces } from "./ground";
-import { buildSlides, buildSlideSections, type Group, lastProject, type LayoutParams, type Line, lineKey, type Section } from "./layout";
+import { buildSlides, buildSlideSections, type Group, type LayoutParams, type Line, lineKey, type Section } from "./layout";
 import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
 import { ArchiveMenu, cardAnswered, ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { SearchTrouble, useSearch } from "./search";
 import { standingOf } from "./standing";
-import { editFolder, editSpace, folderChoices, foldLive, foldProject, hideLive, openLive, ownHome, projectSpaceChoices, reaches, spaceSheetAsk } from "./spaces";
+import { editFolder, editSpace, folderChoices, foldLive, foldProject, hideLive, openLive, projectSpaceChoices, reaches, spaceSheetAsk } from "./spaces";
 
 export function reconcileShowing(macs: readonly { pk: string }[]) {
   const pick = showing.get();
@@ -191,7 +192,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, allSpaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready]);
 
   const meta = useMemo(() => buildSlides(layoutParams), [layoutParams]);
-  const { projectOf, byName, onTwo, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
+  const { projectOf, onTwo, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
   // A space gone (or another computer picked), the slide shown is the first: kept, so the next new chat goes there.
   useEffect(() => {
     if (currentKey && currentKey !== spaceKey) activeSpace.set(currentKey);
@@ -267,29 +268,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     pagerRef.current?.scrollTo({ x: idx * width, animated: true });
   }, [slides, width, lastCrossed, targetSlide]);
 
-  const ensureConnectedFocus = useCallback(() => {
-    if (!connectedSet.has(macNow()) && pcs[0]) focus(pcs[0].pk);
-  }, [connectedSet, pcs]);
-
-  const homeOf = useCallback((sp: ListedSpace) => ownHome(sp, spaceList, connectedSet), [spaceList, connectedSet]);
-
-  const startNewInSpace = useCallback((asked: ListedSpace | null = selectedSpace) => {
-    const target = asked?.id === ALL_SPACES ? null : asked;
-    ensureConnectedFocus();
-    if (asked && !target) focus(homeOf(asked).mac);
-    if (target) focus(target.mac);
-    const spaceProjects = target ? byName.filter((p) => p.mac === target.mac && meta.spaceKeyOfProject(p) === `${target.mac}:${target.id}`) : byName.filter((p) => connectedSet.has(p.mac));
-    const pickedProj = lastProject(rows, spaceProjects) ?? spaceProjects[0];
-    if (pickedProj) onNew(pickedProj);
-    else onChat();
-  }, [ensureConnectedFocus, homeOf, connectedSet, selectedSpace, byName, meta, rows, onNew, onChat]);
-
-  const addProjectTo = (sp: ListedSpace) => {
-    const home = homeOf(sp);
-    ensureConnectedFocus();
-    focus(home.mac);
-    setAddProjectSpace(home);
-  };
+  const { homeOf, startNewInSpace, startChatIn, addProjectTo } = useBegin({ meta, rows, pcs, connectedSet, onNew, onChat, onAddProject: setAddProjectSpace });
 
   const countsForSpace = useCallback((sp: ListedSpace) => {
     const key = `${sp.mac}:${sp.id}`;
@@ -337,14 +316,14 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         renderItem={({ item }) =>
           item.kind === "newchat" ? (
             <NewChatLine
-              onNewChat={() => (ensureConnectedFocus(), focus(homeOf(item.space).mac), onChat())}
+              onNewChat={() => startChatIn(item.space)}
               onAddProject={() => addProjectTo(item.space)}
             />
           ) : item.kind === "divider" ? (
             <SpaceDivider />
           ) : item.kind === "group" ? (
             item.laid.project ? projectLine(item.laid.project, item.laid) : (
-              <ChatsGroupRow open={item.laid.open} count={item.laid.rows.length} rows={item.laid.rows} onToggle={() => void editSpace(item.space.mac, item.space.id, { folded: item.laid.open })} onNew={() => (ensureConnectedFocus(), focus(homeOf(item.space).mac), onChat())} />
+              <ChatsGroupRow open={item.laid.open} count={item.laid.rows.length} rows={item.laid.rows} onToggle={() => void editSpace(item.space.mac, item.space.id, { folded: item.laid.open })} onNew={() => startChatIn(item.space)} />
             )
           ) : item.kind === "folder" ? (
             <FolderRow
