@@ -152,15 +152,15 @@ export function Demo() {
           </SessionOfThread>
           {samples && <PlanPill owner="samples" row={PLAN_ROW} />}
         </div>
+        {/* Stands in for the composer, keeping its height and gap to the window's bottom. */}
+        <div className="mx-auto w-full max-w-reading shrink-0 px-6 pb-3">
+          <textarea
+            aria-label="Message"
+            placeholder="Type here while it streams"
+            className="h-24 w-full resize-none rounded-overlay bg-card px-4 py-3 text-base shadow-raised outline-none"
+          />
+        </div>
       </SummaryPane>
-      {/* Stands in for the composer, keeping its height and gap to the window's bottom. */}
-      <div className="mx-auto w-full max-w-reading shrink-0 px-6 pb-3">
-        <textarea
-          aria-label="Message"
-          placeholder="Type here while it streams"
-          className="h-24 w-full resize-none rounded-overlay bg-card px-4 py-3 text-base shadow-raised outline-none"
-        />
-      </div>
     </main>
   );
 }

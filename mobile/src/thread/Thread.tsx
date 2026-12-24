@@ -306,7 +306,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   );
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
-  const planAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - 2 }] }));
+  const planAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - 4 }] }));
   const keyOf = useCallback((line: Line) => line.id, []);
   const freshRef = useRef(fresh);
   freshRef.current = fresh;

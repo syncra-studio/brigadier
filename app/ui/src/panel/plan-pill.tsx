@@ -15,7 +15,7 @@ export function PlanPill({ owner, row }: { owner: string; row: Row }) {
   const step = planStep(row.plan ?? []);
   if (!working || shown || !step) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0.5 z-20 mx-auto flex w-full max-w-reading px-6">
+    <div className="pointer-events-none absolute inset-x-0 bottom-1 z-20 mx-auto flex w-full max-w-reading px-6">
       <Tooltip>
         <TooltipTrigger
           render={
