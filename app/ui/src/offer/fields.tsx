@@ -12,32 +12,50 @@ import { DaysPick, TimePick } from "../scheduled/when";
 
 type Control = { field: OfferField; value: string; onChange: (next: string) => void };
 
+const isWhen = ({ type }: OfferField) => type === "days" || type === "date" || type === "time";
+
+/** Each on a row of its own, but how often, on which days and when are one answer: they share the first's. */
+function rowsOf(asked: OfferField[]): OfferField[][] {
+  const rows: OfferField[][] = [];
+  for (const field of asked) {
+    const before = rows.at(-1)?.at(-1);
+    if (before && isWhen(field) && (isWhen(before) || before.type === "choice")) rows.at(-1)!.push(field);
+    else rows.push([field]);
+  }
+  return rows;
+}
+
 export function Fields({ of, disabled }: { of: OfferFields; disabled: boolean }) {
   return (
     // The fieldset stops every control in it at once.
     <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-3 @card-narrow:gap-2">
-      {of.asked.map((field) => (
-        <Field key={field.key} field={field} value={of.value(field)} onChange={(next) => of.set(field, next)} />
+      {rowsOf(of.asked).map((fields) => (
+        <FieldRow key={fields[0]!.key} fields={fields} of={of} />
       ))}
     </fieldset>
   );
 }
 
-function Field({ field, value, onChange }: Control) {
-  const hint = useId();
+function FieldRow({ fields, of }: { fields: OfferField[]; of: OfferFields }) {
+  const id = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1 @card-narrow:flex-row @card-narrow:gap-3">
-      <span aria-hidden className="flex w-24 shrink-0 items-center self-start text-label text-muted-foreground @card-narrow:min-h-control-md">
-        {field.label}
+      <span aria-hidden className="flex shrink-0 items-center text-label text-muted-foreground @card-narrow:min-h-control-md @card-narrow:w-32 @card-narrow:self-start">
+        {fields[0]!.label}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-h-control-md min-w-0 flex-col items-start justify-center">
-          <FieldControl field={field} value={value} onChange={onChange} hint={field.hint ? hint : undefined} />
+        <div className="flex min-h-control-md min-w-0 flex-wrap items-center gap-2">
+          {fields.map((field) => (
+            <FieldControl key={field.key} field={field} value={of.value(field)} onChange={(next) => of.set(field, next)} hint={field.hint ? `${id}${field.key}` : undefined} />
+          ))}
         </div>
-        {field.hint && (
-          <p id={hint} className="text-xs text-quiet-foreground">
-            {field.hint}
-          </p>
+        {fields.map(
+          (field) =>
+            field.hint && (
+              <p key={field.key} id={`${id}${field.key}`} className="text-xs text-quiet-foreground">
+                {field.hint}
+              </p>
+            ),
         )}
       </div>
     </div>
