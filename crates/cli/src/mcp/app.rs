@@ -126,7 +126,11 @@ impl Card {
                 note
             }
             Err(e) => {
-                json!({"phase": "failed", "id": self.id, "error": draw::line(&e, 300)})
+                let why = match draw::line(&e, 300) {
+                    none if none.is_empty() => "Its tool failed.".into(),
+                    why => why,
+                };
+                json!({"phase": "failed", "id": self.id, "error": why})
             }
         };
         let shown = note["phase"] == "shown";
@@ -255,7 +259,11 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             };
             let call = kept("call.json")?;
             let state = kept("state.json").unwrap_or_default();
-            Ok(json!({"input": call["input"], "result": call["result"], "state": state}))
+            // Only its first load may ask the user by itself.
+            let fresh = std::fs::File::create_new(dir.join("opened")).is_ok();
+            Ok(
+                json!({"input": call["input"], "result": call["result"], "state": state, "fresh": fresh}),
+            )
         }
         ("state", [raw]) => keep(&dir, raw),
         ("call", [tool, raw]) => call(data, &spec, card, tool, raw, false),

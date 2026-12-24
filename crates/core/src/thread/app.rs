@@ -5,9 +5,12 @@ use crate::draw::app;
 use serde_json::{Value, json};
 
 impl Thread {
-    /// The app card `id`'s row, where this chat has it.
+    /// The app card `id`'s row, where this chat has it, also from the chat it was forked from.
     pub fn app(&self, id: &str) -> Option<&Value> {
-        self.items.get(*self.named.get(&app::named(id))?)
+        match self.named.get(&app::named(id)) {
+            Some(&at) => self.items.get(at),
+            None => (self.items.iter()).find(|r| r["kind"] == "app" && r["app"] == id),
+        }
     }
 
     pub(super) fn app_note(&mut self, item: &Value) {

@@ -24,9 +24,6 @@ function keep<T>(map: Map<string, T>, key: string, value: T) {
 /** Whether a page last asked for the whole column. */
 export const wideOf = (keptBy: string) => sizes.get(keptBy)?.wide ?? false;
 
-/** Whether a page has been on screen before, also before a restart. */
-export const seen = (keptBy: string) => sizes.has(keptBy);
-
 /** Where a drawing will be, from its first moment on: quiet, as high as most are. */
 export const Room = ({ words = D.making, fill }: { words?: string; fill?: boolean }) => (
   <div role="status" className={cx("grid place-items-center rounded-row bg-fill-subtle text-sm text-muted-foreground", fill ? "h-full" : "h-60")}><span className="shimmer">{words}</span></div>
@@ -59,21 +56,28 @@ export function themeNow(): DrawTheme {
   return { scheme: getComputedStyle(root).colorScheme === "light" ? "light" : "dark", vars };
 }
 
-/** The press last taken, as main counts them; none once the browser counts it no more, for one main can't hear (a touch). */
-let taken: number | undefined;
-/** Whether the user just pressed something in `frame`, true once a press. */
-export async function pressedIn(frame: HTMLIFrameElement | null): Promise<boolean> {
-  if (!frame || document.activeElement !== frame || !navigator.userActivation.isActive) return false;
-  const press = (await window.brigadier?.presses?.()) ?? 0;
-  if (taken === press) return false;
-  taken = press;
+/** The last press, as main counts them; none once the browser counts it no more, for one main can't hear (a touch). */
+let last: { count: number; used: boolean } | undefined;
+/** The press the user just made in `frame`, for `use`, also some time later. */
+export async function pressIn(frame: HTMLIFrameElement | null) {
+  if (!frame || document.activeElement !== frame || !navigator.userActivation.isActive) return undefined;
+  const count = (await window.brigadier?.presses?.()) ?? 0;
+  if (last?.count === count) return last;
+  const press = (last = { count, used: false });
   const timer = setInterval(() => {
     if (navigator.userActivation.isActive) return;
     clearInterval(timer);
-    if (taken === press) taken = undefined;
+    if (last === press) last = undefined;
   }, 100);
-  return true;
+  return press;
 }
+/** Whether there is a press to use, true once for each. */
+export function use(press: Awaited<ReturnType<typeof pressIn>>): boolean {
+  if (!press || press.used) return false;
+  return (press.used = true);
+}
+/** Whether the user just pressed something in `frame`, true once a press. */
+export const pressedIn = async (frame: HTMLIFrameElement | null) => use(await pressIn(frame));
 
 export const tell = (frame: HTMLIFrameElement | null, message: ToPage) => frame?.contentWindow?.postMessage({ brigadier: 1, ...message }, "*");
 

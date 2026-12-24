@@ -5,7 +5,7 @@ import { type DrawTheme, type FromPage, fromPage } from "../../../shared/draw";
 import { openLink } from "../browser/links";
 import { daemonRun, failure } from "../session/composer";
 import { takeBack } from "../session/draft";
-import { pressedIn, themeNow } from "./drawing-frame";
+import { pressedIn, pressIn, themeNow, use } from "./drawing-frame";
 
 const VERSION = "2026-01-26";
 /** The highest a page gets in the chat; past it, it scrolls in itself. */
@@ -101,12 +101,10 @@ class Refused extends Error {
 }
 
 /** The page's side of one load of `card`'s frame, and what it asks of the app. */
-export function speakWith({ frame, session, card, fresh, onLarge, onlyInline, onStopped, onFailed }: {
+export function speakWith({ frame, session, card, onLarge, onlyInline, onStopped, onFailed }: {
   frame: () => HTMLIFrameElement | null;
   session: string;
   card: AppCard;
-  /** Its first time on screen: it may ask the user by itself. Later, only once they press something in it. */
-  fresh: boolean;
   onLarge: (open: boolean) => void;
   /** The page can't be large. */
   onlyInline: () => void;
@@ -148,9 +146,10 @@ export function speakWith({ frame, session, card, fresh, onLarge, onlyInline, on
     if (new TextEncoder().encode(raw).length > MOST_BYTES) throw new Refused("That is too big to send.", -32602);
     return raw;
   };
-  const pressed = async () => {
-    if (!(await pressedIn(frame()))) throw new Refused("Only right after the user presses something in the page.");
+  const need = (press: boolean) => {
+    if (!press) throw new Refused("Only right after the user presses something in the page.");
   };
+  const pressed = async () => need(await pressedIn(frame()));
 
   async function answer(method: string, params: Record<string, any>): Promise<object> {
     switch (method) {
@@ -184,10 +183,14 @@ export function speakWith({ frame, session, card, fresh, onLarge, onlyInline, on
       case "tools/call": {
         if (typeof params.name !== "string") throw new Refused("No tool named.", -32602);
         const args = sized(params.arguments ?? {});
-        const mayAsk = fresh && !denied.has(JSON.stringify([session, card.app, params.name]));
+        // Taken now: its server may start first, for longer than a press counts as just made.
+        const press = await pressIn(frame());
+        // Its first time on screen, it may ask the user by itself. Later, only once they press something in it.
+        const { fresh } = await kept;
+        const mayAsk = fresh === true && !denied.has(JSON.stringify([session, card.app, params.name]));
         const { result } = await run("call", params.name, args, ...(mayAsk ? ["ask"] : [])).catch(async (error) => {
           if (error.why !== "press") throw error;
-          await pressed();
+          need(use(press));
           return run("call", params.name, args, "ask");
         });
         onStopped(null);
