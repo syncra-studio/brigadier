@@ -61,7 +61,7 @@ export function svgOf(tex: string, display: boolean): { svg: string; width: numb
       // A number at the line's end would take the whole page's width: it follows its formula instead.
       .replace(/\\tag(\*?)\s*\{([^{}]*)\}/g, (_, star: string, tag: string) => `\\qquad\\text{${star ? tag : `(${tag})`}}`)
       // MathJax 3 stops at a bare currency sign past Latin's.
-      .replace(/[\u20a0-\u20cf]/g, "\\text{$&}");
+      .replace(/[\u20a0-\u20cf]/g, (sign) => `\\unicode{x${sign.charCodeAt(0).toString(16)}}`);
     // Lines of their own outside any environment: MathJax would run them together.
     const svg = engine(display && /\\\\/.test(said) && !/\\begin\b/.test(said) ? `\\begin{gathered}${said}\\end{gathered}` : said, display);
     const [, top = 0, width = 0, height = 0] = (/^<svg[^>]* viewBox="([^"]*)"/.exec(svg)?.[1] ?? "").split(" ").map((each) => Number(each) / 1000);
