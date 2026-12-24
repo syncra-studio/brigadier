@@ -1,8 +1,8 @@
 //! A paired device's own draft and unsent files [D51; remote design §4.3]: `--slot <device>`, which
-//! only the daemon adds, last, to `draft`, `send`, `queue <id> add`, `start` and `attach` from a
-//! device. Its book and files are its slot's (place.rs), under the same revision, `--took` and
-//! give-back rules as the Mac's; the Mac's own draft and files are never read or written through
-//! it. Sent, its files are the session's (`attachments/`), as the Mac's are.
+//! only the daemon adds, last, to `draft`, `send`, `queue <id> add`, `start`, `attach` and an
+//! `answer` with files from a device. Its book and files are its slot's (place.rs), under the same
+//! revision, `--took` and give-back rules as the Mac's; the Mac's own draft and files are never read
+//! or written through it. Sent, its files are the session's (`attachments/`), as the Mac's are.
 
 use super::book::{self, Place, has_opt, opt, opts, unsent};
 use crate::{HOME_DRAFT, USAGE, arg};
@@ -82,6 +82,7 @@ pub fn run(data: &Path, args: &[String], device: &str) -> io::Result<Value> {
                 lent(data, &place, a, |a| crate::start::start(data, a))
             })
         }
+        "answer" => lent(data, &session()?, args, |a| crate::control::answer(data, a)),
         "attach" => super::run(data, args, d),
         _ => Err(io::Error::other(USAGE)),
     }
@@ -90,7 +91,8 @@ pub fn run(data: &Path, args: &[String], device: &str) -> io::Result<Value> {
 /// Message `args`' files in `place`'s own folder moved into its session's `attachments/` before it
 /// runs, where `take` finds them taken already: `take` moves only the Mac's. One the Mac's draft
 /// or Home's holds is refused, never taken. They come back if it surely never went: refused before
-/// any host, or a new chat whose session was never made; else a give-back brings them (place.rs).
+/// any host, an answer nothing took, or a new chat whose session was never made; else a give-back
+/// brings them (place.rs).
 fn lent(
     data: &Path,
     place: &Place,
@@ -98,7 +100,11 @@ fn lent(
     run: impl FnOnce(&[String]) -> io::Result<Value>,
 ) -> io::Result<Value> {
     let o = opts(args);
-    let parts: Value = opt(o, "--parts").map_or(Ok(Value::Null), serde_json::from_str)?;
+    let parts: Vec<Value> = match (opt(o, "--parts"), opt(o, "--answers")) {
+        (Some(parts), _) => vec![serde_json::from_str(parts)?],
+        (_, Some(answers)) => serde_json::from_str(answers)?,
+        _ => vec![],
+    };
     let to = core::session_dir(data, arg(args, 1)?);
     let (own, sent) = (place.unsent(), message::sent(&to));
     let refuse = |why: &str| Err(unsent(io::Error::other(why.to_string())));
@@ -107,10 +113,7 @@ fn lent(
     }
     let mut moved = vec![];
     // Every file `take` would take, a note's kept copies too.
-    for id in message::ids(&parts)
-        .into_iter()
-        .chain(message::notes::kept(&parts))
-    {
+    for id in (parts.iter()).flat_map(|p| [message::ids(p), message::notes::kept(p)].concat()) {
         if message::file_in(&sent, &id).is_some() {
             continue;
         }
@@ -143,7 +146,11 @@ fn lent(
     let ok = out.as_ref().is_ok_and(|r| r["ok"] == true);
     let qid = (args[0] == "queue").then(|| opt(o, "--qid")).flatten();
     let left = qid.is_some_and(|q| !ok && !book::present(&to, q));
-    if never || left || out.as_ref().is_err_and(book::is_unsent) {
+    // An answer refused, its card still up or closed first. One the log has is `logged` or
+    // `delivered`, and a lost reply is an error: those may have gone, so their files stay.
+    let refused = out.as_ref().is_ok_and(|r| r["result"] == "refused");
+    let unanswered = args[0] == "answer" && !ok && refused;
+    if never || left || unanswered || out.as_ref().is_err_and(book::is_unsent) {
         give_back(&own, &sent, &moved);
     }
     if never {
