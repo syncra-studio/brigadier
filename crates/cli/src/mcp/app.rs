@@ -258,7 +258,8 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok(json!({"input": call["input"], "result": call["result"], "state": state}))
         }
         ("state", [raw]) => keep(&dir, raw),
-        ("call", [tool, raw]) => call(data, &spec, card, tool, raw),
+        ("call", [tool, raw]) => call(data, &spec, card, tool, raw, false),
+        ("call", [tool, raw, "ask"]) => call(data, &spec, card, tool, raw, true),
         ("resource", [uri]) => resource(data, &spec, card, uri),
         _ => return Err(io::Error::other(crate::USAGE)),
     };
@@ -339,8 +340,16 @@ fn own(data: &Path, spec: &Spec, card: &str) -> Result<(Value, std::path::PathBu
     Ok((server.clone(), cwd, name))
 }
 
-/// A page's call of one of its server's tools, the user asked first unless it only reads.
-fn call(data: &Path, spec: &Spec, card: &str, tool: &str, raw: &str) -> Result<Value, Stop> {
+/// A page's call of one of its server's tools, the user asked first unless it only reads. Where
+/// `may_ask` is false, one they'd be asked about stops as "press".
+fn call(
+    data: &Path,
+    spec: &Spec,
+    card: &str,
+    tool: &str,
+    raw: &str,
+    may_ask: bool,
+) -> Result<Value, Stop> {
     let args = (Some(raw).filter(|r| r.len() <= MOST_ARGS))
         .and_then(|r| serde_json::from_str::<Value>(r).ok())
         .filter(Value::is_object);
@@ -362,7 +371,13 @@ fn call(data: &Path, spec: &Spec, card: &str, tool: &str, raw: &str) -> Result<V
         ));
     }
     if entry["annotations"]["readOnlyHint"] != true {
-        asks::ask(data, spec, card, (&name, &key(&server)), tool, &args)?;
+        let server = (name.as_str(), key(&server));
+        if !asks::granted(&spec.id, (server.0, &server.1), tool) {
+            if !may_ask {
+                return Err(("press", "The user has to press something first.".into()));
+            }
+            asks::ask(data, spec, card, (server.0, &server.1), tool, &args)?;
+        }
     }
     let params = json!({"name": tool, "arguments": args});
     let r = request(data, me, &server, &cwd, "tools/call", params, CALL)

@@ -24,6 +24,9 @@ function keep<T>(map: Map<string, T>, key: string, value: T) {
 /** Whether a page last asked for the whole column. */
 export const wideOf = (keptBy: string) => sizes.get(keptBy)?.wide ?? false;
 
+/** Whether a page has been on screen before, also before a restart. */
+export const seen = (keptBy: string) => sizes.has(keptBy);
+
 /** Where a drawing will be, from its first moment on: quiet, as high as most are. */
 export const Room = ({ words = D.making, fill }: { words?: string; fill?: boolean }) => (
   <div role="status" className={cx("grid place-items-center rounded-row bg-fill-subtle text-sm text-muted-foreground", fill ? "h-full" : "h-60")}><span className="shimmer">{words}</span></div>

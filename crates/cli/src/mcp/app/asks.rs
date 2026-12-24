@@ -47,6 +47,15 @@ fn note(data: &Path, session: &str, item: Value) -> io::Result<Value> {
     owner::call(data, session, json!({"op": "note", "data": data_of}))
 }
 
+fn grant_of(session: &str, server: (&str, &str), tool: &str) -> Grant {
+    [session, server.0, server.1, tool].map(String::from).into()
+}
+
+/// Whether the user allowed `tool` of `server` (its name and key) for the chat.
+pub(super) fn granted(session: &str, server: (&str, &str), tool: &str) -> bool {
+    lock().granted.contains(&grant_of(session, server, tool))
+}
+
 /// Waits for the user's yes to `tool` of `server` (its name and key) with `args`.
 pub(super) fn ask(
     data: &Path,
@@ -57,15 +66,12 @@ pub(super) fn ask(
     args: &Value,
 ) -> Result<(), Stop> {
     let me = spec.id.as_str();
-    let grant = [me, server.0, server.1, tool].map(String::from).into();
+    let grant = grant_of(me, server, tool);
     let page = (me.to_string(), card.to_string());
     let id = format!("app-{}", &adapters::uuid()[..8]);
     let (waiter, said) = channel();
     {
         let mut asks = lock();
-        if asks.granted.contains(&grant) {
-            return Ok(());
-        }
         if asks.cards.values().any(|c| c.page == page) {
             return Err((
                 "refused",
@@ -80,9 +86,10 @@ pub(super) fn ask(
         asks.cards.insert(id.clone(), new);
     }
     let name = draw::line(tool, 120);
+    let input = serde_json::to_string_pretty(args).unwrap_or_default();
     let request = json!({"id": id, "action": "app", "outlives": true,
         "reason": format!("Let this page from {} run {name}?", draw::line(server.0, 120)),
-        "input": serde_json::to_string_pretty(args).unwrap_or_default(),
+        "input": (input != "{}").then_some(input),
         "grant": {"scope": "tool", "pattern": name}});
     let item = json!({"kind": "approval", "id": id, "request": request});
     // Its host may be down: the page outlives the turn that brought it.

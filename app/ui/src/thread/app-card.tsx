@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import { APP_WORDS as A, type AppCard } from "../../../shared/app-card";
 import { DRAW_WORDS as D } from "../../../shared/draw";
@@ -6,10 +6,11 @@ import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
+import { threadSource } from "../daemon";
 import { Expand } from "../icons";
 import { openSettingsRoute } from "../settings/shell";
 import { speakWith, type Stopped } from "./app-page";
-import { DrawingFrame, Room } from "./drawing-frame";
+import { DrawingFrame, Room, seen } from "./drawing-frame";
 import { KeptHold } from "./kept";
 
 const Quiet = ({ children }: { children: ReactNode }) => (
@@ -28,9 +29,19 @@ function Page({ item, session, large, onLarge, onlyInline, onOpened, onFailed }:
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [stopped, setStopped] = useState<Stopped | null>(null);
-  const [page] = useState(() => speakWith({ frame: () => frame.current, session, card: item, onLarge, onlyInline, onStopped: setStopped, onFailed }));
+  const keptBy = JSON.stringify([session, item.app]);
+  const [page] = useState(() => speakWith({ frame: () => frame.current, session, card: item, fresh: !seen(keptBy), onLarge, onlyInline, onStopped: setStopped, onFailed }));
   useEffect(() => page.place(large), [page, large]);
   useEffect(() => page.stop, [page]);
+  // Its question to the user is in the composer's place, which the large view covers.
+  const asking = useSyncExternalStore(threadSource.subscribe, () => {
+    const open = threadSource.get();
+    return open?.id === session && (open.approvals ?? []).some((each) => each.action === "app");
+  });
+  const shrink = useEffectEvent(() => onLarge(false));
+  useEffect(() => {
+    if (asking) shrink();
+  }, [asking]);
   const signIn = () => {
     onLarge(false);
     openSettingsRoute("plugins");
@@ -48,7 +59,7 @@ function Page({ item, session, large, onLarge, onlyInline, onOpened, onFailed }:
           ref={frame}
           src={`mockup://${session}/${item.app}/page`}
           title={item.title}
-          keptBy={JSON.stringify([session, item.app])}
+          keptBy={keptBy}
           locked={false}
           large={large}
           foot={why}

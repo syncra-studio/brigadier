@@ -92,17 +92,21 @@ const denied = new Set<string>();
 
 class Refused extends Error {
   code: number;
-  constructor(message: string, code = -32000) {
+  why: unknown;
+  constructor(message: string, code = -32000, why?: unknown) {
     super(message);
     this.code = code;
+    this.why = why;
   }
 }
 
 /** The page's side of one load of `card`'s frame, and what it asks of the app. */
-export function speakWith({ frame, session, card, onLarge, onlyInline, onStopped, onFailed }: {
+export function speakWith({ frame, session, card, fresh, onLarge, onlyInline, onStopped, onFailed }: {
   frame: () => HTMLIFrameElement | null;
   session: string;
   card: AppCard;
+  /** Its first time on screen: it may ask the user by itself. Later, only once they press something in it. */
+  fresh: boolean;
   onLarge: (open: boolean) => void;
   /** The page can't be large. */
   onlyInline: () => void;
@@ -115,7 +119,7 @@ export function speakWith({ frame, session, card, onLarge, onlyInline, onStopped
     if (reply.ok === true) return reply;
     if (reply.why === "gone" || reply.why === "sign-in") onStopped(reply.why);
     if (reply.why === "denied") denied.add(JSON.stringify([session, card.app, args[0]]));
-    throw new Refused(failure(reply));
+    throw new Refused(failure(reply), undefined, reply.why);
   };
   const kept = run("read");
   kept.catch(onFailed);
@@ -180,12 +184,12 @@ export function speakWith({ frame, session, card, onLarge, onlyInline, onStopped
       case "tools/call": {
         if (typeof params.name !== "string") throw new Refused("No tool named.", -32602);
         const args = sized(params.arguments ?? {});
-        const key = JSON.stringify([session, card.app, params.name]);
-        if (denied.has(key)) {
+        const mayAsk = fresh && !denied.has(JSON.stringify([session, card.app, params.name]));
+        const { result } = await run("call", params.name, args, ...(mayAsk ? ["ask"] : [])).catch(async (error) => {
+          if (error.why !== "press") throw error;
           await pressed();
-          denied.delete(key);
-        }
-        const { result } = await run("call", params.name, args);
+          return run("call", params.name, args, "ask");
+        });
         onStopped(null);
         return result;
       }
