@@ -90,7 +90,7 @@ const FULL: Duration = Duration::from_secs(5);
 struct Sub {
     out: Sender<String>,
     /// The subscribe request still waiting for the first list.
-    waiting: Option<Value>,
+    waiting: Option<(Value, Option<String>)>,
     /// Takes a list with sessions not folded yet.
     partial: bool,
 }
@@ -98,6 +98,7 @@ struct Sub {
 #[derive(Default)]
 struct State {
     n: u64,
+    history: lists::History,
     ready: bool,
     /// The rows lack sessions not folded yet.
     indexing: bool,

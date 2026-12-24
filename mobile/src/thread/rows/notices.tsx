@@ -1,6 +1,6 @@
 // Notices, lines across the thread, compaction and the limit's switch, after the desktop's components/thread/{body,cards,line}.tsx and accounts/limit.tsx.
 import { useNavigation } from "@react-navigation/native";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import { accountId, accountName, type SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
@@ -19,7 +19,7 @@ import { otherBrowser } from "../../../../app/shared/settings";
 import { SIMULATOR_WORDS } from "../../../../app/shared/device";
 import { COMPACTION_TIP, compactionWords, type Connections, FAILED_CAUSE, gainsLoses, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists } from "../../mac/mac";
-import { useThreadSession } from "../session-context";
+import { ThreadItems, useThreadSession } from "../session-context";
 import { color, space } from "../../theme";
 import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
 import { RaiseAction } from "./raise";
@@ -203,9 +203,11 @@ function Failed({ item }: { item: Failed }) {
   const { id, row } = useOnlineRow();
   const { id: sessionId, session } = useThreadSession();
   const navigation = useNavigation<{ navigate: (screen: "start", params: { project?: string; name: string }) => void }>();
-  const isLastFailed = session?.items.findLast((each) => each.kind === "notice" && "why" in each)?.turnId === item.turnId;
+  const items = useContext(ThreadItems);
+  const rows = session?.items ?? items;
+  const isLastFailed = rows.findLast((each) => each.kind === "notice" && "why" in each)?.turnId === item.turnId;
   const canRewind = Boolean(session?.rewind?.includes(item.turnId));
-  const msg = session?.items.findLast((each) => each.kind === "message" && each.role === "user");
+  const msg = rows.findLast((each) => each.kind === "message" && each.role === "user");
   const retryMessage = msg?.kind === "message" && msg.turnId === item.turnId ? msg : null;
   const retrying = useRetrying(id);
   const [asking, setAsking] = useState<{ words: string; error?: string } | null>(null);

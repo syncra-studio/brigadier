@@ -12,11 +12,12 @@ import { newSessionIn, sentAt, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, CheckCircle, ChevronDown, Folder, FolderPlus, HandRaised, Pin, Plus, SidebarClock, SidebarError, SidebarQuestion, SidebarSpinner } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/icons/source";
 import { Spin } from "../compose/motion";
-import { computers, type Listed, thread, threadMacNow } from "../mac/mac";
+import { computers, type Listed, type ListedSpace, type ListedFolder, thread, threadMacNow } from "../mac/mac";
 import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 import { getProjectLogo, logoSvg, logoUri, macOf, SHARED_PX, subscribeLogos, svgShot, svgShots } from "./logos";
+import { rowSpaceChoices } from "./spaces";
 import { Tilt, Turn } from "./motion";
 
 export { FoldCell } from "./motion";
@@ -193,10 +194,18 @@ export const ProjectRow = memo(function ProjectRow({ project, computer, count, o
 
 /**
  * A session on one line, the desktop's SessionRowItem: with `badged` (the dock's) its project's badge first; its title and
- * its mark; under its project, at the name's x. A search's hit has its message under the title. `badge` in place of its project's. `mac`, the Mac its list
+ * its mark; under its project, at the name's x. A search's hit has its message under the title. `mac`, the Mac its list
  * came from; none, a stale list's, its actions wait. `named`: its computer after the title, out of its project's place.
  */
-export const SessionRow = memo(function SessionRow({ row, badged, badge, project, computer, named, indent, snippet, mac, labels, extraMenu, onOpen, opens, picking, onSelect }: { row: Listed; badged?: boolean; badge?: ReactNode; project?: Project; computer?: string; named?: boolean; indent: number | boolean; snippet?: string; mac?: string; labels?: readonly string[]; extraMenu?: Choice[]; onOpen: (row: Listed) => void; opens: Opens; picking?: { on: boolean; toggle: () => void }; onSelect: () => void }) {
+type ChatProps = {
+  row: Listed; badged?: boolean; project?: Project; computer?: string; named?: boolean; indent: number; snippet?: string; mac?: string;
+  labels?: readonly string[]; spaces: ListedSpace[]; folders: ListedFolder[]; picked?: boolean;
+  onOpen: (row: Listed) => void; onFork: (row: Listed) => void; projectSettings: (row: Listed) => void; pick: (row: Listed) => void;
+};
+export const SessionRow = memo(function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, labels, spaces, folders, onOpen, onFork, projectSettings, picked, pick }: ChatProps) {
+  const opens: Opens = { fork: () => onFork(row), projectSettings: () => projectSettings(row) };
+  const onSelect = () => pick(row);
+  const picking = picked === undefined ? undefined : { on: picked, toggle: onSelect };
   // Selecting, a tap picks a live row; an archived one isn't picked.
   const pickable = picking && mac !== undefined && !closed(row);
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
@@ -210,10 +219,10 @@ export const SessionRow = memo(function SessionRow({ row, badged, badge, project
   const mark = staleWorking ? null : marked;
   const words = staleWorking ? undefined : statusWords({ ...row, mark: marked });
   const line = (
-    <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, typeof indent === "number" ? (indent > 0 && { paddingLeft: space(2) + indent * space(6) }) : (indent && st.indent), pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
+    <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
       {picking ? picking.on ? <CheckCircle width={22} height={22} color={color.link} /> : <View style={{ width: 18, height: 18, margin: 2, borderRadius: 9, borderWidth: 2, borderColor: color.faintForeground }} /> : null}
-      {badge ?? (badged && <ProjectBadge project={project} />)}
+      {badged && <ProjectBadge project={project} />}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[st.chatTitle, row.archived ? { color: color.markerForeground } : null]} numberOfLines={1}>{title}{named && computer ? <Text style={st.computer}>{` · ${computer}`}</Text> : null}</Text>
         {/* Only a search's hit has a line under it; what it's doing is its mark and its held card's, as the desktop's [D51]. */}
@@ -233,7 +242,7 @@ export const SessionRow = memo(function SessionRow({ row, badged, badge, project
       </View>
     </Pressable>
   );
-  const items = mac === undefined || picking ? [] : menuOf([{ label: "Select", icon: "CheckCircle", run: onSelect }, ...(extraMenu ?? []), ...rowChoices(row, mac, opens, labels)]);
+  const items = mac === undefined || picking ? [] : menuOf([{ label: "Select", icon: "CheckCircle", run: onSelect }, ...rowSpaceChoices(row, spaces, folders), ...rowChoices(row, mac, opens, labels)]);
   const left = leftWords(row);
   // Held, iOS's own context menu lifts a card of the row (the desktop's hover card) over its actions.
   return (
@@ -260,7 +269,10 @@ export const SessionRow = memo(function SessionRow({ row, badged, badge, project
       </ContextMenu>
     </Host>
   );
-});
+}, (a, b) => (Object.keys(a) as (keyof ChatProps)[]).every((key) => {
+  const prev = a[key], next = b[key];
+  return prev === next || (Array.isArray(prev) && Array.isArray(next) && prev.length === next.length && prev.every((v, i) => v === next[i]));
+}));
 
 /** A row with its menu, held in iOS's own; with none, the row alone. */
 export const Held = ({ menu, children }: { menu?: Choice[]; children: ReactNode }) =>
