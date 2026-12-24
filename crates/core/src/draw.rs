@@ -2,6 +2,8 @@
 //! that asks. Here its files, the check of a page, and an answer's values and words; the page is
 //! untrusted, and so is every value it offers.
 
+pub mod app;
+
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,7 +24,11 @@ fn wrong<T>(why: impl Into<String>) -> io::Result<T> {
 
 /// Whether `id` is a drawing's, so it can be a folder's name.
 pub fn is_id(id: &str) -> bool {
-    id.strip_prefix('d').is_some_and(|n| {
+    numbered(id, 'd')
+}
+
+pub(crate) fn numbered(id: &str, letter: char) -> bool {
+    id.strip_prefix(letter).is_some_and(|n| {
         (1..=9).contains(&n.len()) && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit())
     })
 }

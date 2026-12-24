@@ -7,8 +7,9 @@ import { TooltipIconButton } from "../components/icon-button";
 import { X } from "../icons";
 import { KeptHold } from "./kept";
 
-/** How long a page has to say it started. */
+/** How long a page has to say it started; one with its own protocol may load its parts from the web first. */
 const START_MS = 10_000;
+const SPOKEN_START_MS = 30_000;
 
 const SIZES = "drawing-sizes";
 /** What a page filled in, and its height and width, by drawing: a frame that comes back starts from them, the sizes also after a restart. */
@@ -24,8 +25,8 @@ function keep<T>(map: Map<string, T>, key: string, value: T) {
 export const wideOf = (keptBy: string) => sizes.get(keptBy)?.wide ?? false;
 
 /** Where a drawing will be, from its first moment on: quiet, as high as most are. */
-export const Room = () => (
-  <div role="status" className="grid h-60 place-items-center rounded-row bg-fill-subtle text-sm text-muted-foreground"><span className="shimmer">{D.making}</span></div>
+export const Room = ({ words = D.making, fill }: { words?: string; fill?: boolean }) => (
+  <div role="status" className={cx("grid place-items-center rounded-row bg-fill-subtle text-sm text-muted-foreground", fill ? "h-full" : "h-60")}><span className="shimmer">{words}</span></div>
 );
 
 /** Whether something of the app is open over the page (the picture viewer, ⌘K). */
@@ -48,36 +49,44 @@ function useOver(large: boolean): boolean {
 }
 
 /** The app's tokens as they stand, by their own names. */
-function themeNow(): DrawTheme {
+export function themeNow(): DrawTheme {
   const root = document.documentElement;
   const vars: Record<string, string> = {};
   for (const [name, [value]] of root.computedStyleMap()) if (name.startsWith("--") && !name.startsWith("--tw-")) vars[name] = String(value).trim();
   return { scheme: getComputedStyle(root).colorScheme === "light" ? "light" : "dark", vars };
 }
 
-/** The press last taken, as main counts them; none once the browser counts it no more, for one main can't hear (a touch). */
-let taken: number | undefined;
-/** Whether the user just pressed something in `frame`, true once a press. */
-export async function pressedIn(frame: HTMLIFrameElement | null): Promise<boolean> {
-  if (!frame || document.activeElement !== frame || !navigator.userActivation.isActive) return false;
-  const press = (await window.brigadier?.presses?.()) ?? 0;
-  if (taken === press) return false;
-  taken = press;
+/** The last press, as main counts them; none once the browser counts it no more, for one main can't hear (a touch). */
+let last: { count: number; used: boolean } | undefined;
+/** The press the user just made in `frame`, for `use`, also some time later. */
+export async function pressIn(frame: HTMLIFrameElement | null) {
+  if (!frame || document.activeElement !== frame || !navigator.userActivation.isActive) return undefined;
+  const count = (await window.brigadier?.presses?.()) ?? 0;
+  if (last?.count === count) return last;
+  const press = (last = { count, used: false });
   const timer = setInterval(() => {
     if (navigator.userActivation.isActive) return;
     clearInterval(timer);
-    if (taken === press) taken = undefined;
+    if (last === press) last = undefined;
   }, 100);
-  return true;
+  return press;
 }
+/** Whether there is a press to use, true once for each. */
+export function use(press: Awaited<ReturnType<typeof pressIn>>): boolean {
+  if (!press || press.used) return false;
+  return (press.used = true);
+}
+/** Whether the user just pressed something in `frame`, true once a press. */
+export const pressedIn = async (frame: HTMLIFrameElement | null) => use(await pressIn(frame));
 
 export const tell = (frame: HTMLIFrameElement | null, message: ToPage) => frame?.contentWindow?.postMessage({ brigadier: 1, ...message }, "*");
 
 /**
  * `keptBy`: whose filled-in state and size it is, one for all of a drawing's revisions. `onSilent`: it never started.
  * `large`: over the whole window, with `foot` under it; the same frame where it is, so all in it stays.
+ * `speak`: a page with its own protocol (thread/app-page.ts), which hears it and is told the theme; `opening`: said till it starts.
  */
-export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onClose, onSaid, onSilent }: {
+export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, speak, opening, onClose, onSaid, onSilent }: {
   ref: RefObject<HTMLIFrameElement | null>;
   src: string;
   title: string;
@@ -85,6 +94,8 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
   locked: boolean;
   large: boolean;
   foot: ReactNode;
+  speak?: { hear: (data: unknown) => FromPage | null; theme: (theme: DrawTheme) => void };
+  opening?: string;
   onClose: () => void;
   onSaid: (said: FromPage) => void;
   onSilent: () => void;
@@ -114,7 +125,10 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
     else if (said.type === "wheel") over || ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaX: said.x, deltaY: said.y, bubbles: true }));
     else if (said.type === "escape") over && onClose();
     else {
-      if (said.type === "ready") {
+      if (said.type === "ready" && speak) {
+        setMeasured(true);
+        setHeight((now) => now ?? 240);
+      } else if (said.type === "ready") {
         tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeNow(), pictures: true });
         if (locked) tell(ref.current, { type: "lock" });
       }
@@ -122,11 +136,14 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
     }
   });
   const silent = useEffectEvent(onSilent);
+  const read = useEffectEvent((data: unknown) => (speak ? speak.hear(data) : fromPage(data)));
+  const themeTo = useEffectEvent((theme: DrawTheme) => (speak ? speak.theme(theme) : tell(ref.current, { type: "theme", theme })));
+  const startMs = speak ? SPOKEN_START_MS : START_MS;
   useEffect(() => {
-    const timer = setTimeout(() => silent(), START_MS);
+    const timer = setTimeout(() => silent(), startMs);
     const onMessage = (event: MessageEvent) => {
       if (!ref.current || event.source !== ref.current.contentWindow) return;
-      const said = fromPage(event.data);
+      const said = read(event.data);
       if (!said) return;
       if (said.type === "ready") clearTimeout(timer);
       hear(said);
@@ -138,7 +155,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
       const now = JSON.stringify(theme);
       if (now === was) return;
       was = now;
-      tell(ref.current, { type: "theme", theme });
+      themeTo(theme);
     };
     const watch = new MutationObserver(themed);
     watch.observe(document.documentElement, { attributes: true });
@@ -151,7 +168,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
       removeEventListener("message", onMessage);
       system.removeEventListener("change", themed);
     };
-  }, [ref]);
+  }, [ref, startMs]);
   useLayoutEffect(() => {
     const dialog = sheet.current;
     if (!over || !dialog) {
@@ -169,7 +186,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
   }, [over, large, ref]);
   return (
     <div className="relative">
-      {height === undefined && <div className="absolute inset-0"><Room /></div>}
+      {(height === undefined || (speak && !measured)) && <div className="absolute inset-0"><Room words={opening} fill /></div>}
       {/* Its place in the thread, held while it's away. */}
       {over && <svg aria-hidden width="100%" height={height ?? 240} className="block" />}
       <dialog
@@ -184,14 +201,14 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
         onClick={(event) => event.target === event.currentTarget && onClose()}
         className={over ? "fixed inset-0 m-0 flex size-full max-h-none max-w-none items-center justify-center bg-dialog-backdrop p-10 text-foreground transition-opacity duration-popup-fast backdrop:bg-transparent starting:opacity-0" : "contents"}
       >
-        <div className={over ? "flex max-h-full w-full max-w-287 flex-col glass dialog-card" : "contents"}>
+        <div className={over ? cx("flex max-h-full w-full max-w-287 flex-col glass dialog-card", speak && "h-full") : "contents"}>
           {over && (
             <div className="flex items-center gap-4 py-3 ps-6 pe-3">
               <h3 className="min-w-0 flex-1 truncate text-base font-medium">{title}</h3>
               <TooltipIconButton tooltip={D.close} tip={false} onClick={onClose}><X /></TooltipIconButton>
             </div>
           )}
-          <div className={over ? "min-h-0 overflow-y-auto overscroll-contain px-6 pb-6" : "contents"}>
+          <div className={over ? cx("min-h-0 overflow-y-auto overscroll-contain px-6 pb-6", speak && "flex-1") : "contents"}>
             {/* Never 0 high: the browser stops drawing such a frame, and it could not say its height. Unseen till it has. */}
             <iframe
               ref={ref}
@@ -200,7 +217,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onC
               title={title}
               height={Math.max((over ? largeHeight : undefined) ?? height ?? 240, 1)}
               sandbox="allow-scripts allow-forms"
-              className={cx("block w-full transition-opacity duration-popup-fast", !measured && "opacity-0")}
+              className={cx("block w-full transition-opacity duration-popup-fast", over && speak && "h-full", !measured && "opacity-0")}
             />
           </div>
           {over && foot && <div className="flex flex-col gap-3 px-6 pb-5">{foot}</div>}

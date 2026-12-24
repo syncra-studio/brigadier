@@ -14,8 +14,8 @@ import { lookSwitch, switchSession, useAccounts } from "./api";
 import { maskEmails } from "./parts";
 import { agentHref } from "./providers";
 
-/** The session a thread shows, for its switch row's one click; none outside a session. */
-export const SessionOfThread = createContext<{ id: string; offline: boolean; reset?: Reset | null } | null>(null);
+/** The session a thread shows, for its switch row's one click; none outside a session. `asking`: a page in it waits on the user, said by a view beside the open chat. */
+export const SessionOfThread = createContext<{ id: string; offline: boolean; reset?: Reset | null; asking?: boolean } | null>(null);
 
 type Switch = Extract<Item, { kind: "switch" }>;
 

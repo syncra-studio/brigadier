@@ -21,6 +21,7 @@ import { Path, PathBar } from "../shell/path-bar";
 import { showRow } from "../thread/place";
 import { sideSource } from "../thread/side";
 import { Thread, type ThreadHandle } from "../thread/thread";
+import { pageAsks } from "../../../shared/app-card";
 import { runTime, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { RunMarks } from "./runs";
@@ -42,7 +43,8 @@ export function RunView({ schedule, name, ran, run, unmerged, enter, onBack, onA
   const failed = useSyncExternalStore(side.subscribe, side.error);
   const sending = useSending(id);
   const arriving = useArriving(id, source);
-  const here = useMemo(() => ({ id, offline }), [id, offline]);
+  const asking = pageAsks(shown);
+  const here = useMemo(() => ({ id, offline, asking }), [id, offline, asking]);
   const busy = ran.some((each) => each.end === "working" || each.end === "needs");
   const live = schedule.on && !schedule.archived;
   // An older run comes to view in the chat its runs share; the newest is at its end, where a chat opens and follows.

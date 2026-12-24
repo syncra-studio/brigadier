@@ -237,6 +237,7 @@ fn answered(
         Some("browser") => return crate::browser::answered(data, id, request, &control),
         Some("computer") => return crate::computer::answered(data, id, request, &control),
         Some("simulator") => return crate::sim::answered(data, id, request, &control),
+        Some("app") => return crate::mcp::app::answered(data, id, request, &control),
         _ => {}
     }
     let decision = control["decision"].as_str().map(String::from);

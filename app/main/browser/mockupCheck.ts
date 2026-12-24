@@ -204,19 +204,42 @@ const HEADERS = {
 };
 
 const HTML = "text/html; charset=utf-8";
+// First in every sealed page, before anything of its own: takes its peer connections, which no policy covers.
+// shortcut: a frame the page makes in itself has them again; close it once Chromium can block them by a header.
+const NO_PEERS = "<script>delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection</script>";
 // What the page's own scroller takes, as `inner` in the thread has it, stays the page's.
 const WHEEL = '<script>addEventListener("wheel", (e) => e.defaultPrevented || e.ctrlKey || e.shiftKey || (e.deltaY < 0 && e.composedPath().some((n) => n.scrollTop > 0)) || parent.postMessage({ brigadier: 1, type: "wheel", x: e.deltaX, y: e.deltaY }, "*"), { passive: true })</script>';
-const DRAWING_HEAD = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script>' + WHEEL + "</head><body>";
+const DRAWING_HEAD = "<!doctype html>" + NO_PEERS + '<meta charset="utf-8"><link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="theme.css"><script src="kit.js"></script>' + WHEEL + "</head><body>";
+
+// A tool's own page, a stranger's: the policy names every host it may reach, and none is this app's.
+// Its wheel is the thread's where nothing in the page scrolls that way.
+const APP_HEAD = `<!doctype html>${NO_PEERS}<script>
+addEventListener("keydown", (e) => e.key === "Escape" && setTimeout(() => e.defaultPrevented || parent.postMessage({ brigadier: 1, type: "escape" }, "*")));
+addEventListener("wheel", (e) => {
+  const scrolls = (n) => n.scrollHeight > n.clientHeight + 1 && (n === document.documentElement ? !/hidden|clip/ : /auto|scroll/).test(getComputedStyle(n).overflowY) && (e.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1);
+  e.defaultPrevented || e.ctrlKey || e.shiftKey || e.composedPath().some(scrolls) || parent.postMessage({ brigadier: 1, type: "wheel", x: e.deltaX, y: e.deltaY }, "*");
+}, { passive: true });
+</script>`;
+const HOST = /^(https|wss):\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i;
+const hostsOf = (list: unknown) => (Array.isArray(list) ? list.filter((each) => typeof each === "string" && HOST.test(each)) : []).join(" ");
+function appPolicy(hosts: { connect?: unknown; resource?: unknown }): string {
+  const [connect, from] = [hostsOf(hosts.connect), hostsOf(hosts.resource)];
+  return (
+    `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: ${from}; style-src 'unsafe-inline' blob: data: ${from}; img-src blob: data: ${from}; font-src blob: data: ${from}; ` +
+    `media-src blob: data: ${from}; worker-src blob:; connect-src ${connect || "'none'"}; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts allow-forms`
+  );
+}
 
 // A reply's HTML or SVG the user pressed Preview on (thread/code-preview.tsx): the app hands it over once per load, and it
 // takes this page's place, under the same headers.
-const PREVIEW = '<!doctype html><script>addEventListener("message", function take(e) { if (e.source !== parent || typeof e.data !== "string") return; removeEventListener("message", take); document.open(); document.write(e.data); document.close() })</script>';
+const PREVIEW = "<!doctype html>" + NO_PEERS + '<script>addEventListener("message", function take(e) { if (e.source !== parent || typeof e.data !== "string") return; removeEventListener("message", take); document.open(); document.write(e.data); document.close() })</script>';
 
 /**
  * Serves a board frame's standalone page at `mockup://<session>/<frame>/page` from
  * `sessions/<session>/board/<frame>/page.html`, and the files beside it at `mockup://<session>/<frame>/<name>`, with a
  * strict sandboxed no-network CSP. A drawing's page is at `mockup://<session>/<drawing>/<revision>`: the kit and the
- * theme's tokens, then the fragment kept at `sessions/<session>/drawings/<drawing>/<revision>.html`. A reply's code
+ * theme's tokens, then the fragment kept at `sessions/<session>/drawings/<drawing>/<revision>.html`. A tool's own page is
+ * at `mockup://<session>/<app card>/page`, with only the hosts its server declared (mcp/app.rs) open to it. A reply's code
  * previews in `mockup://<any>/preview/page`, which reads no file.
  */
 export function serveMockupPages(dataDir: string, uiDist: string, theme: string): void {
@@ -230,19 +253,29 @@ export function serveMockupPages(dataDir: string, uiDist: string, theme: string)
     if (text === null) return new Response(null, { status: 404 });
     return new Response(kit ? text : `${DRAWING_HEAD}${text}</body></html>`, { headers: { ...HEADERS, "Content-Type": kit ? ASSETS[name.slice(4)]! : HTML } });
   };
+  const appPage = async (session: string, card: string): Promise<Response> => {
+    const kept = (name: string) => readFile(path.join(dataDir, "sessions", session, "apps", card, name), "utf8");
+    const all = await Promise.all([kept("page.html"), kept("hosts.json")]).catch(() => null);
+    if (!all) return new Response(null, { status: 404 });
+    const headers = { ...HEADERS, "Content-Type": HTML, "X-DNS-Prefetch-Control": "off", "Referrer-Policy": "no-referrer", "Content-Security-Policy": appPolicy(JSON.parse(all[1])) };
+    return new Response(APP_HEAD + all[0], { headers });
+  };
   const handler = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const [, frame = "", name = "", ...rest] = url.pathname.split("/");
     if (rest.length > 0 || !/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(url.host)) return new Response(null, { status: 404 });
     if (frame === "preview" && name === "page") return new Response(PREVIEW, { headers: { ...HEADERS, "Content-Type": HTML } });
     if (/^d\d{1,9}$/.test(frame)) return drawn(url.host, frame, name);
+    if (/^a\d{1,9}$/.test(frame) && name === "page") return appPage(url.host, frame);
     const page = name === "page";
     const type = page ? HTML : ASSETS[/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.([a-z0-9]+)$/.exec(name)?.[1] ?? ""];
     if (!type || !/^f\d{1,9}$/.test(frame)) return new Response(null, { status: 404 });
     const file = path.join(dataDir, "sessions", url.host, "board", frame, page ? "page.html" : name);
     const fetched = await net.fetch(pathToFileURL(file).toString()).catch(() => null);
     if (!fetched?.ok) return new Response(null, { status: 404 });
-    return new Response(fetched.body, { status: 200, headers: { ...HEADERS, "Content-Type": type } });
+    // Its own doctype no longer counts after the script, so it goes before.
+    const text = page ? await fetched.text() : "";
+    return new Response(page ? (/<!doctype/i.test(text) ? "<!doctype html>" : "") + NO_PEERS + text : fetched.body, { status: 200, headers: { ...HEADERS, "Content-Type": type } });
   };
   protocol.handle("mockup", handler);
   session.fromPartition(PARTITION).protocol.handle("mockup", handler);

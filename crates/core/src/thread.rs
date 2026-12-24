@@ -12,6 +12,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod a2ui;
 mod answers;
+mod app;
 mod asks;
 mod changes;
 mod claims;

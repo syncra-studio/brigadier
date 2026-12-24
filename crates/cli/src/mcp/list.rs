@@ -1,6 +1,6 @@
-//! `mcp list`: the servers by name, with where each is.
+//! `mcp list`: the servers by name, with where each is; `mcp tools`: one's tools.
 
-use super::{refuse, str, through};
+use super::{PAGES, START, app, refuse, request, str, through};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -37,6 +37,69 @@ pub(super) fn list(data: &Path, cwd: &Path, all: &mut [Value], notes: &str) -> V
         n => (Some(n), format!("{n}\n")),
     };
     json!({"ok": true, "servers": list, "note": note, "text": text + &line + "`brigadier mcp tools <server>` lists its tools."})
+}
+
+/// A server's tools by name and first line; with `only`, that tool whole, its input schema too:
+/// every schema at once ran past the reply's cap.
+pub(super) fn tools(
+    data: &Path,
+    me: &str,
+    server: &Value,
+    cwd: &Path,
+    only: Option<&str>,
+) -> Value {
+    let mut all: Vec<Value> = vec![];
+    let mut cursor = Value::Null;
+    for _ in 0..PAGES {
+        let params = match &cursor {
+            Value::Null => json!({}),
+            c => json!({"cursor": c}),
+        };
+        match request(data, me, server, cwd, "tools/list", params, START) {
+            Ok(r) => {
+                all.extend(r["tools"].as_array().cloned().unwrap_or_default());
+                cursor = r["nextCursor"].clone();
+                if !cursor.is_string() {
+                    break;
+                }
+            }
+            Err(e) => return refuse(&e),
+        }
+    }
+    // What's only for its own page isn't the agent's to call.
+    all.retain(|t| app::takes(t, "model"));
+    let name = str(&server["name"]);
+    if let Some(only) = only {
+        let Some(t) = all.iter().find(|t| t["name"] == only) else {
+            return refuse(&format!(
+                "{name} has no tool {only:?}. `brigadier mcp tools {name}` lists them."
+            ));
+        };
+        let text = format!(
+            "{only}  {}\n  input: {}\n",
+            str(&t["description"]),
+            t["inputSchema"]
+        );
+        return json!({"ok": true, "tools": [t], "text": text});
+    }
+    let line = |t: &Value| -> String {
+        (str(&t["description"])
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(200))
+        .collect()
+    };
+    let text: String = (all.iter())
+        .map(|t| format!("{}  {}\n", str(&t["name"]), line(t)))
+        .collect();
+    let text =
+        text + &format!("`brigadier mcp tools {name} <tool>` prints one tool's input schema.");
+    let all: Vec<Value> = (all.iter())
+        .map(|t| json!({"name": t["name"], "description": line(t)}))
+        .collect();
+    json!({"ok": true, "tools": all, "text": text})
 }
 
 /// The refusal for a name `mcp list` doesn't have, which may be a connector `notes` tells of.

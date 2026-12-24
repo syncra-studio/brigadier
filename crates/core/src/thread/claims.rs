@@ -11,7 +11,7 @@ use std::io;
 pub(super) fn noted(item: &Value) -> bool {
     matches!(
         item["event"].as_str(),
-        Some("a2ui" | "draw" | "suggest" | "confirmed")
+        Some("a2ui" | "app" | "draw" | "suggest" | "confirmed")
     )
 }
 
@@ -49,6 +49,7 @@ impl Thread {
     pub(super) fn answer_note(&mut self, item: &Value) {
         match item["event"].as_str() {
             Some("a2ui") => self.a2ui_note(item),
+            Some("app") => self.app_note(item),
             Some("draw") => self.draw_note(item),
             Some("suggest") => self.suggested(item),
             // A Recover's word on an answer: its agent took it, or it went inside another input.

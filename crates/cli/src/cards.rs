@@ -48,7 +48,12 @@ fn withdraw(data: &Path, id: &str) {
         return;
     };
     let asked = (f.turn.as_ref().map(|t| &t.asks).into_iter().flatten()).chain(&f.kept);
-    let ours = |c: &str| crate::browser::ours(c) || crate::computer::ours(c) || crate::sim::live(c);
+    let ours = |c: &str| {
+        crate::browser::ours(c)
+            || crate::computer::ours(c)
+            || crate::sim::live(c)
+            || crate::mcp::app::live(c)
+    };
     let left: Vec<_> = asked.filter(|(c, r)| outlives(r) && !ours(c)).collect();
     // Its host may have gone meanwhile: it writes what's withdrawn.
     let host = || core::load(data, id).and_then(|spec| owner::ensure(data, &spec));
@@ -61,6 +66,10 @@ fn withdraw(data: &Path, id: &str) {
         let note = json!({"op": "note", "data": {"event": event, "item": item}});
         if let Err(e) = owner::call(data, id, note) {
             eprintln!("brigadierd: {id} keeps {card} up: {e}");
+            continue;
+        }
+        // A page asked, not the agent.
+        if event == "app" {
             continue;
         }
         let text = format!(

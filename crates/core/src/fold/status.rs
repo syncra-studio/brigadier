@@ -177,6 +177,12 @@ pub fn mark(
         // An approval card its ended turn left up still needs the user between turns and mid-turn;
         // one its parent answers doesn't.
         "idle" | "idle_jobs" if fold.left_to_user() => Some("needs"),
+        // So does one of Brigadier's own however the last turn ended: a tool's page can ask later.
+        _ if fold.turn.is_none()
+            && (fold.kept.values()).any(|r| super::outlives(r) && r["to"].is_null()) =>
+        {
+            Some("needs")
+        }
         // So does an unanswered drawing, once no turn runs.
         "idle" | "idle_jobs" | "stopped"
             if fold.turn.is_none() && fold.open_drawing() && !super::quit(fold, state) =>
