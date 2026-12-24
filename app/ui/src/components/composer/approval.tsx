@@ -79,9 +79,9 @@ export function describe(approval: PendingApproval): Shown {
         body: body && !approval.review && !approval.revising ? (
           <div className="group/code relative">
             {prose}
-            <div className="absolute end-4 top-1 flex rounded-icon-button bg-code-surface">
+            <div className={cx("absolute end-4 top-1 flex rounded-icon-button bg-code-surface", QUIET)}>
               <CodeFile code={body} name="Plan.md" size="icon-xs" />
-              <CopyButton text={body} size="icon-xs" className={QUIET} />
+              <CopyButton text={body} size="icon-xs" />
             </div>
           </div>
         ) : prose,

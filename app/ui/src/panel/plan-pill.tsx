@@ -1,5 +1,6 @@
 import { planStep } from "../../../shared/rows";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
+import { useSession } from "../mockup/board";
 import { useMark } from "../session/turn";
 import { showSummary, useCardToggle } from "../shell/summary-pane";
 import type { Row } from "../daemon";
@@ -7,13 +8,15 @@ import { openPlan, Ring } from "./plan";
 
 /**
  * How far the agent is in its plan, over the thread's end while it works and the summary, which has the plan, is
- * hidden. It stands in the room the thread keeps under its last row, so it moves and covers no text there.
+ * hidden. Not in the minichat, whose summary is behind its canvas. It stands in the room the thread keeps under its
+ * last row, so it moves and covers no text there.
  */
 export function PlanPill({ owner, row }: { owner: string; row: Row }) {
   const working = useMark(row, true) === "working";
   const { shown } = useCardToggle(owner);
+  const minichat = useSession() !== "";
   const step = planStep(row.plan ?? []);
-  if (!working || shown || !step) return null;
+  if (!working || shown || minichat || !step) return null;
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-1 z-20 mx-auto flex w-full max-w-reading px-6">
       <Tooltip>
