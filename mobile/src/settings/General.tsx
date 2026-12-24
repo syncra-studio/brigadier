@@ -10,6 +10,7 @@ import {
   AGENTS_START_LINE,
   BROWSER_ROWS,
   CHAT_LAYOUTS,
+  chatLayout,
   COMPUTER_USE_ROWS,
   COMPUTER_USE_WORDS,
   CONFIGURATION_LINE,
@@ -38,7 +39,7 @@ import { macNow } from "../link";
 import { computers } from "../mac/mac";
 import { forMac } from "../compose/state";
 import { isMac } from "../pair/pair";
-import { Choice, Page, Row, Section, settingsPending, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
+import { Choice, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
 import { change, keepSettings, onOff, readOrder, RECHECK_MS, settings } from "./state";
 
 const labelOf = (options: readonly { value: string; label: string }[], value: string) => options.find((each) => each.value === value)?.label ?? value;
@@ -49,7 +50,6 @@ function useSettings(live = false) {
   const { run } = forMac(pk);
   const [error, setError] = useState<string | null>(null);
   const reload = () => {
-    if (settingsPending(pk)) return;
     const keep = keepSettings(pk);
     setError(null);
     void run(["settings"]).then((reply) => keep(reply) && setError(reply.ok ? null : refusal(reply)));
@@ -60,7 +60,7 @@ function useSettings(live = false) {
     let closed = false;
     let reading = false;
     const timer = setInterval(async () => {
-      if (reading || settingsPending(pk)) return;
+      if (reading) return;
       const keep = keepSettings(pk);
       reading = true;
       const reply = await run(["settings"]);
@@ -83,7 +83,7 @@ function useSet() {
   // Shown at once in the value's own type, as Settings holds it [D98].
   const typed = (was: unknown, value: string) => (typeof was === "boolean" ? value === "true" : typeof was === "number" ? Number(value) : value);
   const set = <K extends keyof Settings>(key: K, what: string, value: string, shownLabel: string, body?: string) =>
-    changes.ask(key, change(what, shownLabel, ["settings", key, value], body), keepSettings(macNow(), true), showSetting(key, typed(settings.get()?.[key], value) as Settings[K]));
+    changes.ask(key, change(what, shownLabel, ["settings", key, value], body), keepSettings(macNow(), true), showSetting({ [key]: typed(settings.get()?.[key], value) }));
   return { ...changes, set };
 }
 
@@ -99,10 +99,8 @@ export function General() {
   useEffect(() => void run(["awake", "lid"]).then((reply) => reply.ok && setLid(reply.lid)), [now?.awake, now?.awake_lid]);
   if (!now) return <Page title="General">{retry ?? <Skeleton words="Reading your computer's settings…" />}</Page>;
   const W = GENERAL_WORDS;
-  const setAwake = (value: string) => {
-    const keep = keepSettings(macNow(), true);
-    ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, value), ["awake", value]), (reply) => keep({ ...now, ...reply }), showSetting("awake", value as Settings["awake"]));
-  };
+  const setAwake = (value: string) =>
+    ask("awake", change(W.keepAwake.label, labelOf(KEEP_AWAKE, value), ["awake", value]), undefined, showSetting({ awake: value as Settings["awake"] }));
   return (
     <Page title="General">
       {retry}
@@ -123,17 +121,12 @@ export function General() {
         ) : null}
         <Row label={W.chatLayout.label} line={W.chatLayout.description} error={failed["chat-layout"]}>
           <Choice label={W.chatLayout.label} value={now.message_layout} options={CHAT_LAYOUTS} onChange={(mode) => {
-            const width = mode === "bubbles" ? "centered" : "full";
-            ask("chat-layout", change(W.chatLayout.label, labelOf(CHAT_LAYOUTS, mode), ["settings", "chat-layout", mode]), keepSettings(macNow(), true), () => {
-              const layout = showSetting("message_layout", mode)();
-              const column = showSetting("thread_width", width)();
-              return (ok) => { layout(ok); column(ok); };
-            });
+            ask("chat-layout", change(W.chatLayout.label, labelOf(CHAT_LAYOUTS, mode), ["settings", "chat-layout", mode]), keepSettings(macNow(), true), showSetting(chatLayout(mode)));
           }} />
         </Row>
         <Row label={W.a2ui.label} line={W.a2ui.description} error={failed.a2ui}>
           <Toggle label={W.a2ui.label} on={now.a2ui !== false} onChange={(on) => {
-            ask("a2ui", change(W.a2ui.label, onOff(on), ["settings", "a2ui", String(on)]), keepSettings(macNow(), true), showSetting("a2ui", on));
+            ask("a2ui", change(W.a2ui.label, onOff(on), ["settings", "a2ui", String(on)]), keepSettings(macNow(), true), showSetting({ a2ui: on }));
           }} />
         </Row>
       </Section>

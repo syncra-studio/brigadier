@@ -18,7 +18,8 @@ import type { Folder } from "../../../shared/spaces";
 /** "Next run tomorrow at 09:00 · Weekdays", or "Paused · Weekdays". */
 const nextWords = (schedule: Schedule) => {
   const when = whenWords(schedule.when).replace(/ at [^,]*$/, "");
-  return `${schedule.on && schedule.next ? `Next run ${atWords(schedule.next)}` : SCHEDULE_WORDS.paused} · ${when}`;
+  if (!schedule.on || schedule.archived) return `${SCHEDULE_WORDS.paused} · ${when}`;
+  return schedule.next ? `Next run ${atWords(schedule.next)} · ${when}` : when;
 };
 
 /** A schedule's own: Run now, Pause or Resume, Edit schedule; `latest`, in a kept runs folder's menu, opens its newest run. */

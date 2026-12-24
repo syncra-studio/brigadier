@@ -7,26 +7,21 @@ import { Linking, Platform, Pressable, Text, View } from "react-native";
 import type Svg from "react-native-svg";
 import type { Frame } from "../../../app/shared/client";
 import {
-  chosenDraft,
   diagnostics,
   evidenceNames,
   going,
   handoffMessage,
   issueOf,
   type Phase,
-  prepare,
-  publish,
   redact,
+  sendReport,
   sendWords,
-  sentPhase,
-  shotFailed,
+  stopSignIn,
   whereOf,
   WRITE,
   type Evidence,
   type EvidenceName,
   type Mark,
-  type Posted,
-  type PublicDraft,
   type Snapshot,
 } from "../../../app/shared/feedback";
 import { store } from "../../../app/shared/store";
@@ -42,8 +37,10 @@ import { Sheet } from "../sheets/Sheet";
 import { color, space } from "../theme";
 import { Markup } from "./Markup";
 
-type Capture = { mac: string; session?: string; where: string; actions: string; shot: Snapshot | null; notice: string; /** Closed while on its way: kept, and shown again by the next Send feedback. */ hidden?: boolean };
+type Capture = { mac: string; session?: string; where: string; actions: string; shot: Snapshot | null; notice: string; phase: Phase; /** Closed while on its way: kept, and shown again by the next Send feedback. */ hidden?: boolean };
 const capture = store<Capture | null>(null);
+const patch = (next: Partial<Capture>) => capture.set(capture.get() && { ...capture.get()!, ...next });
+const close = () => capture.set(null);
 const recent: { mac: string; name: string; at: number }[] = [];
 export function recordFeedbackScreen(name: string) {
   const mac = macNow(),
@@ -55,7 +52,7 @@ export function recordFeedbackScreen(name: string) {
 let capturing = false;
 export async function openFeedback(where = "Computers", session?: string) {
   const now = capture.get();
-  if (now?.hidden) return capture.set({ ...now, hidden: false });
+  if (now?.hidden) return patch({ hidden: false });
   if (capturing || now) return;
   capturing = true;
   try {
@@ -70,7 +67,7 @@ export async function openFeedback(where = "Computers", session?: string) {
       shot = (await Link.feedbackScreenshot?.()) ?? null;
     } catch {}
     if (!shot) notice = "The phone screenshot is unavailable.";
-    if (mac === macNow()) capture.set({ mac, where, session, actions, shot, notice });
+    if (mac === macNow()) capture.set({ mac, where, session, actions, shot, notice, phase: WRITE });
   } finally {
     capturing = false;
   }
@@ -102,7 +99,7 @@ const sumOf = (text: string) => {
 };
 
 function Desk({ current }: { current: Capture }) {
-  const { mac, session } = current;
+  const { mac, session, phase } = current;
   const [shot, setShot] = useState(current.shot);
   const [imageReady, setImageReady] = useState(false);
   const [note, setNote] = useState("");
@@ -113,11 +110,8 @@ function Desk({ current }: { current: Capture }) {
     [notice, setNotice] = useState(current.notice);
   const [left, setLeft] = useState<EvidenceName[]>([]);
   const [shown, show] = useState<EvidenceName | null>(null);
-  const [add, setAdd] = useState(true);
-  const [phase, setPhase] = useState<Phase>(WRITE);
   const [copied, setCopied] = useState("");
   const picture = useRef<string | null>(null);
-  const stopped = useRef(false);
   const run = runner(mac);
   useEffect(() => {
     let live = true;
@@ -144,18 +138,10 @@ function Desk({ current }: { current: Capture }) {
     "Recent actions": current.actions,
   };
   // The diagnostics as they are when it posts: some may come in while it checks.
-  const latest = useRef({ evidence, left });
-  latest.current = { evidence, left };
+  const latest = useRef({ note, evidence, left });
+  latest.current = { note, evidence, left };
   const names = evidenceNames.filter((name) => name !== "Screenshot" && evidence[name]);
   const busy = going(phase);
-  const hidden = () => capture.get()?.hidden === true;
-  const close = () => capture.set(null);
-  // Asking or failed while closed: the sheet opens again to say so, the note kept.
-  const reveal = (next: Phase) => {
-    setPhase(next);
-    const now = capture.get();
-    if (now?.hidden) capture.set({ ...now, hidden: false });
-  };
   const flatten = (view: Svg | null, of: Snapshot) =>
     new Promise<string>((resolve, reject) => {
       if (!view) return reject(new Error("The screenshot is still loading."));
@@ -176,61 +162,31 @@ function Desk({ current }: { current: Capture }) {
       await Clipboard.setImageAsync(picture.current);
     }
   };
-  /** Send: checks for the same report, asks GitHub's sign-in the first time, then posts. */
-  const send = async (withoutShot = false) => {
-    if (!note.trim() || busy) return;
-    const using = withoutShot ? null : shot;
-    if (withoutShot) setShot(null);
-    stopped.current = false;
-    try {
-      // Drawn now, while the sheet shows it: it may be closed before it posts.
-      const png = using ? await flatten(svg.current, using) : null;
-      picture.current = png;
-      let draft: PublicDraft;
-      if (phase.at === "duplicate") draft = chosenDraft(phase.draft, add);
-      else {
-        setPhase({ at: "busy", words: "Checking GitHub for the same report…" });
-        const prepared = await prepare(run, "", note, !!using);
-        draft = prepared.drafts[0]!;
-        if (using && prepared.screenshotNotice) return reveal({ at: "error", why: prepared.screenshotNotice, withoutShot: true });
-        if (draft.duplicate) return (setAdd(true), reveal({ at: "duplicate", draft }));
-      }
-      const posting: Phase = { at: "busy", words: "Posting to GitHub…" };
-      setPhase(posting);
-      let posted: Posted[] = [];
-      await publish(run, {
-        drafts: [draft],
-        evidence: latest.current.evidence,
-        included: evidenceNames.filter((name) => !latest.current.left.includes(name)),
-        png,
-        posted,
-        onPosted: (done) => (posted = done),
-        onCode: (code) => (code ? reveal({ at: "signin", ...code }) : setPhase(posting)),
-        onBrowser: async (r) => {
-          if (r.text || png) await copy(r.text);
-          // GitHub’s www redirect keeps the query and opens in the system browser even with GitHub Mobile installed.
-          await Linking.openURL(r.url.replace("https://github.com/", "https://www.github.com/"));
-        },
-      });
-      haptic.success();
-      const result = posted[0]!;
-      if (result.browser) return reveal({ at: "handoff", posted: result, duplicate: draft.duplicate });
-      if (hidden()) return close();
-      const sent = sentPhase(result.url, draft);
-      setPhase(sent);
-      setTimeout(() => capture.get() === current && close(), SENT_MS);
-    } catch (e) {
-      // Sign-in cancelled: back to the note, quietly.
-      if (stopped.current) return setPhase(WRITE);
-      haptic.error();
-      const why = redact(e instanceof Error ? e.message : String(e));
-      reveal({ at: "error", why, withoutShot: shotFailed(why, !!using) });
-    }
-  };
-  const stop = () => {
-    stopped.current = true;
-    void run(["feedback", "sign-in", "cancel"]).catch(() => {});
-  };
+  /** Read from the store, not this render: a second tap finds the first on its way. */
+  const send = () =>
+    void sendReport(run, {
+      now: () => ({ ...latest.current, phase: capture.get()?.phase ?? WRITE }),
+      // Drawn at once, while the sheet shows it: it may be closed before it posts.
+      draw: async (drop) => {
+        if (drop) setShot(null);
+        return (picture.current = drop || !shot ? null : await flatten(svg.current, shot));
+      },
+      show: (next, open) => {
+        if (next.at === "sent" || next.at === "handoff") haptic.success();
+        if (next.at === "sent" && capture.get()?.hidden) return close();
+        patch({ phase: next, ...(open && { hidden: false }) });
+        if (next.at === "sent") setTimeout(() => capture.get()?.phase === next && close(), SENT_MS);
+      },
+      failed: (next) => {
+        haptic.error();
+        patch({ phase: next, hidden: false });
+      },
+      browser: async (r) => {
+        if (r.text || picture.current) await copy(r.text);
+        // GitHub’s www redirect keeps the query and opens in the system browser even with GitHub Mobile installed.
+        await Linking.openURL(r.url.replace("https://github.com/", "https://www.github.com/"));
+      },
+    });
   const copyAgain = (text?: string | null) =>
     void copy(text).then(
       () => setCopied(text ? "Text copied." : "Screenshot copied."),
@@ -243,7 +199,7 @@ function Desk({ current }: { current: Capture }) {
     <Sheet
       title="Send feedback"
       // On its way or asking, it's kept for the next Send feedback; else closing drops it.
-      onClose={() => (busy || phase.at === "duplicate" || phase.at === "handoff" ? capture.set({ ...current, hidden: true }) : close())}
+      onClose={() => (busy || phase.at === "duplicate" || phase.at === "handoff" ? patch({ hidden: true }) : close())}
     >
       <View style={{ gap: space(3) }}>
         {phase.at === "sent" ? (
@@ -256,7 +212,7 @@ function Desk({ current }: { current: Capture }) {
         ) : (
           <>
             {(notice && <Text style={muted}>{notice}</Text>) || null}
-            <Input label="Feedback" placeholder="What happened, or what would you like?" multiline value={note} editable={!busy} maxLength={8000} onChange={(text) => (setNote(text), phase.at === "duplicate" && setPhase(WRITE))} />
+            <Input label="Feedback" placeholder="What happened, or what would you like?" multiline value={note} editable={!busy} maxLength={8000} onChange={(text) => (setNote(text), phase.at === "duplicate" && patch({ phase: WRITE }))} />
             {shot ? (
               <View pointerEvents={busy ? "none" : "auto"} style={{ gap: space(2) }}>
                 <Markup shot={shot} marks={marks} svg={svg} onImageLoad={() => setImageReady(true)} add={(m) => setMarks((old) => [...old, m])} undo={() => setMarks((old) => old.slice(0, -1))} />
@@ -284,7 +240,7 @@ function Desk({ current }: { current: Capture }) {
                   <Text style={{ color: color.link }} accessibilityRole="link" onPress={() => phase.draft.duplicate_url && void Linking.openURL(phase.draft.duplicate_url)}>{`#${phase.draft.duplicate}`}</Text>
                 </Text>
                 {phase.draft.duplicate_title ? <Text style={muted} numberOfLines={1}>{phase.draft.duplicate_title}</Text> : null}
-                <Segmented label="Where it goes" value={add ? "add" : "new"} onChange={(pick) => setAdd(pick === "add")} options={[{ value: "add", label: "Add yours there" }, { value: "new", label: "Post as new" }]} />
+                <Segmented label="Where it goes" value={phase.add ? "add" : "new"} onChange={(pick) => patch({ phase: { ...phase, add: pick === "add" } })} options={[{ value: "add", label: "Add yours there" }, { value: "new", label: "Post as new" }]} />
               </>
             )}
             {phase.at === "signin" && (
@@ -294,7 +250,7 @@ function Desk({ current }: { current: Capture }) {
                 <Text selectable style={ink}>{phase.code}</Text>
                 <CopyButton text={phase.code} copied="Code copied" size="code" />
                 <DialogButton title="Open GitHub" onPress={() => void Linking.openURL(phase.url)} />
-                <DialogButton title="Cancel" variant="soft" onPress={stop} />
+                <DialogButton title="Cancel" variant="soft" onPress={() => stopSignIn(run)} />
               </>
             )}
             {phase.at === "handoff" && (
@@ -311,7 +267,7 @@ function Desk({ current }: { current: Capture }) {
             {phase.at === "error" ? <Text accessibilityRole="alert" style={{ color: color.destructive }}>{`${phase.why} Your note is kept.`}</Text> : null}
             {phase.at === "handoff" || phase.at === "signin" ? null : (
               <>
-                <DialogButton title={sendWords(phase, add)} busy={busy} disabled={busy || !note.trim() || (!!shot && !imageReady)} onPress={() => void send(phase.at === "error" && phase.withoutShot)} />
+                <DialogButton title={sendWords(phase)} busy={busy} disabled={busy || !note.trim() || (!!shot && !imageReady)} onPress={send} />
                 <Text style={muted}>{shot ? "Posts a public issue on GitHub, screenshot included" : "Posts a public issue on GitHub"}</Text>
               </>
             )}
