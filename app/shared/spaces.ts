@@ -105,6 +105,8 @@ export const newFolderId = () => fresh("f");
 export const ALL_SPACES = "all";
 /** Its look and view, kept as a space's; `off`: the user took it away, and nothing of it shows till they bring it back. */
 export type AllSpaces = Space & { off?: boolean };
+/** Remove All spaces' ask: nothing in it goes. */
+export const REMOVE_ALL_WORDS = { title: "Remove All spaces?", description: "Your spaces, projects and chats all stay. You can add All spaces back from + at the bottom.", confirm: "Remove" };
 
 /** What the app holds of them, as the list frames carry it. `inbox`: All spaces, called the Inbox once; none from an older daemon. */
 export type SpacesHeld = {

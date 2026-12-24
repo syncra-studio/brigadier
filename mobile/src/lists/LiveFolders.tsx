@@ -5,7 +5,7 @@ import { AppState, Linking, Pressable, Text, View } from "react-native";
 import { byUrgency, inTrouble, LOOK_MS, type LivePull, normPullRef, PULL_FILTERS, PULL_PREFS, pullBadge, pullReadKey, pullReads, type PullTone, type SeenPull, staleWords } from "../../../app/shared/live-folders";
 import { folderPulls, isPullsFiltered, pullChats, pullCommands, pullCountText, pullsAbout, pullsLines, pullsStand, type RepoScope, seenPull } from "../../../app/shared/live-pulls";
 import type { PullRequest } from "../../../app/shared/pull-requests";
-import type { Live, PullFolderPrefs, SpaceCommand } from "../../../app/shared/spaces";
+import { ALL_SPACES, type Live, type PullFolderPrefs, type SpaceCommand } from "../../../app/shared/spaces";
 import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
 import { store } from "../../../app/shared/store";
 import { HandRaised, PR_LOOK, SidebarSpinner, Warning } from "../../../app/ui/src/icons";
@@ -21,8 +21,8 @@ import type { Choice } from "./actions";
 import { Held, Rolled, st } from "./rows";
 import { change } from "./spaces";
 
-/** Where a folder's filter and dismissed are kept: its computer, and its own id or its space's ("all": the Inbox's). */
-export type PullsAt = { mac: string; id: string; space: string | null };
+/** Where a folder's filter and dismissed are kept: its computer, and its own id or its space's. */
+export type PullsAt = { mac: string; id: string; space: string };
 export type ListedPull = LivePull & { at: PullsAt; chat?: Listed };
 /** A quiet line under a folder's pull requests; `press`, where it loads more or reads again. */
 export type PullsQuiet = { key: string; words: string; press?: () => void };
@@ -90,7 +90,7 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
 
   const { reads, queryOf } = useMemo(() => {
     const prefsOf = (at: PullsAt) => pullPrefs[at.mac]?.[at.id] ?? PULL_PREFS;
-    const inside = (at: PullsAt, key: string) => at.space === null || key === `${at.mac}:${at.space}`;
+    const inside = (at: PullsAt, key: string) => key === `${at.mac}:${at.space}`;
     const places = new Map(projects.map((each) => [`${each.mac}:${each.id}`, spaceKeyOfProject(each)]));
     const aboutOf = (at: PullsAt) => pullsAbout(prefsOf(at), about.get()[at.mac], (id) => inside(at, places.get(`${at.mac}:${id}`) ?? ""));
     const queryOf = (at: PullsAt) => aboutOf(at).query;
@@ -125,8 +125,8 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
     return { reads, queryOf };
   }, [rev, rows, projects, folders, pullPrefs, spaceKeyOfRow, spaceKeyOfProject]);
 
-  const kept = folders.filter((each) => each.live?.kind === "pulls" && `${each.mac}:${each.space}` === slide).map(keptAt);
-  const auto = slideSpace?.hidden_live?.includes("pulls") ? [] : reads.auto(autoAt(slideSpace, [...macs]));
+  const kept = folders.filter((each) => each.live?.kind === "pulls" && (slideSpace?.id === ALL_SPACES || `${each.mac}:${each.space}` === slide)).map(keptAt);
+  const auto = slideSpace?.hidden_live?.includes("pulls") ? [] : reads.auto(autoAt(slideSpace));
   // One you changed that has some again is as any other: it goes once they're done.
   const some = auto.filter((at) => touched.get().has(keyOf(at)) && reads.pulls([at]).pulls.length).map(keyOf).join();
   useEffect(() => {
@@ -148,8 +148,8 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
   return reads;
 }
 
-/** Where a slide's own Pull requests folder is kept: its space's, or the Inbox's on every computer. */
-export const autoAt = (space: ListedSpace | null, macs: string[]): PullsAt[] => (space ? [{ mac: space.mac, id: space.id, space: space.id }] : macs.map((mac) => ({ mac, id: ALL, space: null })));
+/** Where a slide's own Pull requests folder is kept, its space's: All spaces has none of its own. */
+export const autoAt = (space: ListedSpace | null): PullsAt[] => (space && space.id !== ALL_SPACES ? [{ mac: space.mac, id: space.id, space: space.id }] : []);
 export const keptAt = (folder: ListedFolder): PullsAt => ({ mac: folder.mac, id: folder.id, space: folder.space });
 
 const pulls = (at: PullsAt, command: SpaceCommand, fail: string) => {
