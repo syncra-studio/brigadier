@@ -54,6 +54,7 @@ const LiveFrame = memo(function LiveFrame({
   }
   return (
     <Image
+      key={frame.generation}
       style={[StyleSheet.absoluteFill, closed && styles.dim]}
       resizeMode="contain"
       source={{ uri: `data:image/jpeg;base64,${frame.d}` }}
@@ -118,7 +119,11 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
 
   const receive = (reply: Frame, gen: number) => {
     if (!connected() || !active.current || gen !== generation.current) return;
-    if (!reply.ok) return void (active.current = false, setError(refusal(reply)), setHeld(false));
+    if (!reply.ok) {
+      stop();
+      setError(refusal(reply));
+      return;
+    }
     const firstOfGen = seq.current === -1;
     seq.current = reply.seq;
     if (firstOfGen && mutedRef.current) {
@@ -143,7 +148,7 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
   const ack = (n: number, gen: number) => {
     if (!connected() || !active.current || generation.current !== gen) return;
     try { link.request({ op: "frame_ack", tab, seq: n }, (reply) => receive(reply, gen), 60_000); }
-    catch { active.current = false; setError("Not connected to your computer"); }
+    catch { stop(); setError("Not connected to your computer"); }
   };
   const stop = () => {
     const watching = active.current;
@@ -162,12 +167,12 @@ export function Live({ id, tab, onBack, onClose }: { id: string; tab: string; on
     handing.current = false;
     setBusy(false);
     seq.current = loaded.current = -1;
-    // An identical JPEG after reconnect does not fire Image.onLoad a second time.
+    drawn.current = null;
     resetText();
     setError(null);
     setHeld(false);
     try { link.request({ op: "run", args: ["screen", id, tab, "watch"] }, (reply) => receive(reply, gen), 60_000); }
-    catch { active.current = false; setError("Not connected to your computer"); }
+    catch { stop(); setError("Not connected to your computer"); }
   };
   useEffect(() => {
     if (stream < 0 || closed) return;

@@ -108,9 +108,11 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
           onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}
         />
       ) : null}
-      {shown && !ready && !failed && !picture && url.startsWith("mockup://") && <Text style={s.quiet}>Loading design…</Text>}
+      {shown && !ready && !failed && url.startsWith("mockup://") && (
+        <View pointerEvents="none" style={s.notice}><Text style={s.quiet}>{html ? "Opening design…" : "Loading design…"}</Text></View>
+      )}
       {failed && !onBroken ? (
-        <View accessibilityRole="alert" style={s.broken}>
+        <View accessibilityRole="alert" style={s.notice}>
           <Text style={s.quiet}>This design didn’t open</Text>
           <Pressable accessibilityRole="button" hitSlop={12} onPress={onAgain}><Text style={s.again}>Try again</Text></Pressable>
         </View>
@@ -123,7 +125,7 @@ const s = StyleSheet.create({
   // A page says its height rounded up: the pixel under its last line stays out of sight.
   page: { position: "absolute", top: 0, left: 0, right: 0, bottom: -1 },
   hidden: { opacity: 0 },
-  broken: { position: "absolute", bottom: space(4), alignSelf: "center", flexDirection: "row", alignItems: "center", gap: space(2), height: space(9), paddingHorizontal: space(3.5), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.border, backgroundColor: color.card, boxShadow: shadow.raised },
+  notice: { position: "absolute", bottom: space(4), alignSelf: "center", flexDirection: "row", alignItems: "center", gap: space(2), height: space(9), paddingHorizontal: space(3.5), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.border, backgroundColor: color.card, boxShadow: shadow.raised },
   quiet: { ...text.label, color: color.mutedForeground },
   again: { ...text.label, color: color.link },
 });

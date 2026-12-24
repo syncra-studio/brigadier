@@ -116,7 +116,7 @@ export const ThreadImage = memo(function ThreadImage({
   fit,
   ...picture
 }: Picture & { style: StyleProp<ImageStyle>; whole?: boolean; fit?: boolean; set?: readonly Picture[] }) {
-  const { uri, from, failed, retry } = usePicture(picture);
+  const { uri, from, failed, retry, ready } = usePicture(picture);
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false);
   const [shape, setShape] = useState(() => shapes.get(picture.attachment) ?? null);
@@ -135,6 +135,7 @@ export const ThreadImage = memo(function ThreadImage({
     return (
       <View accessibilityRole="image" accessibilityLabel={picture.label} style={[style as object, vs.placeholder]}>
         <ActivityIndicator size="small" color={color.mutedForeground} />
+        {whole && <Text style={vs.retryHint}>{ready ? "Loading picture…" : "Connecting to your computer…"}</Text>}
       </View>
     );
   }

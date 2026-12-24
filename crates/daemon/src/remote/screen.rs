@@ -139,8 +139,12 @@ pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String>
             .map(|st| st.device.clone())
             .unwrap_or_default();
         if s.streams.iter().any(|(other, st)| {
-            *other != id && st.device != device && st.screen.as_ref()
-                .is_some_and(|g| g.tab == tab && live(s, *other, &g.token))
+            *other != id
+                && st.device != device
+                && st
+                    .screen
+                    .as_ref()
+                    .is_some_and(|g| g.tab == tab && live(s, *other, &g.token))
         }) {
             return fail(s, id, &re, "This tab is open on another phone.");
         }
@@ -440,7 +444,14 @@ fn pump(
 }
 
 /// Long-polls non-silent PCM16 chunks from the desktop tab and pushes them to the watching phone.
-fn audio_pump(id: u32, owner: String, tab: String, token: String, alive: Arc<AtomicBool>, relay: bool) {
+fn audio_pump(
+    id: u32,
+    owner: String,
+    tab: String,
+    token: String,
+    alive: Arc<AtomicBool>,
+    relay: bool,
+) {
     let here = || alive.load(Ordering::Relaxed);
     let op = json!({"op": "screen_audio", "tab": tab, "token": token});
     while here() {
@@ -459,10 +470,11 @@ fn audio_pump(id: u32, owner: String, tab: String, token: String, alive: Arc<Ato
             break;
         }
         // No stale sound bursts, and no more sound while a picture is backed up.
-        if relay && (pcm.len() > 6_000 || s.streams[&id].screen.as_ref().and_then(|g| g.sent)
-            .is_some_and(|sent| sent.elapsed() > Duration::from_millis(400)))
-        {
-            continue;
+        if relay {
+            let sent = s.streams[&id].screen.as_ref().and_then(|g| g.sent);
+            if pcm.len() > 6_000 || sent.is_some_and(|at| at.elapsed() > Duration::from_millis(400)) {
+                continue;
+            }
         }
         let push =
             json!({"screenAudio": tab, "pcm": pcm, "rate": chunk["rate"], "ch": chunk["ch"]});

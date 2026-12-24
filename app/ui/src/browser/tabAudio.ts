@@ -126,7 +126,7 @@ async function beginStream(cap: Capture): Promise<void> {
         const s = Math.max(-1, Math.min(1, input[i]!));
         pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
       }
-      if (cap.chunks.length >= MAX_CHUNKS) cap.chunks.shift();
+      if (cap.chunks.length >= (cap.rate === RELAY_RATE ? 1 : MAX_CHUNKS)) cap.chunks.shift();
       cap.chunks.push(pcm);
       flushWaiter(cap);
     };

@@ -122,7 +122,7 @@ fn unlinked(data: &Path, path: &Path) -> bool {
     }) && fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
-fn piece(path: &PathBuf, offset: u64, most: u64, limit: u64) -> std::io::Result<(u64, Vec<u8>)> {
+fn piece(path: &Path, offset: u64, most: u64, limit: u64) -> std::io::Result<(u64, Vec<u8>)> {
     // Its last part a link swapped in since the check: not opened (a note's chat writes there).
     let mut options = fs::OpenOptions::new();
     options.read(true);

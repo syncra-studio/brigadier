@@ -165,14 +165,19 @@ thread_local! {
 /// Skip a burst before it enters the ordered stream. After skipping even one H.264
 /// frame, resume only at a keyframe. A screen that stopped moving needs one too.
 pub(super) fn pass(stream: &super::link::Stream, frame: &Value) -> bool {
-    let (Some(id), Some(n)) = (frame["sim"].as_str(), stream.bridge_n()) else { return true };
+    let (Some(id), Some(n)) = (frame["sim"].as_str(), stream.bridge_n()) else {
+        return true;
+    };
     if frame["ev"] != "frame" {
         return true;
     }
     let now = Instant::now();
     VIDEO.with_borrow_mut(|views| {
         views.retain(|_, v| now.saturating_duration_since(v.paid) < Duration::from_secs(30));
-        let v = views.entry(id.to_owned()).or_insert(Video { paid: now, recovery: None });
+        let v = views.entry(id.to_owned()).or_insert(Video {
+            paid: now,
+            recovery: None,
+        });
         let whole = frame["key"] == true || frame["codec"] == "png";
         let waiting = v.recovery.is_some();
         if waiting && (now < v.paid || (!whole && now < v.paid + Duration::from_secs(2))) {

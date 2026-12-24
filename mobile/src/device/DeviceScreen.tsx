@@ -56,6 +56,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const watchStream = useRef(-1);
   const [attempt, setAttempt] = useState(0);
   const retried = useRef(false);
+  const previous = useRef("");
   const earlyPushes = useRef<Map<string, SimPush[]>>(new Map());
   const keyframeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const boxRef = useRef(box);
@@ -176,12 +177,13 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
         setError(String(reply.error ?? "Couldn't stream device"));
         return;
       }
+      previous.current = dev;
       watchRef.current = reply.watch;
       setWatchId(reply.watch);
       if (reply.platform === "android" || reply.platform === "ios") setPlatform(reply.platform);
       const queued = earlyPushes.current.get(reply.watch);
       earlyPushes.current.clear();
-      if (queued) for (const item of queued) applyPush(item);
+      if (queued) for (const item of queued) { applyPush(item); if (item.ev === "ended") return; }
       if (!frameRef.current) {
         try { send({ op: "sim_input", watch: reply.watch, keyframe: true }); } catch {}
         keyframeTimer.current = setTimeout(() => {
@@ -196,11 +198,11 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   }, [id, project, stream, pausedStream, stopWatch, applyPush]);
 
   useEffect(() => {
-    if (stream < 0) {
+    if (stream < 0 && !booting) {
       setError(null);
       setDevState({ kind: "reconnecting" });
     } else if (deviceId && !pausedStream && booting !== deviceId) {
-      void startWatch(deviceId, retried.current);
+      void startWatch(deviceId, retried.current || previous.current === deviceId);
     }
     return stopWatch;
   }, [stream, deviceId, pausedStream, booting, attempt, startWatch, stopWatch]);
@@ -282,7 +284,8 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
     dragging.current.multi = [a, b];
     sendInput({ touches: [a, b].map(({ x, y }, i) => ({ id: i + 1, x, y, down: true })) });
   };
-  const pan = useMemo(() => PanResponder.create({
+  const pan = useMemo(() =>
+    PanResponder.create({
       onStartShouldSetPanResponder: () => Boolean(watchRef.current && frameRef.current),
       onMoveShouldSetPanResponder: () => Boolean(watchRef.current && frameRef.current),
       onPanResponderGrant: (e) => {
@@ -320,6 +323,8 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
   const bootDevice = async (dev: Listed) => {
     void Haptics.selectionAsync();
     if (dev.id === deviceId && dev.booted && watchRef.current) { setPickerOpen(false); setPausedStream(false); return; }
+    retried.current = false;
+    previous.current = "";
     setFrameDim(null); setDeviceId(dev.id); setPlatform(dev.platform); setPickerOpen(false); setPausedStream(false);
     if (dev.booted) setBooting(""); else boot(dev.id);
   };
@@ -336,7 +341,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
       void loadDevices();
     }, () => mounted.current && setError("Not connected to your computer"));
   };
-  const retry = () => (devState.kind === "off" || booting === deviceId ? boot(deviceId) : void startWatch(deviceId, true));
+  const retry = () => (devState.kind === "off" || booting === deviceId || devices?.find((d) => d.id === deviceId)?.booted === false ? boot(deviceId) : void startWatch(deviceId));
 
   const activeDevice = devices?.find((d) => d.id === deviceId);
   const title = activeDevice?.name ?? (deviceId || W.devices);

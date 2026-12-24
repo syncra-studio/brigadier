@@ -190,7 +190,9 @@ pub(super) fn request(
     if req["op"] == "attachment" {
         let stream = s.streams.get_mut(&id).ok_or("gone")?;
         let piece = super::files::piece_size(id & super::gateway::TOP != 0);
-        stream.pieces.retain(|at| at.elapsed() < std::time::Duration::from_secs(60));
+        stream
+            .pieces
+            .retain(|at| at.elapsed() < std::time::Duration::from_secs(60));
         if stream.pieces.len() >= (PIECES / piece) as usize {
             let busy = serde_json::json!({"re": req["id"], "ok": false, "error": "busy"});
             return link::reply(s, id, &busy).map_err(|e| e.to_string());

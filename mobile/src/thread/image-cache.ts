@@ -117,13 +117,13 @@ export function imageUri(owner: string, attachment: string, mime = "image/png", 
       if (stream !== link.streamNow()) {
         ahead = undefined;
         length = 0;
+        // A viewed file may have been replaced under its path while disconnected.
+        if (/^v[0-9a-f]{16}$/.test(attachment) || attachment.includes(".images/")) {
+          offset = 0;
+          size = undefined;
+        }
+        stream = link.streamNow();
       }
-      // A viewed file may have been replaced under its path while disconnected.
-      if (stream !== link.streamNow() && (/^v[0-9a-f]{16}$/.test(attachment) || attachment.includes(".images/"))) {
-        offset = 0;
-        size = undefined;
-      }
-      stream = link.streamNow();
       const current: Promise<Frame> = ahead?.offset === offset ? ahead.reply : piece(link, owner, attachment, offset, stream);
       // Learn the piece size from this Mac before overlapping one round trip.
       const after: number = offset + length;
