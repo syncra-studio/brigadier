@@ -52,7 +52,7 @@ export function AnsweredCard({ ref, title, rows, answer, onRetry, onEdit }: {
     );
   }
   return (
-    <div {...group} className="flex w-full max-w-card-narrow min-w-0 flex-col gap-2 rounded-settings border border-divider px-4 py-3 text-sm outline-none">
+    <div {...group} className="@container flex w-full min-w-0 flex-col gap-2 rounded-settings border border-divider px-4 py-3 text-sm outline-none">
       <div className="flex items-start gap-2">
         {mark}
         <h3 className="min-w-0 flex-1 font-medium wrap-anywhere">{title}</h3>
@@ -61,7 +61,7 @@ export function AnsweredCard({ ref, title, rows, answer, onRetry, onEdit }: {
         </p>
       </div>
       {rows.length > 0 && (
-        <dl className="flex min-w-0 flex-col gap-1 ps-6">
+        <dl className="grid min-w-0 gap-x-8 gap-y-1 ps-6 @card-narrow:grid-cols-2">
           {rows.map(({ label, value }, row) => (
             <div key={row} className={cx("flex min-w-0", isLong(value) ? "flex-col" : "items-baseline justify-between gap-6")}>
               <dt className="min-w-0 text-muted-foreground wrap-anywhere">{label}</dt>

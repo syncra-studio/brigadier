@@ -6,24 +6,24 @@ data-snap row; one inside a <button> does what the button does.
 
 First look at the pictures: how many, what shape, what the user wants from them. Then lay them out for that:
 
-- Browse many: small ones, so a few glances hold them all. Rows of data-snap="3.3" or "4.4", one for each named group,
-  read better than one long row or one long grid. Without groups, a dense grid of the same shape, three to five to a row.
-  Show all of them; over about 40, ask first what to leave out.
-- Compare a few closely: each big, at the same size, one press from the next. One large at a time in a data-snap="1" row
-  with the small ones under it as tabs, or two side by side.
+- Browse many: small ones in the shape most of them have, all in one place, so a glance holds most of them. Up to eight: a .grid. More: one row
+  of data-snap with data-rows, such as "6.3" and 2 for a dozen and more. The rest is a swipe to the side, and the full view shows them all.
+  Groups: a row of tabs over it that scrolls to each, or the group's name in the caption. Never one row under another for
+  each group, never a long page of them. Show all; over about 40, ask first what to leave out.
+- Compare a few closely: at the same size, one press from the next. One at a time in a data-snap="1" row, at most 220 px
+  high, with small ones as tabs under it, or two side by side.
 - Tell a story or show one place: one large, the rest small beside it, in a grid of your own (grid-row: span 2).
-- Choose: a form (--ask; brigadier draw help forms), with class="full". Each picture, its radio and its words are one part: a
-  press on the control or the words chooses, a press on the picture opens it. All in the same box, whatever their shapes
-  (one aspect-ratio, object-fit: contain, a var(--color-fill) ground), so none wins by its size and the words line up. Two
-  side by side; more in one data-snap="2.2" row, or "1.4" when small things decide, so the form stays short and none is left
-  alone on a line. Say in a word or two how each differs, and name the one you would take.
+- Choose: a form (--ask; brigadier draw help forms). Each option is <label class="choice"><img …><input type="radio" …><span>
+  <b>Name</b><small>how it differs, in a few words</small></span></label>, all in one <fieldset>, so they stand side by side
+  and are equally high. The same aspect-ratio for all, object-fit: contain and a var(--color-fill) ground, so none wins by its
+  size. A press on the picture opens it, on the words chooses. Name the one you would take.
 
 Look
-- Screenshots and art whole: object-fit: contain, or their own shape. Photos may be cropped to one shape: aspect-ratio: 4 / 3
-  and object-fit: cover, so rows line up.
+- A few screenshots or pieces of art: whole, object-fit: contain or their own shape. Photos, and many of anything: one shape,
+  the one most of them have, with object-fit: cover, so rows line up with no bars beside a picture.
 - One row, one shape: a wide one among square ones is cropped like them, so none looks lost. The large view shows it whole.
-- Always give an aspect-ratio (or width and height), so nothing jumps while they load. Words under a picture: a name and
-  at most one short line, in <figcaption>. The picture leads.
+- Always give an aspect-ratio (or width and height), so nothing jumps while they load. Words under a picture: a name in
+  <figcaption>, or none when there are many; the large view shows it.
 - alt is the picture's name: the app shows it in the large view.
 
 Files
@@ -31,11 +31,10 @@ Files
   for thirty or more, together under 2.8 MB. loading="lazy" on all past the first ten.
   On a Mac without cwebp: sips -s format jpeg -s formatOptions 70 -Z 800 in.png --out out.jpg
 
-A set to browse, in groups:
+Many to browse:
 
-  <h3>Coast</h3>
-  <div data-snap="3.3" aria-label="Coast">
-    <figure><img src="data:…" alt="Dawn at the pier" style="width: 100%; aspect-ratio: 4 / 3; object-fit: cover"><figcaption>Dawn at the pier</figcaption></figure>
+  <div data-snap="6.3" data-rows="2" aria-label="Wallpapers">
+    <figure><img src="data:…" alt="Dawn at the pier" style="width: 100%; aspect-ratio: 1; object-fit: cover"></figure>
     …
   </div>
 

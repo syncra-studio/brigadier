@@ -22,8 +22,7 @@ export type DrawPicture = { name: string; url: string };
 
 export type FromPage =
   | { type: "ready" }
-  /** `wide`: it asks for the reply's whole width. */
-  | { type: "height"; px: number; wide: boolean }
+  | { type: "height"; px: number }
   | { type: "values"; values: DrawValue[]; valid: boolean }
   | { type: "ask"; text: string }
   | { type: "error"; message: string }
@@ -34,7 +33,7 @@ export type FromPage =
   /** Esc, pressed in the page and of no use to it: all it does is close its own large view. */
   | { type: "escape" };
 /** `pictures`: the app can show one larger. */
-export type ToPage = { type: "init"; state: string | null; theme: DrawTheme; pictures?: boolean } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" };
+export type ToPage = { type: "init"; state: string | null; theme: DrawTheme; pictures?: boolean } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" } | { type: "full"; on: boolean };
 
 const STATE_BYTES = 16 * 1024;
 const MAX_HEIGHT = 20_000;
@@ -73,7 +72,7 @@ export function fromPage(data: unknown): FromPage | null {
     case "ready":
       return { type: "ready" };
     case "height":
-      return typeof said.px === "number" && said.px >= 0 && Number.isFinite(said.px) ? { type: "height", px: Math.min(Math.ceil(said.px), MAX_HEIGHT), wide: said.wide === true } : null;
+      return typeof said.px === "number" && said.px >= 0 && Number.isFinite(said.px) ? { type: "height", px: Math.min(Math.ceil(said.px), MAX_HEIGHT) } : null;
     case "values": {
       const values = valuesOf(said.values);
       return values && typeof said.valid === "boolean" ? { type: "values", values, valid: said.valid } : null;
@@ -104,7 +103,7 @@ export const drawFailedArgs = (session: string, drawing: string, rev: number, er
 export const DRAW_WORDS = {
   drawing: (title: string, again: boolean) => `Drawing ${title}${again ? " again" : ""}`,
   making: "Drawing…",
-  large: "Open large",
+  large: "Full view",
   close: "Close",
   failed: "The drawing didn’t work this time.",
   /** What Try again says to the agent, as the user's message. */
