@@ -98,6 +98,8 @@ export function Workers({ id, agent: first, worker: peek, onClose }: { id: strin
   const agents = useAgents(id);
   const [agent, setAgent] = useState(first);
   const [open, setOpen] = useState(peek);
+  // A tap on a worker's page asks this same sheet for one of its own workers or subagents.
+  useLayoutEffect(() => (setAgent(first), setOpen(peek)), [id, first, peek]);
   const { busy, error, act } = useAct(id);
   const shown = agents.find((each) => each.id === agent);
   if (shown) return <Subagent item={shown} onBack={() => setAgent(undefined)} onClose={onClose} />;
