@@ -2,6 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { REACH_WORDS } from "../../../app/shared/away";
 import { codeWords, CONNECTION_WORDS } from "../../../app/shared/words";
 import { ChevronLeft, Copy } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -11,7 +12,7 @@ import { Bar, BAR, Round, useEdges } from "./art";
 import { st } from "./Connect";
 import { readCode } from "./pair";
 
-/** Enter code: the 16 characters under the computer's QR, typed or pasted; all 16 in, it connects by itself. */
+/** Enter code: the 16 characters the computer shows in its QR's place, typed or pasted; all 16 in, it connects by itself. */
 /** `paused`: a pairing card is over it, so its white Connect doesn't shine through the glass [D185]. */
 export function Code({ onCode, onBack, paused }: { onCode: (code: string) => void; onBack: () => void; paused?: boolean }) {
   const [typed, setTyped] = useState("");
@@ -26,7 +27,7 @@ export function Code({ onCode, onBack, paused }: { onCode: (code: string) => voi
     <View style={st.fill}>
       <Bar left={<Round Icon={ChevronLeft} label="Back" onPress={onBack} />} title={CONNECTION_WORDS.enterCode} />
       <ScrollView contentContainerStyle={[st.page, { paddingTop: top + BAR + space(8) }]} keyboardShouldPersistTaps="handled">
-        <Text style={st.line}>Type the 16 characters under the code on your computer.</Text>
+        <Text style={st.line}>{REACH_WORDS.codeWhere}</Text>
         <Input
           label="Code"
           value={typed}

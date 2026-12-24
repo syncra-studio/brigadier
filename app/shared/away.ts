@@ -119,6 +119,8 @@ export const REACH_WORDS = {
   newCode: "New code",
   cantScan: "Can't scan? Enter a code",
   showQr: "Show QR code",
+  /** On the phone: where the computer shows the characters it asks for. */
+  codeWhere: "On your computer, click “Can't scan? Enter a code” under the QR code, and type the 16 characters it shows.",
   typeTitle: "Enter the pairing code",
   typeLine: "On your iPhone, tap Enter code and type this.",
   reused: "This code was already used, so a new one was made. Scan the new one.",
