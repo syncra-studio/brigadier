@@ -196,7 +196,7 @@ function NoteList({ id, ids, badges, templates, into, onOpen }: { id: string; id
   return (
     <>
       <View style={st.bar}>
-        <Input label={NOTE_WORDS.search} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} style={st.grow} />
+        <Input label={NOTE_WORDS.search} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} onChange={setQuery} style={st.grow} />
         <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} accessibilityState={{ disabled: !ids?.length }} disabled={!ids?.length} onPress={create} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
           <Plus width={20} height={20} color={ids?.length ? color.link : color.faintForeground} />
         </Pressable>

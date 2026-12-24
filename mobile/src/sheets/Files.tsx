@@ -153,7 +153,7 @@ function ProjectFiles({ id, pk, again: [tick, retry], listing: { list, error }, 
   const names = folder ? [...folder.folders.keys()] : [];
   return (
     <>
-      <Input label="Filter files" placeholder={FILES_WORDS.filter} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
+      <Input label="Filter files" placeholder={FILES_WORDS.filter} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
       {searching && <Spinning words="Searching files…" />}
       {found && "error" in found ? (
         <ErrorState summary={`Couldn't search the files: ${found.error}`} onRetry={retry} />

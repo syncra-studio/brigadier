@@ -22,7 +22,7 @@ export function CommandList({ kind, commands, onPick }: { kind: keyof typeof KIN
   const order = [...sections.keys()].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
   return (
     <>
-      <SearchField value={query} onChange={setQuery} placeholder={`Search ${KIND_HEADINGS[kind].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())}`} />
+      <SearchField onChange={setQuery} placeholder={`Search ${KIND_HEADINGS[kind].replace(/^[A-Z][a-z]/, (start) => start.toLowerCase())}`} />
       {shown.length === 0 ? <None query={q} /> : null}
       {order.map((plugin) => (
         <View key={plugin} style={st.section}>
@@ -45,18 +45,18 @@ export function ChatList({ chats, onPick }: { chats: readonly Mention[]; onPick:
   const shown = q ? chats.filter((chat) => fuzzyMatch(chat.label, q)) : chats;
   return (
     <>
-      <SearchField value={query} onChange={setQuery} placeholder="Search chats" />
+      <SearchField onChange={setQuery} placeholder="Search chats" />
       {shown.length === 0 ? <None query={q} /> : <Card>{shown.map((chat) => <ListRow key={chat.id} icon={<MentionSymbol item={chat} />} title={chat.label} line={chat.hint ?? chat.detail} onPress={() => onPick(chat)} />)}</Card>}
     </>
   );
 }
 
-/** iOS's search field: a grey capsule, the magnifier, ✕ to clear. */
-function SearchField({ value, onChange, placeholder }: { value: string; onChange: (text: string) => void; placeholder: string }) {
+/** iOS's search field: a grey capsule, the magnifier, ✕ to clear. It keeps its own text, as handing it back swaps letters typed fast. */
+function SearchField({ onChange, placeholder }: { onChange: (text: string) => void; placeholder: string }) {
   return (
     <View style={st.search}>
       <Search width={17} height={17} color={color.mutedForeground} />
-      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={color.placeholder} accessibilityLabel={placeholder} autoCorrect={false} autoCapitalize="none" spellCheck={false} returnKeyType="search" clearButtonMode="while-editing" style={st.field} />
+      <TextInput onChangeText={onChange} placeholder={placeholder} placeholderTextColor={color.placeholder} accessibilityLabel={placeholder} autoCorrect={false} autoCapitalize="none" spellCheck={false} returnKeyType="search" clearButtonMode="while-editing" style={st.field} />
     </View>
   );
 }
