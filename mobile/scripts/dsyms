@@ -1,0 +1,30 @@
+#!/bin/sh
+# Adds the crash report symbols (dSYMs) the ready-made frameworks leave out of an archive. Run between Archive and
+# Upload: mobile/scripts/dsyms <path to .xcarchive>. Needs mobile/node_modules as the archive was built from.
+set -e
+archive=$(cd "$1" && pwd)
+cd "$(dirname "$0")/../node_modules"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/dsyms.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+maven=https://repo1.maven.org/maven2/com/facebook
+rn=$(node -p 'require("./react-native/package.json").version')
+hermes=$(sed -n 's/^HERMES_VERSION_NAME=//p' react-native/sdks/hermes-engine/version.properties)
+get() { mkdir "$tmp/$1"; curl -fsSL "$maven/$2" | tar -xz -C "$tmp/$1"; }
+get core "react/react-native-artifacts/$rn/react-native-artifacts-$rn-reactnative-core-dSYM-release.tar.gz"
+get deps "react/react-native-artifacts/$rn/react-native-artifacts-$rn-reactnative-dependencies-dSYM-release.tar.gz"
+get hermes "hermes/hermes-ios/$hermes/hermes-ios-$hermes-hermes-framework-dSYM-release.tar.gz"
+mkdir "$tmp/expo"
+for t in expo-*/prebuilds/output/release/xcframeworks/*.tar.gz; do tar -xzf "$t" -C "$tmp/expo"; done
+ids() { dwarfdump --uuid "$1" | awk '{print $2}' | sort; }
+for f in "$archive"/Products/Applications/*.app/Frameworks/*.framework; do
+  name=$(basename "$f" .framework)
+  to="$archive/dSYMs/$name.framework.dSYM"
+  [ -d "$to" ] && continue
+  id=$(ids "$f/$name")
+  find "$tmp" expo-*/prebuilds/spm-deps -type d -name "$name.framework.dSYM" >"$tmp/found"
+  while read -r d; do
+    if [ "$(ids "$d")" = "$id" ]; then cp -R "$d" "$to"; break; fi
+  done <"$tmp/found"
+  if [ -d "$to" ]; then echo "added $name"; else echo "no symbols found for $name" >&2; missing=1; fi
+done
+[ -z "$missing" ]

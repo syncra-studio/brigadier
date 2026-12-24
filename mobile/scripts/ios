@@ -1,7 +1,8 @@
 #!/bin/sh
 # Makes ios/ from app.json and the native module, ready to open in Xcode; needs Node and CocoaPods. Build and upload [D68]:
 # 1. mobile/scripts/ios, then open mobile/ios/Brigadier.xcworkspace.
-# 2. Product › Archive with team SYNCRA, SRL (not Personal Team), then Distribute App › App Store Connect › Upload
+# 2. Product › Archive with team SYNCRA, SRL (not Personal Team), then mobile/scripts/dsyms <the .xcarchive>, so crash
+#    reports can be read inside the ready-made frameworks, then Distribute App › App Store Connect › Upload
 #    (not TestFlight Internal Only: App Review refuses those builds; this one reaches TestFlight too).
 # 3. Raise ios.buildNumber in app.json for each upload.
 # Before every upload check that the app links no encryption library other than Apple's (no OpenSSL, BoringSSL,
