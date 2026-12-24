@@ -117,26 +117,22 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
         {problem ? null : <TopFade top={top} head={head} bg={bg} />}
         {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
         {status !== "missing" && (
-          <Sticky style={[styles.float, styles.foot]} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
-            <View style={styles.fill}>
-              {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
-              {find && session && <FindBar id={id} pk={pk} />}
-              <View style={find ? { display: "none" } : undefined}>
-                <DrawBoundary summary="The composer couldn’t be shown">
-                  <Composer key={key} id={id} onHeight={find ? undefined : measured} />
-                </DrawBoundary>
-              </View>
-            </View>
-            {/* Beside the composer, not over the rows: there it would cover what's typed in or pressed. Find has its own way on. */}
+          <Sticky style={styles.float} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
+            {/* Over the composer, in the middle, outside its measured height so the rows don't move. Find has its own way on. */}
             {jump && !find && (
-              <SafeAreaView edges={{ bottom: "maximum" }} style={styles.jump}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={() => (haptic.soft(), jump())}>
-                  <Glass interactive style={styles.round}>
-                    <ArrowDown width={17} height={17} color={color.foreground} />
-                  </Glass>
-                </Pressable>
-              </SafeAreaView>
+              <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" hitSlop={4} style={styles.jump} onPress={() => (haptic.soft(), jump())}>
+                <Glass interactive style={styles.round}>
+                  <ArrowDown width={17} height={17} color={color.foreground} />
+                </Glass>
+              </Pressable>
             )}
+            {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
+            {find && session && <FindBar id={id} pk={pk} />}
+            <View style={find ? { display: "none" } : undefined}>
+              <DrawBoundary summary="The composer couldn’t be shown">
+                <Composer key={key} id={id} onHeight={find ? undefined : measured} />
+              </DrawBoundary>
+            </View>
           </Sticky>
         )}
         {/* A sheet that throws leaves the thread standing (it draws nothing of its own while shut). */}
@@ -478,10 +474,8 @@ const styles = StyleSheet.create({
   // A wrapper with no colour of its own, so Fabric flattens it and the list stays the screen's first native view [D91].
   fill: { flex: 1 },
   float: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  foot: { flexDirection: "row", alignItems: "flex-end" },
-  // The composer's own side and foot (its `column`), 8 from it, and as tall as it is at rest.
-  jump: { marginLeft: -space(1), paddingRight: space(3), paddingBottom: space(2) },
-  round: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  jump: { position: "absolute", bottom: "100%", alignSelf: "center" },
+  round: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // The desktop's COLUMN, px-4. Each row's gap is above it (Row.tsx).
   content: { paddingHorizontal: space(4), paddingTop: space(8) },
   // The list's: the thread's pb-8 under the newest row, filling the list so a short chat sits at the bottom.

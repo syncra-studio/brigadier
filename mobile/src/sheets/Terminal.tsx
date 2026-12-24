@@ -116,7 +116,7 @@ function screenOf(t: Term, cursor: boolean): Run[][] {
     for (let x = 0; line && x < t.cols; x++) {
       if (!line.getCell(x, cell) || cell.getWidth() === 0) continue;
       let [fg, bg] = [paint(cell, true), paint(cell, false)];
-      if (Boolean(cell.isInverse()) !== (onCursorRow && x === buffer.cursorX)) [fg, bg] = [bg ?? color.terminalBackground, fg ?? color.terminalForeground];
+      if (Boolean(cell.isInverse()) !== (onCursorRow && x === buffer.cursorX)) [fg, bg] = [bg ?? color.background, fg ?? color.foreground];
       const bold = Boolean(cell.isBold());
       const italic = Boolean(cell.isItalic());
       const underline = Boolean(cell.isUnderline());
@@ -437,7 +437,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
 }
 
 const st = StyleSheet.create({
-  page: { flex: 1, backgroundColor: color.terminalBackground },
+  page: { flex: 1, backgroundColor: color.background },
   fill: { flex: 1 },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space(3), paddingVertical: space(2), gap: space(2) },
   barRight: { flexDirection: "row", alignItems: "center", gap: space(1.5) },
@@ -446,10 +446,10 @@ const st = StyleSheet.create({
   titleWrap: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   title: { fontSize: 16, fontWeight: fontWeight.semibold, color: color.foreground, flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  viewport: { flex: 1, backgroundColor: color.terminalBackground },
+  viewport: { flex: 1, backgroundColor: color.background },
   hContent: { flexGrow: 1 },
   lines: { padding: space(3), minHeight: 200 },
-  line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.terminalForeground },
+  line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.foreground },
   over: { position: "absolute", top: space(6), alignSelf: "center" },
   padH: { paddingHorizontal: space(3), paddingBottom: space(1) },
   exitedBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space(4), paddingVertical: space(2), borderTopWidth: 1, borderTopColor: color.border },
