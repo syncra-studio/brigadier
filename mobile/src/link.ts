@@ -75,7 +75,7 @@ function make(pk: string) {
   let received = 0;
   let heartbeat = 0;
   let checking = false;
-  let pending = 0;
+  const pending = new Set<number>();
   // The stream the screens show as live: the open one, or the one that ended while hushed until it comes back.
   let shown = -1;
   // The stream signed in on (`settle`), and who waits for one (`ready`).
@@ -181,11 +181,11 @@ function make(pk: string) {
     }, ms);
     try {
       id = wire.ask(req, (reply) => {
-        pending--;
+        pending.delete(id);
         clearTimeout(timer);
         onReply(reply);
       });
-      pending++;
+      pending.add(id);
       return id;
     } catch (e) {
       clearTimeout(timer);
@@ -201,6 +201,10 @@ function make(pk: string) {
       const raw = typeof b === "string" ? fromBase64(b) : b;
       if (n === stream) {
         received++;
+        if (checking && hushedUntil(pk) !== Infinity) {
+          checking = false;
+          for (const done of [...waiters]) done(true);
+        }
         wire.receive(raw);
       } else if (n === probe) probeWire.receive(raw);
     },
@@ -289,10 +293,10 @@ function make(pk: string) {
       return r;
     },
     /** A voluntary move waits for idle. A rescue is only allowed while the old route stays silent. */
-    idle: () => live && settled === stream && !checking && !holds && !pending && probe < 0,
+    idle: () => live && settled === stream && !checking && !holds && !pending.size && probe < 0,
     async upgrade(targets: string[], canMove: () => boolean, rescue = false): Promise<Frame | null> {
       const was = stream;
-      const allowed = () => live && stream === was && canMove() && (rescue || (!checking && !pending && !holds));
+      const allowed = () => live && stream === was && canMove() && (rescue || (!checking && !pending.size && !holds));
       if (probe >= 0 || !targets.length || !allowed()) return null;
       probe = 0;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -300,11 +304,13 @@ function make(pk: string) {
         const r = await Link.probe(pk, targets);
         if (stream !== was || r.stream === undefined || !allowed()) return null;
         const n = probe = r.stream;
+        const u = await Link.key();
+        if (probe !== n || !allowed()) return null;
         const answer = new Promise<Frame | null>((done) => (probeWaiting = done));
         timer = setTimeout(() => probe === n && endProbe(), 8000);
-        probeWire.send({ resume: true });
+        probeWire.send({ resume: true, u });
         const said = await answer;
-        if (said?.signed !== true || probe !== n || !allowed()) return null;
+        if (said?.signed !== true || said.u !== u || probe !== n || !allowed()) return null;
         const hello = await new Promise<Frame>((done) => {
           probeWire.ask(greeting(), done, 8000);
         });
@@ -313,7 +319,7 @@ function make(pk: string) {
         probeWire.reset();
         stream = shown = n;
         forget();
-        if (pk === focused) for (const f of moved) f();
+        if (pk === focused) for (const f of rescue ? closed : moved) f();
         setWay(pk, { via: r.via ?? null });
         return hello;
       } catch {

@@ -86,7 +86,7 @@ export async function hello(pk: string, verified?: Record<string, any>): Promise
     // A computer that says "removed" when it doesn't know this phone: any other refusal from it is retried [phone-polish D184].
     if (r.removed) localStorage.setItem(`removed:${pk}`, "1");
     else localStorage.removeItem(`removed:${pk}`);
-    if (r.relay) await Link.relay(pk, r.relay);
+    if (r.relay && !r.route?.relay) await Link.relay(pk, r.relay);
     if (r.route) await keepRoute(pk, r.route);
     if (n !== link.streamNow()) return "lost";
     void register(pk);
@@ -242,14 +242,14 @@ async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" 
   if (r.paused !== undefined) return { paused: r.paused };
   if (r.seen !== undefined) return { seen: r.seen };
   if (r.error === "limited") return "limited";
-  if (r.error) return r.error === "closed" ? "cancelled" : gone(r.error) ? "notPaired" : denied ? "localNetwork" : "unreachable";
+  if (r.error) return r.error === "closed" ? "cancelled" : gone(r.error) ? "notPaired" : denied && !socket(kept.relay).length ? "localNetwork" : "unreachable";
   const u = await Link.key();
   if (!live() || own.n !== link.streamNow()) return "lost";
   link.send({ resume: true, u });
   let answer = await link.next(8000);
   if (answer?.signed === false) {
     const sig = await signature(own);
-    if (!sig) return "cancelled";
+    if (!sig) return live() ? "lost" : "cancelled";
     link.send({ sig });
     answer = await link.next(8000);
   }

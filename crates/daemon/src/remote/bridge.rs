@@ -98,7 +98,6 @@ pub(super) fn open(id: u32, device: &str) -> io::Result<Bridge> {
 /// and stays here: the phone had `hello`.
 fn pump(mut from: wire::Stream, id: u32, n: u64) {
     let _ = wire::read_frame(&mut from);
-    let (done, sent) = mpsc::channel();
     while let Ok(text) = wire::read_frame(&mut from) {
         let Ok(mut frame) = serde_json::from_str::<Value>(&text) else {
             continue;
@@ -127,11 +126,12 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
                 super::lookup::found(&mut frame);
             }
         }
-        if link::forward(&s, id, frame, Some(done.clone())).is_err() {
+        let (done, sent) = mpsc::channel();
+        if link::forward(&s, id, frame, Some(done)).is_err() {
             break;
         }
         drop(s);
-        if sent.recv_timeout(Duration::from_secs(30)).is_err() {
+        if sent.recv().is_err() {
             break;
         }
     }

@@ -111,10 +111,6 @@ export default function App() {
   /** Signs in to computer `mac`, beside the others, which go on as they are. */
   async function reach(mac: Mac, how: How) {
     const p = of(mac.pk);
-    if (p.busy) {
-      if (how === "open") p.again = true;
-      return;
-    }
     const mine = ++p.reaching;
     if (how === "open") p.delay = 1000;
     Object.assign(p, { busy: true, again: false, retryAt: 0 });
@@ -141,11 +137,10 @@ export default function App() {
     else if (r === "lost" || r === "unreachable" || (typeof r === "object" && "seen" in r)) retry(mac.pk);
     else if (typeof r === "object" && "paused" in r) retry(mac.pk, 60_000, 300_000);
     if (r !== "ok") return;
-    p.woke = false;
+    p.again = p.woke = false;
     p.delay = (how === "open" && haptic.success(), 1000);
     start(mac.pk, mac.name);
     warmModels(mac.pk);
-    if (how === "launch" || how === "open") scheduleBetter(mac);
     if (atNow.current.at === "mac" && ((how === "open" && chosen.current === mac.pk) || (how === "launch" && !chosen.current && (showing.get() === "all" ? first : mac.pk === showing.get()) && !thread.get()))) {
       chosen.current = mac.pk;
       focus(mac.pk);
@@ -161,15 +156,11 @@ export default function App() {
   }
 
   // Direct gets one idle opportunity per network. Never move an open thread or interrupt a request.
-  function scheduleBetter(mac: Mac) {
-    const n = linkOf(mac.pk).streamNow();
-    setTimeout(() => {
-      const link = linkOf(mac.pk);
-      if (link.streamNow() !== n || !link.idle() || tried.current.has(mac.pk) || thread.get()) return;
-      if (ways.get()[mac.pk]?.via === "wifi" || AppState.currentState !== "active" || !now.current.shown) return;
-      tried.current.add(mac.pk);
-      void move(mac);
-    }, 10_000);
+  function tryBetter(mac: Mac) {
+    const link = linkOf(mac.pk);
+    if (tried.current.has(mac.pk) || thread.get() || !link.idle() || ways.get()[mac.pk]?.via === "wifi") return;
+    tried.current.add(mac.pk);
+    void move(mac);
   }
 
   async function move(mac: Mac, silent?: () => boolean) {
@@ -193,7 +184,8 @@ export default function App() {
       if (!verified) return;
       stop(mac.pk);
       const next = link.streamNow();
-      if (await hello(mac.pk, verified) !== "ok" || next !== link.streamNow()) return;
+      const result = await hello(mac.pk, verified).catch(() => link.close(next, true));
+      if (result !== "ok" || next !== link.streamNow()) return;
       of(mac.pk).woke = false;
       start(mac.pk, mac.name);
     } catch (e) {
@@ -297,10 +289,9 @@ export default function App() {
         Object.assign(p, { delay: 1000, retryAt: 0 });
         if (statusNow.current[mac.pk] === "connected" && linkOf(mac.pk).streamNow() >= 0) {
           anyConnected = true;
-          scheduleBetter(mac);
           continue;
         }
-        if (now.current.shown && !p.busy) void reach(mac, "quiet");
+        if (now.current.shown && !now.current.away && !p.busy) void reach(mac, "quiet");
         else p.again = true;
       }
       if (anyConnected && now.current.shown) ping(true);
@@ -338,6 +329,7 @@ export default function App() {
     }, 1000);
     const tick = setInterval(() => {
       if (AppState.currentState !== "active" || !now.current.shown) return;
+      for (const mac of kept.current) tryBetter(mac);
       ping();
     }, HEARTBEAT_MS);
     const unsubscribe = onEnded((pk, paused) => {

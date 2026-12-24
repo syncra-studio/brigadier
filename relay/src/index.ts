@@ -143,6 +143,8 @@ export default {
     const mac = url.pathname === "/v1/mac";
     if (!mac && url.pathname !== "/v1/phone") return new Response(null, { status: 404 });
     if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response(null, { status: 426 });
+    // Keep an outer abuse limit too. Anyone can generate keys for many different rooms.
+    if (!(await env.FRONT.limit({ key: `${url.pathname} ${from}` })).success) return refuse(LIMITED);
     const room = await door(url.searchParams, mac);
     if (!room) return new Response(null, { status: 401 });
     if (!admitted(env, room)) return refuse(NOT_ADMITTED);

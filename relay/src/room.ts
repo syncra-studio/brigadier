@@ -257,6 +257,7 @@ export class Room extends DurableObject<Env> {
       const held = this.paused(s);
       if (held) return this.cut(held);
       const why = await this.settle(ws, b.length - 5, this.price.message);
+      if (!seat(ws).ok || !seat(phone).ok) return;
       try {
         phone.send(b.subarray(5));
       } catch {
@@ -282,8 +283,9 @@ export class Room extends DurableObject<Env> {
       for (const phone of this.ctx.getWebSockets("phone")) {
         const pending = seat(phone);
         if (!pending.mac && !pending.ok && pending.waiting) {
-          if (set.includes(pending.waiting)) await this.admit(phone, pending, ws);
-          else shut(phone, REFUSED);
+          if (!set.includes(pending.waiting)) { shut(phone, REFUSED); continue; }
+          phone.serializeAttachment({ ...pending, waiting: "" } satisfies Phone);
+          await this.admit(phone, pending, ws);
         }
       }
     } else if (p.t === "invite") {
@@ -309,9 +311,12 @@ export class Room extends DurableObject<Env> {
 
   private async hello(ws: WebSocket, s: Phone, msg: string | ArrayBuffer) {
     // Bytes in flight when the old Mac disappeared belong to its old Noise session only.
-    if (s.restart && typeof msg !== "string") return;
+    if (s.restart && typeof msg !== "string" && msg.byteLength <= MAX_MESSAGE) return;
+    if (s.waiting !== undefined) return shut(ws, MALFORMED);
     const p = parse(msg);
     if (p?.t !== "hello" || !isHash(p.v)) return shut(ws, MALFORMED);
+    // Claim this hello before awaiting storage or the budget. Never open its stream twice.
+    ws.serializeAttachment({ ...s, waiting: "" } satisfies Phone);
     const h = hex(await sha256(unhex(p.v)));
     const tokens = (await this.ctx.storage.get<string[]>("tokens")) ?? [];
     if (!tokens.includes(h) && !((await this.invites())[h] > now())) return shut(ws, REFUSED);
@@ -376,7 +381,7 @@ export class Room extends DurableObject<Env> {
       phone.serializeAttachment({ ...p, ok: false, at } satisfies Phone);
       if (p.restart && phone.readyState === WebSocket.OPEN) {
         restarting = true;
-        phone.send(JSON.stringify({ t: "restart" }));
+        try { phone.send(JSON.stringify({ t: "restart" })); } catch { shut(phone, OFFLINE); }
       } else shut(phone, OFFLINE);
     }
     await this.ctx.storage.put({ usage: { month: s.month, used: s.used, cost: s.cost }, seen: now() });

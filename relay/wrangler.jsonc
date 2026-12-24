@@ -29,6 +29,7 @@
   ],
   // Signed links also name the room, so a carrier address has a separate budget for each computer.
   "ratelimits": [
+    { "name": "FRONT", "namespace_id": "1004", "simple": { "limit": 600, "period": 60 } },
     { "name": "LINKS", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } },
     { "name": "OPENS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
     { "name": "LOOKUPS", "namespace_id": "1002", "simple": { "limit": 3, "period": 60 } }
@@ -65,6 +66,7 @@
         ]
       },
       "ratelimits": [
+        { "name": "FRONT", "namespace_id": "1004", "simple": { "limit": 600, "period": 60 } },
         { "name": "LINKS", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } },
         { "name": "OPENS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
         { "name": "LOOKUPS", "namespace_id": "1002", "simple": { "limit": 3, "period": 60 } }

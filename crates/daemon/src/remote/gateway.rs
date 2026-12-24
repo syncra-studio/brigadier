@@ -242,6 +242,9 @@ impl Writer {
 }
 
 pub(super) fn send(s: &State, stream: u32, kind: u8, bytes: &[u8]) -> bool {
+    if bytes.len() > u16::MAX as usize {
+        return false;
+    }
     s.out
         .as_ref()
         .is_some_and(|out| out.queue(Job::Raw(stream, kind, bytes.to_vec())))
