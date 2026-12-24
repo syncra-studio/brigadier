@@ -54,7 +54,7 @@ export async function runOn(mac: string, given: string[], sign = false, ms?: num
   const [verb, , how] = args;
   const check = (verb === "delete" || verb === "projects" || verb === "archive") && args.at(-1) === "--check";
   const read = !sign && (check || (verb === "rename" && args.at(-1) === "--preview"));
-  const track = !read && (sign ? verb !== "screen" && verb !== "terminal" && verb !== "tabs" : changes.has(verb) || verb === "draft" && how === "retry" || verb === "attach" && how === "add");
+  const track = !read && (sign ? verb !== "screen" && verb !== "terminal" && verb !== "tabs" : changes.has(verb) || verb === "draft" && how === "retry" || verb === "pins" && !!how || verb === "attach" && how === "add");
   let receipt: string | undefined;
   let daemon: string | undefined;
   let sent = 0;

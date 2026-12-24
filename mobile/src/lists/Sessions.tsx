@@ -44,7 +44,8 @@ export function reconcileShowing(macs: readonly { pk: string }[]) {
   if (pick !== "all" && !macs.some((mac) => mac.pk === pick)) showing.set("all");
 }
 
-export const notesAsk = store(false);
+/** Notes, or one favorite note in its project's. */
+export const notesAsk = store<boolean | { project: string; note: string }>(false);
 export const settingsAsk = store<{ at?: SettingsAt; mac?: string } | null>(null);
 
 export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: { onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void; paired?: { macs: Mac[]; status: Record<string, Status> }; onConnect?: (mac: Mac) => void }) {
@@ -488,7 +489,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         onNewChat={(sp) => startNewInSpace(sp)}
         onAddProject={addProjectTo}
       />
-      {notesOpen ? <Notes id="@home" onOpen={(id, title) => { const owner = macNow(); openThread(id, owner); navigation.dispatch(StackActions.push("thread", { id, title, mac: owner })); }} onClose={() => notesAsk.set(false)} /> : null}
+      {notesOpen ? <Notes id="@home" {...(notesOpen === true ? {} : notesOpen)} onOpen={(id, title) => { const owner = macNow(); openThread(id, owner); navigation.dispatch(StackActions.push("thread", { id, title, mac: owner })); }} onClose={() => notesAsk.set(false)} /> : null}
     </View>
   );
 }

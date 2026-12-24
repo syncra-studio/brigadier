@@ -50,7 +50,7 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
 }
 
 /** Where a tab opens on iPhone ("ref": a PR named in full, on the PR page); null means desktop-only. */
-function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | "ref" | null {
+export function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | "ref" | null {
   const target = tab.target ?? undefined;
   switch (tab.kind) {
     case "browser": return "live";

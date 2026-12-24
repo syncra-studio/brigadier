@@ -236,7 +236,7 @@ fn run(
         {
             drop(cx.visible(a(1)?)?)
         }
-        "space" | "folder" => super::projects::space_or_folder(cx, &args)?,
+        "space" | "folder" | "pins" => super::projects::space_or_folder(cx, &args)?,
         "restore" if n == 2 => drop(cx.visible(a(1)?)?),
         "label" if (n == 3 || n == 4 && a(3)? == "--off") && words(a(2)?).is_ok() => {
             drop(cx.visible(a(1)?)?)
