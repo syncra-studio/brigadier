@@ -37,6 +37,7 @@ export function keysOf(was: string, now: string, caret: number, spaceGone: boole
   const [gone, came] = [old.slice(same), next.slice(same).join("")];
   const key = REWRITTEN[`${gone.join("")} ${came}`];
   if (key !== undefined) return { gone: 0, came: key, spaceGone: false };
+  if (!gone.length && !came) return { gone: 0, came, spaceGone };
   if (spaceGone && !gone.length && came === ". ") return { gone: 0, came: "  ", spaceGone: false };
   return { gone: gone.length, came, spaceGone: gone.join("") === " " && !came };
 }

@@ -136,7 +136,7 @@ function screenOf(t: Term, cursor: boolean): Run[][] {
 
 const TermRow = memo(function TermRow({ runs, onFocus }: { runs: Run[]; onFocus: () => void }) {
   return (
-    <Pressable onPress={onFocus}>
+    <Pressable onPress={onFocus} style={st.row}>
       <Text style={st.line} selectable numberOfLines={1}>
         {runs.length === 0 ? " " : runs.map((run, n) => (
           <Text key={n} style={{ color: run.color, backgroundColor: run.background, fontWeight: run.bold ? fontWeight.semibold : undefined, fontStyle: run.italic ? "italic" : undefined, textDecorationLine: run.underline ? "underline" : undefined, opacity: run.dim ? 0.6 : undefined }}>{run.text}</Text>
@@ -481,6 +481,8 @@ const st = StyleSheet.create({
   viewport: { flex: 1, backgroundColor: color.background },
   hContent: { flexGrow: 1 },
   lines: { padding: space(3), minHeight: 200 },
+  // A line of text measures a little over LINE, and the list counts rows by LINE.
+  row: { height: LINE },
   line: { fontFamily: mono, fontSize: FONT, lineHeight: LINE, color: color.foreground },
   over: { position: "absolute", top: space(6), alignSelf: "center" },
   overText: { paddingHorizontal: space(3), paddingVertical: space(1.5), borderRadius: radius.control, backgroundColor: color.card },
