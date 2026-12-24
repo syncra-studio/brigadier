@@ -1,5 +1,5 @@
 // Subagents and workers in the thread, after the desktop's workers/{subagents,sentence,live,chip}.tsx.
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useContext, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
@@ -7,6 +7,7 @@ import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outc
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { DialogButton } from "../../Button";
 import { lists } from "../../mac/mac";
+import { FindMarks, washed, washOf } from "../Find";
 import { useThreadSession } from "../session-context";
 import { sheet } from "../../sheets/open";
 import { actOn } from "../../workers/act";
@@ -45,12 +46,15 @@ const Glyphs = ({ workers }: { workers: readonly Worker[] }) => (
  */
 function BatchRow({ keep, workers, words = `${batchNames(workers)} ${batchWords(workers)}`, onOpen }: { keep: string; workers: readonly Worker[]; words?: string; onOpen: (worker: Worker) => void }) {
   const [open, setOpen] = useKept(keep);
+  const marks = useContext(FindMarks);
+  const washes = workers.flatMap((worker) => washOf(marks, worker.id) ?? []);
+  const line = washed(words, washes.find((wash) => wash.back >= 0) ?? washes[0]);
   if (workers.length === 1)
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={words} accessibilityHint="Opens it" onPress={() => onOpen(workers[0]!)}>
         <Line>
           <Glyphs workers={workers} />
-          <Text style={[s.row, s.shrink]} numberOfLines={1}>{words}</Text>
+          <Text style={[s.row, s.shrink]} numberOfLines={1}>{line}</Text>
         </Line>
       </Pressable>
     );
@@ -58,7 +62,7 @@ function BatchRow({ keep, workers, words = `${batchNames(workers)} ${batchWords(
     <View>
       <Toggle open={open} label={words} onPress={() => setOpen(!open)}>
         <Glyphs workers={workers} />
-        <Text style={[s.row, s.shrink]} numberOfLines={1}>{words}</Text>
+        <Text style={[s.row, s.shrink]} numberOfLines={1}>{line}</Text>
       </Toggle>
       {open && (
         <View style={s.steps}>
@@ -66,7 +70,7 @@ function BatchRow({ keep, workers, words = `${batchNames(workers)} ${batchWords(
             <Pressable key={worker.id} accessibilityRole="button" accessibilityHint="Opens it" onPress={() => onOpen(worker)}>
               <Line>
                 <Glyph><WorkerGlyph id={worker.id} className="size-4 shrink-0" /></Glyph>
-                <Text style={[s.row, s.shrink]} numberOfLines={1}>{worker.name} {outcomeWords(worker)}</Text>
+                <Text style={[s.row, s.shrink]} numberOfLines={1}>{washed(worker.name, washOf(marks, worker.id))} {outcomeWords(worker)}</Text>
               </Line>
             </Pressable>
           ))}

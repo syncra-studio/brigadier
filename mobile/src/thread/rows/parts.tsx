@@ -1,6 +1,6 @@
 // The thread rows' shared pieces, after the desktop's activity-row, line, labeled-divider, tip, error-line and error-state.
 import { useNavigation } from "@react-navigation/native";
-import { type ComponentType, type ReactNode, useState } from "react";
+import { type ComponentType, type ReactNode, useContext, useEffect, useState } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from "react-native";
 import type { StepKind } from "../../../../app/shared/thread";
 import { ChevronRight, ChevronRightAlt, EditPencil, File, Folder, Globe, type IconProps, Info, MagnifyingGlassSmSearch, RobotHead, Terminal, Tools, ToolsSkills } from "../../../../app/ui/src/icons";
@@ -8,6 +8,7 @@ import { DialogButton } from "../../Button";
 import { Shimmer } from "../../compose/motion";
 import { haptic } from "../../haptics";
 import { openThread } from "../../mac/mac";
+import { FindMarks, type Wash, washed, washOf } from "../Find";
 import { useThreadSession } from "../session-context";
 import { color, mono, space, text } from "../../theme";
 
@@ -32,13 +33,13 @@ export function useOpenSession() {
 /** Live words, as the desktop's `shimmer`: the live text's colour, a band of light crossing it. */
 export const Live = ({ children, style, label }: { children: ReactNode; style?: StyleProp<TextStyle>; label?: string }) => <Shimmer label={label} style={[s.row, style, { color: color.liveText }]}>{children}</Shimmer>;
 
-/** "Read" in the row's colour, then its object ("blocks.ts") quieter; one line, cut at the column's edge; a live one shimmers. */
-export function Words({ verb, object, live = false }: { verb: string; object?: string | null; live?: boolean }) {
+/** "Read" in the row's colour, then its object ("blocks.ts") quieter; one line, cut at the column's edge; a live one shimmers. `wash`: find's, on the object, or on the only words. */
+export function Words({ verb, object, live = false, wash }: { verb: string; object?: string | null; live?: boolean; wash?: Wash | null }) {
   if (live) return <Live style={s.shrink}>{object ? `${verb} ${object}` : verb}</Live>;
   return (
     <Text style={[s.row, s.shrink]} numberOfLines={1}>
-      {verb}
-      {object ? <Text style={s.object}>{` ${object}`}</Text> : null}
+      {object ? verb : washed(verb, wash)}
+      {object ? <Text style={s.object}> {washed(object, wash)}</Text> : null}
     </Text>
   );
 }
@@ -100,6 +101,11 @@ export function Toggle({ open, label, onPress, children, trail, empty = false }:
 /** A row that opens to its detail under it, the desktop's OpeningRow; `trail` shows after its chevron while it's shut. */
 export function Opening({ keep, label, children, detail, trail, initial }: { keep: string; label: string; children: ReactNode; detail: ReactNode; trail?: ReactNode; initial?: boolean }) {
   const [open, setOpen] = useKept(keep, initial);
+  // A step of find to a match its line doesn't show opens it.
+  const marks = useContext(FindMarks);
+  const wash = washOf(marks, keep);
+  const opens = wash?.opens && wash.back >= 0 && !label.toLowerCase().includes(wash.needle) ? marks?.at : undefined;
+  useEffect(() => void (opens && setOpen(true)), [opens]);
   return (
     <View>
       <Toggle open={open} label={label} onPress={() => setOpen(!open)} trail={open ? undefined : trail}>
@@ -142,9 +148,13 @@ export function Divider({ icon, children, tip, live = false, inline = false, aft
   );
 }
 
+/** Whether a step of find went to a match in these words, so they show whole. */
+export const goesIn = (wash: Wash | null | undefined) => Boolean(wash?.opens && wash.back >= 0);
+
 /** Something that failed, said calmly: one red line, Try again where it can be, and Details opening the error's own words. */
-export function ErrorState({ summary, details, onRetry, actions }: { summary: string; details?: string | null; onRetry?: () => void; /** Before Try again: what its reason offers. */ actions?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function ErrorState({ summary, details, wash, onRetry, actions }: { summary: string; details?: string | null; /** Find's, on the details. */ wash?: Wash | null; onRetry?: () => void; /** Before Try again: what its reason offers. */ actions?: ReactNode }) {
+  const [opened, setOpen] = useState(false);
+  const open = opened || goesIn(wash);
   const words = details?.trim() ?? "";
   return (
     <View style={{ gap: space(1) }}>
@@ -161,7 +171,7 @@ export function ErrorState({ summary, details, onRetry, actions }: { summary: st
           </Pressable>
         ) : null}
       </View>
-      {open && words ? <Text style={[s.code, text.xs, { color: color.liveTextQuiet }]} selectable>{words}</Text> : null}
+      {open && words ? <Text style={[s.code, text.xs, { color: color.liveTextQuiet }]} selectable>{washed(words, wash)}</Text> : null}
     </View>
   );
 }
@@ -177,13 +187,13 @@ export const OnMac = () => <Text style={[s.row, s.object]}>Shown on your compute
 const CAP = 12;
 
 /**
- * Long text in at most 12 lines (the newest with `tail`), a tap showing all of it; `paint` colours a line. The phone's
+ * Long text in at most 12 lines (the newest with `tail`), a tap (or find, `wash`) showing all of it; `paint` colours a line. The phone's
  * stand-in for the desktop's boxes that scroll past 240: a scroll inside the thread's own scroll doesn't work by touch.
  */
-export function Capped({ keep, text: words, tail = false, paint, style }: { keep: string; text: string; tail?: boolean; paint?: (line: string) => TextStyle | undefined; style?: TextStyle }) {
+export function Capped({ keep, text: words, tail = false, paint, wash, style }: { keep: string; text: string; tail?: boolean; wash?: Wash | null; paint?: (line: string) => TextStyle | undefined; style?: TextStyle }) {
   const [all, setAll] = useKept(`${keep}:all`);
   const lines = words.split("\n");
-  const cut = !all && lines.length > CAP;
+  const cut = !all && !goesIn(wash) && lines.length > CAP;
   const shown = cut ? (tail ? lines.slice(-CAP) : lines.slice(0, CAP)) : lines;
   const more = cut && (
     <DialogButton title={`Show all ${lines.length.toLocaleString()} lines`} variant="link-blue" size="inline" onPress={() => setAll(true)} />
@@ -192,7 +202,7 @@ export function Capped({ keep, text: words, tail = false, paint, style }: { keep
     <View style={{ gap: space(1) }}>
       {tail && more}
       <Text style={[s.code, style]} selectable>
-        {paint ? shown.map((line, at) => <Text key={at} style={paint(line)}>{at ? `\n${line}` : line}</Text>) : shown.join("\n")}
+        {paint ? shown.map((line, at) => <Text key={at} style={paint(line)}>{at ? `\n${line}` : line}</Text>) : washed(shown.join("\n"), wash)}
       </Text>
       {!tail && more}
     </View>

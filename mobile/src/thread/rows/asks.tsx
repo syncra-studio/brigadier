@@ -9,6 +9,7 @@ import { color, fontWeight, mono, space, text } from "../../theme";
 import { Chat, Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
 import { type IconType, Line, Opening, s, StepIcon, Words } from "./parts";
 import { lists } from "../../mac/mac";
+import { useWash, washEach, washed } from "../Find";
 import { useThreadSession } from "../session-context";
 
 /** A card's words with their backticked names as code; `exact` (a command, a tool's input) keeps the backticks as written. */
@@ -180,6 +181,7 @@ export function ApprovalRow({ item, turn }: { item: Extract<Item, { kind: "appro
 export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }> }) {
   // Not by its turn's status: a question to the user ends its turn's block while it waits.
   const waiting = item.answer === null && !item.withdrawn;
+  const wash = useWash(item.id);
   const round: PendingQuestion | undefined = item.request;
   const items = round?.items ?? [];
   const parent = useParentOf(item.to);
@@ -188,6 +190,8 @@ export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }
   if (item.answer === null) return <Line>{icon}<Words verb={verb} live={waiting} /></Line>;
   const answers = item.answers;
   const pairs = items.length > 0 ? items.map((each, at) => ({ text: each.text, given: answerWords(each, answers ? (answers[at] ?? null) : at === 0 ? item.answer : null) })) : [{ text: item.question, given: item.answer }];
+  // The questions, then the answers, as Rust reads them.
+  const washes = washEach([...pairs.map((pair) => pair.text), ...pairs.map((pair) => pair.given ?? "")], wash);
   return (
     <Opening
       keep={item.id}
@@ -196,8 +200,8 @@ export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }
         <View style={{ gap: space(3), paddingTop: space(2), paddingBottom: space(1) }}>
           {pairs.map((pair, at) => (
             <View key={at} style={{ gap: space(1) }}>
-              <Text style={s.row} selectable>{pair.text}</Text>
-              <Text style={[s.row, { color: color.liveTextQuiet }]} selectable>{pair.given}</Text>
+              <Text style={s.row} selectable>{washed(pair.text, washes[at])}</Text>
+              <Text style={[s.row, { color: color.liveTextQuiet }]} selectable>{washed(pair.given ?? "", washes[pairs.length + at])}</Text>
               <Files files={item.files?.[at]} />
             </View>
           ))}
@@ -205,7 +209,7 @@ export function QuestionRow({ item }: { item: Extract<Item, { kind: "question" }
       }
     >
       {icon}
-      <Words verb={verb} object={answersLine(items, answers, item.answer)} />
+      <Words verb={verb} object={answersLine(items, answers, item.answer)} wash={wash} />
     </Opening>
   );
 }

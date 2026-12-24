@@ -27,7 +27,7 @@ import { color, space, text } from "../theme";
 import { cameUnder } from "../../../app/shared/arrivals";
 import { useRaised } from "../../../app/shared/offer-state";
 import { type Line, lineMaker, openedWith, threadSetup, toggleLine, withSetup } from "../../../app/shared/lines";
-import { FindBar, findGoTo, finding, findRows } from "./Find";
+import { FindBar, findGoTo, finding, findRows, Marking } from "./Find";
 import { useSeen } from "./seen";
 import { SessionOfThread, ThreadItems, useThreadContext } from "./session-context";
 import { asStopped, stopping } from "../../../app/shared/session/stopping";
@@ -103,7 +103,7 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
           </View>
         )}
         {session ? (
-          <ThreadItems.Provider value={session.items}><Rows key={key} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} onAway={setJump} /></ThreadItems.Provider>
+          <ThreadItems.Provider value={session.items}><Marking id={id}><Rows key={key} mac={pk} session={session} ready={status === "ready"} pad={pad} head={problem ? 0 : head} onAway={setJump} /></Marking></ThreadItems.Provider>
         ) : status === "loading" ? (
           <View style={[styles.fill, { paddingTop: head }]}>
             {start ? null : <Skeleton words="Opening chat" />}
@@ -120,7 +120,7 @@ export function Thread({ navigation, route }: NativeStackScreenProps<Screens, "t
           <Sticky style={[styles.float, styles.foot]} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
             <View style={styles.fill}>
               {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
-              {find && session && <FindBar id={id} />}
+              {find && session && <FindBar id={id} pk={pk} />}
               <View style={find ? { display: "none" } : undefined}>
                 <DrawBoundary summary="The composer couldn’t be shown">
                   <Composer key={key} id={id} onHeight={find ? undefined : measured} />

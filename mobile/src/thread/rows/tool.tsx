@@ -17,7 +17,8 @@ import { color, fontWeight, radius, space, text } from "../../theme";
 import { Check, Mcp, Stop } from "../../../../app/ui/src/icons";
 import { SURFACE_ICONS } from "./live";
 import { RaiseAction } from "./raise";
-import { Box, Capped, ErrorLine, Line, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
+import { useWash, type Wash, washed } from "../Find";
+import { Box, Capped, ErrorLine, goesIn, Line, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 
 /** Inside the step it allowed: "Allowed by you" or by Brigadier, and the agent's reason when it gave one [D173]. */
 export function Allowed({ approval }: { approval: PendingApproval }) {
@@ -66,10 +67,11 @@ export function ToolRow({
 }) {
   const { command, skill, object, live, verb, what } = toolRowWords({ kind, name, input, progress, line, bare, server, description, uses });
   const label = what ? `${verb} ${what}` : verb;
+  const wash = useWash(keep);
   const head = (
     <>
       <StepIcon kind={bare && command ? "run" : kind} icon={progress === "cancelled" ? Stop : uses ? SURFACE_ICONS[uses.surface] : server ? Mcp : undefined} />
-      <Words verb={verb} object={what} live={progress === "running"} />
+      <Words verb={verb} object={what} live={progress === "running"} wash={wash} />
     </>
   );
   // A running step opens only when it's a command: its output shows as it comes. A running skill's steps show under it.
@@ -95,9 +97,9 @@ export function ToolRow({
               {output ? <Box title="Output"><Capped keep={`${keep}:out`} text={output} style={st.boxText} /></Box> : null}
             </>
           ) : command ? (
-            <ShellBox keep={keep} command={line || object} output={output} progress={progress} exitCode={exitCode} />
+            <ShellBox keep={keep} wash={wash} command={line || object} output={output} progress={progress} exitCode={exitCode} />
           ) : (
-            <ToolDetail keep={keep} image={readImage(kind, input)} name={server ? `${object}: ${actionWords(name)}` : name} what={server ? actionWords(name) : "Input"} input={input} output={output} failed={progress === "failed"} />
+            <ToolDetail keep={keep} wash={wash} image={readImage(kind, input)} name={server ? `${object}: ${actionWords(name)}` : name} what={server ? actionWords(name) : "Input"} input={input} output={output} failed={progress === "failed"} />
           )}
         </>
       }
@@ -108,8 +110,9 @@ export function ToolRow({
 }
 
 /** A command's box: "Shell", the command (two lines until tapped), its newest output, how it ended. */
-export function ShellBox({ keep, command, output, progress, exitCode }: { keep: string; command: string; output: string; progress: Progress; exitCode: number | null }) {
-  const [whole, setWhole] = useKept(`${keep}:command`);
+export function ShellBox({ keep, wash, command, output, progress, exitCode }: { keep: string; /** Find's, on the command. */ wash?: Wash | null; command: string; output: string; progress: Progress; exitCode: number | null }) {
+  const [tapped, setWhole] = useKept(`${keep}:command`);
+  const whole = tapped || goesIn(wash);
   const ending = shellEnding(progress, exitCode);
   return (
     <View style={st.shell}>
@@ -117,7 +120,7 @@ export function ShellBox({ keep, command, output, progress, exitCode }: { keep: 
       <Pressable accessibilityRole="button" accessibilityLabel={`$ ${command}`} accessibilityState={{ expanded: whole, disabled: whole }} disabled={whole} onPress={() => setWhole(true)} style={st.command}>
         <Text style={s.code} numberOfLines={whole ? undefined : 2} selectable={whole}>
           <Text style={{ color: color.mutedForeground }}>$ </Text>
-          {command}
+          {washed(command, wash)}
         </Text>
       </Pressable>
       <View style={st.output}>
@@ -134,11 +137,11 @@ export function ShellBox({ keep, command, output, progress, exitCode }: { keep: 
 }
 
 /** `what`: its input's title, an MCP tool's own words ("search jira issues"). */
-function ToolDetail({ keep, image, name, what, input, output, failed }: { keep: string; /** The image it read, drawn as its output, as the desktop's. */ image?: string; name: string; what: string; input: string; output: string; failed: boolean }) {
+function ToolDetail({ keep, wash, image, name, what, input, output, failed }: { keep: string; wash: Wash | null; /** The image it read, drawn as its output, as the desktop's. */ image?: string; name: string; what: string; input: string; output: string; failed: boolean }) {
   if (image && !output && !failed) {
     return (
       <View style={st.toolDetail}>
-        <Box title={what}><Capped keep={`${keep}:in`} text={input} style={st.boxText} /></Box>
+        <Box title={what}><Capped keep={`${keep}:in`} text={input} wash={wash} style={st.boxText} /></Box>
         <ReplyImages keep={keep}><InlineImage src={image} alt="" fallback={null} /></ReplyImages>
       </View>
     );
@@ -146,7 +149,7 @@ function ToolDetail({ keep, image, name, what, input, output, failed }: { keep: 
   return (
     <View style={st.toolDetail}>
       {failed && <ErrorLine error={`${name} failed.`} />}
-      {input ? <Box title={what}><Capped keep={`${keep}:in`} text={input} style={st.boxText} /></Box> : null}
+      {input ? <Box title={what}><Capped keep={`${keep}:in`} text={input} wash={wash} style={st.boxText} /></Box> : null}
       {output ? <Box title="Output"><Capped keep={`${keep}:out`} text={output} style={st.boxText} /></Box> : !failed && <Text style={[text.sm, { color: color.mutedForeground }]}>Tool returned no content</Text>}
     </View>
   );
