@@ -3,7 +3,7 @@
 import { DatePicker, Host } from "@expo/ui/swift-ui";
 import { datePickerStyle, labelsHidden, tint } from "@expo/ui/swift-ui/modifiers";
 import { type ComponentRef, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, type TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, type TextInput, useWindowDimensions, View } from "react-native";
 import type { OfferField } from "../../../../app/shared/offer";
 import { OFFER_WORDS as W, type OfferFields } from "../../../../app/shared/offer-state";
 import { DAYS } from "../../../../app/shared/scheduled";
@@ -15,6 +15,7 @@ import { Card, Input } from "../../kit";
 import { ListRow } from "../../sheets/group";
 import { Sheet } from "../../sheets/Sheet";
 import { color, opacity, radius, space, text, touch } from "../../theme";
+import { LARGE } from "./offer-look";
 import { RowIcon } from "./parts";
 
 export const Fields = ({ of, locked }: { of: OfferFields; locked: boolean }) =>
@@ -114,14 +115,16 @@ function Days({ field, value, onChange, locked }: Control) {
   );
 }
 
-/** Typed words: a short one at the box's end, several lines under their name. A press anywhere on it starts typing. */
+/** Typed words: a short one at the box's end, several lines or one with a hint under its name. A press anywhere on it starts typing. */
 function Words({ field, value, onChange, locked }: Control) {
   const long = field.type === "long";
+  // Under its name when that needs the room.
+  const under = long || !!field.hint || useWindowDimensions().fontScale >= LARGE;
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   // It keeps its own text while it's typed in: handed back on each key, a fast typist's letters land out of order.
   const [first] = useState(value);
   return (
-    <Pressable accessible={false} disabled={locked} onPress={() => input.current?.focus()} style={[s.tile, s.whole, !long && [s.line, s.typing]]}>
+    <Pressable accessible={false} disabled={locked} onPress={() => input.current?.focus()} style={[s.tile, s.whole, !under && [s.line, s.typing]]}>
       <Name field={field} />
       <Input
         bare
@@ -133,8 +136,8 @@ function Words({ field, value, onChange, locked }: Control) {
         multiline={long}
         placeholder={field.optional ? W.optional : ""}
         editable={!locked}
-        style={long ? undefined : s.words}
-        textStyle={long ? s.prose : s.typed}
+        style={under ? undefined : s.words}
+        textStyle={long ? s.prose : under ? s.typedUnder : s.typed}
         {...(field.type === "secret" && { autoCapitalize: "none" as const, autoCorrect: false, textContentType: "oneTimeCode" as const })}
       />
     </Pressable>
@@ -155,6 +158,7 @@ const s = StyleSheet.create({
   shown: { flexShrink: 1, fontSize: 15, lineHeight: 20, textAlign: "right", color: color.foreground },
   words: { flex: 1, minWidth: "45%" },
   typed: { fontSize: 15, textAlign: "right", paddingVertical: 0 },
+  typedUnder: { fontSize: 15, paddingVertical: 0 },
   prose: { fontSize: 15, lineHeight: 20, maxHeight: 128, paddingTop: 0, paddingBottom: 0 },
   wheel: { alignItems: "center" },
 });

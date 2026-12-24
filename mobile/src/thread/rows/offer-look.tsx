@@ -11,6 +11,9 @@ import { PullRequestOpen } from "../../../../app/ui/src/icons/source";
 import { Sparkle } from "../../../../app/ui/src/icons/thread";
 import { color, radius } from "../../theme";
 
+/** The text size from which nothing shares a card's line but its two buttons. */
+export const LARGE = 1.35;
+
 type Look = [icon: ComponentType<IconProps>, tone: string];
 const BROWSER: Look = [Globe, color.groupBlue!];
 const LOOKS: Record<string, Look> = {

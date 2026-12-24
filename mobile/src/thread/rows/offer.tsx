@@ -19,7 +19,7 @@ import { StateDot } from "../../StateDot";
 import { color, fontWeight, mono, radius, space, text, touch } from "../../theme";
 import { useThreadSession } from "../session-context";
 import { Fields } from "./offer-fields";
-import { OfferMark } from "./offer-look";
+import { LARGE, OfferMark } from "./offer-look";
 import { ErrorLine, Glyph, Live, RowIcon } from "./parts";
 import { RaiseAction } from "./raise";
 
@@ -90,7 +90,7 @@ type BoxProps = {
  * place over both buttons, in halves.
  */
 function Box({ offer, line, live = false, error, code, detail, opened, onOpened, out, main, children }: BoxProps) {
-  // At a large text size nothing shares a line but the two buttons.
+  // At a large text size nothing shares a line but the two buttons, and live words wrap, which a shimmer can't.
   const large = useWindowDimensions().fontScale >= LARGE;
   const open = opened && !!detail;
   // At the thread's end what opens pushes the card up, so it's brought back whole from under the bar.
@@ -115,7 +115,7 @@ function Box({ offer, line, live = false, error, code, detail, opened, onOpened,
         <View style={s.badge}><OfferMark offer={offer} /></View>
         <View style={s.fill}>
           <Text style={s.title}>{offer.title}</Text>
-          {error ? <Text style={[s.why, { color: color.destructive }]} accessibilityRole="alert">{error}</Text> : live ? <Live style={s.why}>{line}</Live> : line ? <Text style={s.why}>{line}</Text> : null}
+          {error ? <Text style={[s.why, { color: color.destructive }]} accessibilityRole="alert">{error}</Text> : live && !large ? <Live style={s.why}>{line}</Live> : line ? <Text style={s.why}>{line}</Text> : null}
         </View>
       </View>
       {code}
@@ -210,8 +210,6 @@ function Mark({ state }: { state: OfferStep["state"] }) {
 
 /** Where the words start, past the badge. */
 const WORDS = 36 + space(3);
-/** The text size from which a card's line stacks. */
-const LARGE = 1.35;
 // Every press is a finger's 44 at least and 8 clear of the next: a 36 button's own reach is 4 past its box.
 const s = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
