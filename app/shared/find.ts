@@ -1,5 +1,7 @@
-// Find in the conversation's words, for both apps [D470]: what a row says, lower case, as the fields Rust's
-// `thread/find.rs` searches, where a text is in it, and the bar's count. The desktop's marks are its own (find-text.ts).
+// Find in the conversation, for both apps [D470]: Rust's count of what matches in each row (`thread/find.rs`), asked and
+// kept as the bar's text and the thread change, its matches in the order the list draws them, and the bar's count. The
+// marks are each app's own (the desktop's find-text.ts, the phone's Find.tsx).
+import { useEffect, useRef, useState } from "react";
 import type { Line } from "./lines";
 import type { Item } from "./thread";
 
@@ -51,32 +53,12 @@ export function unmarked(text: string): string {
     .join("\n");
 }
 
-const wordsBy = new WeakMap<Item, string>();
-
-/**
- * What a row says, lower case, as find reads it while the row isn't drawn: its words, not every label it draws. The
- * same fields as Rust's `thread/find.rs`, which searches the rows not loaded.
- */
-export function words(item: Item): string {
-  let out = wordsBy.get(item);
-  if (out !== undefined) return out;
-  const fields =
-    item.kind === "message" ? [item.role === "assistant" ? unmarked(item.text) : item.text]
-    : item.kind === "a2ui" ? [unmarked(item.text ?? "")]
-    : item.kind === "notice" ? ["text" in item ? item.text : ""]
-    : item.kind === "reasoning" ? [item.heading, item.text]
-    : item.kind === "tool" ? [item.name, (item.step ?? "other") === "other" ? "" : item.input] // another tool's row shows only its name
-    : item.kind === "question" ? [item.question, item.answer]
-    : item.kind === "childAgent" ? [item.title, item.answer]
-    : item.kind === "fileChange" ? item.changes.map((change) => change.path)
-    : [];
-  out = lower(fields.filter(Boolean).join("\n"));
-  wordsBy.set(item, out);
-  return out;
-}
-
-/** "2 / 7 results", "1 / 1 result", "3 / 250+ results", "0 results"; `compact`, as a phone's: "2/7", "3/250+", "0". */
-export function findLabel(active: number, count: number, more: boolean, compact = false): string {
+/** Rust's count on its way, or not to be had (offline or an error) [D501]. */
+export type FindState = "searching" | "failed" | null;
+export const FIND_NOTES = { searching: "Searching older…", failed: "Older not searched" } as const;
+/** "2 / 7 results", "1 / 1 result", "3 / 250+ results", "0 results"; `compact`, as a phone's: "2/7", "3/250+", "0". None found while not all is searched says that instead. */
+export function findLabel(active: number, count: number, more: boolean, state: FindState, compact = false): string {
+  if (count === 0 && state) return FIND_NOTES[state];
   if (compact) return count === 0 ? "0" : more ? `${active + 1}/${MAX_RESULTS}+` : `${active + 1}/${count}`;
   if (count === 0) return "0 results";
   if (more) return `${active + 1} / ${MAX_RESULTS}+ results`;
@@ -97,8 +79,51 @@ type Unloaded = readonly { n: number; count: number }[];
 export type Found<H = never> = { ranges: (H | Away)[]; more: boolean; before: number; older: Unloaded; after: number; newer: Unloaded };
 export const NOTHING: Found = { ranges: [], more: false, before: 0, older: [], after: 0, newer: [] };
 export const countOf = (found: Found<unknown>) => found.before + found.ranges.length + found.after;
-/** Rust's count of the rows not held for `needle`: each row's `n` and how many. */
+/** Rust's count for `needle` in every row, held or not: each row's `n` and how many. */
 export type OlderFound = { needle: string; matches: Unloaded; more: boolean };
+export type FindReply = { ok: true; matches: Unloaded; more: boolean } | { ok: false };
+
+const REST_MS = 150;
+const AGAIN_MS = 1000;
+/**
+ * Rust's count for the bar's text: asked once the text rests, then again, quietly and at most once a second, as the
+ * thread changes (`changed`), which is also when one that failed is tried again.
+ */
+export function useThreadFind(needle: string, ask: ((query: string, limit: number) => Promise<FindReply>) | undefined, changed: unknown): { answer: OlderFound | null; state: FindState } {
+  const [answer, setAnswer] = useState<OlderFound | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const again = useRef(() => {});
+  useEffect(() => {
+    if (!needle || !ask) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let [busy, stale] = [false, false];
+    const soon = (ms: number) => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        [busy, stale] = [true, false];
+        const done = (found: FindReply) => {
+          if (!live) return;
+          busy = false;
+          if (found.ok) setAnswer({ needle, matches: found.matches, more: found.more });
+          setFailed(found.ok ? null : needle);
+          if (stale) soon(AGAIN_MS);
+        };
+        ask(needle, MAX_RESULTS).then(done, () => done({ ok: false }));
+      }, ms);
+    };
+    again.current = () => (busy ? void (stale = true) : soon(AGAIN_MS));
+    soon(REST_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      again.current = () => {};
+    };
+  }, [needle, ask]);
+  useEffect(() => again.current(), [changed]);
+  const mine = needle !== "" && answer?.needle === needle ? answer : null;
+  return { answer: mine, state: !needle || !ask ? null : failed === needle ? "failed" : mine ? null : "searching" };
+}
 
 /** The first item with `n` at least `n`: items come in `n` order. */
 function firstAt(items: readonly Item[], n: number): number {
@@ -135,19 +160,22 @@ export function covered(line: Line, items: readonly Item[]): Item[] {
   return out;
 }
 
-/** The newest `cap` matches of `needle` in `text`, as `Away`s like `base`, oldest first. */
-function awayIn(text: string, needle: string, base: Omit<Away, "back">, cap: number): Away[] {
-  const count = Math.max(0, Math.min(positions(text, needle).length, cap));
-  return Array.from({ length: count }, (_, index) => ({ ...base, back: count - 1 - index }));
-}
+/** `count` matches, at most the newest `cap`, as `Away`s like `base`, oldest first. */
+const awayOf = (count: number, base: Omit<Away, "back">, cap: number): Away[] => {
+  const kept = Math.max(0, Math.min(count, cap));
+  return Array.from({ length: kept }, (_, index) => ({ ...base, back: kept - 1 - index }));
+};
 
 /**
  * The newest `MAX_RESULTS` matches in the rows the list draws, oldest first: a row drawn by its own (`drawn`, the
- * desktop's text on screen), else what it last showed (`textOf`) or its words; an opened group by its steps, a closed
- * fold or group by what it holds. Hidden rows, Brigadier's own words and thoughts not shown are never counted.
+ * desktop's text on screen), else by what it last showed (`textOf`) or Rust's count of its item (`counted`); an opened
+ * group by its steps, a closed fold or group by what it holds. Hidden rows, Brigadier's own words and thoughts not
+ * shown are never counted.
  */
-export function findInLines<H>(rows: readonly Line[], items: readonly Item[], needle: string, drawn?: (line: Line) => { hits: H[]; more: boolean } | undefined, textOf?: (line: Line) => string | undefined): { ranges: (H | Away)[]; more: boolean } {
+export function findInLines<H>(rows: readonly Line[], items: readonly Item[], needle: string, counted: OlderFound | null, drawn?: (line: Line) => { hits: H[]; more: boolean } | undefined, textOf?: (line: Line) => string | undefined): { ranges: (H | Away)[]; more: boolean } {
   if (needle === "") return { ranges: [], more: false };
+  const counts = new Map(counted?.needle === needle ? counted.matches.map((match) => [match.n, match.count]) : []);
+  const countIn = (item: Item) => (item.n === undefined ? 0 : (counts.get(item.n) ?? 0));
   const newest: (H | Away)[][] = [];
   let count = 0;
   let more = false;
@@ -162,18 +190,18 @@ export function findInLines<H>(rows: readonly Line[], items: readonly Item[], ne
       more = own.more;
     } else if (line.type === "item") {
       const said = textOf?.(line);
-      if (said !== undefined || !line.batch) hits.push(...awayIn(said ?? words(line.item), needle, { row: line.id, item: line.item.id }, room()));
-      // Subagents started together are one row: each one's words, newest first as the cap keeps the newest.
-      else for (const each of line.batch.slice().reverse()) hits.unshift(...awayIn(words(each), needle, { row: line.id, item: each.id }, room()));
+      if (said !== undefined || !line.batch) hits.push(...awayOf(said === undefined ? countIn(line.item) : positions(said, needle).length, { row: line.id, item: line.item.id }, room()));
+      // Subagents started together are one row: each one's own, newest first as the cap keeps the newest.
+      else for (const each of line.batch.slice().reverse()) hits.unshift(...awayOf(countIn(each), { row: line.id, item: each.id }, room()));
     } else if (line.type === "group" && line.open) {
-      for (const step of line.steps.slice().reverse()) hits.unshift(...awayIn(words(step.item), needle, { row: line.id, item: step.id }, room()));
-    } else hits.push(...awayIn(textOf?.(line) ?? "", needle, { row: line.id }, room()));
+      for (const step of line.steps.slice().reverse()) hits.unshift(...awayOf(countIn(step.item), { row: line.id, item: step.id }, room()));
+    } else hits.push(...awayOf(positions(textOf?.(line) ?? "", needle).length, { row: line.id }, room()));
     // What a closed fold holds: newest first, as the cap keeps the newest.
     const folded: Away[][] = [];
     let held = 0;
     for (const item of covered(line, items).slice().reverse()) {
       if (room() - held <= 0) break;
-      const away = awayIn(words(item), needle, { row: line.id, item: item.id, folded: true }, room() - held);
+      const away = awayOf(countIn(item), { row: line.id, item: item.id, folded: true }, room() - held);
       folded.push(away);
       held += away.length;
     }
@@ -193,7 +221,7 @@ const total = (matches: Unloaded) => matches.reduce((sum, match) => sum + match.
  * after them; the newest kept past `MAX_RESULTS`.
  */
 export function withOlder<H>(found: { ranges: (H | Away)[]; more: boolean }, older: OlderFound | null, needle: string, cursor: number | null, end: number | null): Found<H> {
-  if (!older || older.needle !== needle || needle === "" || (cursor === null && end === null)) return { ...found, before: 0, older: [], after: 0, newer: [] };
+  if (!older || older.needle !== needle || needle === "") return { ...found, before: 0, older: [], after: 0, newer: [] };
   const newer = end === null ? [] : older.matches.filter((match) => match.n >= end);
   const unloaded = cursor === null ? [] : older.matches.filter((match) => match.n < cursor);
   const [allNewer, all] = [total(newer), total(unloaded)];

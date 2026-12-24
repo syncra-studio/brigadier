@@ -21,7 +21,7 @@ import { baseName } from "../../../app/shared/files";
 import { color, mono, opacity, touch } from "../theme";
 import { Diff } from "../prs/Diff";
 import { haptic } from "../haptics";
-import { FileBody } from "./FileBody";
+import { FileBody, useFileFind } from "./FileBody";
 import { Card, chevron, group, icon, ListRow } from "./group";
 import { Sheet, st as sheet } from "./Sheet";
 import { Update } from "./Update";
@@ -251,9 +251,10 @@ function FileView({ id, at, scope, review, file, onBack }: { id: string; at: str
 
 /** A file an answer names, read whole (FileBody) in a sheet of its own, at `line` where the answer names one. */
 export function FileSheet({ id, path, line, shut, onClose }: { id: string; path: string; line?: number; shut?: boolean; onClose: () => void }) {
+  const find = useFileFind();
   return (
-    <Sheet title={baseName(path)} description={path} onClose={onClose}>
-      <FileBody id={id} path={path} line={line} shut={shut} onClose={onClose} />
+    <Sheet title={baseName(path)} description={path} pin footer={find.bar} onClose={onClose}>
+      <FileBody id={id} path={path} line={line} shut={shut} find={find} onClose={onClose} />
     </Sheet>
   );
 }

@@ -4,26 +4,26 @@ import type { Older, Paged } from "../daemon";
 import { matches } from "../shortcuts";
 import { FindBar } from "./find-bar";
 import { clippedBy, countOf, findInThread, firstBelow, isRange, itemOf, keptAt, NOTHING, sameHit, unloadedAt, withOlder, type Away, type Found, type Row } from "./find-hits";
-import { findLabel, lower, MAX_RESULTS, paint, startSearching, unpaint } from "./find-text";
+import { findLabel, lower, paint, startSearching, unpaint } from "./find-text";
 import { setKept } from "./kept";
 import type { Item, Session } from "./item";
+import { useThreadFind, type OlderFound } from "../../../shared/find";
 
 /*
  * Find in the conversation [D470], the old app's [D48]: ⌘F opens a bar at the thread's top right that finds text, case
  * aside, in what the thread shows. Every match is washed yellow and the one gone to orange. Enter, ⌘G and › go to the
  * next, ⇧Enter, ⇧⌘G and ‹ the one before, Esc closes. Rows the list hasn't drawn are found in what they showed when
- * last drawn, or else their words (find-text.ts); a closed work fold or group counts its steps' words, and going to
- * one (a step, never typing) opens it. Rows not loaded are counted by Rust, in their place among the thread's own;
+ * last drawn, or else as Rust counts them; a closed work fold or group counts its steps, and going to one (a step,
+ * never typing) opens it. Rows not loaded are counted by Rust too, in their place among the thread's own;
  * going to one loads the turns around it, an island, the rows between it and the newest loading as the view gets
  * there [D503]. Proposed: a line beside the count says while those can't be counted. Unlike the old app, a
  * session's bar and its text come back with the session while the app runs [D508].
  */
 
-/** What find reads and asks of the source: the session, its older pages, and Rust's count of the rows not loaded. */
+/** What find reads and asks of the source: the session, its older pages, and Rust's count of every row. */
 type FindSource = { get(): Session | null; jump?(n: number): Promise<Paged>; findOlder?(query: string, limit: number): Promise<Older> };
 
 const RERUN_MS = 150;
-const OLDER_MS = 150;
 const STILL_FRAMES = 3;
 const LAST_FRAME = 300;
 const CLEAR_PX = 16;
@@ -62,7 +62,10 @@ export function Find(props: FindProps) {
   const [query, setQuery] = useState(() => (props.id !== undefined && remembered.get(props.id)) || "");
   const [result, setResult] = useState<Found>(NOTHING);
   const [active, setActive] = useState(-1);
-  const [olderState, setOlderState] = useState<"searching" | "failed" | null>(null);
+  /** A step to a row not loaded that couldn't load it. */
+  const [missed, setMissed] = useState(false);
+  // Out of reach, it asks again once the session comes back.
+  const { answer, state: asked } = useThreadFind(open ? lower(query) : "", source.findOlder, props.items);
   const [focusAsk, setFocusAsk] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -72,7 +75,10 @@ export function Find(props: FindProps) {
   const expanded = useRef(new Set<string>());
   const toggling = useRef(false);
   const texts = useRef(new Map<string, { text: string; line: Row }>());
-  const older = useRef<({ needle: string } & Extract<Older, { ok: true }>) | null>(null);
+  const older = useRef<OlderFound | null>(null);
+  older.current = answer;
+  const waiting = useRef(false);
+  waiting.current = asked !== "failed" && source.findOlder !== undefined;
   const loading = useRef<{ index: number; all: number } | null>(null);
   const state = useRef({ open, query, result, active });
   useLayoutEffect(() => {
@@ -101,7 +107,7 @@ export function Find(props: FindProps) {
     const read = new Map<string, { text: string; line: Row }>();
     const needle = lower(text);
     const held = now.current.source.get();
-    const found = withOlder(root ? findInThread(root, rowsNow(), now.current.items, needle, textOf, read) : NOTHING, older.current, needle, held?.before ?? null, held?.after ?? null);
+    const found = withOlder(root ? findInThread(root, rowsNow(), now.current.items, needle, older.current, textOf, read) : NOTHING, older.current, needle, held?.before ?? null, held?.after ?? null);
     for (const [id, kept] of read) texts.current.set(id, kept);
     const count = countOf(found);
     if (fresh) {
@@ -122,7 +128,10 @@ export function Find(props: FindProps) {
       return found;
     }
     if (fresh || at < 0) {
-      if (found.ranges.length > 0 && root) goTo(found.before + firstBelow(root, rowsNow(), found.ranges), found, false);
+      const first = root ? firstBelow(root, rowsNow(), found.ranges) : -1;
+      // None below in the rows drawn: Rust's count, on its way, says which row not drawn is next.
+      if (first < 0 && (fresh || waiting.current) && older.current?.needle !== needle && now.current.source.findOlder) choose(-1);
+      else if (found.ranges.length > 0 && root) goTo(found.before + Math.max(0, first), found, false);
       else choose(found.after > 0 ? found.before : found.before - 1);
       return found;
     }
@@ -247,7 +256,7 @@ export function Find(props: FindProps) {
     const paged = await jump(target.n);
     if (!live()) return void done();
     if (!paged.ok) {
-      setOlderState("failed");
+      setMissed(true);
       return void done();
     }
     // Once the thread holds the row and finds its matches: the same one of them, counted from its last.
@@ -282,7 +291,7 @@ export function Find(props: FindProps) {
     const current = found.ranges[at - found.before];
     const unloaded = at >= 0 && (at < found.before || at >= found.before + found.ranges.length);
     if (unloaded || (current && !isRange(current) && current.folded)) goTo(at, found, true);
-    else goTo((at + by + count) % count, found, true);
+    else goTo((Math.max(at, by > 0 ? -1 : 0) + by + count) % count, found, true);
   };
   const stepRef = useRef(step);
   stepRef.current = step;
@@ -402,35 +411,12 @@ export function Find(props: FindProps) {
   }, [open, scroller]);
   useEffect(() => rerunSoon.current(), [props.rows, props.items]);
 
-  // A text resting in the bar: Rust counts the rows not loaded, and the bar counts them with the thread's own. Out of
-  // reach, it asks again once the session comes back.
-  const ask = source.findOlder;
-  // Asked again when the rows held start elsewhere (a page loaded, a reconnect's snapshot), and after an answer that
-  // couldn't come once the session changes again.
-  const retry = olderState === "failed" ? props.items : null;
+  // Rust's count came, or couldn't: the bar counts it with the thread's own.
   useEffect(() => {
-    if (!open || query === "" || !ask || (cursor === null && end === null)) {
-      older.current = null;
-      setOlderState(null);
-      return;
-    }
-    let current = true;
-    // A text already counted refreshes quietly.
-    if (older.current?.needle !== lower(query)) setOlderState("searching");
-    const timer = setTimeout(() => {
-      void ask(query, MAX_RESULTS).then((found) => {
-        if (!current) return;
-        if (!found.ok) return setOlderState("failed");
-        older.current = { needle: lower(query), ...found };
-        setOlderState(null);
-        later.current();
-      });
-    }, OLDER_MS);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [open, query, ask, cursor, end, retry]);
+    if (!open || query === "" || asked === "searching") return;
+    setMissed(false);
+    later.current();
+  }, [open, query, answer, asked]);
 
   // A text in the bar: folded code blocks draw all their lines, cut to their fold, to be found.
   const hasText = open && query !== "";
@@ -445,13 +431,16 @@ export function Find(props: FindProps) {
 
   if (!open) return null;
   const count = countOf(result);
+  // With every row held there is nothing older to speak of while Rust counts.
+  const quiet = asked === "searching" && cursor === null && end === null;
+  const note = missed ? "failed" : quiet ? null : asked;
   return (
     <FindBar
       bar={bar}
       input={input}
       query={query}
-      label={query === "" ? null : findLabel(active, count, result.more)}
-      older={olderState}
+      label={query === "" || (count === 0 && quiet) ? null : findLabel(Math.max(0, active), count, result.more, note)}
+      older={count === 0 ? null : note}
       none={count === 0}
       onQuery={(text) => {
         setQuery(text);

@@ -1,5 +1,5 @@
-//! Find in the conversation, for the rows the view hasn't loaded [D470]: the old app's engine
-//! search [D48], over the same words the view's own find reads (`thread/find-text.ts`).
+//! Find in the conversation [D470], the old app's engine search [D48]: the one place that says what
+//! a row's words are and what matches them, for both apps. A view adds only what it has on screen.
 
 use super::Thread;
 use serde_json::{Value, json};
@@ -19,7 +19,10 @@ fn mark_len(line: &str) -> usize {
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     match rest.as_bytes().first() {
         Some(b'#') if hashes <= 6 => spaced(hashes),
-        Some(b'>') => lead + 1 + usize::from(rest[1..].starts_with(char::is_whitespace)),
+        Some(b'>') => {
+            let space = rest[1..].chars().next().filter(|c| c.is_whitespace());
+            lead + 1 + space.map_or(0, char::len_utf8)
+        }
         Some(b'-' | b'*' | b'+') => spaced(1),
         Some(b'0'..=b'9') if matches!(rest.as_bytes().get(digits), Some(b'.' | b')')) => {
             spaced(digits + 1)
@@ -53,7 +56,7 @@ fn prose(text: &str, out: &mut String) {
     }
 }
 
-/// Markdown's marks an answer drawn shows without, as the UI's `unmarked` (find-text.ts): fences, headings, quotes,
+/// Markdown's marks an answer drawn shows without, as the UI's `unmarked` (app/shared/find.ts): fences, headings, quotes,
 /// list marks, links' targets, emphasis. Code, fenced or inline, keeps what it says.
 fn unmarked(text: &str) -> String {
     let mut fenced = false;
@@ -100,7 +103,7 @@ fn unmarked(text: &str) -> String {
     out
 }
 
-/// What a row says, as find reads it while not drawn: the words it shows, not every label.
+/// What a row says, as find reads it: the words it shows, not every label.
 fn words(item: &Value) -> Vec<std::borrow::Cow<'_, str>> {
     let text = |key: &str| item[key].as_str();
     let fields: Vec<Option<&str>> = match item["kind"].as_str() {
@@ -127,7 +130,7 @@ fn words(item: &Value) -> Vec<std::borrow::Cow<'_, str>> {
 impl Thread {
     /// Where `query` is, case aside, in the rows older than row `before` (an `n`): each row's `n`
     /// and how many times, oldest first, counted from the newest up to `limit` in all; `more` when
-    /// it stopped there. The view asks for every row's, and counts those it holds itself.
+    /// it stopped there. The view asks for every row's, those it holds too.
     pub fn find(&self, before: u64, query: &str, limit: usize) -> Value {
         let needle = query.to_lowercase();
         let (mut matches, mut more, mut left) = (vec![], false, limit);

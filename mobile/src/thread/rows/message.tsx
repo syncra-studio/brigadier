@@ -31,7 +31,9 @@ import { AnswerRefs } from "../Refs";
 import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
 import { MadeCard } from "./made";
 import { Replies } from "./replies";
-import { Glyph, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
+import { unmarked } from "../../../../app/shared/find";
+import { useWash, washEach } from "../Find";
+import { Glyph, Line, lineWash, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 import { workingWord } from "../../../../app/shared/session/turn";
 import { BrigadierMark } from "../../BrandMark";
 import { useStill } from "../../Loader";
@@ -299,18 +301,25 @@ export function ThinkingLine({ heading, turn }: { heading?: string | null; turn:
 /** A thought's line: its heading or first words, opening to the whole thought [D752]. */
 export function ThoughtRow({ item }: { item: Extract<Item, { kind: "reasoning" }> }) {
   const words = thoughtTitle(item);
+  const wash = useWash(item.id);
   // A thought the CLI sent without its words (Claude's) has nothing to open.
   if (!item.text.trim())
     return (
       <Line>
         <StepIcon icon={Lightbulb} />
-        <Words verb={words} />
+        <Words verb={words} wash={wash} />
       </Line>
     );
+  // Its Markdown marks these, the first for a match in the heading alone.
+  const inside = wash && washEach([unmarked(item.text)], wash)[0];
   return (
-    <Opening keep={item.id} label={words} detail={<View style={{ paddingLeft: space(6) }}><Markdown text={item.text} keep={item.id} style={{ fontSize: 15, lineHeight: 20, color: color.mutedForeground }} /></View>}>
-      <StepIcon icon={Lightbulb} />
-      <Words verb={words} />
+    <Opening keep={item.id} label={words} wash={inside} detail={<View style={{ paddingLeft: space(6) }}><Markdown text={item.text} keep={item.id} style={{ fontSize: 15, lineHeight: 20, color: color.mutedForeground }} /></View>}>
+      {(open) => (
+        <>
+          <StepIcon icon={Lightbulb} />
+          <Words verb={words} wash={lineWash(wash, inside, open)} />
+        </>
+      )}
     </Opening>
   );
 }

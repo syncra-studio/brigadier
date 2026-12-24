@@ -1,11 +1,11 @@
-// Find in the conversation's text side (find.tsx is the bar) [D470]: what a row says (app/shared/find.ts), where a text is in what the
+// Find in the conversation's text side (find.tsx is the bar) [D470]: where a text is in what the
 // thread shows, and the marks, through the CSS Custom Highlight API so the thread's DOM is never touched. The old
 // app's ThreadFind, findWords and highlightRules [D48].
 import { useSyncExternalStore } from "react";
 
 import { lower, MAX_RESULTS, positions } from "../../../shared/find";
 
-export { findLabel, lower, MAX_RESULTS, positions, unmarked, words } from "../../../shared/find";
+export { findLabel, lower, MAX_RESULTS, positions, unmarked } from "../../../shared/find";
 
 const MATCHES = "thread-find";
 const ACTIVE_MATCH = "thread-find-active";

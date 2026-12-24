@@ -19,6 +19,7 @@ import { otherBrowser } from "../../../../app/shared/settings";
 import { SIMULATOR_WORDS } from "../../../../app/shared/device";
 import { COMPACTION_TIP, compactionWords, type Connections, FAILED_CAUSE, gainsLoses, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists } from "../../mac/mac";
+import { useWash, type Wash, washed } from "../Find";
 import { ThreadItems, useThreadSession } from "../session-context";
 import { color, space } from "../../theme";
 import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
@@ -26,14 +27,14 @@ import { RaiseAction } from "./raise";
 import { Divider, ErrorState, Glyph, type IconType, Live, RowIcon, s } from "./parts";
 
 /** Something the app or agent wants seen after its icon, the desktop's NoticeRow; an error in red, announced as it comes [D120]. */
-function NoticeRow({ level, text, link }: {
-  level: "info" | "warning" | "error"; text: string; /** After its words: where it's fixed. */ link?: ReactNode;
+function NoticeRow({ level, text, wash, link }: {
+  level: "info" | "warning" | "error"; text: string; /** Find's, on them. */ wash?: Wash | null; /** After its words: where it's fixed. */ link?: ReactNode;
 }) {
   const error = level === "error";
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }} accessibilityRole={error ? "alert" : undefined}>
       <Glyph>{error ? <RowIcon icon={ExclamationMarkCircle} tint={color.destructive} /> : level === "warning" ? <RowIcon icon={Warning} tint={color.warning} /> : <RowIcon icon={Info} />}</Glyph>
-      <Text style={[s.row, s.shrink, error && { color: color.destructive }]}>{text}</Text>
+      <Text style={[s.row, s.shrink, error && { color: color.destructive }]}>{washed(text, wash)}</Text>
       {link}
     </View>
   );
@@ -43,7 +44,8 @@ const OtherBrowser = ({ text, feature, label }: ReturnType<typeof otherBrowser>)
 
 /** A notice; a failed turn's Try again as the desktop's; what isn't set up yet puts up its setup card here. */
 export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }) {
-  if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} />;
+  const wash = useWash(item.id);
+  if (!("reason" in item)) return <NoticeRow level={item.level} text={item.text} wash={wash} />;
   switch (item.reason) {
     case "blocked":
       return <Divider icon={ShieldExclamation} tip={item.text || undefined} inline>{NOTICE_WORDS.blocked}</Divider>;
@@ -59,7 +61,7 @@ export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }
       return <NoticeRow level="info" text={SIMULATOR_WORDS.outsideHint} link={<RaiseAction to={{ feature: "sim", target: item.target ?? "ios" }} label={SIMULATOR_WORDS.installExtension} />} />;
     case "sign-in":
       // A library server's is a quiet line, its Sign in the Mac's; an agent's is an error, its sign-in on Settings › Providers [D347, D381].
-      return item.plugin ? <Divider icon={Plug} after={<RaiseAction to={{ feature: "mcp", target: item.plugin }} label="Sign in" done="Signed in" />}>{item.text}</Divider> : <NoticeRow level="error" text={item.text} link={<Action label="Open Providers" onPress={() => settingsAsk.set({ at: { page: "providers" } })} />} />;
+      return item.plugin ? <Divider icon={Plug} after={<RaiseAction to={{ feature: "mcp", target: item.plugin }} label="Sign in" done="Signed in" />}>{washed(item.text, wash)}</Divider> : <NoticeRow level="error" text={item.text} wash={wash} link={<Action label="Open Providers" onPress={() => settingsAsk.set({ at: { page: "providers" } })} />} />;
   }
 }
 
@@ -201,6 +203,7 @@ const Action = ({ label, disabled, onPress }: { label: string; disabled?: boolea
  */
 function Failed({ item }: { item: Failed }) {
   const { id, row } = useOnlineRow();
+  const wash = useWash(item.id);
   const { id: sessionId, session } = useThreadSession();
   const navigation = useNavigation<{ navigate: (screen: "start", params: { project?: string; name: string }) => void }>();
   const items = useContext(ThreadItems);
@@ -221,7 +224,7 @@ function Failed({ item }: { item: Failed }) {
   const offer = item.why === "ended-for-safety" ? <Action label="Start a new one" onPress={fresh} /> : item.why === "model-unavailable" ? <Action label="Choose another model" onPress={() => askModel.set(askModel.get() + 1)} /> : null;
   const shown = (onRetry?: () => void, error?: string, more?: ReactNode) => (
     <>
-      <ErrorState summary={summary} details={item.text} onRetry={onRetry} actions={offer} />
+      <ErrorState summary={summary} details={item.text} wash={wash} onRetry={onRetry} actions={offer} />
       {error ? <View style={s.wrap}><Text style={[s.row, { color: color.destructive }]}>Couldn’t try again: {error}</Text>{more}</View> : null}
     </>
   );

@@ -8,11 +8,10 @@
 // over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
 import { Button as UIButton, foregroundStyle, Host, Image, Menu, RNHostView } from "../menu";
 import { useNavigation } from "@react-navigation/native";
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
-import { failure } from "../../../app/shared/session/run";
 import { Chat, ChevronLeft, ComposeEditSquare, Desktop, DotsHorizontal, Folder, FolderPlus, MagnifyingGlassSmSearch, Paperclip } from "../../../app/ui/src/icons";
 import { FileIcon } from "../../../app/ui/src/icons/file-types";
 import { signed } from "../act/act";
@@ -21,11 +20,12 @@ import { macNow } from "../link";
 import { readView } from "../site/read";
 import { Skeleton, Spinning } from "../Loader";
 import { Input } from "../kit";
-import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { color, opacity, radius, space, spacing, text } from "../theme";
+import { type Again, useAgain } from "../thread/Find";
+import { ErrorState } from "../thread/rows/parts";
 import { DeskLabel } from "../desk";
-import { FileBody } from "./FileBody";
+import { FileBody, useFileFind } from "./FileBody";
 import { chevron, Card, group, icon } from "./group";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 
@@ -33,24 +33,67 @@ import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 const SEARCH_AFTER_MS = 120;
 const NO_MARKS = { files: {}, folders: {} };
 
+/** Each session's last listing by its computer, shown at once while it's read again: the last 8, as the desktop's. */
+const kept = new Map<string, FileList>();
+/** Session `id`'s listing, read each time it's `shown`; a failed read keeps the last one beside its error. */
+function useListing(id: string, pk: string, tick: number, shown: boolean) {
+  const key = `${pk} ${id}`;
+  const [list, setList] = useState(() => kept.get(key) ?? null);
+  const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  useEffect(() => {
+    if (!shown) return;
+    let live = true;
+    setReading(true);
+    void readView(["source", id, "files"], pk).then((reply) => {
+      if (reply.ok) {
+        kept.delete(key);
+        kept.set(key, reply.list);
+        if (kept.size > 8) kept.delete(kept.keys().next().value!);
+      }
+      if (!live) return;
+      setReading(false);
+      setError(reply.ok ? null : refusal(reply));
+      if (reply.ok) setList(reply.list);
+    });
+    return () => void (live = false);
+  }, [id, pk, tick, shown]);
+  return { list, error, reading };
+}
+
 /** `file`, `at`, `mac`: a file, a checkout folder or a Mac folder opened from the start (a sample screen, a reply's ref). */
 export function Files({ id, file: first, at: start, mac: folder, onClose }: { id: string; file?: string; at?: string; mac?: string; onClose: () => void }) {
   const [file, setFile] = useState<string | null>(first ?? null);
   const [at, setAt] = useState(first ? dirName(first) : (start ?? ""));
   // The Mac folder shown (`~` to start), or none: the project's.
   const [mac, setMac] = useState<string | null>(folder ?? null);
+  // The computer it was opened on, whichever is in front later.
+  const [pk] = useState(macNow);
+  const again = useAgain(pk);
+  const listed = mac === null && !file;
+  const listing = useListing(id, pk, again[0], listed);
+  const [pulled, setPulled] = useState(false);
+  useEffect(() => void (!listing.reading && setPulled(false)), [listing.reading]);
+  const find = useFileFind();
   return (
-    <Sheet title={file ? baseName(file) : mac !== null ? "This computer" : "Files"} description={file ?? (mac === null ? at || undefined : undefined)} onClose={onClose}>
+    <Sheet
+      title={file ? baseName(file) : mac !== null ? "This computer" : "Files"}
+      description={file ?? (mac === null ? at || undefined : undefined)}
+      pin
+      footer={find.bar}
+      refresh={file && mac === null ? undefined : { busy: listed && pulled, run: () => (setPulled(listed), again[1]()) }}
+      onClose={onClose}
+    >
       <View style={st.tab}>
         {mac !== null ? (
-          <MacFiles id={id} path={mac} onPath={setMac} onBack={folder === undefined ? () => setMac(null) : undefined} onDone={onClose} />
+          <MacFiles id={id} pk={pk} again={again} path={mac} onPath={setMac} onBack={folder === undefined ? () => setMac(null) : undefined} onDone={onClose} />
         ) : file ? (
           <>
-            <Back title={at || "All files"} onPress={() => setFile(null)} />
-            <FileBody id={id} path={file} onClose={onClose} />
+            <Back title={at || "All files"} onPress={() => (find.close(), setFile(null))} />
+            <FileBody id={id} pk={pk} path={file} find={find} onClose={onClose} />
           </>
         ) : (
-          <ProjectFiles id={id} at={at} onAt={setAt} onOpen={setFile} onMac={() => setMac("~")} />
+          <ProjectFiles id={id} pk={pk} again={again} listing={listing} at={at} onAt={setAt} onOpen={setFile} onMac={() => setMac("~")} />
         )}
       </View>
     </Sheet>
@@ -87,26 +130,21 @@ export function FileRow({ path, detail, onPress }: { path: string; detail?: stri
   );
 }
 
-function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string; onAt: (path: string) => void; onOpen: (path: string) => void; onMac: () => void }) {
-  const [list, setList] = useState<FileList | { error: string } | null>(null);
+function ProjectFiles({ id, pk, again: [tick, retry], listing: { list, error }, at, onAt, onOpen, onMac }: { id: string; pk: string; again: Again; listing: ReturnType<typeof useListing>; at: string; onAt: (path: string) => void; onOpen: (path: string) => void; onMac: () => void }) {
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState<string[] | null>(null);
+  const [found, setFound] = useState<string[] | { error: string } | null>(null);
   const [searching, setSearching] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void readView(["source", id, "files"]).then((reply) => live && setList(reply.ok ? reply.list : { error: failure(reply) }));
-    return () => void (live = false);
-  }, [id]);
   useEffect(() => {
     const q = query.trim();
     if (!q) return (setFound(null), setSearching(false));
     setSearching(true);
     let live = true;
-    const timer = setTimeout(() => void readView(["source", id, "find", q]).then((reply) => live && (setFound(reply.ok ? reply.found : []), setSearching(false))), SEARCH_AFTER_MS);
+    const timer = setTimeout(() => void readView(["source", id, "find", q], pk).then((reply) => live && (setFound(reply.ok ? reply.found : { error: refusal(reply) }), setSearching(false))), SEARCH_AFTER_MS);
     return () => ((live = false), clearTimeout(timer));
-  }, [id, query]);
-  const tree = useMemo(() => (list && !("error" in list) ? buildTree(list, NO_MARKS, {}) : null), [list]);
-  if (list && "error" in list) return <Text accessibilityRole="alert" style={sheet.error}>{FILES_WORDS.couldntList(list.error)}</Text>;
+  }, [id, pk, query, tick]);
+  const tree = useMemo(() => (list ? buildTree(list, NO_MARKS, {}) : null), [list]);
+  const failed = error ? <ErrorState summary={FILES_WORDS.couldntList(error)} onRetry={retry} /> : null;
+  if (!list && failed) return failed;
   const folder = tree ? (at ? folderIn(tree.root, at) : tree.root) : null;
   const under = (name: string) => (at ? `${at}/${name}` : name);
   const names = folder ? [...folder.folders.keys()] : [];
@@ -114,10 +152,13 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
     <>
       <Input label="Filter files" placeholder={FILES_WORDS.filter} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} autoCapitalize="none" autoCorrect={false} />
       {searching && <Spinning words="Searching files…" />}
-      {found ? (
+      {found && "error" in found ? (
+        <ErrorState summary={`Couldn't search the files: ${found.error}`} onRetry={retry} />
+      ) : found ? (
         found.length === 0 ? <Text style={group.empty}>{FILES_WORDS.noMatch}</Text> : <Card>{found.map((path) => <FileRow key={path} path={path} detail={dirName(path)} onPress={() => onOpen(path)} />)}</Card>
       ) : !list ? <Skeleton words="Reading files…" /> : !folder ? null : (
         <>
+          {failed}
           {at ? (
             <Back title={dirName(at) || "All files"} onPress={() => onAt(dirName(at))} />
           ) : (
@@ -159,12 +200,15 @@ type Browsed = { path: string; up: string | null; entries: Entry[]; truncated: b
 const ICON = "size-icon-md text-muted-foreground";
 
 /** This Mac's folder `path` (`~`: home), its folders opening in its place; a file's tap and a folder's ⋯ say what to do with it. */
-export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: string; path: string; onPath: (path: string) => void; /** None: opened here, so the top has no way back. */ onBack?: () => void; onDone: () => void; /** A page of the + sheet, its way back the sheet's ‹ [D86]. */ stacked?: boolean }) {
-  const { files } = forMac();
+export function MacFiles({ id, pk: opened, again, path, onPath, onBack, onDone, stacked }: { id: string; /** The computer in front as it opens, by default. */ pk?: string; /** Its sheet's, which a pull counts up too. */ again?: Again; path: string; onPath: (path: string) => void; /** None: opened here, so the top has no way back. */ onBack?: () => void; onDone: () => void; /** A page of the + sheet, its way back the sheet's ‹ [D86]. */ stacked?: boolean }) {
+  const [pk] = useState(() => opened ?? macNow());
+  const { files } = forMac(pk);
   const navigation = useNavigation<{ popToTop: () => void; navigate: (screen: "start", params: { folder: string; name: string }) => void }>();
-  // Signed in again: a read that failed meanwhile is asked again.
-  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
-  const [read, setRead] = useState<Browsed | { error: string } | null>(null);
+  const mine = useAgain(pk);
+  const [tick, retry] = again ?? mine;
+  const [read, setRead] = useState<(Browsed & { asked: string }) | { error: string } | null>(null);
+  // The same folder read again and not had: what was listed stays.
+  const [stale, setStale] = useState<string | null>(null);
   const [reading, setReading] = useState(true);
   const [menu, setMenu] = useState<Entry | null>(null);
   const [next, setNext] = useState<(() => void) | null>(null);
@@ -173,16 +217,16 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
     let live = true;
     setReading(true);
     // Taken once: a later open, or one signed in again, asks afresh.
-    const kept = path === "~" && warm?.pk === macNow() && Date.now() - warm.at < WARM_MS ? warm.reply : null;
-    if (kept) warm = null;
-    void (kept ?? readView(["browse", path])).then((reply) => {
-      if (live) {
-        setRead(reply.ok ? (reply as Browsed) : { error: refusal(reply) });
-        setReading(false);
-      }
+    const early = path === "~" && warm?.pk === pk && Date.now() - warm.at < WARM_MS ? warm.reply : null;
+    if (early) warm = null;
+    void (early ?? readView(["browse", path], pk)).then((reply) => {
+      if (!live) return;
+      setRead((last) => (reply.ok ? { ...(reply as Browsed), asked: path } : last && "asked" in last && last.asked === path ? last : { error: refusal(reply) }));
+      setStale(reply.ok ? null : refusal(reply));
+      setReading(false);
     });
     return () => void (live = false);
-  }, [path, ready]);
+  }, [path, pk, tick]);
   const pick = (then: () => void) => setNext(() => then);
   const mention = (entry: Entry) => {
     chipInto.set({ id, chip: { kind: "mention", type: entry.folder ? "folder" : "file", id: entry.path, label: entry.path } });
@@ -195,11 +239,11 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
     const name = entry.name.replace(/\//g, "_").replace(/^[.-]+/, "") || "File";
     const args = ["attach", id, "add", file, name, ...(ready.length > 0 ? ["--in", ready.join(",")] : []), "--path", entry.path];
     setError(null);
-    void signed(args).then((reply) => (reply.ok ? (files.restore(id, [file]), onDone()) : setError(refusal(reply))));
+    void signed(args, undefined, pk).then((reply) => (reply.ok ? (files.restore(id, [file]), onDone()) : setError(refusal(reply))));
   };
   const addProject = (entry: Entry) => {
     setError(null);
-    void signed(["projects", "add", entry.path, "--id", newProjectId()]).then((reply) => (reply.ok ? Alert.alert(`Added ${reply.project?.name ?? entry.name}`) : setError(refusal(reply))));
+    void signed(["projects", "add", entry.path, "--id", newProjectId()], undefined, pk).then((reply) => (reply.ok ? Alert.alert(`Added ${reply.project?.name ?? entry.name}`) : setError(refusal(reply))));
   };
   const newChat = (entry: Entry) => {
     onDone();
@@ -212,7 +256,7 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
     return (
       <>
         {onBack ? <Back title="Files" onPress={onBack} /> : null}
-        <Text accessibilityRole="alert" style={sheet.error}>{read.error}</Text>
+        <ErrorState summary={read.error} onRetry={retry} />
       </>
     );
   }
@@ -233,6 +277,7 @@ export function MacFiles({ id, path, onPath, onBack, onDone, stacked }: { id: st
       {stacked ? null : read.up ? <Back title={baseName(read.up) || "/"} onPress={() => onPath(read.up!)} /> : onBack ? <Back title="Files" onPress={onBack} /> : null}
       <Text selectable style={group.heading}>{read.path}</Text>
       {reading && <Spinning words="Reading folder…" />}
+      {stale ? <ErrorState summary={stale} onRetry={retry} /> : null}
       {error ? <Text accessibilityRole="alert" style={sheet.error}>{error}</Text> : null}
       {read.entries.length === 0 ? <Text style={group.empty}>{FILES_WORDS.none}</Text> : null}
       {read.entries.length > 0 ? <Card>{read.entries.map((entry) =>

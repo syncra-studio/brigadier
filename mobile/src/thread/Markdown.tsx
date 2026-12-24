@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
 import { mathInText, mathOf, writtenMath } from "../../../app/shared/math";
 import { designCommentAt } from "../../../app/shared/chips";
+import { unmarked } from "../../../app/shared/find";
 import { holdLink, openLink } from "../browser/links";
 import { color, fontWeight, leading, mono, radius, space, spacing, text as type } from "../theme";
 import { CodeBlock } from "./Code";
@@ -27,7 +28,8 @@ import { Draft, MessageCard, MessageFrame, WritingCard } from "./ReplyCards";
 
 /** Shows an image a reply names by its path on the Mac; none where nothing can (the user's own bubble, a thought). */
 import { ViewImage } from "./view-image";
-import { box, boxOf, collapse, Depth, elements, Look, splitBlocks, tagOf } from "./markdown-tree";
+import { type Hit, Mark, useWash, washEach, washHits } from "./Find";
+import { box, boxOf, collapse, Depth, elements, Look, markHits, nodeHits, splitBlocks, tagOf } from "./markdown-tree";
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i;
 /** Where a fence still being written ends inside the active chunk (-1: none), isolated so finished blocks never re-render on tokens. */
 const OpenEnd = createContext(-1);
@@ -48,18 +50,19 @@ const InLink = createContext(false);
  * end, as a span the browser cuts over two lines. Not a tap of its own: as the desktop's, only a ref (RefWord) opens.
  * Inline views drop from a text's long-press Copy.
  */
-function Code({ text }: { text: string }) {
+function Code({ text, hits }: { text: string; hits?: Hit[] }) {
   const { bubble, base } = useContext(Look);
   const pieces = text.match(/[^\s/]{1,12}[\s/]*|[\s/]+/g) ?? [text];
+  let from = 0;
   return pieces.map((piece, at) => (
     <View key={at} style={[st.codeBox, bubble && st.bubbleCode, at === 0 && st.codeStart, at === pieces.length - 1 && st.codeEnd]}>
-      <Text style={[st.inlineCode, { color: base.color }]}>{piece}</Text>
+      <Text style={[st.inlineCode, { color: base.color }]}>{washHits(piece, hits, (from += piece.length) - piece.length)}</Text>
     </View>
   ));
 }
 
 /** An inline code as its ref; inside a link the link's words; in the user's bubble, a chip typed between backticks shows as itself, as the desktop's. */
-function InlineCode({ text }: { text: string }) {
+function InlineCode({ text, hits }: { text: string; hits?: Hit[] }) {
   const { chips } = useContext(Look);
   const inLink = useContext(InLink);
   if (chips && /\[@\]\(chip:\d+\)/.test(text)) {
@@ -69,7 +72,7 @@ function InlineCode({ text }: { text: string }) {
     });
   }
   const math = mathOf(text);
-  const code = <Code text={math?.source ?? text} />;
+  const code = <Code text={math?.source ?? text} hits={math ? undefined : hits} />;
   if (math) return <Formula {...math} plain={code} />;
   return inLink ? code : <RefWord word={codeWord(text)} plain={code} />;
 }
@@ -294,7 +297,7 @@ function Pre({ node }: { node?: Node }) {
   if (fence.kind === "writing") return <WritingCard title={fence.title} text={said} base={base} live={live} />;
   if (fence.kind === "diagram") return <Diagram code={said} keep={at} live={live} />;
   if (fence.kind === "math") return <DisplayFormula tex={said} live={live} />;
-  return <CodeBlock code={said} language={language} title={fence.title} keep={at} live={live} reply />;
+  return <CodeBlock code={said} language={language} title={fence.title} keep={at} live={live} hits={nodeHits.get(node)} reply />;
 }
 
 /** A table with its Markdown as it was written, and whether it's still being written. */
@@ -337,7 +340,7 @@ const components: Components = {
     const word = (node as Node | undefined)?.properties?.dataRef;
     return word === undefined ? children : <RefWord word={word} plain={children} />;
   },
-  code: ({ node }) => <InlineCode text={textOf(node as Node | undefined)} />,
+  code: ({ node }) => <InlineCode text={textOf(node as Node | undefined)} hits={node && nodeHits.get(node)} />,
   // A link to a file or session the answer's refs know is its ref, as the desktop's; a web, mail or anchor link stays a link.
   a: ({ href, children }) => {
     const link = <Link url={href ?? ""}>{children}</Link>;
@@ -349,6 +352,8 @@ const components: Components = {
   del: ({ children }) => <Text style={st.del}>{children}</Text>,
   sup: ({ children }) => <Text style={st.sup}>{children}</Text>,
   br: () => "\n",
+  // A word find found.
+  mark: ({ node, children }) => <Mark current={Boolean(node && nodeHits.get(node)?.[0]?.current)}>{children}</Mark>,
   // Item draws the box; it stays allowed so its item can find it.
   input: () => null,
 };
@@ -360,14 +365,14 @@ const REHYPE_PLUGINS = [callouts, collapse, box];
 /** A reply's: its pictures that follow each other in a row; `true`, its end while it's written. */
 const [ROWS, OPEN_ROWS] = [false, true].map((open) => [callouts, collapse, pictureRows(open), box]);
 
-const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail }: { source: string; index: number; openEnd: number; tail: boolean }) {
-  const rows = useContext(Inline) && (tail ? OPEN_ROWS : ROWS);
+const MarkdownChunk = memo(function MarkdownChunk({ source, index, openEnd, tail, needle, back = -1 }: { source: string; index: number; openEnd: number; tail: boolean; /** Find's, when it finds words here. */ needle?: string; back?: number }) {
+  const rows = (useContext(Inline) && (tail ? OPEN_ROWS : ROWS)) || REHYPE_PLUGINS;
   const written = useMemo(() => ({ source, tail }), [source, tail]);
   return (
     <ChunkIndex.Provider value={index}>
       <OpenEnd.Provider value={openEnd}>
         <Written.Provider value={written}>
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rows ?? REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={needle ? [...rows, markHits(needle, back)] : rows} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
           {source}
         </ReactMarkdown>
         </Written.Provider>
@@ -395,17 +400,19 @@ export const Markdown = memo(function Markdown({ text, keep, style, bubble = fal
     return { blocks: split.map((block) => withDefinitions(block, definitions)), openEnd: open ? split[last]!.replace(/[\s>]+$/, "").length : -1 };
   }, [source, streaming]);
   const lastBlock = blocks[blocks.length - 1] ?? "";
+  const wash = useWash(keep);
+  const washes = washEach(wash ? blocks.map(unmarked) : [], wash);
   const look = useMemo(() => ({ base, bubble, keep, onLink, chips }), [base, bubble, keep, onLink, chips]);
   return (
     <Look.Provider value={look}>
       {blocks.length > 1 ? (
         <View style={{ gap: space(3.5) }}>
           {blocks.map((block, i) => (
-            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} tail={streaming && i === blocks.length - 1} />
+            <MarkdownChunk key={i} source={block} index={i} openEnd={i === blocks.length - 1 ? openEnd : -1} tail={streaming && i === blocks.length - 1} needle={washes[i]?.needle} back={washes[i]?.back} />
           ))}
         </View>
       ) : (
-        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} tail={streaming} />
+        <MarkdownChunk source={lastBlock} index={0} openEnd={openEnd} tail={streaming} needle={washes[0]?.needle} back={washes[0]?.back} />
       )}
     </Look.Provider>
   );

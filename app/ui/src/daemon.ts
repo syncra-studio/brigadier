@@ -219,7 +219,7 @@ function merge(frame: Record<string, any>): void {
 
 /** An older page came (`before`: the new first row's `n`, null once the whole history is in), or why not. */
 export type Paged = { ok: true; before: number | null } | { ok: false; error: string };
-/** Find in the conversation's matches in the rows not loaded: each row's `n` and how many [D470]. */
+/** Find in the conversation's matches in every row: each row's `n` and how many [D470]. */
 export type Older = { ok: true; matches: { n: number; count: number }[]; more: boolean } | { ok: false; error: string };
 
 function paging(result: Paged): void {
@@ -476,8 +476,7 @@ export const threadSource: Omit<Source, "older"> & {
     const re = threadRe;
     return new Promise((done) => {
       if (!id || !session || threadN === undefined) return done({ ok: false, error: "loading" });
-      if (before === null && after === null) return done({ ok: true, matches: [], more: false });
-      // Every row's, so an answer stays whole while the rows held move (an island, a page): the view counts its own.
+      // Every row's, held or not: the view counts only what it draws itself.
       ask({ op: "thread_find", session: id, before: Number.MAX_SAFE_INTEGER, query, limit }, (frame) => {
         if (thread?.id !== id || threadRe !== re) return done({ ok: false, error: "stale" });
         done(frame.ok ? { ok: true, matches: frame.matches, more: frame.more } : { ok: false, error: frame.error });
