@@ -53,6 +53,8 @@ const depsOf = (m) => ({ ...Object.fromEntries(Object.entries(m.peerDependencies
 const deps = Object.assign({}, ...manifests.map(depsOf).reverse());
 const own = existsSync(join(root, "package.json")) ? depsOf(manifests[0]) : {};
 const versionOf = (dir) => dir && json(join(dir, "package.json")).version;
+/** Whether the project holds a package itself. React draws only with a react-dom of its own version, not one from a folder above. */
+const holds = (name) => !!dirOf(name) && (name !== "react-dom" || versionOf(dirOf(name)) === versionOf(dirOf("react")));
 /** Imports an installed package, or a part of it, as `from` finds it: Node alone resolves only from this file. */
 async function load(id, from = root) {
   const [, name, sub] = /^((?:@.+?\/)?[^/]+)(.*)$/.exec(id);
@@ -131,7 +133,8 @@ function tsPaths(folder) {
     if (o.baseUrl) base ??= resolve(dir, o.baseUrl);
     for (const [name, to] of Object.entries(o.paths ?? {})) {
       const [before, after] = name.split("*");
-      found.push([before, after, to.map((t) => resolve(dir, o.baseUrl ?? ".", t))]);
+      // A path to a package's types is for tsc alone: there is no code to run there.
+      found.push([before, after, to.filter((t) => !t.includes("/@types/")).map((t) => resolve(dir, o.baseUrl ?? ".", t))]);
     }
     for (const u of [up].flat()) if (u.startsWith(".")) read(resolve(dir, u.endsWith(".json") ? u : `${u}.json`));
     for (const { path } of references) read(resolve(dir, path.endsWith(".json") ? path : join(path, "tsconfig.json")));
@@ -380,22 +383,50 @@ async function angularParts(vite) {
   };
 }
 
+const NO_NATIVE = `const none = new Proxy({}, { get: (_, k) => (typeof k === "symbol" || k === "then" ? undefined : k === "addListener" ? () => ({ remove() {} }) : () => undefined) });
+export const requireNativeModule = () => none, requireOptionalNativeModule = () => null;`;
+const settings = async (at) => ((m) => m.default?.default ?? m.default ?? m)(await import(pathToFileURL(at).href));
+/** What the project's own Metro settings do to a file it builds and to a name it imports, where they do anything. */
+async function metroOf() {
+  const at = file("metro.config");
+  if (!at) return {};
+  const made = await settings(join(root, at));
+  const config = typeof made === "function" ? await made({}) : await made;
+  const own = config?.transformer?.babelTransformerPath;
+  const its = own && inside(root, own) && !own.includes("node_modules") ? await settings(own) : null;
+  return { transform: its?.transform, resolve: config?.resolver?.resolveRequest };
+}
+
 /** React Native on the web: the project's own Babel preset, and its required pictures as imports. */
 async function nativeParts() {
   const expo = dirOf("expo");
   const preset = dirOf("babel-preset-expo", expo ?? root) ?? dirOf("@react-native/babel-preset");
   const babel = await plugin("@babel/core", preset ?? root);
   const configured = file("babel.config", ".babelrc");
-  return {
+  // Settings made for a phone may not run here: the page then goes without them.
+  const metro = await metroOf().catch(() => ({}));
+    return {
     name: "mockup-native",
     enforce: "pre",
-    resolveId: (id) => (id.startsWith("react-native/") ? "\0native-inside" : null),
+    async resolveId(id, importer) {
+      if (id.startsWith("react-native/")) return "\0native-inside";
+      if (!importer || importer.startsWith("\0") || !metro.resolve) return null;
+      const to = await (async () => metro.resolve({ originModulePath: importer.split("?")[0], resolveRequest: () => null }, id, "web"))().catch(() => null);
+      return to?.type === "sourceFile" ? to.filePath : null;
+    },
     load: (id) => (id === "\0native-inside" ? "export default {};" : null),
     async transform(code, id) {
       const [at] = id.split("?");
       const [, inPackage] = /.*\/node_modules\/(.*)$/.exec(at) ?? [];
       if (id.startsWith("\0") || !/\.[cm]?[jt]sx?$/.test(at) || (inPackage && (!/native|expo/.test(inPackage) || /^react-native-web\//.test(inPackage)))) return null;
-      const done = await babel.transformAsync(code, {
+      // A part of the phone itself is not in a page: what asks for one gets a part that does nothing.
+      if (/\/expo-modules-core\/.*\/requireNativeModule(\.web)?\.[jt]s$/.test(at)) return { code: NO_NATIVE, map: null };
+      if (/\/expo-modules-core\/.*\/NativeViewManagerAdapter\.[jt]sx?$/.test(at)) return { code: "export const requireNativeViewManager = () => ({ children }) => children ?? null;", map: null };
+      const its = inPackage || !metro.transform ? null : await metro.transform({
+        filename: at, src: code, plugins: [],
+        options: { platform: "web", dev: false, projectRoot: root, type: "module", enableBabelRCLookup: true, experimentalImportSupport: true, publicPath: "/" },
+      });
+      const done = its ? await babel.transformFromAstAsync(its.ast, code, { filename: at, cwd: root, root, babelrc: false, configFile: false, compact: false }) : await babel.transformAsync(code, {
         filename: at, cwd: root, root, babelrc: false, configFile: configured ? join(root, configured) : false, presets: configured || !preset ? [] : [preset], compact: false, sourceMaps: false,
         caller: { name: "metro", bundler: "metro", platform: "web", projectRoot: root, isDev: false, isNodeModule: !!inPackage, supportsStaticESM: true, supportsDynamicImport: true },
       });
@@ -490,12 +521,12 @@ async function setUp() {
   }
   const source = "react" in deps ? undefined : "vue" in deps ? "vue" : "preact" in deps ? "preact" : undefined;
   const jsx = { runtime: "automatic", importSource: ts.jsx ?? source ?? "react" };
-  const config = { plugins: [], css: {}, resolve: { alias: [{ find: /^~(?=[^/])/, replacement: "" }], tsconfigPaths: true, dedupe: ["react", "react-dom", "vue"].filter((d) => dirOf(d)) }, oxc: { jsx }, define: {} };
+  const config = { plugins: [], css: {}, resolve: { alias: [{ find: /^~(?=[^/])/, replacement: "" }], tsconfigPaths: true, dedupe: ["react", "react-dom", "vue"].filter(holds) }, oxc: { jsx }, define: {} };
   const packages = ["vite@8.4.5", "sass@2.3.0"];
   if ("vue" in deps || kind === "nuxt") packages.push("@vitejs/plugin-vue@6.1.2", `vue@${versionOf(dirOf("vue", dirOf("nuxt") ?? root))}`);
   if (kind === "nuxt") config.plugins.push(...(await nuxt(config)));
-  if (kind === "native" && !dirOf("react-native-web")) packages.push("react-native-web@0.22.0");
-  if (kind === "native" && !dirOf("react-dom") && dirOf("react")) packages.push(`react-dom@${versionOf(dirOf("react"))}`);
+  if (kind === "native" && !holds("react-native-web")) packages.push("react-native-web@0.22.0");
+  if (kind === "native" && !holds("react-dom") && dirOf("react")) packages.push(`react-dom@${versionOf(dirOf("react"))}`);
   config.plugins = await flat(config.plugins);
   const styles = await tailwind(config, packages);
   const at = await kit(packages);
@@ -519,17 +550,23 @@ async function setUp() {
   }
   if (kind === "native") {
     config.plugins.push(standIns("native"), await nativeParts());
-    config.resolve.alias.push({ find: /^react-native$/, replacement: "react-native-web" });
+    config.resolve.alias.push(
+      { find: /^react-native$/, replacement: "react-native-web" },
+      { find: /^@react-native\/assets-registry\/registry$/, replacement: "react-native-web/dist/modules/AssetRegistry" },
+      // Its older releases kept a second copy of every file there, which the animation library still asks for.
+      { find: /^react-native-web\/dist\/cjs\//, replacement: "react-native-web/dist/" },
+    );
     config.resolve.extensions = [".web.tsx", ".web.ts", ".web.jsx", ".web.js", ".web.mjs", ".tsx", ".ts", ".jsx", ".js", ".mjs", ".json"];
     Object.assign(config.define, { __DEV__: "false", "process.env.EXPO_OS": '"web"' });
   }
   // What the project does not hold itself comes from what was fetched for it.
   config.plugins.push({
     name: "mockup-kit",
-    enforce: "post",
+    enforce: "pre",
     resolveId(id, importer, options) {
+      if (kind !== "native") return null;
       const ours = /^(react-native-web|react-dom)(\/|$)/.exec(id);
-      return ours && !dirOf(ours[1]) ? this.resolve(id, join(at, "package.json"), { ...options, skipSelf: true }) : null;
+      return ours && !holds(ours[1]) ? this.resolve(id, join(at, "package.json"), { ...options, skipSelf: true }) : null;
     },
   });
   return { vite, config };
