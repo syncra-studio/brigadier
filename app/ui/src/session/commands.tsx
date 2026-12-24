@@ -152,7 +152,11 @@ export function openChip(owner: string, kind: OpenKind, id: string, command?: Sl
     return void (page && (page === "computerUse" || page === "simulators" || SETTINGS_PAGES.some((each) => each.id === page)) && openSettings(page, row));
   }
   if (home) return;
-  if (kind === "file") return openFile(owner, id, { preview: false });
+  if (kind === "file") {
+    // Asked about from an attachment's own tab: named by its place in the session's folder, not the checkout.
+    const [, attachment, file] = id.match(new RegExp(`[\\\\/]sessions[\\\\/]${owner}[\\\\/](?:attachments|viewed)[\\\\/]([\\w-]+)[\\\\/](.+)$`)) ?? [];
+    return attachment ? void openAttachment(owner, attachment, file!) : void openFile(owner, id, { preview: false });
+  }
   if (kind === "folder") {
     return ask({ op: "run", args: ["source", owner, "reveal", id] }, (reply) => {
       if (!reply.ok) showToast(`Couldn't reveal ${id}: ${String(reply.error)}`, { tone: "error" });

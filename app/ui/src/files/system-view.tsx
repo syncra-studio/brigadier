@@ -58,10 +58,10 @@ export function Media({ file, path }: { file: CheckoutFile; path: string }) {
   const src = useAddress(shown);
   const [failed, setFailed] = useState<string | null>(null);
   const name = baseName(path);
-  if (src === null || (src && failed === src)) return <FileCard file={file} path={path} why={picture ? FILE_WORDS.cantShow : FILE_WORDS.cantPlay} />;
   const fail = () => setFailed(src ?? null);
   let view: ReactNode;
-  if (!src) view = <div aria-busy className="flex-1" />;
+  if (src === null || (src && failed === src)) view = <FileCard file={file} path={path} why={picture ? FILE_WORDS.cantShow : FILE_WORDS.cantPlay} />;
+  else if (!src) view = <div aria-busy className="flex-1" />;
   else if (/\.pdf$/i.test(path)) view = <iframe key={src} src={src} title={name} className="min-h-0 w-full flex-1 border-0" />;
   else
     view = (

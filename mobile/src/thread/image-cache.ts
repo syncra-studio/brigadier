@@ -130,15 +130,14 @@ export function imageUri(owner: string, attachment: string, mime = "image/png", 
 /** Evicts an image from memory and disk so the next read fetches fresh bytes. */
 export function forgetImage(owner: string, attachment: string, rev = "") {
   const key = keyOf(owner, attachment, rev);
-  const uri = resolved.get(key);
   resolved.delete(key);
   inflight.delete(key);
-  if (uri?.startsWith(cacheDir.uri)) {
-    try {
-      const f = new File(uri);
-      if (f.exists) f.delete();
-    } catch {}
-  }
+  // By its name on disk, whatever its ending: after a restart only the disk knows it.
+  const name = `${hashKey(key)}.`;
+  try {
+    if (!cacheDir.exists) return;
+    for (const item of cacheDir.list()) if (item instanceof File && item.name.startsWith(name)) item.delete();
+  } catch {}
 }
 
 /** Registers a local image URI (e.g. a picked photo) immediately so thumbnails paint before upload finishes. */
