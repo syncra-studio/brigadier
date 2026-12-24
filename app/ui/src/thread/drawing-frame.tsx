@@ -1,15 +1,19 @@
 // A drawing's page, in a frame of its own origin: what it says is checked (shared/draw.ts), and only from its own window.
-import { type RefObject, useContext, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, type RefObject, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import { type DrawTheme, fromPage, type FromPage, type ToPage } from "../../../shared/draw";
+import { DRAW_WORDS as D, type DrawTheme, fromPage, type FromPage, type ToPage } from "../../../shared/draw";
+import { cx } from "../components/cx";
+import { TooltipIconButton } from "../components/icon-button";
+import { X } from "../icons";
 import { KeptHold } from "./kept";
 
 /** How long a page has to say it started. */
 const START_MS = 10_000;
 
-/** What a page filled in, by drawing, and its height and width, by revision: a frame that comes back starts from them. */
+const SIZES = "drawing-sizes";
+/** What a page filled in, and its height and width, by drawing: a frame that comes back starts from them, the sizes also after a restart. */
 const states = new Map<string, string>();
-const sizes = new Map<string, { px: number; wide: boolean }>();
+const sizes = new Map<string, { px: number; wide: boolean }>(Object.entries(JSON.parse(localStorage.getItem(SIZES) ?? "{}")));
 function keep<T>(map: Map<string, T>, key: string, value: T) {
   map.delete(key);
   map.set(key, value);
@@ -17,7 +21,31 @@ function keep<T>(map: Map<string, T>, key: string, value: T) {
 }
 
 /** Whether a page last asked for the whole column. */
-export const wideOf = (src: string) => sizes.get(src)?.wide ?? false;
+export const wideOf = (keptBy: string) => sizes.get(keptBy)?.wide ?? false;
+
+/** Where a drawing will be, from its first moment on: quiet, as high as most are. */
+export const Room = () => (
+  <div role="status" className="grid h-60 place-items-center rounded-row bg-fill-subtle text-sm text-muted-foreground"><span className="shimmer">{D.making}</span></div>
+);
+
+/** Whether something of the app is open over the page (the picture viewer, ⌘K). */
+const cover = () => document.querySelector<HTMLElement>("[data-base-ui-portal] :is([role=dialog], [role=alertdialog])");
+
+/** `large`, but for while something else is open: that would lie under the large view, which is over all the page. */
+function useOver(large: boolean): boolean {
+  const [under, setUnder] = useState(false);
+  useEffect(() => {
+    if (!large) return;
+    const look = () => setUnder(cover() !== null);
+    const watch = new MutationObserver(look);
+    watch.observe(document.body, { childList: true });
+    return () => {
+      watch.disconnect();
+      setUnder(false);
+    };
+  }, [large]);
+  return large && !under;
+}
 
 /** The app's tokens as they stand, by their own names. */
 function themeNow(): DrawTheme {
@@ -45,30 +73,46 @@ export async function pressedIn(frame: HTMLIFrameElement | null): Promise<boolea
 
 export const tell = (frame: HTMLIFrameElement | null, message: ToPage) => frame?.contentWindow?.postMessage({ brigadier: 1, ...message }, "*");
 
-/** `keptBy`: whose filled-in state it is, one for all of a drawing's revisions. `onSilent`: it never started. */
-export function DrawingFrame({ ref, src, title, keptBy, locked, onSaid, onSilent }: {
+/**
+ * `keptBy`: whose filled-in state and size it is, one for all of a drawing's revisions. `onSilent`: it never started.
+ * `large`: over the whole window, with `foot` under it; the same frame where it is, so all in it stays.
+ */
+export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, onClose, onSaid, onSilent }: {
   ref: RefObject<HTMLIFrameElement | null>;
   src: string;
   title: string;
   keptBy: string;
   locked: boolean;
+  large: boolean;
+  foot: ReactNode;
+  onClose: () => void;
   onSaid: (said: FromPage) => void;
   onSilent: () => void;
 }) {
-  const [height, setHeight] = useState(() => sizes.get(src)?.px);
+  const [height, setHeight] = useState(() => sizes.get(keptBy)?.px);
+  const [largeHeight, setLargeHeight] = useState<number>();
+  const [measured, setMeasured] = useState(false);
+  const over = useOver(large);
+  const sheet = useRef<HTMLDialogElement>(null);
   // The page reads its state from its window's name as it starts, and keeps it there itself over a reload.
   const [name] = useState(() => states.get(keptBy) ?? "");
   const hold = useContext(KeptHold);
   const hear = useEffectEvent((said: FromPage) => {
     if (said.type === "height") {
-      // Grown by what the user does in it: it stays under their pointer, as a row they open does.
-      if (said.px !== height && document.activeElement === ref.current) hold();
-      keep(sizes, src, { px: said.px, wide: said.wide });
-      setHeight(said.px);
+      if (over) setLargeHeight(said.px);
+      else {
+        // Grown by what the user does in it: it stays under their pointer, as a row they open does.
+        if (said.px !== height && document.activeElement === ref.current) hold();
+        keep(sizes, keptBy, { px: said.px, wide: said.wide });
+        localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries(sizes)));
+        setHeight(said.px);
+      }
+      setMeasured(true);
       onSaid(said);
     } else if (said.type === "state") keep(states, keptBy, said.state);
     // The thread hears it as over any other row: it scrolls by itself, but its listeners don't hear a frame's wheel.
-    else if (said.type === "wheel") ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaX: said.x, deltaY: said.y, bubbles: true }));
+    else if (said.type === "wheel") over || ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaX: said.x, deltaY: said.y, bubbles: true }));
+    else if (said.type === "escape") over && onClose();
     else {
       if (said.type === "ready") {
         tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeNow(), pictures: true });
@@ -108,6 +152,60 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, onSaid, onSilent
       system.removeEventListener("change", themed);
     };
   }, [ref]);
-  // Never 0 high: the browser stops drawing such a frame, and it could not say its height.
-  return <iframe ref={ref} src={src} name={name} title={title} height={Math.max(height ?? 96, 1)} sandbox="allow-scripts allow-forms" className="block w-full" />;
+  useLayoutEffect(() => {
+    const dialog = sheet.current;
+    if (!over || !dialog) {
+      // What opened over it could not take the focus while this was up.
+      const on = large ? cover() : null;
+      if (on && !on.contains(document.activeElement)) (on.querySelector("input") ?? on).focus();
+      return;
+    }
+    dialog.showModal();
+    ref.current?.focus();
+    return () => {
+      dialog.close();
+      setLargeHeight(undefined);
+    };
+  }, [over, large, ref]);
+  return (
+    <div className="relative">
+      {height === undefined && <div className="absolute inset-0"><Room /></div>}
+      {/* Its place in the thread, held while it's away. */}
+      {over && <svg aria-hidden width="100%" height={height ?? 240} className="block" />}
+      <dialog
+        ref={sheet}
+        role={over ? "dialog" : "presentation"}
+        aria-label={over ? title : undefined}
+        onCancel={(event) => {
+          event.preventDefault();
+          onClose();
+        }}
+        onKeyDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.target === event.currentTarget && onClose()}
+        className={over ? "fixed inset-0 m-0 flex size-full max-h-none max-w-none items-center justify-center bg-dialog-backdrop p-10 text-foreground transition-opacity duration-popup-fast backdrop:bg-transparent starting:opacity-0" : "contents"}
+      >
+        <div className={over ? "flex max-h-full w-full max-w-287 flex-col glass dialog-card" : "contents"}>
+          {over && (
+            <div className="flex items-center gap-4 py-3 ps-6 pe-3">
+              <h3 className="min-w-0 flex-1 truncate text-base font-medium">{title}</h3>
+              <TooltipIconButton tooltip={D.close} tip={false} onClick={onClose}><X /></TooltipIconButton>
+            </div>
+          )}
+          <div className={over ? "min-h-0 overflow-y-auto overscroll-contain px-6 pb-6" : "contents"}>
+            {/* Never 0 high: the browser stops drawing such a frame, and it could not say its height. Unseen till it has. */}
+            <iframe
+              ref={ref}
+              src={src}
+              name={name}
+              title={title}
+              height={Math.max((over ? largeHeight : undefined) ?? height ?? 240, 1)}
+              sandbox="allow-scripts allow-forms"
+              className={cx("block w-full transition-opacity duration-popup-fast", !measured && "opacity-0")}
+            />
+          </div>
+          {over && foot && <div className="flex flex-col gap-3 px-6 pb-5">{foot}</div>}
+        </div>
+      </dialog>
+    </div>
+  );
 }

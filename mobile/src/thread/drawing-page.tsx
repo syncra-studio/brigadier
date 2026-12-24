@@ -2,10 +2,11 @@
 // what it says checked (shared/draw.ts).
 import { type ComponentRef, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { type DrawTheme, fromPage, type FromPage, type ToPage } from "../../../app/shared/draw";
+import { DRAW_WORDS as D, type DrawTheme, fromPage, type FromPage, type ToPage } from "../../../app/shared/draw";
 import { type DrawingHandle, DrawingView } from "../../modules/drawing";
+import { Shimmer } from "../compose/motion";
 import { Reveal } from "../kit";
-import { draw } from "../theme";
+import { color, draw, radius, text } from "../theme";
 
 /** Nothing from outside the page; ios/DrawingView.swift stops what a policy can't. */
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'";
@@ -24,25 +25,28 @@ const themeAt = (scale: number): DrawTheme => ({ scheme: "dark", vars: varsAt(sc
 const pageOf = (fragment: string, scale: number) =>
   `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>${draw.css}${PHONE}:root{${Object.entries(varsAt(scale)).map(([name, size]) => `${name}:${size};`).join("")}}</style><script>${OLDER}${draw.js}</script></head><body>${fragment}</body></html>`;
 
-/** What a page filled in, by drawing, and its height, by revision: a page that comes back starts from both. */
+const HEIGHTS = "drawing-heights";
+/** What a page filled in, and its height, by drawing: a page that comes back starts from both, the height also after a restart. */
 const states = new Map<string, string>();
-const heights = new Map<string, number>();
+const heights = new Map<string, number>(Object.entries(JSON.parse(localStorage.getItem(HEIGHTS) ?? "{}")));
 function keep<T>(map: Map<string, T>, key: string, value: T) {
   map.delete(key);
   map.set(key, value);
   if (map.size > 200) map.delete(map.keys().next().value!);
 }
 
-/** The height a page last had, or as the desktop's before it says one. */
-export const heightOf = (revision: string) => Math.max(heights.get(revision) ?? 96, 1);
+/** The height a drawing last had, or as the desktop's before it says one. */
+export const heightOf = (keptBy: string) => Math.max(heights.get(keptBy) ?? 240, 1);
+
+/** Where a drawing will be, from its first moment on: quiet, as high as it was or as most are. */
+export const Room = ({ high = 240 }: { high?: number }) => <View style={[room.box, { height: high }]}><Shimmer style={room.words}>{D.making}</Shimmer></View>;
 
 export const tell = (page: DrawingHandle | null, message: ToPage) => void page?.tell(JSON.stringify({ brigadier: 1, ...message })).catch(() => undefined);
 
-/** `keptBy`: whose filled-in state it is, one for all of a drawing's revisions. `onSilent`: it never started. */
-export function DrawingPage({ ref, fragment, revision, keptBy, locked, onSaid, onSilent }: {
+/** `keptBy`: whose filled-in state and height it is, one for all of a drawing's revisions. `onSilent`: it never started. */
+export function DrawingPage({ ref, fragment, keptBy, locked, onSaid, onSilent }: {
   ref: RefObject<DrawingHandle | null>;
   fragment: string;
-  revision: string;
   keptBy: string;
   locked: boolean;
   onSaid: (said: FromPage) => void;
@@ -51,7 +55,8 @@ export function DrawingPage({ ref, fragment, revision, keptBy, locked, onSaid, o
   const scale = Math.min(useWindowDimensions().fontScale, LARGEST);
   const reveal = useContext(Reveal);
   const box = useRef<ComponentRef<typeof View>>(null);
-  const [height, setHeight] = useState(() => heightOf(revision));
+  const [height, setHeight] = useState(() => heightOf(keptBy));
+  const [measured, setMeasured] = useState(false);
   const [page] = useState(() => pageOf(fragment, scale));
   const [kept] = useState(() => states.get(keptBy) ?? "");
   useEffect(() => tell(ref.current, { type: "theme", theme: themeAt(scale) }), [ref, scale]);
@@ -60,10 +65,13 @@ export function DrawingPage({ ref, fragment, revision, keptBy, locked, onSaid, o
     const said = fromPage(JSON.parse(text));
     if (!said) return;
     if (said.type === "height") {
-      keep(heights, revision, said.px);
-      setHeight(heightOf(revision));
+      keep(heights, keptBy, said.px);
+      localStorage.setItem(HEIGHTS, JSON.stringify(Object.fromEntries(heights)));
+      setHeight(heightOf(keptBy));
+      setMeasured(true);
     } else if (said.type === "state") keep(states, keptBy, said.state);
-    else {
+    // No large view here for it to close.
+    else if (said.type !== "escape") {
       if (said.type === "ready") {
         tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeAt(scale) });
         if (locked) tell(ref.current, { type: "lock" });
@@ -76,7 +84,13 @@ export function DrawingPage({ ref, fragment, revision, keptBy, locked, onSaid, o
     reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top, width, high)) });
   return (
     <View ref={box} collapsable={false} style={{ width: "100%", height }}>
-      <DrawingView ref={ref} page={page} kept={kept} style={StyleSheet.absoluteFill} onSaid={(event) => hear(event.nativeEvent.said)} onField={(event) => field(event.nativeEvent)} onSilent={onSilent} />
+      {!measured && !heights.has(keptBy) && <Room />}
+      <DrawingView ref={ref} page={page} kept={kept} style={[StyleSheet.absoluteFill, !measured && { opacity: 0 }]} onSaid={(event) => hear(event.nativeEvent.said)} onField={(event) => field(event.nativeEvent)} onSilent={onSilent} />
     </View>
   );
 }
+
+const room = StyleSheet.create({
+  box: { alignItems: "center", justifyContent: "center", borderRadius: radius.row, backgroundColor: color.fillSubtle },
+  words: { ...text.sm, color: color.mutedForeground },
+});

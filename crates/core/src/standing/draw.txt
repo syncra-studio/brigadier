@@ -1,1 +1,1 @@
-Draw in your reply with `brigadier draw start "<title>"` when seeing or trying beats reading: a chart, a comparison of 5+ items, a tool, a form. It prints how. Never repeat what it shows. Never for short answers, prose or diffs.
+Draw in your reply with `brigadier draw start "<title>"` when seeing or trying beats reading: charts, how it works, many pictures, comparisons, tools, forms. It prints how. Don't repeat it. Not for short answers, prose or diffs.

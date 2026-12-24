@@ -1,0 +1,21 @@
+A PRODUCT'S SCREEN IN A DRAWING
+
+For a mockup, a preview or an idea of how some screen would look. Put it in class="screen": a box with a thin edge and round
+corners that cuts off what goes past it. Inside it, and only there, you may use the product's own colours, type sizes, shadows
+and gradients, as raw values. All around it stays on the theme.
+
+- Take the product's real colours, words, sizes and spacing from its code or a screenshot, not from memory. Real content in it,
+  no grey bars for words.
+- Draw the one screen that matters, large. A phone's is 280 px wide at the most, with its own shape: aspect-ratio: 9 / 19.
+  A desktop's takes the page's width: draw the part that matters and leave the rest out, so its words stay readable at 320 px.
+- Set the .screen's own color, background and font-size first: the page around it is dark or light, your screen shouldn't change
+  with it. The kit's button, input and table looks apply in it too; set what differs.
+- Several ideas: the same screen, the same content, one difference each, named in a few words under it. Side by side in a
+  data-snap="1.2" row, or by tabs on the same spot, which shows a small difference best. To let the user pick: a form.
+- Buttons in it may work, if it shows how it would feel. Say so in a few words, or nobody presses them.
+- Notes about the design go beside or under the screen, never on it.
+
+  <figure>
+    <div class="screen" style="background: #fff; color: #1a1a1a; padding: 20px; font-size: 14px">…</div>
+    <figcaption>Totals first, the list under them</figcaption>
+  </figure>
