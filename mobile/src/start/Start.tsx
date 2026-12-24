@@ -342,7 +342,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   };
   const under = useUnderSheet();
   const bg = useTint(project);
-  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: choice && !needsRepo && waits === undefined ? start : undefined, style: cs.waits });
+  const voice = useMic({ run, onText: putAt, empty: blank, connected, onSend: choice && !needsRepo && waits === undefined ? start : undefined });
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
       <View collapsable={false} style={{ height: 0 }} />
@@ -360,7 +360,6 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
       <TopFade top={top} head={head} bg={bg} />
       <Reanimated.View style={ride}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={cs.column}>
-        {voice.notice}
         {held.map((entry) => (
           <View key={entry.cid} style={cs.going}>
             <Text style={cs.goingText} numberOfLines={2}>{textOf(entry.op) || plainText(entry.draft.parts)}</Text>

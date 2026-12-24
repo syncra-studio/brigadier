@@ -2,13 +2,17 @@
 // ✕ · a waveform scrolling in from the right · ■ (a spinner while the words are made) · ↑. It lies over that row, so
 // the box keeps its size and the keyboard stays as it was.
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { type AudioRecorder, useAudioRecorderState } from "expo-audio";
 import { ArrowUp, X } from "../../../app/ui/src/icons";
 import { Mic } from "../../../app/ui/src/icons/browser";
+import { OFFER_WORDS, raiseOffer } from "../../../app/shared/offer-state";
 import { VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
 import { haptic } from "../haptics";
-import { RaiseAction } from "../thread/rows/raise";
+import { signed } from "../act/act";
+import { confirm } from "../ask";
+import { say } from "../lists/actions";
+import { words } from "../thread/rows/offer";
 import { SessionOfThread } from "../thread/session-context";
 import { color, opacity, radius, touch } from "../theme";
 import type { Runner } from "../../../app/shared/session/run";
@@ -24,32 +28,41 @@ export function spliceAt(now: string, at: number, text: string) {
 export const voiceUp = (voice: Voice) => voice.mode === "recording" || voice.mode === "turning" || voice.mode === "failed";
 
 /**
- * The mic as a composer has it: its button, the row over its bottom row while up, what it has to say under it, and
- * `up` to dim the words. ↑ (`onSend`, undefined while sending waits) goes through the composer's send of that moment.
+ * The mic as a composer has it: its button, the row over its bottom row while up, and `up` to dim the words. ↑ (`onSend`,
+ * undefined while sending waits) goes through the composer's send of that moment.
  */
-export function useMic({ run, onText, empty, connected, onSend, style }: { run: Runner; onText: (text: string) => void; empty: boolean; connected: boolean; onSend?: () => void; style: object }) {
-  const voice = useVoice(run, onText, empty);
+export function useMic({ run, onText, empty, connected, onSend }: { run: Runner; onText: (text: string) => void; empty: boolean; connected: boolean; onSend?: () => void }) {
+  const chat = useContext(SessionOfThread);
+  // Turned off on the computer: in a chat its setup card turns it on there, elsewhere the words say where.
+  const off = async () => {
+    if (!chat) return Alert.alert(W.mic, W.off);
+    if (!(await confirm({ title: W.offHere, confirm: W.turnOn }))) return;
+    const reply = await raiseOffer((args) => signed(args, undefined, chat.mac), chat.id, { feature: "dictation" });
+    if (!reply.ok) say(words(reply));
+    else if (reply.ready) say(OFFER_WORDS.ready);
+  };
+  const voice = useVoice(run, onText, empty, connected, () => void off());
   const sendNow = useRef(onSend);
   sendNow.current = onSend;
   const up = voiceUp(voice);
-  return { up, mic: <MicButton voice={voice} connected={connected} />, row: up ? <VoiceRow voice={voice} onSend={onSend && (() => sendNow.current?.())} /> : null, notice: <VoiceNotice voice={voice} style={style} /> };
+  return { up, mic: <MicButton voice={voice} connected={connected} />, row: up ? <VoiceRow voice={voice} onSend={onSend && (() => sendNow.current?.())} /> : null };
 }
 
-/** A plain outline mic; dimmed only when offline without on-device dictation. */
+/** A plain outline mic; dimmed only when offline without on-device dictation, a spinner while the computer gets the voice model. */
 export function MicButton({ voice, connected }: { voice: Voice; connected: boolean }) {
   const busy = voice.mode === "getting";
   const ready = connected || canDictateLocally();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={W.mic}
-      accessibilityState={{ disabled: busy }}
+      accessibilityLabel={busy ? W.phoneGetting(voice.pct) : W.mic}
+      accessibilityState={{ disabled: busy, busy }}
       disabled={busy}
       onPress={() => void voice.start()}
       hitSlop={(touch - 36) / 2}
-      style={({ pressed }) => [st.mic, (!ready || busy) && { opacity: opacity.disabled }, pressed && { opacity: 0.6 }]}
+      style={({ pressed }) => [st.mic, !ready && !busy && { opacity: opacity.disabled }, pressed && { opacity: 0.6 }]}
     >
-      <Mic width={20} height={20} color={color.foreground} />
+      {busy ? <ActivityIndicator size="small" color={color.mutedForeground} /> : <Mic width={20} height={20} color={color.foreground} />}
     </Pressable>
   );
 }
@@ -98,7 +111,7 @@ function NativeSpeechView() {
   );
 }
 
-/** ✕ · waveform (or live interim words) · ■ · ↑ over the composer's bottom row; a failed clip shows why, with Retry. */
+/** ✕ · waveform (or live interim words) · ■ · ↑ over the composer's bottom row; a failed clip has Retry, its why said in a toast. */
 export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void }) {
   const fade = useRef(new Animated.Value(0)).current;
   useEffect(() => void Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: true }).start(), [fade]);
@@ -112,7 +125,7 @@ export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void 
       </Animated.View>
       {voice.mode === "failed" ? (
         <>
-          <Text style={st.failed} numberOfLines={2}>{voice.notice?.text ?? W.failed}</Text>
+          <View style={st.fill} />
           <Pressable accessibilityRole="button" onPress={() => (haptic.light(), voice.retry())} hitSlop={8} style={st.retry}>
             <Text style={st.retryText}>{W.retry}</Text>
           </Pressable>
@@ -138,27 +151,6 @@ export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void 
   );
 }
 
-/** What the mic has to say under the composer: offline, no mic access (with Settings), turned off (with its card), the model's download. */
-export function VoiceNotice({ voice, style }: { voice: Voice; style: object }) {
-  const chat = useContext(SessionOfThread);
-  if (voice.mode === "getting") return <Text style={style}>{W.phoneGetting(voice.pct)}</Text>;
-  if (!voice.notice || voice.mode === "failed") return null;
-  // In a chat, its setup card turns it on there.
-  if (chat && voice.notice.text === W.off)
-    return (
-      <View>
-        <Text style={style}>{W.offHere}</Text>
-        <RaiseAction to={{ feature: "dictation" }} label={W.turnOn} />
-      </View>
-    );
-  return (
-    <Text style={style} onPress={voice.notice.settings ? voice.settings : undefined}>
-      {voice.notice.text}
-      {voice.notice.settings ? <Text style={{ color: color.link }}>{` ${W.openSettings}`}</Text> : null}
-    </Text>
-  );
-}
-
 const st = StyleSheet.create({
   mic: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   row: { ...StyleSheet.absoluteFill, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: color.composer, borderRadius: radius.composer },
@@ -169,7 +161,7 @@ const st = StyleSheet.create({
   liveWrap: { flex: 1, paddingHorizontal: 8, justifyContent: "center" },
   liveText: { color: color.foreground, fontSize: 15 },
   bar: { width: 2, borderRadius: 1, backgroundColor: color.mutedForeground },
-  failed: { flex: 1, color: color.destructive, fontSize: 13 },
+  fill: { flex: 1 },
   retry: { paddingHorizontal: 12, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   retryText: { color: color.foreground, fontSize: 14, fontWeight: "600" },
 });

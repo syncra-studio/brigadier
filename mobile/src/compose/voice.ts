@@ -5,11 +5,12 @@ import { Linking } from "react-native";
 import { haptic } from "../haptics";
 import { AudioQuality, IOSOutputFormat, type RecordingOptions, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import { File } from "expo-file-system";
-import type { Runner } from "../../../app/shared/session/run";
+import { failure, type Runner } from "../../../app/shared/session/run";
 import { store } from "../../../app/shared/store";
-import { type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
+import { clipSettled, followModel, type Heard, micStep, type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W, type VoiceModel } from "../../../app/shared/session/voice";
 import Link from "../../modules/link";
 import { confirm } from "../ask";
+import { say } from "../lists/actions";
 
 /** Live on-device speech meter + interim transcript isolated from Composer state so 12.5 Hz audio ticks never re-render the Composer. */
 export const speechFeed = store<{ text: string; level: number | null }>({ text: "", level: null });
@@ -34,14 +35,13 @@ export const canDictateLocally = () => Boolean(Link.speechSupported?.());
 
 /**
  * Tap to record; `finish` stops and puts the words in (`andThen`, as ↑, sends them after); `cancel` drops the clip, even
- * while it turns into text. A failed clip stays for `retry`. `notice` is what to tell the user (offline, no mic, a
- * failure), for the composer to show.
+ * while it turns into text. A failed clip stays for `retry`. What the user must act on is asked in a sheet, the rest said
+ * in a toast, never in the composer. `connected`: to the computer; `onOff`: voice is turned off there.
  */
-export function useVoice(run: Runner, onText: (text: string) => void, empty: boolean) {
+export function useVoice(run: Runner, onText: (text: string) => void, empty: boolean, connected: boolean, onOff: () => void) {
   const recorder = useAudioRecorder(CLIP);
   const [mode, setMode] = useState<Recording>("idle");
   const [pct, setPct] = useState(0);
-  const [notice, setNotice] = useState<{ text: string; settings?: boolean } | null>(null);
   const [onDevice, setOnDevice] = useState(false);
   const clip = useRef<string | null>(null);
   const then = useRef<(() => void) | undefined>(undefined);
@@ -98,7 +98,10 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     if (next && (finalWords || !empty)) setTimeout(next);
   };
 
-  const fail = (reply: Record<string, any>) => setNotice({ text: reply.offline ? W.offline : (reply.error ?? reply.message ?? W.failed) });
+  const fail = (reply: Record<string, any>) => say(reply.error === "closed" ? W.offline : failure(reply));
+  const denied = async () => {
+    if (await confirm({ title: W.denied, confirm: W.openSettings })) void Linking.openSettings();
+  };
   const cancel = () => {
     haptic.soft();
     opening.current = false;
@@ -115,28 +118,26 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     recording.current = false;
     setMode("idle");
   };
-  const send = () => {
+  const send = async () => {
     setMode("turning");
     const mine = ++turn.current;
-    void run([...VOICE.transcribe(clip.current ?? "")]).then((heard) => {
-      if (!live.current || mine !== turn.current) return;
-      if (heard.ok) {
-        clip.current = null;
-        setMode("idle");
-        if (heard.text) onText(heard.text);
-        const next = then.current;
-        then.current = undefined;
-        if (next && (heard.text || !empty)) setTimeout(next);
-      } else if (heard.missing) {
-        clip.current = null;
-        then.current = undefined;
-        setMode("idle");
-        void ask();
-      } else {
-        fail(heard);
-        setMode("failed");
-      }
-    });
+    const stale = () => !live.current || mine !== turn.current;
+    const hear = () => run([...VOICE.transcribe(clip.current ?? "")]);
+    let heard = await hear();
+    if (stale()) return;
+    // The connection went while the computer had the clip: it changes nothing there, so it's asked once more.
+    if (heard.error === "closed" && !heard.offline) heard = await hear();
+    if (stale()) return;
+    const { mode, text, goes } = clipSettled(heard as Heard, empty);
+    // The phone asks for the download in a sheet, the mic back as it was meanwhile.
+    setMode(mode === "asking" ? "idle" : mode);
+    if (mode === "failed") return heard.error === "closed" ? fail(heard) : say(`${W.failed}: ${failure(heard)}`);
+    clip.current = null;
+    if (text) onText(text);
+    const next = then.current;
+    then.current = undefined;
+    if (next && goes) setTimeout(next);
+    if (mode === "asking") void ask();
   };
   const finish = async (andThen?: () => void) => {
     if (!recording.current) return;
@@ -156,22 +157,32 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     }
     setMode("turning");
     const mine = turn.current;
-    await recorder.stop();
-    await quiet();
-    const uri = recorder.uri;
-    const file = uri ? new File(uri) : null;
-    const data = file ? await file.base64() : null;
-    file?.delete();
+    let data: string | null = null;
+    try {
+      await recorder.stop();
+      await quiet();
+      const uri = recorder.uri;
+      const file = uri ? new File(uri) : null;
+      data = file ? await file.base64() : null;
+      file?.delete();
+    } catch {
+      // The clip couldn't be closed or read: said below, unless it's already in hand.
+      void quiet().catch(() => {});
+    }
     if (!live.current || mine !== turn.current) return;
-    if (!data) return void (setNotice({ text: W.failed }), setMode("idle"));
+    if (!data) {
+      then.current = undefined;
+      say(W.failed);
+      return setMode("idle");
+    }
     clip.current = data;
-    send();
+    void send();
   };
   const record = async () => {
     const allowed = await requestRecordingPermissionsAsync();
     if (!allowed.granted) {
       opening.current = false;
-      return setNotice({ text: W.denied, settings: true });
+      return void denied();
     }
     try {
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
@@ -180,7 +191,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
       // Another app (a call) may hold the mic: say so, and the next tap tries again.
       opening.current = false;
       void quiet();
-      return setNotice({ text: W.denied });
+      return say(W.denied);
     }
     if (!live.current || !opening.current) return;
     opening.current = false;
@@ -197,23 +208,17 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     await getting();
   };
   const getting = async () => {
+    setPct(0);
     setMode("getting");
-    for (;;) {
-      const model = await run([...VOICE.status]);
-      if (!live.current) return;
-      if (!model.ok || model.state !== "downloading") {
-        setMode("idle");
-        if (!model.ok || model.state === "failed") fail(model);
-        return;
-      }
-      setPct(Math.floor((model.done / model.size) * 100));
-      await new Promise((done) => setTimeout(done, 1000));
-    }
+    const model = await followModel(() => run([...VOICE.status]) as Promise<VoiceModel | { ok: false; error?: string }>, () => live.current, setPct, 1000);
+    if (!model) return;
+    setMode("idle");
+    // The connection went: the computer goes on downloading, and the next tap finds how far it is.
+    if (model.ok ? model.state === "failed" : model.error !== "closed") say(model.error ? failure(model) : W.failed);
   };
   const start = async () => {
     if (opening.current || mode !== "idle") return;
     opening.current = true;
-    setNotice(null);
     if (Link.speechStart && Link.speechSupported?.()) {
       heardText.current = "";
       speechSub.current?.remove();
@@ -231,7 +236,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
             clearSpeech();
             recording.current = false;
             setMode("idle");
-            setNotice({ text: ev.error });
+            say(ev.error);
           } else {
             commitLocal(ev.text ?? heardText.current);
           }
@@ -256,21 +261,24 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
       clearSpeech();
       if (res.error === "denied") {
         opening.current = false;
-        return setNotice({ text: W.denied, settings: true });
+        return void denied();
       }
       // Unavailable (e.g. Simulator or unsupported locale): fall through to Mac Whisper.
     }
+    // Said at once, not after the wait for a connection.
+    if (!connected) return void ((opening.current = false), say(W.offline));
     const model = await run([...VOICE.status]);
     if (!live.current || !opening.current) return;
     // Installed and turned off on the computer: the desktop's mic is gone then; here it says so.
-    if (model.ok && model.installed && model.on === false) return void ((opening.current = false), setNotice({ text: W.off }));
-    if (model.ok && model.state === "ready") return void record();
+    if (model.ok && model.installed && model.on === false) return void ((opening.current = false), onOff());
+    const step = model.ok && micStep(model as VoiceModel);
+    if (step === "recording") return void record();
     opening.current = false;
-    if (!model.ok) return fail(model);
-    void (model.state === "downloading" ? getting() : ask());
+    if (!step) return fail(model);
+    void (step === "getting" ? getting() : ask());
   };
 
-  return { mode, recorder, pct, notice, onDevice, start, finish, cancel, retry: send, settings: () => void Linking.openSettings() };
+  return { mode, recorder, pct, onDevice, start, finish, cancel, retry: () => void send() };
 }
 
 const quiet = () => setAudioModeAsync({ allowsRecording: false });

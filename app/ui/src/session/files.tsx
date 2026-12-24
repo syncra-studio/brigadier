@@ -14,6 +14,8 @@ import { useFilesOver } from "../shell/folder-drop";
 import { openAttachment } from "../shell/tab-store";
 import { giveChipTabs } from "../browser/give";
 import type { SentFile } from "../thread/item";
+import { attachState } from "../../../shared/files";
+import { store as kept } from "../../../shared/store";
 import { daemonRun, type Runner } from "./composer";
 import { draftOf, HOME_DRAFT } from "./draft";
 import { inlineFiles } from "../../../shared/draft";
@@ -24,30 +26,19 @@ import { COMPOSER_WORDS } from "../../../shared/session/composer";
  * (Home's in its draft folder) and checks it against the app's and the agent's limits; it settles by that id, failed
  * with Rust's reason [D30, D127, D487, D492, D2022 #14]. Kept per owner while the app runs, so a switch keeps them.
  */
-type Files = { all: Map<string, Attachment>; tiles: string[] };
-const owners = new Map<string, Files>();
-const listeners = new Set<() => void>();
-const NONE: Files = { all: new Map(), tiles: [] };
-const filesOf = (owner: string) => owners.get(owner) ?? NONE;
-function change(owner: string, next: (files: Files) => Files): void {
-  owners.set(owner, next(filesOf(owner)));
-  listeners.forEach((listener) => listener());
-}
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
+const files$ = attachState<Attachment>();
+const { of: filesOf, change, set } = files$;
+const { subscribe } = files$.owners;
 
 /** Its thumbnail, from main's `app:` handler, which serves only that owner's own folders [D127]. */
 /** Where an attachment of `owner` (a session, or Home's draft) is served. */
 export const urlOf = (owner: string, id: string) => `/attachment/${owner === HOME_DRAFT ? "home" : owner}/${id}`;
-const set = (owner: string, id: string, attachment: Attachment) => change(owner, (files) => ({ ...files, all: new Map(files.all).set(id, attachment) }));
 
 export const dropTiles = (draft: string) => change(draft, (now) => ({ ...now, tiles: [] }));
 /** Files stored in `owner`'s folder from elsewhere, as tiles on `draft` (a mockup's note crops on a question's field). */
 export function filedInto(owner: string, draft: string, files: readonly { id: string; name: string; mime: string }[]): void {
-  for (const { id, name, mime } of files) set(owner, id, { id, name, mime, state: "ready", url: urlOf(owner, id) });
-  change(draft, (now) => ({ ...now, tiles: [...now.tiles, ...files.map((each) => each.id)] }));
+  for (const { id, name, mime } of files) set(owner, { id, name, mime, state: "ready", url: urlOf(owner, id) });
+  files$.add(draft, files.map((each) => each.id));
 }
 
 /** The files `draft` would go with: `owner`'s, the failed ones left out. */
@@ -55,7 +46,9 @@ export const tilesOf = (owner: string, draft: string) => filesOf(draft).tiles.fi
 
 /** Drops the tiles of a session's question cards that no longer wait, its other drafts' kept. */
 export function forgetTiles(session: string, keep: ReadonlySet<string>): void {
-  for (const draft of owners.keys()) if (draft.startsWith(`${session}\n`) && !keep.has(draft.split("\n")[1]!)) owners.delete(draft);
+  const { owners } = files$;
+  const left = [...owners.get()].filter(([draft]) => !draft.startsWith(`${session}\n`) || keep.has(draft.split("\n")[1]!));
+  if (left.length < owners.get().size) owners.set(new Map(left));
 }
 
 /** `draft`'s files as Rust keeps a sent message's, and its words as Rust's row shows them, `from` images before its first. */
@@ -77,7 +70,7 @@ export const sentTiles = (owner: string, attachmentIds: string[] = []) => saidDr
 /** Asks Rust for `owner`'s files, adding those not known here. */
 const listFiles = (run: Runner, owner: string) =>
   void run(["attach", owner, "list"]).then((reply) => {
-    for (const each of reply.files ?? []) if (!filesOf(owner).all.has(each.id)) set(owner, each.id, { id: each.id, name: each.name, mime: each.mime, state: "ready", url: urlOf(owner, each.id) });
+    for (const each of reply.files ?? []) if (!filesOf(owner).all.has(each.id)) set(owner, { id: each.id, name: each.name, mime: each.mime, state: "ready", url: urlOf(owner, each.id) });
   });
 
 /** `sentTiles` of a message shown on its own; one attached on another device is asked for. */
@@ -90,7 +83,7 @@ export function useSentTiles(owner: string, attachmentIds: string[]) {
 }
 
 /** A file put in `owner`'s folder from elsewhere (a PR's Fix [D174]), known to its composer if that has listed them. */
-export const stored = (owner: string, id: string, name: string) => owners.has(owner) && set(owner, id, { id, name, mime: "text/plain", state: "ready", url: urlOf(owner, id) });
+export const stored = (owner: string, id: string, name: string) => files$.owners.get().has(owner) && set(owner, { id, name, mime: "text/plain", state: "ready", url: urlOf(owner, id) });
 
 export const base64 = (buffer: ArrayBuffer) => {
   const bytes = new Uint8Array(buffer);
@@ -99,17 +92,11 @@ export const base64 = (buffer: ArrayBuffer) => {
   return btoa(text);
 };
 
-/** Each file's store, settled once its tile says how it went; and each owner's files in the order they were attached. */
-const storing = new Map<string, Promise<unknown>>();
-const admitted = new Map<string, string[]>();
-
 /** Waits for the files Discard needs to copy back with the draft. */
 export async function flushFiles(owner: string): Promise<boolean> {
   const draft = draftOf(owner);
   if (!draft) return true;
-  const ids = [...inlineFiles(draft.parts), ...draft.attachmentIds];
-  const saved = await Promise.allSettled(ids.map((id) => storing.get(id)));
-  return saved.every((result) => result.status === "fulfilled") && ids.every((id) => filesOf(owner).all.get(id)?.state !== "failed");
+  return files$.flush(owner, [...inlineFiles(draft.parts), ...draft.attachmentIds]);
 }
 
 const onDisk = new WeakMap<File, string>();
@@ -153,7 +140,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   // After a restart, the draft's files come back from Rust's folder, by their ids.
   const load = () => listFiles(run, owner);
   useEffect(() => {
-    if (!owners.has(owner)) load();
+    if (!files$.owners.get().has(owner)) load();
   }, [owner]);
 
   const attach = (id: string, file: File, inText: boolean) => {
@@ -165,43 +152,19 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
     // An image draws from the bytes in hand at once, until its stored copy has loaded to take its place.
     const preview = mime.startsWith("image/") && file.size ? URL.createObjectURL(file) : undefined;
     const drop = () => preview && URL.revokeObjectURL(preview);
-    set(owner, id, { id, name, mime, state: "uploading", url: preview });
-    if (!inText) change(draft, (now) => ({ ...now, tiles: [...now.tiles, id] }));
-    // The message's files taken in, or on their way and attached before this one, so Rust holds it to 20 [D2022, D487]:
-    // a paste's later chips and later drops aren't counted, and a wait is only ever on earlier files. The field's, or its
-    // kept draft's once the composer is gone (an undercount there leaves it to the send's own check).
-    const order = (admitted.get(owner) ?? []).concat(id);
-    admitted.set(owner, order);
-    const earlier = (each: string) => order.indexOf(each) > -1 && order.indexOf(each) < order.indexOf(id);
-    const counted = () => {
-      const parts = field.current?.parts() ?? draftOf(draft)?.parts ?? [];
-      const inField = parts.flatMap((part) => (typeof part !== "string" && "attachmentId" in part ? [part.attachmentId] : []));
-      const state = (each: string) => filesOf(owner).all.get(each)?.state;
-      return [...new Set([...filesOf(draft).tiles, ...inField])].filter((each) => each !== id && (state(each) === "ready" || (state(each) === "uploading" && earlier(each))));
-    };
-    const stored = (async () => {
-      let others = counted();
-      let reply = await store(run, owner, id, file, backend, others);
-      // Refused for room: once the files it counted have settled it counts again and asks again if that changed, so one
-      // that failed or was taken out, even before the reply came, doesn't keep its place; a tile taken out isn't stored.
-      while (reply.full) {
-        await Promise.allSettled(others.map((each) => storing.get(each)));
-        if (!inText && !filesOf(draft).tiles.includes(id)) return null;
-        const now = counted();
-        if (now.length === others.length && now.every((each) => others.includes(each))) break;
-        others = now;
-        reply = await store(run, owner, id, file, backend, others);
-      }
-      return reply;
-    })();
-    storing.set(id, stored.then((reply) => {
+    set(owner, { id, name, mime, state: "uploading", url: preview });
+    if (!inText) files$.add(draft, [id]);
+    // The field's own, or its kept draft's once the composer is gone (an undercount there leaves it to the send's own check).
+    const inField = () => inlineFiles(field.current?.parts() ?? draftOf(draft)?.parts ?? []);
+    const stored = files$.admit(run, owner, id, (others) => store(run, owner, id, file, backend, others), { draft, inText, inField });
+    files$.track(id, stored.then((reply) => {
       if (!reply) return drop();
       const url = urlOf(owner, id);
-      if (reply.ok && !preview) return set(owner, id, { id, name, mime, state: "ready", url });
+      if (reply.ok && !preview) return set(owner, { id, name, mime, state: "ready", url });
       if (reply.ok) {
-        set(owner, id, { id, name, mime, state: "ready", url: preview });
+        set(owner, { id, name, mime, state: "ready", url: preview });
         return void heldImage(url).decode().then(() => {
-          if (filesOf(owner).all.get(id)?.url === preview) set(owner, id, { id, name, mime, state: "ready", url });
+          if (filesOf(owner).all.get(id)?.url === preview) set(owner, { id, name, mime, state: "ready", url });
           drop();
         }, () => {});
       }
@@ -209,18 +172,15 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
       const diskPath = !inText && reply.tooLarge ? onDisk.get(file) : undefined;
       if (diskPath) {
         // A path-backed file (like a long simulator recording) over the upload ceiling goes in as its path, as Finder drops do.
-        change(draft, (now) => ({ ...now, tiles: now.tiles.filter((each) => each !== id) }));
+        files$.drop(draft, [id]);
         return insert(field, diskPath);
       }
-      set(owner, id, { id, name, mime, state: "failed", error: String(reply.message ?? reply.error ?? "Couldn't attach this file") });
+      set(owner, { id, name, mime, state: "failed", error: String(reply.message ?? reply.error ?? "Couldn't attach this file") });
       // A failed image or paste in the text shows as a tile too, saying why.
-      if (inText) change(draft, (now) => ({ ...now, tiles: now.tiles.includes(id) ? now.tiles : [...now.tiles, id] }));
+      if (inText) files$.add(draft, [id]);
     }));
   };
-  const remove = (id: string) => {
-    change(draft, (now) => ({ ...now, tiles: now.tiles.filter((each) => each !== id) }));
-    void Promise.allSettled([storing.get(id)]).then(() => run(["attach", owner, "remove", id]));
-  };
+  const remove = (id: string) => files$.remove(run, owner, id, draft);
   /** After a send: the tiles leave with the message; its files are the session's now, and each tab its chips name is its agent's [D775]. */
   const sent = (parts: Draft["parts"] = []) => {
     dropTiles(draft);
@@ -228,7 +188,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   };
   /** Tiles back with what's there now, anything added meanwhile kept; files this view hasn't listed yet are read again. */
   const restore = (tiles: readonly string[]) => {
-    change(draft, (now) => ({ ...now, tiles: [...new Set([...tiles, ...now.tiles])] }));
+    files$.restore(draft, tiles);
     if (tiles.some((id) => !filesOf(owner).all.has(id))) load();
   };
   const ready = (ids: readonly string[]) => ids.filter((id) => files.all.get(id)?.state !== "failed");
@@ -360,14 +320,11 @@ export function attachDevicePoint(owner: string, id: string, file: File): boolea
   attach(id, file, false);
   return true;
 }
-let litPoint: string | null = null;
-function hoverPointTile(id: string | null) {
-  litPoint = id;
-  listeners.forEach((listener) => listener());
-}
+const litPoint = kept<string | null>(null);
+const hoverPointTile = litPoint.set;
 export function usePointTiles(owner: string) {
   const files = useSyncExternalStore(subscribe, () => filesOf(owner));
-  const lit = useSyncExternalStore(subscribe, () => litPoint);
+  const lit = useSyncExternalStore(litPoint.subscribe, litPoint.get);
   return { files, lit };
 }
 

@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import { uuid } from "expo-modules-core";
 import { chipState, type CommentRange } from "../../../app/shared/chips";
+import { type Attached, attachState } from "../../../app/shared/files";
 import { type Draft, isEmpty, swapWords } from "../../../app/shared/draft";
 import { draftState, HOME_DRAFT, MAX_ATTACH_BYTES, PASTE_CHIP_CHARS, TOO_LARGE } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
@@ -64,10 +65,7 @@ function chipsOf(uncertain: ReturnType<typeof uncertainState>, run: Runner) {
   return { ...state, writing: new Map<string, { path: string; range: CommentRange; text: string }>() };
 }
 
-/** A file of the composer's: stored by Rust under its session's folder, settled by its id, failed with why [D127, D487]. */
-export type Attachment = { id: string; name: string; mime: string; state: "uploading" | "ready" | "failed"; error?: string };
-type Files = { all: ReadonlyMap<string, Attachment>; tiles: readonly string[] };
-const NO_FILES: Files = { all: new Map(), tiles: [] };
+export type Attachment = Attached;
 /** A file picked on this phone, as a copy in the app's cache. */
 export type Picked = { uri: string; name: string; mime?: string | null; size?: number | null };
 export { PASTE_CHIP_CHARS };
@@ -75,14 +73,12 @@ export { PASTE_CHIP_CHARS };
 export type Pasted = { type: "image"; data: string } | { type: "text"; text: string };
 
 /**
- * Each session's files, as the desktop's session/files.tsx keeps them: every one there (`all`) and the tiles over the
- * field, which go with the next message as its `attachmentIds`. Kept while the app runs, so leaving the thread keeps them.
+ * Each session's files, by the shared `attachState`: here, this phone's own copies, stored one at a time, and what
+ * Rust's folder has. Kept while the app runs, so leaving the thread keeps them.
  */
 function fileState(run: Runner) {
-  const owners = store<ReadonlyMap<string, Files>>(new Map());
-  const of = (owner: string) => owners.get().get(owner) ?? NO_FILES;
-  const change = (owner: string, next: (files: Files) => Files) => owners.set(new Map(owners.get()).set(owner, next(of(owner))));
-  const set = (owner: string, file: Attachment) => change(owner, (files) => ({ ...files, all: new Map(files.all).set(file.id, file) }));
+  const files = attachState<Attachment>();
+  const { owners, of, set } = files;
   const listed = new Set<string>();
   // Moves on at each list asked and each file attached: a list answers only for files attached before it was asked.
   let tick = 0;
@@ -110,10 +106,8 @@ function fileState(run: Runner) {
       }
     });
   }
-  // One store at a time, so each counts the files before it (`--in`), as Rust holds a message to 20.
+  // One store at a time, so a phone's link carries one file's bytes.
   let storing: Promise<void> = Promise.resolve();
-  // Each file's store, which a remove of it waits for, so its add never lands after the remove.
-  const stores = new Map<string, Promise<void>>();
   /** Shows `picked` at once and hands it to Rust; its copy in the cache goes once it has been read and sent. */
   function attach(owner: string, picked: Picked, backend: string | undefined) {
     const id = newId();
@@ -128,7 +122,7 @@ function fileState(run: Runner) {
     if (isImg) keepImage(owner, id, picked.uri);
     began.set(id, ++tick);
     set(owner, { id, name, mime, state: "uploading" });
-    change(owner, (files) => ({ ...files, tiles: [...files.tiles, id] }));
+    files.add(owner, [id]);
     const origFile = new File(picked.uri);
     const job = (storing = storing.then(async () => {
       let uploadFile = origFile;
@@ -144,8 +138,8 @@ function fileState(run: Runner) {
         const data = await uploadFile.base64();
         // Taken out while it was read.
         if (!of(owner).tiles.includes(id)) return;
-        const others = of(owner).tiles.filter((each) => each !== id && of(owner).all.get(each)?.state === "ready");
-        const reply = await run(["attach", owner, "add", id, upName, ...(backend ? ["--backend", backend] : []), ...(others.length > 0 ? ["--in", others.join(",")] : []), "--data", data]);
+        const reply = await files.admit(run, owner, id, (others) => run(["attach", owner, "add", id, upName, ...(backend ? ["--backend", backend] : []), ...(others.length > 0 ? ["--in", others.join(",")] : []), "--data", data]));
+        if (!reply) return;
         if (!reply.ok) return fail(String(reply.message ?? reply.error ?? "Couldn't attach this file"));
         if (upMime.startsWith("image/")) keepImage(owner, id, `data:${upMime};base64,${data}`);
         // A list asked before this add went through can't speak for it.
@@ -161,8 +155,7 @@ function fileState(run: Runner) {
         }
       }
     }));
-    stores.set(id, job);
-    void job.then(() => stores.delete(id));
+    files.track(id, job);
   }
   /**
    * A paste, as the desktop's clipboard.ts: an image goes as "Pasted image", text of PASTE_CHIP_CHARS or more as
@@ -182,42 +175,38 @@ function fileState(run: Runner) {
       say("Couldn't read what was pasted");
       const id = newId();
       set(owner, { id, name, mime, state: "failed", error: "Couldn't read what was pasted" });
-      change(owner, (files) => ({ ...files, tiles: [...files.tiles, id] }));
+      files.add(owner, [id]);
       return true;
     }
     attach(owner, { uri: file.uri, name, mime, size: file.size }, backend);
     return true;
   }
-  const remove = (owner: string, id: string) => {
-    change(owner, (files) => ({ ...files, tiles: files.tiles.filter((each) => each !== id) }));
-    void (stores.get(id) ?? Promise.resolve()).then(() => run(["attach", owner, "remove", id]));
-  };
-  /** Tiles back (a draft read, a message given back), anything added meanwhile kept; ones not listed yet are read. */
+  const remove = (owner: string, id: string) => files.remove(run, owner, id);
+  /** The shared `restore`; ones not listed yet are read. */
   const restore = (owner: string, tiles: readonly string[]) => {
     if (tiles.length === 0) return;
-    change(owner, (files) => ({ ...files, tiles: [...new Set([...tiles, ...files.tiles])] }));
+    files.restore(owner, tiles);
     if (tiles.some((id) => !of(owner).all.has(id))) {
       listed.delete(owner);
       load(owner);
     }
   };
   /** The tiles leave with a message (`ids`: only those it took): its files are the session's now. */
-  const sent = (owner: string, ids?: readonly string[]) => change(owner, (files) => ({ ...files, tiles: ids ? files.tiles.filter((each) => !ids.includes(each)) : [] }));
+  const sent = (owner: string, ids?: readonly string[]) => files.drop(owner, ids ?? of(owner).tiles);
   /** Once its tiles' stores are in, none failed: saved before Rust takes a refused new chat back [C80]. */
-  const flush = async (owner: string) => {
-    const ids = of(owner).tiles;
-    await Promise.allSettled(ids.map((id) => stores.get(id)));
-    return ids.every((id) => of(owner).all.get(id)?.state !== "failed");
-  };
+  const flush = (owner: string) => files.flush(owner, of(owner).tiles);
   return { owners, of, load, attach, paste, remove, restore, sent, flush };
 }
+
+/** A long clip takes the computer longer than a command's usual wait. */
+const CLIP_MS = 120_000;
 
 function macState(pk: string) {
   /** The sessions whose draft couldn't be saved or read here: their composer does it again once this Mac is connected. */
   const unsaved = new Set<string>();
   /** This computer's commands, over its own link, never another's, whichever computer is in front [phone-polish D25]. */
   const run: Runner = async (args) => {
-    const reply = canned.reply?.(args) ?? await runOn(pk, args);
+    const reply = canned.reply?.(args) ?? await runOn(pk, args, false, args[0] === "voice" && args[1] === "transcribe" ? CLIP_MS : undefined);
     if (args[0] === "draft" && reply.error === "closed") unsaved.add(args[1]);
     return reply.error === "closed" && !reply.message ? { ...reply, message: NOT_CONNECTED } : reply;
   };
