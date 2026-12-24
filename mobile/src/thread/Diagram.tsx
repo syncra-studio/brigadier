@@ -79,7 +79,7 @@ export function Diagram({ code, keep, live }: { code: string; keep: string; live
           <RowIcon icon={Nodes} tint={color.chatForeground} />
           <Text style={st.name}>{languageName("mermaid")}</Text>
         </View>
-        <View style={st.drawing}>
+        <View style={[st.drawing, st.coming]}>
           <Text style={st.comingWords}>{DRAWING_DIAGRAM}</Text>
         </View>
       </View>
@@ -140,7 +140,8 @@ function Finished({ code, keep }: { code: string; keep: string }) {
         </ScrollView>
       ) : (
         <Pressable accessibilityRole="imagebutton" accessibilityLabel={ENLARGE} onPress={() => setBig(true)} style={st.drawing}>
-          <View style={{ width: "100%", maxWidth: done.width, aspectRatio: done.width / done.height }}>
+          {/* The height is worked out from the whole width before `maxWidth` narrows it: held to the chart's own. */}
+          <View style={{ width: "100%", maxWidth: done.width, maxHeight: done.height, aspectRatio: done.width / done.height }}>
             <SvgAst ast={done.ast} override={{ width: "100%", height: "100%" }} />
           </View>
         </Pressable>
@@ -260,8 +261,9 @@ const st = StyleSheet.create({
   pre: { paddingHorizontal: space(4), paddingBottom: space(3) },
   code: { fontSize: 13, lineHeight: 20, fontFamily: mono, color: color.chatForeground },
   error: { fontSize: 13, color: color.destructive, paddingHorizontal: space(4), paddingBottom: space(2) },
-  // The least room a diagram takes, the same while it's written and once drawn.
-  drawing: { minHeight: space(48), alignItems: "center", justifyContent: "center", paddingHorizontal: space(4), paddingBottom: space(4) },
+  drawing: { alignItems: "center", justifyContent: "center", paddingHorizontal: space(4), paddingBottom: space(4) },
+  // The room held for a diagram while it's written.
+  coming: { minHeight: space(48) },
   comingWords: { fontSize: 13, color: color.mutedForeground },
   sheet: { padding: space(4), borderRadius: 14, backgroundColor: color.codeCard },
   unseen: { position: "absolute", top: "100%", left: 0 },

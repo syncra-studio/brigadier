@@ -11,7 +11,7 @@ import { drawTex, type Drawn } from "./tex";
 
 const SIZE = 1.21;
 /** The app's largest text (modules/link/ios/TextCap.swift). */
-const LARGEST = 1.353;
+export const LARGEST = 1.353;
 
 /** The system font's height over and under its baseline, in ems. */
 const [OVER, UNDER] = [0.952, 0.241];

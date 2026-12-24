@@ -8,9 +8,9 @@ import { ActivityIndicator, Share, StyleSheet, Text } from "react-native";
 import { IMAGE_FILE } from "../../../app/shared/files";
 import { baseName, kindOf } from "../../../app/shared/session/composer";
 import { DialogButton } from "../Button";
+import { FileText } from "../sheets/FileBody";
 import { Sheet } from "../sheets/Sheet";
 import { color, radius, space } from "../theme";
-import { CodeBlock } from "./Code";
 import { asFile, imageUri, ThreadImage } from "./Image";
 
 /** How much text is shown, so a long log doesn't stall the sheet. */
@@ -49,7 +49,6 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
     shown.current = true;
     void preview(read.uri);
   }, [read]);
-  const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : "";
   return (
     <Sheet title={name} description={kindOf(file.name, file.mime)} onClose={onClose}>
       {read === null ? (
@@ -58,7 +57,7 @@ export function AttachmentSheet({ owner, file, onClose }: { owner: string; file:
         <Text accessibilityRole="alert" style={st.error}>{read.error}</Text>
       ) : "text" in read ? (
         <>
-          <CodeBlock code={read.text.replace(/\n$/, "")} language={ext} keep={`attachment:${owner}:${file.id}`} live={false} />
+          <FileText code={read.text} path={name} cut={read.cut} keep={`attachment:${owner}:${file.id}`} />
           {read.cut ? <Text style={st.note}>Showing its first 256 KB.</Text> : null}
         </>
       ) : (

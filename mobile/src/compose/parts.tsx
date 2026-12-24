@@ -14,6 +14,7 @@ import { computers } from "../mac/mac";
 import { color, spacing, radius, text, shadow, opacity, mono, touch } from "../theme";
 import { usePulse } from "./motion";
 import { chipTone, NEW_SESSION } from "./Menus";
+import { LARGEST } from "../thread/Formula";
 import { ThreadImage } from "../thread/Image";
 import { type Attachment, forMac, type ToLost } from "./state";
 
@@ -91,13 +92,15 @@ export const isNew = (part: Draft["parts"][number]) => typeof part !== "string" 
 /** A file or folder named by its whole Mac path (the Mac browser's), not the checkout's: power (e), signed. */
 export const isWide = (part: Draft["parts"][number]) => typeof part !== "string" && part.kind === "mention" && (part.type === "file" || part.type === "folder") && absolute(part.id);
 
+const LINE = 22;
+
 /**
  * The field, as the desktop's field.tsx: at least 44 tall, a quarter of the screen at most, then it scrolls and fades
  * at its top; each chip in its kind's colour. A command shows without its `!`, in mono after the Terminal icon;
  * Backspace in an empty one leaves the mode, as deleting the `!` would.
  */
 export function Field({ words, chips, shell, placeholder, compact, dim, caret, onChange, onCursor, onFocus, input }: { words: string; chips: readonly Named[]; shell: boolean; placeholder: string; compact?: boolean; /** Dictating: the words grey till the new ones are in. */ dim?: boolean; /** Where to put the caret after an insert, till the field says it's there. */ caret?: number; onChange: (next: string) => void; onCursor: (at: number) => void; onFocus?: (focused: boolean) => void; input?: React.Ref<React.ComponentRef<typeof TextInput>> }) {
-  const { height } = useWindowDimensions();
+  const { height, fontScale } = useWindowDimensions();
   const [scrolled, setScrolled] = useState(false);
   const shownText = shell ? words.slice(1) : words;
   useEffect(() => {
@@ -118,7 +121,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
       ) : null}
       <TextInput
         ref={input}
-        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, !shownText && { height: compact ? 36 : spacing.composer }, dim && { opacity: opacity.disabled }]}
+        style={[st.input, { maxHeight: height * 0.25 }, shell && st.mono, compact && st.inputLine, !shownText && { height: (compact ? 36 : spacing.composer) + LINE * Math.max(0, Math.min(fontScale, LARGEST) - 1) }, dim && { opacity: opacity.disabled }]}
         onFocus={() => (NativeLink.setImagePasteEnabled?.(true), onFocus?.(true))}
         onBlur={() => (NativeLink.setImagePasteEnabled?.(false), onFocus?.(false))}
         multiline
@@ -306,7 +309,7 @@ export const st = StyleSheet.create({
   grow: { flex: 1 },
   inputLine: { minHeight: 36, paddingTop: 8, paddingBottom: 8 },
   shell: { boxShadow: `${shadow.composer}, 0 0 0 1px ${color.link}` },
-  input: { fontSize: 17, lineHeight: 22, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
+  input: { fontSize: 17, lineHeight: LINE, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
   mono: { fontFamily: mono, paddingLeft: 36 },
   terminal: { position: "absolute", left: 8, top: 14, zIndex: 1 },
   fade: { position: "absolute", left: 0, right: 0, top: 0, height: 16 },

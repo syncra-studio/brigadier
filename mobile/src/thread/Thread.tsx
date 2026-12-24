@@ -255,7 +255,7 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
   const news = useMemo(() => {
     const came = cameUnder(prior.current.lines, lines);
     const many = !away && came.length > PAGE;
-    return { many, fresh: new Set(away || many || (ready && !prior.current.ready) ? [] : came) };
+    return { many, under: lines.at(-1)?.id !== prior.current.lines.at(-1)?.id, fresh: new Set(away || many || (ready && !prior.current.ready) ? [] : came) };
   }, [lines, ready]);
   const fresh = news.fresh;
   useEffect(() => {
@@ -355,8 +355,9 @@ function Rows({ mac, session, ready, onOlder = older, pad, head = 0 }: { mac: st
         renderScrollComponent={renderScroll}
         contentContainerStyle={[styles.rows, { paddingTop: head }]}
         // Anchored on the first row (the list itself skips the spacer header), and only while the rows overflow: in a
-        // short chat a growing reply would push the rows over it down behind the composer.
-        maintainVisibleContentPosition={fills ? { minIndexForVisible: 0 } : undefined}
+        // short chat a growing reply would push the rows over it down behind the composer. Nor as a row comes under the
+        // newest: a tall sent bubble leaves only the footer in sight, and holding that would scroll past every row.
+        maintainVisibleContentPosition={fills && !(news.under && atEnd.current) ? { minIndexForVisible: 0 } : undefined}
         alwaysBounceVertical={false}
         onScroll={({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           from.current = e.contentOffset.y;

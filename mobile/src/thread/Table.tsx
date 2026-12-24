@@ -1,27 +1,36 @@
 // A reply's table and what can be done with it, as the desktop's thread/table.tsx: copied, and enlarged to the whole screen.
-import { type ReactNode, useContext, useMemo, useState } from "react";
-import { Modal, ScrollView, StyleSheet, View } from "react-native";
+import { Children, isValidElement, type ReactNode, useContext, useMemo, useState } from "react";
+import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { copyWords, ENLARGE } from "../../../app/shared/code";
+import { textOf } from "../../../app/shared/markdown";
 import { Expand, X } from "../../../app/ui/src/icons";
 import { CopyButton, ToggleIconButton } from "../Button";
 import { color, fontWeight, space } from "../theme";
-import { Words } from "./Formula";
+import { LARGEST, Words } from "./Formula";
 import { Round } from "./Image";
 import { elements, Look, tagOf } from "./markdown-tree";
 import { RowIcon } from "./rows/parts";
 
+const said = (children: ReactNode): string =>
+  Children.toArray(children)
+    .map((part) => (isValidElement<{ node?: Parameters<typeof textOf>[0]; children?: ReactNode }>(part) ? (part.props.node ? textOf(part.props.node) : said(part.props.children)) : part))
+    .join("");
+/** The most a cell takes before the user's text size: enough for its longest word, at 10 a letter. */
+const most = (children: ReactNode) => Math.max(CELL, Math.min(2 * CELL, 2 * space(3) + 10 * Math.max(...said(children).split(/\s+/).map((word) => word.length))));
+
 /**
- * A table, sideways when wider than the screen: a column is as wide as its widest cell, measured once drawn. `source`:
+ * A table, sideways when wider than the screen: a column is as wide as its widest cell, and grows with it. `source`:
  * its Markdown, what Copy takes. While it's `live` its tools' room is kept empty.
- * shortcut: a cell is at most 288 wide (the desktop's wraps to the chat's width), and a column never narrows while the reply streams.
+ * shortcut: a cell is at most 288 wide, 576 for a long word (the desktop's wraps to the chat's width), and a column never narrows while the reply streams.
  * shortcut: Copy gives Markdown, not cells, as the phone's clipboard takes one form at a time; both once expo-clipboard can.
  */
 export function Table({ source, live, children }: { source: string; live: boolean; children: ReactNode }) {
   const look = useContext(Look);
   const [widths, setWidths] = useState<number[]>([]);
   const [big, setBig] = useState(false);
-  const cells = useMemo(() => ({ ...look, base: { ...look.base, ...st.cellText }, room: CELL - 2 * space(3) }), [look]);
+  const scale = Math.max(1, Math.min(useWindowDimensions().fontScale, LARGEST));
+  const cells = useMemo(() => ({ ...look, base: { ...look.base, ...st.cellText }, room: CELL * scale - 2 * space(3) }), [look, scale]);
   const head = elements(children).some((part) => tagOf(part) === "thead");
   const rows = elements(children)
     .flatMap((part) => elements(part.props.children))
@@ -30,7 +39,7 @@ export function Table({ source, live, children }: { source: string; live: boolea
         {elements(row.props.children).map((cell, c) => (
           <View
             key={c}
-            style={[st.cell, widths[c] ? { width: widths[c] } : null]}
+            style={[st.cell, { maxWidth: Math.max(most(cell.props.children) * scale, widths[c] ?? 0) }, widths[c] ? { minWidth: widths[c] } : null]}
             onLayout={({ nativeEvent }) => {
               const width = Math.ceil(nativeEvent.layout.width);
               setWidths((now) => ((now[c] ?? 0) >= width ? now : Object.assign([...now], { [c]: width })));
@@ -81,7 +90,7 @@ const st = StyleSheet.create({
   row: { flexDirection: "row" },
   cellText: { fontSize: 15, lineHeight: 20 },
   strong: { fontWeight: fontWeight.semibold },
-  cell: { minWidth: space(24), maxWidth: CELL, paddingHorizontal: space(3), paddingVertical: space(2) },
+  cell: { minWidth: space(24), paddingHorizontal: space(3), paddingVertical: space(2) },
   tools: { flexDirection: "row", justifyContent: "flex-end", height: space(9) },
   whole: { flex: 1, backgroundColor: color.background },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space(4), paddingVertical: space(2) },
