@@ -195,8 +195,8 @@ export function attachState<T extends Attached>() {
         others = now;
         reply = await put(others);
       }
-      if (reply.ok || !["closed", "timeout", "disconnected"].includes(reply.error)) return reply;
-      // The answer was lost, not the file: Rust's folder says whether it's there.
+      if (reply.ok || reply.offline || !["closed", "timeout", "disconnected"].includes(reply.error)) return reply;
+      // Sent, and the answer was lost: Rust's folder says whether it's there.
       const { files } = await run(["attach", owner, "list"]);
       return files?.some((each: { id: string }) => each.id === id) ? { ok: true } : reply;
     } catch {
