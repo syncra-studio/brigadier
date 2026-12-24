@@ -41,7 +41,7 @@ function OfferCard({ offer, boxed }: { offer: Offer; boxed: boolean }) {
   const { id, mac } = useThreadSession();
   const { state, busy, error, send } = useOffer(id, offer, (args) => signed(args, undefined, mac), words);
   const pressed: Pressed = { offer, busy, error, send: (act, fields) => void send(act, fields) };
-  if (!isCard(state)) return <View style={boxed && s.pastRow}><Past {...pressed} words={pastWords(offer, state)} /></View>;
+  if (!isCard(state)) return <View style={boxed && [s.pastRow, state === "done" && offer.undo && s.undoes]}><Past {...pressed} words={pastWords(offer, state)} /></View>;
   return state === "open" ? <OpenForm {...pressed} session={id} /> : <Started {...pressed} />;
 }
 
@@ -52,7 +52,7 @@ function Past({ offer, words, busy, error, send }: Pressed & { words: string }) 
   const done = offer.state === "done";
   return (
     <View style={s.past}>
-      <View style={s.line}>
+      <View style={s.pastLine}>
         <OfferMark offer={offer} small />
         {/* What came of it stays whole; the title gives way. */}
         <View style={s.settledWords}>
@@ -84,7 +84,7 @@ function Row({ offer, line, live = false, whole = false, error, terms, opened, o
         <OfferMark offer={offer} small />
         <View style={s.words}>
           <View style={s.line}>
-            <Text style={[s.title, s.fill]} numberOfLines={opened ? undefined : 1}>{offer.title}</Text>
+            <Text style={s.title} numberOfLines={opened ? undefined : 1}>{offer.title}</Text>
             {aside}
             {more ? (
               <Pressable accessibilityRole="button" accessibilityLabel={more.words ? `${more.label}: ${more.words}` : more.label} accessibilityState={{ expanded: opened }} hitSlop={(touch - 20) / 2} onPress={toggle} style={s.more}>
@@ -202,14 +202,14 @@ function Mark({ state }: { state: OfferStep["state"] }) {
 /** Its words start after its 20 badge. */
 const INDENT = space(3.5) + 20 + space(2.5);
 const s = StyleSheet.create({
-  row: { flexDirection: "row", gap: space(2.5), paddingHorizontal: space(3.5), paddingVertical: space(1.5) },
+  row: { flexDirection: "row", gap: space(2.5), paddingHorizontal: space(3.5), paddingVertical: space(2) },
   words: { flex: 1, minWidth: 0 },
   line: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  fill: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  title: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium, color: color.foreground },
+  // The title stays whole before what its details come to.
+  title: { flexGrow: 1, flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium, color: color.foreground },
   why: { fontSize: 13, lineHeight: 18, color: color.quietForeground },
-  more: { flexDirection: "row", alignItems: "center", gap: space(1), maxWidth: "50%" },
+  more: { flexDirection: "row", alignItems: "center", gap: space(1), flexShrink: 100, minWidth: 0 },
   turned: { transform: [{ rotate: "180deg" }] },
   // At a large text size the buttons go under the words.
   foot: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", columnGap: space(1) },
@@ -222,8 +222,11 @@ const s = StyleSheet.create({
   codeText: { fontFamily: mono, fontSize: 13, lineHeight: 20, color: color.foreground },
   settled: { gap: space(2) },
   pastRow: { paddingHorizontal: space(3.5), paddingVertical: space(2) },
+  // Undo takes a finger.
+  undoes: { minHeight: touch, justifyContent: "center" },
   past: { gap: space(1) },
-  under: { paddingLeft: 20 + space(2) },
+  pastLine: { flexDirection: "row", alignItems: "center", gap: space(2.5) },
+  under: { paddingLeft: 20 + space(2.5) },
   settledWords: { flex: 1, minWidth: 0, flexDirection: "row" },
   result: { flexShrink: 0, maxWidth: "65%" },
 });
