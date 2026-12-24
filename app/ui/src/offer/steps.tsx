@@ -5,7 +5,6 @@ import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { ProgressLine } from "../components/progress-line";
 import { StateDot } from "../components/state-dot";
 import { Check, Spinner, X } from "../icons";
 
@@ -31,7 +30,7 @@ export function Steps({ steps, main, disabled, onOpen }: { steps: OfferStep[]; m
 /** A one-time code to type where its step leads. */
 export const Code = ({ code }: { code: string }) => (
   <span className="flex h-control-xs shrink-0 items-center gap-0.5 rounded-capsule bg-fill ps-2.5 pe-0.5 text-foreground">
-    <code className="font-mono text-xs tracking-wide select-all">{code}</code>
+    <code className="font-mono text-code tracking-wide select-all">{code}</code>
     <CopyButton size="icon-xs" text={code} tooltip={W.copyCode} copiedTooltip={W.copied} />
   </span>
 );
@@ -44,8 +43,6 @@ function Mark({ state }: { state: OfferStep["state"] }) {
 }
 
 function Step({ step, main, disabled, onOpen }: { step: OfferStep; main: boolean; disabled: boolean; onOpen: (open: Open) => void }) {
-  if (step.state === "running" && step.progress != null)
-    return <ProgressLine title={step.label} done={step.progress} total={1} meta={`${Math.round(step.progress * 100)}%`} description={step.detail} className="flex-1" />;
   const { code, open } = step;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">

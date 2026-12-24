@@ -1,7 +1,9 @@
 // Setup and suggestion cards in the thread: what each does and why, its details, what is missing, then one quiet line once it's settled.
+import { Progress } from "@base-ui/react/progress";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { maskEmails } from "../../../shared/accounts";
 import type { Offer, OfferAct, OfferStep } from "../../../shared/offer";
 import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, offerWaits, pastWords, stepAt, stepWords, termsLink, useOffer, useOfferFields, useOfferStates } from "../../../shared/offer-state";
 import type { Item } from "../../../shared/thread";
@@ -28,17 +30,32 @@ type Live = { session: string; offer: Offer; busy: OfferAct | null; error: strin
 /** The cards put up one after another, in one box as Settings' rows; once all are settled, plain lines. */
 export function OfferRow({ items }: { items: Extract<Item, { kind: "offer" }>[] }) {
   const session = useContext(SessionOfThread)?.id ?? "";
-  const boxed = useOfferStates(session, items.map((item) => item.offer)).some(isCard);
+  const states = useOfferStates(session, items.map((item) => item.offer));
+  const boxed = states.some(isCard);
+  // One alone is as wide as its words need. Several, or one at work, whose words change as it goes, share one width.
+  const fits = !boxed || (states.length === 1 && states[0] === "open");
+  const box = useRef<HTMLDivElement>(null);
+  const held = useRef<Animation>(null);
+  // Accepted, it stays as wide as it was, so nothing jumps under the pointer.
+  const hold = () => {
+    const width = `${box.current!.offsetWidth}px`;
+    if (fits) held.current = box.current!.animate({ width: [width, width], maxWidth: ["100%", "100%"] }, { duration: 0, fill: "forwards" });
+  };
+  useEffect(() => {
+    if (!boxed || states.length > 1) held.current?.cancel();
+  }, [boxed, states.length]);
   return (
-    <div data-slot="offers" className={cx("@container flex min-w-0 flex-col", boxed && CARD_SURFACE, boxed && "settings-rows max-w-card-one-row")}>
-      {items.map((item) => (
-        <OfferCard key={item.id} offer={item.offer} boxed={boxed} />
-      ))}
+    <div data-slot="offers" className="@container min-w-0">
+      <div ref={box} className={cx("flex flex-col", fits ? "w-fit max-w-full" : "w-full max-w-card-one-row", boxed && CARD_SURFACE, boxed && "settings-rows")}>
+        {items.map((item) => (
+          <OfferCard key={item.id} offer={item.offer} boxed={boxed} onAccept={hold} />
+        ))}
+      </div>
     </div>
   );
 }
 
-function OfferCard({ offer, boxed }: { offer: Offer; boxed: boolean }) {
+function OfferCard({ offer, boxed, onAccept }: { offer: Offer; boxed: boolean; onAccept: () => void }) {
   const thread = useContext(SessionOfThread);
   const hold = useContext(KeptHold);
   const session = thread?.id ?? "";
@@ -57,6 +74,7 @@ function OfferCard({ offer, boxed }: { offer: Offer; boxed: boolean }) {
   }, [state]);
   const press: Press = (act, fields) => {
     hold();
+    if (act === "accept") onAccept();
     pressed.current = true;
     void send(act, fields);
   };
@@ -82,26 +100,26 @@ function OfferCard({ offer, boxed }: { offer: Offer; boxed: boolean }) {
 /** Settled: one quiet line, with the way back while Rust has one. */
 function Past({ offer, boxed, words, busy, error, offline, press }: { offer: Offer; boxed: boolean; words: string; busy: boolean; error: string | null; offline: boolean; press: Press }) {
   const undo = offer.state === "done" && offer.undo && (
-    <Button variant="ghost" size="xs" className="font-normal" disabled={busy || offline} aria-busy={busy} onClick={() => press("undo")}>
+    <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={busy || offline} aria-busy={busy} onClick={() => press("undo")}>
       {busy && <Spinner aria-hidden className="animate-spin" />}
       {offer.undo}
     </Button>
   );
   return (
-    <div className={cx(boxed && "px-4 py-2")}>
-      <div className={cx("flex min-h-control-xs min-w-0 items-center text-label text-quiet-foreground", boxed ? "gap-3" : "gap-2.5")}>
+    <div className={boxed ? "px-4 py-1.5" : "py-0.5"}>
+      <div className={cx("flex min-h-control-sm min-w-0 items-center text-label text-quiet-foreground", boxed ? "gap-3" : "gap-2.5")}>
         {/* In the box, its words start where the other rows' do. */}
         <span className={cx("flex shrink-0 justify-center", boxed && "w-9")}>
           <OfferMark offer={offer} small />
         </span>
-        <span className={cx("min-w-0 truncate", boxed && "flex-1")} title={`${offer.title} · ${words}`}>
+        <span className={cx("min-w-0 wrap-anywhere", boxed && "flex-1")}>
           {offer.title} · {words}
+          {offer.state === "done" && offer.next && (
+            <span className="ps-2.5">
+              <RaiseAction to={{ feature: offer.next.feature }}>{offer.next.label}</RaiseAction>
+            </span>
+          )}
         </span>
-        {offer.state === "done" && offer.next && (
-          <span className="shrink-0 text-xs">
-            <RaiseAction to={{ feature: offer.next.feature }}>{offer.next.label}</RaiseAction>
-          </span>
-        )}
         {undo &&
           (offer.keeps ? (
             <Tooltip>
@@ -130,22 +148,22 @@ function Card({ onDialog, ...live }: Live & { onDialog: (name: OfferDialog | nul
     <Row
       offer={offer}
       error={error ?? (failed ? failedWords(offer) : null)}
-      line={failed ? null : <span className={cx(!main && "shimmer")}>{stepWords(offer)}</span>}
+      line={!failed && <Working offer={offer} step={at} />}
       opened={opened}
       onOpened={setOpened}
-      more={listsSteps(offer) && <More label={W.steps} />}
+      more={listsSteps(offer) && <More label={W.steps} opened={opened} />}
+      code={main?.code && <Code code={main.code} />}
       buttons={
         <>
-          {main?.code && <Code code={main.code} />}
           <Quiet {...live} act={failed ? "decline" : "cancel"} words={failed ? W.notNow : W.cancel} />
           {failed && (
-            <Button size="sm" disabled={locked} aria-busy={busy === "retry"} onClick={() => press("retry")}>
+            <Button disabled={locked} aria-busy={busy === "retry"} onClick={() => press("retry")}>
               {busy === "retry" && <Spinner aria-hidden className="animate-spin" />}
               {W.retry}
             </Button>
           )}
           {main?.open && (
-            <Button size="sm" disabled={locked} onClick={() => open(main.open!)}>
+            <Button disabled={locked} onClick={() => open(main.open!)}>
               {main.open.label}
             </Button>
           )}
@@ -157,30 +175,61 @@ function Card({ onDialog, ...live }: Live & { onDialog: (name: OfferDialog | nul
   );
 }
 
+/** What it's at, over a bar when its share is known. */
+function Working({ offer, step }: { offer: Offer; step: OfferStep | undefined }) {
+  if (step?.state !== "running" || step.progress == null) return <span className={cx(step?.state !== "waiting" && "shimmer")}>{stepWords(offer)}</span>;
+  // The share stands at the line's end, so the words go without it.
+  const words = stepWords({ ...offer, steps: offer.steps.map((each) => ({ ...each, progress: null })) });
+  return (
+    // Each step gets a bar of its own, so none slides back from the last one's end.
+    <Progress.Root key={step.id} value={Math.round(Math.min(1, Math.max(0, step.progress)) * 100)} aria-label={words}>
+      <span className="flex gap-4">
+        <span className="min-w-0 flex-1">{words}</span>
+        <Progress.Value className="tabular-nums" />
+      </span>
+      <Progress.Track className="mt-2 mb-1 block h-0.5 overflow-hidden rounded-capsule bg-fill-hover">
+        {/* Base UI sets the bar's width. */}
+        <Progress.Indicator className="block h-full rounded-capsule bg-progress motion-safe:transition-width" />
+      </Progress.Track>
+    </Progress.Root>
+  );
+}
+
 /**
- * One row, as Settings': its tile, its title over its reason, its buttons at the end; in a narrow thread they go under
- * it. `more`, the press beside the title that shows `children` under it all.
+ * One row, as Settings': its tile beside two lines, its title over its reason, and its buttons at the end; with no room
+ * there they go under it. `more`, the press beside the title that shows `children` under it all.
  */
-function Row({ offer, line, error, terms, opened, onOpened, more, buttons, children }: { offer: Offer; line: ReactNode; error?: string | null; terms?: ReactNode; opened: boolean; onOpened: (opened: boolean) => void; more: ReactNode; buttons: ReactNode; children: ReactNode }) {
+function Row({ offer, line, error, terms, opened, onOpened, more, code, buttons, children }: { offer: Offer; line: ReactNode; error?: string | null; terms?: ReactNode; opened: boolean; onOpened: (opened: boolean) => void; more: ReactNode; code?: ReactNode; buttons: ReactNode; children: ReactNode }) {
   return (
     <Collapsible open={opened} onOpenChange={onOpened}>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 @card-narrow:flex-nowrap">
-        <OfferMark offer={offer} />
-        <div className="flex min-w-40 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3">
+        <span className="flex h-11 items-center">
+          <OfferMark offer={offer} />
+        </span>
+        <div className="flex min-h-11 min-w-48 flex-1 flex-col justify-center gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 text-base font-medium wrap-anywhere">{offer.title}</span>
+            {code}
             {more}
           </div>
-          <div className="min-w-0 text-label wrap-anywhere text-muted-foreground">
-            {error ? <ErrorLine error={error} actions={null} /> : <span className="line-clamp-2">{line}</span>}
+          <div className="min-w-0 text-label text-pretty wrap-anywhere text-muted-foreground empty:hidden">
+            {error ? (
+              <p role="alert" className="text-destructive">
+                {maskEmails(error)}
+              </p>
+            ) : (
+              line
+            )}
           </div>
           {terms}
         </div>
-        <div className="ms-auto flex shrink-0 items-center gap-1.5">{buttons}</div>
+        {/* As tall as the two lines; under them, that height is no extra room below. */}
+        <div className="ms-auto -mb-1.5 flex h-11 shrink-0 items-center gap-1.5 ps-3">{buttons}</div>
       </div>
       {more && (
-        <CollapsibleContent>
-          <div className="ps-16 pe-4 pt-1 pb-4">{children}</div>
+        // It takes the box's width and asks for none, so the box stays as it was.
+        <CollapsibleContent className="w-0 min-w-full">
+          <div className="px-4 pb-4 @card-narrow:ps-16">{children}</div>
         </CollapsibleContent>
       )}
     </Collapsible>
@@ -188,20 +237,28 @@ function Row({ offer, line, error, terms, opened, onOpened, more, buttons, child
 }
 
 /** Shows and hides what's under a card's row; `words`, what it comes to. */
-const More = ({ label, words }: { label: string; words?: string }) => (
-  <CollapsibleTrigger
-    render={
-      <Button variant="ghost" size="xs" aria-label={words ? `${label}: ${words}` : label} className="group/more min-w-0 font-normal text-muted-foreground">
-        <span className="max-w-48 truncate">{words || label}</span>
-        <ChevronDown aria-hidden className="transition-transform group-data-panel-open/more:rotate-180" />
-      </Button>
-    }
-  />
-);
+function More({ label, words = "", opened }: { label: string; words?: string; opened: boolean }) {
+  // Open, it keeps the size it had closed, so nothing moves as its words change.
+  const [closed, setClosed] = useState(words);
+  if (!opened && closed !== words) setClosed(words);
+  return (
+    <CollapsibleTrigger
+      render={
+        <Button variant="soft" size={null} aria-label={words ? `${label}: ${words}` : label} className="group/more inline-flex min-h-control-xs max-w-full gap-1 rounded-capsule py-0.5 ps-2.5 pe-2 text-label transition-all motion-safe:active:scale-press-button">
+          <span className="grid min-w-0 text-start whitespace-normal wrap-anywhere">
+            <span className="invisible col-start-1 row-start-1">{closed || label}</span>
+            <span className={cx("col-start-1 row-start-1 w-0 min-w-full", closed !== words && "truncate")}>{(closed && words) || label}</span>
+          </span>
+          <ChevronDown aria-hidden className="size-icon-xs shrink-0 text-muted-foreground transition-transform group-data-panel-open/more:rotate-180" />
+        </Button>
+      }
+    />
+  );
+}
 
 /** The way out, as quiet as a button gets. */
 const Quiet = ({ busy, offline, press, act, words }: Live & { act: OfferAct; words: string }) => (
-  <Button variant="ghost" size="sm" className="font-normal text-muted-foreground" disabled={busy !== null || offline} aria-busy={busy === act} onClick={() => press(act)}>
+  <Button variant="ghost" className="text-muted-foreground" disabled={busy !== null || offline} aria-busy={busy === act} onClick={() => press(act)}>
     {words}
   </Button>
 );
@@ -232,18 +289,18 @@ function OpenForm(live: Live) {
         error={error ?? offer.error}
         terms={
           terms && (
-            <a href={terms.url} className="self-start text-xs text-link hover:underline">
+            <a href={terms.url} className="mt-0.5 self-start text-label text-link hover:underline">
               {terms.words}
             </a>
           )
         }
         opened={opened}
         onOpened={setOpened}
-        more={asks && <More label={W.details} words={fields.summary} />}
+        more={asks && <More label={W.details} words={fields.summary} opened={opened} />}
         buttons={
           <>
             <Quiet {...live} act="decline" words={W.notNow} />
-            <Button type="submit" size="sm" disabled={locked || (opened && fields.missing)} aria-busy={busy === "accept"}>
+            <Button type="submit" disabled={locked || (opened && fields.missing)} aria-busy={busy === "accept"}>
               {busy === "accept" && <Spinner aria-hidden className="animate-spin" />}
               {offer.accept}
             </Button>
