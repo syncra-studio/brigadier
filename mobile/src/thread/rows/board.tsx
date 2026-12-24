@@ -88,7 +88,7 @@ function Changing({ on, onPress, children }: { on: boolean; onPress?: () => void
   return (
     <Animated.View pointerEvents={on && onPress ? "auto" : "none"} accessibilityElementsHidden={!on || !onPress} style={[s.changing, onPress && s.alone, { opacity: shown }]}>
       <View style={s.dim} />
-      {last ? <Pressable accessibilityRole="button" accessibilityLabel={CHANGING} accessibilityHint="Opens side by side" disabled={!onPress} onPress={onPress} style={s.band}>{last}</Pressable> : null}
+      {last ? <Pressable accessibilityRole="button" accessibilityLabel={CHANGING} accessibilityHint="Opens side by side" disabled={!onPress} onPress={onPress} style={s.middle}><View style={s.chip}>{last}</View></Pressable> : null}
     </Animated.View>
   );
 }
@@ -242,7 +242,7 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
         })}
       </ScrollView>
       {/* Over the stages, not in the scroll: in sight wherever the row is, and no height to give back. On a card being changed it says it itself. */}
-      {item && !coming(designs[at]!) ? <View pointerEvents="none" style={[s.step, { maxWidth: width - 2 * space(2) }]}><StageLine item={item} board={board} small /></View> : null}
+      {item && !coming(designs[at]!) ? <View pointerEvents="none" style={[s.chip, s.step, { maxWidth: width - 2 * space(2) }]}><StageLine item={item} board={board} small /></View> : null}
     </View>
   );
 }
@@ -273,7 +273,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     return (
       <>
         <Designs board={kept} designs={[only]} screen={item.screen} set={set} draft={!drawn} onSide={drawn ? onOpen : undefined} over={<Changing on={coming} onPress={onOpen}><Step over says={changingStep(only.name, step)} held={held} since={board?.stage?.at} /></Changing>} />
-        {drawn ? null : coming ? <View style={s.doing}><Doing says={CHANGING} held={!!held} /></View> : <StageLine item={item} board={board} />}
+        {drawn || coming ? null : <StageLine item={item} board={board} />}
       </>
     );
   }
@@ -323,12 +323,13 @@ const s = StyleSheet.create({
   changing: { ...StyleSheet.absoluteFill, borderRadius: radius.thread, overflow: "hidden" },
   // Over the design itself, not its dotted stage: the design's own corners.
   alone: { borderRadius: radius.surface },
-  dim: { ...StyleSheet.absoluteFill, backgroundColor: color.background, opacity: 0.5 },
-  band: { flex: 1, justifyContent: "center", paddingHorizontal: space(3), experimental_backgroundImage: `linear-gradient(transparent 12%, ${color.background} 42%, ${color.background} 58%, transparent 88%)` },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: color.background, opacity: 0.65 },
+  middle: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: space(3) },
   bright: { color: color.chatForeground },
   says: { flexDirection: "row", alignItems: "center", gap: space(1.5), maxWidth: "65%" },
   state: { ...text.label, color: color.mutedForeground, textAlign: "center", flexShrink: 1 },
-  step: { position: "absolute", left: space(2), bottom: touch + space(2), paddingHorizontal: space(2.5), paddingVertical: space(1), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.border, backgroundColor: color.card, boxShadow: shadow.raised },
+  chip: { maxWidth: "100%", paddingHorizontal: space(2.5), paddingVertical: space(1), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.border, backgroundColor: color.card, boxShadow: shadow.raised },
+  step: { position: "absolute", left: space(2), bottom: touch + space(2) },
   still: { marginTop: 0 },
   stage: { alignSelf: "center", marginTop: space(3), borderRadius: radius.surface, backgroundColor: color.card },
   // Over the whole row, not the stage alone: a phone's is too narrow for the words on one line.

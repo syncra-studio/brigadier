@@ -259,8 +259,21 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const tight = row - (onSide ? 3 : 2) * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
   const tall = { height: Math.max(ROW, Math.ceil(20 * scale) + space(3)) };
   const side = onSide && gone !== "Taken out" ? <Round icon={Grid} label="Open side by side" onPress={onSide} /> : null;
+  const build = <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />;
+  const comment = draft || gone ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />;
+  const copy = draft ? null : <CopyDesign key={design.name} design={design} />;
+  // One alone has nothing to turn to: its name, and what to do with it.
+  const alone = (
+    <View style={[s.alone, tall]}>
+      <Text style={[s.strong, s.fill]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{design.name}</Text>
+      {comment}
+      {copy}
+      {side}
+      {draft ? null : gone ? <Text style={s.gone} maxFontSizeMultiplier={ROW_TEXT}>{gone}</Text> : <View hitSlop={UPDOWN} style={[s.quiet, s.only, tall]}>{build}</View>}
+    </View>
+  );
   // Over the designs in the sheet, where a tall one would leave it below the fold.
-  const controls = (
+  const controls = count < 2 ? alone : (
     <View style={[s.row, tight && s.wrap]}>
       {tight ? null : side}
       <View hitSlop={UPDOWN} style={[s.quiet, s.capsule, tall, tight && s.line1]}>
@@ -277,11 +290,11 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Next design" disabled={count < 2} hitSlop={UPDOWN} onPress={() => (haptic.select(), go(at + 1))} style={({ pressed }) => [s.arrow, pressed && s.pressed, count < 2 && s.off]}><ChevronRight width={15} height={15} color={color.mutedForeground} /></Pressable>
         {draft ? null : <View style={s.line} />}
-        {draft ? null : gone ? <Text style={s.gone} maxFontSizeMultiplier={ROW_TEXT}>{gone}</Text> : <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />}
+        {draft ? null : gone ? <Text style={s.gone} maxFontSizeMultiplier={ROW_TEXT}>{gone}</Text> : build}
       </View>
       {tight ? side : null}
-      {draft || gone ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />}
-      {draft ? null : <CopyDesign key={design.name} design={design} />}
+      {comment}
+      {copy}
     </View>
   );
   return (
@@ -328,6 +341,8 @@ const s = StyleSheet.create({
   rounded: { borderRadius: radius.surface },
   stack: { overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2 * SLOP, width: "100%", maxWidth: 440, alignSelf: "center" },
+  alone: { flexDirection: "row", alignItems: "center", gap: 2 * SLOP, paddingLeft: space(1) },
+  only: { overflow: "hidden" },
   wrap: { flexWrap: "wrap" },
   line1: { flexBasis: "100%" },
   quiet: { borderRadius: radius.capsule, borderWidth: 1, borderColor: color.border, backgroundColor: color.card, boxShadow: shadow.raised },

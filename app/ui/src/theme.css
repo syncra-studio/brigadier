@@ -5223,8 +5223,8 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-/* A design while it is changed: the old one dimmed and a little soft, the words on a darker middle, so they read over
-   a light and a dark one. The new one brightens in its place as they fade. */
+/* A design while it is changed: the old one dimmed and a little soft under the words. The new one brightens in its place
+   as they fade. */
 .design-old, .design-changing {
   transition: 600ms ease-in-out;
   transition-property: filter, opacity;
@@ -5241,9 +5241,6 @@
 .design-changing {
   --color-live-text: color-mix(in oklab, var(--color-foreground) 72%, transparent);
   --color-live-text-highlight: var(--color-foreground);
-  --color-faint-foreground: color-mix(in oklab, var(--color-foreground) 80%, transparent);
-  --color-muted-foreground: var(--color-faint-foreground);
-  background: linear-gradient(transparent 12%, color-mix(in oklab, var(--color-background) 70%, transparent) 42% 58%, transparent 88%);
   &:not([data-on]) {
     opacity: 0;
   }

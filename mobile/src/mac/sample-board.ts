@@ -55,7 +55,7 @@ const THREE = ["Calm", "Dense", "Split"], PLAIN = "Plain page with no colours of
 const SETS: Record<string, string[]> = { set: THREE, broken: THREE, phone: THREE, one: ["Calm"], changed: THREE, changing: [PLAIN, "Calm", "Split"], onechanging: ["Calm"], five: [...THREE, PLAIN, TABLE] };
 /** Designs of one page, as an agent draws them: fields that keep, a link out and a button that counts. */
 const PAGE = `<!doctype html><title>Pricing</title><style>
-  *{box-sizing:border-box} body{margin:0;font:16px/1.4 system-ui}
+  *{box-sizing:border-box} body{margin:0;font:16px/1.4 system-ui;background:${color.background}}
   section{padding:28px 20px} section:not([data-design^=Plain]){background:${color.background};color:${color.foreground}} h1{margin:0 0 6px;font-size:28px} p,small{color:${color.mutedForeground}} small{display:block}
   .plan{display:block;margin:10px 0;padding:14px;border:1px solid ${color.border};border-radius:16px} .plan span{float:right}
   input[type=email]{width:100%;height:44px;margin:12px 0;padding:0 14px;font-size:16px;border:1px solid ${color.border};border-radius:12px;background:${color.card};color:inherit}

@@ -175,7 +175,7 @@ export function DesignCard({ row, session, board, title, screen, design, coming 
         offline={offline}
         side={doing ? undefined : onSide && { tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
       >
-        {coming ? <Doing says={CHANGING} still={!!still} /> : doing && <StageLine {...doing} className="*:truncate" />}
+        {doing && !coming && <StageLine {...doing} className="*:truncate" />}
       </ControlRow>
       <AskLink session={session} link={link} onDone={() => setLink(null)} />
     </div>
@@ -215,7 +215,7 @@ function StageLine({ names, worker, board, held, className }: StageProps & { cla
 function Changing({ on, children }: { on: boolean; children: ReactNode }) {
   const [last, setLast] = useState(on ? children : null);
   if (on && children !== last) setLast(children);
-  return last && <div data-on={on || undefined} onTransitionEnd={(event) => event.target === event.currentTarget && !on && setLast(null)} className="design-changing pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-thread">{last}</div>;
+  return last && <div data-on={on || undefined} onTransitionEnd={(event) => event.target === event.currentTarget && !on && setLast(null)} className="design-changing pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-5"><div className="min-w-0 rounded-capsule border border-border bg-card py-1 shadow-mockup-control">{last}</div></div>;
 }
 
 const OpenSide = ({ name, onSide }: { name: string; onSide: (name: string) => void }) => <button type="button" aria-label={`Open ${name} side by side`} onClick={() => onSide(name)} className="absolute -inset-px z-10 cursor-pointer rounded-thread border border-transparent transition-colors hover:border-resize-line focus-visible:focus-ring" />;
