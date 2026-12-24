@@ -76,7 +76,7 @@ export type Pasted = { type: "image"; data: string } | { type: "text"; text: str
  * Each session's files, by the shared `attachState`: here, this phone's own copies, stored one at a time, and what
  * Rust's folder has. Kept while the app runs, so leaving the thread keeps them.
  */
-function fileState(run: Runner) {
+function fileState(run: Runner, pk: string) {
   const files = attachState<Attachment>();
   const { owners, of, set } = files;
   const listed = new Set<string>();
@@ -108,6 +108,22 @@ function fileState(run: Runner) {
   }
   // One store at a time, so a phone's link carries one file's bytes.
   let storing: Promise<void> = Promise.resolve();
+  /**
+   * Resolves true once a file has waited 30 s with its computer away for the last 10, false once its store is `over`.
+   * Counted in ticks, so time asleep in the background isn't waiting; one still moving on a signed-in link never ends here.
+   */
+  const waited = (over: () => boolean) =>
+    new Promise<boolean>((resolve) => {
+      let ticks = 0;
+      let away = 0;
+      const timer = setInterval(() => {
+        const link = linkOf(pk);
+        away = link.streamNow() >= 0 && link.shownNow() === link.streamNow() ? 0 : away + 1;
+        if (!over() && (++ticks < 30 || away < 10)) return;
+        clearInterval(timer);
+        resolve(!over());
+      }, 1000);
+    });
   /** Shows `picked` at once and hands it to Rust; its copy in the cache goes once it has been read and sent. `draft`: whose tile it is (a question card's). */
   function attach(owner: string, picked: Picked, backend: string | undefined, draft = owner) {
     const id = newId();
@@ -124,11 +140,13 @@ function fileState(run: Runner) {
     set(owner, { id, name, mime, state: "uploading" });
     files.add(draft, [id]);
     const origFile = new File(picked.uri);
-    const job = (storing = storing.then(async () => {
+    let over = false;
+    let gaveUp = false;
+    const job = storing.then(async () => {
       let uploadFile = origFile;
       try {
-        // Taken out before its turn: not stored.
-        if (!of(draft).tiles.includes(id)) return;
+        // Taken out, or shown failed, before its turn: not stored.
+        if (gaveUp || !of(draft).tiles.includes(id)) return;
         const prepped = isImg ? await prepareImage(picked, picked.size ?? origFile.size ?? 0) : picked;
         uploadFile = prepped.uri === picked.uri ? origFile : new File(prepped.uri);
         const upName = prepped.name.replace(/\//g, "_").replace(/^[.-]+/, "") || name;
@@ -148,14 +166,21 @@ function fileState(run: Runner) {
       } catch {
         fail("Couldn't read this file");
       } finally {
+        over = true;
         for (const f of uploadFile === origFile ? [origFile] : [origFile, uploadFile]) {
           try {
             if (f.uri.startsWith(Paths.cache.uri) && f.exists) f.delete();
           } catch {}
         }
       }
-    }));
+    });
     files.track(id, job);
+    // The next file's turn comes then too. A store already asked for goes on: its late answer still settles the tile.
+    storing = Promise.race([job, waited(() => over).then((away) => {
+      if (!away) return;
+      gaveUp = true;
+      if (of(draft).tiles.includes(id)) fail(NOT_CONNECTED);
+    })]);
   }
   /**
    * A paste, as the desktop's clipboard.ts: an image goes as "Pasted image", text of PASTE_CHIP_CHARS or more as
@@ -244,7 +269,7 @@ function macState(pk: string) {
       toWorkers.set(new Map(toWorkers.get()).set(id, entry ? [...rest, entry] : rest));
     },
   };
-  return { pk, run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run), models: modelState(), edits, shells, sides, lostTo };
+  return { pk, run, unsaved, uncertain, drafts, sends, moving, chips: chipsOf(uncertain, run), files: fileState(run, pk), models: modelState(), edits, shells, sides, lostTo };
 }
 
 const macs = new Map<string, ReturnType<typeof macState>>();
