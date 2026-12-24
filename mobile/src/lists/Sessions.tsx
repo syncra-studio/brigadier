@@ -204,7 +204,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const progress = useSharedValue(activeIndex);
   const lastCrossed = useSharedValue(activeIndex);
   const targetSlide = useSharedValue(-1);
-  const didInit = useRef(false);
+
   const slidesRef = useRef(slides);
   slidesRef.current = slides;
 
@@ -242,18 +242,19 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     },
   });
 
-  // Initial scroll placement once on mount (never re-passed as dynamic contentOffset prop, preventing mid-swipe jumps!)
-  useEffect(() => {
-    if (didInit.current || width <= 0 || needle) return;
-    didInit.current = true;
+  // Search unmounts the pager. Give each mount its starting offset, then leave swipes alone.
+  const searching = Boolean(needle);
+  const initialOffset = useMemo(() => ({ x: activeIndex * width, y: 0 }), [searching, width]);
+  useLayoutEffect(() => {
+    if (searching || width <= 0) return;
+    targetSlide.value = -1;
     progress.value = activeIndex;
     lastCrossed.value = activeIndex;
-    if (activeIndex > 0) requestAnimationFrame(() => pagerRef.current?.scrollTo({ x: activeIndex * width, animated: false }));
-  }, [activeIndex, width, needle, progress, lastCrossed]);
+  }, [searching, width]);
 
   // Smoothly scroll when activeSpace changes externally (e.g. creating or deleting a Space)
   useEffect(() => {
-    if (!didInit.current || needle || width <= 0) return;
+    if (needle || width <= 0) return;
     if (targetSlide.value !== activeIndex && Math.round(progress.value) !== activeIndex) {
       targetSlide.value = activeIndex;
       lastCrossed.value = activeIndex;
@@ -395,6 +396,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       ) : (
         <Reanimated.ScrollView
           ref={pagerRef}
+          contentOffset={initialOffset}
           horizontal
           pagingEnabled
           directionalLockEnabled
