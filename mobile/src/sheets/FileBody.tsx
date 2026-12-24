@@ -163,8 +163,8 @@ function Table({ text, path, cut }: { text: string; path: string; cut: boolean }
           const end = isNumeric(rows.map((row) => row[at] ?? "")) && st.end;
           return (
             <View key={at} style={at === shown.length - 1 && st.last}>
-              <Text style={[st.cell, st.head, end]} numberOfLines={1}>{title || " "}</Text>
-              {rows.map((row, r) => <Text key={r} style={[st.cell, r > 0 && st.rule, end]} numberOfLines={1}>{row[at] || " "}</Text>)}
+              <View style={st.head}><Text style={[st.cell, st.strong, end]} numberOfLines={1}>{title || " "}</Text></View>
+              {rows.map((row, r) => <View key={r} style={r > 0 && st.rule}><Text style={[st.cell, end]} numberOfLines={1}>{row[at] || " "}</Text></View>)}
             </View>
           );
         })}
@@ -188,7 +188,8 @@ const st = StyleSheet.create({
   // The rest of the box is its, so each row's line runs the whole way.
   last: { flexGrow: 1 },
   cell: { fontSize: 15, lineHeight: 20, maxWidth: space(72), paddingHorizontal: space(3), paddingVertical: space(2), color: color.chatForeground },
-  head: { fontWeight: fontWeight.semibold, borderBottomWidth: 1, borderBottomColor: color.border },
+  strong: { fontWeight: fontWeight.semibold },
+  head: { borderBottomWidth: 1, borderBottomColor: color.border },
   rule: { borderTopWidth: 1, borderTopColor: color.tableRule },
-  end: { textAlign: "right", fontVariant: ["tabular-nums"] },
+  end: { alignSelf: "flex-end", textAlign: "right", fontVariant: ["tabular-nums"] },
 });
