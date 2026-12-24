@@ -2,7 +2,7 @@
 // one-tap close, quick-create actions (+ Terminal, + Device, Changes, Files, Notes, Workers), and restorable closed tabs.
 import * as Haptics from "expo-haptics";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
-import { Alert, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Draft } from "../../../app/shared/draft";
 import { ago, planStep } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
@@ -172,15 +172,15 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
 
   return (
     <Sheet title={shown.length ? `Tabs · ${shown.length}` : "Tabs"} start="large" shut={then !== undefined} onClose={then ?? onClose}>
-      {/* Quick-launch strip for creating/opening workspace views right from Tabs. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.quickStrip} contentContainerStyle={styles.quickRow}>
+      {/* Quick-launch chips for creating/opening workspace views right from Tabs. */}
+      <View style={styles.quickRow}>
         <QuickChip Icon={Plus} label={busyTerminal ? "Opening…" : "Terminal"} disabled={busyTerminal} onPress={newTerminal} />
         <QuickChip Icon={Phone} label="Device" onPress={() => launch(() => sheet.set({ id, kind: "device", fromTabs: true }))} />
         <QuickChip Icon={Compare} label="Changes" onPress={() => inSheet({ kind: "changes", fromTabs: true })} />
         <QuickChip Icon={Folder} label="Files" onPress={() => inSheet({ kind: "files", fromTabs: true })} />
         <QuickChip Icon={StickyNote} label="Notes" onPress={() => inSheet({ kind: "notes", fromTabs: true })} />
         <QuickChip Icon={TeamGlyph as ComponentType<IconProps>} label="Workers" onPress={() => inSheet({ kind: "workers", fromTabs: true })} />
-      </ScrollView>
+      </View>
 
       {shown.length === 0 ? (
         <View style={styles.emptyCard}>
@@ -205,7 +205,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
                 <View style={styles.tileTop}>
                   <View style={styles.tileBadge}>
                     <Icon width={15} height={15} color={color.foreground} />
-                    <Text style={styles.tileKind} numberOfLines={1}>{kindName(tab.kind)}</Text>
+                    <Text style={styles.tileKind}>{kindName(tab.kind)}</Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"
@@ -323,8 +323,7 @@ function QuickChip({ Icon, label, disabled, onPress }: { Icon: ComponentType<Ico
 }
 
 const styles = StyleSheet.create({
-  quickStrip: { marginHorizontal: -16 },
-  quickRow: { paddingHorizontal: 16, gap: space(2) },
+  quickRow: { flexDirection: "row", flexWrap: "wrap", gap: space(2) },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 38, paddingHorizontal: 14, borderRadius: radius.capsule, backgroundColor: color.fill },
   chipText: { fontSize: 14, fontWeight: fontWeight.medium, color: color.foreground },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space(2.5) },

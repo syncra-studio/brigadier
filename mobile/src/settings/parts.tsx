@@ -70,7 +70,8 @@ export function Page({ title, line, actions, hero, foot, scroll = true, children
         <Bring.Provider value={bring}>{children}</Bring.Provider>
         {foot ? <View style={st.foot}>{foot}</View> : null}
       </ScrollView>
-      {pushed ? <TopFade top={top} head={top + 52} bg={ground.top} /> : null}
+      {/* Whole behind the title too, and gone by the first row's start, so no row reads through the bar. */}
+      {pushed ? <TopFade top={top + 36} head={top + 36} bg={ground.top} /> : null}
     </>
   );
 }
