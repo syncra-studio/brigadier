@@ -112,9 +112,7 @@ pub fn logins(cli: &Cli, host: &str) -> Vec<String> {
 /// The push destination of this checkout's current branch, also when HEAD is detached.
 fn destination(checkout: &git::Checkout) -> io::Result<(String, String)> {
     let branch = git::sync::branch(checkout).unwrap_or_default();
-    let remote = push::remote(checkout, &branch)?;
-    let url = push::url(checkout, &remote)?;
-    Ok((remote, url))
+    push::destination(checkout, &branch)
 }
 
 /// The repository a picked account's token is for, so the child always gets it [D631, C19]: the
@@ -126,11 +124,8 @@ fn picked_repo(checkout: &git::Checkout, fallback_host: &str) -> io::Result<Repo
     if let Some(repo) = destination(checkout).ok().and_then(|(_, url)| github(&url)) {
         return Ok(repo);
     }
-    for remote in push::remotes(checkout)? {
-        if let Some(repo) = push::url(checkout, &remote)
-            .ok()
-            .and_then(|url| github(&url))
-        {
+    for url in push::urls(checkout)? {
+        if let Some(repo) = github(&url) {
             return Ok(repo);
         }
     }
