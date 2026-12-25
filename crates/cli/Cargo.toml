@@ -25,20 +25,20 @@ sha2 = "=0.11.3"
 serde_json.workspace = true
 # Passkeys kept in the vault.
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
-psl = "=2.1.281"
+psl = "=2.1.282"
 unicode-normalization = "=0.1.26"
 
 # Passkeys on a phone or a USB security key. Windows brings its own window for both.
 [target.'cfg(not(windows))'.dependencies]
 async-trait = "=0.1.92"
-btleplug = "=0.13.6"
+btleplug = "=0.13.7"
 futures = "=0.3.34"
 hkdf = "=0.13.0"
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdh", "ecdsa", "std"] }
 qrcode = { version = "=0.15.0", default-features = false, features = ["svg"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
 serde_cbor_2 = "=0.13.0"
-tokio = { version = "=1.54.2", features = ["rt-multi-thread", "time"] }
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "time"] }
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 uuid = "=1.29.3"
 webauthn-authenticator-rs = { version = "=0.6.3", features = ["usb"] }
