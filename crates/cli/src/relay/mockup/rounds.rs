@@ -45,7 +45,11 @@ impl<'a> Take<'a> {
         // An id is that very design; a name the one this is on, else that of the round being drawn,
         // else the newest called so.
         let going = b.stage.as_ref().map(|_| b.round());
+        let drawn = |q: &str| b.drafts().any(|d| drafts::alike(&d.name, q));
         let find = |q: &str| {
+            if drawn(q) {
+                return None;
+            }
             (b.designs().find(|f| f.id == q))
                 .or(on.filter(|f| drafts::alike(&f.name, q)))
                 .or_else(|| going.and_then(|round| b.design(q, round)))
@@ -61,6 +65,8 @@ impl<'a> Take<'a> {
         let last = b.last_round();
         let round = match (going, asked) {
             (Some(_), Some("new")) => return Err(words::drawing(b)),
+            // The user has seen some of it: only their words say whether this is another take.
+            (Some(_), None) if b.drafts().next().is_some() => return Err(words::which(b)),
             (Some(round), _) => {
                 // Only a new round takes in one of another round, as a take of its own beside it.
                 let joins = round > last && asked.is_none();
@@ -162,6 +168,18 @@ impl<'a> Take<'a> {
             || self.fresh && self.names.is_empty()
             || f.nth_round() == self.round && on.is_none_or(|o| drafts::alike(&o.name, &f.name))
     }
+}
+
+/// A new round, as `asked`, ends the one set `b` is still being drawn for: what works of it stays as the
+/// user has tried it. What its worker reads of that; none when nothing ended.
+pub(super) fn close(data: &Path, owner: &str, b: &Board, asked: Option<&str>) -> Option<String> {
+    let seen = b.drafts().next().is_some() || b.round() <= b.last_round();
+    if asked != Some("new") || b.stage.is_none() || !seen {
+        return None;
+    }
+    pages::settle(data, owner, b.id, true);
+    drafts::end(data, owner, b.id);
+    Some(words::closed(b.round()))
 }
 
 fn is_newest(b: &Board, f: &Frame) -> bool {

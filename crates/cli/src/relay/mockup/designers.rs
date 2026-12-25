@@ -4,7 +4,7 @@
 
 use super::cmd::{Args, named};
 use super::rounds::Take;
-use super::{comments, drafts, old, pages, setup, talk, words};
+use super::{comments, drafts, old, pages, rounds, setup, talk, words};
 use crate::workers;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
@@ -158,12 +158,23 @@ fn change(
     said: &str,
     a: &Args,
 ) -> Result<String, String> {
-    let b = read(data, owner, id)?;
-    let take = &Take::of(&b, on, &named(a), a.value("--round"))?;
-    let said = &format!("{said}{}", take.said);
-    if b.on("", "designer").is_some_and(|a| a.state == "waiting") {
+    let was = read(data, owner, id)?;
+    if was.on("", "designer").is_some_and(|a| a.state == "waiting") {
         return Err(HELD.into());
     }
+    let asked = a.value("--round");
+    // A draft's id goes with its round's end: its name stays.
+    let draft = |q: &str| was.drafts().find(|d| d.id == q).map(|d| d.name.as_str());
+    let designs = named(a).into_iter();
+    let designs: Vec<_> = designs
+        .map(|(q, why)| (draft(q).unwrap_or(q), why))
+        .collect();
+    let closed = rounds::close(data, owner, &was, asked);
+    let b = read(data, owner, id)?;
+    let now = on.filter(|_| closed.is_some());
+    let on = (now.and_then(|f| b.design(&f.name, f.nth_round()))).or(on);
+    let take = &Take::of(&b, on, &designs, asked)?;
+    let said = &format!("{said}{}{}", closed.as_deref().unwrap_or(""), take.said);
     let working = |w: &str| b.agent(w).is_some_and(|a| a.state == "working");
     let Some(wid) = drawer(data, &b).filter(|w| working(w) || !heavy(data, w)) else {
         return begin(data, owner, id, Some(said), take, a);
@@ -182,7 +193,7 @@ fn change(
             Ok(())
         },
     )?;
-    drafts::start(data, owner, id, Some(&wid), take, going);
+    drafts::start(data, owner, id, Some(&wid), take, going && closed.is_none());
     let dir = core::session_dir(data, owner);
     let (marked, all) = comments::marked(&dir, &b, |f| take.hears(f, on));
     match heard(data, &wid, &format!("{said}{marked}")) {
@@ -441,7 +452,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
     };
     let last = last.unwrap_or("").trim();
     // What worked before it ended is the user's to keep.
-    let kept = designs && super::pages::settle(data, parent, b.id);
+    let kept = designs && super::pages::settle(data, parent, b.id, false);
     if designs {
         super::note(
             data,

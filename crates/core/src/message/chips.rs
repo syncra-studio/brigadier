@@ -61,10 +61,10 @@ pub(super) fn board(parts: &Value) -> Vec<String> {
     let has =
         |kind: &str| (parts["parts"].as_array().into_iter().flatten()).any(|p| p["kind"] == kind);
     let comments = has("design").then(|| {
-        "[The user commented on designs. Don't change a design yourself: pass every comment on one, and what else they say of it, to the worker that draws it, in ONE `brigadier mockup draw <design or set> \"<all of it, in the user's words>\"`: the set's title when they are on several of its designs. For a set already shown, add `--round same`, or `--round new` when they ask for another take. It gets a picture with the spots marked by itself. A comment on a finished build goes to the worker that built it: `brigadier mockup list` names it. Answer a question yourself, without changing any design.]".into()
+        "[The user commented on designs. Don't change a design yourself: pass every comment on one, and what else they say of it, to the worker that draws it, in ONE `brigadier mockup draw <design or set> \"<all of it, in the user's words>\"`: the set's title when they are on several of its designs. Where they can see its designs already, add `--round same`, or `--round new` when they ask for another take. It gets a picture with the spots marked by itself. A comment on a finished build goes to the worker that built it: `brigadier mockup list` names it. Answer a question yourself, without changing any design.]".into()
     });
     let elements = has("element").then(|| {
-        "[The user pointed at elements of a mockup, shown as [name `selector` in design]. For a change, pass it on with `brigadier mockup draw <design> \"<words>\"` naming those elements, with `--round same` for a set already shown. For a question, answer it yourself without changing any design.]".into()
+        "[The user pointed at elements of a mockup, shown as [name `selector` in design]. For a change, pass it on with `brigadier mockup draw <design> \"<words>\"` naming those elements, with `--round same` where the user can see its designs already. For a question, answer it yourself without changing any design.]".into()
     });
     comments.into_iter().chain(elements).collect()
 }

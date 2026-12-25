@@ -33,7 +33,8 @@ One worker draws a set and makes each later change to it. You never draw, and ne
      --round same: a small fix, a comment, a correction such as \"that's not what I meant\", a color or a word. It changes
      the design in place, and its old look is gone.
      Unclear: ask on one question card before you draw, \"New round\" or \"Replace in place\".
-     While a set is being drawn, leave --round out: what you pass on joins the round being drawn.
+     The same while a set is being drawn. --round new then ends the round being drawn: its designs stay as the user sees
+     them. --round same joins it. Before any of its designs can be seen, leave --round out: it joins.
      A name means the newest design called so. One of an earlier round goes by its id, as list and a comment on it say.
    - They don't like the set: draw a new round of it at once, with all they said and the names of what they turned down.
      Ask no card again. Stay with designs however often this happens: never change the
@@ -57,13 +58,21 @@ pub(super) fn which(b: &brigadier_core::board::Board) -> String {
         "\"{}\" has designs already, in round {}: say which this is, and run it again. --round new, beside them: the user asks for a round, more options, another or a bolder take, a redo built on their feedback, a mix of designs, or anything after which they may want the old one back. --round same, in place: a small fix, a comment, a correction such as \"that's not what I meant\", a color or a word. Name with --design only the designs they talk about. Unclear: ask them first, on one question card, \"New round\" or \"Replace in place\".",
         b.title,
         b.last_round()
+            .max(b.stage.as_ref().map_or(0, |_| b.round()))
+    )
+}
+
+/// What its worker reads as a new round ends `round`, which it was still drawing.
+pub(super) fn closed(round: u32) -> String {
+    format!(
+        "\n\nThe user wants a new round now, so round {round} has ended: its designs are in the chat as your last looks left them. Stop work on it, and don't look at or show its pages again."
     )
 }
 
 /// A new round asked for while one is being drawn.
 pub(super) fn drawing(b: &brigadier_core::board::Board) -> String {
     format!(
-        "Round {} of \"{}\" is still being drawn. Without --round this joins it. A new round can start once it is shown.",
+        "Round {} of \"{}\" is being drawn, and none of its designs can be seen yet. Run this again without --round: it joins that round.",
         b.round(),
         b.title
     )
@@ -81,7 +90,7 @@ pub(super) fn elsewhere(
         f.id,
         f.nth_round()
     );
-    if fresh {
+    if fresh && b.drafts().next().is_none() {
         out += &format!(" Without --round, this joins round {round} instead.");
     }
     out

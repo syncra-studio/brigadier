@@ -245,8 +245,9 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
 }
 
 /// Set `id`'s worker ended with designs never shown that work: they join the set, in the chat where
-/// they were tried. A change to one shown goes, and that stays as it was. False: there were none.
-pub(super) fn settle(data: &Path, owner: &str, id: u32) -> bool {
+/// they were tried. A change to one shown goes, and that stays as it was, unless `changes`: a new round
+/// follows, and the user has tried them. False: there were none.
+pub(super) fn settle(data: &Path, owner: &str, id: u32, changes: bool) -> bool {
     let dir = core::session_dir(data, owner);
     let done = board::update_on(
         &dir,
@@ -254,7 +255,7 @@ pub(super) fn settle(data: &Path, owner: &str, id: u32) -> bool {
         |b| {
             let mut drafts = b.stage.as_ref().map_or(vec![], |s| s.drafts.clone());
             let round = b.round();
-            drafts.retain(|d| b.design(&d.name, round).is_none());
+            drafts.retain(|d| changes || b.design(&d.name, round).is_none());
             if b.id != id || drafts.is_empty() {
                 return Err(String::new());
             }
@@ -264,7 +265,8 @@ pub(super) fn settle(data: &Path, owner: &str, id: u32) -> bool {
             let src = keep(&dir, &[Path::new(&b.folder).join("index.html")]).ok();
             for d in drafts {
                 let png = super::talk::shot(&dir, &d).and_then(|p| fs::read(p).ok());
-                let fid = b.add_design(&d.name, None);
+                let old = b.design(&d.name, round).map(|f| f.id.clone());
+                let fid = old.unwrap_or_else(|| b.add_design(&d.name, None));
                 let att = format!("board-{fid}-{}", b.version);
                 let shot = png
                     .map(|png| super::cmd::keep_as(&dir, owner, &att, &fid, &png))

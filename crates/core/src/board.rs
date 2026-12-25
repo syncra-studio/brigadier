@@ -244,7 +244,7 @@ impl Board {
     }
 
     /// The designs tried on the stage before they are shown.
-    fn drafts(&self) -> impl Iterator<Item = &Frame> {
+    pub fn drafts(&self) -> impl Iterator<Item = &Frame> {
         self.stage.iter().flat_map(|s| &s.drafts)
     }
 
