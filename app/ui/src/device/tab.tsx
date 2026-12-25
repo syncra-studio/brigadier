@@ -370,7 +370,7 @@ function Notice({ name, state, action }: { name: string; state: DeviceState; act
   }
   const [icon, title, detail, label] =
     state.kind === "off"
-      ? [Phone, W.shutDownTitle, W.offLine, W.boot]
+      ? [Phone, W.shutDownTitle, W.offLine, W.start]
       : state.kind === "elsewhere"
         ? [ExternalLink, W.shownElsewhere, W.shownElsewhereLine(state.name, state.chat), W.bringBack]
         : state.kind === "notDownloaded"

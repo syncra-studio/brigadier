@@ -348,7 +348,7 @@ export function lineWords(item: LineItem, lead?: string | null): { words: string
     case "review-ended":
       return { words: "The automatic reviewer ended this turn", tip: "It turned down too many actions in a row. Say more about the task, or change the permission level, to go on." };
     case "stalled":
-      return { words: "Stopped: this task keeps filling its context without making progress" };
+      return { words: "Stopped: this task was going round in circles" };
     case "retried":
       return { words: "Sent again · the previous attempt was replaced" };
   }

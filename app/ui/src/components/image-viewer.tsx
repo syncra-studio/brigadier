@@ -73,7 +73,7 @@ function morphs(): boolean {
  * that opened it and shrunk back into it on close (a plain fade where the browser can't morph,
  * at once with less motion); "− 100% +" zoom (also +, −, 0, and pinch or ⌘-wheel); ‹ › and ←/→
  * between the images of a set, with "2 of 5"; Esc, × or a click on the backdrop closes it.
- * `children` is the thumbnail that opens it.
+ * `children` is the thumbnail that opens it, a button (one inside an ImageContextMenu too).
  */
 export function ImagePreview({
   url,
@@ -153,7 +153,6 @@ export function ImagePreview({
     <Viewer open={open} onHide={hide} images={images} at={at} setAt={setAt} first={first} size={size} morph={morph} grown={grown} shown={shown}>
       <DialogTrigger
         render={children}
-        nativeButton={children.type === "button"}
         onClick={(event) => {
           event.preventDefault();
           show(event.currentTarget);

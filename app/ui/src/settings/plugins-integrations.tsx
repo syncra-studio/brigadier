@@ -74,8 +74,8 @@ function removeCopy(mod: ModItem): string {
   if (mod.id === "computer-use") return "Turns Computer Use off and removes Brigadier's Computer Use helper from this computer. You can install it again any time.";
   if (mod.id === "simulators")
     return window.brigadier?.platform === "darwin"
-      ? "Stops booted devices and removes Brigadier's simulator helper, Android CLI and JDK. Your Xcode runtimes and Android SDK stay."
-      : "Stops booted devices and removes Brigadier's Android CLI and JDK. Your Android SDK stays.";
+      ? "Stops running devices and removes Brigadier's simulator helper, Android CLI and JDK. Xcode, its iOS versions and your Android SDK stay."
+      : "Stops running devices and removes Brigadier's Android CLI and JDK. Your Android SDK stays.";
   if (mod.id === "connections") return "Turns Phone Connections off and removes paired phones and relay settings from this computer. You can install and pair again any time.";
   return `Removes ${mod.name} and all files inside its extension folder. Chats already running keep it until they end.`;
 }

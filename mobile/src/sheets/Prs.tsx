@@ -1,5 +1,5 @@
 // A session's pull requests, as the desktop's panel/card-prs.tsx and create-pr.tsx: the card's PRs, open ones first and
-// the merged behind Merged PRs; one opened shows its last read, then a fresh one, with Detach. Attach takes a link,
+// the merged behind Merged PRs unless they are all there is; one opened shows its last read, then a fresh one, with Detach. Attach takes a link,
 // owner/name#n or #n. Create PR asks the base it lands into, then shows the repository, head → base, the title and
 // message whole before it's confirmed: it publishes to the git host as written, so the Mac's message writer isn't asked. A chat on its
 // base needs a new branch first, whose own remote may be another repository: that one is made on the Mac.
@@ -46,6 +46,7 @@ export function Prs({ id, onClose, onOpen, onAttach, onCreate }: { id: string; o
   const [merged, setMerged] = useState(false);
   const prs = kept?.prs ?? [];
   const done = prs.filter((pr) => pr.state === "merged");
+  const onlyMerged = done.length === prs.length;
   const line = (pr: Pr) => <PrLine key={`${pr.repo ?? ""}#${pr.number}`} pr={pr} onPress={() => onOpen(pr)} />;
   return (
     <Sheet
@@ -61,8 +62,8 @@ export function Prs({ id, onClose, onOpen, onAttach, onCreate }: { id: string; o
     >
       {prs.length > 0 && <Card>
         {prs.filter((pr) => pr.state !== "merged").map(line)}
-        {merged && done.map(line)}
-        {done.length > 0 && (
+        {(merged || onlyMerged) && done.map(line)}
+        {done.length > 0 && !onlyMerged && (
           <Line icon={merged ? <ChevronUp width={13} height={13} color={color.mutedForeground} /> : <ChevronRight width={13} height={13} color={color.mutedForeground} />} onPress={() => setMerged(!merged)}>
             <Text style={st.muted}>{merged ? PR_WORDS.hideMerged : PR_WORDS.merged}</Text>
           </Line>

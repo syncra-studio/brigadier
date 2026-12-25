@@ -9,6 +9,7 @@ import { Segmented } from "../components/segmented";
 import { Select } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
+import { showToast } from "../components/toast";
 import { Trash } from "../icons";
 import { Images } from "../icons/browser";
 import { History } from "../icons/note";
@@ -124,6 +125,7 @@ function ClearForm({ opened, clearing, setClearing, onDone, onCancel }: { opened
       () => {
         if (request.cookies) reloadProfileTabs(profile);
         setClearing(false);
+        showToast("Browsing data deleted", { tone: "success" });
         onDone();
       },
       (cause: unknown) => {

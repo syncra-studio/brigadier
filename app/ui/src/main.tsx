@@ -164,7 +164,7 @@ function App() {
     if (command === "new-session") { closeSearch(); requestAnimationFrame(newChat); }
   }), []);
   useEffect(() => window.brigadier?.onDaemonWarning(daemon?.pid, (warning) => {
-    if (warning) showToast("Another daemon is still serving this folder; stop it to load a rebuilt daemon.", { stays: true, id: "daemon-warning" });
+    if (warning) showToast("An older Brigadier is still running in the background. Stop it to use this build.", { stays: true, id: "daemon-warning" });
     else toastManager.close("daemon-warning");
   }), [daemon?.pid]);
   const listed = Boolean(daemon) && hasRows;

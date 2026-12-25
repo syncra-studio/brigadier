@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 
-import { going as onItsWay, handoffMessage, sendWords, type EvidenceName } from "../../../shared/feedback";
+import { evidenceLabel, going as onItsWay, handoffMessage, notSent, sendWords, type EvidenceName } from "../../../shared/feedback";
 import { openLink } from "../browser/links";
 import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
@@ -50,9 +50,9 @@ function SentList({ locked }: { locked: boolean }) {
       {sentNames(state).map((name) => (
         <div key={name} className="flex flex-col rounded-control px-2.5 py-1.5 hover:bg-fill-subtle">
           <div className="flex items-center gap-2.5">
-            <Checkbox aria-label={name} disabled={locked} checked={!state.left.includes(name)} onCheckedChange={(on) => toggle(name, on)} />
+            <Checkbox aria-label={evidenceLabel(name)} disabled={locked} checked={!state.left.includes(name)} onCheckedChange={(on) => toggle(name, on)} />
             <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-start focus-visible:focus-ring" onClick={() => show(shown === name ? null : name)}>
-              <span className="shrink-0 text-label">{name}</span>
+              <span className="shrink-0 text-label">{evidenceLabel(name)}</span>
               <span className="ms-auto truncate text-xs text-muted-foreground">{sumOf(evidence[name]!)}</span>
             </button>
           </div>
@@ -299,7 +299,7 @@ export function FeedbackBar() {
               </Foot>
             ) : phase.at === "error" ? (
               <Foot end={<SendButton words={sending} onClick={primary} />}>
-                <ErrorLine error={`${phase.why} Your note is kept.`} />
+                <ErrorLine error={notSent(phase.why)} />
               </Foot>
             ) : phase.at === "handoff" ? null : (
               <Foot end={<SendButton words={sending} disabled={!note.trim()} onClick={primary} />}>

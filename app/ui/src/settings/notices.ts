@@ -31,7 +31,7 @@ export const stopComputer = (id: string) =>
     .catch(() => undefined)
     .then(() => run(["stop", id]))
     .then((reply) => {
-      if (reply.ok !== true) throw new Error(typeof reply.error === "string" ? reply.error : "The daemon refused.");
+      if (reply.ok !== true) throw new Error(typeof reply.error === "string" ? reply.error : "Brigadier couldn't stop it.");
     })
     .catch((cause: unknown) => sendNotice({ title: "Couldn't stop computer use", body: errorText(cause), session: id }).catch((error: unknown) => console.error(error)));
 

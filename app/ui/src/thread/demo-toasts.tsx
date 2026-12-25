@@ -43,7 +43,7 @@ export const toasts: Group = {
       ["Plain", "Copied path"],
       ["Went well", "Branch updated", good],
       ["Went wrong", `Couldn't update the branch: ${UNREACHED}`, bad],
-      ["Stays until closed", "Another daemon is still serving this folder; stop it to load a rebuilt daemon.", { stays: true }],
+      ["Stays until closed", "An older Brigadier is still running in the background. Stop it to use this build.", { stays: true }],
     ]),
     told("The app itself", "When the app starts, comes back from a crash or can’t do what you pressed yet.", [
       ["The window came back", "The window stopped unexpectedly and reloaded. Your chats kept running."],
@@ -67,7 +67,7 @@ export const toasts: Group = {
       ["Schedule’s place can’t change", SCHEDULE_WORDS.alwaysCopy],
     ]),
     told("Pull requests", "After you press something on a pull request.", [
-      ["Created", "Created PR #42 for tide-chart", { actions: [act("Open PR in browser")] }],
+      ["Created", "Created PR #42 for tide-chart", { tone: "success", actions: [act("Open PR in browser")] }],
       ["Tied to the chat", "Pull request associated with this chat", { actions: [act("Undo")] }],
       ["Branch brought up to date", "Branch updated", good],
       ["Checks run again", "Re-running Tests"],

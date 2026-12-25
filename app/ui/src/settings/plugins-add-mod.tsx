@@ -57,7 +57,7 @@ export function AddIntegrationDialog({
               <X />
             </DialogClose>
           </div>
-          <DialogDescription>Extensions live in Brigadier's own mods folder and can add a command, skills or an MCP server. Install only extensions you trust.</DialogDescription>
+          <DialogDescription>An extension can add a command, skills or an MCP server. Install only ones you trust.</DialogDescription>
         </div>
         <div className="flex flex-col gap-4">
           <Segmented

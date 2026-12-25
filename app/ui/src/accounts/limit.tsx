@@ -90,12 +90,12 @@ export function SwitchRow({ item }: { item: Switch }) {
   if (session !== null && item.reason === "unresumable") {
     actions = link("new", "Start a new conversation", () => go(undefined, "a new conversation"));
   } else if (session !== null && agents !== undefined) {
-    if (!agent?.accounts) actions = <span>· {label} keeps one login</span>;
-    else if (others.length === 0) {
+    // One that keeps a single login has nothing to offer here.
+    if (agent?.accounts && others.length === 0) {
       // Set to move on to another agent, a limit just hit is about to: "no other account" is no dead end till that fails.
       actions = !(item.state === "limit" && switchAgents) && (
         <>
-          <span>· no other signed-in {label} account</span>
+          <span>· no other signed-in account</span>
           <a href={agentHref(item.backend ?? "")} className="shrink-0 text-link hover:underline">
             Add an account
           </a>
