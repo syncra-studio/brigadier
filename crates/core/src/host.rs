@@ -296,8 +296,8 @@ fn pushed(checkout: Checkout) -> Option<(Checkout, Option<Repo>)> {
         &never,
     );
     let branch = head.map(|out| String::from_utf8_lossy(&out).trim().to_string());
-    let remote = push::remote(&checkout, &branch.unwrap_or_default()).ok()?;
-    let repo = repo(&push::url(&checkout, &remote).ok()?);
+    let (_, url) = push::destination(&checkout, &branch.unwrap_or_default()).ok()?;
+    let repo = repo(&url);
     Some((checkout, repo))
 }
 
@@ -352,7 +352,7 @@ pub fn pr(data: &Path, id: &str) -> io::Result<Pr> {
     )
     .or_else(|_| err("The chat isn't on a branch."))?;
     let branch = String::from_utf8_lossy(&out).trim().to_string();
-    let remote = push::remote(&checkout, &branch)?;
+    let (remote, url) = push::destination(&checkout, &branch)?;
     // A base taken from a remote branch lands into that branch's name on the host, whichever
     // remote the push goes to.
     let remotes = git::read(&checkout.root, &["remote"], &never)?;
@@ -362,7 +362,7 @@ pub fn pr(data: &Path, id: &str) -> io::Result<Pr> {
         .to_string();
     // shortcut: the PR is made in the repository the branch is pushed to; a fork's PR into its
     // upstream (head and base in two repositories) waits until someone needs it.
-    let repo = repo(&push::url(&checkout, &remote)?);
+    let repo = repo(&url);
     let project = match target {
         Target::Project(id) => Some(id.to_string()),
         Target::Session(id) | Target::Repo(id, _) => load(data, id).ok().and_then(|s| s.project),
