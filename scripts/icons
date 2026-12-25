@@ -1,9 +1,10 @@
 #!/usr/bin/env -S pnpm exec electron
 // Writes the desktop's icons and the README's from two masters, both painted by the site's own scripts/icons.mjs:
-// app/main/icons/icon.png, the mark on a clear ground, and mobile/assets/icon.png, the mark on white for iOS.
-// - icon.ico (Windows' window, taskbar, installer and notification area), tray-win-active.ico with its dot, tray-linux.png
-//   with its @2x and .github/assets/icon.png are clear.
-// - icon.icns is a white rounded tile, as macOS puts a grey one behind any other shape. It needs iconutil, so a Mac.
+// app/main/icons/mark.png, the mark on a clear ground, and mobile/assets/icon.png, the mark on white for iOS.
+// - icon.ico (Windows' window, taskbar, installer and notification area), tray-win-active.ico with its dot, and Linux's
+//   icon.png and tray-linux.png with its @2x are a plain white rounded tile that all but fills them.
+// - icon.icns is that tile with Apple's margin, as macOS puts a grey one behind any other shape. It needs iconutil, so a Mac.
+// - .github/assets/icon.png is clear.
 // Under ~32 px the master's strokes are under a pixel and blur, so the small sizes are drawn as BrigadierMark's small cut
 // (mark.tsx, D658) in the master's paint. Run by hand after a master changes: scripts/icons. tray.png is not touched.
 "use strict";
@@ -18,8 +19,8 @@ const ICONS = path.join(ROOT, "app/main/icons");
 // 30 and 36: the taskbar's 24 px at 125% and 150%, which tray.ts hands the window.
 const ICO_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 64, 256];
 const DOT_SIZES = [16, 20, 24, 32, 40, 48, 64];
-/** Up to this size the mark is drawn as the small cut. */
-const SMALL_MAX = 48;
+/** Windows' and Linux's small sizes, in px, and the small cut's grid on their tile. Larger ones take the master. */
+const CUTS = { 16: 14, 20: 16, 24: 20, 30: 26, 32: 26, 36: 30, 40: 34, 48: 40, 64: 48 };
 /** The Mac's small sizes, in px: the white tile, and the small cut's grid on it. macOS 27 frames every .icns in
  * grey at 16 and 32, whatever its shape, so there the tile fills the icon and leaves the frame a thin edge. */
 const MAC_SMALL = { 16: { tile: 16, cut: 12 }, 32: { tile: 32, cut: 28 }, 64: { tile: 52, cut: 40 } };
@@ -54,10 +55,8 @@ async function draw(masters, { size, cut, tile, dot }) {
   else g.drawImage(await load(tile ? masters.white : masters.clear), inset, inset, size - 2 * inset, size - 2 * inset);
   if (dot) {
     const disc = (radius) => (g.beginPath(), g.arc(size * 0.773, size * 0.773, radius, 0, 2 * Math.PI), g.fill());
-    // A clear ring keeps the red off the paint's pink.
-    g.globalCompositeOperation = "destination-out";
+    // A white ring keeps the red off the paint's pink.
     disc(size * 0.155 + Math.max(1, size / 24));
-    g.globalCompositeOperation = "source-over";
     g.fillStyle = "#e02e2a";
     disc(size * 0.155);
   }
@@ -149,20 +148,22 @@ app.whenReady().then(async () => {
   const page = new BrowserWindow({ show: false });
   await page.loadURL("about:blank");
   const read = (file) => `data:image/png;base64,${fs.readFileSync(path.join(ROOT, file)).toString("base64")}`;
-  const masters = { clear: read("app/main/icons/icon.png"), white: read("mobile/assets/icon.png") };
+  const masters = { clear: read("app/main/icons/mark.png"), white: read("mobile/assets/icon.png") };
   const render = async (icon) => {
     const url = await page.webContents.executeJavaScript(`(${draw})(${JSON.stringify(masters)}, ${JSON.stringify(icon)})`);
     return { size: icon.size, png: Buffer.from(url.split(",")[1], "base64") };
   };
-  const clear = (size, dot = false) => render({ size, cut: size <= SMALL_MAX && size, dot });
+  // A 64th clear each side, in whole pixels so the edge stays sharp.
+  const tiled = (size, dot = false) => render({ size, tile: size - 2 * Math.round(size / 64), cut: CUTS[size], dot });
   const pngs = [];
-  for (const size of ICO_SIZES) pngs.push(await clear(size));
+  for (const size of ICO_SIZES) pngs.push(await tiled(size));
   fs.writeFileSync(path.join(ICONS, "icon.ico"), ico(pngs));
+  fs.writeFileSync(path.join(ICONS, "icon.png"), (await tiled(512)).png);
   fs.writeFileSync(path.join(ICONS, "tray-linux.png"), pngs.find(({ size }) => size === 24).png);
   fs.writeFileSync(path.join(ICONS, "tray-linux@2x.png"), pngs.find(({ size }) => size === 48).png);
-  fs.writeFileSync(path.join(ROOT, ".github/assets/icon.png"), pngs.find(({ size }) => size === 256).png);
+  fs.writeFileSync(path.join(ROOT, ".github/assets/icon.png"), (await render({ size: 256 })).png);
   const dots = [];
-  for (const size of DOT_SIZES) dots.push(await clear(size, true));
+  for (const size of DOT_SIZES) dots.push(await tiled(size, true));
   fs.writeFileSync(path.join(ICONS, "tray-win-active.ico"), ico(dots));
   if (process.platform === "darwin") {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "brigadier-icons-"));
