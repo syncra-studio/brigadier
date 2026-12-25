@@ -389,9 +389,9 @@
   const here = URL.parse(document.baseURI);
   const linkTo = (href) => {
     const url = URL.parse(href, document.baseURI);
-    if (!url) return shownUrl(href);
+    if (!url) return shownUrl(href, false);
     for (const name of [...url.searchParams.keys()]) if (/^(utm_.*|gclid|fbclid)$/.test(name)) url.searchParams.delete(name);
-    const whole = shownUrl(url.href);
+    const whole = shownUrl(url.href, false);
     if (url.origin !== here?.origin || !whole.startsWith(`${url.origin}/`)) return whole;
     if (url.hash && url.pathname === here.pathname && url.search === here.search) return whole.slice(whole.indexOf("#"));
     return whole.slice(url.origin.length);
@@ -406,7 +406,7 @@
       scrolled ||= up.scrollTop > 0;
       if (least < Infinity) continue;
       nodes.forEach((node, index) => {
-        if (!up.contains(node)) return;
+        if (!within(up, node)) return;
         const rect = node.getBoundingClientRect();
         const far = off(rect.left, rect.right, x) + off(rect.top, rect.bottom, y);
         if (far <= least) [at, least] = [index, far];
