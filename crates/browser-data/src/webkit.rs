@@ -41,17 +41,16 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
         let base = library.join("Application Support/Orion");
         for (folder, name) in orion_profiles(&base) {
             let dir = base.join(&folder);
+            let cookies = orion_cookies(&library, &folder);
+            let history = dir.join("history");
+            let bookmarks = [dir.join("favourites.plist"), dir.join("reading_list.plist")];
             found.extend(profile(
                 format!("{ORION}/{folder}"),
                 "Orion",
                 name,
                 folder == DEFAULT,
                 &app,
-                [
-                    orion_cookies(&library, &folder),
-                    dir.join("history"),
-                    dir.join("favourites.plist"),
-                ],
+                (&cookies, &history, &bookmarks),
                 dir,
             ));
         }
@@ -60,17 +59,16 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
         let id = app_bundle_id(&app).unwrap_or_else(|| DUCKDUCKGO_ID.to_owned());
         let container = library.join("Containers").join(&id);
         let dir = container.join("Data/Library/Application Support");
+        let cookies = duckduckgo_cookies(&library, &id);
+        let history = dir.join("Database.sqlite");
+        let bookmarks = [dir.join("Bookmarks.sqlite")];
         found.extend(profile(
             format!("{DUCKDUCKGO}/default"),
             "DuckDuckGo",
             "Default".to_owned(),
             true,
             &app,
-            [
-                duckduckgo_cookies(&library, &id),
-                dir.join("Database.sqlite"),
-                dir.join("Bookmarks.sqlite"),
-            ],
+            (&cookies, &history, &bookmarks),
             dir,
         ));
     }
@@ -84,15 +82,22 @@ fn profile(
     name: String,
     is_default: bool,
     app: &Path,
-    files: [PathBuf; 3],
+    files: (&Path, &Path, &[PathBuf]),
     dir: PathBuf,
 ) -> Option<Profile> {
     // Looked at, not opened: macOS may ask the user before one app opens another's files.
-    let [has_cookies, has_history, has_bookmarks] = files.each_ref().map(|file| exists(file));
+    let (cookies, history, bookmarks) = files;
+    let has_cookies = exists(cookies);
+    let has_history = exists(history);
+    let has_bookmarks = bookmarks.iter().any(|file| exists(file));
     if !(has_cookies || has_history || has_bookmarks) {
         return None;
     }
-    let looked = files.map(std::fs::metadata);
+    let looked: Vec<_> = [cookies, history]
+        .into_iter()
+        .chain(bookmarks.iter().map(PathBuf::as_path))
+        .map(std::fs::metadata)
+        .collect();
     let refused = |err: &std::io::Error| err.kind() == std::io::ErrorKind::PermissionDenied;
     let readable = !looked.iter().any(|it| it.as_ref().is_err_and(refused));
     let last_used = looked
@@ -335,6 +340,22 @@ fn duckduckgo_bookmarks(dir: &Path) -> Result<Readout<Bookmark>, Error> {
 
 /// Orion's bookmarks, then its Reading List.
 fn orion_bookmarks(dir: &Path) -> Result<Readout<Bookmark>, Error> {
+    match (orion_favourites(dir), orion_reading_list(dir)) {
+        (Ok(mut all), Ok(more)) => {
+            all.items.extend(more.items);
+            all.left.merge(&more.left);
+            Ok(all)
+        }
+        (Ok(all), Err(Error::NotFound(_))) | (Err(Error::NotFound(_)), Ok(all)) => Ok(all),
+        (Ok(mut all), Err(_)) | (Err(_), Ok(mut all)) => {
+            all.error = Some("unreadable".to_owned());
+            Ok(all)
+        }
+        (Err(Error::NotFound(_)), Err(err)) | (Err(err), _) => Err(err),
+    }
+}
+
+fn orion_favourites(dir: &Path) -> Result<Readout<Bookmark>, Error> {
     let mut out = Readout::default();
     let (items, left) = (&mut out.items, &mut out.left);
     let file = read_plist(&dir.join("favourites.plist"))?;
@@ -366,14 +387,13 @@ fn orion_bookmarks(dir: &Path) -> Result<Readout<Bookmark>, Error> {
             _ => left.add("malformed", 1),
         }
     }
-    let reading = match read_plist(&dir.join("reading_list.plist")) {
-        Ok(file) => file,
-        Err(Error::NotFound(_)) => return Ok(out),
-        Err(_) => {
-            out.error = Some("unreadable".to_owned());
-            return Ok(out);
-        }
-    };
+    Ok(out)
+}
+
+fn orion_reading_list(dir: &Path) -> Result<Readout<Bookmark>, Error> {
+    let mut out = Readout::default();
+    let (items, left) = (&mut out.items, &mut out.left);
+    let reading = read_plist(&dir.join("reading_list.plist"))?;
     for entry in reading.as_array().into_iter().flatten() {
         let Some(entry) = entry.as_dictionary() else {
             left.add("malformed", 1);

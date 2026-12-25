@@ -203,10 +203,14 @@ pub(super) fn safari_zip(
         add("bookmarks", came);
     }
     if include_passwords {
-        let came = bring(archive.logins, |items| {
-            vault::import_logins(data, "Safari", items)
-        });
-        add("passwords", came);
+        if secrets::walled() {
+            kinds.push(report("passwords", Tally::default(), Some("walled".into())));
+        } else {
+            let came = bring(archive.logins, |items| {
+                vault::import_logins(data, "Safari", items)
+            });
+            add("passwords", came);
+        }
     }
     Ok(json!({
         "ok": true,

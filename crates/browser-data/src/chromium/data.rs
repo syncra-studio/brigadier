@@ -175,7 +175,8 @@ fn read_bookmarks_file(dir: &Path, name: &str) -> Result<Readout<Bookmark>, Erro
         if let Some(why) = left_as {
             let mut skipped = Readout::default();
             collect_bookmarks(node, folder, &mut skipped);
-            out.left.add(why, skipped.items.len());
+            out.left
+                .add(why, skipped.items.len() + skipped.left.total());
             continue;
         }
         collect_bookmarks(node, folder, &mut out);

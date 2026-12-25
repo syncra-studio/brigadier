@@ -98,14 +98,19 @@ fn profiles(product: &Product, home: &Path, app_dirs: &[&Path]) -> Vec<Profile> 
     let (has_cookies, cookies_readable) = cookie_file.as_deref().map_or((false, true), probe);
     let history_path = safari_dir.join("History.db");
     let (has_history, history_readable) = probe(&history_path);
-    let (has_bookmarks, _) = probe(&safari_dir.join("Bookmarks.plist"));
-    let last_used_ms = [cookie_file.as_deref(), Some(history_path.as_path())]
-        .into_iter()
-        .flatten()
-        .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
-        .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
-        .max();
+    let bookmarks_path = safari_dir.join("Bookmarks.plist");
+    let (has_bookmarks, bookmarks_readable) = probe(&bookmarks_path);
+    let last_used_ms = [
+        cookie_file.as_deref(),
+        Some(history_path.as_path()),
+        Some(bookmarks_path.as_path()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
+    .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+    .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
+    .max();
     profiles.push(Profile {
         id: format!("{}/{DEFAULT_ID}", product.key),
         browser: product.browser.to_owned(),
@@ -122,7 +127,9 @@ fn profiles(product: &Product, home: &Path, app_dirs: &[&Path]) -> Vec<Profile> 
         has_bookmarks,
         // Kept where only Apple's apps look, so any Safari in use may have some.
         has_passwords: has_cookies || has_history || has_bookmarks,
-        readable: (!has_cookies || cookies_readable) && (!has_history || history_readable),
+        readable: (!has_cookies || cookies_readable)
+            && (!has_history || history_readable)
+            && (!has_bookmarks || bookmarks_readable),
         is_default: true,
         last_used_ms,
     });
