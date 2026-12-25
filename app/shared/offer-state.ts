@@ -113,6 +113,9 @@ export const listsSteps = (offer: Offer) => offer.steps.length > 1;
 /** The step it is at: the one at work, waiting on the user or failed, else the next. */
 export const stepAt = (offer: Offer) => offer.steps.find((step) => step.state !== "done" && step.state !== "todo") ?? offer.steps.find((step) => step.state === "todo");
 
+/** Its quiet button while it runs or failed: a card only waiting on the user goes in one press, never back to its first buttons. */
+export const quietAct = (offer: Offer): "decline" | "cancel" => (offer.state === "failed" || (!listsSteps(offer) && stepAt(offer)?.state === "waiting") ? "decline" : "cancel");
+
 /** Its line while it runs: "Allow Accessibility, 3 of 4", or what its only step is at, never the title again. */
 export function stepWords(offer: Offer): string {
   const step = stepAt(offer);

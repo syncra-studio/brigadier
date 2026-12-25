@@ -47,14 +47,19 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
         "decline" => {
             let said = archive::user_said(&card.dir()).len();
             let done = card.change(|n| {
-                let on = matches!(n["offer"]["state"].as_str(), Some("open" | "failed"));
+                let on = matches!(
+                    n["offer"]["state"].as_str(),
+                    Some("open" | "running" | "failed")
+                );
                 if on {
+                    go::reopen(n, None);
                     n["offer"]["state"] = "declined".into();
                     n["made"]["said"] = said.into();
                 }
                 on
             })?;
             if let Some(note) = done {
+                stop(&card, f, &note);
                 log::record(data, |v| {
                     v["no"][f.id] = (v["no"][f.id].as_u64().unwrap_or(0) + 1).into();
                     v["up"][id] = chat.into();
@@ -71,14 +76,19 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
                 on
             })?;
             if done.is_some() {
-                let job = Job::of(&card, f, &note, Map::new());
-                f.steps.iter().for_each(|s| setup::cancel(&job, s.0));
+                stop(&card, f, &note);
             }
         }
         "undo" => undo(&card, f)?,
         _ => return Err(no(crate::USAGE)),
     }
     Ok(json!({"ok": true}))
+}
+
+/// Ends what its steps have under way.
+fn stop(card: &Card, f: &'static Feature, note: &Value) {
+    let job = Job::of(card, f, note, Map::new());
+    f.steps.iter().for_each(|s| setup::cancel(&job, s.0));
 }
 
 /// The details as the card has them; a secret is never among them.

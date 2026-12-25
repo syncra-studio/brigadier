@@ -4,7 +4,7 @@ import { type ReactNode, useContext, useEffect, useRef, useSyncExternalStore } f
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { Frame } from "../../../../app/shared/client";
 import type { Offer, OfferAct, OfferStep } from "../../../../app/shared/offer";
-import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, pastWords, stepAt, stepWords, termsLink, useOffer, useOfferFields } from "../../../../app/shared/offer-state";
+import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, pastWords, quietAct, stepAt, stepWords, termsLink, useOffer, useOfferFields } from "../../../../app/shared/offer-state";
 import { failure } from "../../../../app/shared/session/run";
 import { store } from "../../../../app/shared/store";
 import type { Item } from "../../../../app/shared/thread";
@@ -185,7 +185,7 @@ function Started({ offer, busy, error, send }: Pressed) {
       detail={listsSteps(offer) ? W.steps : null}
       opened={opened}
       onOpened={setOpened}
-      out={failed ? { title: W.notNow, disabled: busy !== null, onPress: () => send("decline") } : { title: W.cancel, disabled: busy !== null, busy: busy === "cancel", onPress: () => send("cancel") }}
+      out={quietAct(offer) === "decline" ? { title: W.notNow, disabled: busy !== null, onPress: () => send("decline") } : { title: W.cancel, disabled: busy !== null, busy: busy === "cancel", onPress: () => send("cancel") }}
       main={failed ? { title: W.retry, disabled: busy !== null, busy: busy === "retry", onPress: () => send("retry") } : page && { title: page.label, onPress: () => void Linking.openURL(page.target) }}
     >
       <View style={s.steps}>
