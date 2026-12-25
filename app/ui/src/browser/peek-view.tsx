@@ -111,10 +111,10 @@ function toTab(): void {
 }
 
 const LAYERS = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-slot=popover-content]";
-/** A menu or popover over Peek has the keys: an open one, or a page's question while the keyboard is in it. */
-function covered(root: HTMLElement, target: Node | null): boolean {
+/** A menu or popover over Peek has the keys: an open one, or a page's question while the keyboard is in it. `except` leaves some out. */
+function covered(root: HTMLElement, target: Node | null, except?: string): boolean {
   return [...document.querySelectorAll(LAYERS)].some(
-    (layer) => !root.contains(layer) && root.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING && (layer.contains(target) || !layer.matches("[data-above-page]")),
+    (layer) => !(except && layer.closest(except)) && !root.contains(layer) && root.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING && (layer.contains(target) || !layer.matches("[data-above-page]")),
   );
 }
 
@@ -152,10 +152,12 @@ window.addEventListener("keydown", (event) => {
   if (!now || !root) return;
   const { target } = event;
   const field = inPeek(target) && target.closest(FIELD) !== null;
-  // On its way out, only a second Esc is kept from the app. A field's own suggestions don't cover it.
-  if (now.closing ? !matches(event, "peek-close") : !field && covered(root, target as Node | null)) return;
-  const { id } = now;
   const key = browserKey(event, MAC);
+  // ⌘D and ⌘Y close the toolbar's popover they opened, or open theirs in its place.
+  const over = key === "bookmark" || key === "library" ? "[data-slot=popover-content]" : undefined;
+  // On its way out, only a second Esc is kept from the app. A field's own suggestions don't cover it.
+  if (now.closing ? !matches(event, "peek-close") : !field && covered(root, target as Node | null, over)) return;
+  const { id } = now;
   const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
   const tab = plain && event.key === "Tab" && (!inPeek(target) || root.contains(target));
   // A plain key goes on to the field or button it's pressed in, and the card keeps it from the app after that (onKeyDown).
