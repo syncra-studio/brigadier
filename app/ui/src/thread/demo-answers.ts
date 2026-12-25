@@ -97,6 +97,16 @@ onRun("remote", ([, what]) => {
 
 onRun("browser - imports passwords-file", () => ({ imported: 41, skipped: 3 }));
 
+// Send feedback, which an error's Report opens too: nothing is posted anywhere.
+export const DRAFT = { title: "The chart is cut off", body: "The chart is cut off at the right edge." };
+export const SENT = { url: "https://github.com/example/tides/issues/12", title: DRAFT.title };
+onRun("feedback context", () => ({ system: "macOS 26", app: "Brigadier 1.0", daemon: "running", agent: "Agent A" }));
+onRun("feedback prepare", () => ({ drafts: [DRAFT] }));
+onRun("feedback account", () => ({ signed_in: true }));
+onRun("feedback sign-in", () => ({ state: "code", code: "WDJB-MJHT", url: "https://github.com/login/device" }));
+onRun("feedback sign-in wait", () => ({ takes: 6_000 }));
+onRun("feedback post", () => SENT);
+
 // What the app's window does for a page: nothing here, said as done. A listener gets its way to stop.
 const SHELL: Record<string, (what: string) => Promise<unknown>> = {
   profiles: async (what) => (what === "counts" ? { signIns: 34 } : undefined),

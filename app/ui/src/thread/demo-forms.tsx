@@ -2,7 +2,6 @@
 import { useState } from "react";
 
 import { useAddDevice } from "../device/add";
-import { FeedbackBar } from "../feedback/bar";
 import { done, openFeedback } from "../feedback/state";
 import { checkOne, loadProfile } from "../onboarding/api";
 import { GlobalSearch, openSearch } from "../palette/palette";
@@ -25,7 +24,7 @@ import { RenameDialog } from "../sidebar/menu";
 import type { Row as SessionRow } from "../../../shared/rows";
 import type { ModsPageData } from "../../../shared/mods";
 import type { PullRequest } from "../../../shared/pull-requests";
-import { putAgent } from "./demo-answers";
+import { DRAFT, putAgent, SENT } from "./demo-answers";
 import { PROJECTS, useRun } from "./demo-daemon";
 import { type Entry, type Group, NOW, Opens, Press, type Shown, useStart } from "./demo-parts";
 
@@ -192,22 +191,12 @@ function Search() {
   );
 }
 
-const DRAFT = { title: "The chart is cut off", body: "The chart is cut off at the right edge." };
-let posted = 0;
 function Feedback({ state }: Shown) {
-  useRun("feedback context", () => ({ system: "macOS 26", app: "Brigadier 1.0", daemon: "running", agent: "Agent A" }));
   useRun("feedback prepare", () => ({ drafts: [state === "same" ? { ...DRAFT, duplicate: 12, duplicate_title: "Chart runs off the page" } : DRAFT] }));
   useRun("feedback account", () => ({ signed_in: state !== "signin" }));
-  useRun("feedback sign-in", () => ({ state: "code", code: "WDJB-MJHT", url: "https://github.com/login/device" }));
-  useRun("feedback sign-in wait", () => ({ takes: 6_000 }));
-  useRun("feedback post", () => (state === "fails" ? { ok: false, error: "GitHub didn’t answer" } : { url: `https://github.com/syncra-studio/brigadier/issues/${++posted}`, title: DRAFT.title }));
+  useRun("feedback post", () => (state === "fails" ? { ok: false, error: "GitHub didn’t answer" } : SENT));
   useStart(() => done, state);
-  return (
-    <>
-      <Press label="Send feedback" go={() => void openFeedback()} />
-      <FeedbackBar />
-    </>
-  );
+  return <Press label="Send feedback" go={() => void openFeedback()} />;
 }
 
 export const forms: Group = {

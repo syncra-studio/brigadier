@@ -11,6 +11,7 @@ import { DrawBoundary } from "../components/thread/error-state";
 import { Toaster } from "../components/toast";
 import { useDaemonStatus } from "../daemon-hooks";
 import "./demo-answers";
+import { FeedbackBar } from "../feedback/bar";
 import { checkAll } from "../onboarding/api";
 import { PrDialogHost } from "../panel/create-pr";
 import { RemoveProjectHost } from "../projects/remove";
@@ -21,10 +22,11 @@ import { limits, notices, screens } from "./demo-chat";
 import { forms } from "./demo-forms";
 import { link, useRowOf } from "./demo-daemon";
 import { setups, suggestions } from "./demo-offers";
+import { toasts } from "./demo-toasts";
 import { summary } from "./demo-panel";
 import type { Entry, Group } from "./demo-parts";
 
-const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms, forms];
+const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms, forms, toasts];
 
 // A real piece that opens a chat sets the address: the page keeps its own.
 let kept = location.hash;
@@ -78,6 +80,7 @@ export function Cards() {
       <ImageViewerHost />
       <PrDialogHost />
       <RemoveProjectHost />
+      <FeedbackBar />
     </>
   );
 }

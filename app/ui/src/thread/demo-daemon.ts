@@ -12,10 +12,15 @@ export const later = (run: () => void, ms = DELAY_MS) => void setTimeout(run, ms
 /** What a command answers: a frame's fields, `ok` unless it says else. `takes`: how long it takes, in ms. */
 type Answer = (args: string[]) => Frame;
 const answers = new Map<string, Answer>();
-/** `words`: the command's first words, joined with spaces; the longest that fits answers. */
+/** `words`: the command's first words, joined with spaces; the longest that fits answers. Returns what puts back the answer from before. */
 export function onRun(words: string, answer: Answer): () => void {
+  const before = answers.get(words);
   answers.set(words, answer);
-  return () => void (answers.get(words) === answer && answers.delete(words));
+  return () => {
+    if (answers.get(words) !== answer) return;
+    if (before) answers.set(words, before);
+    else answers.delete(words);
+  };
 }
 /** An answer while its entry shows; there before the entry's own effects, which may ask. */
 export function useRun(words: string, answer: Answer): void {
