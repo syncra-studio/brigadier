@@ -42,10 +42,13 @@ impl<'a> Take<'a> {
         if asked.is_some_and(|r| !matches!(r, "new" | "same")) {
             return Err("--round is new or same.".into());
         }
-        // An id is that very design; a name the one this is on, else the newest called so.
+        // An id is that very design; a name the one this is on, else that of the round being drawn,
+        // else the newest called so.
+        let going = b.stage.as_ref().map(|_| b.round());
         let find = |q: &str| {
             (b.designs().find(|f| f.id == q))
                 .or(on.filter(|f| drafts::alike(&f.name, q)))
+                .or_else(|| going.and_then(|round| b.design(q, round)))
                 .or_else(|| b.design(q, 0))
         };
         let (mut about, mut from) = (Vec::new(), Vec::new());
@@ -56,9 +59,16 @@ impl<'a> Take<'a> {
         }
         from.extend(on.filter(|o| from.iter().all(|f| f.id != o.id)));
         let last = b.last_round();
-        let round = match (&b.stage, asked) {
+        let round = match (going, asked) {
             (Some(_), Some("new")) => return Err(words::drawing(b)),
-            (Some(_), _) => b.round(),
+            (Some(round), _) => {
+                // Only a new round takes in one of another round, as a take of its own beside it.
+                let joins = round > last && asked.is_none();
+                match from.iter().find(|f| !joins && f.nth_round() != round) {
+                    Some(f) => return Err(words::elsewhere(b, f, round > last)),
+                    None => round,
+                }
+            }
             (None, Some("new")) => last + 1,
             (None, None) if last > 0 => return Err(words::which(b)),
             (None, _) => {
@@ -118,7 +128,13 @@ impl<'a> Take<'a> {
             }
         }
         if any {
-            out += "\nThat is the kept source of each, never to be changed. Where the page in your folder is another by now, start from the kept one.";
+            out += "\nThat is the kept source of each, never to be changed. ";
+            out += match b.stage {
+                Some(_) => {
+                    "Where you are drawing it already, go on from the page in your folder. Else, where that page is another by now, start from the kept one."
+                }
+                None => "Where the page in your folder is another by now, start from the kept one.",
+            };
         }
         out
     }

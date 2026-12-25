@@ -69,6 +69,24 @@ pub(super) fn drawing(b: &brigadier_core::board::Board) -> String {
     )
 }
 
+/// A change in place to design `f` while another round of its set is being drawn, a `fresh` one or not.
+pub(super) fn elsewhere(
+    b: &brigadier_core::board::Board,
+    f: &brigadier_core::board::Frame,
+    fresh: bool,
+) -> String {
+    let (name, title, round) = (&f.name, &b.title, b.round());
+    let mut out = format!(
+        "{name} ({}) is in round {}, and round {round} of \"{title}\" is still being drawn. To change that one in place, run this again once round {round} is shown.",
+        f.id,
+        f.nth_round()
+    );
+    if fresh {
+        out += &format!(" Without --round, this joins round {round} instead.");
+    }
+    out
+}
+
 /// How far from the app's own look a set goes.
 fn level(level: u8) -> &'static str {
     match level {
