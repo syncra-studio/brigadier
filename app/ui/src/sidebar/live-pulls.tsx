@@ -1,4 +1,4 @@
-import { type DragEvent, type ReactNode, use, useEffect, useMemo, useState } from "react";
+import { type DragEvent, type ReactNode, use, useMemo, useState } from "react";
 
 import { Button } from "../components/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
@@ -13,7 +13,6 @@ import { Branch, Chat, ChatCompose, Check, Comment, Copy, Eye, EyeOff, Filter, G
 import { Star } from "../icons/composer";
 import { StateIcon } from "../landing/pr-parts";
 import type { PullRequest } from "../landing/pull-requests";
-import { store } from "../onboarding/api";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import { openReview } from "../pull-requests/review";
 import { useLiveSearch, useSeenPrs } from "../pull-requests/sections";
@@ -21,12 +20,12 @@ import { useUpdateBranch, useWatch } from "../pull-requests/watch";
 import { useSettings } from "../settings/api";
 import { FOLDER_DRAG, heldFolder } from "./drop";
 import { AutoFolder, InCard, openChat, QuietLine } from "./live-parts";
-import { openPrInPeek, openPullsFilter, projectOfPr, useLiveScopes } from "./live-pulls-filter";
+import { openPrInPeek, openPullsFilter, projectOfPr, useFiltering, useLiveScopes } from "./live-pulls-filter";
 import { pinPlace } from "./pin-store";
 import { ROW_SLOT } from "./row";
 import { dismissPull, hideLive, newFolder, restorePulls, useSpaces } from "./spaces";
 import { inTrouble, type LivePull, normPullRef, PULL_PREFS, pullBadge, type PullTone, staleWords, wholeSha } from "../../../shared/live-folders";
-import { folderPulls, isPullsFiltered, pullChats, pullCountText, pullsAbout, pullsLines } from "../../../shared/live-pulls";
+import { folderPulls, pullChats, pullCountText, pullsAbout, pullsLines } from "../../../shared/live-pulls";
 import { pastedRef } from "../../../shared/prs";
 import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
 
@@ -37,8 +36,6 @@ import { newFolderId, type PullFolderPrefs } from "../../../shared/spaces";
  */
 
 const TONES: Record<PullTone, string> = { bad: "text-destructive", warn: "text-warning", good: "text-success", quiet: "text-faint-foreground" };
-/** The folders you last changed: one that shows by itself stays while that left it empty, so it can be put back; one whose pull requests are all done goes. */
-const touched = store<string[]>([]);
 
 /** A folder's pull requests and what it says of their read; `on`: it's to be read, `here`: it's the one showing. */
 export function usePulls(id: string, space: string, on: boolean, here: boolean) {
@@ -144,8 +141,8 @@ function PullRow({ id, pull, urls, place, again, onPicked }: { id: string; pull:
               else openPrInPeek(pull.url, urls, place);
             }}
           >
-            <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} className={cx(card && "svg:size-icon-md!", card && (on ? "svg:text-foreground" : "svg:text-muted-foreground"))} />
-            <span className={cx("min-w-0 flex-1 truncate", card && !on && badge.tone !== "bad" && "text-muted-foreground")}>{pull.title}</span>
+            <StateIcon state={pull.state === "open" && pull.draft ? "draft" : pull.state} className={card ? "svg:size-icon-md!" : undefined} />
+            <span className={cx("min-w-0 flex-1 truncate", card && !on && (pull.draft || pull.state !== "open") && "text-muted-foreground")}>{pull.title}</span>
             {says ? (
               <span role="img" aria-label={says} title={says} className={cx(ROW_SLOT, "svg:size-icon-sm", TONES[badge.tone])}>
                 {badge.tone === "bad" ? <XCircleFilled /> : <Check />}
@@ -213,7 +210,7 @@ function PullMenuItems({ id, pull, urls, place, again, onPicked }: { id: string;
         Copy link
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => (touch(id), void dismissPull(id, pull))}>
+      <DropdownMenuItem onClick={() => void dismissPull(id, pull)}>
         <X />
         Dismiss
       </DropdownMenuItem>
@@ -269,7 +266,7 @@ function PullFacts({ id, pull, pr, urls, place, again, close, onPicked }: { id: 
           </Button>
         )}
         <Button variant="soft" size="xs" onClick={() => (close(), openReview(pull))}>Ask in chat</Button>
-        <Button variant="soft" size="xs" onClick={() => (close(), touch(id), void dismissPull(id, { ...pull, sha }))}>Dismiss</Button>
+        <Button variant="soft" size="xs" onClick={() => (close(), void dismissPull(id, { ...pull, sha }))}>Dismiss</Button>
         <Button
           variant="soft"
           size="xs"
@@ -287,8 +284,6 @@ function PullFacts({ id, pull, pr, urls, place, again, close, onPicked }: { id: 
   );
 }
 
-const touch = (id: string) => void (touched.get().includes(id) || touched.set([...touched.get(), id]));
-
 /** Promotes the space's auto Pull requests folder into a kept folder (preserving its filters) so it can live in Favorites. */
 export async function materializeAutoPulls(space: string, prefs: PullFolderPrefs, id = newFolderId()): Promise<string | null> {
   const ok = await newFolder({ space, project: null, parent: null, place: Date.now() }, [], { id, name: "Pull requests", live: { kind: "pulls" }, prefs });
@@ -300,7 +295,7 @@ export function PullsMenu({ id, space, name, prefs, again, onEdit }: { id: strin
   const dismissed = Object.keys(prefs.dismissed).length;
   return (
     <>
-      <DropdownMenuItem onClick={() => (touch(id), onEdit ? onEdit() : openPullsFilter(id, space, name))}>
+      <DropdownMenuItem onClick={() => (onEdit ? onEdit() : openPullsFilter(id, space, name))}>
         <Filter />
         Filters…
       </DropdownMenuItem>
@@ -331,11 +326,8 @@ export function SessionPullsFolder({ space, here }: { space: string; here: boole
   const own = list.find((one) => one.id === space);
   const on = Boolean(useSettings().value?.live_pr_folders) && !own?.hidden_live?.includes("pulls") && !folders.some((each) => each.live?.kind === "pulls" && each.space === space);
   const read = usePulls(space, space, on, here);
-  const stays = touched.use().includes(space) || isPullsFiltered(read.prefs);
-  const some = read.pulls.length;
-  useEffect(() => {
-    if (some && touched.get().includes(space)) touched.set(touched.get().filter((each) => each !== space));
-  }, [some, space]);
+  // Empty, it goes; not from under its open filters. The space's Live folder menu has them once it's gone.
+  const filtering = useFiltering(space);
   const onDragStart = (event: DragEvent) => {
     const id = newFolderId();
     event.dataTransfer.setData(FOLDER_DRAG, id);
@@ -346,7 +338,7 @@ export function SessionPullsFolder({ space, here }: { space: string; here: boole
       kind="pulls"
       space={space}
       title="Pull requests"
-      shown={on && (read.pulls.length > 0 || read.hasMore || stays)}
+      shown={on && (read.pulls.length > 0 || read.hasMore || filtering)}
       ready={read.read}
       count={read.countLabel ?? (read.complete ? 0 : null)}
       mark={<TroubleMark pulls={read.pulls} />}
