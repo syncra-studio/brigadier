@@ -192,7 +192,11 @@ pub fn unregister_under(root: &Path) {
                     && admin.is_dir()
                     && let Ok(Some(back)) = read_gitdir(&admin)
                     && (os::path_starts_with(&back, root)
-                        || os::path_starts_with(&back, &canon_root))
+                        // Named by its folder's older name, now a link (`os::unindex`), too.
+                        || os::path_starts_with(
+                            &brigadier_frames::canonical(&back).unwrap_or(back),
+                            &canon_root,
+                        ))
                 {
                     let _ = os::remove_tree(&admin);
                 }

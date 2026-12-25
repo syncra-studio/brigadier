@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { attachmentFile, noteImage, PLAIN, projectLogo } from "./assets";
 
 import { refuseUnsafeSwitches } from "./browser/appPage";
+import { browserData } from "./browser/browserData";
 import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
@@ -69,7 +70,7 @@ if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 // A test copy started with BRIGADIER_BEHIND=1, as computer use drives one, opens behind the user's windows.
 const behind = process.env.BRIGADIER_BEHIND === "1";
-app.setPath("userData", path.join(dataDir, "chromium"));
+app.setPath("userData", browserData(dataDir));
 watchCrashes(dataDir);
 // macOS keeps one copy of the app itself; elsewhere a second launch shows the first one's window instead (tray.ts), one per data folder.
 if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);

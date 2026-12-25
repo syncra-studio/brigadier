@@ -170,7 +170,7 @@ pub(super) fn fold_into(
                     tx.prepare_cached("INSERT OR IGNORE INTO text_ids(id, rid) VALUES(?1, ?2)")?;
                 let mut rebuilt_title = String::new();
                 let sent = [core::message::sent(dir)];
-                let _ = core::rewind::read_active(dir, |item| {
+                let _ = core::rewind::read_said(dir, |item| {
                     if !rebuilt_title.is_empty()
                         && item["kind"] == "input"
                         && item["origin"] == "user"

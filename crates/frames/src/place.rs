@@ -264,16 +264,17 @@ pub fn leaders(dir: &Path) -> HashMap<(i32, u64), i32> {
 }
 
 /// One install's processes from its own `/proc`, by Cygwin pid: their Windows pid, process group
-/// and mark. None when it can't be read within `wait`.
+/// and mark. None when it can't be read within `wait`. By its full path: Git's installer leaves its
+/// own `grep` off the PATH.
 fn read(bin: &Path, wait: Duration, seam: &Seam) -> Option<HashMap<u32, Ids>> {
     if seam.fail || wait.is_zero() {
         return None;
     }
     let mut sh = Command::new(bin.join("sh.exe"));
-    let marks = format!("grep -a -o -H '{MARK}[^[:cntrl:]]*' /proc/[0-9]*/environ");
+    let marks = format!("/usr/bin/grep -a -o -H '{MARK}[^[:cntrl:]]*' /proc/[0-9]*/environ");
     sh.args([
         "-c",
-        &format!("grep -H . /proc/[0-9]*/winpid /proc/[0-9]*/pgid; {marks}"),
+        &format!("/usr/bin/grep -H . /proc/[0-9]*/winpid /proc/[0-9]*/pgid; {marks}"),
     ])
     .stdin(Stdio::null())
     .stdout(Stdio::piped())

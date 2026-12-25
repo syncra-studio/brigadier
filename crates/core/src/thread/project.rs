@@ -1,7 +1,8 @@
 //! A turn's shape, worked out whole from its rows each time it changes, never kept up piece by
 //! piece: whether it shows at all (a quiet turn), which rows stay shown, where its live "Working
 //! for" starts, and once settled its single fold: "Worked for", "Stopped after" or "Failed after".
-//! Streamed text never changes it, so it never runs per token.
+//! Streamed text never changes it, so it never runs per token, and a live turn's runs once for all
+//! that was read together: it walks the whole turn, so once per step would slow a long one.
 
 use super::{Open, Thread};
 use serde_json::{Value, json};
@@ -122,10 +123,49 @@ fn waited(waits: &[(u64, u64)], from: u64, to: u64) -> u64 {
         .sum()
 }
 
+/// What of the open and held blocks a new or changed row leaves to work out again.
+#[derive(Default, Clone)]
+pub(super) struct Dirty {
+    quiet: bool,
+    shape: bool,
+}
+
+impl Dirty {
+    pub(super) fn mark(&mut self, changed: bool) {
+        self.quiet |= changed;
+        self.shape |= changed;
+    }
+}
+
 impl Thread {
+    /// The thread these items make.
+    pub(super) fn of(items: &[Value]) -> Thread {
+        let mut thread = Thread::default();
+        items.iter().for_each(|item| thread.push(item));
+        thread.project_live();
+        thread
+    }
+
+    /// Whether the open and held blocks are quiet, item by item: a quiet one once shown stays so.
+    pub(super) fn quieten_live(&mut self) {
+        if !std::mem::take(&mut self.dirty_proj.quiet) {
+            return;
+        }
+        if let Some(mut o) = self.open.take() {
+            self.quieten(&mut o);
+            self.open = Some(o);
+        }
+        for id in self.held.keys().cloned().collect::<Vec<_>>() {
+            if let Some((mut o, w)) = self.held.remove(&id) {
+                self.quieten(&mut o);
+                self.held.insert(id, (o, w));
+            }
+        }
+    }
+
     /// The open turn and the blocks held for their helpers, once their shape changed.
     pub(super) fn project_live(&mut self) {
-        if !std::mem::take(&mut self.dirty_proj) {
+        if !std::mem::take(&mut self.dirty_proj.shape) {
             return;
         }
         if let Some(mut o) = self.open.take() {

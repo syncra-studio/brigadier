@@ -245,7 +245,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 let dir = core::session_dir(data, owner);
                 // A sent image or paste is named as its message's text had it, "Image #2", "Pasted text #1",
                 // its numbers restarting per message, as the old card [D2098].
-                core::rewind::read_active(&dir, |item| {
+                core::rewind::read_said(&dir, |item| {
                     if item["kind"] != "input" {
                         return;
                     }

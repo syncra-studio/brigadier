@@ -139,3 +139,29 @@ pub fn history(dir: &Path, left: &[Job]) -> Vec<serde_json::Value> {
     out.reverse();
     out
 }
+
+/// A history's runs with each owner's repeats of a command that ended alike as one, its first here
+/// (the newest), with how often it ran in `times`: a script that starts the same thing hundreds of
+/// times is one line. Those gone before they had a name say nothing, so they go.
+pub fn repeats(runs: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    let mut at = std::collections::HashMap::new();
+    let mut out: Vec<serde_json::Value> = vec![];
+    for mut run in runs {
+        if run["label"] == "" && run["status"] != "running" {
+            continue;
+        }
+        let key = ["owner", "label", "status"].map(|k| run[k].to_string());
+        // Each one running is its own.
+        if run["status"] != "running"
+            && let Some(&i) = at.get(&key)
+        {
+            let first: &mut serde_json::Value = &mut out[i];
+            first["times"] = (first["times"].as_u64().unwrap_or(1) + 1).into();
+            continue;
+        }
+        at.insert(key, out.len());
+        run["times"] = 1.into();
+        out.push(run);
+    }
+    out
+}

@@ -183,9 +183,7 @@ pub fn drop_copy(dir: &Path, copy: &Path) -> io::Result<Vec<String>> {
         real => real?,
     };
     // Never through a link out of the session's own `tmp`.
-    let previews = brigadier_frames::canonical(dir)?
-        .join("tmp")
-        .join("previews");
+    let previews = crate::background::tmp(&brigadier_frames::canonical(dir)?).join("previews");
     if !(real.parent()).is_some_and(|up| crate::os::same_path(up, &previews)) {
         return Err(io::Error::other(format!(
             "{} isn't in its session's tmp, so it stays",

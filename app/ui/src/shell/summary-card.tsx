@@ -12,33 +12,11 @@ import { ResultsCard } from "../panel/card-results";
 import { SourcesCard } from "../panel/card-sources";
 import { isWorking, pickRepo, useRepoPick } from "../panel/git";
 import { daemonRun } from "../session/composer";
-import { useMark } from "../session/turn";
-import { showRow } from "../thread/place";
-import { Plan } from "../panel/plan";
 import { openPr, openReview } from "../panel/open";
 import { useSource } from "../panel/source/view";
 import { AgentsCard } from "../workers/live";
-import { closeFloating, SummaryPane, SURFACE, useHasSummary } from "./summary-pane";
+import { SummaryPane, SURFACE, useHasSummary } from "./summary-pane";
 import { openAttachment } from "./tab-store";
-
-/** Renders the plan card once the session has steps, matching the sidebar and Chat tab's working mark. */
-function PlanBody({ owner, row }: { owner: string; row: Row }) {
-  const working = useMark(row, true) === "working";
-  const places = useSyncExternalStore(threadSource.subscribe, () => {
-    const session = threadSource.get();
-    return session?.id === owner ? session.steps : undefined;
-  });
-  // Floating, the summary would cover the place a step leads to.
-  return <Plan owner={owner} plan={row.plan!} working={working} places={places} surface={SURFACE} onJump={(n) => (closeFloating(owner), showRow(owner, n))} />;
-}
-
-/** The plan's own card under the summary; nothing while the session has no plan. Short of room, the summary scrolls
- *  first, down to its one title row, then the plan's list does. */
-export function PlanCard({ owner }: { owner: string }) {
-  const row = useRow(owner);
-  if (!row?.plan?.length) return null;
-  return <PlanBody owner={owner} row={row} />;
-}
 
 /** `owner`'s checkout as the card's Changes row shows it, and what its branch menu acts with: the card's and the
  *  sidebar's top pill's. */
@@ -68,7 +46,7 @@ export function useCardBranch(owner: string) {
 
 const sentFiles = new Map<string, CardFile[]>();
 
-/** The chat with its summary and plan cards beside or over it: every session's, the summary in no project with no
+/** The chat with its summary card beside or over it: every session's, the summary in no project with no
  *  changes nor PRs. */
 export function SummarySlot({ owner, children }: { owner: string; children: ReactNode }) {
   const { daemon } = useDaemonStatus();
@@ -148,10 +126,9 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
         <ResultsCard owner={owner} />
         <SourcesCard key={`sources-${owner}`} owner={owner} />
         <AttachmentsCard key={owner} files={files} onOpen={(file, label) => openAttachment(owner, file.id, label)} />
-        {/* Drawn only while every card above draws nothing; with a plan, its card stands alone. */}
-        {!row?.plan?.length && <EmptyState variant="centered" title="Nothing here yet" detail="What this chat changes, runs and makes shows here" className="m-auto hidden only:flex" />}
+        {/* Drawn only while every card above draws nothing. */}
+        <EmptyState variant="centered" title="Nothing here yet" detail="What this chat changes, runs and makes shows here" className="m-auto hidden only:flex" />
       </div>
-      <PlanCard owner={owner} />
     </>
   ) : null;
   return (

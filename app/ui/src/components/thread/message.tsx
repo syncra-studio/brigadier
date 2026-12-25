@@ -362,7 +362,8 @@ export function WorkingMark() {
         timer = undefined;
         if (!visible || document.hidden) return;
         raf = requestAnimationFrame(step);
-      }, document.hasFocus() ? 33 : 100);
+        // In step with the stepped spinners (daemon-hooks.ts), so both share a redraw.
+      }, document.hasFocus() ? 34 - (performance.now() % (100 / 3)) : 100);
     };
     const step = (now: number) => {
       raf = 0;

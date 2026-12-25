@@ -8,8 +8,11 @@ import { useSecond } from "../thread/words";
 import { ranWords, RUN_OUTCOME as OUTCOME } from "../../../shared/words";
 import { useFamily } from "../workers/live";
 
-/** One background run as `jobs <id> history` gives it [D200]; `owner`: the worker that left it, none the session's own. */
-type Run = { owner?: string; label: string; startedAt: number; endedAt: number | null; status: "running" | "stopped" | "ended" | "unknown" };
+/**
+ * One background run as `jobs <id> history` gives it [D200]; `owner`: the worker that left it, none the session's own;
+ * `times`: how often it ran, this the last.
+ */
+type Run = { owner?: string; label: string; startedAt: number; endedAt: number | null; status: "running" | "stopped" | "ended" | "unknown"; times?: number };
 
 /**
  * The card's Background history, the old app's HistoryTab [D200]: everything that ran in the background of the session
@@ -62,7 +65,7 @@ export function BackgroundHistory({ owner }: { owner: string }) {
             when: each.status === "running" ? "now" : "past",
             time: new Date(each.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
             title: <span title={each.label}>{each.label}</span>,
-            detail: [each.owner, OUTCOME[each.status], ranWords(each, now), new Date(each.startedAt).toLocaleDateString()].filter(Boolean).join(" · "),
+            detail: [each.owner, (each.times ?? 1) > 1 && `Last of ${each.times} runs`, OUTCOME[each.status], ranWords(each, now), new Date(each.startedAt).toLocaleDateString()].filter(Boolean).join(" · "),
           }))}
         />
       </div>

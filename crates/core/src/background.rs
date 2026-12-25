@@ -387,7 +387,7 @@ fn wait(tree: &[Proc], grace: Duration) {
 
 /// A session's throwaway files and test instances, its own folder's `tmp`: gone with it.
 pub fn tmp(dir: &Path) -> PathBuf {
-    dir.join("tmp")
+    crate::os::unindexed(dir, "tmp")
 }
 
 /// The link to `tmp` its agent's TMPDIR names, for the folder's own path has a space, which builds
@@ -450,8 +450,12 @@ fn short(dir: &Path, tmp: PathBuf) -> PathBuf {
         return tmp;
     }
     if fs::read_link(&link).ok().as_ref() != Some(&tmp) {
-        let _ = fs::remove_file(&link);
-        if std::os::unix::fs::symlink(&tmp, &link).is_err() {
+        // Made beside it, then put in its place: what runs by the link never finds it gone.
+        let mut fresh = link.clone().into_os_string();
+        fresh.push(".new");
+        let _ = fs::remove_file(&fresh);
+        let made = std::os::unix::fs::symlink(&tmp, &fresh);
+        if made.and_then(|()| fs::rename(&fresh, &link)).is_err() {
             return tmp;
         }
     }
