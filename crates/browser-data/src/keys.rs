@@ -8,7 +8,7 @@
 //!
 //! Chrome's `v20` App-Bound cookies are locked to the browser itself. This crate never tries to
 //! open them, and never reads `os_crypt.app_bound_encrypted_key`: reaching that key means posing
-//! as the browser, which is how cookie-stealing malware works. They count as unreadable.
+//! as the browser, which is how cookie-stealing malware works. They count as `locked_to_browser`.
 //!
 //! The Linux logic ([`ChromiumKeys::from_linux_secret`] and the empty-password fallback in
 //! `chromium.rs`) is ported from bb, `apps/desktop/src/browser-import/chromium-keys.ts` and
@@ -109,6 +109,11 @@ impl ChromiumKeys {
             Err(failure) => keys.v11_failure = Some(failure),
         }
         Ok(keys)
+    }
+
+    /// Whether there is no key here at all, so nothing encrypted was expected to open.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.cbc_v10.is_none() && self.cbc_v11.is_none() && self.gcm_v10.is_none()
     }
 
     /// Why this browser's `v11` values can't be opened, when the keyring wouldn't help.

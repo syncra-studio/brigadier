@@ -15,9 +15,10 @@ use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-use crate::sqlite::{columns, open_copy};
+use crate::sqlite::{columns, each_row, open_copy};
 use crate::{
-    ChromiumKeys, Cookie, Cookies, Error, PartitionedCookie, SameSite, WEBKIT_EPOCH_OFFSET_SECS,
+    ChromiumKeys, Cookie, Cookies, Error, LeftOut, PartitionedCookie, SameSite,
+    WEBKIT_EPOCH_OFFSET_SECS,
 };
 
 mod catalog;
@@ -81,6 +82,8 @@ fn plaintext_value(mut bytes: Vec<u8>, host: &str, version: i64) -> Option<Strin
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Opened {
     Value(String),
+    /// Chrome's `v20`: only the browser itself can open it.
+    Locked,
     Unreadable,
 }
 
@@ -104,8 +107,7 @@ pub(crate) fn open_sealed(
             .find_map(|key| decode(decrypt_cbc(key, payload)?))
     };
     let value = match prefix {
-        // Chrome's `v20`: locked to the browser, so never tried.
-        b"v20" => return Opened::Unreadable,
+        b"v20" => return Opened::Locked,
         b"v10" => match &keys.gcm_v10 {
             Some(key) => decrypt_gcm(key, payload).and_then(decode),
             None => cbc(keys.cbc_v10),
@@ -166,9 +168,8 @@ pub(crate) fn read_cookies(
     let version = meta_version(&conn);
 
     let mut out = Cookies::default();
-    let mut stmt = conn.prepare(&sql)?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
+    let mut left = LeftOut::default();
+    each_row(&conn, &sql, &mut left, |row, left| {
         let host: String = row.get(0)?;
         let expires_utc: i64 = row.get::<_, Option<i64>>(5)?.unwrap_or(0);
         let persistent: i64 = row.get::<_, Option<i64>>(9)?.unwrap_or(1);
@@ -176,20 +177,17 @@ pub(crate) fn read_cookies(
             .then(|| expires_utc.div_euclid(1_000_000) - WEBKIT_EPOCH_OFFSET_SECS);
         if expires_unix.is_some_and(|expires| expires < now_unix) {
             out.expired += 1;
-            continue;
+            return Ok(());
         }
         let top_frame = row
             .get::<_, Option<String>>(10)?
             .filter(|key| !key.is_empty());
-        if top_frame.is_some() {
-            out.partitioned += 1;
-        }
         let name: String = row.get(1)?;
         if crate::is_bound_auth_cookie(&host, &name) {
             out.skipped_bound += 1;
-            continue;
+            return Ok(());
         }
-        let plain: Option<String> = row.get(2).ok().flatten();
+        let plain: Option<String> = row.get(2)?;
         let encrypted: Option<Vec<u8>> = row.get(3)?;
         let value = match cookie_value(
             plain.unwrap_or_default(),
@@ -199,11 +197,13 @@ pub(crate) fn read_cookies(
             version,
         ) {
             Opened::Value(value) => value,
-            // A partitioned cookie is already counted as that.
-            _ if top_frame.is_some() => continue,
+            Opened::Locked => {
+                left.add("locked_to_browser", 1);
+                return Ok(());
+            }
             Opened::Unreadable => {
                 out.unreadable += 1;
-                continue;
+                return Ok(());
             }
         };
         let same_site = match row.get::<_, Option<i64>>(8)?.unwrap_or(-1) {
@@ -235,6 +235,14 @@ pub(crate) fn read_cookies(
             }),
             None => out.cookies.push(cookie),
         }
+        Ok(())
+    })?;
+    let locked = left.0.iter().any(|left| left.why == "locked_to_browser");
+    out.left = left;
+    let partitioned = out.partitioned_cookies.iter().map(|kept| &kept.cookie);
+    let none_opened = (out.cookies.iter().chain(partitioned)).all(|cookie| cookie.value.is_empty());
+    if none_opened && (locked || (out.unreadable > 0 && !keys.is_empty())) {
+        return Err(Error::Undecryptable(Box::new(out)));
     }
     Ok(out)
 }

@@ -99,11 +99,13 @@ impl LeftOut {
 }
 
 /// The history or bookmarks read from one profile, and what was left out. It reads as a slice of
-/// its items.
+/// its items. `error` is why one of the profile's stores couldn't be read at all while another
+/// could, so how many it holds isn't known.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Readout<T> {
     pub items: Vec<T>,
     pub left: LeftOut,
+    pub error: Option<String>,
 }
 
 impl<T> Default for Readout<T> {
@@ -117,6 +119,7 @@ impl<T> From<Vec<T>> for Readout<T> {
         Self {
             items,
             left: LeftOut::default(),
+            error: None,
         }
     }
 }
@@ -380,7 +383,7 @@ pub enum Error {
     /// [`crate::chromium_keys`] on any OS: the browser's cookie key couldn't be fetched.
     #[error("cookie key: {0}")]
     Secret(SecretError),
-    /// Every cookie that could have come across is encrypted with a key Brigadier doesn't have.
+    /// Not one cookie with a value could be decrypted, though the profile has some that needed it.
     /// Carries what was counted; its [`Cookies::left_out`] says `locked_to_browser` for the ones no
     /// other app can open (Windows `v20`).
     #[error("none of its cookies could be decrypted")]
