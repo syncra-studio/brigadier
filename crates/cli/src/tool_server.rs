@@ -385,11 +385,14 @@ impl StandIn {
     }
 
     /// Keeps a list's answer: never a failure that may pass, nor no tools at all, as a server that
-    /// isn't signed in yet may say.
+    /// isn't signed in yet may say. Any failure to discover is kept, as a server too old for it
+    /// words that its own way, and the greeting asked next tells one that can't serve.
     fn save(&mut self, key: String, v: &Value) {
         let none = v["result"]["tools"].as_array().is_some_and(Vec::is_empty);
         let answer = match v.get("error") {
-            Some(e) if e["code"] == -32601 => json!({"error": e}),
+            Some(e) if e["code"] == -32601 || key.starts_with("[\"server/discover\"") => {
+                json!({"error": e})
+            }
             None if !none => json!({"result": v["result"]}),
             // It may give them later in the session, so it isn't ended for being unused.
             _ => {
