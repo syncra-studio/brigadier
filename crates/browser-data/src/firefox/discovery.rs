@@ -227,27 +227,36 @@ fn native_owner(gecko: &Gecko, layout: &Layout, dir: &Path) -> Owner {
         (_, Some(last)) => (None, last.file_name()),
         (_, None) => (None, None),
     };
-    let opened = last_name.and_then(|name| {
-        let name = name.to_string_lossy();
-        gecko.editions.iter().find(|edition| match layout {
-            Layout::Macos { .. } => edition.bundles.contains(&name.as_ref()),
-            Layout::Windows { .. } => edition
-                .windows
-                .split('/')
-                .next()
-                .is_some_and(|folder| folder.eq_ignore_ascii_case(&name)),
-            Layout::Linux { .. } => edition.bins.contains(&name.as_ref()),
-        })
-    });
+    let matches = |edition: &Edition, name: &str| match layout {
+        Layout::Macos { .. } => edition.bundles.contains(&name),
+        Layout::Windows { .. } => edition
+            .windows
+            .split('/')
+            .next()
+            .is_some_and(|folder| folder.eq_ignore_ascii_case(name)),
+        Layout::Linux { .. } => edition.bins.contains(&name),
+    };
+    let last_name = last_name.map(|name| name.to_string_lossy());
+    let opened = last_name
+        .as_deref()
+        .and_then(|name| gecko.editions.iter().find(|edition| matches(edition, name)));
+    let foreign = opened.is_none()
+        && last_name.as_deref().is_some_and(|name| {
+            KNOWN
+                .iter()
+                .flat_map(|other| other.editions)
+                .any(|edition| matches(edition, name))
+        });
     let own = opened.unwrap_or(&gecko.editions[0]);
     // The real install, which the user may keep somewhere else.
-    let own_app = opened
-        .and_then(|edition| match (layout, &last) {
-            (Layout::Windows { .. }, Some(last)) => Path::new(edition.windows)
-                .file_name()
-                .map(|exe| last.join(exe)),
+    let own_app = (!foreign)
+        .then(|| match (layout, &last) {
+            (Layout::Windows { .. }, Some(last)) => {
+                Path::new(own.windows).file_name().map(|exe| last.join(exe))
+            }
             _ => last_app,
         })
+        .flatten()
         .filter(|app| app.exists())
         .or_else(|| find(own));
     let (edition, app) = match own_app {
