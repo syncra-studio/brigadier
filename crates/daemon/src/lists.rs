@@ -1,11 +1,12 @@
 //! The sessions list a subscriber gets: the snapshot on subscribe and each pass's update after it.
 
+use super::pace::Window;
 use super::{Shared, State, Sub, git, lock, prs};
 use brigadier_core::{host::accounts, projects, spaces};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
-use std::sync::{LazyLock, mpsc::Sender};
+use std::sync::{Arc, LazyLock, mpsc::Sender};
 
 /// Applies one pass's changes, and the projects' (read under the lock, so two readers never send
 /// them out of order) and the lid's (none: as it was), as update N+1 and sends it, in order, to every
@@ -225,7 +226,14 @@ fn ids(rows: &[Value], gone: &[String]) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn subscribe(s: &mut State, conn: u64, out: &Sender<String>, re: Value, req: &Value) {
+pub(super) fn subscribe(
+    s: &mut State,
+    conn: u64,
+    out: &Sender<String>,
+    window: &Arc<Window>,
+    re: Value,
+    req: &Value,
+) {
     let partial = req["partial"] == true;
     let since = req["since"].as_str();
     let waiting = if s.ready && (partial || !s.indexing) {
@@ -240,6 +248,7 @@ pub(super) fn subscribe(s: &mut State, conn: u64, out: &Sender<String>, re: Valu
             out: out.clone(),
             waiting,
             partial,
+            window: window.clone(),
         },
     );
 }

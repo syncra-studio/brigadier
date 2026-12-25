@@ -2,6 +2,8 @@
 //! folder's search, as its own filter asks it, is read again on a short wait and kept for
 //! `host @ search … --kept`.
 
+use super::every::{OPEN, QUIET};
+use crate::pace::Pace;
 use crate::{Shared, lock};
 use brigadier_core::{host, projects, spaces};
 use brigadier_frames::log::now_ms;
@@ -55,13 +57,19 @@ pub(super) fn ask() {
 /// once after a PR write, soon after a chat's PRs changed, else once the last pass's wait is over.
 /// Does nothing while idle (no desktop window or phone subscribed).
 pub(super) fn poll(data: &Path, state: &Shared) {
-    if !has_subs(state) {
+    let pace = lock(state).pace();
+    if pace == Pace::Closed {
         return;
     }
     let written = host::pulls_written(data);
     let mut passes = lock(&PASSES);
     let wrote = written != passes.written;
-    let wait = if passes.asked { ASKED } else { passes.wait };
+    let wait = match pace {
+        Pace::Hidden => QUIET,
+        _ if passes.asked => ASKED,
+        Pace::Battery => passes.wait.max(OPEN),
+        _ => passes.wait,
+    };
     if passes.running || !(wrote || passes.ended.is_none_or(|at| at.elapsed() >= wait)) {
         return;
     }
