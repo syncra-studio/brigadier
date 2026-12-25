@@ -13,11 +13,14 @@ import { ROW_TEXT } from "../mac/Computer";
 import { useSheetHold } from "../sheets/hold";
 import { color, fontWeight, space, text, touch } from "../theme";
 import { designKey, type Page } from "./design";
-import { LiveDesign } from "./LiveDesign";
+import { LiveDesign, Opening } from "./LiveDesign";
 import { useThreadSession } from "./session-context";
 
 /** Whether there's a page or a picture of it, and it wasn't taken out. */
 export const canPlay = (board: Board | null | undefined, design: BoardDesign) => !!(design.url || design.shot) && goneWords(board ?? null, design) !== "Taken out";
+
+/** One drawn again is another page. */
+const pageKey = (design: BoardDesign) => `${design.name}\n${design.url}`;
 
 const Press = ({ icon: Icon, label, onPress }: { icon: ComponentType<IconProps>; label: string; onPress: () => void }) => (
   <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [s.press, pressed && s.pressed]}>
@@ -37,6 +40,13 @@ export function Play({ board, designs, screen, name, onTurn, onClose }: PlayProp
   const all = designs.filter((each) => canPlay(board, each));
   const at = all.findIndex((each) => each.name === name);
   const design = all[at];
+  // The one in sight: the one played, once that has painted.
+  const [seen, setSeen] = useState(design);
+  const now = design && pageKey(design), before = seen && pageKey(seen);
+  // The ones a step away are ready before they're asked for, out of sight beside it.
+  const near = [now, before, ...[1, -1].map((by) => design && pageKey(all[(at + by + all.length) % all.length]!))];
+  const pages = all.filter((each) => near.includes(pageKey(each)));
+  if (seen && !all.some((each) => pageKey(each) === before)) pages.push(seen);
   // Taken out while it was played.
   useEffect(() => void (design || close()), [design]);
   const turn = (by: number) => (haptic.select(), onTurn(all[(at + by + all.length) % all.length]!.name));
@@ -47,7 +57,7 @@ export function Play({ board, designs, screen, name, onTurn, onClose }: PlayProp
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={close} onDismiss={onClose}>
       <GestureHandlerRootView style={s.fill}>
-        <SafeAreaView edges={["top", "left", "right"]} accessibilityViewIsModal onAccessibilityEscape={close} style={s.screen}>
+        <SafeAreaView edges={["top", "left", "right"]} style={s.screen}>
           <GestureDetector gesture={pull}>
             <View style={s.bar}>
               <View accessible accessibilityRole="header" style={s.words}>
@@ -62,8 +72,16 @@ export function Play({ board, designs, screen, name, onTurn, onClose }: PlayProp
           {/* iOS brings its fields up over the keyboard itself: the page scrolls. */}
           <Reveal value={undefined}>
             <View style={[s.page, { width: wide }]}>
-              {/* Not shown as it closes: the place it came from has its page back while this fades. */}
-              {design ? <LiveDesign key={design.name} width={wide} zoom={1} id={designKey(mac, id, board?.id ?? 0, design.name, roundOfDesign(board, design))} design={design} shown={visible} page={page} onSide={() => undefined} onPull={close} /> : null}
+              {pages.map((each) => {
+                const key = pageKey(each), played = key === now;
+                return (
+                  <View key={key} pointerEvents={played ? "auto" : "none"} style={[StyleSheet.absoluteFill, !played && key !== before && { left: wide, right: -wide }, played && key !== before && s.waiting]}>
+                    {/* Not shown as it closes: the place it came from has its page back while this fades. */}
+                    <LiveDesign width={wide} zoom={1} id={designKey(mac, id, board?.id ?? 0, each.name, roundOfDesign(board, each))} design={each} shown={visible && played} page={page} onSide={() => undefined} onPull={close} onPainted={() => played && setSeen(each)} />
+                  </View>
+                );
+              })}
+              {design && now !== before ? <Opening key={now} /> : null}
             </View>
           </Reveal>
         </SafeAreaView>
@@ -81,5 +99,7 @@ const s = StyleSheet.create({
   round: { ...text.label, color: color.mutedForeground },
   press: { width: touch, height: touch, alignItems: "center", justifyContent: "center", borderRadius: touch / 2 },
   pressed: { backgroundColor: color.fill },
+  // Not hidden: it paints, under the one before.
+  waiting: { opacity: 0 },
   page: { flex: 1, maxWidth: "100%", alignSelf: "center", overflow: "hidden", backgroundColor: color.background },
 });

@@ -40,7 +40,17 @@ function useHtml(url: string, mac: string) {
   return html;
 }
 
-type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void };
+type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void; /** Played: its page has painted as the one shown, or won't open. */ onPainted?: () => void };
+
+/** Said over a design that takes more than a moment to open. */
+export function Opening({ words = "Opening design…" }: { words?: string }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  return slow ? <View pointerEvents="none" style={s.notice}><Text style={s.quiet}>{words}</Text></View> : null;
+}
 
 /** A design, live in the box it's given. `id`: `designKey`. `page` gets it, for `under`. */
 export function LiveDesign(props: Props) {
@@ -48,7 +58,7 @@ export function LiveDesign(props: Props) {
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onPull, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onPull, onPainted, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
   const html = useHtml(url, mac || macNow());
@@ -63,12 +73,6 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
   const [own] = useState<Page>(() => ({ key: id, address: onPull ? "" : `${width}:${url}`, view: () => view.current, second: 0, count: 0 }));
   // One opened before has its height at once, not a screen's first.
   const [sized] = useState(() => heightKnown(own.address));
-  // One kept alive is back at once: no words for the moment before it says so.
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
   useEffect(() => {
     page.current = own;
     return () => void (page.current === own && (page.current = null));
@@ -76,6 +80,7 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
 
   const failed = broken || html === null;
   useEffect(() => onBroken?.(failed ? onAgain : undefined), [failed]);
+  useEffect(() => void (failed && shown && onPainted?.()), [failed, shown]);
 
   const fail = (error: string) => {
     if (broken || ready) return;
@@ -99,7 +104,7 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
   const top = useRef(false);
   return (
     <View ref={box} collapsable={false} style={StyleSheet.absoluteFill}>
-      <View pointerEvents={ready ? "none" : "auto"} accessibilityElementsHidden={ready} style={onPull && StyleSheet.absoluteFill}>
+      <View pointerEvents={ready ? "none" : "auto"} style={onPull && StyleSheet.absoluteFill}>
         {onPull ? (
           // Scrolls and closes as its page does.
           <ScrollView contentInsetAdjustmentBehavior="always" onScrollBeginDrag={(e) => void (top.current = e.nativeEvent.contentOffset.y <= 0)} onScrollEndDrag={(e) => void (top.current && e.nativeEvent.contentOffset.y < -80 && onPull())}>
@@ -123,12 +128,11 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
           onField={(event) => onField(event.nativeEvent)}
           onSide={(event) => onSide(event.nativeEvent)}
           onPull={onPull}
+          onPainted={onPainted}
           onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}
         />
       ) : null}
-      {slow && shown && !ready && !failed && url.startsWith("mockup://") && (
-        <View pointerEvents="none" style={s.notice}><Text style={s.quiet}>{html ? "Opening design…" : "Loading design…"}</Text></View>
-      )}
+      {shown && !ready && !failed && url.startsWith("mockup://") && <Opening words={html ? undefined : "Loading design…"} />}
       {failed && !onBroken ? (
         <View accessibilityRole="alert" style={s.notice}>
           <Text style={s.quiet}>This design didn’t open</Text>
