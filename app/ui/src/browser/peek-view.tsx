@@ -17,6 +17,7 @@ import { type BrowserKey, browserKey } from "./keys";
 import { type BrowserBounds, focusPage, guestOf, setPageAwake } from "./layer";
 import { onHome } from "./links";
 import { browserPage, closeBrowserPage, openPage, useBrowserPage } from "./pages";
+import { asksPasskey } from "./passkeys";
 import { type Peek, peek, peekHost } from "./peek";
 import { movePeek } from "./peek-motion";
 import { pickEsc, pickOff } from "./pick";
@@ -127,13 +128,16 @@ function tabRound(root: HTMLElement, back: boolean): void {
   stops.at(at < 0 ? (back ? -1 : 0) : (at + (back ? -1 : 1)) % stops.length)?.focus();
 }
 
+/** Esc or a click outside closes Peek, but not from under a passkey its page waits for: that takes its ✕ or ⌘W. */
+const leave = () => void (asksPasskey(peek.get()?.id ?? "") || close());
+
 /** Esc ends what is on over the page first: finding, then a pick's open card, then picking, then Peek itself. */
 function escape(id: string): void {
   if (findState(id).open) {
     closeFind(id);
     focusPage(id);
   } else if (devOf(id).picking) (pickEsc.get(id) ?? pickOff)(id);
-  else close();
+  else leave();
 }
 
 /** Does a browser key in Peek's view, while that is drawn (tab.tsx). */
@@ -429,7 +433,7 @@ function PeekCard({ now }: { now: Peek }) {
           // The card's edge is see-through to clicks, as its page is. A second click of a double click opened Peek, it isn't one outside.
           const { left, right, top, bottom } = card.current!.getBoundingClientRect();
           const inside = event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
-          if (!inside && event.detail < 2) close();
+          if (!inside && event.detail < 2) leave();
         }}
       />
       <div ref={frame} className="relative h-full w-4/5 max-w-7xl">

@@ -11,10 +11,12 @@ import { Skeleton } from "../components/skeleton";
 import { Key, X } from "../icons";
 import { followLayout } from "./follow";
 import { useAgentHoldsAny } from "./overlay";
-import { answerFromVault, askWindows, dismissPasskey, type PasskeyAsk, type PasskeyWay, sendPin, startDevice, usePasskeyAsk } from "./passkeys";
+import { answerFromVault, askWindows, dismissPasskey, type PasskeyAsk, passkeyShown, type PasskeyWay, sendPin, startDevice, usePasskeyAsk } from "./passkeys";
 
 /** A click meant for the page must not land on a card that just came up under it. */
 const ARM_MS = 500;
+/** Only an Escape pressed in the card is meant for it, not one for the page, Peek or a dialog over it. */
+const CARD = "[data-slot=passkey-prompt]";
 /** 12px in from the page area's top end corner. */
 const INSET = 12;
 const MAC = window.brigadier?.platform === "darwin";
@@ -98,8 +100,23 @@ function Vault({ ask, armed }: { ask: PasskeyAsk; armed: boolean }) {
   );
 }
 
-function Device({ ask, armed }: { ask: PasskeyAsk; armed: boolean }) {
-  const { way, error, status, svg } = ask;
+/** No passkey of the vault's fits, so nothing starts until the user says where theirs is. */
+function Choose({ ask, armed }: { ask: PasskeyAsk; armed: boolean }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs text-quiet-foreground">{ask.create ? "Choose where to save it." : "Choose where your passkey is."}</p>
+      {ask.ways.map((way) => (
+        <Button key={way} size="sm" variant="secondary" disabled={!armed} onClick={() => startDevice(ask, way)}>
+          {WAYS[way]}
+        </Button>
+      ))}
+      {!ask.create && <p className="text-xs text-quiet-foreground">Is it in Apple Passwords? Use it through your phone, or open this page in another browser.</p>}
+    </div>
+  );
+}
+
+function Device({ ask, way, armed }: { ask: PasskeyAsk; way: PasskeyWay; armed: boolean }) {
+  const { error, status, svg } = ask;
   if (error) {
     const denied = error.name === "BluetoothDenied";
     return (
@@ -142,11 +159,7 @@ function Prompt({ ask, anchor }: { ask: PasskeyAsk; anchor: RefObject<HTMLElemen
     const timer = setTimeout(() => setArmed(true), ARM_MS);
     return () => clearTimeout(timer);
   }, []);
-  // The way it opens on starts once the card shows, not in a tab out of sight.
-  useEffect(() => {
-    if (ask.way !== "vault" && !ask.status && !ask.svg && !ask.error) startDevice(ask, ask.way);
-    // Only as it comes up: each later start is the user's.
-  }, []);
+  useEffect(() => passkeyShown(ask), []);
   const site = hostOf(ask.origin);
   const user = ask.options.user?.name;
   const title = ask.create ? "Create a passkey" : "Sign in with a passkey";
@@ -178,7 +191,7 @@ function Prompt({ ask, anchor }: { ask: PasskeyAsk; anchor: RefObject<HTMLElemen
           <X />
         </TooltipIconButton>
       </div>
-      {ask.ways.length > 1 && (
+      {ask.way && ask.ways.length > 1 && (
         <Segmented<PasskeyWay> fill label="Where the passkey is" value={ask.way} options={ask.ways.map((value) => ({ value, label: WAYS[value] }))} disabled={ask.busy} onChange={(way) => startDevice(ask, way)} />
       )}
       {ask.way === "vault" ? (
@@ -186,8 +199,10 @@ function Prompt({ ask, anchor }: { ask: PasskeyAsk; anchor: RefObject<HTMLElemen
           <Vault ask={ask} armed={armed} />
           <ErrorLine error={ask.error?.message} />
         </>
+      ) : ask.way ? (
+        <Device ask={ask} way={ask.way} armed={armed} />
       ) : (
-        <Device ask={ask} armed={armed} />
+        ask.ways.length > 0 && <Choose ask={ask} armed={armed} />
       )}
       {ask.why && <p className="text-xs text-quiet-foreground">{ask.why}</p>}
       {WINDOWS && (
@@ -202,16 +217,14 @@ function Prompt({ ask, anchor }: { ask: PasskeyAsk; anchor: RefObject<HTMLElemen
 /**
  * A page's passkey request, in the top end corner of `anchor`, a tab's page: the vault's own passkeys, a phone by its
  * QR code, or a USB security key. The page stays live around it, and it goes only when answered, closed or ended by the
- * page. An agent taking the tab ends it: a passkey is the user's to give.
+ * page. One asked while an agent holds the tab waits for the user to have it, and an agent taking the tab back ends the
+ * one the user had: a passkey is the user's to give.
  */
 export function PasskeyPrompt({ tab, anchor }: { tab: string; anchor: RefObject<HTMLElement | null> }) {
   const ask = usePasskeyAsk(tab);
   const held = useAgentHoldsAny([tab]);
   const [visible, setVisible] = useState(false);
   const shown = ask !== undefined && !held;
-  useEffect(() => {
-    if (ask && held) dismissPasskey(ask);
-  }, [ask, held]);
   useEffect(() => {
     if (!shown) return;
     return followLayout(
@@ -225,7 +238,7 @@ export function PasskeyPrompt({ tab, anchor }: { tab: string; anchor: RefObject<
   }, [anchor, shown]);
   if (!shown) return null;
   return (
-    <Popover open={visible} onOpenChange={(open, { reason }) => !open && reason === "escape-key" && dismissPasskey(ask)}>
+    <Popover open={visible} onOpenChange={(open, { reason, event }) => !open && reason === "escape-key" && event.target instanceof Element && event.target.closest(CARD) && dismissPasskey(ask)}>
       <Prompt key={ask.id} ask={ask} anchor={anchor} />
     </Popover>
   );

@@ -46,6 +46,8 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+/** Hears which tabs agents hold, at each change. */
+export const onHoldsChanged = (listener: (held: ReadonlySet<string>) => void) => subscribe(() => listener(held));
 /** Whether an agent holds any of tabs `ids` now: a shield is up over it. */
 export const useAgentHoldsAny = (ids: readonly string[]): boolean => useSyncExternalStore(subscribe, () => ids.some((id) => held.has(id)));
 /** Whether an agent's shield is up over tab `id`: the user's wheels reach its page only as the shield passes them on. */

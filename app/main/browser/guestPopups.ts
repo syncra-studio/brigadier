@@ -6,7 +6,7 @@ import { type BrowserWindow, type HandlerDetails, ipcMain, type WebContents, web
 import { fromAppPage } from "./appPage";
 import { watchGuest } from "./browserAgent";
 import { watchSiteActivity } from "./browserClearData";
-import { installGuestPasskeys } from "./browserPasskeys";
+import { asksPasskey, installGuestPasskeys } from "./browserPasskeys";
 import { watchSignIn } from "./browserSignIn";
 import { installFailedLoad } from "./guestFailedLoad";
 import { installGuestLinks, takeOsLink } from "./guestLinks";
@@ -34,8 +34,9 @@ export function installGuestPopups(): void {
     else seen.delete(tab.id);
     for (const window of popups.get(tab.id) ?? []) {
       if (!held.has(window)) continue;
-      if (shows === true) window.show();
-      else window.hide();
+      if (shows === true) {
+        if (!asksPasskey(window.webContents)) window.show();
+      } else window.hide();
     }
   });
 }
