@@ -25,8 +25,8 @@ pub(crate) use asks::{board_notice, bring_back, built_goes, relay, tell_lead, to
 pub(crate) use busy::at_work;
 use busy::busy_in;
 pub use busy::{busy, owes};
-pub(crate) use family::git;
 pub use family::{below_ids, delete, outside, tree};
+pub(crate) use family::{git, settle_starts};
 pub(crate) use make::{begin, ours};
 pub(crate) use result::{board_unsent, board_word, hands_on};
 pub use result::{
