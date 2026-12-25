@@ -23,9 +23,7 @@ import {
   type SerializedTextNode,
   TextNode,
 } from "lexical";
-import { type RefObject, useEffect } from "react";
-
-import { registerCodeBoxes } from "./code-box";
+import { useEffect } from "react";
 
 /** A web address in the composer's text, drawn in link blue; it stays its own text in what's sent. */
 export class UrlNode extends TextNode {
@@ -75,10 +73,9 @@ const $caretItem = () => {
  * Drawn lists and links [D295]: `- `, `* ` or `1. ` and Space at a line's start starts a
  * bulleted or numbered list (the note's own list nodes); ⇧⏎ in one adds an item, in an empty one ends the
  * list (⏎ sends); Backspace at an item's start makes it text again; Tab and ⇧Tab nest it and bring it back. The field reads as
- * Markdown (field.tsx). A URL pasted over selected text makes `[text](url)`; a web address shows in link blue, and
- * inline code in its box (code-box.ts).
+ * Markdown (field.tsx). A URL pasted over selected text makes `[text](url)`; a web address shows in link blue.
  */
-export function MarkdownKeys({ mode }: { mode: RefObject<boolean> }) {
+export function MarkdownKeys() {
   const [editor] = useLexicalComposerContext();
   // Text typed after an address that extends it joins it here, before useLexicalTextEntity's own merge (transforms run in
   // the order registered), which leaves the caret at the address's old end so typed "example.com" read "exampleom.c".
@@ -102,7 +99,6 @@ export function MarkdownKeys({ mode }: { mode: RefObject<boolean> }) {
     [editor],
   );
   useLexicalTextEntity(urlIn, UrlNode, toUrl);
-  useEffect(() => registerCodeBoxes(editor, mode), [editor, mode]);
   useEffect(
     () =>
       mergeRegister(

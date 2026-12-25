@@ -1,4 +1,10 @@
-import { $createTextNode, $getRoot, $getSelection, $isLineBreakNode, $isRangeSelection, $isTextNode, type EditorConfig, type LexicalEditor, type PointType, RootNode, type SerializedTextNode, TextNode } from "lexical";
+import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { mergeRegister } from "@lexical/utils";
+import {
+  $createTextNode, $getRoot, $getSelection, $isLineBreakNode, $isRangeSelection, $isTextNode, type EditorConfig, HISTORIC_TAG,
+  HISTORY_MERGE_TAG, type LexicalEditor, type PointType, RootNode, type SerializedTextNode, TextNode,
+} from "lexical";
+import { useEffect } from "react";
 
 import { fenceWalk } from "../../../../shared/markdown";
 import { $lines } from "./command-chips";
@@ -62,11 +68,11 @@ function $redraw(run: TextNode[], text: string, spans: Span[]) {
   }
 }
 
-/** Keeps every line's boxes on its code: the root's transform runs last in each update that changed anything. A shell command (`mode`) has none. */
-export const registerCodeBoxes = (editor: LexicalEditor, mode: { current: boolean }) =>
+/** Keeps every line's boxes on its code: the root's transform runs last in each update that changed anything. A `plain` field has none, and one pasted in is text again. */
+const registerCodeBoxes = (editor: LexicalEditor, plain: boolean) =>
   editor.registerNodeTransform(RootNode, () => {
     // An accent or a word still being composed would be cut off; its end runs this again.
-    if (mode.current || editor.isComposing()) return;
+    if (editor.isComposing()) return;
     const codeAt = fenceWalk();
     for (const block of $lines($getRoot())) {
       // Pasted lines share a block, with line breaks between them. A chip or a line break ends a run.
@@ -85,7 +91,7 @@ export const registerCodeBoxes = (editor: LexicalEditor, mode: { current: boolea
       const fenced = lines.map((line) => codeAt(line) !== null);
       for (const { line, nodes } of runs) {
         const text = nodes.map((node) => node.getTextContent()).join("");
-        const spans = fenced[line] ? [] : codeIn(text);
+        const spans = plain || fenced[line] ? [] : codeIn(text);
         const drawn: Span[] = [];
         let at = 0;
         for (const node of nodes) {
@@ -97,3 +103,19 @@ export const registerCodeBoxes = (editor: LexicalEditor, mode: { current: boolea
       }
     }
   });
+
+export function CodeBoxes({ plain }: { plain: boolean }) {
+  const [editor] = useLexicalComposerContext();
+  useEffect(
+    () =>
+      mergeRegister(
+        registerCodeBoxes(editor, plain),
+        // Undo and redo put back a state as it was drawn, which may be from the other mode, and run no transform on the root.
+        editor.registerUpdateListener(({ tags }) => {
+          if (tags.has(HISTORIC_TAG)) editor.update(() => $getRoot().markDirty(), { tag: HISTORY_MERGE_TAG });
+        }),
+      ),
+    [editor, plain],
+  );
+  return null;
+}

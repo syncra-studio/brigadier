@@ -23,7 +23,7 @@ import { type AttachFn, copyChips, NAMESPACE, pasteAttachments, pasteChips } fro
 import { type Attachment, AttachmentsContext, ChipNumbers } from "./attachments";
 import { $insertChip, $insertWords, $isChipNode, ChipContext, ChipNode, type OpenKind } from "./chip";
 import { type Chip, type Draft, EMPTY_DRAFT, isEmpty, plainText } from "./draft";
-import { CodeNode } from "./code-box";
+import { CodeBoxes, CodeNode } from "./code-box";
 import { CommandChips } from "./command-chips";
 import { asShell, asWords, bare, isShell } from "../../../../shared/shell";
 import { registerArrowKeys } from "./arrow-keys";
@@ -275,7 +275,8 @@ export function ComposerField({
         />
       </div>
       <HistoryPlugin />
-      {size === "line" ? <OneLine /> : !bang && <MarkdownKeys mode={mode} />}
+      {size === "line" ? <OneLine /> : !bang && <MarkdownKeys />}
+      <CodeBoxes plain={size === "line" || bang} />
       <Keys {...props} size={size} onChange={onChange} mode={mode} setMode={setMode} />
       {mentions && !bang && <StepMenu char="@" mentions={mentions} commands={commands} />}
       {commands && !bang && <StepMenu char="/" commands={commands} />}
