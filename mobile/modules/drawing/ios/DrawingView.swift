@@ -5,18 +5,21 @@ import WebKit
 enum Pages {
     private static let few = 3
     private static let most = 6
-    private static let views = NSHashTable<DrawingView>.weakObjects()
+    /// Designs with no place on screen now, whole as the user left them, oldest first: two rounds of three.
+    private static let parkedMost = 6
+    private static var parked: [DrawingPage] = []
+    private static let places = NSHashTable<DrawingView>.weakObjects()
     private static var timer: Timer?
     /// An empty one, already started, for the next page: WebKit takes a second or more to start one. It counts as alive.
     private static var spare: WKWebView?
 
     static func take() -> WKWebView? {
         defer { spare = nil }
-        return spare ?? DrawingView.sealed()
+        return spare ?? DrawingPage.sealed()
     }
 
     static func warm() {
-        guard spare == nil, let web = DrawingView.sealed() else { return }
+        guard spare == nil, let web = DrawingPage.sealed() else { return }
         // Behind all of the app: its first moment on screen takes a while too.
         web.frame.size = CGSize(width: 1, height: 1)
         UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.insertSubview(web, at: 0)
@@ -30,11 +33,35 @@ enum Pages {
         spare = nil
     }
 
+    /// Keeps a page that has opened for the next place of its design; any other ends.
+    static func park(_ page: DrawingPage) {
+        guard page.opened, !page.share.isEmpty else { return page.end() }
+        page.host = nil
+        page.removeFromSuperview()
+        parked.append(page)
+    }
+
+    /// Once those that only moved have their next place.
+    private static func trim() {
+        while parked.count > parkedMost { parked.removeFirst().end() }
+    }
+
+    static func parked(_ share: String) -> DrawingPage? {
+        guard !share.isEmpty, let at = parked.firstIndex(where: { $0.share == share }) else { return nil }
+        return parked.remove(at: at)
+    }
+
+    static func forget(_ page: DrawingPage) { parked.removeAll { $0 === page } }
+
+    static func clear() {
+        parked.forEach { $0.end() }
+        parked = []
+    }
+
     static func add(_ view: DrawingView) {
-        views.add(view)
-        DrawingView.build()
-        // Not at the next tick: it has its size once this pass is done.
-        DispatchQueue.main.async { settle() }
+        places.add(view)
+        DrawingPage.build()
+        soon()
         guard timer == nil else { return }
         let next = Timer(timeInterval: 0.2, repeats: true) { _ in settle() }
         // Also while the thread scrolls.
@@ -42,39 +69,210 @@ enum Pages {
         timer = next
     }
 
+    /// Not at the next tick, nor now: a view has its size once this pass is done.
+    static func soon() { DispatchQueue.main.async { settle() } }
+
     static func settle() {
-        let shown = views.allObjects.filter { $0.window != nil }
+        let shown = places.allObjects.filter { $0.window != nil }
+        // First, or the next place of its design would load it anew.
+        for view in places.allObjects where view.window == nil { view.leave() }
         if shown.isEmpty {
             timer?.invalidate()
             timer = nil
+            trim()
             return warm()
         }
         guard UIApplication.shared.applicationState != .background else { return }
         // Those to be seen come before the ones waiting beside them, and a sheet's before what it covers.
         let near = shown.map { (view: $0, away: $0.away, rank: ($0.shown ? 0 : 1, -$0.sheets, $0.away.middle)) }.filter { $0.away.gap <= ($0.view.alive ? 1.5 : 1) }.sorted { $0.rank < $1.rank }
-        let keep = near.enumerated().filter { $0.offset < few || ($0.offset < most && $0.element.away.gap == 0) }.map(\.element.view)
+        // A design in several places has one page, in the first of them.
+        var had = Set<String>()
+        let first = near.filter { $0.view.share.isEmpty || had.insert($0.view.share).inserted }
+        let keep = first.enumerated().filter { $0.offset < few || ($0.offset < most && $0.element.away.gap == 0) }.map(\.element.view)
         // The far ones go first, so no more than these are ever alive.
-        for view in shown where !keep.contains(view) { view.drop() }
+        for view in shown where !keep.contains(view) { view.leave() }
         for view in keep { view.load() }
+        trim()
+        // One played covers all the rest.
+        let played = keep.contains { $0.whole && $0.shown }
+        for view in keep { view.rest(!view.seen || (played && !view.whole)) }
         // Once those have started, or it would slow them.
         if keep.count == most { cool() } else if !keep.contains(where: \.starting) { warm() }
     }
 }
 
-/// One page an agent drew. It has no network, no store, no other page to go to and no file to open; what it says comes
-/// from a script in a world of its own, which the page can't reach. JS checks every word of it (app/shared/draw.ts). A
-/// mockup's `design` may load over https, from no address of this phone or its network (app/shared/design.ts).
-final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIScrollViewDelegate {
+/// A place for a page in the app. The page itself (`DrawingPage`) can move on to another place of the same design.
+final class DrawingView: ExpoView {
     let onSaid = EventDispatcher()
     let onField = EventDispatcher()
     let onSide = EventDispatcher()
+    let onPull = EventDispatcher()
     let onSilent = EventDispatcher()
     var page = ""
     var kept = ""
     /// A mockup design's address after its `#` (app/shared/design.ts): empty for a drawing.
     var design = ""
+    /// The places of one design have the same: they share its page. Empty for a drawing, which ends with its place.
+    var share = ""
     /// Not one that only waits, out of sight, beside the one shown.
-    var shown = true
+    var shown = true { didSet { if shown != oldValue { Pages.soon() } } }
+    /// Played: it has the whole screen, and scrolls in itself.
+    var whole = false
+
+    private var inner: DrawingPage?
+    /// How its page looked as it left or fell asleep, till it's back.
+    private var still: UIView?
+    private var deaths = 0
+
+    var alive: Bool { inner != nil }
+    var starting: Bool { inner?.starting ?? true }
+
+    /// In screen heights: how far it is off the screen, and its middle from the screen's.
+    var away: (gap: CGFloat, middle: CGFloat) {
+        guard let window, window.bounds.height > 0 else { return (.infinity, .infinity) }
+        let at = convert(bounds, to: window)
+        let high = window.bounds.height
+        return (max(0, -at.maxY, at.minY - high) / high, abs(at.midY - high / 2) / high)
+    }
+
+    /// Whether any of it shows: not scrolled out of a list or off the screen.
+    var seen: Bool {
+        var (at, view): (CGRect, UIView) = (bounds, self)
+        while let up = view.superview {
+            at = view.convert(at, to: up)
+            if up.clipsToBounds || up is UIWindow { at = at.intersection(up.bounds) }
+            if at.isEmpty { return false }
+            view = up
+        }
+        return true
+    }
+
+    /// How many sheets up it is: 0 in the thread.
+    var sheets: Int {
+        var (depth, found) = (0, 0)
+        var up = window?.rootViewController?.presentedViewController
+        while let sheet = up {
+            depth += 1
+            if isDescendant(of: sheet.view) { found = depth }
+            up = sheet.presentedViewController
+        }
+        return found
+    }
+
+    /// The last moment its page is still drawn: the next place shows this till the page has painted there.
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        guard newWindow == nil, window != nil, let inner, inner.opened, inner.superview != nil, !whole, seen else { return }
+        inner.left = inner.snapshotView(afterScreenUpdates: false)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { return Pages.add(self) }
+        // Not at once: it may only be moved, as a screen does with it when it has slid in. Held till then, for its page to go on.
+        DispatchQueue.main.async {
+            Pages.settle()
+            _ = self
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // In this same pass, so one that's back never shows without its page.
+        if inner == nil, shown, window != nil, bounds.width > 0, let back = Pages.parked(share) { put(back) }
+        inner?.frame = bounds
+    }
+
+    func load() {
+        guard inner == nil, bounds.width > 0 else { return }
+        if let back = Pages.parked(share) { return put(back) }
+        guard !page.isEmpty, let new = DrawingPage(self) else { return }
+        inner = new
+        insertSubview(new, at: 0)
+    }
+
+    private func put(_ back: DrawingPage) {
+        inner = back
+        kept = back.kept
+        back.frame = bounds
+        insertSubview(back, at: 0)
+        // Of another width it would show the page laid out in another way.
+        if still == nil, !whole, let left = back.left, left.bounds.width == bounds.width {
+            still = left
+            addSubview(left)
+        }
+        back.left = nil
+        back.move(to: self)
+        wake()
+    }
+
+    /// Back in the window WebKit takes a few frames to paint it: how it looked stays over it till then.
+    private func wake() {
+        guard still != nil, let inner else { return }
+        inner.painted { [weak self, weak inner] in if let self, self.inner === inner { self.awake() } }
+    }
+
+    /// Its page goes on to the next place of its design, or ends.
+    func leave() {
+        guard let inner else { return }
+        if window != nil, !share.isEmpty, inner.opened, seen { freeze() }
+        self.inner = nil
+        Pages.park(inner)
+    }
+
+    /// Off the window WebKit tells a page it's hidden, which stops its animations.
+    func rest(_ on: Bool) {
+        guard let inner, !share.isEmpty, inner.opened, !inner.starting, on == (inner.superview != nil) else { return }
+        if on {
+            freeze()
+            inner.removeFromSuperview()
+        } else {
+            inner.frame = bounds
+            insertSubview(inner, at: 0)
+            wake()
+        }
+    }
+
+    private func freeze() {
+        guard let inner, inner.superview != nil, let now = inner.snapshotView(afterScreenUpdates: false) else { return }
+        still?.removeFromSuperview()
+        still = now
+        addSubview(now)
+    }
+
+    /// Its page has painted.
+    func awake() {
+        still?.removeFromSuperview()
+        still = nil
+    }
+
+    /// iOS took its memory: it loads again when it's near. One that keeps dying in front of the user has failed.
+    func died() {
+        inner = nil
+        guard UIApplication.shared.applicationState == .active else { return }
+        deaths += 1
+        if deaths > 2 { onSilent() }
+    }
+
+    func tell(_ message: String) { inner?.tell(message) }
+}
+
+/// One page an agent drew. It has no network, no store, no other page to go to and no file to open; what it says comes
+/// from a script in a world of its own, which the page can't reach. JS checks every word of it (app/shared/draw.ts). A
+/// mockup's `design` may load over https, from no address of this phone or its network (app/shared/design.ts).
+final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIScrollViewDelegate {
+    /// None while it's parked.
+    weak var host: DrawingView?
+    let share: String
+    private(set) var kept: String
+    private let design: String
+    private var whole = false
+    /// The last of each kind it said that its next place has to hear.
+    private var last: [String: String] = [:]
+    /// How it looked as it was parked.
+    var left: UIView?
+    private var failed = false
+    private var pulls = false
 
     private var web: WKWebView?
     private var wide: NSKeyValueObservation?
@@ -84,7 +282,6 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     private var waiting: ((Any?, String?) -> Void)?
     private var silence: Timer?
     private var ready = Date.distantFuture
-    private var deaths = 0
 
     private static let world = WKContentWorld.world(name: "brigadier")
     private static let store = WKWebsiteDataStore.nonPersistent()
@@ -98,6 +295,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     static func build() {
         guard wall == nil else { return }
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in Pages.clear() }
         compile("drawing", ["^https?:", "^wss?:", "^ftps?:"]) {
             wall = $0
             Pages.settle()
@@ -128,64 +326,87 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         return WKWebView(frame: .zero, configuration: config)
     }
 
-    var alive: Bool { web != nil }
     /// Till a second after it says it's ready: it's still drawing itself.
     var starting: Bool { ready.timeIntervalSinceNow > -1 }
-
-    /// In screen heights: how far it is off the screen, and its middle from the screen's.
-    var away: (gap: CGFloat, middle: CGFloat) {
-        guard let window, window.bounds.height > 0 else { return (.infinity, .infinity) }
-        let at = convert(bounds, to: window)
-        let high = window.bounds.height
-        return (max(0, -at.maxY, at.minY - high) / high, abs(at.midY - high / 2) / high)
-    }
-
-    /// How many sheets up it is: 0 in the thread.
-    var sheets: Int {
-        var (depth, found) = (0, 0)
-        var up = window?.rootViewController?.presentedViewController
-        while let sheet = up {
-            depth += 1
-            if isDescendant(of: sheet.view) { found = depth }
-            up = sheet.presentedViewController
-        }
-        return found
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil { return Pages.add(self) }
-        // Its web view holds this view, so one off the window lets go of it here; not one that's only being moved, as a
-        // screen does with it when it has slid in.
-        DispatchQueue.main.async { if self.window == nil { self.drop() } }
-    }
+    /// Works, so it's worth keeping.
+    var opened: Bool { ready != .distantFuture && !failed }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         web?.frame = bounds
     }
 
-    func drop() {
+    /// A height it told in another place isn't told again: said here too, once the page has had time to tell a new one.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.window != nil, let said = self.last["size"] else { return }
+            self.host?.onSaid(["said": said])
+        }
+    }
+
+    func end() {
         guard let web else { return }
         self.web = nil
         wide = nil
-        if web.scrollView.isScrollEnabled { onSide(["x": 0, "width": 0]) }
+        if web.scrollView.isScrollEnabled { host?.onSide(["x": 0, "width": 0]) }
         silence?.invalidate()
         web.navigationDelegate = nil
         web.uiDelegate = nil
         web.scrollView.delegate = nil
         web.configuration.userContentController.removeAllUserScripts()
         web.configuration.userContentController.removeAllScriptMessageHandlers()
-        web.removeFromSuperview()
+        removeFromSuperview()
         waiting?(nil, "gone")
         waiting = nil
         outbox = []
     }
 
-    func load() {
+    func painted(_ then: @escaping () -> Void) { web?.takeSnapshot(with: nil) { _, _ in then() } }
+
+    /// To another place, which hears what it said last as if it had opened there.
+    func move(to host: DrawingView) {
+        self.host = host
+        fit()
+        for type in ["ready", "size", "state"] { if let said = last[type] { host.onSaid(["said": said, "back": true]) } }
+    }
+
+    /// Played, it scrolls in itself; anywhere else only sideways, one made for wider screens.
+    private func fit() {
+        guard let scroll = web?.scrollView else { return }
+        whole = host?.whole ?? false
+        scroll.alwaysBounceVertical = whole
+        scroll.showsVerticalScrollIndicator = whole
+        scroll.scrollsToTop = whole
+        scroll.contentInsetAdjustmentBehavior = whole ? .always : .never
+        if !whole { scroll.contentOffset = .zero }
+        sides()
+    }
+
+    private func sides() {
+        guard !design.isEmpty, let scroll = web?.scrollView else { return }
+        let width = scroll.contentSize.width
+        let goes = width > bounds.width + 1
+        if whole { return scroll.isScrollEnabled = true }
+        guard goes || scroll.isScrollEnabled else { return }
+        scroll.isScrollEnabled = goes
+        host?.onSide(["x": goes ? max(0, scroll.contentOffset.x) : 0, "width": goes ? width : 0])
+    }
+
+    init?(_ host: DrawingView) {
+        (share, kept, design) = (host.share, host.kept, host.design)
+        super.init(frame: host.bounds)
+        self.host = host
+        guard open(host.page) else { return nil }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private func open(_ page: String) -> Bool {
         let isDesign = !design.isEmpty
         // The spare is sealed as a drawing's.
-        guard web == nil, !page.isEmpty, bounds.width > 0, let web = isDesign ? Self.sealed(design: true) : Pages.take() else { return }
+        guard let web = isDesign ? Self.sealed(design: true) : Pages.take() else { return false }
         let scripts = web.configuration.userContentController
         scripts.addScriptMessageHandler(self, contentWorld: Self.world, name: "app")
         if isDesign { scripts.addUserScript(WKUserScript(source: Self.designSide, injectionTime: .atDocumentStart, forMainFrameOnly: false)) }
@@ -216,25 +437,19 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         web.scrollView.isScrollEnabled = false
         if isDesign {
             web.scrollView.isDirectionalLockEnabled = true
-            web.scrollView.showsVerticalScrollIndicator = false
-            wide = web.scrollView.observe(\.contentSize) { [weak self] scroll, _ in
-                guard let self else { return }
-                let width = scroll.contentSize.width
-                let goes = width > self.bounds.width + 1
-                guard goes || scroll.isScrollEnabled else { return }
-                scroll.isScrollEnabled = goes
-                self.onSide(["x": goes ? max(0, scroll.contentOffset.x) : 0, "width": goes ? width : 0])
-            }
+            wide = web.scrollView.observe(\.contentSize) { [weak self] _, _ in self?.sides() }
         }
         web.scrollView.scrollsToTop = false
         web.scrollView.delegate = self
         addSubview(web)
         self.web = web
+        fit()
         opening = true
         ready = .distantFuture
         listen()
         // An address of its own that leads nowhere: with none, WebKit hides what the page's errors say.
         web.loadHTMLString(page, baseURL: URL(string: "drawing://\(UUID().uuidString)/\(isDesign ? "#\(design)" : "")"))
+        return true
     }
 
     /// The page has 10 seconds to say it started, a design 30, as it loads from the web; an app that isn't in front gives
@@ -243,7 +458,7 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         silence?.invalidate()
         silence = Timer.scheduledTimer(withTimeInterval: design.isEmpty ? 10 : 30, repeats: false) { [weak self] _ in
             guard let self, self.web != nil else { return }
-            if UIApplication.shared.applicationState == .active { self.onSilent() } else { self.listen() }
+            if UIApplication.shared.applicationState == .active { self.host?.onSilent() } else { self.listen() }
         }
     }
 
@@ -270,16 +485,23 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
         }
         replyHandler(nil, nil)
         if let said = body["said"] as? String {
-            if body["type"] as? String == "ready" {
+            let type = body["type"] as? String ?? ""
+            // One that threw before it was ready is blank as often as not.
+            if type == "error", ready == .distantFuture { failed = true }
+            if ["ready", "size", "state"].contains(type) { last[type] = said }
+            if type == "ready" {
                 silence?.invalidate()
                 ready = Date()
                 // Once it has painted: shown sooner, it covers its picture with a blank page.
-                if let web, web.alpha == 0 { web.takeSnapshot(with: nil) { _, _ in web.alpha = 1 } }
+                if let web, web.alpha == 0 { painted { [weak self] in
+                    web.alpha = 1
+                    self?.host?.awake()
+                } }
             }
-            if let state = body["state"] as? String, state.utf8.count <= (design.isEmpty ? 16 : 512) * 1024 { kept = state }
-            onSaid(["said": said])
+            if let state = body["state"] as? String, state.utf8.count <= (design.isEmpty ? 16 : 512) * 1024 { kept = state; host?.kept = state }
+            host?.onSaid(["said": said])
         } else if let top = body["top"] as? Double, let height = body["height"] as? Double {
-            onField(["top": top, "height": height])
+            host?.onField(["top": top, "height": height])
         }
     }
 
@@ -361,11 +583,9 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        drop()
-        // iOS took its memory: it loads again when it's near. One that keeps dying in front of the user has failed.
-        guard UIApplication.shared.applicationState == .active else { return }
-        deaths += 1
-        if deaths > 2 { onSilent() }
+        Pages.forget(self)
+        end()
+        host?.died()
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
@@ -379,9 +599,17 @@ final class DrawingView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptM
 
     /// WebKit moves the page to a field it covers with the keyboard; the thread does that here.
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard !whole else { return }
         let x = scrollView.isScrollEnabled ? scrollView.contentOffset.x : 0
         if scrollView.contentOffset != CGPoint(x: x, y: 0) { scrollView.contentOffset = CGPoint(x: x, y: 0) }
-        if scrollView.isScrollEnabled { onSide(["x": max(0, x), "width": scrollView.contentSize.width]) }
+        if scrollView.isScrollEnabled { host?.onSide(["x": max(0, x), "width": scrollView.contentSize.width]) }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { pulls = whole && scrollView.contentOffset.y <= 0 }
+
+    /// Pulled down from its top, far enough to mean it.
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if pulls, scrollView.contentOffset.y < -80 { host?.onPull() }
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { nil }

@@ -6,7 +6,8 @@ import type { SharedValue } from "react-native-reanimated";
 import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
 import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import { haptic } from "./haptics";
-import { Check, ChevronDown } from "../../app/ui/src/icons";
+import { Check, ChevronDown, SidebarSpinner } from "../../app/ui/src/icons";
+import { Spin } from "./compose/motion";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { sliderText, snapSlider, stepSlider, type SliderRange } from "../../app/shared/slider";
 import { StateDot } from "./StateDot";
@@ -51,7 +52,9 @@ export function Slider({ label, unit, range, disabled, onChange }: {
   );
 }
 
-type Option<V> = { value: V; label: string; hint?: string };
+type Option<V> = { value: V; label: string; hint?: string; /** Work goes on there: a small spinner, and these words for VoiceOver. */ busy?: string };
+const spoken = ({ label, hint, busy }: Option<string>) => [label, hint, busy].filter(Boolean).join(", ");
+const Busy = () => <Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin>;
 
 /** select.tsx: a capsule trigger (the value and a ⌄) opening menu.tsx's surface under it, the picked row checked. */
 export function Select<V extends string>({ label, value, options, disabled, onChange }: { label: string; value: V; options: readonly Option<V>[]; disabled?: boolean; onChange: (value: V) => void }) {
@@ -59,10 +62,12 @@ export function Select<V extends string>({ label, value, options, disabled, onCh
   const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const open = () => (haptic.soft(), trigger.current?.measureInWindow((x, y, w, h) => setAt({ x, y, w, h })));
   const shown = options.find((each) => each.value === value)?.label ?? value;
+  const busy = options.find((each) => each.busy)?.busy;
   return (
     <>
-      <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: shown }} disabled={disabled} onPress={open} style={({ pressed }) => [k.trigger, (pressed || at) && k.triggerOpen, disabled && { opacity: opacity.disabled }]}>
+      <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: spoken({ value, label: shown, busy }) }} disabled={disabled} onPress={open} style={({ pressed }) => [k.trigger, (pressed || at) && k.triggerOpen, disabled && { opacity: opacity.disabled }]}>
         <Text style={k.value} numberOfLines={1}>{shown}</Text>
+        {busy ? <Busy /> : null}
         <ChevronDown width={14} height={14} color={color.mutedForeground} />
       </Pressable>
       {at ? <Menu anchor={at} options={options} value={value} onClose={() => setAt(null)} onPick={(picked) => (setAt(null), picked !== value && (haptic.select(), onChange(picked)))} /> : null}
@@ -84,11 +89,12 @@ export function Menu<V extends string>({ anchor, options, value, onClose, onPick
       <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
       <Animated.View accessibilityRole="menu" style={[k.surface, { left, opacity: shown, transform: [{ scale: shown.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] }, up ? { bottom: height - anchor.y + space(1.5) } : { top: below }, { width: w }]}>
         {options.map((each) => (
-          <Pressable key={each.value} accessibilityRole="menuitem" accessibilityState={{ checked: each.value === value }} onPress={() => onPick(each.value)} style={({ pressed }) => [k.item, pressed && k.itemOn]}>
+          <Pressable key={each.value} accessibilityRole="menuitem" accessibilityLabel={spoken(each)} accessibilityState={{ checked: each.value === value }} onPress={() => onPick(each.value)} style={({ pressed }) => [k.item, pressed && k.itemOn]}>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={k.itemText}>{each.label}</Text>
               {each.hint ? <Text style={k.hint}>{each.hint}</Text> : null}
             </View>
+            {each.busy ? <Busy /> : null}
             <View style={k.mark}>{each.value === value ? <Check width={16} height={16} color={color.foreground} /> : null}</View>
           </Pressable>
         ))}
@@ -107,12 +113,14 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
           <Pressable
             key={each.value}
             accessibilityRole="radio"
+            accessibilityLabel={spoken(each)}
             accessibilityState={{ checked: on, disabled }}
             disabled={disabled}
             onPress={() => !on && (haptic.select(), onChange(each.value))}
             style={({ pressed }) => [k.segment, on ? k.segmentOn : pressed && k.segmentPressed]}
           >
             <Text style={[k.segmentText, on && k.segmentTextOn]} numberOfLines={1}>{each.label}</Text>
+            {each.busy ? <Busy /> : null}
           </Pressable>
         );
       })}
@@ -308,7 +316,7 @@ const k = StyleSheet.create({
   hint: { fontSize: 13, color: color.mutedForeground },
   mark: { width: 36, alignItems: "center" },
   segments: { flexDirection: "row", alignSelf: "stretch", gap: 2, padding: 3, borderRadius: radius.capsule, backgroundColor: color.fillSubtle },
-  segment: { flex: 1, height: 34, alignItems: "center", justifyContent: "center", paddingHorizontal: space(2.5), borderRadius: radius.capsule },
+  segment: { flex: 1, flexDirection: "row", gap: space(1.5), height: 34, alignItems: "center", justifyContent: "center", paddingHorizontal: space(2.5), borderRadius: radius.capsule },
   segmentOn: { backgroundColor: color.fillHover },
   segmentPressed: { backgroundColor: color.fill },
   segmentText: { fontSize: 14, fontWeight: fontWeight.medium, color: color.mutedForeground },
