@@ -165,9 +165,10 @@ the console and the network requests, in tabs of their own behind yours that nev
 you browse in, while you watch, stop them, take over, or drive their tabs from your phone. [Browser and Vault](https://brigadier.sh/docs/browser)
 
 - **Live browser import without quitting.** Safely import cookies, history, bookmarks and saved passwords
-  from Safari (live and ZIP exports), Firefox, Chrome, Arc, Brave, Edge, Vivaldi, Opera and other Chromium
-  browsers while they stay open. Each profile stays its own profile. (Current Chrome on Windows locks its
-  cookies to itself, so an import from it brings few or none.)
+  from Chrome, Arc, Brave, Edge, Vivaldi, Opera and other Chromium browsers while they stay open. Firefox
+  brings all but its passwords, which you can export to a CSV and import into the Vault. Safari brings its
+  cookies, and its ZIP export adds history, bookmarks and passwords. Each profile stays its own profile.
+  (Current Chrome on Windows locks its cookies to itself, so an import from it brings few or none.)
 - From Chromium browsers the import also brings the tokens single-page apps keep outside cookies (Local
   Storage and IndexedDB), so sign-ins that renew from them hold.
 - **Brigadier Vault (encrypted local credential vault).** AES-256-GCM local vault (`vault.enc`) sealed by
