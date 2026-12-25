@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
-/// Unused this long, a device Brigadier booted shuts down.
+/// Unused this long, and no chat of it at work, the user's shuts down.
 const IDLE: Duration = Duration::from_secs(25 * 60);
-/// An agent's shuts down this long after its chat's work ended.
+/// An agent's shuts down after this long.
 const DONE: Duration = Duration::from_secs(5 * 60);
 
 /// One agent's boot is counted and recorded at a time, so two can't both pass the cap.
@@ -209,7 +209,7 @@ fn used(data: &Path, udid: &str) -> bool {
         || (live::watched(udid) && is_theirs(data, udid))
 }
 
-/// Whether `udid` shuts down now: unused for `IDLE`, or an agent's whose work ended `DONE` ago.
+/// Whether `udid` shuts down now: its last use and its chat's work ended `DONE` ago, the user's `IDLE`.
 fn due(data: &Path, udid: &str) -> bool {
     let now = Instant::now();
     let (used, work) = (used(data, udid), at_work(data, udid).is_some());
@@ -227,7 +227,11 @@ fn due(data: &Path, udid: &str) -> bool {
         }
         *seen
     };
-    seen.used.elapsed() >= IDLE || (seen.worked.elapsed() >= DONE && !is_theirs(data, udid))
+    seen.worked.elapsed()
+        >= match is_theirs(data, udid) {
+            true => IDLE,
+            false => DONE,
+        }
 }
 
 /// Each minute: of `all`, those Brigadier booted (`mine`) that are `due` shut down.

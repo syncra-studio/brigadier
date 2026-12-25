@@ -49,6 +49,9 @@ const dragging = new WeakSet<BrowserWindow>();
 type Shape = { ratio: number; extraW: number; extraH: number; x: number; y: number; zoomed?: boolean; turn?: number };
 const shapes = new WeakMap<BrowserWindow, Shape>();
 const holds = new WeakMap<BrowserWindow, { left: boolean; top: boolean; across: boolean }>();
+// Where the app last put each window, or heard it was: anywhere else, the user moved it.
+const placed = new WeakMap<BrowserWindow, { x: number; y: number }>();
+const putAt = (window: BrowserWindow, to: Electron.Rectangle) => (placed.set(window, to), window.setBounds(to));
 // A PiP's margin from its display's edges, placed at a corner.
 const MARGIN = 24;
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
@@ -103,6 +106,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
   });
   deviceWindows.set(device, window);
   sessionOf.set(window, session ?? "");
+  placed.set(window, window.getBounds());
   if (pip) {
     pips.add(window);
     // On every Space and over the app's own full-screen window, as a PiP floats. Without skipTransformProcessType,
@@ -127,8 +131,11 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, session, pip, corner }
   const tell = (): void => {
     if (dragging.has(window)) return;
     const b = window.getBounds();
+    const at = placed.get(window);
+    const moved = at?.x !== b.x || at.y !== b.y;
+    placed.set(window, b);
     const device = own();
-    if (device !== undefined) toldOf(window)?.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height }, pips.has(window));
+    if (device !== undefined) toldOf(window)?.send("device-window", "bounds", device, sessionOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height, moved }, pips.has(window));
   };
   window.on("moved", tell);
   window.on("resized", () => (holds.delete(window), tell()));
@@ -213,7 +220,7 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
     shapes.set(window, { ...shape, ratio: 1 / ratio, turn: set.turned });
     window.setMinimumSize(1, 1);
     const b = window.getBounds();
-    window.setBounds({ x: Math.max(area.x, Math.min(b.x, area.x + area.width - tw)), y: Math.max(area.y, Math.min(b.y, area.y + area.height - th)), width: tw, height: th });
+    putAt(window, { x: Math.max(area.x, Math.min(b.x, area.x + area.width - tw)), y: Math.max(area.y, Math.min(b.y, area.y + area.height - th)), width: tw, height: th });
   }
   if (set.through !== undefined && pips.has(window)) window.setIgnoreMouseEvents(set.through, { forward: true });
   if (set.move && pips.has(window)) {
@@ -245,7 +252,7 @@ function fit(window: BrowserWindow, set: { top?: boolean; aspect?: { ratio: numb
     if (size && !holds.has(window)) {
       // Kept on the screen as it grows.
       const b = window.getBounds();
-      window.setBounds({ x: Math.max(area.x, Math.min(b.x, area.x + area.width - size[0])), y: Math.max(area.y, Math.min(b.y, area.y + area.height - size[1])), width: size[0], height: size[1] });
+      putAt(window, { x: Math.max(area.x, Math.min(b.x, area.x + area.width - size[0])), y: Math.max(area.y, Math.min(b.y, area.y + area.height - size[1])), width: size[0], height: size[1] });
     }
   }
 }

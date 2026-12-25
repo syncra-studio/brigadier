@@ -75,8 +75,8 @@ function heardWindows(reply: Record<string, any>) {
 export const useEveryWindow = () =>
   useSyncExternalStore((listener) => (everyListeners.add(listener), () => void everyListeners.delete(listener)), () => every);
 
-/** A device window moved (`bounds`) or closed, kept in its own session's layout (`owner`). */
-export function windowHeard(device: string, owner: string, bounds?: Bounds) {
+/** A device window moved (`bounds`, `moved` if by the user) or closed, kept in its own session's layout (`owner`). */
+export function windowHeard(device: string, owner: string, bounds?: Bounds & { moved?: boolean }) {
   if (!every) return;
   if (!bounds && every[owner]) {
     every = { ...every, [owner]: { ...every[owner], windows: every[owner].windows.filter((each) => each.device !== device) } };

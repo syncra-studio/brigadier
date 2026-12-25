@@ -186,8 +186,8 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
         let n = |k: &str| b[k].as_i64().unwrap_or_default();
         if b.is_object() {
             let w = &mut views.windows[at];
-            // Its size alone is its page's fit.
-            if (w.x, w.y) != (n("x") as i32, n("y") as i32) {
+            // Not the app fitting it to its phone or the screen.
+            if b["moved"] == true {
                 super::warm::theirs(data, device);
             }
             (w.x, w.y, w.w, w.h) = (n("x") as i32, n("y") as i32, n("w") as u32, n("h") as u32);
