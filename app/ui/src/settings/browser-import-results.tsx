@@ -68,7 +68,7 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
     case "container":
       return `${some} belonged to a container in ${browser}, which Brigadier doesn't have. ${todo(browser)}`;
     case "browser_account":
-      return `${some} for your ${browser} account only works inside ${browser}, so it stayed there. Nothing to do.`;
+      return `${some} for your ${browser} account stayed there, because nothing else can use it. Nothing to do.`;
     case "note_unreadable":
       return `${counted(count, "note", "notes")} kept with a password couldn't be opened. The password itself came over.`;
     case "in_use":
