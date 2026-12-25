@@ -65,7 +65,7 @@ export function ChatDock({ chat, title, kept: [kept, setLook], source = threadSo
               />
             }
           >
-            {running ? <Spinner className="motion-safe:animate-spin" /> : <Chat />}
+            {running ? <span className="inline-flex motion-safe:animate-row-spin"><Spinner /></span> : <Chat />}
             {ready && <span aria-label="Unread response" className="absolute end-1 top-1 size-2 rounded-capsule bg-link" />}
           </TooltipTrigger>
           <TooltipContent side="left">Restore floating chat</TooltipContent>
@@ -106,7 +106,7 @@ export function ChatDock({ chat, title, kept: [kept, setLook], source = threadSo
             {actions}
           </span>
         )}
-        {running ? <Spinner aria-label="Running" className="size-icon-sm text-muted-foreground motion-safe:animate-spin" /> : ready && <span aria-label="Unread response" className="size-2 rounded-capsule bg-link" />}
+        {running ? <span className="inline-flex shrink-0 motion-safe:animate-row-spin"><Spinner aria-label="Running" className="size-icon-sm text-muted-foreground" /></span> : ready && <span aria-label="Unread response" className="size-2 rounded-capsule bg-link" />}
       </header>
       {look === "compact" && chat && (running || ready) && (
         <div className="relative mx-1.5 flex min-w-0 items-start gap-2">

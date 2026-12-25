@@ -114,7 +114,8 @@ export function Warning(props: IconProps) {
   );
 }
 
-// Brigadier's own busy glyph (from the old app): a faint ring with a quarter arc. Callers spin it.
+// Brigadier's own busy glyph (from the old app): a faint ring with a quarter arc. Callers spin it: one that stays up
+// turns as the sidebar's does (animate-row-spin) on a span around it, since Chromium turns an svg on the main thread.
 export function Spinner(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>

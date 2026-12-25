@@ -48,17 +48,40 @@ export function SeenImages({ pictures }: { pictures: NonNullable<Extract<Item, {
   );
 }
 
-type Looked = { name: string; url: string; size: Size; reveal?: () => void };
+/** `small`: what the strip draws. */
+type Looked = { name: string; url: string; small: string; size: Size; reveal?: () => void };
 /** Each picture the agent looked at once it can be drawn, null when it's gone; kept while the app runs, so a row scrolled back stands still. */
 const looked = new Map<string, Looked | null>();
 async function lookAt(owner: string, step: ToolStep): Promise<Looked | null> {
   const path = step.input.trim();
   const url = step.picture ? urlOf(owner, step.picture) : "";
   const size = url ? await drawable(url) : null;
-  if (size) return { name: fileName(path), url, size, reveal: path.startsWith("/") ? () => revealIn(owner, path) : undefined };
+  if (size) return { name: fileName(path), url, small: await smallOf(url, size), size, reveal: path.startsWith("/") ? () => revealIn(owner, path) : undefined };
   // Read before copies were kept, or by a path in its checkout.
   const found = await pictureOf(`${owner}\n${step.id}\n${path}`, owner, path, false).read;
-  return found.size && { name: found.name, url: found.url, size: found.size, reveal: found.at ? () => revealIn(owner, found.at!) : undefined };
+  return found.size && { name: found.name, url: found.url, small: await smallOf(found.url, found.size), size: found.size, reveal: found.at ? () => revealIn(owner, found.at!) : undefined };
+}
+/** A picture's small copy for the strip, the whole file where one can't be made: drawn from the file, a screenshot is decoded in full again each time its tab is shown. */
+async function smallOf(url: string, size: Size): Promise<string> {
+  const height = 80 * Math.max(2, Math.ceil(devicePixelRatio));
+  if (size.height <= height) return url;
+  try {
+    // The file as a blob is decoded off the main thread, an <img> on it; the app's scheme has no fetch.
+    const file = await new Promise<Blob>((done, failed) => {
+      const request = new XMLHttpRequest();
+      request.open("GET", url);
+      request.responseType = "blob";
+      request.onload = () => done(request.response);
+      request.onerror = failed;
+      request.send();
+    });
+    const bitmap = await createImageBitmap(file, { resizeHeight: height, resizeQuality: "medium" });
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext("bitmaprenderer")!.transferFromImageBitmap(bitmap);
+    return URL.createObjectURL(await canvas.convertToBlob());
+  } catch {
+    return url;
+  }
 }
 
 /** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small, the viewer stepping through all. One that's gone is only counted. */
@@ -98,7 +121,7 @@ export function SeenRow({ keep, members }: { keep: string; members: readonly Ite
             <ImagePreview key={image.id} {...image} gallery={{ images: shown, index }}>
               <ImageContextMenu image={image}>
                 <button type="button" data-step={image.id} aria-label={`Open image: ${image.name}`} className="block cursor-zoom-in overflow-hidden rounded-control focus-visible:focus-ring">
-                  <img src={image.url} alt={image.name} width={image.size.width} height={image.size.height} className="max-h-20 w-auto max-w-none" />
+                  <img src={image.small} alt={image.name} width={image.size.width} height={image.size.height} className="max-h-20 w-auto max-w-none" />
                 </button>
               </ImageContextMenu>
             </ImagePreview>
