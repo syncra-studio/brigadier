@@ -110,10 +110,31 @@ pub(super) fn program(word: &str, windows_paths: bool) -> String {
     }
 }
 
-/// `cmd /c ""C:\a b\x.exe" y"` with one quote less: cmd takes the outer two off, and the last, left,
-/// opens nothing.
+/// `cmd /c ""C:\a b\x.exe" y"` without its outer two quotes, as cmd reads it: the last is the first
+/// with nothing after it to open. Both or neither, so what follows is read as it was.
 pub(super) fn one_quote(line: &str) -> String {
-    line.replace("/c \"\"", "/c \"").replace("/C \"\"", "/C \"")
+    let (mut line, mut from) = (line.to_string(), 0);
+    while let Some(at) = line[from..].find("\"\"").map(|at| from + at) {
+        from = at + 1;
+        let flag = line[..at].trim_end();
+        let flag = flag.strip_suffix(['c', 'C', 'k', 'K', 'r', 'R']);
+        if !flag.is_some_and(|f| f.ends_with('/')) {
+            continue;
+        }
+        let mut open = false;
+        let last = line[from..].match_indices('"').find(|(i, _)| {
+            let next = line[from + i + 1..].chars().next();
+            let ends = next.is_none_or(|n| n.is_whitespace() || ";|&<>)".contains(n));
+            open = !open;
+            open && ends
+        });
+        if let Some((i, _)) = last {
+            line.remove(from + i);
+            line.remove(at);
+            from = at;
+        }
+    }
+    line
 }
 
 /// `env -S`'s words as env splits them: at spaces outside quotes, the quotes dropped; `;` and the

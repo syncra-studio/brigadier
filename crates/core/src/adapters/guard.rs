@@ -195,10 +195,8 @@ pub(crate) fn scan(
     depth: u8,
     windows_paths: bool,
 ) -> Option<String> {
-    let command = match windows_paths {
-        true => &line::one_quote(command),
-        false => command,
-    };
+    let unwrapped = windows_paths.then(|| line::one_quote(command));
+    let command = unwrapped.as_deref().unwrap_or(command);
     parts(command, windows_paths).into_iter().find_map(|words| {
         if let Some(why) = writes.and_then(|w| w("", words.clone().into_iter())) {
             return Some(why);
@@ -406,11 +404,12 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
                 words.push(std::mem::take(&mut word));
                 word.push(ch);
             }
-            // PowerShell's `$r = brigadier …`, spaced or not: what it keeps comes from that command.
+            // PowerShell's `$r = brigadier …`, spaced or not, runs it; `$r = "…"` only keeps the text.
             (None, '=')
                 if windows_paths
                     && words.len() + usize::from(!word.is_empty()) == 1
-                    && words.first().unwrap_or(&word).starts_with('$') =>
+                    && words.first().unwrap_or(&word).starts_with('$')
+                    && !matches!(c[i..].iter().find(|n| **n != ' '), Some('"' | '\'')) =>
             {
                 words.clear();
                 word.clear();
