@@ -153,7 +153,6 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   );
   return (
     <main data-slot="tabbed-main" className="relative flex min-h-0 flex-1">
-      {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}
       {/* The main card, the terminal panel under it, a gap between as beside the side. */}
       <div className={cx("relative flex min-h-0 min-w-0 flex-1 flex-col gap-2.5", expanded && "hidden")}>
         <ChatHost.Provider value={claim}>
@@ -212,6 +211,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
         <TerminalPanel owner={owner} archived={archived} />
       </div>
       <Side owner={owner} project={project} />
+      {/* Last, so its place above is on the page before it mounts: what it measures then is real, not zero. */}
+      {createPortal(<BoardSession.Provider value={hosted ? owner : ""}>{children}</BoardSession.Provider>, holder)}
     </main>
   );
 }

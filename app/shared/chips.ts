@@ -1,7 +1,7 @@
 // The chips a message takes from the side panel (a diff comment, a Fix or Resolve with agent) or a Browser tab (a
 // pick), for both apps [D58].
 
-import type { Board, BoardDesign } from "./mockup";
+import { type Board, type BoardDesign, framesOf } from "./mockup";
 import { store } from "./store";
 import { peek } from "./markdown";
 import { plural, sentAt } from "./words";
@@ -262,10 +262,16 @@ export type DesignPin = { n: number; x: number; y: number; text: string; chip?: 
 export function designPins(board: Board, design: BoardDesign, chips: readonly Chip[]): { pins: DesignPin[]; next: number } {
   const last = Math.max(0, ...[board, ...(board.more ?? [])].flatMap((each) => each.pins.map((pin) => pin.n)));
   const waiting = chips.filter((chip) => chip.kind === "design");
+  // A design being drawn has an id as a draft and one as shown: its comments are on either.
+  const named = (name: string) => name.toLowerCase() === design.name.toLowerCase();
+  const ids = [design.frame, ...framesOf(board).filter((each) => named(each.name)).map((each) => each.id)];
+  // One made on a draft that is gone goes by its name, as Rust has it.
+  const there = [board, ...(board.more ?? [])].flatMap(framesOf).map((each) => each.id);
+  const isOn = ({ frame, name }: DesignComment) => ids.includes(frame) || (!there.includes(frame) && named(name));
   return {
     pins: [
-      ...board.pins.filter((pin) => pin.frame === design.frame && pin.state !== "done").map(({ n, x, y, w, h, text }) => ({ n, x: x / (w || design.w || 1), y: y / (h || design.h || 1), text })),
-      ...waiting.flatMap(({ id, comment }, at) => (comment.frame === design.frame ? [{ n: last + at + 1, x: comment.x / (comment.w || 1), y: comment.y / (comment.h || 1), text: comment.text, chip: id }] : [])),
+      ...board.pins.filter((pin) => ids.includes(pin.frame) && pin.state !== "done").map(({ n, x, y, w, h, text }) => ({ n, x: x / (w || design.w || 1), y: y / (h || design.h || 1), text })),
+      ...waiting.flatMap(({ id, comment }, at) => (isOn(comment) ? [{ n: last + at + 1, x: comment.x / (comment.w || 1), y: comment.y / (comment.h || 1), text: comment.text, chip: id }] : [])),
     ],
     next: last + waiting.length + 1,
   };

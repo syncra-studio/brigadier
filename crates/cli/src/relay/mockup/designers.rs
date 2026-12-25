@@ -2,7 +2,7 @@
 //! `board`, so it's the board's, not the chat's team: its results never wake the chat, a new card
 //! does. The chat's own agent draws only where no worker can start.
 
-use super::cmd::Args;
+use super::cmd::{Args, named};
 use super::{comments, drafts, old, pages, setup, talk, words};
 use crate::workers;
 use brigadier_core::board::{self, Board, Frame};
@@ -125,15 +125,6 @@ fn new(
     })
 }
 
-/// `--design "<name>|<angle>"`, each.
-fn named<'a>(a: &'a Args) -> Vec<(&'a str, &'a str)> {
-    let two = |d: &'a str| {
-        let (name, why) = d.split_once('|').unwrap_or((d, ""));
-        (name.trim(), why.trim())
-    };
-    a.all("--design").into_iter().map(two).collect()
-}
-
 fn read(data: &Path, owner: &str, id: u32) -> Result<Board, String> {
     let b = board::read_on(&core::session_dir(data, owner), |b| b.id == id);
     b.filter(|b| b.id == id)
@@ -168,10 +159,13 @@ fn change(
     a: &Args,
 ) -> Result<String, String> {
     let b = read(data, owner, id)?;
-    let names: Vec<String> = match on {
-        Some(f) => vec![f.name.clone()],
-        None => named(a).iter().map(|d| d.0.to_string()).collect(),
-    };
+    let mut about = named(a);
+    about.retain(|d| !d.0.is_empty());
+    let said = &format!("{said}{}", words::about(&b, &about));
+    if let (Some(f), true) = (on, about.is_empty()) {
+        about.push((&f.name, ""));
+    }
+    let names: Vec<String> = about.iter().map(|d| d.0.to_string()).collect();
     if b.on("", "designer").is_some_and(|a| a.state == "waiting") {
         return Err(HELD.into());
     }
@@ -194,10 +188,14 @@ fn change(
         },
     )?;
     drafts::start(data, owner, id, Some(&wid), names.clone(), going);
-    let on = on.map(|f| f.id.as_str());
-    let marked = comments::marked(&core::session_dir(data, owner), &b, on);
+    let on = on.map(|f| f.name.as_str());
+    let dir = core::session_dir(data, owner);
+    let (marked, all) = comments::marked(&dir, &b, on);
     match heard(data, &wid, &format!("{said}{marked}")) {
-        true => Ok(told(&b.title)),
+        true => {
+            comments::told(&dir, id, &all);
+            Ok(told(&b.title))
+        }
         false => begin(data, owner, id, Some(said), names, a),
     }
 }
@@ -266,7 +264,9 @@ fn begin(
             None => {}
         }
     }
-    there += &comments::marked(&core::session_dir(data, owner), &b, None);
+    let (marked, all) = comments::marked(&core::session_dir(data, owner), &b, None);
+    there += &marked;
+    comments::told(&core::session_dir(data, owner), id, &all);
     let folder = folder.to_string_lossy();
     board::update_on(
         &core::session_dir(data, owner),

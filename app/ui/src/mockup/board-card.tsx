@@ -2,7 +2,7 @@
 import { useContext, useEffect, useState } from "react";
 
 import { boardOrEmpty, featureId, PAST_CARD, statusWords, STOPPED_STAGE, tabWords, titled } from "../../../shared/board";
-import { boardStatus, drawingOf } from "../../../shared/mockup";
+import { askedOf, boardStatus, drawingOf, versionOf } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
@@ -13,7 +13,7 @@ import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { seeBoard } from "./acts";
 import { useBoardOf, useFeaturesOf, useWholeBoard } from "./board";
 import { setKey, show } from "./bridge";
-import { DesignCard, DesignRow, Stage } from "./card";
+import { DesignCard, DesignRow, Stage, useDrawer } from "./card";
 
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
 export const openBoard = (session: string, feature?: number) => void openTab(session, "mockups", feature !== undefined ? String(feature) : undefined);
@@ -81,19 +81,20 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
   const fid = item.feature ?? 0;
   const board = useFeaturesOf(session, (all) => all.find((each) => featureId(each) === fid));
   const whole = useWholeBoard(session);
+  const { step } = useDrawer({ worker: item.card === "stage" ? item.worker : null });
   if (item.card === "stage" || item.card === "set") {
     const drawn = item.card === "set";
     if (!drawn && item.over) return item.stopped ? <p className="text-sm text-muted-foreground">{STOPPED_STAGE}</p> : null;
     const kept = drawn ? (boardOrEmpty(whole, fid) ?? undefined) : board;
     const agent = drawn ? undefined : board?.agents.find((each) => each.id === item.worker);
     const doing = drawn ? undefined : { names: item.names, worker: item.worker, board, held: agent?.state === "waiting" ? agent.line : undefined };
-    const both = { session, title: item.title, screen: item.screen, offline: thread?.offline, onSide: (name: string) => (show(setKey(session, fid, kept?.version), name), openBoard(session, fid)) };
-    // What the chat shows, here alone: the whole set, also after a change to one of it. Two or more are a row of small
-    // cards, the same from the first moment till they're built; one is a large card.
-    const designs = drawn ? item.designs : drawingOf(board, item.names);
+    const both = { session, title: item.title, screen: item.screen, offline: thread?.offline, onSide: (name: string) => (show(setKey(session, fid, versionOf(kept)), name), openBoard(session, fid)) };
+    // What the chat shows: after a change only the designs it was about, as Rust's card has them; the Mockups tab has the
+    // whole set. Two or more are a row of small cards, the same from the first moment till they're built; one is a large card.
+    const designs = drawn ? item.designs : askedOf(board, drawingOf(board, item.names, step));
     if (designs.length > 1) return !drawn || kept ? <DesignRow {...both} feature={fid} board={kept} designs={designs} doing={doing} /> : null;
     const only = designs[0];
-    if (kept && only?.frame) return <DesignCard {...both} row={item.id} board={kept} design={only} coming={"coming" in only} doing={doing} />;
+    if (kept && only?.frame) return <DesignCard {...both} row={item.id} board={kept} design={only} doing={doing} />;
     return doing ? <Stage screen={item.screen} {...doing} /> : null;
   }
   if (!board) return null;

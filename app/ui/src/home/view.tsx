@@ -33,6 +33,10 @@ import { HOME_WORDS } from "../../../shared/words";
 export const InBar = createContext<{ end: ReactNode } | null>(null);
 export const barOpen = store(false);
 
+/** The hero's mark runs on its own clock from the moment Home first shows, and goes on from there each time it's back. */
+let markStart: number | undefined;
+const markClock = () => (performance.now() - (markStart ??= performance.now())) / 1000;
+
 export type HomeProps = {
   /** undefined while the projects load. */
   projects: readonly DraftProject[] | undefined;
@@ -118,11 +122,6 @@ export function HomeView(props: HomeProps) {
   const blockedBy = (agent: string | undefined) => offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : project && props.leaving ? `${project.name} is being removed` : agent ?? (noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
   const blocked = blockedBy(props.accountBlocked ?? (props.model ? undefined : HOME_WORDS.pickModel));
   const field = useRef<ComposerFieldHandle>(null);
-  // The hero's mark runs on its own clock from the moment Home shows.
-  const [markClock] = useState(() => {
-    const start = performance.now();
-    return () => (performance.now() - start) / 1000;
-  });
   const modelDisabled = offline || props.groups === null;
   const [chooseAsked, setChooseAsked] = useState(0);
   const pickerProvider = props.pickerProvider ?? props.groups?.[0]?.provider;
