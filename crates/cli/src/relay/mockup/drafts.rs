@@ -3,6 +3,7 @@
 
 use super::checks::{Checked, address};
 use super::pages::same;
+use super::rounds::{self, Take};
 use brigadier_core::board::{self, Board, Frame, Pin, Stage};
 use brigadier_core::{self as core, fold::Fold};
 use brigadier_frames::log::now_ms;
@@ -13,14 +14,14 @@ use std::{fs, time::UNIX_EPOCH};
 /// No call for this long, and its worker is past reading.
 const THOUGHT: u64 = 15_000;
 
-/// Set `id` is being drawn, by `worker`, else by the chat's own agent: `names`, where known.
+/// Set `id` is being drawn, by `worker`, else by the chat's own agent: the round and designs of `take`.
 /// `going`: it was already, so what is drawn of it stays.
 pub(super) fn start(
     data: &Path,
     owner: &str,
     id: u32,
     worker: Option<&str>,
-    names: Vec<String>,
+    take: &Take,
     going: bool,
 ) {
     let dir = core::session_dir(data, owner);
@@ -38,7 +39,8 @@ pub(super) fn start(
                 at: now_ms(),
                 ..Stage::default()
             });
-            for name in &names {
+            s.round = take.round;
+            for name in &take.names {
                 if !s.names.iter().any(|n| alike(n, name)) {
                     s.names.push(name.clone());
                 }
@@ -51,8 +53,8 @@ pub(super) fn start(
         Err(e) => return eprintln!("brigadierd: board stage in {owner}: {e}"),
     };
     // A change that names none could be to any of those there: its card says none.
-    let mut names = names;
-    if names.is_empty() && !b.frames.iter().any(|f| f.kind == "direction") {
+    let mut names = take.names.clone();
+    if names.is_empty() && !b.designs().any(|f| f.nth_round() == take.round) {
         names.push(b.title.clone());
     }
     let screen = if b.screen == "phone" {
@@ -87,11 +89,13 @@ fn clear(dir: &Path, b: &mut Board) {
     }
 }
 
-/// Draft `d` left the stage: its comments go to the design of its name that took its place, its
-/// picture goes, and its page unless a design shown has it.
+/// Draft `d` left the stage: its comments go to the design of its name that took its place, else
+/// the newest, its picture goes, and its page unless a design shown has it.
 fn gone(dir: &Path, b: &mut Board, d: &Frame) {
-    let now = all(b)
-        .find(|f| alike(&f.name, &d.name))
+    let mut drafts = b.stage.iter().flat_map(|s| &s.drafts);
+    let now = (drafts.find(|f| alike(&f.name, &d.name)))
+        .or_else(|| b.design(&d.name, d.round))
+        .or_else(|| b.design(&d.name, 0))
         .map(|f| f.id.clone());
     if let Some(now) = now {
         for p in b.pins.iter_mut().filter(|p| p.frame == d.id) {
@@ -115,8 +119,7 @@ pub(super) fn unused(dir: &Path, b: &Board, url: &str) {
 
 /// The set's designs, its drafts first.
 pub(super) fn all(b: &Board) -> impl Iterator<Item = &Frame> + Clone {
-    let shown = b.frames.iter().filter(|f| f.kind == "direction");
-    b.stage.iter().flat_map(|s| &s.drafts).chain(shown)
+    b.stage.iter().flat_map(|s| &s.drafts).chain(b.designs())
 }
 
 /// A design's page, without which design of it.
@@ -143,9 +146,9 @@ pub(super) fn add(
     // A page the set shows already is no draft, as `show` has it.
     let shown = b.frames.iter().any(|f| page(&f.url) == c.url);
     let differ: Vec<bool> = (c.designs.iter())
-        .map(|d| !shown && !same(dir, b, d, had))
+        .map(|d| !shown && !same(dir, b, d, had) && !rounds::left(dir, b, d))
         .collect();
-    let wide = b.wide();
+    let (wide, round) = (b.wide(), b.round());
     for (i, (d, differs)) in c.designs.iter().zip(differ).enumerate() {
         let s = b.stage.as_mut().ok_or("It isn't being drawn.")?;
         let at = s.drafts.iter().position(|o| alike(&o.name, &d.name));
@@ -166,6 +169,7 @@ pub(super) fn add(
                 h: d.h,
                 state: "ready".into(),
                 at: now_ms(),
+                round,
                 ..Frame::default()
             };
             match at {
@@ -198,8 +202,7 @@ pub(super) fn ours(b: &Board, c: &Checked) -> bool {
     let known =
         |name: &str| all(b).any(|f| alike(&f.name, name)) || names().any(|n| alike(n, name));
     let named = names().count();
-    let first =
-        named > 0 && named >= b.count as usize && !b.frames.iter().any(|f| f.kind == "direction");
+    let first = named > 0 && named >= b.count as usize && b.designs().next().is_none();
     alike(&c.file, "index")
         || c.designs.iter().any(|d| {
             let own = Path::new(&b.folder).join(format!("{}.html", slug(&d.name)));
@@ -225,7 +228,7 @@ fn slug(name: &str) -> String {
 }
 
 /// What worker `wid`, folded as `f`, does now on the set it draws: `reading`, `drawing`,
-/// `changing` (one the chat shows already), `improving` (a draft the user tries) or `checking`, and
+/// `changing` (one its round shows already), `improving` (a draft the user tries) or `checking`, and
 /// which design where that's known. From its calls and files, never its words, so it stays true
 /// while it thinks or writes with no call at work.
 pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
@@ -261,10 +264,8 @@ pub(crate) fn step(b: &Board, wid: &str, f: &Fold) -> Option<Value> {
         ("improving", at_work)
     } else {
         let name = at_work.or(next);
-        let mut shown = b
-            .frames
-            .iter()
-            .filter(|f| f.kind == "direction" && !f.url.is_empty());
+        let round = b.round();
+        let mut shown = (b.designs()).filter(|f| f.nth_round() == round && !f.url.is_empty());
         let again = shown.any(|f| name.map_or(s.names.is_empty(), |n| alike(&f.name, n)));
         (if again { "changing" } else { "drawing" }, name)
     };
