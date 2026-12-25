@@ -150,7 +150,14 @@ impl Thread {
             }
             return None;
         }
-        Some(Cow::Borrowed(item))
+        // Words with the marker on a line of its own after them: they show, it never does.
+        let marked = text.trim_end().strip_suffix(NO_REPLY);
+        let Some(words) = marked.filter(|w| kind == "text" && w.ends_with('\n')) else {
+            return Some(Cow::Borrowed(item));
+        };
+        let mut item = item.clone();
+        item["text"] = words.trim_end().into();
+        Some(Cow::Owned(item))
     }
 
     /// The plan, written with no row of its own, follows the agent's line: said on the way to it.
