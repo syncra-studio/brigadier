@@ -9,7 +9,7 @@ import type { Agent } from "../onboarding/api";
 import { AccountRow } from "./account-row";
 import { type Account, type SwitchAgent, addAccount, addLogin, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn, useNow } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, useFailed } from "./parts";
-import { ADD_LOGIN, type AtLimit, accountName, byModel, DEFAULT, fullUntil, isBurned, inUseOf, nowOn, resetsWords } from "../../../shared/accounts";
+import { ADD_LOGIN, type AtLimit, accountName, byModel, cantRun, DEFAULT, fullUntil, isBurned, inUseOf, nowOn, resetsWords } from "../../../shared/accounts";
 
 /** Fast poll while waiting for a sign-in link/code, then steady poll while waiting on the browser. */
 const FAST_POLL_MS = 500;
@@ -157,7 +157,7 @@ export function AccountRows({
   const chosen = list?.find((each) => each.id === pickedId);
   // New chats start on another account than the default meanwhile: both rows say so, from Rust's `use` and `now`; "Full" only where its usage says so.
   const moved = Boolean(chosen && nowIn && nowIn.id !== chosen.id);
-  const full = moved && isBurned(chosen, now);
+  const full = moved && isBurned(chosen, now) && !cantRun(chosen, now);
   const fullTill = full ? fullUntil(chosen, now) : null;
   const defaultOpenKey = (() => {
     const active = rows.find((each) => each.id === activeId);

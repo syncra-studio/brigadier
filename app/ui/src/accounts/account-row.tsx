@@ -10,8 +10,9 @@ import { ChevronDown, ChevronRight, DotsHorizontal, Eye, EyeOff } from "../icons
 import type { Account } from "./api";
 import { ROW_LINE, ROW_TITLE, hasEmail, maskEmails, planName } from "./parts";
 import { LimitLine, TightestUsage, activeLimits, primaryLimit, resetsWords } from "./usage";
-import { type AtLimit, accountSource, DEFAULT, OWN_LOGIN, usesQuota } from "../../../shared/accounts";
+import { type AtLimit, accountSource, cantRun, DEFAULT, OWN_LOGIN, usesQuota } from "../../../shared/accounts";
 import { renamed, signInLine, titleOf, usable as canUse } from "../../../shared/accounts-ui";
+import { CANT_RUN } from "../../../shared/words";
 
 /** One account row, strictly using Brigadier kit components: explicit source, default account / limit state, and general vs scoped usage. */
 export function AccountRow({
@@ -94,8 +95,9 @@ export function AccountRow({
   );
 
   const limited = account.limited_until !== null && now < account.limited_until;
-  const live = signedIn ? activeLimits(c.usage, now) : [];
-  const allWindows = signedIn ? (account.usage ?? live) : [];
+  const cant = cantRun(account, now);
+  const live = signedIn && !cant ? activeLimits(c.usage, now) : [];
+  const allWindows = signedIn && !cant ? (account.usage ?? live) : [];
   const general = allWindows.filter((limit) => !limit.scoped);
   const scopedLimits = allWindows.filter((limit) => limit.scoped);
   const hasBothBuckets = general.length > 0 && scopedLimits.length > 0;
@@ -113,7 +115,8 @@ export function AccountRow({
       </span>,
     );
   if (state.words) line.push(state.words);
-  if (!note && limited && account.limited_until) {
+  if (cant) line.push(cant);
+  else if (!note && limited && account.limited_until) {
     line.push(`${resetsWords(account.limited_until, now)}${atLimit === "wait" ? " · waiting" : ""}`);
   }
   if (signedIn && !opens && !limited && !usesQuota(account)) line.push("No usage limits");
@@ -137,7 +140,7 @@ export function AccountRow({
     onToggle();
   };
   const Chevron = shown ? ChevronDown : ChevronRight;
-  const showMakeDefault = !oneHomeLogin && !chosen && usable;
+  const showMakeDefault = !oneHomeLogin && !chosen && usable && !cant;
   const showSignInButton = !oneHomeLogin && !account.external && !signedIn && !account.sign_in?.running && !c.profile_unavailable;
 
   return (
@@ -194,7 +197,7 @@ export function AccountRow({
         </div>
         {(limited || usage) && (
           <span className="flex shrink-0 items-center justify-end">
-            {limited ? <Badge variant="warning">Hit its limit</Badge> : usage}
+            {limited ? <Badge variant="warning">{cant ? CANT_RUN.short : "Hit its limit"}</Badge> : usage}
           </span>
         )}
         <div className="flex shrink-0 items-center justify-end gap-2">

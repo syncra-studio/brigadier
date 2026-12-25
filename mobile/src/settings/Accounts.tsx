@@ -3,7 +3,7 @@
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
-import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, DEFAULT, fullUntil, isBurned, hasEmail, inUseOf, limitsOf, maskEmails, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, cantRun, DEFAULT, fullUntil, isBurned, hasEmail, inUseOf, limitsOf, maskEmails, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { renamed, signInLine, titleOf, usable } from "../../../app/shared/accounts-ui";
 import { DotsHorizontal, Eye, EyeOff } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -54,7 +54,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const nowIn = inUseOf(mine);
   const chosen = kept?.list.find((each) => each.id === kept.use);
   const moved = Boolean(chosen && nowIn && nowIn.id !== chosen.id);
-  const full = moved && isBurned(chosen, now);
+  const full = moved && isBurned(chosen, now) && !cantRun(chosen, now);
   const fullTill = full ? fullUntil(chosen, now) : null;
   const singleUsage = !kept && mine?.usage ? activeLimits(mine.usage, now) : [];
   return (
@@ -66,7 +66,8 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
           const isChosen = !synthetic && account.id === chosen?.id;
           const note = !moved || !chosen || !nowIn ? null : isChosen ? DEFAULT.away(full, fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn)) : account.id === nowIn.id ? DEFAULT.here(full ? accountName(chosen) : null) : null;
           const limited = account.limited_until !== null && now < account.limited_until;
-          const limits = account.check.signed_in === true ? activeLimits(limitsOf(account), now) : [];
+          const cant = cantRun(account, now);
+          const limits = !cant && account.check.signed_in === true ? activeLimits(limitsOf(account), now) : [];
           const key = account.id || account.name;
           const open = revealed.has(key);
           const show = (text: string) => (open ? text : maskEmails(text));
@@ -75,7 +76,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             <Row
               key={key}
               label={titleOf(account, show)}
-              line={[lineOf(account, name, show, kept?.home), synthetic ? "Connected" : null, isChosen ? DEFAULT.badge : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
+              line={[lineOf(account, name, show, kept?.home), synthetic ? "Connected" : null, isChosen ? DEFAULT.badge : null, cant ?? (limited ? "Hit its limit" : null)].filter(Boolean).join(" · ")}
               error={failed[account.id]}
               below={
                 <>

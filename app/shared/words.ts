@@ -88,7 +88,6 @@ export { COMPACTION, COMPACTION_TIP, compactionWords } from "./compaction";
 /** The new session's live status, from its row's mark [D204]. */
 export type StartedStatus = "working" | "needs" | "done" | "stopped" | "failed";
 export const STARTED_STATUS: Record<StartedStatus, string> = { working: "Working", needs: "Needs you", done: "Done", stopped: "Stopped", failed: "Failed" };
-
 /** A worktree's setup, by how it went: while it runs, the whole start, its worktree then its agent; once done, the worktree it left. */
 export const SETUP_TITLES = { running: "Starting the chat", done: "Started the chat", failed: "Couldn't start the chat" };
 
@@ -403,7 +402,7 @@ function switchParts(change: Switch, state: Switch["state"], from: string, carri
   const run = change.model ? [change.model, change.effort && effortLabel(change.effort)].filter(Boolean).join(" ") : "";
   const to = change.agent ? [change.agent, change.login, run].filter(Boolean).join(" · ") : change.model ? `${change.to} · ${change.model}` : (change.to ?? "");
   const refused = change.reason === "unresumable";
-  const hit = refused ? `${from} couldn’t resume this conversation` : change.reason === "credits" ? `Out of credits on ${from}` : `Usage limit on ${from}`;
+  const hit = refused ? `${from} couldn’t resume this conversation` : change.reason === "credits" ? `Plan ended or out of credits on ${from}` : `Usage limit on ${from}`;
   // When it comes back, as its CLI said; a reset already past, or none said, is "later" [D74, D379].
   // Where Brigadier carries it on at the reset, or says why not, that's the words [C34, C54].
   const carry = change.reason === "usage-limit" ? resetWords(carries) : null;
@@ -492,9 +491,10 @@ export const NO_TURN_WORDS = {
   midTurn: "The last message was sent while a turn ran, so it has no capture of its own.",
   noSnapshot: "The last turn's start wasn't captured, so there's nothing to compare.",
 } as const;
-
 /** What the Review tab says of a scope with nothing in it, and of one file's diff. */
 export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "This kind of file has no lines to compare", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
 export const couldntReadDiff = (error: string) => `Couldn't read this diff: ${error}`;
 /** A row from a computer yet to update, which sends no words for it. */
 export const OLD_WIDGET = "Update Brigadier on your computer to see this widget.";
+/** An account whose plan ended or credits ran out: in a badge, and in full. */
+export const CANT_RUN = { short: "Can't run", full: "Can't run: plan ended or out of credits" } as const;
