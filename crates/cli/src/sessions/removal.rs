@@ -23,9 +23,11 @@ pub(crate) fn removal(data: &Path, project: &projects::Project) -> io::Result<Va
     let id = project.id.as_str();
     // Read under the mark, once the workers being made are in or refused: one that came between
     // would outlive its lead.
-    crate::workers::settle_starts(data, &projects::sessions(data, id)?);
-    let ids = projects::sessions(data, id)?;
     let notes = crate::attach::note::folder(data, Some(id));
+    let mut leads = projects::sessions(data, id)?;
+    leads.extend(crate::attach::note::chats_in(data, &notes));
+    crate::workers::settle_starts(data, &leads);
+    let ids = projects::sessions(data, id)?;
     // New work in it is refused from the mark on, so busy is checked under that [D172]; here, so
     // one a crash cut short before this check stops no chat that began after its preview either.
     let all = procs::all();
