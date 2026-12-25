@@ -78,8 +78,7 @@ impl Thread {
     /// A fork's copy of its source's rows: the workers its source still waits on aren't the
     /// fork's, so no block of it is held for them.
     pub(crate) fn settled(items: &[Value]) -> Thread {
-        let mut from = Thread::default();
-        items.iter().for_each(|item| from.push(item));
+        let mut from = Thread::of(items);
         from.fold.workers.clear();
         // A subagent still at work in the source never ends in the copy, which has none running:
         // it and its steps are cancelled, and no block waits on it.

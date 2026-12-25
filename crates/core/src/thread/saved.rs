@@ -422,10 +422,12 @@ impl Saved {
             // A long log (a first save) is saved as it folds, so its rows never all sit in memory
             // at once [O134]; a turn still open holds its own rows till it ends.
             if save && self.thread.items.dirty.len() >= CHUNK && self.saves() {
+                self.thread.project_live();
                 self.save(dir)?;
                 self.thread.items.unload();
             }
         }
+        self.thread.project_live();
         for (id, path) in std::mem::take(&mut self.thread.looks) {
             let _ = crate::images::keep_seen(dir, &id, Path::new(&path));
         }

@@ -53,7 +53,7 @@ pub fn list(dir: &Path) -> Vec<Line> {
             apply(&mut list, &item);
         }
     }
-    let _ = crate::rewind::read_active(dir, |item| apply(&mut list, item));
+    let _ = crate::rewind::read_said(dir, |item| apply(&mut list, item));
     list
 }
 

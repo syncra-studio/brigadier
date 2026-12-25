@@ -112,12 +112,29 @@ impl Active {
 }
 
 /// Every item still standing, in order.
-pub fn read_active(dir: &Path, mut each: impl FnMut(&Value)) -> io::Result<()> {
+pub fn read_active(dir: &Path, each: impl FnMut(&Value)) -> io::Result<()> {
+    read_kinds(dir, |_| true, each)
+}
+
+/// Only the inputs and notes still standing, the agent's own output never read: that is nearly all
+/// of a long log. An item's `n` counts these alone.
+pub fn read_said(dir: &Path, each: impl FnMut(&Value)) -> io::Result<()> {
+    read_kinds(dir, |k| matches!(k, log::INTENT | log::NOTE), each)
+}
+
+fn read_kinds(
+    dir: &Path,
+    want: impl Fn(u8) -> bool,
+    mut each: impl FnMut(&Value),
+) -> io::Result<()> {
     let mut active = Active::scan(dir)?;
     let mut norm = crate::norm::Norm::default();
     let mut reader = Reader::open(&dir.join("log"), 0, 0)?;
     let mut items = vec![];
-    while let Some(frame) = reader.frame()? {
+    while let Some(frame) = reader.next_with(&want)? {
+        if !want(frame.kind) {
+            continue;
+        }
         norm.push(&frame, &mut items);
         for item in items.drain(..) {
             if active.keep(frame.seq, &item) {

@@ -62,18 +62,25 @@ if (typeof document !== "undefined") {
   const endShimmer = (event: AnimationEvent) => {
     if (event.animationName === "shimmer" && event.target instanceof Element) event.target.removeAttribute("data-shimmer");
   };
+  // Marks that turn or pulse all step at the same moments, so many of them cost one redraw a step, not one each.
+  const align = (animations: Animation[]) => {
+    for (const each of animations) if (each.playState === "running" && each.effect?.getTiming().iterations === Infinity) each.startTime = 0;
+  };
   const syncWindow = () => {
     const hidden = document.hidden;
     const focused = document.hasFocus();
     document.documentElement.toggleAttribute("data-hidden", hidden);
     document.documentElement.toggleAttribute("data-unfocused", !focused);
     if (hidden || !focused) clearShimmer();
+    // Paused while hidden, they come back out of step.
+    if (!hidden) requestAnimationFrame(() => align(document.getAnimations()));
   };
   syncWindow();
   setTimeout(() => {
     pulseShimmer();
     setInterval(pulseShimmer, 4000);
   }, 600);
+  document.addEventListener("animationstart", (event) => event.target instanceof Element && align(event.target.getAnimations()));
   document.addEventListener("animationend", endShimmer);
   document.addEventListener("animationcancel", endShimmer);
   window.addEventListener("focus", syncWindow);

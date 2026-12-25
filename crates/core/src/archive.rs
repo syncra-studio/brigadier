@@ -317,7 +317,7 @@ pub fn answer(item: &Value) -> Option<String> {
 /// none a rewind dropped.
 pub fn user_said(dir: &Path) -> Vec<String> {
     let mut all = vec![];
-    let _ = crate::rewind::read_active(dir, |i| {
+    let _ = crate::rewind::read_said(dir, |i| {
         if i["kind"] == "input" && i["origin"] == "user" {
             let text = answer(i).unwrap_or_else(|| i["text"].as_str().unwrap_or("").into());
             all.push(plain(&text));

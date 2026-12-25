@@ -216,7 +216,7 @@ impl Thread {
             if let Some(ended) = self.ended.as_mut().filter(|e| e.id == o.id) {
                 ended.answers.followed = true;
             }
-            self.dirty_proj = true;
+            self.dirty_proj.mark(true);
         }
     }
 }

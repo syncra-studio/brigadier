@@ -19,7 +19,7 @@ mod undo;
 use crate::adapters::{self, Cut, Failed, Landing, Rewound};
 use crate::fold::{Boundary, Fold, Live, Owner};
 use crate::{Call, CallIn, Spec, as_run, session, session_dir, worktrees, write_atomic};
-pub use active::{Active, read_active};
+pub use active::{Active, read_active, read_said};
 use brigadier_frames::log::now_ms;
 pub use fork::{end_of, now_of, write_into, write_shot};
 pub use night::{night_ends, night_starts};

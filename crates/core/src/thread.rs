@@ -178,9 +178,8 @@ pub struct Thread {
     changed_turns: BTreeSet<usize>,
     #[serde(skip)]
     sent_work: usize,
-    /// A row came or changed shape since the open and held blocks were last projected.
     #[serde(skip)]
-    dirty_proj: bool,
+    dirty_proj: project::Dirty,
     /// The switch row of a limit no switch has taken yet, by index.
     limit_row: Option<usize>,
     /// The switch row of another agent picked, until the message that goes to it [D76].
@@ -248,7 +247,8 @@ impl Thread {
         self.reborn_shown(item, kind);
         self.switch_shown(kind);
         // Streamed text never changes a turn's shape, so it never projects it again.
-        self.dirty_proj |= !matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
+        let streamed = matches!(kind, "text_delta" | "reasoning_delta" | "output_delta");
+        self.dirty_proj.mark(!streamed);
         self.fold.push(item);
         self.answers_refused();
         if kind == "note" && item["event"] == "rewound" {
@@ -335,7 +335,7 @@ impl Thread {
             self.open_turn(&t, ts);
         }
         self.land_results_on(kind, ts);
-        self.project_live();
+        self.quieten_live();
     }
 
     /// Ends the open turn. Every outcome the status fold knows maps to one of the view's [D64].
@@ -474,7 +474,7 @@ impl Thread {
         if let Some(cid) = row["cid"].as_str().filter(|_| row["kind"] == "message") {
             self.cids.insert(cid.into());
         }
-        self.dirty_proj = true;
+        self.dirty_proj.mark(true);
         match row["kind"].as_str() {
             Some("childAgent") => self.agents.push(at),
             Some("board") => self.boards.push(at),

@@ -36,7 +36,7 @@ const STATES: Record<RunState, { Icon: ComponentType<IconProps>; tint: string }>
 
 export function StateIcon({ state, size = "size-icon-md" }: { state: RunState; size?: string }) {
   const { Icon, tint } = STATES[state];
-  return <Icon aria-label={RUN_WORDS[state]} className={cx(size, "shrink-0", tint, state === "running" && "animate-spin motion-reduce:animate-none")} />;
+  return <Icon aria-label={RUN_WORDS[state]} className={cx(size, "shrink-0", tint, state === "running" && "motion-safe:animate-row-spin")} />;
 }
 
 export const Ref = ({ children }: { children: ReactNode }) => <span className="max-w-48 truncate rounded-control bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">{children}</span>;

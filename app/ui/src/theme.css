@@ -679,7 +679,7 @@
   /* A progress bar growing. */
   --duration-bar: 500ms;
   /* An image being made: its dots breathe between 38% and 56% [D289, D299]. */
-  --animate-image-making: image-making 1.75s ease-in-out infinite alternate;
+  --animate-image-making: image-making 1.8s steps(18, end) infinite alternate;
   @keyframes image-making {
     from {
       opacity: 0.38;
@@ -688,7 +688,8 @@
       opacity: 0.56;
     }
   }
-  --animate-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  /* Stepped at 10 a second: smooth, the plan's small dot alone redrew the glass card under it 120 times a second. */
+  --animate-pulse: pulse 2s steps(10, end) infinite;
   @keyframes pulse {
     50% {
       opacity: 0.5;
