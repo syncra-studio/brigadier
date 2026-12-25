@@ -87,7 +87,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             }
         }
         // `jobs <id> history`: everything that ran in the background, its workers' too, each with
-        // its worker's name, newest first [D200].
+        // its worker's name, newest first [D200], each command once with how often it ran.
         "jobs" if arg(args, 2)? == "history" => {
             let all = procs::all();
             let runs = |dir: &Path| {
@@ -106,6 +106,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 }
             }
             history.sort_by_key(|run| std::cmp::Reverse(run["startedAt"].as_u64()));
+            let history = fold::repeats(history);
             return Ok(json!({"ok": true, "history": history}));
         }
         // `jobs <id> servers`: the local servers its steps printed, while a job its turns left runs, and

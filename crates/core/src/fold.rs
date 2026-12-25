@@ -22,7 +22,7 @@ pub use input::Picked;
 pub use live::own::beside;
 pub use live::{
     Child, DUE_MS, HISTORY, Job, Live, SETTLE_MS, background_row, brigadier, end, evict_history,
-    history, in_copy, live, live_groups, note_stop,
+    history, in_copy, live, live_groups, note_stop, repeats,
 };
 pub use rewind::Boundary;
 use serde::{Deserialize, Serialize};
