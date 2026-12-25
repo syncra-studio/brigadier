@@ -241,14 +241,15 @@ fn native_owner(gecko: &Gecko, layout: &Layout, dir: &Path) -> Owner {
     });
     let own = opened.unwrap_or(&gecko.editions[0]);
     // The real install, which the user may keep somewhere else.
-    let own_app = match (layout, &last) {
-        (Layout::Windows { .. }, Some(last)) => {
-            Path::new(own.windows).file_name().map(|exe| last.join(exe))
-        }
-        _ => last_app,
-    }
-    .filter(|app| app.exists())
-    .or_else(|| find(own));
+    let own_app = opened
+        .and_then(|edition| match (layout, &last) {
+            (Layout::Windows { .. }, Some(last)) => Path::new(edition.windows)
+                .file_name()
+                .map(|exe| last.join(exe)),
+            _ => last_app,
+        })
+        .filter(|app| app.exists())
+        .or_else(|| find(own));
     let (edition, app) = match own_app {
         Some(app) => (own, Some(app)),
         None => gecko

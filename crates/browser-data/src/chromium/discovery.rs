@@ -295,7 +295,14 @@ fn profile(
     let history = dir.join("History");
     let (has_cookies, cookies_readable) = probe(&cookies);
     let (has_history, history_readable) = probe(&history);
-    let has_bookmarks = dir.join("Bookmarks").is_file();
+    let has_bookmarks = [
+        "Bookmarks",
+        "AccountBookmarks",
+        "EncryptedBookmarks2",
+        "EncryptedAccountBookmarks2",
+    ]
+    .iter()
+    .any(|name| dir.join(name).is_file());
     let has_passwords =
         dir.join("Login Data").is_file() || dir.join("Login Data For Account").is_file();
     if !has_cookies && !has_history && !has_bookmarks && !has_passwords {

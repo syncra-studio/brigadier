@@ -48,7 +48,11 @@ pub(super) fn store(dir: &Path) -> PathBuf {
                 .is_some_and(|value| value.trim_start().starts_with("true)"))
         })
     });
-    dir.join(if moved { "logins.db" } else { "logins.json" })
+    if moved || (!dir.join("logins.json").is_file() && dir.join("logins.db").is_file()) {
+        dir.join("logins.db")
+    } else {
+        dir.join("logins.json")
+    }
 }
 
 /// A login whose name and password are still sealed.
