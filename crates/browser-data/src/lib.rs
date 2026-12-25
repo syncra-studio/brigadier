@@ -143,7 +143,7 @@ pub fn read_cookies_with_keys(
 pub fn read_history(profile: &Profile, limit: usize) -> Result<Readout<HistoryEntry>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_history(&profile.dir, limit),
-        Family::Firefox => firefox::read_history(&profile.dir, limit).map(Into::into),
+        Family::Firefox => firefox::read_history(&profile.dir, limit),
         Family::Safari => Ok(Readout::default()),
     }
 }
@@ -152,7 +152,7 @@ pub fn read_history(profile: &Profile, limit: usize) -> Result<Readout<HistoryEn
 pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_bookmarks(&profile.dir),
-        Family::Firefox => firefox::read_bookmarks(&profile.dir).map(Into::into),
+        Family::Firefox => firefox::read_bookmarks(&profile.dir),
         Family::Safari => Ok(Readout::default()),
     }
 }
