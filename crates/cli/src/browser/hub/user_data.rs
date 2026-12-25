@@ -406,18 +406,23 @@ fn others(data: &Path, owner: &str, words: &[String], places: &Places) -> (Vec<V
     let mut stores: HashMap<String, Option<Store>> = HashMap::new();
     let mut found = vec![];
     for strip in strips {
-        for (tab, raw, _) in crate::tabs::browser(data, &strip) {
+        for page in crate::tabs::browser(data, &strip) {
             let Some(profile) =
-                crate::tabs::profile(data, &strip, &tab).filter(|p| places.known(p).is_ok())
+                crate::tabs::profile(data, &strip, &page.id).filter(|p| places.known(p).is_ok())
             else {
                 continue;
             };
             let store =
                 (stores.entry(profile)).or_insert_with_key(|p| self::store(data, p).ok().flatten());
             let last = "SELECT title FROM visits WHERE url = ?1 AND title != '' ORDER BY at_ms DESC LIMIT 1";
-            let known = (store.as_ref())
-                .and_then(|s| s.db.query_row(last, [&raw], |r| r.get::<_, String>(0)).ok());
-            let (url, title) = (address(&raw), title(&known.unwrap_or_default(), &raw));
+            let known = (store.as_ref()).and_then(|s| {
+                s.db.query_row(last, [&page.url], |r| r.get::<_, String>(0))
+                    .ok()
+            });
+            let (url, title) = (
+                address(&page.url),
+                title(&known.unwrap_or_default(), &page.url),
+            );
             if !matches(words, &title, &url, "") {
                 continue;
             }
