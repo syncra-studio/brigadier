@@ -293,9 +293,6 @@ export function BrowserImportFlowDialog({
                   Quit {flow.source.name} first to bring its newest sign-ins too.
                 </p>
               )}
-              {picked("cookies") && (
-                <p className="px-1 text-xs text-quiet-foreground">Google sign-ins stay in {flow.source.name}, so you stay signed in there. Sign in to Google once here.</p>
-              )}
               {flow.source.supportsZip && (
                 <div className="flex items-center justify-between gap-4 ps-1 text-xs text-quiet-foreground">
                   <span className="min-w-0">

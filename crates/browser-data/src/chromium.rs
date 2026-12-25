@@ -183,10 +183,6 @@ pub(crate) fn read_cookies(
             .get::<_, Option<String>>(10)?
             .filter(|key| !key.is_empty());
         let name: String = row.get(1)?;
-        if crate::is_bound_auth_cookie(&host, &name) {
-            out.skipped_bound += 1;
-            return Ok(());
-        }
         let plain: Option<String> = row.get(2)?;
         let encrypted: Option<Vec<u8>> = row.get(3)?;
         let value = match cookie_value(

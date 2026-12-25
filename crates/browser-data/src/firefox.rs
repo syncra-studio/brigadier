@@ -46,10 +46,6 @@ pub(crate) fn read_cookies(dir: &Path, now_unix: i64) -> Result<Cookies, Error> 
             return Ok(());
         }
         let name: String = row.get(1)?;
-        if crate::is_bound_auth_cookie(&host, &name) {
-            out.skipped_bound += 1;
-            return Ok(());
-        }
         // Newer versions store milliseconds, older ones seconds.
         let expires_unix = match number(4)?.unwrap_or(0) {
             ..=0 => None,

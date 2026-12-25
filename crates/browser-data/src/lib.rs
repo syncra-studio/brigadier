@@ -358,44 +358,6 @@ fn existing_app(app_dirs: &[&Path], bundle: &str) -> Option<PathBuf> {
         .find(|path| path.exists())
 }
 
-/// Session cookies bound to the source browser (rolling tokens or hardware DBSC keys): cloning
-/// them into another browser causes server-side replay detection that signs out the source browser.
-pub(crate) fn is_bound_auth_cookie(host: &str, name: &str) -> bool {
-    let bare = host.trim_start_matches('.').to_ascii_lowercase();
-    let is_google = bare == "google.com"
-        || bare.ends_with(".google.com")
-        || bare == "youtube.com"
-        || bare.ends_with(".youtube.com");
-    if !is_google {
-        return false;
-    }
-    matches!(
-        name,
-        "SID"
-            | "HSID"
-            | "SSID"
-            | "APISID"
-            | "SAPISID"
-            | "LSID"
-            | "OSID"
-            | "SIDCC"
-            | "__Secure-OSID"
-            | "__Host-GAPS"
-            | "__Host-1PLSID"
-            | "__Host-3PLSID"
-            | "__Secure-1PSID"
-            | "__Secure-3PSID"
-            | "__Secure-1PAPISID"
-            | "__Secure-3PAPISID"
-            | "__Secure-1PSIDTS"
-            | "__Secure-3PSIDTS"
-            | "__Secure-1PSIDCC"
-            | "__Secure-3PSIDCC"
-            | "__Secure-1PSIDRT"
-            | "__Secure-3PSIDRT"
-    )
-}
-
 fn is_web(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }

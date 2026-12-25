@@ -264,10 +264,6 @@ pub struct Cookies {
     /// Skipped because they could not be decrypted, failed their integrity check or were
     /// malformed.
     pub unreadable: usize,
-    /// Skipped because cloning rolling or device-bound session cookies (such as Google accounts)
-    /// into another browser triggers server-side session revocation in the source browser.
-    #[serde(default)]
-    pub skipped_bound: usize,
     /// Chromium's partitioned cookies that could be opened, which a Chromium target can keep as
     /// they were. No other count here includes them.
     pub partitioned_cookies: Vec<PartitionedCookie>,
@@ -284,7 +280,6 @@ impl Cookies {
         left.add("expired", self.expired);
         left.add("partitioned", self.partitioned);
         left.add("unreadable", self.unreadable);
-        left.add("signs_out_source", self.skipped_bound);
         left
     }
 }

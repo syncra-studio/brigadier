@@ -29,9 +29,6 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
   const { one, many, todo } = KINDS[kind];
   const some = counted(count, one, many);
   switch (why) {
-    case "google_sign_in":
-    case "signs_out_source":
-      return `${some} for Google stayed in ${browser}, so you stay signed in there. Sign in to Google once here.`;
     case "expired":
       return `${some} had already expired. Nothing to do.`;
     case "partitioned":

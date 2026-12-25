@@ -164,10 +164,11 @@ built-in browser, and every agent you run uses it. Agents open your dev server, 
 the console and the network requests, in tabs of their own behind yours that never touch the browser
 you browse in, while you watch, stop them, take over, or drive their tabs from your phone. [Browser and Vault](https://brigadier.sh/docs/browser)
 
-- **Live browser import without quitting.** Safely import cookies, history, bookmarks and saved passwords
-  from Chrome, Arc, Brave, Edge, Vivaldi, Opera and other Chromium browsers while they stay open. Firefox
-  brings all but its passwords, which you can export to a CSV and import into the Vault. Safari brings its
-  cookies, and its ZIP export adds history, bookmarks and passwords. Each profile stays its own profile.
+- **Live browser import without quitting.** Safely import cookies, Google sign-ins included, history,
+  bookmarks and saved passwords from Chrome, Arc, Dia, Comet, Brave, Edge, Vivaldi, Opera and other Chromium
+  browsers, and from Firefox, Zen and LibreWolf, while they stay open. Safari and Orion bring their cookies,
+  history and bookmarks, and Safari's ZIP export adds its passwords. DuckDuckGo keeps its history and passwords
+  locked to itself. Each profile stays its own profile, and the import says what stayed behind and why.
   (Current Chrome on Windows locks its cookies to itself, so an import from it brings few or none.)
 - From Chromium browsers the import also brings the tokens single-page apps keep outside cookies (Local
   Storage and IndexedDB), so sign-ins that renew from them hold.

@@ -97,7 +97,6 @@ export type ImportedOutcome =
       kinds: ImportedKind[];
       siteStorage?: "copied" | "nextStart" | null;
       cookieCount?: number;
-      skippedBound?: number;
       /** Cookies the browser has that couldn't be decrypted; `walled`: macOS gave no access to their key. */
       unreadableCookies?: number;
       walled?: boolean;
@@ -160,7 +159,6 @@ function outcomeOf(kinds: ImportedKind[], browser: string, rest: Pick<Done, "rec
     kinds,
     ...rest,
     cookieCount: count("cookies"),
-    skippedBound: cookiesLeft("signs_out_source"),
     unreadableCookies: cookiesLeft("unreadable"),
     historyCount: count("history"),
     bookmarksCount: count("bookmarks"),

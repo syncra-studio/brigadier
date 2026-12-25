@@ -5,9 +5,12 @@ use crate::Error;
 /// Cap decompressed ZIP entries to prevent zip bombs (64 MB per file).
 const MAX_ENTRY_BYTES: usize = 64 * 1024 * 1024;
 
+/// A file's name, and its content where it could be unpacked.
+type Entry = (String, Option<Vec<u8>>);
+
 /// Minimal PKZIP reader (Store=0 and Deflate=8) reading via the Central Directory. A file it can't
 /// unpack is listed without its content.
-pub(super) fn entries(data: &[u8]) -> Result<Vec<(String, Option<Vec<u8>>)>, Error> {
+pub(super) fn entries(data: &[u8]) -> Result<Vec<Entry>, Error> {
     let bad = |msg: &str| Error::Format(format!("Safari ZIP: {msg}"));
     // Find End of Central Directory (signature 0x06054b50) within last 64 KiB + 22 bytes.
     let search_start = data.len().saturating_sub(65_557);
