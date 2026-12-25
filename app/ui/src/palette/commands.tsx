@@ -8,7 +8,6 @@ import { spaceProject } from "../home/start";
 import { Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bug, ChatCompose, Copy, ExternalLink, Folder, FolderOpen, FolderPlus, Lightbulb, MagnifyingGlassSearch, Pencil, Pin, Plus, PullRequestOpen, RobotHead, Sidebar, Undo, Unpin, X } from "../icons";
 import { Mic } from "../icons/browser";
 import { SquarePlus } from "../icons/note";
-import { SpacesIcon } from "../icons/sidebar";
 import { useWholeBoard } from "../mockup/board";
 import { openBoard } from "../mockup/board-card";
 import { useMoveNote } from "../note/top-bar";
@@ -23,11 +22,10 @@ import { CHAT, closeTab, HOME, openTab, TAB_KINDS, tabsOf } from "../shell/tab-s
 import { VIEW_ICONS, VIEW_NAMES } from "../shell/toolbar";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { askFolder } from "../sidebar/actions";
-import { shownSpace } from "../sidebar/active";
+import { activeSpace } from "../sidebar/active";
 import { pinCommands, runPinCommand } from "../sidebar/pins";
-import { addAllSpaces, newSpace, removingAll, spaceStep, useSpaces } from "../sidebar/spaces";
+import { newSpace, spaceStep, useSpaces } from "../sidebar/spaces";
 import type { SessionRow } from "../sidebar/words";
-import { ALL_SPACES } from "../../../shared/spaces";
 import { openHome, showSidebar } from "./places";
 
 /** `also`: other words that find it; `keys`: its shortcut, written; `place`: what a place is or is in, at its row's end; `typed`: listed only once something is typed. */
@@ -45,12 +43,12 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
   const { hash } = window.location;
   const thread = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null;
   const side = useSide(thread ?? HOME);
-  const { list: spaces, all: allSpaces } = useSpaces();
+  const { list: spaces } = useSpaces();
   const chat = rows.find((row) => row.id === thread && !row.archived && !row.worker);
   const owner = thread ?? (hash === "" ? HOME : null);
   const front = owner && tabsOf(owner).active;
   const archived = rows.some((row) => row.id === thread && row.archived);
-  const here = shownSpace();
+  const here = activeSpace();
   const left = spaceStep(spaces, here, -1);
   const right = spaceStep(spaces, here, 1);
   // A message box in view, the chat's, an agent's or a note's, as their keys look for it: under another tab it's inert.
@@ -112,12 +110,9 @@ export function useCommands(rows: SessionRow[], project: Project | undefined): C
     press("forward", "Forward", <ArrowRight />),
     press("sidebar", "Toggle sidebar", <Sidebar />, "show hide left"),
     press("focus-sidebar", "Go to the sidebar", <Sidebar />, "focus keyboard"),
-    ...(here === ALL_SPACES ? [] : [{ id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) }]),
+    { id: "new-folder", title: "New folder", also: "group chats", icon: <FolderPlus />, run: () => void askFolder.dispatchEvent(new Event("ask")) },
     press("clear", "Clear finished chats", <ArrowDown />, "archive space"),
     { id: "new-space", title: "New space", also: "create", icon: <SquarePlus />, run: () => (showSidebar(), void newSpace(spaces)) },
-    allSpaces
-      ? { id: "all-spaces", title: "Remove All spaces…", also: "hide every space", icon: <X />, run: () => removingAll.set(true) }
-      : { id: "all-spaces", title: "Add All spaces", also: "show every space together", icon: <SpacesIcon />, run: () => (showSidebar(), addAllSpaces()) },
     press("previous-space", "Previous space", <ArrowLeft />, "left"),
     press("next-space", "Next space", <ArrowRight />, "right"),
     ...(left ? [{ id: "space-left", title: "Move space left", also: "reorder order", icon: <ArrowLeft />, run: left }] : []),

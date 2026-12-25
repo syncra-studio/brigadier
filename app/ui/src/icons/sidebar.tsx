@@ -24,18 +24,6 @@ export function ListBullets(props: IconProps) {
   );
 }
 
-/** All spaces: the foot's dots, gathered in a square. */
-export function SpacesIcon(props: IconProps) {
-  return (
-    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
-      <circle cx="7" cy="7" r="4" />
-      <circle cx="17" cy="7" r="4" />
-      <circle cx="7" cy="17" r="4" />
-      <circle cx="17" cy="17" r="4" />
-    </svg>
-  );
-}
-
 export function ComposeEditSquare(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
@@ -103,22 +91,12 @@ export function Pin(props: IconProps) {
   );
 }
 
-/** The Inbox, every project's sessions: a tray, where a project has its square. */
+/** A space's Inbox view: a tray. */
 export function Tray(props: IconProps) {
   return (
     <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
       <path d="M3 14.25 5.85 5.4a1.5 1.5 0 0 1 1.43-.9h9.44a1.5 1.5 0 0 1 1.43.9L21 14.25V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18v-3.75Z" />
       <path d="M3 14.25h4.8c.45 0 .75.3.9.75a3.45 3.45 0 0 0 6.6 0c.15-.45.45-.75.9-.75H21" />
-    </svg>
-  );
-}
-
-/** Tray, its bed solid: the Inbox while it shows. */
-export function TrayFilled(props: IconProps) {
-  return (
-    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
-      <path d="M3 14.25 5.85 5.4a1.5 1.5 0 0 1 1.43-.9h9.44a1.5 1.5 0 0 1 1.43.9L21 14.25" />
-      <path fill="currentColor" d="M3 14.25h4.8c.45 0 .75.3.9.75a3.45 3.45 0 0 0 6.6 0c.15-.45.45-.75.9-.75H21V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18v-3.75Z" />
     </svg>
   );
 }

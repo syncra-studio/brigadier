@@ -5,7 +5,7 @@ import { AppState, Linking, Pressable, Text, View } from "react-native";
 import { byUrgency, inTrouble, LOOK_MS, type LivePull, normPullRef, PULL_FILTERS, PULL_PREFS, pullBadge, pullReadKey, pullReads, type PullTone, type SeenPull, staleWords } from "../../../app/shared/live-folders";
 import { folderPulls, pullChats, pullCommands, pullCountText, pullsAbout, pullsLines, pullsStand, type RepoScope, seenPull } from "../../../app/shared/live-pulls";
 import type { PullRequest } from "../../../app/shared/pull-requests";
-import { ALL_SPACES, type Live, type PullFolderPrefs, type SpaceCommand } from "../../../app/shared/spaces";
+import type { Live, PullFolderPrefs, SpaceCommand } from "../../../app/shared/spaces";
 import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
 import { store } from "../../../app/shared/store";
 import { HandRaised, PR_LOOK, SidebarSpinner, Warning } from "../../../app/ui/src/icons";
@@ -125,7 +125,7 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
     return { reads, queryOf };
   }, [rev, rows, projects, folders, pullPrefs, spaceKeyOfRow, spaceKeyOfProject]);
 
-  const kept = folders.filter((each) => each.live?.kind === "pulls" && (slideSpace?.id === ALL_SPACES || `${each.mac}:${each.space}` === slide)).map(keptAt);
+  const kept = folders.filter((each) => each.live?.kind === "pulls" && `${each.mac}:${each.space}` === slide).map(keptAt);
   const auto = slideSpace?.hidden_live?.includes("pulls") ? [] : reads.auto(autoAt(slideSpace));
   // One you changed that has some again is as any other: it goes once they're done.
   const some = auto.filter((at) => touched.get().has(keyOf(at)) && reads.pulls([at]).pulls.length).map(keyOf).join();
@@ -148,8 +148,8 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
   return reads;
 }
 
-/** Where a slide's own Pull requests folder is kept, its space's: All spaces has none of its own. */
-export const autoAt = (space: ListedSpace | null): PullsAt[] => (space && space.id !== ALL_SPACES ? [{ mac: space.mac, id: space.id, space: space.id }] : []);
+/** Where a slide's own Pull requests folder is kept, its space's. */
+export const autoAt = (space: ListedSpace | null): PullsAt[] => (space ? [{ mac: space.mac, id: space.id, space: space.id }] : []);
 export const keptAt = (folder: ListedFolder): PullsAt => ({ mac: folder.mac, id: folder.id, space: folder.space });
 
 const pulls = (at: PullsAt, command: SpaceCommand, fail: string) => {

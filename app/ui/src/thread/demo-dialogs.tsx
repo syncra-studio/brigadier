@@ -28,8 +28,7 @@ import { VoiceInput } from "../session/voice";
 import { CloseAllDialog, TabMenuItems } from "../shell/chat-tab";
 import { CHAT } from "../shell/tab-store";
 import { StatusButton } from "../sidebar/foot-menus";
-import { DeleteSpaceAsk, deleting, RemoveAllSpacesAsk } from "../sidebar/space-menu";
-import { removingAll } from "../sidebar/spaces";
+import { DeleteSpaceAsk, deleting } from "../sidebar/space-menu";
 import type { Run } from "../../../shared/actions";
 import type { PermissionLevel } from "../../../shared/session/composer";
 import type { Schedule } from "../../../shared/schedules";
@@ -85,16 +84,6 @@ function DeleteSpace() {
     </>
   );
 }
-function RemoveAll() {
-  useSpaces();
-  return (
-    <>
-      <Press label="Remove All spaces" go={() => removingAll.set(true)} />
-      <RemoveAllSpacesAsk />
-    </>
-  );
-}
-
 const SCHEDULE: Schedule = { id: "sch-1", name: "Morning report", on: true, when: { kind: "daily", time: "08:00" }, next: NOW + DAY, start: [], same: false, runs: [] };
 const ran = (n: number, end: string) => ({ run: { at: NOW - n * DAY, turn: `t-${n}` }, at: NOW - n * DAY, end, said: "", row: { id: `r-${n}` } }) as unknown as Ran;
 function DeleteSchedule({ state }: Shown) {
@@ -277,7 +266,6 @@ export const confirms: Group = {
     { name: "Delete a chat", when: "When you pick Delete on an archived chat. The chat goes at once; if it can’t, it comes back with a message.", states: [["one", "One chat"], ["several", "Several"], ["workers", "Workers at work"], ["kept", "Keeps a branch"], FAILS], Show: DeleteChat },
     { name: "Remove a project", when: "When you pick Remove project in its menu. It lists what goes and what stays.", states: [["work", "With chats"], ["free", "Nothing in it"], ["working", "A chat at work"], ["unread", "Can’t look"], FAILS], Show: RemoveProject },
     { name: "Delete a space", when: "When you pick Delete space in a space’s menu.", Show: DeleteSpace },
-    { name: "Remove All spaces", when: "When you pick Remove in the menu of the space that shows everything.", Show: RemoveAll },
     { name: "Delete a schedule", when: "On the schedule’s own page, when you press Delete. It opens in the page, not over it.", states: [["runs", "With runs"], ["new", "Never ran"], ["working", "Running now"], ["unmerged", "Unmerged work"], ["measuring", "Still measuring"]], Show: DeleteSchedule },
     { name: "Rewind to a message", when: "When you press Edit under one of your messages and send it again. Point at the message to see its buttons.", states: [["files", "With files"], ["edited", "With more at stake"], ["shared", "Another chat works here"], ["none", "Files can’t go back"]], Show: Rewind },
     { name: "Change agent mid chat", when: "When you pick a model of another agent in a chat that has begun.", states: [["switch", "Switch"], ["fork", "In a fork"], ["differs", "Other connections"]], Show: SwitchAgent },

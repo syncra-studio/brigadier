@@ -2,7 +2,7 @@
 // (pinned, folders, groups, the Inbox view's sections, Snoozed), with the marks, tints and words around them. Rust keeps
 // the spaces and folders (spaces.ts); these only lay out what it sends. Pure: each app draws the result its own way.
 import { hasBackground, hueOf, listedIn, needsYou, type Mark, type Project, type Row } from "./rows";
-import { ALL_SPACES, type Folder, type Space } from "./spaces";
+import type { Folder, Space } from "./spaces";
 import type { Session } from "./thread";
 
 /** A chat as far as the sidebar's layout goes. */
@@ -84,9 +84,9 @@ export type Lay<R, P> = { pinned: Pinned<R, P>[]; sections: [string, R[]][]; fol
 /** The Inbox view's sections, by where the chats stand. */
 export const SECTIONS = { needs: "Needs you", working: "Working", quiet: "Quiet", snoozed: "Snoozed" } as const;
 
-/** A folder of a space's slide, any space's on All spaces: one tied to a project out of the sidebar stays out with it. */
+/** A folder of a space's slide: one tied to a project out of the sidebar stays out with it. */
 const ownedBy = <R, P extends SideProject>(slide: Slide<R, P>, folder: Folder) =>
-  (slide.id === ALL_SPACES || folder.space === slide.id) && (!folder.project || Boolean(slide.projects?.some((project) => project.id === folder.project)));
+  folder.space === slide.id && (!folder.project || Boolean(slide.projects?.some((project) => project.id === folder.project)));
 
 /**
  * A slide's sorted parts and its keyboard order, top to bottom as drawn: its pinned (chats, whole projects and folders),
@@ -170,10 +170,6 @@ export function spaceSlides<R extends SideRow, P extends SideProject>(
     rows: rows.filter((row) => !(row.project && hidden.has(row.project)) && seen.ofRow(row) === space.id && shows(space, row)),
   }));
 }
-
-/** All spaces' slide: every project and chat its spaces' slides have between them, laid out as its own view has them. */
-export const allSlide = <R extends SideRow, P extends SideProject>(all: Space, rows: readonly R[], projects: readonly P[], within: (row: R) => string | null) =>
-  spaceSlides([all], rows, projects, { ofProject: () => all.id, ofRow: () => all.id, within })[0]!;
 
 /** How many project and space colours there are: the tiles, theme.css's `tile-*`. */
 export const TINT_COUNT = 10;

@@ -3,7 +3,6 @@ import { type DragEvent, useEffect, useRef, useState, type WheelEvent } from "re
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { SidebarWorking } from "../icons";
-import { SpacesIcon } from "../icons/sidebar";
 import { heldProject, PROJECT_DRAG } from "./drop";
 import { heldLabel } from "./held";
 import { held, ROW_DRAG } from "./row";
@@ -11,7 +10,6 @@ import { nameOf, type Space, useSpaceDrag } from "./space";
 import { SpaceMark } from "./space-mark";
 import { SpaceMenuItems } from "./space-menu";
 import { attentionOf } from "../../../shared/rows";
-import { ALL_SPACES } from "../../../shared/spaces";
 
 export type FootProps = {
   /** The user's spaces, and a new one at the end while it shows. */
@@ -33,12 +31,11 @@ const FADE = 12;
 /**
  * Each space as its own icon, the showing one lit, the rest dimmed; a blue dot where something needs you, a small
  * turning mark where an agent works. With more than fit the strip scrolls, fading at the edge with more, the showing
- * space and a neighbour kept in view. All spaces stays put before them, its four dots bare, a thin rule between. Each
- * takes a click, right-click menu, drag to reorder, a chat or project dropped on one.
+ * space and a neighbour kept in view. Each takes a click, right-click menu, drag to reorder, a chat or project dropped
+ * on one.
  */
 export function FootSpaces({ spaces, current, draft, active, onSpace, onChat, onProject }: FootProps) {
-  const all = spaces.find((each) => each.id === ALL_SPACES);
-  const drag = useSpaceDrag(spaces.filter((each) => each !== all));
+  const drag = useSpaceDrag(spaces);
   const count = drag.shown.length;
   const at = drag.shown.findIndex((each) => each.id === current);
 
@@ -85,8 +82,6 @@ export function FootSpaces({ spaces, current, draft, active, onSpace, onChat, on
   const [drop, setDrop] = useState<{ id: string; as: "join" | "refused" } | null>(null);
   const [tip, setTip] = useState<string | null>(null);
   const over = (each: Space) => (event: DragEvent<HTMLElement>) => {
-    // Nothing is kept in All spaces, so nothing moves there.
-    if (each.id === ALL_SPACES) return;
     const types = event.dataTransfer.types;
     let as: "join" | "refused";
     let label: string;
@@ -142,7 +137,7 @@ export function FootSpaces({ spaces, current, draft, active, onSpace, onChat, on
                 />
               }
             >
-              {each.space?.icon === "glyph:Spaces" ? <SpacesIcon data-all /> : each.space && <SpaceMark space={each.space} size="size-3.5" />}
+              {each.space && <SpaceMark space={each.space} size="size-3.5" />}
               {needs && <span aria-hidden className="sidebar-space-needs" />}
               {works && (
                 <span aria-hidden className="sidebar-space-works">
@@ -166,12 +161,6 @@ export function FootSpaces({ spaces, current, draft, active, onSpace, onChat, on
 
   return (
     <div className="mx-auto flex h-11.5 min-w-0 items-center px-1" onDragOverCapture={onDragOverCapture} {...drag.zone}>
-      {all && (
-        <>
-          {tile(all)}
-          <span aria-hidden className="mx-1.5 h-3.5 w-px shrink-0 bg-divider" />
-        </>
-      )}
       <div ref={drag.nav} onWheel={onWheel} className="sidebar-spaces hide-scrollbar scroll-edge-fade-x">
         {drag.shown.map(tile)}
       </div>

@@ -108,7 +108,7 @@ pub fn drop_profile(data: &Path, id: &str) -> io::Result<()> {
         }
     }
     spaces::change(data, |s| {
-        for space in s.spaces.iter_mut().chain(s.inbox.as_mut()) {
+        for space in &mut s.spaces {
             clear(&mut space.browser_profile);
         }
         Ok(())

@@ -2,7 +2,7 @@
 //! whether drafts show, and the PRs the user dismissed from it. Kept by the folder's id, or by the
 //! space's for the folder that shows by itself, so the desktop and the phone show the same list.
 
-use super::{INBOX, Live, Saved, check_id, err};
+use super::{Live, Saved, check_id, err};
 use crate::host;
 use brigadier_frames::log::now_ms;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -224,10 +224,9 @@ struct PrefsPatch {
 }
 
 impl Saved {
-    /// Whether `id` can keep these: a space, the Inbox, or a kept pull requests folder.
+    /// Whether `id` can keep these: a space, or a kept pull requests folder.
     fn has_pulls(&self, id: &str) -> bool {
-        id == INBOX
-            || self.spaces.iter().any(|s| s.id == id)
+        self.spaces.iter().any(|s| s.id == id)
             || (self.folders.iter()).any(|f| f.id == id && f.live == Some(Live::Pulls))
     }
 
