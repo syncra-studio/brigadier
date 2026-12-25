@@ -10,7 +10,7 @@ import { openLink } from "../browser/links";
 import { macNow } from "../link";
 import { Reveal } from "../kit";
 import { color, radius, shadow, space, text } from "../theme";
-import { act, hear, type Page, stateOf, useConnected } from "./design";
+import { act, hear, heightKnown, type Page, stateOf, useConnected } from "./design";
 import { imageUri, type Picture, ThreadImage } from "./Image";
 import { useThreadSession } from "./session-context";
 
@@ -40,7 +40,7 @@ function useHtml(url: string, mac: string) {
   return html;
 }
 
-type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void };
+type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void };
 
 /** A design, live in the box it's given. `id`: `designKey`. `page` gets it, for `under`. */
 export function LiveDesign(props: Props) {
@@ -48,7 +48,7 @@ export function LiveDesign(props: Props) {
   return <DesignPage key={`${props.design.url}:${tries}`} {...props} onAgain={() => setTries(tries + 1)} />;
 }
 
-function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onAgain }: Props & { onAgain: () => void }) {
+function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, onPull, onAgain }: Props & { onAgain: () => void }) {
   const { frame, url, w, h, name } = design;
   const { id: session, mac } = useThreadSession();
   const html = useHtml(url, mac || macNow());
@@ -60,7 +60,15 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
   const view = useRef<DrawingHandle>(null);
   const box = useRef<ComponentRef<typeof View>>(null);
   const reveal = useContext(Reveal);
-  const [own] = useState<Page>(() => ({ key: id, address: `${width}:${url}`, view: () => view.current, second: 0, count: 0 }));
+  const [own] = useState<Page>(() => ({ key: id, address: onPull ? "" : `${width}:${url}`, view: () => view.current, second: 0, count: 0 }));
+  // One opened before has its height at once, not a screen's first.
+  const [sized] = useState(() => heightKnown(own.address));
+  // One kept alive is back at once: no words for the moment before it says so.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 300);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     page.current = own;
     return () => void (page.current === own && (page.current = null));
@@ -75,9 +83,9 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
     // Rust tells its agent, once for a page.
     void act(mac, session, { verb: "failed", frame, url, error });
   };
-  const onSaid = (said: string) => {
+  const onSaid = (said: string, back?: boolean) => {
     if (first.current === "error") return;
-    const message = hear(own, said);
+    const message = hear(own, said, back);
     if (message?.type === "ready" || message?.type === "error") first.current ??= message.type;
     if (message?.type === "ready") (setReady(true), setBroken(false));
     if (message?.type === "error" && first.current === "error") fail(message.message);
@@ -92,23 +100,26 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
       <View pointerEvents={ready ? "none" : "auto"} accessibilityElementsHidden={ready}>
         {picture ? <ThreadImage {...picture} style={{ width: "100%", aspectRatio: w && h ? w / h : 1.6 }} /> : null}
       </View>
-      {html ? (
+      {html !== null ? (
         <DrawingView
           ref={view}
-          page={html}
+          page={html ?? ""}
+          share={`${id}\n${url}`}
+          whole={!!onPull}
           kept={kept}
           design={url.split("#")[1] ?? ""}
           shown={shown}
           accessibilityLabel={name}
           pointerEvents={ready ? "auto" : "none"}
-          style={[s.page, !ready && { height: width === 393 ? 852 : 900 }, broken && s.hidden]}
-          onSaid={(event) => onSaid(event.nativeEvent.said)}
+          style={[s.page, !ready && !sized && !onPull && { height: width === 393 ? 852 : 900 }, broken && s.hidden]}
+          onSaid={(event) => onSaid(event.nativeEvent.said, event.nativeEvent.back)}
           onField={(event) => onField(event.nativeEvent)}
           onSide={(event) => onSide(event.nativeEvent)}
+          onPull={onPull}
           onSilent={() => (ready ? (setReady(false), setBroken(true)) : fail("The page never started."))}
         />
       ) : null}
-      {shown && !ready && !failed && url.startsWith("mockup://") && (
+      {slow && shown && !ready && !failed && url.startsWith("mockup://") && (
         <View pointerEvents="none" style={s.notice}><Text style={s.quiet}>{html ? "Opening design…" : "Loading design…"}</Text></View>
       )}
       {failed && !onBroken ? (

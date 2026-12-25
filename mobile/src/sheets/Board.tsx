@@ -15,7 +15,7 @@ import { type Picture, ThreadImage } from "../thread/Image";
 import { act, useConnected } from "../thread/design";
 import { Designs } from "../thread/DesignCard";
 import { pictureOf } from "../thread/LiveDesign";
-import { groupColor, setKey } from "../thread/rows/board";
+import { groupColor, setKey, useDrawer } from "../thread/rows/board";
 import { useThreadSession } from "../thread/session-context";
 import { Card, group } from "./group";
 import { Line, Sheet, SheetScroll, st } from "./Sheet";
@@ -79,6 +79,9 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
   const [older, setOlder] = useState(at);
   const all = features(open?.session?.board);
   const board = all.find((each) => featureId(each) === shown) ?? open?.session?.board ?? null;
+  // Held or paused, its designer draws nothing now.
+  const drawer = board?.agents.find((each) => each.role === "designer" && (each.state === "working" || each.state === "waiting"));
+  const { held } = useDrawer(drawer && { worker: drawer.id }, board ?? undefined);
   // Its work ended since it was last looked at: now it has been.
   const unseen = board?.unseen && connected ? featureId(board) : null;
   useEffect(() => void (unseen !== null && act(mac, id, { verb: "seen", feature: unseen })), [mac, id, unseen]);
@@ -96,7 +99,8 @@ export function BoardSheet({ id, feature, round: at, onClose }: { id: string; fe
 
   const rounds = roundsOf(board), last = lastRound(board);
   const round = older && rounds.includes(older) ? older : last;
-  const pick = { label: "Round", value: String(round), options: rounds.map((each) => ({ value: String(each), label: `Round ${each}` })), onChange: (next: string) => setOlder(Number(next) === last ? undefined : Number(next)) };
+  const drawing = held ? undefined : rounds.find((each) => isDrawn(board, each));
+  const pick = { label: "Round", value: String(round), options: rounds.map((each) => ({ value: String(each), label: `Round ${each}`, busy: each === drawing ? "Being drawn" : undefined })), onChange: (next: string) => setOlder(Number(next) === last ? undefined : Number(next)) };
   const going = isDrawn(board, round);
   const those = directionsOf(board, round);
   const drawn = those.filter(hasPage);
