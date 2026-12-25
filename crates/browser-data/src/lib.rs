@@ -22,15 +22,18 @@ mod firefox;
 mod icons;
 mod keys;
 mod layout;
+mod permissions;
 mod running;
 mod safari;
 mod safari_zip;
+mod site_icons;
 mod site_storage;
 mod sources;
 mod sqlite;
 mod tabs;
 mod webkit;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 mod types;
@@ -167,6 +170,24 @@ pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
 /// Reads the tabs a profile has open, their groups and workspaces, and the sites pinned in it.
 pub fn read_tabs(profile: &Profile) -> Result<Readout<OpenTab>, Error> {
     tabs::read(profile)
+}
+
+/// Reads the camera, microphone and location answers a profile keeps for its sites. `now_unix` decides what
+/// has expired.
+pub fn read_permissions(
+    profile: &Profile,
+    now_unix: i64,
+) -> Result<Readout<SitePermission>, Error> {
+    permissions::read(profile, now_unix)
+}
+
+/// Reads the icons a profile keeps for the sites `site_of` names, as PNG `data:` URLs of at most 16 KB, by that
+/// name. It names an address's site, or gives `None` where no icon is wanted.
+pub fn read_site_icons(
+    profile: &Profile,
+    site_of: &dyn Fn(&str) -> Option<String>,
+) -> Result<HashMap<String, String>, Error> {
+    site_icons::read(profile, site_of)
 }
 
 /// Reads and decrypts a profile's saved logins. Only Chromium needs `keys`; Firefox's own are in

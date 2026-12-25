@@ -8,14 +8,14 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io;
 
-/// The site icons kept per profile, the newest; each a small PNG of at most `ICON_MAX` bytes.
-const ICONS_KEPT: i64 = 500;
+/// The site icons kept per profile, the newest, besides bookmarks' and pins'; each a small PNG of at most `ICON_MAX` bytes.
+const ICONS_KEPT: i64 = 2000;
 const ICON_MAX: usize = 16 * 1024;
 /// The most sites the address field completes from.
 const SITES_MAX: usize = 500;
 
 /// A site's key for its icon: the address's host, lowercase, without `www.`.
-fn host_of(url: &str) -> String {
+pub(super) fn host_of(url: &str) -> String {
     let host = url
         .split_once("://")
         .map_or(url, |(_, rest)| rest)
@@ -42,6 +42,31 @@ pub(super) fn with_icons(store: &Store, items: &mut [Value]) {
             item["icon"] = Value::String(icon);
         }
     }
+}
+
+/// Keeps the newest `ICONS_KEPT` icons, and those of bookmarks and pins however old.
+pub(super) fn trim_icons(db: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let column = |sql: &str| -> rusqlite::Result<Vec<String>> {
+        db.prepare_cached(sql)?
+            .query_map([], |row| row.get(0))?
+            .collect()
+    };
+    let past = column(&format!(
+        "SELECT host FROM site_icons ORDER BY at_ms DESC LIMIT -1 OFFSET {ICONS_KEPT}"
+    ))?;
+    if past.is_empty() {
+        return Ok(());
+    }
+    let saved: HashSet<String> =
+        column("SELECT url FROM bookmarks UNION SELECT url FROM pinned_sites")?
+            .iter()
+            .map(|url| host_of(url))
+            .collect();
+    let mut drop = db.prepare_cached("DELETE FROM site_icons WHERE host = ?1")?;
+    for host in past.iter().filter(|host| !saved.contains(*host)) {
+        drop.execute([host])?;
+    }
+    Ok(())
 }
 
 /// Whether an address is a web page's, the only kind kept here.
@@ -416,14 +441,7 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
                     rusqlite::params![host_of(url), icon, now()],
                 )
                 .map_err(sql)?;
-            store
-                .db
-                .execute(
-                    "DELETE FROM site_icons WHERE host NOT IN
-                     (SELECT host FROM site_icons ORDER BY at_ms DESC LIMIT ?1)",
-                    [ICONS_KEPT],
-                )
-                .map_err(sql)?;
+            trim_icons(&store.db).map_err(sql)?;
             Ok(json!({"ok": true}))
         }
         "stats" => {

@@ -25,10 +25,11 @@ const BUSY_PAUSE: Duration = Duration::from_millis(50);
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-struct TempDir(PathBuf);
+/// A private folder that goes with it.
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn create() -> Result<Self, Error> {
+    pub(crate) fn create() -> Result<Self, Error> {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir =
             std::env::temp_dir().join(format!("brigadier-browser-db-{}-{seq}", std::process::id()));

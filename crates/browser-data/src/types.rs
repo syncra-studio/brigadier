@@ -177,6 +177,25 @@ pub struct OpenTab {
     pub pinned: bool,
 }
 
+/// What a site asks to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SiteDevice {
+    Camera,
+    Microphone,
+    Location,
+}
+
+/// One lasting answer the user gave a site.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SitePermission {
+    /// The exact sites it is for: one, or a host and its `www.` where the browser answers both alike.
+    pub origins: Vec<String>,
+    pub device: SiteDevice,
+    /// Else it is blocked.
+    pub allow: bool,
+}
+
 /// One saved website login decrypted from a browser or parsed from an export.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
