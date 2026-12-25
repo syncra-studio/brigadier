@@ -15,6 +15,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 use tungstenite::Message;
 
 use super::lock;
@@ -28,8 +29,6 @@ const CUT: u8 = 255;
 /// A relay silent this long is asked for a sign of life, and given up on without one in `PONG_TIMEOUT`.
 const PING: Duration = Duration::from_secs(15);
 const PONG_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a read waits before the queue of frames for the relay is looked at again.
-const POLL: Duration = Duration::from_millis(4);
 const DEADLINE: Duration = Duration::from_secs(10);
 /// The relay's opens limit is 10 a minute per address; a push it refuses waits out the minute,
 /// at most three times, inside the `SIGNED` its signature holds.
@@ -88,7 +87,12 @@ impl Phones {
 struct Lanes {
     control: SyncSender<Out>,
     phones: Arc<Mutex<Phones>>,
+    /// Wakes `carry` for a frame queued here, or for this attempt's end.
+    wake: Arc<Notify>,
 }
+
+/// An attempt's end of its `Lanes`.
+type Queued = (Receiver<Out>, Arc<Mutex<Phones>>, Arc<Notify>);
 
 impl Lanes {
     /// Queues a frame. False when even the control lane is full: the relay itself is stuck. A lane
@@ -157,10 +161,15 @@ pub fn from_daemon(relay: &Relay, id: u32, kind: u8, bytes: Vec<u8>, daemon: &su
         drop(slot);
         let (control, control_rx) = mpsc::sync_channel(CONTROL_QUEUE);
         let phones = Arc::new(Mutex::new(Phones::default()));
-        *lock(&relay.to) = (!bytes.is_empty()).then(|| Lanes {
+        let wake = Arc::new(Notify::new());
+        let new = (!bytes.is_empty()).then(|| Lanes {
             control,
             phones: phones.clone(),
+            wake: wake.clone(),
         });
+        if let Some(old) = std::mem::replace(&mut *lock(&relay.to), new) {
+            old.wake.notify_one();
+        }
         if let Ok(url) = String::from_utf8(bytes)
             && !url.is_empty()
         {
@@ -169,16 +178,17 @@ pub fn from_daemon(relay: &Relay, id: u32, kind: u8, bytes: Vec<u8>, daemon: &su
                 relay.socket.clone(),
                 daemon.clone(),
             );
-            let rx = (control_rx, phones);
+            let rx = (control_rx, phones, wake);
             thread::spawn(move || run(&url, generation, &current, &socket, &rx, &daemon));
         }
-    } else if let Some(to) = &mut *lock(&relay.to)
-        && !to.queue(id, kind, bytes)
-    {
+    } else if let Some(to) = &mut *lock(&relay.to) {
         // A relay this far behind is a failed one: ending it makes the daemon connect and send all again.
-        if let Some(socket) = &*lock(&relay.socket) {
+        if !to.queue(id, kind, bytes)
+            && let Some(socket) = &*lock(&relay.socket)
+        {
             let _ = socket.shutdown(Shutdown::Both);
         }
+        to.wake.notify_one();
     }
 }
 
@@ -189,7 +199,7 @@ fn run(
     generation: u64,
     current: &AtomicU64,
     socket: &Mutex<Option<TcpStream>>,
-    rx: &(Receiver<Out>, Arc<Mutex<Phones>>),
+    rx: &Queued,
     daemon: &super::Daemon,
 ) {
     let live = || current.load(Ordering::SeqCst) == generation;
@@ -206,10 +216,17 @@ fn run(
     let code = match connect(url, &keep) {
         Ok(None) => return,
         Ok(Some(mut ws)) => {
-            let code = carry(&mut ws, &live, rx, daemon, &mut streams);
-            let _ = ws.close(None);
-            let _ = ws.flush();
-            code
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
+            runtime.map_or(0, |runtime| {
+                runtime.block_on(async {
+                    let code = carry(&mut ws, &live, rx, daemon, &mut streams).await;
+                    let _ = ws.close(None);
+                    let _ = ws.flush();
+                    code
+                })
+            })
         }
         Err(e) => {
             eprintln!("brigadier-remote: the relay: {e}");
@@ -301,25 +318,27 @@ fn once(url: &str, text: &str) -> String {
 }
 
 /// The daemon's frames out, the relay's in, until either side ends. Returns the relay's close code.
-fn carry(
+async fn carry(
     ws: &mut Socket,
     live: &dyn Fn() -> bool,
-    (control, phones): &(Receiver<Out>, Arc<Mutex<Phones>>),
+    (control, phones, wake): &Queued,
     daemon: &super::Daemon,
     streams: &mut HashSet<u32>,
 ) -> u16 {
-    if ws.get_ref().tcp().set_write_timeout(Some(POLL)).is_err() {
+    if ws.get_mut().tcp().wait().is_err() {
         return 0;
     }
     let mut stalled = None;
     let mut heard = Instant::now();
     let mut pong_due: Option<Instant> = None;
     while live() {
-        // Tungstenite retains a partial write. Flush it, never send the same Noise frame twice.
-        if stalled.is_some() && !progress(ws.flush(), &mut stalled) {
+        // Tungstenite retains a partial write, or its own Pong. Flush it, never send the same Noise frame twice.
+        if !progress(ws.flush(), &mut stalled) {
             return 0;
         }
-        for _ in 0..BATCH {
+        // Whether a frame may be left to send or to read: then the next pass comes at once.
+        let mut more = false;
+        for sent in 1..=BATCH {
             if stalled.is_some() {
                 break;
             }
@@ -327,6 +346,7 @@ fn carry(
             let Some((id, kind, bytes)) = next else {
                 break;
             };
+            more = sent == BATCH;
             let message = if id == 0 {
                 Message::text(String::from_utf8_lossy(&bytes).into_owned())
             } else {
@@ -364,7 +384,7 @@ fn carry(
         let read = ws.read();
         // Any frame is a sign of life, the Pong or not.
         if read.is_ok() {
-            (heard, pong_due) = (Instant::now(), None);
+            (heard, pong_due, more) = (Instant::now(), None, true);
         }
         match read {
             Ok(Message::Text(text)) => {
@@ -392,6 +412,24 @@ fn carry(
                 }
             }
             Err(_) => return 0,
+        }
+        if more {
+            // The runtime looks at the socket only when it's yielded to.
+            tokio::task::yield_now().await;
+            continue;
+        }
+        let Some(tcp) = ws.get_mut().tcp().waited() else {
+            return 0;
+        };
+        // The next thing due by the clock: no Ping goes while a write is stalled.
+        let ping = stalled.is_none().then(|| heard + PING);
+        let due = [pong_due.or(ping), stalled.map(|since| since + DEADLINE)];
+        let due = due.into_iter().flatten().min().unwrap_or(heard + PING);
+        tokio::select! {
+            _ = tcp.readable() => {}
+            _ = tcp.writable(), if stalled.is_some() => {}
+            _ = wake.notified() => {}
+            _ = tokio::time::sleep_until(due.into()) => {}
         }
     }
     0

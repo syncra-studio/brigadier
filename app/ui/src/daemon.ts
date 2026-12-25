@@ -7,6 +7,7 @@ import type { Daemon } from "../../shared/rows";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setBoard } from "./mockup/board";
+import { pace } from "./pace";
 import { pruneUncertain } from "./session/uncertain";
 import { pruneDeleting } from "./sessions/archive";
 import { HOME } from "./shell/tab-kinds";
@@ -309,7 +310,7 @@ function applyThread(frame: Record<string, any>): void {
 
 function subscribe(): void {
   n = undefined;
-  listId = send({ op: "subscribe", partial: true });
+  listId = send({ op: "subscribe", partial: true, ...pace() });
 }
 
 function onFrame(frame: Record<string, any>): void {

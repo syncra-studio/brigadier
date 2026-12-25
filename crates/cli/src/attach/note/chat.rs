@@ -69,19 +69,28 @@ pub(super) fn bound(data: &Path, dir: &Path, note: &str, chat: &str) -> bool {
             .is_some_and(|p| Some(p) == real(dir))
 }
 
-/// Deletes the note's side chats, their record last, so a delete cut short is done again.
+/// Deletes the note's side chats, their workers with them, their record last, so a delete cut
+/// short is done again.
 pub(crate) fn drop_chat(data: &Path, dir: &Path, note: &str) -> io::Result<()> {
     for chat in chats_of(dir, note) {
         if bound(data, dir, note, &chat) {
-            crate::sessions::delete(data, &chat, &core::session::Chosen::All(false), "delete")?;
+            crate::workers::delete(data, &chat, &core::session::Chosen::All(false))?;
         }
     }
     remove(&dir.join(format!("{note}.chat")))
 }
 
-/// Every side chat of a notes folder's notes: Remove project checks and deletes them [D922].
-pub(crate) fn chats_in(dir: &Path) -> Vec<String> {
-    all_chats(dir).into_iter().map(|(_, c)| c).collect()
+/// Every side chat of a notes folder's notes and their workers: Remove project checks and deletes
+/// them [D922].
+pub(crate) fn chats_in(data: &Path, dir: &Path) -> Vec<String> {
+    let mut chats: Vec<String> = all_chats(dir).into_iter().map(|(_, c)| c).collect();
+    let workers: Vec<_> = (chats.iter())
+        .flat_map(|c| crate::workers::below_ids(data, c))
+        // One deleted on its own keeps its record: no folder of it can be busy.
+        .filter(|w| core::session_dir(data, w).join("session.json").exists())
+        .collect();
+    chats.extend(workers);
+    chats
 }
 
 /// Every side chat of a notes folder's notes, for its project's removal.

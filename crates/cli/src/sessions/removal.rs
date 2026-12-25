@@ -19,17 +19,19 @@ pub(crate) fn live(data: &Path, id: &str) -> io::Result<Option<fs::File>> {
 /// Remove project's work once it's marked as being removed: each session's delete, its notes'
 /// chats, its trust entries, then the record. Also what the daemon's start runs again for one a
 /// crash cut short, so it's finished, not undone [D35]; a failure clears the mark, as Remove's.
-pub(crate) fn removal(
-    data: &Path,
-    project: &projects::Project,
-    ids: &[String],
-) -> io::Result<Value> {
+pub(crate) fn removal(data: &Path, project: &projects::Project) -> io::Result<Value> {
     let id = project.id.as_str();
+    // Read under the mark, once the workers being made are in or refused: one that came between
+    // would outlive its lead.
     let notes = crate::attach::note::folder(data, Some(id));
+    let mut leads = projects::sessions(data, id)?;
+    leads.extend(crate::attach::note::chats_in(data, &notes));
+    crate::workers::settle_starts(data, &leads);
+    let ids = projects::sessions(data, id)?;
     // New work in it is refused from the mark on, so busy is checked under that [D172]; here, so
     // one a crash cut short before this check stops no chat that began after its preview either.
     let all = procs::all();
-    let chats = crate::attach::note::chats_in(&notes);
+    let chats = crate::attach::note::chats_in(data, &notes);
     let working = (ids.iter().chain(&chats))
         .filter(|s| super::busy(data, s, &all))
         .count();

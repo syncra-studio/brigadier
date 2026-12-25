@@ -386,7 +386,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
     let all = procs::all();
     // Its notes go with it, their side chats first; a working chat holds it as a session does [D920 D922].
     let notes = crate::attach::note::folder(data, Some(id));
-    let chats = crate::attach::note::chats_in(&notes);
+    let chats = crate::attach::note::chats_in(data, &notes);
     let chats_busy = |all: &[procs::Proc]| -> Vec<&String> {
         chats.iter().filter(|c| busy(data, c, all)).collect()
     };
@@ -470,5 +470,5 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
     };
     // New work in it is refused from here on; `removal` checks busy again under that [D172].
     projects::set_removing(data, id, true)?;
-    removal::removal(data, &project, &ids)
+    removal::removal(data, &project)
 }

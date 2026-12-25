@@ -67,8 +67,8 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
     // Every launch is naked, a lead's too [D58]: none of the user's own servers, the library
     // alone, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
-    // OpenCode still loads the library's servers itself, unlike Claude and Codex [D209], until its
-    // own check (O123).
+    // The library's local servers start on first use through `brigadier mcp`, as on Claude and
+    // Codex [D209]: OpenCode starts every one it's given with the session, and keeps it.
     if let Some(kit) = crate::library::kit(spec, &[], true) {
         // The user's own config alone: a project's names programs, and the naked launch reads none.
         let user = super::super::home_path(".config/opencode");
@@ -89,26 +89,20 @@ fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
     config["skills"] = skills.into();
     let mut mcp = serde_json::Map::new();
     let (mut given, off) = crate::library::split(&kit.servers, own);
-    given.retain(|s| crate::adapters::guard::browser::competes(s).is_none());
-    let local = |s: &Value| {
-        let args = s["args"].as_array().cloned().unwrap_or_default();
-        let command: Vec<Value> = std::iter::once(s["command"].clone()).chain(args).collect();
-        let env = s["env"].as_object();
-        json!({"type": "local", "command": command, "environment": env.cloned().unwrap_or_default()})
-    };
+    // `brigadier mcp` doesn't reach a mod's.
+    let mods = |s: &Value| s["key"].as_str().is_some_and(|k| k.starts_with("mod:"));
+    given.retain(|s| {
+        crate::adapters::guard::browser::competes(s).is_none() && (s["to"].is_string() || mods(s))
+    });
     // The user's own copy a found server yields to, its env and headers too: the naked launch
     // reads no config of theirs [D62, D64].
     let kept = own.iter().filter(|o| {
-        (kit.servers.iter()).any(|s| crate::library::keeps(s) && crate::library::same(o, s))
+        o["url"].is_string()
+            && (kit.servers.iter()).any(|s| crate::library::keeps(s) && crate::library::same(o, s))
             && crate::adapters::guard::browser::competes(o).is_none()
     });
     for o in kept {
-        let entry = match o["url"].is_string() {
-            true => {
-                json!({"type": "remote", "url": o["url"], "headers": o["headers"].as_object().cloned().unwrap_or_default()})
-            }
-            false => local(o),
-        };
+        let entry = json!({"type": "remote", "url": o["url"], "headers": o["headers"].as_object().cloned().unwrap_or_default()});
         // Read twice (its folder is the user's), the first of a name stands.
         mcp.entry(o["name"].as_str().unwrap_or("").to_string())
             .or_insert(entry);
@@ -124,7 +118,13 @@ fn library(config: &mut Value, kit: &crate::library::Kit, own: &[Value]) {
             mcp.insert(name, remote);
             continue;
         }
-        mcp.insert(name, local(s));
+        let args = s["args"].as_array().cloned().unwrap_or_default();
+        let command: Vec<Value> = std::iter::once(s["command"].clone()).chain(args).collect();
+        let env = s["env"].as_object().cloned().unwrap_or_default();
+        mcp.insert(
+            name,
+            json!({"type": "local", "command": command, "environment": env}),
+        );
     }
     for name in off {
         // Off whether its entry is replaced or merged: a stub that never connects.
@@ -183,13 +183,14 @@ pub fn model_ref(spec: &Spec) -> Option<Value> {
 
 /// Commands Auto still asks before: destructive ones, in any folder `-C` names, and network
 /// installs [D130, C82]. A plain curl runs; one piped into a shell asks, as OpenCode checks each
-/// part of a pipe [D152].
+/// part of a pipe [D152]. A tool server's tool asks too, however its call is written.
 const RISKY: &str = concat!(
     "rm *|rmdir *|sudo *|dd *|mkfs*|chmod -R *|chown *|kill *|pkill *|killall *|git push*|",
     "git reset --hard*|git clean *|git checkout -- *|git -C * push*|git -C * reset --hard*|git -C * clean *|",
     "git -C * checkout -- *|sh|bash|zsh|sh -s *|bash -s *|npx *|bunx *|bun x *|",
     "uvx *|pnpm dlx *|yarn dlx *|npm exec *|pipx *|uv tool *|npm install*|npm i *|npm add *|pnpm add *|pnpm install *|yarn add *|bun add *|pip install *|",
-    "pip3 install *|uv add *|cargo install *|brew install *|gem install *",
+    "pip3 install *|uv add *|cargo install *|brew install *|gem install *|",
+    "*mcp?*call*|*mcp*$*|*brigadier $*|*brigadier ?$*|*xargs*brigadier*",
 );
 
 /// A summary turn's rules [D92]: the level's, then every tool denied, so OpenCode offers it none

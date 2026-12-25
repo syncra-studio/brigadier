@@ -9,6 +9,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
 /// Where a project's own icon is, from each of its tops (its folder, then a monorepo's apps/* and
@@ -91,6 +92,12 @@ static SCAN: Mutex<()> = Mutex::new(());
 /// looked for or when it has none. Looked for once a daemon's run.
 // shortcut: an icon added later shows after a restart, as before; look again on a pass if that bites.
 static FOUND: Mutex<BTreeMap<String, (String, Value)>> = Mutex::new(BTreeMap::new());
+static FOUND_STAMP: AtomicU64 = AtomicU64::new(0);
+
+/// Moves whenever a search ends, so the list builds its projects again only then.
+pub fn stamp() -> u64 {
+    FOUND_STAMP.load(Ordering::Acquire)
+}
 
 /// Project `p`'s logo, its path from its folder, for the list the app gets: null while it's looked
 /// for, in the background on first asking, and when it has none. The list sends it once found.
@@ -116,6 +123,7 @@ pub fn known(p: &Project) -> Value {
         let mut found = FOUND.lock().unwrap();
         if found.get(&id).is_some_and(|(f, _)| *f == folder) {
             found.insert(id, (folder, json!(logo)));
+            FOUND_STAMP.fetch_add(1, Ordering::Release);
         }
     });
     Value::Null

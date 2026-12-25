@@ -1,16 +1,20 @@
 //! The PR watch [D1009, D1017, D1047, D1192]: every published, unarchived session's PRs read on
 //! the host's own CLI on a schedule, as VS Code's PR extension polls: every 30 s while
-//! checks run, 2 min with a PR open or none yet, 5 min otherwise or with no window open (proposed, D1047).
+//! checks run, 2 min with a PR open or none yet, 5 min otherwise, on battery, or with no window open or
+//! none visible (proposed, D1047).
 //! Each read keeps `prs.json` in the session's folder, whose change the index publishes on the
 //! session's row; a folder chat's, with each claimed repo's. It wakes the agent only
 //! where the user asked for that (`wake`) [D1027]. A session made due (a turn, its card opened,
 //! its branch pushed) is read at once, before the rest [D200].
 
+mod every;
 mod folders;
 pub(super) mod wake;
 
+use super::pace::Pace;
 use super::{Shared, lock};
 use brigadier_core::{host, ids, session_dir};
+use every::{OPEN, RUNNING, has_none, pace_of};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -20,9 +24,6 @@ use std::time::{Duration, Instant, SystemTime};
 use wake::{clear_watch, watch_enabled};
 
 const TICK: Duration = Duration::from_secs(10);
-const RUNNING: Duration = Duration::from_secs(30);
-const OPEN: Duration = Duration::from_secs(2 * 60);
-const QUIET: Duration = Duration::from_secs(5 * 60);
 /// Coalescing window for passive wakes (`shown`, `turned`) after a read just started.
 const COALESCE_PASSIVE: Duration = Duration::from_secs(2);
 /// Coalescing window for duplicate mutation/manual refreshes right after a forced read started.
@@ -80,7 +81,7 @@ pub(super) fn folders_changed() {
     poke();
 }
 
-fn poke() {
+pub(super) fn poke() {
     *lock(&POKED) = true;
     WAKE.notify_one();
 }
@@ -182,10 +183,16 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
         // redundant host fetch.
         let next: Arc<Mutex<HashMap<String, Next>>> = Arc::default();
         let busy: Arc<Mutex<HashMap<String, (Instant, Wake)>>> = Arc::default();
+        let mut last = Pace::Closed;
         loop {
             folders::poll(&data, &state);
             // A window or phone is open while any client is subscribed.
-            let window = !lock(&state).subs.is_empty();
+            let pace = lock(&state).pace();
+            let window = pace != Pace::Closed;
+            if pace > last {
+                quicken(&mut lock(&next), &data, pace);
+            }
+            last = pace;
             // Skip archived sessions before expanding claims so neither starts a git process.
             let mut ids: Vec<String> = (ids(&data).into_iter())
                 .filter(|id| !session_dir(&data, id).join("archived").exists())
@@ -272,6 +279,7 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                 if !window && !is_forced && !watching {
                     continue;
                 }
+                let pace = every::of(&data, pace, owner_id);
                 let now_at = kept_at(&data, &id);
                 let (mut due, mut triggered_by_moved, prev_errors, check_moved) = {
                     let mut next_map = lock(&next);
@@ -279,12 +287,12 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                         None => (true, false, 0, false),
                         Some(entry) => {
                             if entry.left != now_at {
-                                reconcile(entry, &data, &id, now_at, now, window);
+                                reconcile(entry, &data, &id, now_at, now, pace);
                             }
                             if entry.at <= now {
                                 (true, false, entry.errors, false)
                             } else {
-                                let check = window
+                                let check = pace > Pace::Hidden
                                     && entry.merged
                                     && !entry.moved_noop
                                     && !id.contains('@');
@@ -321,8 +329,9 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                 thread::spawn(move || {
                     let before_at = kept_at(&data, &id);
                     let before = host::kept(&kept_dir(&data, &id));
-                    let window = !lock(&state).subs.is_empty();
                     let owner_id = id.split_once('@').map_or(id.as_str(), |(s, _)| s);
+                    let pace = lock(&state).pace();
+                    let pace = every::of(&data, pace, owner_id);
                     let dir = session_dir(&data, owner_id);
                     let kept = match dir.join("archived").exists() {
                         true => None,
@@ -347,12 +356,12 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                         None => after_at
                             .and_then(|_| host::kept(&kept_dir(&data, &id))["okAt"].as_u64()),
                     };
-                    let (pace, errors) = pace_of(kept.as_ref(), window, prev_errors);
+                    let (wait, errors) = pace_of(kept.as_ref(), pace, prev_errors);
                     // A turn at work may raise its published branch's PR any moment.
                     let works =
                         |id| (lock(&state).rows.get(id)).is_some_and(|row| row["running"] == true);
-                    let soon = pace == OPEN && has_none(kept.as_ref()) && works(owner_id);
-                    let at = Instant::now() + if soon { RUNNING } else { pace };
+                    let soon = wait == OPEN && has_none(kept.as_ref()) && works(owner_id);
+                    let at = Instant::now() + if soon { RUNNING } else { wait };
                     let moved_noop = triggered_by_moved && kept.is_none() && after_at == before_at;
                     // Under `QUEUE`'s lock, as the scheduler reads it: a change noted meanwhile is never lost.
                     let should_poke = {
@@ -419,7 +428,7 @@ fn reconcile(
     id: &str,
     now_at: Option<SystemTime>,
     now: Instant,
-    window: bool,
+    pace: Pace,
 ) {
     let kept_val = host::kept(&kept_dir(data, id));
     let kept_opt = (!kept_val.is_null()).then_some(kept_val);
@@ -435,17 +444,26 @@ fn reconcile(
         let age = now_at
             .and_then(|t| t.elapsed().ok())
             .unwrap_or(Duration::ZERO);
-        let (pace, errors) = pace_of(kept_opt.as_ref(), window, 0);
-        entry.at = now + pace.saturating_sub(age);
+        let (wait, errors) = pace_of(kept_opt.as_ref(), pace, 0);
+        entry.at = now + wait.saturating_sub(age);
         entry.errors = errors;
     } else if !has_error {
-        let (pace, _) = pace_of(kept_opt.as_ref(), window, 0);
-        entry.at = entry.at.min(now + pace);
+        let (wait, _) = pace_of(kept_opt.as_ref(), pace, 0);
+        entry.at = entry.at.min(now + wait);
     }
     entry.left = now_at;
     entry.ok_at = ok_at;
     entry.merged = has_merged(kept_opt.as_ref());
     entry.moved_noop = false;
+}
+
+/// A window shown again, or back on power: each session is due when it would have been at that pace.
+fn quicken(next: &mut HashMap<String, Next>, data: &Path, pace: Pace) {
+    for (id, entry) in next.iter_mut().filter(|(_, entry)| entry.errors == 0) {
+        let kept = host::kept(&kept_dir(data, id));
+        let (wait, _) = pace_of((!kept.is_null()).then_some(&kept), pace, 0);
+        entry.at = entry.at.min(entry.started + wait);
+    }
 }
 
 fn kept_dir(data: &Path, id: &str) -> PathBuf {
@@ -465,36 +483,4 @@ fn kept_at(data: &Path, id: &str) -> Option<SystemTime> {
 fn has_merged(kept: Option<&Value>) -> bool {
     kept.and_then(|k| k["prs"].as_array())
         .is_some_and(|prs| prs.iter().any(|p| p["state"] == "merged"))
-}
-
-fn has_none(kept: Option<&Value>) -> bool {
-    kept.and_then(|k| k["prs"].as_array())
-        .is_some_and(Vec::is_empty)
-}
-
-fn pace_of(kept: Option<&Value>, window: bool, prev_errors: u32) -> (Duration, u32) {
-    if kept.is_some_and(|k| !k["error"].is_null()) {
-        let errors = prev_errors.saturating_add(1);
-        // Back off errored sessions (5m, 10m, 15m) so offline/auth failures never hammer at 30s/2m.
-        return (QUIET * errors.min(3), errors);
-    }
-    (every(kept, window), 0)
-}
-
-fn every(kept: Option<&Value>, window: bool) -> Duration {
-    let prs: Vec<&Value> = (kept.and_then(|k| k["prs"].as_array()).into_iter().flatten()).collect();
-    let open: Vec<&&Value> = prs.iter().filter(|p| p["state"] == "open").collect();
-    match () {
-        _ if !window => QUIET,
-        // Published with no PR yet: one made outside the app (gh, the host's page) shows soon.
-        _ if has_none(kept) => OPEN,
-        _ if open.is_empty() => QUIET,
-        _ if open
-            .iter()
-            .any(|p| p["running"].as_u64().is_some_and(|n| n > 0)) =>
-        {
-            RUNNING
-        }
-        _ => OPEN,
-    }
 }
