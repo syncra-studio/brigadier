@@ -56,14 +56,15 @@ function draw({ size, tile, cut, square, dot }) {
   }
   return canvas.toDataURL("image/png");
 
-  // Its stripes span 206 of the grid's 256 units, and 68% of the tile.
+  // Its stripes span 206 of the grid's 256 units, and 70% of the tile. Black on white looks thinner, so the thin ones are 5.6
+  // wide here, 4.4 in the apps: they stay solid where a phone or a dock shrinks the icon to 48 px.
   function wholeMark() {
-    const unit = (0.68 * tile) / 206;
+    const unit = (0.7 * tile) / 206;
     g.translate(size / 2, size / 2);
     g.scale(unit, unit);
     g.beginPath();
     const bar = (i, width, height) => height && g.roundRect(FIRST_COLUMN_X + i * COLUMN_GAP - 128 - width / 2, -height / 2, width, height, width / 2);
-    STRIPES.forEach((height, i) => bar(i, 4.4, height));
+    STRIPES.forEach((height, i) => bar(i, 5.6, height + 1.2));
     CORE_BARS.forEach((height, i) => bar(i, 9.6, height));
     g.moveTo(59, 0);
     g.arc(0, 0, 59, 0, 2 * Math.PI);
