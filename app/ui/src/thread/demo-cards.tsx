@@ -18,14 +18,25 @@ import { above } from "./demo-above";
 import { asks, questions } from "./demo-asks";
 import { confirms } from "./demo-dialogs";
 import { limits, notices, screens } from "./demo-chat";
+import { forms } from "./demo-forms";
 import { link, useRowOf } from "./demo-daemon";
 import { setups, suggestions } from "./demo-offers";
 import { summary } from "./demo-panel";
 import type { Entry, Group } from "./demo-parts";
 
-const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms];
+const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms, forms];
 
-const onHash = (listener: () => void) => (addEventListener("hashchange", listener), () => removeEventListener("hashchange", listener));
+// A real piece that opens a chat sets the address: the page keeps its own.
+let kept = location.hash;
+const onHash = (listener: () => void) => {
+  const heard = () => {
+    if (location.hash.startsWith("#cards")) kept = location.hash;
+    else history.replaceState(null, "", kept);
+    listener();
+  };
+  addEventListener("hashchange", heard);
+  return () => removeEventListener("hashchange", heard);
+};
 const go = (group: string) => void (location.hash = `cards/${group}`);
 
 export function Cards() {
@@ -36,7 +47,7 @@ export function Cards() {
     void checkAll();
     void refreshProviders();
   }, [daemon]);
-  const hash = useSyncExternalStore(onHash, () => location.hash);
+  const hash = useSyncExternalStore(onHash, () => kept);
   const group = GROUPS.find((each) => hash === `#cards/${each.id}`) ?? GROUPS[0]!;
   const page = useRef<HTMLDivElement>(null);
   // A card takes the keyboard as it shows, which could leave the page part way down.

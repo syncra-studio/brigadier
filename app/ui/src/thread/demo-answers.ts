@@ -5,13 +5,26 @@ import { later, onRun } from "./demo-daemon";
 const HOUR = 3_600_000;
 const models = (letter: string) => [{ id: `model-${letter}`, name: `Model ${letter.toUpperCase()}`, local: false, default: true, efforts: ["low", "medium", "high"], default_effort: "medium", images: true }];
 const agent = (letter: string, more: Partial<Agent> = {}): Agent => ({
-  name: `agent-${letter}`, label: `Agent ${letter.toUpperCase()}`, install: true, sign_in: "sign-in", mark: null, enabled: true, update: "agent update", models_off: [], setup: null,
+  name: `agent-${letter}`, label: `Agent ${letter.toUpperCase()}`, install: true, sign_in: "Sign in", mark: null, enabled: true, update: "agent update", models_off: [], setup: null,
   path: `/usr/local/bin/agent-${letter}`, version: "2.4.0", latest: "2.4.0", outdated: false, signed_in: true, how: "subscription", plan: "pro", models: models(letter), ...more,
 });
 /** One of A's models is going away. */
 const OLD = { ...models("old")[0]!, name: "Model Old", default: false, retiring: { at: Date.now() + 14 * 24 * HOUR, to: "model-a" } };
-const AGENTS: Agent[] = [agent("a", { outdated: true, latest: "2.5.0", models: [...models("a"), OLD] }), agent("b"), agent("c", { signed_in: false, how: null, plan: null })];
+let AGENTS: Agent[] = [agent("a", { outdated: true, latest: "2.5.0", models: [...models("a"), OLD] }), agent("b"), agent("c", { signed_in: false, how: null, plan: null, models: [] })];
 onRun("agents", () => ({ agents: AGENTS }));
+/** Changes what is known of one agent. */
+export const putAgent = (name: string, facts: Partial<Agent>): void => void (AGENTS = AGENTS.map((each) => (each.name === name ? { ...each, ...facts } : each)));
+// An agent's own install or sign-in: it runs a while, then ends well.
+const setup = (action: "install" | "sign-in" | "update", more: object = {}) => ({ id: "run-1", action, running: true, code: null, signal: null, code_page: null, reason: null, ...more });
+onRun("setup", ([, name = "", action = ""]) => {
+  if (action === "close") putAgent(name, { setup: null });
+  else if (action !== "code") {
+    const now = setup(action as "install", action === "sign-in" ? { code_page: "https://example.com/device", device_code: "WDJB-MJHT" } : {});
+    putAgent(name, { setup: now });
+    later(() => AGENTS.some((each) => each.setup === now) && putAgent(name, { setup: { ...now, running: false, code: 0 }, path: `/usr/local/bin/${name}`, ...(action === "sign-in" && { signed_in: true, models: models(name.at(-1)!) }) }), 8_000);
+  }
+  return {};
+});
 onRun("sim_devices", () => ({ devices: [] }));
 onRun("models", () => ({
   groups: AGENTS.map((each) => ({ provider: each.name, label: each.label, short: each.label, mark: null, unavailable: each.signed_in ? null : "sign-in", models: each.signed_in ? each.models : [], usage: null })),
@@ -23,6 +36,8 @@ onRun("attach", () => ({ files: [] }));
 onRun("chips", () => ({ chips: [], draft: null }));
 onRun("commands", () => ({ commands: [], picks: [] }));
 onRun("mention", () => ({ groups: [] }));
+onRun("note", () => ({ notes: [] }));
+onRun("mods", () => ({ catalog: [], installed: [], projects: [] }));
 
 const login = (id: string, name: string, email: string, used: number) => ({
   id, name, check: { installed: true, signed_in: true, email, plan: "pro", kept_apart: true, how: "subscription", usage: [{ name: "5-hour", used, resets: Date.now() + 2 * HOUR }, { name: "Weekly", used: Math.round(used / 2), resets: Date.now() + 70 * HOUR }] }, limited_until: null, sign_in: null,
@@ -80,5 +95,11 @@ onRun("remote", ([, what]) => {
   };
 });
 
+onRun("browser - imports passwords-file", () => ({ imported: 41, skipped: 3 }));
+
 // What the app's window does for a page: nothing here, said as done. A listener gets its way to stop.
-window.brigadierShell ??= new Proxy({} as typeof window.brigadierShell, { get: (_, name) => (String(name).startsWith("on") ? () => () => {} : async () => undefined) });
+const SHELL: Record<string, (what: string) => Promise<unknown>> = {
+  profiles: async (what) => (what === "counts" ? { signIns: 34 } : undefined),
+  browserImport: async (what) => (what === "pickPasswordsFile" ? "/srv/passwords.csv" : undefined),
+};
+window.brigadierShell ??= new Proxy({} as typeof window.brigadierShell, { get: (_, name) => SHELL[String(name)] ?? (String(name).startsWith("on") ? () => () => {} : async () => undefined) });

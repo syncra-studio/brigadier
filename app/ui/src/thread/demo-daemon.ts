@@ -9,7 +9,7 @@ import type { Session } from "./item";
 export const DELAY_MS = 500;
 export const later = (run: () => void, ms = DELAY_MS) => void setTimeout(run, ms);
 
-/** What a command answers: a frame's fields, `ok` unless it says else. */
+/** What a command answers: a frame's fields, `ok` unless it says else. `takes`: how long it takes, in ms. */
 type Answer = (args: string[]) => Frame;
 const answers = new Map<string, Answer>();
 /** `words`: the command's first words, joined with spaces; the longest that fits answers. */
@@ -42,7 +42,9 @@ function heard(frame: Frame): void {
   const args = [...(frame.op === "run" ? [] : [frame.op]), ...((frame.args ?? []) as unknown[]).map(String)];
   for (let count = args.length; count > 0; count--) {
     const answer = answers.get(args.slice(0, count).join(" "));
-    if (answer) return reply(answer(args), DELAY_MS);
+    if (!answer) continue;
+    const { takes = DELAY_MS, ...fields } = answer(args);
+    return reply(fields, takes);
   }
   console.info("stand-in: plain yes to", args.join(" ").slice(0, 200));
   reply({}, DELAY_MS);
