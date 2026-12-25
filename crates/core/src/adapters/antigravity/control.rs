@@ -108,13 +108,16 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
     ]
 }
 
+/// `agy`'s Auto sandbox can't run `brigadier`: told so, it doesn't try there first.
+const UNBOXED: &str = "Run each `brigadier` command as its own call with `BypassSandbox` true: it can't run in your sandbox.";
+
 /// First stdin message to `brigadier helper antigravity`: opens or resumes the ACP session.
 pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let tools = !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed");
     let standing = if tools {
         // Its own advice is to ask yes/no in plain text, so its question tool is named.
         let ask = include_str!("../../standing/antigravity-ask.txt");
-        let extra = format!("{}\n\n{ask}", rule_files(spec));
+        let extra = format!("{}\n\n{ask}\n\n{UNBOXED}", rule_files(spec));
         let text = crate::agent::standing(spec, &extra);
         (!text.trim().is_empty()).then_some(text)
     } else {
@@ -415,13 +418,21 @@ fn library_mcp(spec: &Spec) -> Vec<Value> {
                 .collect();
             out.push(json!({"type": "http", "name": name, "url": url, "headers": headers}));
         } else if let Some(cmd) = s["command"].as_str() {
-            let args = s["args"].as_array().cloned().unwrap_or_default();
+            let mut args = s["args"].as_array().cloned().unwrap_or_default();
             let env: Vec<Value> = s["env"]
                 .as_object()
                 .into_iter()
                 .flatten()
                 .filter_map(|(k, v)| Some(json!({"name": k, "value": v.as_str()? })))
                 .collect();
+            // Brigadier's stand-in starts the real one on first use; a mod's starts as it is.
+            let mut cmd = json!(cmd);
+            if !s["key"].as_str().is_some_and(|k| k.starts_with("mod:")) {
+                args.insert(0, cmd);
+                args.insert(0, json!(crate::library::lists_file(spec, s)));
+                args.insert(0, "tool-server".into());
+                cmd = json!(brigadier_frames::beside("brigadier"));
+            }
             out.push(json!({"name": name, "command": cmd, "args": args, "env": env}));
         }
     }
