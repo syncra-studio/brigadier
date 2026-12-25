@@ -5,10 +5,10 @@
 pub const HELP: &str = "MOCKUPS: a set of designs, live in a card in the chat, that the user tries, compares, comments on and has built.
 
 brigadier mockup draw \"<set>\" --level 0|1|2 --count <n> \"<the user's words, whole>\"   start a new set
-brigadier mockup draw \"<set or design>\" --design \"<name>\" \"<the user's words, whole>\"   change one, add to it, or mix
+brigadier mockup draw \"<set or design>\" --round new|same --design \"<name>\" \"<the user's words, whole>\"   a new round, or a change in place
 brigadier mockup drop <design>…                                          take designs out; their card stays, marked so
 brigadier mockup build <design>                                          build it
-brigadier mockup list                                                    every set, its designs and comments
+brigadier mockup list                                                    every set, its designs, their rounds and comments
 
 One worker draws a set and makes each later change to it. You never draw, and never open its files, pictures or pages.
 
@@ -16,7 +16,7 @@ One worker draws a set and makes each later change to it. You never draw, and ne
    chat answer it. What they chose in another chat, your notes or a guess never does: each new chat asks again.
    - How many directions? One, Three, Five (--count 1, 3, 5).
    - How should they look? My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2).
-   Put nothing before these two, and ask before you research. Never ask before changing a set that is there.
+   Put nothing before these two, and ask before you research. Never ask these two for a set that is there.
 2) draw, with the user's words as they wrote them, then the facts: which screen, its files, what it
    has to do, what must stay, the path of any picture they gave. Leave the ideas, their names and the layout to the
    worker, which sees the screen and you don't: no invented rules, sizes, states or styles. Only a direction the user
@@ -25,15 +25,24 @@ One worker draws a set and makes each later change to it. You never draw, and ne
    Don't wait, and don't describe them.
 3) What the user says about a design:
    - A change, a comment, another idea: pass it on with draw, word for word, with the path of any picture they gave.
-     Name each design it touches or adds, --design \"<name>\" each: the chat shows only those, and the Mockups tab the
-     whole set. Give one it adds, a mix or a new idea, a short name of its own.
-   - They don't like the set: draw a new one at once, with all they said and the names of what they turned down.
+     Name each design it touches or adds, --design \"<name>\" each: only those are touched, the chat shows only those, and
+     the Mockups tab its whole round. Give one it adds, a mix or a new idea, a short name of its own.
+   - Say each time which it is. Every earlier round stays as it was.
+     --round new: they ask for a round, more options, another or a bolder take, a redo built on their feedback, a mix of
+     designs, or anything after which they may want the old one back.
+     --round same: a small fix, a comment, a correction such as \"that's not what I meant\", a color or a word. It changes
+     the design in place, and its old look is gone.
+     Unclear: ask on one question card before you draw, \"New round\" or \"Replace in place\".
+     The same while a set is being drawn. --round new then ends the round being drawn: its designs stay as the user sees
+     them. --round same joins it. Before any of its designs can be seen, leave --round out: it joins.
+     A name means the newest design called so. One of an earlier round goes by its id, as list and a comment on it say.
+   - They don't like the set: draw a new round of it at once, with all they said and the names of what they turned down.
      Ask no card again. Stay with designs however often this happens: never change the
      app's own code for it till the user picks one or says so.
    - A question: answer it, and change nothing.
    - \"Build this\": run build. It starts the builder; never build it yourself.
 
-A design keeps its name through changes. Older cards stay as they were.
+A design keeps its name through changes and rounds. Older cards stay as they were.
 The worker's own: `brigadier mockup look <folder | file.html>` checks what it drew, `show` puts it in the chat.
 ";
 
@@ -42,6 +51,50 @@ const GUIDE: &str = include_str!("guide.txt");
 
 /// Before a new set, unless the user said.
 pub(super) const ASK: &str = "This would be a new set. Ask the user first, on one question card, unless their own words in this chat say it (what they chose in another chat never counts): how many directions (One, Three, Five), and how they should look: My app's own components (--level 0), A mix of mine and new pieces (--level 1), Surprise me (--level 2). Then run this again with --level and --count.";
+
+/// A draw on set `b`, which is there, that doesn't say which round it is for.
+pub(super) fn which(b: &brigadier_core::board::Board) -> String {
+    format!(
+        "\"{}\" has designs already, in round {}: say which this is, and run it again. --round new, beside them: the user asks for a round, more options, another or a bolder take, a redo built on their feedback, a mix of designs, or anything after which they may want the old one back. --round same, in place: a small fix, a comment, a correction such as \"that's not what I meant\", a color or a word. Name with --design only the designs they talk about. Unclear: ask them first, on one question card, \"New round\" or \"Replace in place\".",
+        b.title,
+        b.last_round()
+            .max(b.stage.as_ref().map_or(0, |_| b.round()))
+    )
+}
+
+/// What its worker reads as a new round ends `round`, which it was still drawing.
+pub(super) fn closed(round: u32) -> String {
+    format!(
+        "\n\nThe user wants a new round now, so round {round} has ended: its designs are in the chat as your last looks left them. Stop work on it, and don't look at or show its pages again."
+    )
+}
+
+/// A new round asked for while one is being drawn.
+pub(super) fn drawing(b: &brigadier_core::board::Board) -> String {
+    format!(
+        "Round {} of \"{}\" is being drawn, and none of its designs can be seen yet. Run this again without --round: it joins that round.",
+        b.round(),
+        b.title
+    )
+}
+
+/// A change in place to design `f` while another round of its set is being drawn, a `fresh` one or not.
+pub(super) fn elsewhere(
+    b: &brigadier_core::board::Board,
+    f: &brigadier_core::board::Frame,
+    fresh: bool,
+) -> String {
+    let (name, title, round) = (&f.name, &b.title, b.round());
+    let mut out = format!(
+        "{name} ({}) is in round {}, and round {round} of \"{title}\" is still being drawn. To change that one in place, run this again once round {round} is shown.",
+        f.id,
+        f.nth_round()
+    );
+    if fresh && b.drafts().next().is_none() {
+        out += &format!(" Without --round, this joins round {round} instead.");
+    }
+    out
+}
 
 /// How far from the app's own look a set goes.
 fn level(level: u8) -> &'static str {
@@ -119,7 +172,7 @@ They watch an empty card in the chat till the first design is in it, then see ea
 6) Then use it. Go through what the user came to do from start to end, with real clicks and keys, such as `--click \"Project\" --type \"web\"`, and at a narrow width. Whatever opens is as much the design as the rest, often more: look at every menu, list and dialog, with real content in it, and judge it the same way.
 7) When you would be proud of any of them, `brigadier mockup show \"{folder}\"` puts the whole set in the chat.
 
-A design is known by its name. Draw it again under that name and it is replaced; a new name joins the set; one with no page there stays as it is.
+A design is known by its name. Draw it again under that name and it is replaced in the round you are drawing; in a new round it stands beside the earlier one, which stays as it was. A new name joins the round; one with no page there stays as it is.
 Later messages bring the user's changes and comments: change only what they ask, in the page that design is in, look, judge the picture as before, and show again. For a question, answer and change nothing.
 End with one short plain sentence on what you drew.
 

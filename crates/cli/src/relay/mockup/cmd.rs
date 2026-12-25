@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 /// Flags that take a value.
 pub(crate) const VALUES: &[&str] = &[
     "--level", "--count", "--design", "--screen", "--dir", "--width", "--click", "--type",
-    "--press",
+    "--press", "--round",
 ];
 pub(super) const NONE: &str = "This chat has no mockups.";
 
@@ -145,7 +145,7 @@ pub(super) fn frame_id(b: &Board, named: &str) -> Result<String, String> {
     match b.all().flat_map(|b| &b.frames).any(|o| o.id == f.id) {
         true => Ok(f.id.clone()),
         false => Err(format!(
-            "{} is still being drawn: wait till it is shown.",
+            "{} is still being drawn: run this again once it is shown, or after a draw with --round new, which ends the round being drawn.",
             f.name
         )),
     }
