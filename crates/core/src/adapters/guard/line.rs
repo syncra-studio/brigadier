@@ -96,6 +96,26 @@ pub fn runs_brigadier(line: &str) -> bool {
     super::started(line, &named, 0, false).is_some()
 }
 
+/// The program a word names, its folders off. On Windows `C:\…\PowerShell.exe` is `powershell`: any
+/// case, `.exe` optional; and PowerShell's `iex` is its `eval`.
+pub(super) fn program(word: &str, windows_paths: bool) -> String {
+    let name = word.rsplit('/').next().unwrap_or(word);
+    if !windows_paths {
+        return name.into();
+    }
+    let name = name.rsplit('\\').next().unwrap_or(name).to_lowercase();
+    match name.strip_suffix(".exe").unwrap_or(&name) {
+        "iex" | "invoke-expression" => "eval".into(),
+        name => name.into(),
+    }
+}
+
+/// `cmd /c ""C:\a b\x.exe" y"` with one quote less: cmd takes the outer two off, and the last, left,
+/// opens nothing.
+pub(super) fn one_quote(line: &str) -> String {
+    line.replace("/c \"\"", "/c \"").replace("/C \"\"", "/C \"")
+}
+
 /// `env -S`'s words as env splits them: at spaces outside quotes, the quotes dropped; `;` and the
 /// like are plain characters there, not a command's end.
 pub(super) fn split_string(line: &str) -> Vec<String> {
