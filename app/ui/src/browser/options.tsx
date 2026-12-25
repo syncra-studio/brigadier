@@ -4,6 +4,7 @@ import { copyWithToast } from "../components/copy-button";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
 import { ArrowUpRight, Copy, DotsHorizontal, Download, Key, Minus, Pin, Plus, Reload, Search, Settings, Tablet, Terminal, Trash, Unpin } from "../icons";
+import { History } from "../icons/note";
 import { openBrowserSettings, openVaultSettings } from "../settings/browser-parts";
 import { keysOf } from "../shortcuts";
 import { findWebPin, toggleWebPin, usePins } from "../sidebar/pins";
@@ -31,6 +32,7 @@ export function BrowserOptions({
   onPrint,
   onZoom,
   onBeforeSettings,
+  onShelf,
 }: {
   id: string;
   /** A page is open to act on. */
@@ -44,12 +46,14 @@ export function BrowserOptions({
   onZoom: (zoom: number) => void;
   /** Before the menu opens Settings. */
   onBeforeSettings?: () => void;
+  /** Opens the profile's Library or downloads; absent for a page that keeps none. */
+  onShelf?: (shelf: "library" | "downloads") => void;
 }) {
   const pins = usePins();
   const dev = useBrowserDev(id);
   const pinnable = Boolean(url && /^https?:\/\//i.test(url));
   const pinned = pinnable ? findWebPin(pins, url!) : undefined;
-  // Find in page puts the keyboard in its field: the menu doesn't take it back to its button.
+  // Find in page and the Library put the keyboard in their fields: the menu doesn't take it back to its button.
   const keepFocus = useRef(false);
   return (
     <DropdownMenu>
@@ -135,6 +139,19 @@ export function BrowserOptions({
           </button>
         </div>
         <DropdownMenuSeparator />
+        {onShelf && (
+          <>
+            <DropdownMenuItem className="h-browser-menu-item" onClick={() => ((keepFocus.current = true), onShelf("library"))}>
+              <History aria-hidden />
+              Bookmarks and history
+              <DropdownMenuShortcut>{keysOf("library")[0]}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem className="h-browser-menu-item" onClick={() => ((keepFocus.current = true), onShelf("downloads"))}>
+              <Download aria-hidden />
+              Downloads
+            </DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openVaultSettings("explorer"))}>
           <Key aria-hidden />
           Brigadier Vault

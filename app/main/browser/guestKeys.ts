@@ -13,7 +13,7 @@ const COMMAND: Record<string, string> = {
   t: "new", w: "close", l: "address", f: "find", g: "find-next", r: "reload",
   "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", "0": "zoom-reset",
   "[": "back", "]": "forward",
-  k: "search", j: "terminal", d: "pin", e: "ask-page",
+  k: "search", j: "terminal", d: "bookmark", e: "ask-page", [process.platform === "darwin" ? "y" : "h"]: "library",
   ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [String(index + 1), `session-${index + 1}`])),
 };
 const COMMAND_SHIFT: Record<string, string> = {

@@ -17,7 +17,9 @@ export type BrowserKey =
   | "find-previous"
   | "zoom-in"
   | "zoom-out"
-  | "zoom-reset";
+  | "zoom-reset"
+  | "bookmark"
+  | "library";
 
 type Press = Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
 
@@ -25,7 +27,7 @@ type Press = Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "m
  * What a key press asks of the browser tab in front, if anything: ⌘L the address, ⌘← and ⌘→
  * back and forward (Alt+← and Alt+→ off macOS), ⌘R reload and ⇧⌘R without the cache, ⌘F find
  * and ⌘G / ⇧⌘G the next and previous match, ⌘= (or ⌘+) / ⌘- / ⌘0 zoom, ⌘P print and ⌥⌘I
- * (Ctrl+Shift+I off macOS) the page's DevTools. Ctrl stands for ⌘ off macOS.
+ * (Ctrl+Shift+I off macOS) the page's DevTools, ⌘D its bookmark and ⌘Y (Ctrl+H off macOS) the Library. Ctrl stands for ⌘ off macOS.
  */
 export function browserKey(event: Press, mac: boolean): BrowserKey | null {
   const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -61,6 +63,12 @@ export function browserKey(event: Press, mac: boolean): BrowserKey | null {
     case "Digit0":
     case "Numpad0":
       return shift ? null : "zoom-reset";
+    case "KeyD":
+      return shift ? null : "bookmark";
+    case "KeyY":
+      return mac && !shift ? "library" : null;
+    case "KeyH":
+      return mac || shift ? null : "library";
     default:
       return null;
   }
@@ -113,6 +121,8 @@ const GUEST_KEYS: Record<string, { code: string; shift?: boolean; control?: bool
   "zoom-in": { code: "Equal" },
   "zoom-out": { code: "Minus" },
   "zoom-reset": { code: "Digit0" },
+  bookmark: { code: "KeyD" },
+  library: { code: MAC ? "KeyY" : "KeyH" },
 };
 
 /** What `key` (`a`, `[`, `0`) types, for a view that reads `event.key`. */

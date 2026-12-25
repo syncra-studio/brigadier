@@ -5,13 +5,16 @@ import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
 import { canTabBack, canTabForward, stepTabHistory, useHistory } from "../shell/history";
 import { PathBar } from "../shell/path-bar";
-import { setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
+import { openTab, setTabProfile, setTabUrl, type Tab, tabOpenAnywhere, tabsOf } from "../shell/tab-store";
+import { blocked } from "../shell/titlebar";
+import { openBrowserSettings } from "../settings/browser-parts";
 import { browserAddress } from "./address";
 import { AddressField } from "./address-field";
 import { changeDev, devOf } from "./dev";
 import { closeFind, findInPage, findState, openFind, useBrowserFind } from "./find";
 import { followLayout } from "./follow";
 import { showPage } from "./hole";
+import { DownloadsButton } from "./downloads-popover";
 import { type BrowserKey, browserKey, stepZoom } from "./keys";
 import { type BrowserBounds, focusPage, go, placePage, printPage } from "./layer";
 import { closeBrowserPage, isTemporary, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
@@ -20,8 +23,10 @@ import { agentShields } from "./overlay";
 import { handBack, pageShows, useAgentPause, userUsed } from "./pause";
 import { useDriverDone, useDriverName } from "./tab-icon";
 import { useNewTabKeyboard } from "./new-tab-keyboard";
+import { BookmarkStar, LibraryPopover, type Shelf, type ShelfProps } from "./library-popover";
 import { BrowserOptions } from "./options";
 import { PeekProfileButton, ProfileButton } from "./profile-button";
+import { known, useSessionProfile } from "./profiles";
 import { AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing, TabApprovals } from "./toolbar-parts";
 import { BrowserDevFrame } from "./devtools";
 import { PageChat } from "./page-chat";
@@ -41,6 +46,10 @@ import { SavePrompt } from "./save-prompt";
 const MAC = window.brigadier?.platform === "darwin";
 /** The longest address Rust keeps for a tab (tabs.rs's URL_MAX); a longer one isn't followed. */
 const URL_MAX = 8192;
+/** What isn't a dialog over the page: the toolbar's popovers and Peek's own card. */
+const OVER_PAGE = "[data-slot=popover-content], [data-above-page]";
+/** The same without Peek's card, which has its own keys. */
+const BESIDE_PAGE = "[data-slot=popover-content], [data-above-page]:not([aria-modal])";
 
 function boundsOf(element: HTMLElement): BrowserBounds {
   const rect = element.getBoundingClientRect();
@@ -227,6 +236,29 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   };
   const print = () => void printPage(id).catch(failed);
 
+  // The toolbar's popover that is open, over the tab's own profile; a temporary sub-profile's page keeps nothing in one.
+  const [shelf, setShelf] = useState<Shelf | null>(null);
+  const optionsButton = useRef<HTMLSpanElement>(null);
+  const sessionProfile = useSessionProfile(owner);
+  const shelfProfile = isTemporary(id) ? null : (known(tab.profile) ?? (peek ? null : sessionProfile));
+  const canBookmark = made && shelfProfile !== null && /^https?:/i.test(url) && url.length <= URL_MAX;
+  // Not open again, nor a page saved again, when the tab or a page to save comes back.
+  const shelfGone = !active || (shelf === "bookmark" && !canBookmark);
+  useEffect(() => {
+    if (shelfGone) setShelf(null);
+  }, [shelfGone]);
+  const shelfProps = (which: Shelf, profile: string): ShelfProps => ({
+    profile,
+    open: active && shelf === which,
+    // One opening closes the other, whose own closing comes after.
+    onOpenChange: (open) => setShelf((now) => (open ? which : now === which ? null : now)),
+    // Not from a field the user went on to, nor from a dialog or popover opened next.
+    onClosed: () => {
+      const on = document.activeElement;
+      if (made && !blocked(OVER_PAGE) && (!on || on === document.body || on.closest("[data-slot=popover-content]:not([data-open])"))) keyboardToPage();
+    },
+  });
+
   /** Does what `key` asks of this tab; false when it has nothing to do it on. */
   const onBrowserKey = useEffectEvent((key: BrowserKey): boolean => {
     if (key === "address") {
@@ -234,6 +266,14 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       return true;
     }
     if (key === "back" || key === "forward") return stepTabHistory(owner, id, key === "back" ? -1 : 1);
+    if (key === "library" && shelfProfile !== null) {
+      setShelf((now) => (now === "library" ? null : "library"));
+      return true;
+    }
+    if (key === "bookmark" && canBookmark) {
+      setShelf((now) => (now === "bookmark" ? null : "bookmark"));
+      return true;
+    }
     // A page still opening keeps the key from the app around it.
     if (!ready) return made;
     const find = findState(id);
@@ -265,6 +305,10 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       case "zoom-reset":
         zoomTo(1);
         return true;
+      // A page with nothing to save, or that keeps nothing.
+      case "bookmark":
+      case "library":
+        return true;
     }
   });
 
@@ -280,13 +324,26 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const key = browserKey(event, MAC);
-      if (!key) return;
+      if (!key || key === "bookmark" || key === "library") return;
       const target = event.target instanceof Element ? event.target : null;
       if ((key === "back" || key === "forward") && target?.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       if (onBrowserKey(key)) event.preventDefault();
     };
+    // Ahead of the app's own ⌘D, which pins the chat, and of a field's Ctrl+H.
+    const onShelfKey = (event: KeyboardEvent) => {
+      const key = browserKey(event, MAC);
+      if (key !== "bookmark" && key !== "library") return;
+      // The address field's own suggestions are no dialog: they close as the keyboard leaves it.
+      if ((event.target !== field.current && blocked(BESIDE_PAGE)) || !onBrowserKey(key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onShelfKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onShelfKey, true);
+    };
   }, [active, peekKeys]);
 
   useNewTabKeyboard(active && !peek && Boolean(onNavigate), field);
@@ -314,6 +371,12 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     openAt(to);
     keyboardToPage();
   };
+  const openFromLibrary = (to: string, behind: boolean) => {
+    if (!behind) return goTo(to);
+    const opened = openTab(owner, "browser", to, undefined, true);
+    // An address already open keeps its tab as it is.
+    if (tabsOf(owner).tabs.some((each) => each.id === opened)) setTabProfile(owner, opened, shelfProfile!);
+  };
   const addressField = <AddressField owner={owner} tab={tab} url={url} coming={coming} active={active} field={field} open={openField} onGo={goTo} onNewTab={Boolean(onNavigate)} peek={peek} />;
   const placed = typeof children === "function";
   return (
@@ -339,6 +402,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
           }
           end={
             <>
+              {canBookmark && <BookmarkStar {...shelfProps("bookmark", shelfProfile)} url={url} title={title ?? ""} active={active} />}
+              {shelfProfile !== null && <DownloadsButton {...shelfProps("downloads", shelfProfile)} />}
               {!peek && <ChatHandoffButton owner={owner} tab={tab} url={made ? url : ""} />}
               {!peek ? (
                 <ProfileButton owner={owner} tab={tab} />
@@ -347,7 +412,12 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
               )}
               <BrowserShotButton id={id} ready={ready} />
               <BrowserPickButton id={id} ready={ready} />
-              <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={() => showFind()} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} />
+              <span ref={optionsButton} className="flex shrink-0">
+                <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={() => showFind()} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} onShelf={shelfProfile === null ? undefined : setShelf} />
+              </span>
+              {shelfProfile !== null && (
+                <LibraryPopover {...shelfProps("library", shelfProfile)} anchor={optionsButton} onOpenPage={openFromLibrary} onClear={peek && (() => (peek.onLeave(), openBrowserSettings("clear")))} />
+              )}
             </>
           }
         >

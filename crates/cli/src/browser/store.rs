@@ -173,6 +173,37 @@ impl Store {
             .map_err(io::Error::other)
     }
 
+    /// The last 100 downloads of the profile, newest first, for the user's own list.
+    pub(super) fn all_downloads(&self) -> io::Result<Vec<serde_json::Value>> {
+        self.db
+            .prepare(
+                "SELECT id, url, path, size, state, at_ms FROM downloads ORDER BY id DESC LIMIT 100",
+            )
+            .and_then(|mut found| {
+                found
+                    .query_map([], |row| {
+                        Ok(serde_json::json!({
+                            "id": row.get::<_, i64>(0)?,
+                            "url": row.get::<_, String>(1)?,
+                            "path": row.get::<_, String>(2)?,
+                            "size": row.get::<_, i64>(3)?,
+                            "state": row.get::<_, String>(4)?,
+                            "at": row.get::<_, i64>(5)?,
+                        }))
+                    })
+                    .and_then(Iterator::collect)
+            })
+            .map_err(io::Error::other)
+    }
+
+    /// Takes a download off the list; its file stays.
+    pub(super) fn remove_download(&self, id: &str) -> io::Result<()> {
+        self.db
+            .execute("DELETE FROM downloads WHERE id = ?1", [id])
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
     /// Agent `me` has heard of its downloads up to `id`.
     pub(super) fn told_downloads(&self, me: &str, id: i64) -> io::Result<()> {
         self.db
