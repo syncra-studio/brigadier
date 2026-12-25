@@ -37,10 +37,10 @@ export function LimitLine({ limit, now }: { limit: { name: string; used: number 
   if (limit.used === null) {
     return (
       <span className="flex items-center gap-3 text-xs tabular-nums">
-        <span className="w-33 shrink-0 truncate text-foreground">{limit.name}</span>
+        <span className="w-33 min-w-0 truncate text-foreground">{limit.name}</span>
         <UsageBar value={0} fill="bg-placeholder" label={limit.name} className="max-w-85 min-w-16 flex-1 shrink opacity-disabled" />
         <span className="w-18 shrink-0 text-right text-muted-foreground">Reset</span>
-        <span className="w-40 shrink-0 truncate text-muted-foreground">Pending refresh</span>
+        <span className="w-40 min-w-0 truncate text-muted-foreground">Pending refresh</span>
       </span>
     );
   }
@@ -50,10 +50,10 @@ export function LimitLine({ limit, now }: { limit: { name: string; used: number 
   const meta = [reset, age].filter(Boolean).join(" · ");
   return (
     <span className="flex items-center gap-3 text-xs tabular-nums">
-      <span className="w-33 shrink-0 truncate text-foreground">{limit.name}</span>
+      <span className="w-33 min-w-0 truncate text-foreground">{limit.name}</span>
       <UsageBar value={limit.used} fill={fill} label={limit.name} className="max-w-85 min-w-16 flex-1 shrink" />
       <span className={cx("w-18 shrink-0 text-right font-medium", text)}>{limit.used}% used</span>
-      <span className="w-40 shrink-0 truncate text-muted-foreground" title={meta || undefined}>
+      <span className="w-40 min-w-0 truncate text-muted-foreground" title={meta || undefined}>
         {meta}
       </span>
     </span>
