@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { app, session } from "electron";
 
-import { handleFromApp, setAppPage } from "./appPage";
+import { guardWebContents, handleFromApp, setAppPage } from "./appPage";
 import { watchProfileCookies } from "./browserClearData";
 import { installBrowserAgent, watchGuest, watchNetwork } from "./browserAgent";
 import { installBrowserAudit } from "./browserAudit";
@@ -97,6 +97,7 @@ export function installBrowserHost(origin: string): void {
   });
 
   app.on("web-contents-created", (_event, contents) => {
+    guardWebContents(contents);
     keepStorageOf(contents);
     if (contents.getType() === "webview") {
       installGuestKeys(contents);

@@ -5,7 +5,7 @@
 // the tab. It is in-process, so no port and no automation switch.
 import { BrowserWindow, webContents, type WebContents } from "electron";
 
-import { handleFromApp } from "./appPage";
+import { assertGuestAlive, handleFromApp, mapCrashError, PAGE_CRASHED } from "./appPage";
 import { activityOf, forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
 import { areaInFrame, forgetFrameRefs, hasFrames, intoFocused, intoPage, keyInFrame, letGoFrames, pointAt, quietInFrame, runInFrames, runsInFrames, type Into, type Look } from "./browserAgentFrames";
 import { AGENT_WORLD, captureClipped, EDIT_LISTENERS, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
@@ -54,6 +54,7 @@ function tellHost(guest: WebContents, event: AgentEvent): void {
 async function attach(guest: WebContents): Promise<void> {
   await releasing.get(guest.id);
   await captures.get(guest.id);
+  assertGuestAlive(guest);
   if (held.has(guest.id)) return;
   if (devToolsOpen(guest)) throw new Error("devtools_open");
   if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
@@ -76,7 +77,7 @@ function release(guest: WebContents): Promise<void> {
   const run = (async () => {
     await hold.queue.catch(() => {});
     await captures.get(guest.id);
-    if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
+    if (guest.isDestroyed() || guest.isCrashed() || !guest.debugger.isAttached()) return;
     await showDialogs(guest);
     await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
     if (!watching(guest.id)) guest.debugger.detach();
@@ -194,6 +195,7 @@ async function acting(guest: WebContents, input: (send: Send) => Promise<void>, 
     return await run;
   } catch (error) {
     if (guest.isDestroyed()) throw new Error("The tab closed.", { cause: error });
+    if (guest.isCrashed()) throw new Error(PAGE_CRASHED);
     if (devToolsOpen(guest) || !guest.debugger.isAttached()) return { paused: devToolsOpen(guest) ? "devtools" : "user" };
     throw error;
   }
@@ -257,7 +259,7 @@ function watchDevTools(guest: WebContents): void {
   guest.on("devtools-closed", () => devToolsEnded(guest));
   guest.debugger.on("detach", () => {
     // Ours forgets the hold first, so a hold still here was ended from outside: nothing resumes by itself.
-    if (!held.delete(guest.id) || guest.isDestroyed()) return;
+    if (!held.delete(guest.id) || guest.isDestroyed() || guest.isCrashed()) return;
     void showDialogs(guest);
     // A window that closes ends its debugger as one ended from outside does, so only its tab's own says so.
     if (devToolsOpen(guest) || !openerTab(guest)) tellHost(guest, devToolsOpen(guest) ? "devtools-opened" : "detached");
@@ -325,6 +327,7 @@ export function watchGuest(guest: WebContents): void {
   watchUserInput(guest);
   watchDevTools(guest);
   watchDialogs(guest);
+  guest.on("render-process-gone", () => { held.delete(id); sending.delete(id); });
   guest.once("destroyed", () => {
     held.delete(id);
     sending.delete(id);
@@ -361,6 +364,7 @@ type Call =
 
 /** The script's kinds that tell what can be clicked. */
 const SEES_HANDLERS = new Set<unknown>(["read", "click", "place", "hover"]);
+const SAFE_CRASHED_AGENT = new Set(["release", "events", "dialogs", "dialogsCount", "requests", "signInStop"]);
 
 export function installBrowserAgent(): void {
   handleFromApp("brigadier:agent", async (event, call: Call) => {
@@ -372,11 +376,17 @@ export function installBrowserAgent(): void {
     // as the agent may have to open it again; `query` cuts a popup's and a paused tab's, and a sign-in page's here.
     if (call.call === "shown") {
       const page = call.guest === undefined ? undefined : webContents.fromId(call.guest);
-      const query = call.query || stopForAddress(call.url) !== null || (page !== undefined && (await stopOf(page)) !== null);
+      const query = call.query || stopForAddress(call.url) !== null || (page !== undefined && !page.isDestroyed() && !page.isCrashed() && (await stopOf(page)) !== null);
       return { url: shownUrl(call.url, query), title: shownTitle(call.title, call.url) };
     }
     const guest = guestFor(event.sender, call.guest);
-    switch (call.call) {
+    if (!SAFE_CRASHED_AGENT.has(call.call) && !(call.call === "screen" && call.op.op === "screen_stop")) assertGuestAlive(guest);
+    try { return await dispatchAgent(event, guest, call); } catch (error) { mapCrashError(guest, error); }
+  });
+}
+
+async function dispatchAgent(event: Electron.IpcMainInvokeEvent, guest: WebContents, call: Exclude<Call, { call: "windowVisible" | "shown" }>): Promise<unknown> {
+  switch (call.call) {
       case "screen":
         if (devToolsOpen(guest) && call.op.op !== "screen_stop") throw new Error("Close DevTools to watch this tab.");
         return screenCall(guest, call.op, () => held.has(guest.id));
@@ -484,5 +494,4 @@ export function installBrowserAgent(): void {
       default:
         throw new Error("Unknown agent call");
     }
-  });
 }

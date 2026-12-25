@@ -346,10 +346,12 @@ async function makePage(id: string, url: string, profileId: string, bounds: Brow
       finish(new Error("Page took too long to start."));
     }, 20_000);
     page.abort = () => finish(new Error("Page closed while opening."));
-    element.addEventListener("dom-ready", () => { page.ready = true; finish(); }, { once: true });
+    const ready = () => { page.ready = true; finish(); };
+    element.addEventListener("dom-ready", ready, { once: true });
+    element.addEventListener("render-process-gone", ready, { once: true });
     element.addEventListener("did-fail-load", (event: Event) => {
       const { isMainFrame, errorCode } = event as Event & { isMainFrame?: boolean; errorCode?: number };
-      if (isMainFrame && errorCode !== -3) { page.ready = true; finish(); }
+      if (isMainFrame && errorCode !== -3) ready();
     }, { once: true });
     // Main destroys a guest with any other first address, and dom-ready would never come (a tab restored at a blob:).
     element.setAttribute("src", /^https?:/.test(url) ? url : "about:blank");
@@ -366,9 +368,7 @@ function load(page: Page, url: string): void {
 }
 
 /** Loads `url` in the tab's page where it is, showing nothing new. */
-export function loadPage(id: string, url: string): void {
-  load(need(id), url);
-}
+export const loadPage = (id: string, url: string): void => load(need(id), url);
 
 /** The guest of a tab or of a window its page opened, for an agent's call; the element's methods work only from its first dom-ready. */
 export function agentPage(id: string): { guest: number; element: Webview | null; generation: number; zoom: number } {

@@ -8,6 +8,7 @@ import path from "node:path";
 
 import { nativeImage, type NativeImage, type WebContents, type WebFrameMain } from "electron";
 
+import { assertGuestAlive } from "./appPage";
 import { shownUrl } from "./browserShownUrl";
 
 /** The script beside this file's source (main is built with tsc, which has no `?raw`); scripts/package ships it. */
@@ -219,7 +220,7 @@ export function scrubbed<T>(guest: number, answer: T): T {
 
 /** Looks for values, then answers with them scrubbed. A failed look still scrubs what is known. */
 export async function sweptAndScrubbed<T>(guest: WebContents, answer: () => T | Promise<T>): Promise<T> {
-  await sweep(guest).catch(() => {});
+  if (!guest.isDestroyed() && !guest.isCrashed()) await sweep(guest).catch(() => {});
   return scrubbed(guest.id, await answer());
 }
 
@@ -300,6 +301,7 @@ export async function pictureOf(guest: WebContents): Promise<NativeImage> {
     const until = Date.now() + DRAW_MS;
     ask();
     for (;;) {
+      assertGuestAlive(guest);
       keepAwake(guest);
       await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, DRAW_STEP_MS))]);
       const fresh = drew;
@@ -392,9 +394,10 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
     return { image: await captureInPieces(clip, viewport, capture), fields };
   } finally {
     // Still listening: a page gone to meanwhile gets neither the old one's marks nor its scroll.
-    if (!moved && !guest.isDestroyed()) await restyle(marks.back).catch(() => {});
-    if (sheet && !guest.isDestroyed()) await guest.removeInsertedCSS(sheet).catch(() => {});
-    if (now !== start && !moved && !guest.isDestroyed()) await scroll(start.x, start.y).catch(() => {});
+    const live = !guest.isDestroyed() && !guest.isCrashed();
+    if (!moved && live) await restyle(marks.back).catch(() => {});
+    if (sheet && live) await guest.removeInsertedCSS(sheet).catch(() => {});
+    if (now !== start && !moved && live) await scroll(start.x, start.y).catch(() => {});
     guest.off("did-navigate", onMoved);
   }
 }
@@ -458,12 +461,15 @@ export async function pictureForAgent(guest: WebContents, take: (width: number) 
       moved = false;
       const before = await sweep(guest).catch(() => null);
       if (moved) continue;
+      assertGuestAlive(guest);
       if (!before) throw new Error("The page's password fields couldn't be found, so no picture was taken. Try again in a moment.");
       const taken = await take(before.width).then((shot) => ({ shot }), (error: unknown) => ({ error }));
       if (moved) continue;
+      assertGuestAlive(guest);
       const url = guest.getURL();
       const after = await sweep(guest).catch(() => null);
       if (moved) continue;
+      assertGuestAlive(guest);
       if (!after) throw new Error("The page's password fields couldn't be found, so no picture was taken. Try again in a moment.");
       if (before.width !== after.width || before.height !== after.height || before.scale !== after.scale || before.resize !== after.resize) continue;
       if ("error" in taken) throw taken.error;

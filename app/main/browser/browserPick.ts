@@ -46,6 +46,7 @@ export async function pickOn(guest: WebContents): Promise<void> {
     designed.delete(guest.id);
     protocol.removeListener("detach", onDetach);
     protocol.removeListener("message", onMessage);
+    guest.removeListener("render-process-gone", finish);
     if (!guest.isDestroyed() && protocol.isAttached()) protocol.detach();
   };
   const onDetach = () => finish();
@@ -54,6 +55,7 @@ export async function pickOn(guest: WebContents): Promise<void> {
   designed.set(guest.id, new Map());
   protocol.on("detach", onDetach);
   protocol.on("message", onMessage);
+  guest.once("render-process-gone", finish);
   guest.once("destroyed", finish);
   try {
     await send(guest)("DOM.enable");
@@ -68,7 +70,9 @@ export async function pickOn(guest: WebContents): Promise<void> {
 /** Ends picking, first putting back what Design mode changed and the user didn't add, while the debugger still can. */
 export async function pickOff(guest: WebContents): Promise<void> {
   const nodes = [...(designed.get(guest.id)?.keys() ?? [])];
-  await Promise.all(nodes.map((node) => design(guest, node, 1, {}, undefined, "restore").catch(() => {})));
+  if (!guest.isDestroyed() && !guest.isCrashed()) {
+    await Promise.all(nodes.map((node) => design(guest, node, 1, {}, undefined, "restore").catch(() => {})));
+  }
   picking.get(guest.id)?.();
 }
 
