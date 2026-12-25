@@ -173,6 +173,9 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - **Open tabs and pins come along too.** Pinned tabs, favourites and speed dials become pinned sites on the New
   tab page, after your own. Open tabs become bookmarks in a folder of their own, sorted by window, tab group
   and workspace, from Chromium browsers, Arc, Firefox, Zen, LibreWolf and Safari.
+- **Sites look and act as they did.** Pinned sites, bookmarks and history come with their own icons, and sites keep
+  the camera, microphone and location answers you gave for good, from Chromium browsers, Arc, Firefox, Zen,
+  LibreWolf and Safari.
 - From Chromium browsers the import also brings the tokens single-page apps keep outside cookies (Local
   Storage and IndexedDB), so sign-ins that renew from them hold.
 - **Brigadier Vault (encrypted local credential vault).** AES-256-GCM local vault (`vault.enc`) sealed by

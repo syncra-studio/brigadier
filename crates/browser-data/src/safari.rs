@@ -214,6 +214,17 @@ pub(crate) fn tabs_folder(profile: &Profile) -> PathBuf {
     }
 }
 
+/// Where Safari keeps the settings of sites, the same for all its profiles: `~/Library/<folder>`.
+pub(crate) fn settings_folder(profile: &Profile) -> PathBuf {
+    // A profile's own dir is <home>/Library/Containers/<container>/Data/Library/<folder>/Profiles/<UUID>.
+    let own = profile.dir.parent().filter(|up| up.ends_with("Profiles"));
+    let shared = own.and_then(|up| {
+        let folder = up.parent()?;
+        Some(folder.ancestors().nth(5)?.join(folder.file_name()?))
+    });
+    shared.unwrap_or_else(|| profile.dir.clone())
+}
+
 /// The default profile's cookie files, current location first: sandboxed Safari keeps them in
 /// its container; older versions used `~/Library/Cookies`.
 fn default_cookie_files(home: &Path, product: &Product) -> Vec<PathBuf> {

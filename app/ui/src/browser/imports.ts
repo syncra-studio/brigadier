@@ -12,7 +12,7 @@ import { allProfiles, type BrowserProfile, createProfile, deleteProfile, loadPro
 
 export type ImportState = "ready" | "running" | "needsFullDiskAccess" | "needsKeychainAccess" | "noKeychainKey" | "unavailable";
 export type ImportFailure = "running" | "needsFullDiskAccess" | "needsKeychainAccess" | "noKeychainKey" | "gone" | "readFailed" | "cancelled";
-export type ImportKind = "cookies" | "siteData" | "history" | "bookmarks" | "tabs" | "passwords";
+export type ImportKind = "cookies" | "siteData" | "history" | "bookmarks" | "tabs" | "permissions" | "passwords";
 /** What one kind of data came to: found = added + already + every `left`. A kind the user left out isn't listed. */
 export type ImportedKind = {
   kind: ImportKind;
@@ -66,6 +66,7 @@ type ImportOptions = {
   includeHistory?: boolean;
   includeBookmarks?: boolean;
   includeTabs?: boolean;
+  includePermissions?: boolean;
   includePasswords?: boolean;
   signal?: AbortSignal;
 };
@@ -259,6 +260,7 @@ export async function importProfile(
     if (options.includeHistory !== false) kinds.push(await place("history"));
     if (options.includeBookmarks !== false && !stopped()) kinds.push(await place("bookmarks"));
     if (options.includeTabs !== false && !stopped()) kinds.push(await place("tabs"));
+    if (options.includePermissions !== false && !stopped()) kinds.push(await place("permissions"));
     if (signIns && !stopped()) {
       let error = read.error ?? null;
       const alone = read.cookies.length === 0;

@@ -109,6 +109,7 @@ export function BrowserImportFlowDialog({
     includePasswords: picked("passwords"),
     includeBookmarks: picked("bookmarks"),
     includeTabs: picked("tabs"),
+    includePermissions: picked("permissions"),
     includeHistory: picked("history"),
   };
   /** macOS asks for the user's password before it hands over the browser's key. */

@@ -2,13 +2,14 @@
 //! the others, and says what it came to. Passwords go straight to Brigadier's vault, so they never leave Rust.
 
 use super::super::store::Store;
-use super::super::{history, now, vault};
+use super::super::{history, now, permissions, vault};
 use super::{Record, home, read, refused, secrets};
 use brigadier_browser_data::{
-    self as reader, Error, Family, LeftOut, OpenTab, Profile, Readout, SecretError,
+    self as reader, Error, Family, LeftOut, OpenTab, Profile, Readout, SecretError, SiteDevice,
+    SitePermission,
 };
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -105,13 +106,37 @@ pub(super) fn place(
     let came = match kind {
         // No cap: SQLite's own largest.
         "history" => or_reason(reader::read_history(from, i64::MAX as usize)).and_then(|read| {
-            bring(read, |items| history::import_history(&store()?, items)).map_err(failed)
+            bring(read, |items| {
+                let store = store()?;
+                let tally = history::import_history(&store, items)?;
+                let pages = items.iter().map(|page| (&page.url, page.last_visit_ms));
+                bring_icons(&store, from, pages);
+                Ok(tally)
+            })
+            .map_err(failed)
         }),
         "bookmarks" => or_reason(reader::read_bookmarks(from)).and_then(|read| {
-            bring(read, |items| history::import_bookmarks(&store()?, items)).map_err(failed)
+            bring(read, |items| {
+                let store = store()?;
+                let tally = history::import_bookmarks(&store, items)?;
+                let pages = (items.iter()).map(|page| (&page.url, page.added_ms.unwrap_or(0)));
+                bring_icons(&store, from, pages);
+                Ok(tally)
+            })
+            .map_err(failed)
         }),
         "tabs" => or_reason(reader::read_tabs(from)).and_then(|read| {
-            bring(read, |items| import_tabs(&store()?, &source.name, items)).map_err(failed)
+            bring(read, |items| {
+                let store = store()?;
+                let tally = import_tabs(&store, &source.name, items)?;
+                bring_icons(&store, from, items.iter().map(|tab| (&tab.url, now())));
+                Ok(tally)
+            })
+            .map_err(failed)
+        }),
+        "permissions" => or_reason(reader::read_permissions(from, now() / 1000)).and_then(|read| {
+            let folder = data.join("browser").join(profile);
+            bring(read, |items| import_permissions(&folder, items)).map_err(failed)
         }),
         "passwords" => passwords(key, from).and_then(|read| {
             let logins = Readout {
@@ -159,6 +184,83 @@ pub(super) fn place(
             report(kind, Tally::default(), Some(why))
         }
     })
+}
+
+/// Brings the icons of the sites of `pages` that have none here, each dated as its newest page, for "clear since"
+/// and for which go first past the most kept. An import is whole without them, so a failure only shows in the log.
+fn bring_icons<'a>(store: &Store, from: &Profile, pages: impl Iterator<Item = (&'a String, i64)>) {
+    let bring = || -> io::Result<()> {
+        let sql = io::Error::other;
+        let mut sites: HashMap<String, i64> = HashMap::new();
+        for (url, at) in pages {
+            let newest = sites.entry(history::host_of(url)).or_insert(at);
+            *newest = at.max(*newest);
+        }
+        (store.db.prepare("SELECT host FROM site_icons"))
+            .and_then(|mut kept| {
+                kept.query_map([], |row| row.get::<_, String>(0))?
+                    .try_for_each(|host| host.map(|host| _ = sites.remove(&host)))
+            })
+            .map_err(sql)?;
+        if sites.is_empty() {
+            return Ok(());
+        }
+        let site_of =
+            |url: &str| Some(history::host_of(url)).filter(|host| sites.contains_key(host));
+        let icons = reader::read_site_icons(from, &site_of).map_err(io::Error::other)?;
+        let tx = store.db.unchecked_transaction().map_err(sql)?;
+        for (host, icon) in icons {
+            tx.execute(
+                "INSERT OR IGNORE INTO site_icons (host, icon, at_ms) VALUES (?1, ?2, ?3)",
+                rusqlite::params![host, icon, sites[&host]],
+            )
+            .map_err(sql)?;
+        }
+        history::trim_icons(&tx).map_err(sql)?;
+        tx.commit().map_err(sql)
+    };
+    if let Err(e) = bring() {
+        failed(e);
+    }
+}
+
+/// Adds the answers for sites that have none here; one given here stays.
+fn import_permissions(folder: &Path, items: &[SitePermission]) -> io::Result<Tally> {
+    let kept = permissions::read(folder)?;
+    let mut tally = Tally::default();
+    let mut rows = vec![];
+    for item in items {
+        let device = match item.device {
+            SiteDevice::Camera => permissions::Device::Camera,
+            SiteDevice::Microphone => permissions::Device::Microphone,
+            SiteDevice::Location => permissions::Device::Location,
+        };
+        let origins = item.origins.iter().map(|o| permissions::web_origin(o));
+        let Some(origins) = origins.collect::<Option<Vec<_>>>() else {
+            tally.left.add("malformed", 1);
+            continue;
+        };
+        let here = |origin| (kept.get(origin)).is_some_and(|site| site.contains_key(&device));
+        if origins.iter().all(here) {
+            tally.already += 1;
+            continue;
+        }
+        tally.added += 1;
+        let answer = if item.allow {
+            permissions::Answer::Allow
+        } else {
+            permissions::Answer::Block
+        };
+        rows.extend((origins.into_iter()).map(|origin| permissions::Row {
+            origin,
+            device,
+            answer,
+        }));
+    }
+    if !rows.is_empty() {
+        permissions::import(folder, rows)?;
+    }
+    Ok(tally)
 }
 
 /// Pins what `browser` had pinned after the user's own, and keeps its other tabs as bookmarks in a folder of their

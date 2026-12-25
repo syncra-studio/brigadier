@@ -19,7 +19,7 @@ import { Primary } from "./vault-modals";
 const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
 
 /** Left behind with nothing lost, so the kind still reads as whole. */
-const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account", "private"]);
+const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account", "private", "asks", "temporary", "embedded"]);
 const harmless = (kind: ImportKind, why: string) => HARMLESS.has(why) || (why === "not_web" && kind !== "passwords");
 /** A whole kind's failure that trying again can't change. */
 const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported", "walled"]);
@@ -54,6 +54,18 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
       return `${some} only passed by on the way to another page. Nothing to do.`;
     case "deleted":
       return `${some} sat in ${browser}'s trash. Nothing to do.`;
+    case "asks":
+      return `${some} only said to ask each time, which Brigadier does too. Nothing to do.`;
+    case "temporary":
+      return `${some} held only for a while. The site asks again here.`;
+    case "embedded":
+      return `${some} held only inside another site's pages. The site asks again here.`;
+    case "wildcard":
+      return `${some} covered many sites at once. Each site asks here.`;
+    case "not_secure":
+      return `${some} allowed a site without a secure connection, which Brigadier doesn't. Nothing to do.`;
+    case "approximate":
+      return `${some} shared only a rough location, which Brigadier can't. The site asks again here.`;
     case "private":
       return `${some} open in a private window stayed there. Nothing to do.`;
     case "never_saved":

@@ -34,7 +34,7 @@ pub(super) struct Row {
     pub answer: Answer,
 }
 
-type Sites = BTreeMap<String, BTreeMap<Device, Answer>>;
+pub(super) type Sites = BTreeMap<String, BTreeMap<Device, Answer>>;
 
 pub(super) fn run(folder: &Path, args: &[String]) -> io::Result<Value> {
     let rows = || -> io::Result<Vec<Row>> { Ok(serde_json::from_str(crate::arg(args, 1)?)?) };
@@ -93,7 +93,7 @@ fn write(folder: &Path, rows: Vec<Row>, replace: bool) -> io::Result<Sites> {
     Ok(sites)
 }
 
-fn read(folder: &Path) -> io::Result<Sites> {
+pub(super) fn read(folder: &Path) -> io::Result<Sites> {
     match fs::read(file(folder)) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Sites::new()),
@@ -106,7 +106,7 @@ fn file(folder: &Path) -> std::path::PathBuf {
 }
 
 /// The origin as Chromium writes it, which main looks it up by: lower case, without the scheme's own port.
-fn web_origin(origin: &str) -> Option<String> {
+pub(super) fn web_origin(origin: &str) -> Option<String> {
     let origin = origin.trim_end_matches('/').to_ascii_lowercase();
     let (scheme, host) = origin.split_once("://")?;
     let host = match scheme {

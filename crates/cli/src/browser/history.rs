@@ -9,13 +9,13 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 
 /// The site icons kept per profile, the newest; each a small PNG of at most `ICON_MAX` bytes.
-const ICONS_KEPT: i64 = 500;
+const ICONS_KEPT: i64 = 2000;
 const ICON_MAX: usize = 16 * 1024;
 /// The most sites the address field completes from.
 const SITES_MAX: usize = 500;
 
 /// A site's key for its icon: the address's host, lowercase, without `www.`.
-fn host_of(url: &str) -> String {
+pub(super) fn host_of(url: &str) -> String {
     let host = url
         .split_once("://")
         .map_or(url, |(_, rest)| rest)
@@ -42,6 +42,15 @@ pub(super) fn with_icons(store: &Store, items: &mut [Value]) {
             item["icon"] = Value::String(icon);
         }
     }
+}
+
+/// Keeps only the newest `ICONS_KEPT` icons.
+pub(super) fn trim_icons(db: &rusqlite::Connection) -> rusqlite::Result<usize> {
+    db.execute(
+        "DELETE FROM site_icons WHERE host NOT IN
+         (SELECT host FROM site_icons ORDER BY at_ms DESC LIMIT ?1)",
+        [ICONS_KEPT],
+    )
 }
 
 /// Whether an address is a web page's, the only kind kept here.
@@ -416,14 +425,7 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
                     rusqlite::params![host_of(url), icon, now()],
                 )
                 .map_err(sql)?;
-            store
-                .db
-                .execute(
-                    "DELETE FROM site_icons WHERE host NOT IN
-                     (SELECT host FROM site_icons ORDER BY at_ms DESC LIMIT ?1)",
-                    [ICONS_KEPT],
-                )
-                .map_err(sql)?;
+            trim_icons(&store.db).map_err(sql)?;
             Ok(json!({"ok": true}))
         }
         "stats" => {
