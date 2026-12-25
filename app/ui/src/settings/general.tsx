@@ -48,13 +48,16 @@ export const GENERAL_ROWS = {
 /** A change shown at once; what it failed with stays under its row until the next try [D30]. */
 export function useSave() {
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(0);
   const run = (work: () => Promise<unknown> | void) => {
     setError(null);
+    setPending((count) => count + 1);
     Promise.resolve()
       .then(work)
-      .catch((cause: unknown) => setError(errorText(cause)));
+      .catch((cause: unknown) => setError(errorText(cause)))
+      .finally(() => setPending((count) => Math.max(0, count - 1)));
   };
-  return { error, run };
+  return { error, busy: pending > 0, run };
 }
 
 export function GeneralPage() {

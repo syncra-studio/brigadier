@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { AppState, Linking, Pressable, Text, View } from "react-native";
 import { byUrgency, inTrouble, LOOK_MS, type LivePull, normPullRef, PULL_FILTERS, PULL_PREFS, pullBadge, pullReadKey, pullReads, type PullTone, type SeenPull, staleWords } from "../../../app/shared/live-folders";
-import { folderPulls, isPullsFiltered, pullChats, pullCommands, pullCountText, pullsAbout, pullsLines, pullsStand, type RepoScope, seenPull } from "../../../app/shared/live-pulls";
+import { folderPulls, pullChats, pullCommands, pullCountText, pullsAbout, pullsLines, pullsStand, type RepoScope, seenPull } from "../../../app/shared/live-pulls";
 import type { PullRequest } from "../../../app/shared/pull-requests";
 import { ALL_SPACES, type Live, type PullFolderPrefs, type SpaceCommand } from "../../../app/shared/spaces";
 import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
@@ -38,7 +38,7 @@ const readerOf = (mac: string) => readers.get(mac) ?? readers.set(mac, pullReads
 type About = { projects: RepoScope[]; accountKeys?: string[]; auto: boolean };
 const about = store<Record<string, About>>({});
 const asked = new Map<string, { ids: string; at: number }>();
-/** The folders changed this run: one that shows by itself stays while it's empty, so its filter can be put back. */
+/** The folders whose filters changed this run: one that shows by itself stays while that left it empty, so they can be put back. */
 const touched = store<ReadonlySet<string>>(new Set());
 const keyOf = (at: PullsAt) => `${at.mac}:${at.id}`;
 
@@ -116,7 +116,7 @@ export function useLiveReads(slide: string, slideSpace: ListedSpace | null, fron
         });
         const pulls = [...by.values()].sort(byUrgency);
         const lines = reads.flatMap((each) => pullsLines(each.prefs, pulls.length, each).map(({ key, words, does }): PullsQuiet => ({ key: `${key}:${keyOf(each.at)}`, words, press: does && each[does] })));
-        const read: PullsRead = { pulls, count: pullCountText(pulls.length, reads.some((each) => each.lowerBound)), lines, stays: reads.some((each) => each.hasMore || touched.get().has(keyOf(each.at)) || isPullsFiltered(each.prefs)), again: () => reads.forEach((each) => each.again()) };
+        const read: PullsRead = { pulls, count: pullCountText(pulls.length, reads.some((each) => each.lowerBound)), lines, stays: reads.some((each) => each.hasMore || touched.get().has(keyOf(each.at))), again: () => reads.forEach((each) => each.again()) };
         done.set(all, read);
         return read;
       },
@@ -153,7 +153,6 @@ export const autoAt = (space: ListedSpace | null): PullsAt[] => (space && space.
 export const keptAt = (folder: ListedFolder): PullsAt => ({ mac: folder.mac, id: folder.id, space: folder.space });
 
 const pulls = (at: PullsAt, command: SpaceCommand, fail: string) => {
-  touched.set(new Set([...touched.get(), keyOf(at)]));
   haptic.select();
   return change(at.mac, command, fail);
 };
@@ -162,7 +161,7 @@ const pulls = (at: PullsAt, command: SpaceCommand, fail: string) => {
 export function pullsChoices(ats: PullsAt[], pullPrefs: Lists["pullPrefs"], again: () => void): Choice[] {
   const prefs = ats.map((at) => pullPrefs[at.mac]?.[at.id] ?? PULL_PREFS);
   const gone = prefs.reduce((n, each) => n + Object.keys(each.dismissed).length, 0);
-  const send = (command: (id: string) => SpaceCommand) => ats.forEach((at) => void pulls(at, command(at.id), "Couldn't change the folder"));
+  const send = (command: (id: string) => SpaceCommand) => (touched.set(new Set([...touched.get(), ...ats.map(keyOf)])), ats.forEach((at) => void pulls(at, command(at.id), "Couldn't change the folder")));
   const { filter, includeDrafts } = prefs[0] ?? PULL_PREFS;
   return [
     { label: "Filter", icon: "Filter", run: () => {}, sub: PULL_FILTERS.map((each) => ({ label: each.label, on: each.value === filter, run: () => send((id) => pullCommands.filter(id, each.value)) })) },

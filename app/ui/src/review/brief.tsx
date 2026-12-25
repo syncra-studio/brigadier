@@ -1,15 +1,15 @@
 import { Fragment, type ReactNode } from "react";
 
+import { runWords } from "../../../shared/review";
 import { NO_TURN_WORDS } from "../../../shared/words";
-import { sentAt } from "../components/thread/message";
 import { cx } from "../components/cx";
 import { baseName, plural, type Tone } from "../panel/words";
 import { Counts } from "./hunks";
-import { captured, type FileFlag, type LastRun, type NoTurn, type Review, type ReviewFile } from "./types";
+import { captured, type FileFlag, type NoTurn, type Review, type ReviewFile } from "./types";
 
 /**
  * Review's brief (D1188): what changed, which files want a look first, and the session's last test or build run, as
- * facts, never verdicts: "exited 0", never "tests pass". Rust sends the structure, these write the words (D65), and
+ * facts, never verdicts: "finished without errors", never "tests pass". Rust sends the structure, these write the words (D65), and
  * the card uses the same ones, so the two never disagree (D1199). A `name` in backticks is drawn as
  * code by `Ticks`.
  */
@@ -40,18 +40,6 @@ function flagWords(files: readonly ReviewFile[]): BriefLine[] {
 export function fileFact(flag: FileFlag): string {
   if (flag.kind === "test") return flag.deleted ? "test deleted" : `test lost ${plural(flag.removed, "line")}`;
   return { lock: "lock file", manifest: "dependency manifest", build: "CI or build config", migration: "migration" }[flag.kind];
-}
-
-/** A run's result and what changed after it, as Review says it (D1199). */
-function runFacts(run: LastRun): { result: string; since: string } {
-  return { result: run.exit === null ? "result unreported" : `exited ${run.exit}`, since: run.changed ? "changed since" : "changed since: unknown" };
-}
-
-/** "last run `cargo test`, exited 0, ran 9:02 AM · changed since: unknown" (D1188, D1192). */
-function runWords(run: LastRun | null, now = Date.now()): BriefLine {
-  if (!run) return { text: "No test or build run in this chat", tone: "quiet" };
-  const { result, since } = runFacts(run);
-  return { text: `last run \`${run.command}\`, ${result}, ran ${sentAt(run.at, now)} · ${since}`, tone: run.exit || run.changed ? "warn" : "quiet" };
 }
 
 /** Last turn or a night with nothing to compare: Rust's reason in words (D30). */

@@ -58,7 +58,7 @@ export function DeviceRow({ device, off, away, remote, load }: { device: Device;
       </div>
       {/* A failed revoke is told in the confirm while it's open, and under the row after. */}
       {!asking && <ErrorLine error={revoke.error} />}
-      <ConfirmDialog open={asking} onOpenChange={setAsking} title={REACH_WORDS.revokeAsk(device.name)} description={REACH_WORDS.revokeLine(device.name)} confirm={REACH_WORDS.revoke} destructive onConfirm={() => revoke.run(() => remote("revoke", device.id).then(load))}>
+      <ConfirmDialog open={asking} onOpenChange={setAsking} title={REACH_WORDS.revokeAsk(device.name)} description={REACH_WORDS.revokeLine(device.name)} confirm={REACH_WORDS.revoke} destructive busy={revoke.busy} onConfirm={() => revoke.run(() => remote("revoke", device.id).then(load))}>
         <ErrorLine error={revoke.error} />
       </ConfirmDialog>
     </div>

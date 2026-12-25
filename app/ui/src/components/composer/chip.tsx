@@ -20,10 +20,10 @@ import { createContext, type ReactNode, useContext } from "react";
 
 import { designCommentAt } from "../../../../shared/chips";
 import { cx } from "../cx";
-import { Comment } from "../../icons";
+import { Comment, Quote } from "../../icons";
 import { MentionedWorker } from "../../workers/live";
-import { InlineAttachment } from "./attachments";
-import type { Chip } from "./draft";
+import { InlineAttachment, TileRemove } from "./attachments";
+import { type Chip, chipText } from "./draft";
 import { COMMAND_TONES, CommandKindIcon, fileTone, MentionKindIcon, NOTE_TONE, noteName } from "./kind-icons";
 import type { SlashCommand } from "./menus";
 import { ToolIcon } from "./tools";
@@ -39,7 +39,7 @@ export const ChipContext = createContext<{ onOpen?: (kind: OpenKind, id: string,
 /**
  * A chip as the text shows it, with its menu row's icon: a command's name in its kind's colour, a file's in its
  * glyph's where that has one, otherwise blue;
- * an image's thumbnail or a pasted text, with ✕ in the field. A click opens what it names. A sent message draws
+ * an image's thumbnail, a pasted text or a quote, with ✕ in the field. A click opens what it names. A sent message draws
  * the same chip [D2107].
  */
 export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => void }) {
@@ -66,6 +66,14 @@ export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => 
     );
   // Part of a mockup, from before they were commented on in place: its words.
   if (chip.kind === "element") return <span data-slot="composer-chip" className="text-link">{chip.label}</span>;
+  if (chip.kind === "quote")
+    return (
+      <span data-slot="composer-chip" title={chip.text} className="inline-flex max-w-full items-center gap-0.5 align-bottom text-link">
+        <Quote aria-hidden className="size-icon-sm shrink-0" />
+        <span className="truncate">{chip.label.slice(1, -1)}</span>
+        {onRemove && <TileRemove small label="Remove quote" onClick={onRemove} />}
+      </span>
+    );
   const open = onOpen && (() => onOpen(chip.type, chip.id));
   const command = chip.kind === "command";
   const content = command ? (
@@ -143,7 +151,7 @@ export class ChipNode extends DecoratorNode<ReactNode> {
   }
   getTextContent(): string {
     const chip = this.__chip;
-    return chip.kind === "mention" ? `@${chip.label}` : "label" in chip ? chip.label : "";
+    return chip.kind === "mention" ? `@${chip.label}` : chipText(chip);
   }
   decorate(): ReactNode {
     return <FieldChip chip={this.__chip} nodeKey={this.__key} />;
@@ -168,6 +176,13 @@ export function $putWithSpace(node: LexicalNode, replacing: TextNode | null): vo
 /** `chip` where `caret` was (the end when it's gone or never was), spaced off what's around it, the caret after it. */
 export function $insertChip(chip: Chip, caret: RangeSelection | null): ChipNode {
   $toCaret(caret);
+  const picked = $getSelection();
+  // A quote never takes the place of what's selected in the field: it goes after it.
+  if (chip.kind === "quote" && $isRangeSelection(picked) && !picked.isCollapsed()) {
+    const { key, offset, type } = picked.isBackward() ? picked.anchor : picked.focus;
+    picked.anchor.set(key, offset, type);
+    picked.focus.set(key, offset, type);
+  }
   const node = new ChipNode(chip);
   $getSelection()!.insertNodes([node]);
   const before = node.getPreviousSibling();

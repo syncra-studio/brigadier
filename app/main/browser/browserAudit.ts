@@ -1,6 +1,6 @@
 import { BrowserWindow, session } from "electron";
 
-import { handleFromApp } from "./appPage";
+import { handleFromApp, isCrashError, PAGE_CRASHED } from "./appPage";
 import { INSPECT_SCRIPT } from "./browserAuditScript";
 
 /**
@@ -164,22 +164,36 @@ async function loadPage(win: AuditWin, url: string, timeoutMs: number): Promise<
   const contents = win.page.webContents;
   return new Promise<string | null>((done) => {
     let settled = false;
+    let crashGrace: ReturnType<typeof setTimeout> | undefined;
     const onFinish = () => finish(null);
     const onFail = (_e: Electron.Event, code: number, desc: string, _u: string, mainFrame: boolean) => {
-      if (mainFrame && code !== -3) finish(`${desc} (${code})`);
+      if (mainFrame && code !== -3) failOrWaitCrash(`${desc} (${code})`, code === -2);
+    };
+    const onGone = () => finish(PAGE_CRASHED);
+    const failOrWaitCrash = (err: string, maybeCrash: boolean) => {
+      if (win.crashed || contents.isCrashed()) return finish(PAGE_CRASHED);
+      if (!maybeCrash || crashGrace) return finish(err);
+      crashGrace = setTimeout(() => finish(win.crashed || contents.isCrashed() ? PAGE_CRASHED : err), 50);
     };
     const finish = (err: string | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(crashGrace);
       contents.off("did-finish-load", onFinish);
       contents.off("did-fail-load", onFail);
+      contents.off("render-process-gone", onGone);
       done(err);
     };
     const timer = setTimeout(() => finish(`load timed out after ${timeoutMs} ms`), timeoutMs);
     contents.once("did-finish-load", onFinish);
     contents.on("did-fail-load", onFail);
-    contents.loadURL(url).catch((e) => finish(String(e)));
+    contents.once("render-process-gone", onGone);
+    contents.loadURL(url).catch((e) => {
+      if (win.crashed || contents.isCrashed() || isCrashError(e)) return finish(PAGE_CRASHED);
+      const msg = String(e);
+      failOrWaitCrash(msg, msg.includes("ERR_FAILED") || msg.includes("(-2)"));
+    });
   });
 }
 
@@ -241,6 +255,7 @@ async function runAudit(req: AuditRequest): Promise<AuditReply> {
               "Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise(r => setTimeout(r, 400))]).then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))",
             ).catch(() => {});
             if (settleMs > 0) await sleep(settleMs);
+            if (win.crashed || contents.isCrashed()) throw new Error(PAGE_CRASHED);
 
             const dom = (await contents.executeJavaScript(`${INSPECT_SCRIPT}(${JSON.stringify(vp.mobile)}, ${MAX_DEFECTS_PER_VP})`)) as {
               blank: boolean;
@@ -260,9 +275,7 @@ async function runAudit(req: AuditRequest): Promise<AuditReply> {
                   : "page_error";
               defects.push({ kind, severity: kind === "network_error" ? "weak" : "broken", selector: "window", tag: "window", text: "", rect: { x: 0, y: 0, w: vp.width, h: vp.height }, detail: err.slice(0, 240) });
             }
-            if (win.crashed) {
-              defects.push({ kind: "page_error", severity: "broken", selector: "window", tag: "window", text: "", rect: { x: 0, y: 0, w: vp.width, h: vp.height }, detail: win.crashed });
-            }
+            if (win.crashed || contents.isCrashed()) throw new Error(PAGE_CRASHED);
 
             const picture = await contents.capturePage();
             if (!picture.isEmpty()) {
@@ -276,14 +289,15 @@ async function runAudit(req: AuditRequest): Promise<AuditReply> {
           `viewport ${vp.name} (${vp.width}x${vp.height}) timed out after ${timeoutMs} ms`,
         );
       } catch (err) {
+        const crashed = Boolean(holder.win?.crashed) || (!holder.win?.page.isDestroyed() && holder.win?.page.webContents.isCrashed()) || isCrashError(err) || (err instanceof Error && err.message === PAGE_CRASHED);
         defects.push({
-          kind: "viewport_timeout",
+          kind: crashed ? "page_error" : "viewport_timeout",
           severity: "broken",
           selector: "window",
           tag: "window",
           text: "",
           rect: { x: 0, y: 0, w: vp.width, h: vp.height },
-          detail: err instanceof Error ? err.message : String(err),
+          detail: crashed ? PAGE_CRASHED : err instanceof Error ? err.message : String(err),
         });
         blank = true;
         holder.win?.dispose();

@@ -463,6 +463,7 @@ static KEPT: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 /// Keeps each session's newest run report on the account it ran on, once each [D2039].
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
+    accounts::worked(data, rows);
     let mut kept = KEPT.lock().unwrap();
     kept.retain(|id, _| rows.contains_key(id));
     for (id, row) in rows {

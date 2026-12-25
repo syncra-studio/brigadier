@@ -255,8 +255,8 @@ export function ChangesCard({
     <WarnLine
       text={`Couldn't read: ${data.error}`}
       end={
-        <button type="button" onClick={ops.retry} className={TRY}>
-          Try again
+        <button type="button" disabled={data.retrying} onClick={ops.retry} className={TRY}>
+          {data.retrying ? "Trying…" : "Try again"}
         </button>
       }
     />

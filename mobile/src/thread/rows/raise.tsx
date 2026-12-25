@@ -15,6 +15,7 @@ export function RaiseAction({ to, label, onReady, done = W.ready }: { to: Raise;
   const { busy, error, raise } = useRaise(id, (args) => signed(args, undefined, mac), words);
   const [ready, setReady] = useState(false);
   if (!id) return null;
+  if (to.feature === "browser-import") return <Text style={[s.row, { color: color.mutedForeground }]}>{W.onComputer}</Text>;
   if (ready) return <Text style={[s.row, { color: color.mutedForeground }]}>{done}</Text>;
   return (
     <View style={[s.wrap, s.shrink]}>

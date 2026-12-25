@@ -5,8 +5,9 @@
 //! why the last one didn't (null when it did) and what the user can do about it (`cache::auth_issue`), the repository scope, the branch and its local head then, and each PR's row.
 //! Its PRs are every one the session touched [D175]: each of its branches' open PR (kept once seen
 //! open, `live`, whichever branch it's on now and once closed or merged; never a branch's old closed
-//! one) [D256, D426], and those its own commands looked at in detail, in any repository on its
-//! server [D213]; open ones first, then by recency. A folder chat's own are only those it looked at (`chat`).
+//! one) [D256, D426], and those its own commands acted on, in any repository on its server [D213],
+//! never one they only looked at, unless the user linked to it or the chat watches it (`touched`);
+//! open ones first, then by recency. A folder chat's own are only those it acted on (`chat`).
 
 mod gone;
 mod keep;
@@ -48,11 +49,11 @@ impl Pr {
         let repo = self.repo.as_ref().filter(|r| r.supports_prs())?;
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
+        let found = self.touched();
         if waits(repo, self.account.as_deref()) {
             return None;
         }
         let was = kept(&self.dir);
-        let found = self.touched();
         let attached = super::create::resolved_attached(&self.dir, &was);
         if !self.has_watch_work(&was, repo, &found, &attached) && !self.is_published() {
             return self.sync_moved_head(&was, repo);
@@ -89,11 +90,15 @@ impl Pr {
         }
     }
 
-    /// Those its own commands looked at: a bare number is its own repository's.
+    /// Those its own commands acted on, a bare number its own repository's; the kept rows of those
+    /// they only looked at go. Callers must hold `one()`.
     fn touched(&self) -> Vec<Key> {
-        (self.repo.iter())
-            .flat_map(|repo| touched(&self.dir, repo, &|_| Some(None)))
-            .collect()
+        let Some(repo) = &self.repo else {
+            return Vec::new();
+        };
+        let (acted, looked) = touched(&self.dir, repo, &|_| Some(None));
+        self.drop_looked(&looked);
+        acted
     }
 
     /// A folder chat's: no branch or repository of its own, each PR's named.
@@ -363,13 +368,14 @@ impl Pr {
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
         clear_dir_caches(&self.dir);
+        let found = self.touched();
         let started = now_ms();
         let read = match repo.kind {
             Kind::GitHub => match gh(repo, self.account.as_deref()) {
-                Some(gh) => self.read_inner(&gh, self.touched(), true),
+                Some(gh) => self.read_inner(&gh, found, true),
                 None => Err(self.no_gh(repo, self.account.as_deref())),
             },
-            _ => self.read_for(repo, self.touched()),
+            _ => self.read_for(repo, found),
         };
         if read.is_err() {
             let _ = super::create::resolved_attached(&self.dir, &kept(&self.dir));

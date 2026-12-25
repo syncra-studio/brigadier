@@ -47,13 +47,13 @@ const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "
 /** What goes, how much room it frees, and what stays. `onDelete`: the chats whose unmerged work goes too, and what to say of it. */
 export function DeleteSheet({ name, ran, held, onClose, onDelete }: { name: string; ran: Ran[]; held: Held[] | null; onClose: () => void; onDelete: (unmerged: string[], said: string) => void }) {
   const [too, setToo] = useState<string[]>([]);
-  const { kept, goes, size, chats, runs, stops } = deletes(ran, held, too);
+  const { kept, goes, size, chats, stops } = deletes(ran, held, too);
   const said = `${name} deleted${goes.length ? `, ${size} freed` : ""}.${kept.length > too.length ? " Its unmerged work is in Recents." : ""}`;
   return (
     <Sheet fit title={`Delete ${name}?`} onClose={onClose} footer={<DialogButton title={goes.length ? `Delete and free ${size}` : "Delete"} variant="destructive" size="lg" onPress={() => onDelete(too, said)} />}>
       <View style={{ gap: 8 }}>
         <Text style={s.line}>The schedule. It won't run again.{stops ? " The run going on now stops." : ""}</Text>
-        {chats > 0 ? <Text style={s.line}>{chats === 1 ? "Its chat" : `Its ${plural(chats, "chat")}`}, with what {runs === 1 ? "its run" : `all ${runs} runs`} said.</Text> : null}
+        {chats > 0 ? <Text style={s.line}>{chats === 1 ? "Its chat" : `Its ${plural(chats, "chat")}`}, with everything said in {chats === 1 ? "it" : "them"}.</Text> : null}
         {chats > 0 ? <Text style={s.line}>{chats === 1 ? "Its" : "Their"} files, {held ? size : "being measured"}.</Text> : null}
       </View>
       {kept.map(({ chat, unmerged }) => {

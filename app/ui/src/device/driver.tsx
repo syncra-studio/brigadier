@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -66,6 +66,10 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
  * drives, and Open chat: its Stop and Take over stay in that chat.
  */
 export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop, onOpenChat }: { driving?: Driving; recording?: number | null; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void; onOpenChat?: () => void }) {
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => {
+    if (!driving?.working) setStopping(false);
+  }, [driving?.working, driving?.session]);
   const shell = (lead: ReactNode, line: ReactNode, end?: ReactNode) => (
     <div data-slot="device-status" className={cx("glass flex h-control-md max-w-full shrink-0 items-center gap-2 rounded-capsule p-0.5 ps-3 text-xs", SURFACE)}>
       {lead}
@@ -82,8 +86,16 @@ export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop,
   const chat = driving && <ChatDot driving={driving} />;
   const doing = driving && (driving.doing || (driving.working ? W.working : driving.title));
   const stop = driving && onStop && (
-    <TooltipIconButton tooltip={W.stopAgent} size="icon-round" onClick={onStop}>
-      <Stop />
+    <TooltipIconButton
+      tooltip={W.stopAgent}
+      size="icon-round"
+      disabled={stopping}
+      onClick={() => {
+        setStopping(true);
+        void Promise.resolve(onStop()).finally(() => setStopping(false));
+      }}
+    >
+      {stopping ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Stop />}
     </TooltipIconButton>
   );
   if (driving && onOpenChat)

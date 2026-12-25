@@ -411,7 +411,7 @@ export function DeviceScreen({ id, initialDevice, onBack, onClose, onOpenChat }:
                     <Phone width={20} height={20} color={dev.booted ? color.success : color.mutedForeground} />
                     <View style={{ flex: 1 }}>
                       <Text style={st.devName} numberOfLines={1}>{dev.name}</Text>
-                      <Text style={st.devOs} numberOfLines={1}>{`${dev.os} · ${dev.booted ? W.booted : W.available}`}</Text>
+                      <Text style={st.devOs} numberOfLines={1}>{`${dev.os} · ${dev.booted ? W.running : W.available}`}</Text>
                     </View>
                     {dev.booted ? <View style={[st.dot, { backgroundColor: color.success }]} /> : null}
                   </Pressable>

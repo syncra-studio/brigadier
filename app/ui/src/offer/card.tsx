@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 
 import { maskEmails } from "../../../shared/accounts";
 import type { Offer, OfferAct, OfferStep } from "../../../shared/offer";
-import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, offerWaits, pastWords, stepAt, stepWords, termsLink, useOffer, useOfferFields, useOfferStates } from "../../../shared/offer-state";
+import { clearAutoOpen, failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, offerWaits, pastWords, quietAct, shouldAutoOpen, stepAt, stepWords, takeAutoOpen, termsLink, useOffer, useOfferFields, useOfferStates } from "../../../shared/offer-state";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
@@ -64,6 +64,7 @@ function OfferCard({ offer, boxed, onHold }: { offer: Offer; boxed: boolean; onH
   const { state, busy, error, send } = useOffer(session, offer, daemonRun);
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
+  const accepted = useRef(false);
   const [dialog, setDialog] = useState<OfferDialog | null>(null);
   // As it last stood, so it folds away as it was.
   const [last, setLast] = useState<Offer | null>(null);
@@ -78,6 +79,7 @@ function OfferCard({ offer, boxed, onHold }: { offer: Offer; boxed: boolean; onH
     hold();
     if (act === "accept") onHold();
     pressed.current = true;
+    accepted.current = act === "accept" || act === "retry";
     void send(act, fields);
   };
   // Held here, as a row the chat moves out of view closes its dialog with it.
@@ -85,6 +87,21 @@ function OfferCard({ offer, boxed, onHold }: { offer: Offer; boxed: boolean; onH
     hold();
     setDialog(name);
   };
+  // The user's press already asked to go on: open its waiting dialog or page once, never a second button for the same thing.
+  const at = state === "running" ? stepAt(offer) : undefined;
+  useEffect(() => {
+    if (state !== "running") {
+      if (!isCard(state)) {
+        accepted.current = false;
+        clearAutoOpen(session, offer.id);
+      }
+      return;
+    }
+    if (!shouldAutoOpen(at)) return;
+    if (!accepted.current && !takeAutoOpen(session, offer.id)) return;
+    accepted.current = false;
+    show(openStep(at!.open!, session));
+  });
   const offline = !!thread?.offline;
   const live = isCard(state);
   return (
@@ -144,6 +161,7 @@ function Card({ onDialog, onHold, ...live }: Live & { onDialog: (name: OfferDial
   const failed = offer.state === "failed";
   const at = stepAt(offer);
   const main = at?.state === "waiting" ? at : undefined;
+  const quiet = quietAct(offer);
   const locked = offline || busy !== null;
   const open = (to: NonNullable<OfferStep["open"]>) => onDialog(openStep(to, session));
   return (
@@ -157,7 +175,7 @@ function Card({ onDialog, onHold, ...live }: Live & { onDialog: (name: OfferDial
       code={main?.code && <Code code={main.code} />}
       buttons={
         <>
-          <Quiet {...live} act={failed ? "decline" : "cancel"} words={failed ? W.notNow : W.cancel} />
+          <Quiet {...live} act={quiet} words={quiet === "decline" ? W.notNow : W.cancel} />
           {failed && (
             <Button disabled={locked} aria-busy={busy === "retry"} onClick={() => press("retry")}>
               {busy === "retry" && <Spinner aria-hidden className="animate-spin" />}
@@ -263,7 +281,7 @@ const Quiet = ({ busy, offline, press, act, words }: Live & { act: OfferAct; wor
 function OpenForm({ onHold, ...live }: Live & { onHold: (on: boolean) => void }) {
   const { session, offer, busy, error, offline, press } = live;
   const fields = useOfferFields(session, offer);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(() => fields.missing);
   const show = (next: boolean) => {
     onHold(next);
     setOpened(next);

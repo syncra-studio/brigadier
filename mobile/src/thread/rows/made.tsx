@@ -1,9 +1,9 @@
 // What a finished turn made and changed, under its answer, after the desktop's components/thread/made.tsx: a file opens read
-// only, a local site in a tab of the chat on the computer, the changes on that turn.
+// only, the changes on that turn.
 import { type ReactNode, useContext, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { IMAGE_FILE } from "../../../../app/shared/files";
-import { FIRST_RESULTS, type Made, MADE_WORDS, type Result, resultKey, resultKind, resultName } from "../../../../app/shared/session/made";
+import { FIRST_RESULTS, type Made, MADE_WORDS, type Result, resultKey, resultKind, resultName, underAnswer } from "../../../../app/shared/session/made";
 import { plural } from "../../../../app/shared/words";
 import { FileDocument, FileImage, Globe } from "../../../../app/ui/src/icons";
 import { Compare } from "../../../../app/ui/src/icons/review";
@@ -11,7 +11,7 @@ import { holdLink, openLink } from "../../browser/links";
 import { DialogButton } from "../../Button";
 import { haptic } from "../../haptics";
 import { lists } from "../../mac/mac";
-import { ReplyImages } from "../../powers/View";
+import { InlineImage, InlineImages, ReplyImages } from "../../powers/View";
 import { sheet } from "../../sheets/open";
 import { color, space, touch } from "../../theme";
 import { useThreadSession } from "../session-context";
@@ -44,7 +44,8 @@ function ResultRow({ id, result }: { id: string; result: Result }) {
 }
 
 /** `keep`: its turn, whose results stay shown once asked for. */
-export function MadeCard({ keep, made: { results = [], changes } }: { keep: string; made: Made }) {
+export function MadeCard({ keep, made: { results: found, changes } }: { keep: string; made: Made }) {
+  const { pictures, files } = underAnswer(found);
   const { id } = useThreadSession();
   const [all, setAll] = useKept(`${keep}:made`);
   // Changes reads a turn from its checkout: a chat in no project has none, nor one on a folder of repos.
@@ -53,12 +54,14 @@ export function MadeCard({ keep, made: { results = [], changes } }: { keep: stri
     const project = rows.find((row) => row.id === id)?.project;
     return Boolean(project) && projects.find((each) => each.id === project)?.kind !== "folder";
   });
-  if (!results.length && !changes) return null;
-  const more = all ? 0 : results.length - FIRST_RESULTS;
+  if (!pictures.length && !files.length && !changes) return null;
+  const more = all ? 0 : files.length - FIRST_RESULTS;
+  const [first] = pictures;
   return (
     <ReplyImages keep={`${keep}:made`}>
-      <View accessibilityLabel={MADE_WORDS.results} style={st.frame}>
-        {(more > 0 ? results.slice(0, FIRST_RESULTS) : results).map((result) => <ResultRow key={resultKey(result)} id={id} result={result} />)}
+      {pictures.length > 1 ? <InlineImages pictures={pictures} /> : first && <InlineImage src={first.src} alt={first.alt ?? ""} fallback={null} />}
+      {(files.length > 0 || changes) && <View accessibilityLabel={MADE_WORDS.results} style={st.frame}>
+        {(more > 0 ? files.slice(0, FIRST_RESULTS) : files).map((result) => <ResultRow key={resultKey(result)} id={id} result={result} />)}
         {more > 0 && <View style={st.more}><DialogButton title={`Show ${more} more`} variant="link-blue" size="inline" onPress={() => setAll(true)} /></View>}
         {changes && (
           <MadeRow
@@ -68,7 +71,7 @@ export function MadeCard({ keep, made: { results = [], changes } }: { keep: stri
             onPress={opens ? () => sheet.set({ id, kind: "changes", scope: changes.scope }) : undefined}
           />
         )}
-      </View>
+      </View>}
     </ReplyImages>
   );
 }

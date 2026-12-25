@@ -13,7 +13,7 @@ export function DeleteAsk({ schedule, name, ran, held, onCancel, onDelete }: { s
   const [too, setToo] = useState<string[]>([]);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => void cancel.current?.focus(), []);
-  const { kept, goes, size, chats, runs: started, stops } = deletes(ran, held, too);
+  const { kept, goes, size, chats, stops } = deletes(ran, held, too);
   const stays = kept.length - too.length;
   const said = `${name} deleted${goes.length ? `, ${size} freed` : ""}.${stays ? ` Its unmerged work is in Recents.` : ""}`;
   return (
@@ -26,7 +26,7 @@ export function DeleteAsk({ schedule, name, ran, held, onCancel, onDelete }: { s
         </li>
         {chats > 0 && (
           <li>
-            {chats === 1 ? "Its chat" : `Its ${plural(chats, "chat")}`}, with what {started === 1 ? "its run" : `all ${started} runs`} said.
+            {chats === 1 ? "Its chat" : `Its ${plural(chats, "chat")}`}, with everything said in {chats === 1 ? "it" : "them"}.
           </li>
         )}
         {chats > 0 && (

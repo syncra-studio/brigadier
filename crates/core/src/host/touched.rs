@@ -1,9 +1,12 @@
-//! Which PRs the session's own commands looked at, from its saved rows [D175, D213].
+//! Which PRs the session's own commands acted on, and which they only looked at, from its saved
+//! rows [D175, D213].
 
+mod scan;
+
+use self::scan::{Find, How, scan};
 use super::prs::Key;
 use super::{Kind, Repo};
-use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -12,35 +15,12 @@ use std::time::SystemTime;
 
 const MAX_CACHE: usize = 512;
 
-/// What a host CLI's `pr`/`mr` command does that looks at one PR/MR in detail, making it one the
-/// session touched [D175, D213]; `list`, `status` and `gh search prs` list many and never add one.
-const DETAIL: [&str; 18] = [
-    "view",
-    "diff",
-    "checks",
-    "checkout",
-    "review",
-    "comment",
-    "note",
-    "approve",
-    "revoke",
-    "merge",
-    "edit",
-    "ready",
-    "close",
-    "reopen",
-    "create",
-    "update-branch",
-    "lock",
-    "unlock",
-];
-
 #[derive(Clone)]
 struct Cached {
     len: u64,
     scanned: u64,
     mtime: Option<SystemTime>,
-    keys: Vec<(String, Key)>,
+    finds: Vec<Find>,
 }
 
 type CacheKey = (PathBuf, String, String);
@@ -94,6 +74,15 @@ impl Scope<'_> {
         }
     }
 
+    /// A find's PR named whole, lower case: `host/owner/name#n`, as `row_ref` names its row.
+    fn name(&self, host: &str, (other, n): &Key) -> String {
+        let path = match (other, self) {
+            (None, Self::Single { repo, .. }) => &repo.path,
+            (other, _) => other.as_deref().unwrap_or(""),
+        };
+        format!("{host}/{path}#{n}").to_ascii_lowercase()
+    }
+
     fn server_for_host(&self, host: &str) -> Option<&Repo> {
         match self {
             Self::Single { repo, .. } => repo.host.eq_ignore_ascii_case(host).then_some(*repo),
@@ -119,7 +108,11 @@ impl Scope<'_> {
         let word = word.trim_matches(['"', '\'', '(', ')', '<', '>', ',', '.']);
         let (host, path, tail) = super::split_pr_url(word)?;
         let server = self.server_for_host(host)?;
-        let n = tail.split(['/', '#', '?']).next()?.parse().ok()?;
+        let n = tail
+            .split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()?;
         super::slug(path).then(|| (server.host.to_ascii_lowercase(), (self.key_repo(path), n)))
     }
 
@@ -273,73 +266,28 @@ impl Scope<'_> {
     }
 }
 
-fn is_env_assign(w: &str) -> bool {
-    w.split_once('=').is_some_and(|(k, _)| {
-        !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    })
-}
-
-fn command_cli(words: &[&str]) -> Option<Kind> {
-    let cmd = words.iter().copied().find(|w| {
-        !matches!(*w, "env" | "command" | "exec" | "nohup" | "time") && !is_env_assign(w)
-    })?;
-    let bin = cmd.trim_matches(['"', '\'']).rsplit(['/', '\\']).next()?;
-    match bin {
-        "gh" => Some(Kind::GitHub),
-        "glab" => Some(Kind::GitLab),
-        "bkt" => Some(Kind::Bitbucket),
-        _ => None,
-    }
-}
-
-fn clean_host(h: &str) -> Option<String> {
-    let h = h.trim_matches(['"', '\'']);
-    let h = h.split_once("://").map_or(h, |(_, r)| r);
-    let h = h.trim_end_matches('/');
-    (!h.is_empty()).then(|| h.to_ascii_lowercase())
-}
-
-fn explicit_host(kind: Kind, input: &str, words: &[&str]) -> Option<String> {
-    let flag = (words.iter().zip(words.iter().skip(1)))
-        .find_map(|(w, next)| (*w == "--hostname").then_some(*next))
-        .or_else(|| words.iter().find_map(|w| w.strip_prefix("--hostname=")));
-    if let Some(h) = flag.and_then(clean_host) {
-        return Some(h);
-    }
-    let env = match kind {
-        Kind::GitHub => "GH_HOST=",
-        Kind::GitLab => "GITLAB_HOST=",
-        _ => return None,
-    };
-    words
-        .iter()
-        .copied()
-        .chain(input.split([' ', '\t', '\n', ';', '&', '|']))
-        .find_map(|w| w.strip_prefix(env).and_then(clean_host))
-}
-
-/// The PRs the session's own commands looked at in detail, in any repository on `repo`'s server
-/// [D175, D213], read incrementally from `thread/rows` by seeking past already-scanned bytes.
+/// The PRs the session's own commands acted on, in any repository on `repo`'s server [D175, D213],
+/// and the names of those they only looked at, read incrementally from `thread/rows` by seeking
+/// past already-scanned bytes.
 pub(super) fn touched(
     dir: &Path,
     repo: &Repo,
     own: &dyn Fn(&str) -> Option<Option<String>>,
-) -> Vec<Key> {
+) -> (Vec<Key>, BTreeSet<String>) {
     let path = dir.join("thread").join("rows");
     let cache_key = (path, repo.host.to_ascii_lowercase(), repo.path.clone());
-    read_cached(dir, cache_key, &Scope::Single { repo, own })
-        .into_iter()
-        .map(|(_, key)| key)
-        .collect()
+    let (acted, looked) = settled(dir, cache_key, &Scope::Single { repo, own });
+    (acted.into_iter().map(|(_, key)| key).collect(), looked)
 }
 
-/// The PRs a folder chat's own commands looked at in detail across `servers`, keyed by lower-case
-/// server host. Unqualified commands resolve their host once from their CLI and checkout context.
+/// The PRs a folder chat's own commands acted on across `servers`, keyed by lower-case server
+/// host, and the names of those they only looked at. Unqualified commands resolve their host once
+/// from their CLI and checkout context.
 pub(super) fn touched_in(
     dir: &Path,
     servers: &[Repo],
     checkout: &dyn Fn(&str) -> Option<Repo>,
-) -> BTreeMap<String, Vec<Key>> {
+) -> (BTreeMap<String, Vec<Key>>, BTreeSet<String>) {
     let path = dir.join("thread").join("rows");
     let mut hosts: Vec<String> = servers
         .iter()
@@ -347,47 +295,79 @@ pub(super) fn touched_in(
         .collect();
     hosts.sort();
     let cache_key = (path, hosts.join(","), String::new());
+    let (acted, looked) = settled(dir, cache_key, &Scope::Folder { servers, checkout });
     let mut out: BTreeMap<String, Vec<Key>> = BTreeMap::new();
-    for (host, key) in read_cached(dir, cache_key, &Scope::Folder { servers, checkout }) {
+    for (host, key) in acted {
         out.entry(host).or_default().push(key);
     }
-    out
+    (out, looked)
 }
 
-fn read_cached(dir: &Path, cache_key: CacheKey, scope: &Scope<'_>) -> Vec<(String, Key)> {
+/// The finds in two: acted on, and only looked at. A look counts as an act at a PR the user linked
+/// to before it, as a review may only be told in the chat, and at one the chat watches.
+fn settled(
+    dir: &Path,
+    cache_key: CacheKey,
+    scope: &Scope<'_>,
+) -> (Vec<(String, Key)>, BTreeSet<String>) {
+    let watch = super::view::read_kept(dir.join("pr-watch.json"));
+    let mut asked: BTreeSet<String> = (watch["prs"].as_array().into_iter().flatten())
+        .filter(|_| watch["enabled"] == true)
+        .filter_map(|p| Some(p.as_str()?.to_ascii_lowercase()))
+        .collect();
+    let (mut acted, mut names, mut looked) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
+    for (how, host, key) in read_cached(dir, cache_key, scope) {
+        let name = scope.name(&host, &key);
+        match how {
+            How::Linked => {
+                asked.insert(name);
+            }
+            How::Looked if !asked.contains(&name) => {
+                looked.insert(name);
+            }
+            How::Acted | How::Looked => {
+                names.insert(name);
+                acted.push((host, key));
+            }
+        }
+    }
+    (acted, &looked - &names)
+}
+
+fn read_cached(dir: &Path, cache_key: CacheKey, scope: &Scope<'_>) -> Vec<Find> {
     let path = dir.join("thread").join("rows");
     let Ok(meta) = fs::metadata(&path) else {
         return Vec::new();
     };
     let new_len = meta.len();
     let new_mtime = meta.modified().ok();
-    let (start_offset, mut keys) = {
+    let (start_offset, mut finds) = {
         let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         match guard.get(&cache_key) {
             Some(c) if c.len == new_len && c.mtime == new_mtime && c.scanned == new_len => {
-                return c.keys.clone();
+                return c.finds.clone();
             }
             Some(c) if new_len >= c.len && (c.mtime.is_none() || new_mtime >= c.mtime) => {
-                (c.scanned, c.keys.clone())
+                (c.scanned, c.finds.clone())
             }
             _ => (0, Vec::new()),
         }
     };
     let Ok(mut file) = File::open(&path) else {
-        return keys;
+        return finds;
     };
     if start_offset > 0 && file.seek(SeekFrom::Start(start_offset)).is_err() {
-        return keys;
+        return finds;
     }
     let mut buf = Vec::new();
     if file.read_to_end(&mut buf).is_err() {
-        return keys;
+        return finds;
     }
     // Only advance the cached offset through complete newline-terminated records.
     let complete = buf.iter().rposition(|b| *b == b'\n').map_or(0, |p| p + 1);
-    scan(&buf[..complete], scope, &mut keys);
+    scan(&buf[..complete], scope, &mut finds);
     let new_scanned = start_offset + complete as u64;
-    let mut out = keys.clone();
+    let mut out = finds.clone();
     if complete < buf.len() {
         scan(&buf[complete..], scope, &mut out);
     }
@@ -401,91 +381,8 @@ fn read_cached(dir: &Path, cache_key: CacheKey, scope: &Scope<'_>) -> Vec<(Strin
             len: start_offset + buf.len() as u64,
             scanned: new_scanned,
             mtime: new_mtime,
-            keys,
+            finds,
         },
     );
     out
-}
-
-fn scan(bytes: &[u8], scope: &Scope<'_>, found: &mut Vec<(String, Key)>) {
-    let has = |line: &[u8], what: &[u8]| line.windows(what.len()).any(|w| w == what);
-    for line in bytes.split(|b| *b == b'\n') {
-        // Most rows aren't a command's, and most commands no PR/MR's: those aren't parsed.
-        if !has(line, b"\"step\":\"run\"")
-            || !(has(line, b"pr ")
-                || has(line, b"mr ")
-                || has(line, b"/pulls/")
-                || has(line, b"/-/merge_requests/")
-                || has(line, b"/pull-requests/")
-                || has(line, b"merge_requests/")
-                || has(line, b"pullrequests/"))
-        {
-            continue;
-        }
-        let Ok(row) = serde_json::from_slice::<Value>(line) else {
-            continue;
-        };
-        let Some(input) = row["input"].as_str() else {
-            continue;
-        };
-        // A folder chat's own only: a fork's copy of its source's thread isn't.
-        if scope.skip_inherited() && row["inherited"] == true {
-            continue;
-        }
-        for part in input.split(['\n', ';', '&', '|']) {
-            let words: Vec<&str> = part.split_whitespace().collect();
-            let cli = command_cli(&words);
-            if words.contains(&"api") {
-                let explicit = cli.and_then(|k| explicit_host(k, input, &words));
-                found.extend(
-                    words
-                        .iter()
-                        .filter_map(|w| scope.api(w, cli, explicit.as_deref(), input)),
-                );
-            }
-            let Some(at) = (words.windows(2))
-                .position(|w| matches!(w[0], "pr" | "mr") && DETAIL.contains(&w[1]))
-            else {
-                found.extend(words.iter().filter_map(|w| scope.add_url(w)));
-                continue;
-            };
-            let kind = match (cli, words[at]) {
-                (Some(Kind::GitHub), "pr") => Kind::GitHub,
-                (Some(Kind::GitLab), "mr") => Kind::GitLab,
-                (Some(Kind::Bitbucket), "pr") => Kind::Bitbucket,
-                _ => {
-                    found.extend(words.iter().filter_map(|w| scope.add_url(w)));
-                    continue;
-                }
-            };
-            let explicit = explicit_host(kind, input, &words);
-            let (mut rest, mut first, mut repo_arg) = (words[at + 2..].iter(), None, None);
-            while let Some(w) = rest.next() {
-                match *w {
-                    "-R" | "--repo" => repo_arg = Some(rest.next().copied()),
-                    w if w.starts_with("--repo=") => repo_arg = Some(Some(&w["--repo=".len()..])),
-                    w if w.starts_with('-') => {}
-                    w => first = first.or(Some(w)),
-                }
-            }
-            if let Some(w) = first {
-                let w = w.trim_matches(['"', '\'']);
-                if let Ok(n) = w.trim_start_matches('#').parse() {
-                    let target = match repo_arg {
-                        Some(Some(raw)) => {
-                            scope.resolve_repo_arg(raw, kind, explicit.as_deref(), input)
-                        }
-                        Some(None) => None,
-                        None => scope.resolve_own(kind, explicit.as_deref(), input),
-                    };
-                    found.extend(target.map(|(host, r)| (host, (r, n))));
-                }
-                found.extend(scope.add_url(w));
-            }
-            if words[at + 1] == "create" {
-                let printed = row["output"].as_str().unwrap_or("");
-                found.extend(printed.split_whitespace().filter_map(|w| scope.add_url(w)));
-            }
-        }
-    }
 }

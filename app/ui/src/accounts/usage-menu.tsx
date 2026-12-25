@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
-import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, accountName, activeLimits, atLimit, effectiveAccount, inUseOf, type Limit, limitsOf, type SwitchAgent, tightest, visibleAccounts } from "../../../shared/accounts";
+import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, SWITCH_ASKS, USAGE_WORDS, accountChoices, accountName, activeLimits, atLimit, cantRun, effectiveAccount, inUseOf, type Limit, limitsOf, type SwitchAgent, tightest, visibleAccounts } from "../../../shared/accounts";
+import { CANT_RUN } from "../../../shared/words";
 import { ConfirmDialog, LONG_CONFIRM } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
@@ -25,11 +26,11 @@ export type RingAccounts = { value?: string; automatic?: string; onPick: (accoun
 /** What the model picker's foot shows for an agent: the account picked, else the one it starts on, and the list to pick from. */
 export type PickerUsage = { account?: string; accounts?: RingAccounts };
 
-/** An agent's account picked, else the one `model` starts on, its live limits and the tightest of them. */
+/** An agent's account picked, else the one `model` starts on, its live limits and the tightest of them; none while it can't run. */
 export function usageOf(agents: readonly SwitchAgent[] | undefined, provider: string, model: string | null | undefined, account: string | undefined, now: number, allowSwitch = false) {
   const agent = agents?.find((each) => each.name === provider);
   const picked = agent?.accounts ? (agent.accounts.list.find((each) => each.id === (account ?? effectiveAccount(agent, model, now, allowSwitch))) ?? inUseOf(agent, model)) : undefined;
-  const limits = activeLimits(agent?.accounts ? limitsOf(picked) : agent?.usage, now);
+  const limits = cantRun(picked, now) ? [] : activeLimits(agent?.accounts ? limitsOf(picked) : agent?.usage, now);
   return { agent, picked, limits, top: tightest(limits, now) };
 }
 
@@ -116,7 +117,8 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
   const name = automatic ? USAGE_WORDS.automatic : picked && (picked.check.signed_in === true || choices) ? accountName(picked) : (login ?? (limits.length ? agent?.label : undefined));
   if (!name && !top && !choices) return null;
 
-  const tip = top ? USAGE_WORDS.ringTip(top.used, top.name) : USAGE_WORDS.ringAccounts;
+  const cant = cantRun(picked, now);
+  const tip = cant ?? (top ? USAGE_WORDS.ringTip(top.used, top.name) : USAGE_WORDS.ringAccounts);
   const pick = (id: string | undefined) => {
     setOpen(false);
     if (id !== list?.value) list?.onPick(id);
@@ -165,8 +167,8 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
           <span className="min-w-0 truncate text-foreground">{name ?? USAGE_WORDS.accounts}</span>
           {automatic && <span className="min-w-0 truncate text-xs">{list?.automatic}</span>}
           <span className="flex-1" />
-          <Ring used={top?.used ?? null} className="size-3.5" />
-          {top && <span className={cx("shrink-0 text-xs tabular-nums", top.used >= 80 ? tone(top.used).text : "")}>{top.used}%</span>}
+          {cant ? <span className="shrink-0 text-xs text-destructive">{CANT_RUN.short}</span> : <Ring used={top?.used ?? null} className="size-3.5" />}
+          {top && !cant && <span className={cx("shrink-0 text-xs tabular-nums", top.used >= 80 ? tone(top.used).text : "")}>{top.used}%</span>}
           <ChevronRight aria-hidden className="size-icon-sm" />
         </PopoverTrigger>
         <PopoverContent
@@ -190,17 +192,18 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
                 {choices.map((choice) => {
                   const each = agent?.accounts?.list.find((item) => item.id === choice.value);
                   const own = activeLimits(each?.check.usage, now);
+                  const cannot = cantRun(each, now);
                   const until = each?.limited_until != null && each.limited_until > now ? each.limited_until : null;
                   return (
                     <AccountRow
                       key={choice.value}
                       checked={list?.value === choice.value}
                       name={choice.label}
-                      line={choice.hint ?? limitsLine(own)}
+                      line={choice.hint ?? cannot ?? limitsLine(own)}
                       disabled={choice.disabled || list?.disabled}
                       onPick={() => pick(choice.value)}
-                      end={until !== null ? <span className="shrink-0 text-2xs text-destructive">{resetsWords(until, now)}</span> : <Ring used={tightest(own, now)?.used ?? null} className="size-4" />}
-                      tip={own.length > 0 && (
+                      end={cannot ? undefined : until !== null ? <span className="shrink-0 text-2xs text-destructive">{resetsWords(until, now)}</span> : <Ring used={tightest(own, now)?.used ?? null} className="size-4" />}
+                      tip={!cannot && own.length > 0 && (
                         <span className="flex flex-col">
                           {own.map((limit) => <span key={limit.name}>{[`${limit.name} ${limit.used}%`, limit.resets !== null && resetsWords(limit.resets, now)].filter(Boolean).join(" · ")}</span>)}
                         </span>
@@ -211,6 +214,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
               </div>
             ) : (
               <div className="flex flex-col gap-2.5 px-2 py-1.5">
+                {cant && <span className="text-xs text-destructive">{cant}</span>}
                 {limits.map((limit) => (
                   <div key={limit.name} className="flex flex-col gap-1">
                     <span className="flex items-baseline justify-between gap-2 text-xs tabular-nums">

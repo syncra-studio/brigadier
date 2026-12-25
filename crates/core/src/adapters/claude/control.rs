@@ -410,9 +410,6 @@ fn host(url: &str) -> &str {
     rest.split(['/', ':', '?', '#']).next().unwrap_or("")
 }
 
-/// What a skipped question tells the agent; the model reads only the answer's text.
-const SKIPPED: &str = "The user skipped this question. Use your own judgment.";
-
 /// A control message as the line Claude reads [D159, D192, D193].
 pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
     let line = match msg["kind"].as_str() {
@@ -466,7 +463,7 @@ fn answers(r: &Value, msg: &Value) -> Value {
     let by_text: serde_json::Map<String, Value> = (asked.as_array().into_iter().flatten())
         .zip(given.iter().map(Some).chain(std::iter::repeat(None)))
         .map(|(q, a)| {
-            let a = a.and_then(Value::as_str).unwrap_or(SKIPPED);
+            let a = a.and_then(Value::as_str).unwrap_or(super::super::SKIPPED);
             (s(q, &["question"]).to_string(), a.into())
         })
         .collect();

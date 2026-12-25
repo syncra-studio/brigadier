@@ -1,6 +1,6 @@
 //! An agent's `sim show`: where it puts a device in its chat's layout.
 
-use super::{FILE, PAGES, Pip, Views, Window, keep, read};
+use super::{FILE, PAGES, Pip, Views, Window, close_empty, keep, read};
 use crate::sim::lock;
 use serde_json::json;
 use std::path::Path;
@@ -22,8 +22,6 @@ pub(in crate::sim) struct Placed {
     pub was: Option<&'static str>,
     /// Where it is now: `panel`, `pip` or `window`; "" once hidden.
     pub now: &'static str,
-    /// The chat whose Devices panel comes forward.
-    pub chat: String,
     /// A picture in picture's corner now.
     pub corner: String,
     pub chat_open: bool,
@@ -43,6 +41,17 @@ pub(super) fn place_of(views: &Views, device: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether `spot` puts `device` in `session`'s Devices panel: opened first, before its pages hear of
+/// the view and open it themselves, so it's kept as the agent's.
+pub(in crate::sim) fn in_panel(data: &Path, session: &str, device: &str, spot: &Spot) -> bool {
+    let at = |d| (read(data).sessions.get(session)).and_then(|v| place_of(v, d));
+    match spot {
+        Spot::Panel => true,
+        Spot::Stay => matches!(at(device), None | Some("panel")),
+        _ => false,
+    }
+}
+
 /// An agent's move of `device` in `session`'s layout, kept as a page's own move is.
 pub(in crate::sim) fn place(
     data: &Path,
@@ -50,7 +59,7 @@ pub(in crate::sim) fn place(
     device: &str,
     spot: Spot,
 ) -> Result<Placed, String> {
-    let _one = lock(&FILE);
+    let one = lock(&FILE);
     let mut all = read(data);
     let mut views = all.sessions.remove(session).unwrap_or_default();
     let (rev, was) = (views.rev, place_of(&views, device));
@@ -116,7 +125,11 @@ pub(in crate::sim) fn place(
             .unwrap_or("The layout wasn't kept.")
             .into());
     }
+    drop(one);
     // Hide closes the view; the device stays attached and running.
+    if name.is_empty() {
+        close_empty(data, session);
+    }
     let pages = lock(&PAGES);
     let showing = || {
         pages
@@ -127,7 +140,6 @@ pub(in crate::sim) fn place(
         was,
         now: name,
         corner: at,
-        chat: session.into(),
         chat_open: showing().next().is_some(),
         main_open: pages.iter().any(|p| p.home),
         hidden: showing().next().is_some() && !showing().any(|p| p.visible),

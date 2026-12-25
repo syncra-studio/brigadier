@@ -87,7 +87,7 @@ export function SourcesCard({ owner }: { owner: string }) {
   const turns = session?.id === owner ? session.turns : NO_TURNS;
   const { cited, others, plugins: called } = useMemo(() => sourcesOf(items, turns), [items, turns]);
   const focus = focused.use();
-  const [plugins, setPlugins] = useState<PluginItem[] | null>(null);
+  const [plugins, setPlugins] = useState<PluginItem[] | "error" | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   // Leaving the chat goes back to all of it.
   useEffect(() => () => void (focused.get()?.owner === owner && focused.set(null)), [owner]);
@@ -103,7 +103,17 @@ export function SourcesCard({ owner }: { owner: string }) {
     .filter(Boolean)
     .join(", ");
   const add = (
-    <DropdownMenu modal={false} onOpenChange={(open) => open && void run(["plugins"]).then((page) => setPlugins(page.items.filter((each: PluginItem) => each.on)))}>
+    <DropdownMenu
+      modal={false}
+      onOpenChange={(open) => {
+        if (!open) return;
+        setPlugins(null);
+        void run(["plugins"]).then(
+          (page) => setPlugins(page.items.filter((each: PluginItem) => each.on)),
+          () => setPlugins("error"),
+        );
+      }}
+    >
       <DropdownMenuTrigger render={<TooltipIconButton tooltip="Add source" size="icon-xs" className="text-muted-foreground hover:text-foreground" />}>
         <Plus />
       </DropdownMenuTrigger>
@@ -113,12 +123,15 @@ export function SourcesCard({ owner }: { owner: string }) {
             <MenuRow icon={<Plugin />} title="Use plugins" />
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
-            {plugins?.length === 0 && <DropdownMenuItem disabled>No plugins on</DropdownMenuItem>}
-            {plugins?.map((each) => (
-              <DropdownMenuItem key={each.key} onClick={() => chipInto(owner, { kind: "mention", id: each.key, type: "plugin", label: each.name })}>
-                <MenuRow icon={each.kind === "server" ? <Mcp /> : <ToolsSkills />} title={each.name} />
-              </DropdownMenuItem>
-            ))}
+            {plugins === null && <DropdownMenuItem disabled>Loading…</DropdownMenuItem>}
+            {plugins === "error" && <DropdownMenuItem disabled>Couldn’t load plugins</DropdownMenuItem>}
+            {Array.isArray(plugins) && plugins.length === 0 && <DropdownMenuItem disabled>No plugins on</DropdownMenuItem>}
+            {Array.isArray(plugins) &&
+              plugins.map((each) => (
+                <DropdownMenuItem key={each.key} onClick={() => chipInto(owner, { kind: "mention", id: each.key, type: "plugin", label: each.name })}>
+                  <MenuRow icon={each.kind === "server" ? <Mcp /> : <ToolsSkills />} title={each.name} />
+                </DropdownMenuItem>
+              ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuItem onClick={() => picker.current?.click()}>

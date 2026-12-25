@@ -348,5 +348,5 @@ export function deletes(ran: Ran[], held: Held[] | null, too: string[]) {
   const goes = held?.filter((each) => !each.unmerged || too.includes(each.chat)) ?? [];
   // Only what goes: not the chat that set it up, whose run has no turn; a chat with unmerged work stays whole, runs and all, unless it's told to go too.
   const gone = ran.filter((each) => each.row && each.run.turn && !kept.some(({ chat }) => chat === each.row!.id && !too.includes(chat)));
-  return { kept, goes, size: gb(goes.reduce((sum, each) => sum + each.bytes, 0)), chats: new Set(gone.map((each) => each.row!.id)).size, runs: gone.length, stops: ran.some((each) => each.end === "working") };
+  return { kept, goes, size: gb(goes.reduce((sum, each) => sum + each.bytes, 0)), chats: new Set(gone.map((each) => each.row!.id)).size, stops: ran.some((each) => each.end === "working") };
 }

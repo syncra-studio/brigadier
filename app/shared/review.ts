@@ -88,11 +88,18 @@ export type Review = {
   run?: LastRun | null;
 };
 
-/** One line of Review's brief (D1188), as facts, never verdicts: "exited 0", never "tests pass"; a `name` in backticks is code. */
+/** One line of Review's brief (D1188), as facts, never verdicts: "finished without errors", never "tests pass"; a `name` in backticks is code. */
 export type BriefLine = { text: string; tone: "quiet" | "warn" };
 
 /** A few names, "`a.ts`, `b.ts` and 2 more". */
 const someNames = (paths: readonly string[]) => paths.slice(0, 3).map((path) => `\`${baseName(path)}\``).join(", ") + (paths.length > 3 ? ` and ${paths.length - 3} more` : "");
+
+/** "last run `cargo test` finished without errors · 9:02 AM", and that files changed after it, said only when known (D1188, D1192). */
+export function runWords(run: LastRun | null, now = Date.now()): BriefLine {
+  if (!run) return { text: "No test or build run in this chat", tone: "quiet" };
+  const result = run.exit === null ? "ended, result unknown" : run.exit === 0 ? "finished without errors" : `ended with an error (code ${run.exit})`;
+  return { text: `last run \`${run.command}\` ${result} · ${sentAt(run.at, now)}${run.changed ? " · files changed since" : ""}`, tone: run.exit || run.changed ? "warn" : "quiet" };
+}
 
 /**
  * The brief's warnings under its size, both apps' (D1188, D1192, D1199): the files worth a look first, the session's
@@ -111,11 +118,7 @@ export function briefFacts(review: Review, now = Date.now()): BriefLine[] {
   }
   if (touched.length > 0) lines.push({ text: `touches ${someNames(touched.map((file) => file.path))}`, tone: "warn" });
   const run = review.run;
-  if (run === null) lines.push({ text: "No test or build run in this chat", tone: "quiet" });
-  else if (run) {
-    const result = run.exit === null ? "result unreported" : `exited ${run.exit}`;
-    lines.push({ text: `last run \`${run.command}\`, ${result}, ran ${sentAt(run.at, now)} · ${run.changed ? "changed since" : "changed since: unknown"}`, tone: run.exit || run.changed ? "warn" : "quiet" });
-  }
+  if (run !== undefined) lines.push(runWords(run, now));
   if (!captured(review.scope)) return lines;
   const turn = review.turn;
   if (turn?.live) lines.push({ text: "The turn is still running: its start against now", tone: "quiet" });

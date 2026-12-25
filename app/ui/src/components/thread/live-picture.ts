@@ -18,6 +18,8 @@ const MOST = (64 * 1024 * 4) / 3;
 const AGAIN_MS = 2000;
 // shortcut: held till the app quits, some 50 KB each; drop the oldest once that matters.
 const last = new Map<string, string>();
+/** Cards known to have none, so one scrolled back into view has its height at once. */
+const none = new Set<string>();
 
 /** What the card shows of it, its top at the card's shape, sharper first; null when none is small enough. */
 async function small(source: string): Promise<string | null> {
@@ -48,13 +50,16 @@ async function take(of: Of): Promise<string | null> {
 /** Card `id`'s last picture in session `owner`, taking a new one of `of` every two seconds; without it, none are taken. Null when it has none, undefined till that's known. */
 export function usePicture(owner: string, id: string, of: Of | null): string | null | undefined {
   const [, drawn] = useState(0);
-  const [kept, setKept] = useState<string | null>();
+  const [kept, setKept] = useState<string | null | undefined>(() => (none.has(id) ? null : undefined));
   const what = of && JSON.stringify(of);
   useEffect(() => {
     if (last.has(id)) return;
     let on = true;
     const url = urlOf(owner, id);
-    void drawable(url).then((size) => on && setKept(size && url));
+    void drawable(url).then((size) => {
+      if (!size) none.add(id);
+      if (on) setKept(size && url);
+    });
     return () => void (on = false);
   }, [owner, id]);
   useEffect(() => {

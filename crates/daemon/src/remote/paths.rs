@@ -122,7 +122,7 @@ pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<bool, 
                 }
             }
             (Some("image" | "paste"), _) => plain(part["attachmentId"].as_str().ok_or(REFUSED)?)?,
-            (Some("command" | "element" | "design"), _) => {}
+            (Some("command" | "element" | "design" | "quote"), _) => {}
             _ => return Err(REFUSED),
         }
     }

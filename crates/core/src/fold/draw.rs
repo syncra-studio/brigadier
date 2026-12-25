@@ -4,6 +4,9 @@
 use crate::draw;
 use serde_json::{Value, json};
 
+/// In place of its answer's `cid`, while only its agent has looked at it: the turn's end shows it.
+const HELD: &str = "held";
+
 impl super::Fold {
     /// An image its agent makes, as its last item says.
     pub(super) fn imaged(&mut self, item: &Value) {
@@ -21,9 +24,10 @@ impl super::Fold {
         };
         let turn = self.turn.as_ref().filter(|t| !t.held && !t.stopping);
         match item["phase"].as_str() {
-            Some("show") if item["ask"] == true => {
+            Some(phase @ ("show" | "held")) if item["ask"] == true => {
                 if turn.is_some_and(|t| item["turn"] == t.id.as_str()) {
-                    self.drawing = Some((id.into(), String::new()));
+                    let cid = if phase == HELD { HELD } else { "" };
+                    self.drawing = Some((id.into(), cid.into()));
                 }
             }
             Some("failed") => self.drawing = self.drawing.take().filter(|(d, _)| d != id),
@@ -43,10 +47,10 @@ impl super::Fold {
     }
 
     /// A turn ended before its agent took it: an answer it carried is taken back, as on its row.
+    /// A drawing its agent only looked at shows now, so it waits too.
     pub(super) fn drawing_unheard(&mut self, turn: &super::Turn) {
         if let Some((_, cid)) = &mut self.drawing
-            && turn.delivered.is_none()
-            && turn.cid.as_ref() == Some(cid)
+            && (cid == HELD || turn.delivered.is_none() && turn.cid.as_ref() == Some(cid))
         {
             cid.clear();
         }

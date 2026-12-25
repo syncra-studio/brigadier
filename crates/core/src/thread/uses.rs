@@ -6,8 +6,8 @@ use crate::message::is_image;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// Verbs that use nothing on screen: lists, help and settings.
-const ASIDE: [&str; 12] = [
+/// Verbs that use nothing on screen: lists, help, settings and tidying up.
+const ASIDE: [&str; 13] = [
     "help",
     "tabs",
     "list",
@@ -19,6 +19,7 @@ const ASIDE: [&str; 12] = [
     "setup",
     "licence",
     "download",
+    "close",
     "",
 ];
 
@@ -54,7 +55,8 @@ pub fn uses(step: &Value) -> Option<Value> {
         let verb = verb.trim_end_matches(['"', '\'', ')']);
         (matches!(surface, "browser" | "computer" | "sim")
             && verb.starts_with(|c: char| c.is_ascii_lowercase())
-            && !ASIDE.contains(&verb))
+            && !ASIDE.contains(&verb)
+            && !(verb == "resize" && rest.trim_start().starts_with("reset")))
         .then(|| json!({"surface": surface, "verb": verb, "rest": rest.trim()}))
     })
 }

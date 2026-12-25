@@ -3,20 +3,21 @@ CHARTS IN A DRAWING
 brigadier.chart gives you scales, axes, width, a tip and arrow keys. What stands between the axes you draw yourself, as SVG,
 so any mark works and marks mix.
 
-  <svg id="sales"></svg>
-  <script>
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"], now = [12, 14, 13, 18, 22, 25], last = [10, 11, 12, 13, 15, 16];
-    brigadier.chart("#sales", {
-      x: months, y: [now, last], right: 56, words: (v) => "$" + v + "k",
-      label: "Sales by month: 12 to 25 thousand this year, 10 to 16 last year",
-      draw(c) {
-        const [a, b] = c.spread([c.y(now.at(-1)), c.y(last.at(-1))]);
-        return `<path class="area-1" d="${c.area(now)}"/><path class="line-rest" d="${c.line(last)}"/><path class="line-1" d="${c.line(now)}"/>
-          <text class="strong" x="${c.right + 8}" y="${a + 4}">2025</text><text x="${c.right + 8}" y="${b + 4}">2024</text>`;
-      },
-      tip: (i) => `<b>${months[i]}</b><ul class="legend"><li><i class="bg-1"></i>2025 <b>$${now[i]}k</b></li><li><i class="bg-rest"></i>2024 <b>$${last[i]}k</b></li></ul>`,
-    });
-  </script>
+<div class="row"><div class="stat big">June <b>$25k</b></div><div class="stat"><span class="good">108% up since January</span>Ahead of last year each month</div>
+<ul class="legend end"><li><i class="bg-1"></i>2025</li><li><i class="bg-rest"></i>2024</li></ul></div>
+<svg id="sales" height="180"></svg>
+<script>
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"], now = [12, 14, 13, 18, 22, 25], last = [10, 11, 12, 13, 15, 16];
+  brigadier.chart("#sales", {
+    x: months, y: [now, last], words: (v) => (v ? "$" + v + "k" : "0"),
+    label: "Sales by month: 12 to 25 thousand this year, 10 to 16 last year",
+    draw(c) {
+      const at = c.at ?? 5;
+      return `<path class="area-1" d="${c.area(now)}"/><path class="line-rest" d="${c.line(last)}"/><path class="line-1" d="${c.line(now)}"/>${c.dot(at, last[at], "rest")}${c.dot(at, now[at])}`;
+    },
+    tip: (i) => `<b>${months[i]}</b><ul class="legend"><li><i class="bg-1"></i>2025 <b>$${now[i]}k</b></li><li><i class="bg-rest"></i>2024 <b>$${last[i]}k</b></li></ul>`,
+  });
+</script>
 
 What you give
   x       the names, or numbers (years, metres) to place by their size; y  the values, a list or lists of them, from which
@@ -28,26 +29,39 @@ What c has
   c.x(i) c.y(value)       where a place and a value are; c.along(n)  where a number lies on an x of numbers
   c.line(list)  c.area(list, base)       paths; null in a list leaves a gap; base, a list, for stacked areas
   c.bar(i, value, { from, part, parts })  a bar's path; part 0 of parts 2 for bars side by side; from for stacked ones
-  c.spread(list)          heights moved apart, so names at the ends of lines don't touch
+  c.dot(i, value, colour)  a point on a line, colour 1 to 4 or "rest": at its end, or at c.at
+  c.spread(heights)       the same heights, from c.y, moved apart, so names at the ends of lines don't touch
+  <text>                  12 px and grey; class="strong" for the one that leads
   c.left c.right c.top c.bottom c.width c.slot (the room of one place), c.at (the pointed place, or null)
-It returns { draw }: call it after your numbers change. To move there: brigadier.glide((list) => { now = list; chart.draw(); }, next).
+It returns { draw }, to call after your numbers change, or: brigadier.glide((list) => { now = list; chart.draw(); }, next).
 
 Which
-- Over time: a line, its area pale under one line. Few periods or sums: bars. Ranking, or long names: HTML bars, a line each:
-    <div class="row" style="flex-wrap: nowrap"><span style="width: 6em">Paris</span><div style="flex: 1"><i class="bg-1" data-ease style="width: 64%"></i></div><b class="num">310</b></div>
-- Parts of a whole: one bar cut in parts, with the names and shares on it or under it. A ring only for two or three parts.
-- Two measures of different size: two charts side by side in .columns, never two scales on one.
-- Two ways to cut it, such as by month and by region: one chart that shows both, or tabs. Not one chart under another.
-- The numbers behind it: a table with class="in-full".
-- One number and its way there: .stat with a small line, no axes: a plain <svg> with a path.
+- Over time: a line. Few periods or sums: bars. Ranking, or long names: HTML bars, a line each:
+    <div class="row" style="flex-wrap: nowrap"><span style="width: 6em">Paris</span><div class="bar" style="flex: 1"><i class="bg-1" data-ease style="width: 64%"></i></div><b class="num">310</b></div>
+- Parts of a whole: one bar cut in parts, with the names and shares on it or under it.
+- Two measures of different size: two charts in .columns, never two scales on one.
 
 Look
-- The finding first: a .stat or a short sentence over the chart, such as "Up 34% since January". Then the chart, as wide as
-  the page.
-- Colour the series that matters 1, the others "rest". Real equals take 1, 2, 3, 4; over four, group them or draw small ones
-  side by side.
-- Names at the ends of lines, and a word at the one point that needs it (a peak, a launch). A <ul class="legend"> only where
-  names don't fit: <li><i class="bg-1"></i>Site</li>.
-- Round numbers on the axis, units once. Say where the numbers are from, in a .note, if it isn't plain.
-- Timelines: a div for each lane with position: relative and a height. Its parts are <button class="bg-1 on-color"> with
-  position: absolute, left and width in %, each with a data-tip.
+- The finding leads, as above. The chart is as wide as the page, 160 to 200 px high. The numbers behind it: a table .in-full.
+- Real equals take 1, 2, 3, 4; over four, group them or draw small ones side by side.
+- Names at the ends of lines (right: 56 for room), or a legend beside the finding; a word at the one point that needs it (a peak, a launch).
+- Units once. Where the numbers are from goes in a .note, if it isn't plain.
+
+TIMELINES
+
+Dates in a row are .steps. Several things at once are lanes on one scale. First say when it ends and what threatens it.
+
+<style>
+  .plan { --names: 7em; position: relative; display: grid; gap: 8px }
+  .lane { display: grid; grid-template-columns: var(--names) 1fr; align-items: center } .lane > div { position: relative; height: 36px }
+  .lane > .dates { height: 20px } .dates small { position: absolute } .lane button { position: absolute; height: 100% }
+  .today { position: absolute; inset: 24px auto 0 calc(var(--names) + (100% - var(--names)) * 0.45); border-left: 2px solid var(--color-muted-foreground) }
+  :root[data-narrow] .plan { --names: 0px } :root[data-narrow] .lane { grid-template-columns: 1fr } :root[data-narrow] .lane > :not(.dates, span, b) { height: 44px }
+</style>
+<div class="row"><div class="stat big">Opens <b>15 January</b></div>
+  <p style="flex: 1 1 280px"><b class="bad">The bank is a week late.</b> Without its yes by 4 January, the shop opens on the 22nd.</p></div>
+<div class="plan"><i class="today"></i>
+  <div class="lane"><span></span><div class="dates"><small class="muted">7 Dec</small><small style="left: 45%; translate: -50%"><b>Today</b></small><small class="muted" style="right: 0">15 Jan</small></div></div>
+  <div class="lane"><b>Payments</b><div><button class="bg-rest" style="width: 16%" data-tip="Done on 11 December">Apply</button><button class="bg-bad on-color" style="left: 17%; width: 50%" data-tip="Was due on 18 December">Bank's check</button></div></div>
+  <div class="lane"><span>Website</span><div><button class="bg-rest" style="width: 33%" data-tip="Done on 18 December">Design</button><button class="bg-rest" style="left: 34%; width: 66%" data-tip="Until 15 January, on time">Build</button></div></div>
+</div>

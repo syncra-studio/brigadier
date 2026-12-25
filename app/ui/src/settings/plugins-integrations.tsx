@@ -11,7 +11,7 @@ import { ProgressLine } from "../components/progress-line";
 import { Radio, RadioGroup } from "../components/radio";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { Copy, DotsHorizontal, Download, Folder, Pin, PinFilled, Trash } from "../icons";
+import { Copy, DotsHorizontal, Download, Folder, Pin, PinFilled, Spinner, Trash } from "../icons";
 import { TooltipIconButton } from "../components/icon-button";
 import { togglePin, usePins } from "../sidebar/pin-store";
 import { findPin, PIN_WORDS, type Place } from "../../../shared/pins";
@@ -74,8 +74,8 @@ function removeCopy(mod: ModItem): string {
   if (mod.id === "computer-use") return "Turns Computer Use off and removes Brigadier's Computer Use helper from this computer. You can install it again any time.";
   if (mod.id === "simulators")
     return window.brigadier?.platform === "darwin"
-      ? "Stops booted devices and removes Brigadier's simulator helper, Android CLI and JDK. Your Xcode runtimes and Android SDK stay."
-      : "Stops booted devices and removes Brigadier's Android CLI and JDK. Your Android SDK stays.";
+      ? "Stops running devices and removes Brigadier's simulator helper, Android CLI and JDK. Xcode, its iOS versions and your Android SDK stay."
+      : "Stops running devices and removes Brigadier's Android CLI and JDK. Your Android SDK stays.";
   if (mod.id === "connections") return "Turns Phone Connections off and removes paired phones and relay settings from this computer. You can install and pair again any time.";
   return `Removes ${mod.name} and all files inside its extension folder. Chats already running keep it until they end.`;
 }
@@ -149,8 +149,8 @@ export function IntegrationDetailsPage({
             <span className="flex items-center gap-3">
               <PinButton place={pinPlace} />
               <Button size="sm" disabled={busy} onClick={() => runOp(() => actions.install(mod.id))}>
-                <Download aria-hidden />
-                {mod.size ? `Install · ${modSizeText(mod.size)}` : "Install"}
+                {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Download aria-hidden />}
+                {busy ? "Installing…" : mod.size ? `Install · ${modSizeText(mod.size)}` : "Install"}
               </Button>
             </span>
           ) : (
@@ -163,7 +163,7 @@ export function IntegrationDetailsPage({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {mod.path && (
-                    <DropdownMenuItem onClick={() => void actions.reveal(mod.id)}>
+                    <DropdownMenuItem onClick={() => void actions.reveal(mod.id).catch((cause: unknown) => setError(errorText(cause)))}>
                       <Folder aria-hidden />
                       Reveal folder
                     </DropdownMenuItem>
@@ -198,7 +198,8 @@ export function IntegrationDetailsPage({
             <ErrorLine error={error ?? mod.error ?? "Install failed."} className="min-w-0 flex-1" />
             {mod.status === "failed" && (
               <Button variant="soft" size="sm" disabled={busy} onClick={() => runOp(() => actions.install(mod.id))}>
-                Retry
+                {busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
+                {busy ? "Retrying…" : "Retry"}
               </Button>
             )}
           </div>
@@ -268,8 +269,20 @@ export function IntegrationDetailsPage({
         destructive
         busy={busy}
         onConfirm={() => {
-          setRemoving(false);
-          runOp(() => actions.remove(mod.id), true);
+          setBusy(true);
+          setError(null);
+          actions
+            .remove(mod.id)
+            .then((next) => {
+              setRemoving(false);
+              onChange(next);
+              onBack();
+            })
+            .catch((cause: unknown) => {
+              setRemoving(false);
+              setError(errorText(cause));
+            })
+            .finally(() => setBusy(false));
         }}
       />
     </>

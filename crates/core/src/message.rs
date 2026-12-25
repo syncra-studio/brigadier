@@ -292,7 +292,7 @@ fn compose_on(
                     agent += &fs::read_to_string(path)?;
                 }
             }
-            (Some("element" | "design"), _) => agent += &chips::element(part),
+            (Some("element" | "design" | "quote"), _) => agent += &chips::element(part, &agent),
             _ => agent += label,
         }
     }

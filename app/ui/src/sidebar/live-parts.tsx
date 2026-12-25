@@ -164,7 +164,7 @@ export function usePeek(open: boolean, onToggle: () => void) {
 /** The folders that have shown by themselves before, `kind:space`: only a first time opens one. */
 const SEEN = "sidebar.liveSeen";
 
-/** The folders that show by themselves now, each `kind:space`: the Pinned header counts them. */
+/** The folders that show by themselves now, each `kind:space`. */
 export const autoShown = store<string[]>([]);
 
 /**

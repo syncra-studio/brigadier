@@ -75,10 +75,9 @@ export function removeLine(item: Item): string {
   const folders = item.folders ?? [];
   return [
     item.from
-      ? "It leaves Brigadier's list, the / menu and brigadier skill, and Brigadier stops giving it to new chats. Agents already running keep it until they end."
-      : "It leaves Brigadier's list, the / menu and brigadier skill, its copy is deleted, and Brigadier stops giving it to new chats.",
-    folders.length > 0 && `Your own ${folders.length === 1 ? "folder stays" : "folders stay"}: ${folders.join(", ")}. An agent's own CLI may still find the skill there.`,
-    "Add it again to bring it back.",
+      ? "New chats won't have it. Agents already running keep it until they end."
+      : "New chats won't have it, and its copy is deleted.",
+    folders.length > 0 && `Your own ${folders.length === 1 ? "folder stays" : "folders stay"}, so an agent may still find it there: ${folders.join(", ")}.`,
   ]
     .filter(Boolean)
     .join(" ");

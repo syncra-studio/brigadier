@@ -12,7 +12,9 @@ mod route;
 mod set;
 mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
-pub(super) use record::{end_by, finish_left, recording, save, saved, stop_for_shutdown};
+pub(super) use record::{
+    end_by, finish_left, recording, save, saved, stop_for_shutdown, under_way,
+};
 pub(super) use route::{
     ended as routes_ended, place, running as routing, started_by as route_by, stop as stop_route,
 };
@@ -34,10 +36,22 @@ const SCALE_KEYS: [&str; 3] = [
 
 /// `{"op": "sim_control", "device", "session"?, "control", "value"?, "path"?, "text"?}`; `control:
 /// "set"` with `what` and its `value` words. A panel's `session` that only looks (holder::looking)
-/// may read the device, never change or capture it, as its greyed bar says.
+/// may read the device, never change or capture it, as its greyed bar says. The user's: what they
+/// change is theirs.
 pub fn control(data: &Path, req: &Value) -> Value {
-    let reads = ["conditions", "toggles", "clipboard", "hit", "shot"];
-    if !reads.contains(&req["control"].as_str().unwrap_or(""))
+    let done = run(data, req);
+    let what = req["control"].as_str().unwrap_or("");
+    if done["ok"] == true && what != "shutdown" && !READS.contains(&what) {
+        super::warm::theirs(data, req["device"].as_str().unwrap_or(""));
+    }
+    done
+}
+
+const READS: [&str; 5] = ["conditions", "toggles", "clipboard", "hit", "shot"];
+
+/// `control`, for an agent's verbs.
+pub(super) fn run(data: &Path, req: &Value) -> Value {
+    if !READS.contains(&req["control"].as_str().unwrap_or(""))
         && super::holder::looking(
             req["session"].as_str(),
             req["device"].as_str().unwrap_or(""),
@@ -400,6 +414,7 @@ pub fn boot(data: &Path, session: &str, device: &str) -> Value {
     let mine = !d.booted && !d.booting;
     if mine {
         super::records::booted(data, &d.udid);
+        super::warm::theirs(data, &d.udid);
     }
     if !session.is_empty() {
         super::records::used(data, session, &d.udid);

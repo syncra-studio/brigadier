@@ -1,23 +1,60 @@
+import { useEffect, useState } from "react";
+
 import { useNow } from "../accounts/api";
 import { Button } from "../components/button";
+import { showToast } from "../components/toast";
+import { useOnline } from "../daemon";
+import { Spinner } from "../icons";
 import { Clock } from "../icons/source";
 import { barLine, SCHEDULE_WORDS as W } from "../../../shared/scheduled";
 import type { Schedule } from "../../../shared/schedules";
 import { editInPage, openScheduled } from "./route";
-import { runSchedule, setScheduleOn, useScheduled } from "./store";
+import { dismissFailed, runSchedule, setScheduleOn, useScheduled } from "./store";
 
 /** The slim bar over a schedule's chat: when it runs, Run now, Pause or Resume, Edit. */
 function ScheduleBar({ schedule }: { schedule: Schedule }) {
   const now = useNow();
+  const online = useOnline();
+  const { saving, failed } = useScheduled();
+  const [busy, setBusy] = useState<"run" | "toggle" | null>(null);
+  useEffect(() => {
+    if (!busy || saving) return;
+    if (failed) {
+      showToast(W.failed(failed), { tone: "error" });
+      dismissFailed();
+    } else if (busy === "run") {
+      showToast("Run started", { tone: "success" });
+    }
+    setBusy(null);
+  }, [busy, saving, failed]);
+  const off = !online || saving;
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider ps-4 pe-3 text-sm">
       <Clock aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate text-muted-foreground">{barLine(schedule, now)}</span>
       <span className="ms-auto flex shrink-0 items-center gap-1">
-        <Button variant="soft" size="xs" onClick={() => runSchedule(schedule.id)}>
+        <Button
+          variant="soft"
+          size="xs"
+          disabled={off}
+          onClick={() => {
+            setBusy("run");
+            runSchedule(schedule.id);
+          }}
+        >
+          {busy === "run" && saving && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
           {W.runNow}
         </Button>
-        <Button variant="ghost" size="xs" onClick={() => setScheduleOn(schedule.id, !schedule.on)}>
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={off}
+          onClick={() => {
+            setBusy("toggle");
+            setScheduleOn(schedule.id, !schedule.on);
+          }}
+        >
+          {busy === "toggle" && saving && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
           {schedule.on ? W.pause : W.resume}
         </Button>
         <Button variant="ghost" size="xs" onClick={() => editInPage(schedule.id)}>

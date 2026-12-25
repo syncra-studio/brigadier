@@ -439,5 +439,14 @@ export function ArrowCurvedLeft(props: IconProps) {
   );
 }
 
+/** Two closing quote marks, drawn here. */
+export function Quote(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path d="M5.5 6A1.5 1.5 0 0 0 4 7.5v4A1.5 1.5 0 0 0 5.5 13H8c0 1.7-.8 2.7-2.4 3.1a1 1 0 0 0 .5 1.9C8.7 17.3 10 15.4 10 12.5v-5A1.5 1.5 0 0 0 8.5 6h-3ZM15.5 6A1.5 1.5 0 0 0 14 7.5v4a1.5 1.5 0 0 0 1.5 1.5H18c0 1.7-.8 2.7-2.4 3.1a1 1 0 0 0 .5 1.9c2.6-.7 3.9-2.6 3.9-5.5v-5A1.5 1.5 0 0 0 18.5 6h-3Z" />
+    </svg>
+  );
+}
+
 /** A fence's icon by its language, before the words after it: a draft's destination, a diff's file [D477]. */
 export const FENCE_ICONS: Record<string, typeof Code> = { sh: Terminal, bash: Terminal, zsh: Terminal, shell: Terminal, diff: Compare };

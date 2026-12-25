@@ -4,7 +4,8 @@ import { Check, ChevronDown, MagnifyingGlassSmSearch, Star, StarFilled } from ".
 import { useAccounts, useNow } from "../../accounts/api";
 import { UsageFoot, usageOf } from "../../accounts/usage-menu";
 import { tightest, tone } from "../../accounts/usage";
-import { accountName, maskEmails, visibleAccounts } from "../../../../shared/accounts";
+import { accountName, cantRun, maskEmails, visibleAccounts } from "../../../../shared/accounts";
+import { CANT_RUN } from "../../../../shared/words";
 import { keysOf, matches } from "../../shortcuts";
 import { cx } from "../cx";
 import { Kbd } from "../kbd";
@@ -143,7 +144,7 @@ function Search({ picker }: { picker: Picker }) {
   );
 }
 
-/** Each signed-in account's limits for an agent, as Providers and the sidebar read them, else as its list says [D337]. */
+/** Each signed-in account's limits for an agent, as Providers and the sidebar read them, else as its list says [D337]; none while it can't run. */
 function useQuotas() {
   const accounts = useAccounts().agents;
   return (group: ModelGroup): Quota[] | null => {
@@ -151,7 +152,7 @@ function useQuotas() {
     const fromAccounts: Quota[] | null = found?.accounts
       ? visibleAccounts(found)
           .filter((account) => account.check.signed_in === true)
-          .map((account) => ({ account: account.id, name: accountName(account), limits: account.usage ?? account.check.usage ?? [] }))
+          .map((account) => (cantRun(account) ? { account: account.id, name: `${accountName(account)}: ${CANT_RUN.short}`, limits: [] } : { account: account.id, name: accountName(account), limits: account.usage ?? account.check.usage ?? [] }))
       : found?.usage?.length
         ? [{ account: "", name: found.label, limits: found.usage }]
         : null;

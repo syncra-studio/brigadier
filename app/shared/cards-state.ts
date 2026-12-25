@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { type ApprovalDecision, type Given, type PendingApproval, type PendingQuestion, type QuestionItem, refusalWords } from "./cards";
 import type { Frame } from "./client";
-import { type Draft, isEmpty, plainText } from "./draft";
+import { chipText, type Draft, isEmpty, plainText } from "./draft";
 import type { Attached } from "./files";
 import type { WorkerRow } from "./rows";
 import type { Runner } from "./session/run";
@@ -65,9 +65,9 @@ export type Kept = {
 };
 export const FRESH: Kept = { page: 0, answers: [], drafts: [], lit: [], marked: [] };
 
-/** A field's words and files as an answer: a draft with files (or a held card's, Rust's own), else its words. */
+/** A field's words and files as an answer: a draft with files or a quote (or a held card's, Rust's own), else its words. */
 export const asGiven = ({ parts, attachmentIds }: Draft, held?: boolean): Given =>
-  held || attachmentIds.length > 0 || parts.some((part) => typeof part !== "string" && "attachmentId" in part) ? { parts, attachmentIds } : plainText(parts).trim();
+  held || attachmentIds.length > 0 || parts.some((part) => typeof part !== "string" && ("attachmentId" in part || part.kind === "quote")) ? { parts, attachmentIds } : plainText(parts).trim();
 
 /** What a question's field opens with: a draft answer's words, or words given that aren't a pick. */
 export function shownParts(item: QuestionItem, given: Given | undefined, marks: readonly number[] | undefined): Draft["parts"] {
@@ -158,7 +158,7 @@ export function settleAnswers(session: Session, mine: ReadonlyMap<string, CardAn
 export function saidDraft(all: ReadonlyMap<string, Attached>, draft: Draft, from: number): { text: string; files: SentFile[]; images: number } {
   let n = from;
   const image = () => `[Image #${++n}]`;
-  let text = draft.parts.map((part) => (typeof part === "string" ? part : part.kind === "image" ? image() : "label" in part ? part.label : (part.preview ?? ""))).join("");
+  let text = draft.parts.map((part) => (typeof part === "string" ? part : part.kind === "image" ? image() : part.kind === "paste" ? (part.preview ?? "") : chipText(part))).join("");
   const tiles = draft.attachmentIds.flatMap((id) => all.get(id) ?? []);
   const isImage = (each: Attached) => each.mime.startsWith("image/");
   for (const each of [...tiles.filter(isImage), ...tiles.filter((one) => !isImage(one))]) text += `${text && !/\s$/.test(text) ? " " : ""}${isImage(each) ? image() : `[${each.name}]`}`;

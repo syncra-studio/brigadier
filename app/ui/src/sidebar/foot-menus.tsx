@@ -11,7 +11,7 @@ import { ChevronRight } from "../icons";
 import { errorText, readAgents, useAgents } from "../onboarding/api";
 import { useSettings } from "../settings/api";
 import { openSettings } from "../settings/shell";
-import { type Account, accountId, accountName, atLimit, type AtLimit, DEFAULT, fullUntil, isBurned, type Limit, limitsOf, nowOn, SWITCH_ASKS, visibleAccounts } from "../../../shared/accounts";
+import { type Account, accountId, accountName, atLimit, type AtLimit, cantRun, DEFAULT, fullUntil, isBurned, type Limit, limitsOf, nowOn, SWITCH_ASKS, visibleAccounts } from "../../../shared/accounts";
 import { keptAwakeTip, type Settings } from "../../../shared/settings";
 import { ink, lower, MinimalSubmenus, tightestOf } from "./status-menu";
 
@@ -55,6 +55,8 @@ export type UsageAccount = {
   away: string;
   limits: Limit[];
   limited: number | null;
+  /** Its plan ended or its credits ran out: said in place of its usage. */
+  cant?: string | null;
   top: number;
 };
 
@@ -92,7 +94,8 @@ function useUsage(): UsageState {
     const pickedId = agent.accounts.use !== null ? accountId(agent, agent.accounts.use) : null;
     const onNow = signedIn.find((each) => each.id === onId);
     return signedIn.map((account: Account): UsageAccount => {
-      const limits = activeLimits(limitsOf(account), now);
+      const cant = cantRun(account, now);
+      const limits = cant ? [] : activeLimits(limitsOf(account), now);
       const most = Math.max(-1, ...limits.map((each) => each.used));
       const limited = account.limited_until !== null && account.limited_until > now ? account.limited_until : (limits.find((each) => each.used >= 100)?.resets ?? null);
       const till = fullUntil(account, now);
@@ -108,9 +111,10 @@ function useUsage(): UsageState {
         picked: account.id === pickedId,
         disabled: account.check.kept_apart === false || Boolean(account.check.profile_unavailable),
         nowName: onNow ? accountName(onNow) : "",
-        away: onNow ? DEFAULT.away(isBurned(account, now), till === null ? null : resetsWords(till, now), accountName(onNow)) : "",
+        away: onNow ? DEFAULT.away(!cant && isBurned(account, now), till === null ? null : resetsWords(till, now), accountName(onNow)) : "",
         limits,
         limited,
+        cant,
         top: limited !== null ? 101 : most,
       };
     });
@@ -240,6 +244,7 @@ export function StatusButton() {
 function usageLine(top: UsageAccount | null, now: number) {
   if (!top) return "No usage reported yet";
   const who = top.many ? `${top.label} ${top.name}` : top.label;
+  if (top.cant) return `${who} · ${top.cant}`;
   const limit = tightestOf(top);
   const at = top.limited ?? limit?.resets ?? null;
   const when = at === null ? "" : ` · ${lower(resetsWords(at, now))}`;

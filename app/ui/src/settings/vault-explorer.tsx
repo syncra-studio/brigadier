@@ -16,7 +16,7 @@ import { RowText, SettingsCard } from "../components/settings-card";
 import { Textarea } from "../components/textarea";
 import { showToast } from "../components/toast";
 import { cx } from "../components/cx";
-import { Eye, EyeOff, Key, Pencil, Plus, Search, Trash } from "../icons";
+import { Eye, EyeOff, Key, Pencil, Plus, Search, Spinner, Trash } from "../icons";
 import { Lock } from "../icons/browser";
 import { errorText, run } from "../onboarding/api";
 import { ago } from "../panel/words";
@@ -78,23 +78,39 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
   const [unlocked, setUnlocked] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState<"edit" | "reveal" | "copy" | "code" | null>(null);
   const code = useTotp(item.id, item.hasTotp && unlocked);
   useEffect(() => {
     setShown(null);
     setUnlocked(false);
     setDeleting(false);
+    setBusy(null);
   }, [item.id]);
-  const reveal = async (): Promise<Revealed | null> => {
-    if (!(await unlockVault(`show ${item.label}`))) return null;
-    setUnlocked(true);
-    const reply = (await run(["browser", "-", "credentials", "reveal", item.id]).catch((cause: unknown) => {
-      showToast(errorText(cause), { tone: "error" });
-      return null;
-    })) as Revealed | null;
-    return reply;
+  const reveal = async (which: "reveal" | "copy" | "code"): Promise<Revealed | null> => {
+    if (busy) return null;
+    setBusy(which);
+    try {
+      if (!(await unlockVault(`show ${item.label}`))) return null;
+      setUnlocked(true);
+      return (await run(["browser", "-", "credentials", "reveal", item.id]).catch((cause: unknown) => {
+        showToast(errorText(cause), { tone: "error" });
+        return null;
+      })) as Revealed | null;
+    } finally {
+      setBusy(null);
+    }
+  };
+  const edit = async () => {
+    if (busy) return;
+    setBusy("edit");
+    try {
+      if (await unlockVault(`edit ${item.label}`)) onEdit();
+    } finally {
+      setBusy(null);
+    }
   };
   const copySecret = async () => {
-    const got = shown ?? (await reveal());
+    const got = shown ?? (await reveal("copy"));
     if (got) void navigator.clipboard.writeText(got.secret).then(() => showToast(`Copied ${item.kind === "login" ? "password" : "secret"}`, { id: "copied" }));
   };
   const remove = async () => {
@@ -114,8 +130,8 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
     <div className="flex min-w-0 flex-1 flex-col gap-4">
       <div className="flex items-start gap-3">
         <RowText title={<span className="text-base">{item.label}</span>} line={[item.site, item.source].filter(Boolean).join(" · ")} />
-        <Button variant="ghost" size="sm" onClick={() => void unlockVault(`edit ${item.label}`).then((ok) => ok && onEdit())}>
-          <Pencil className="size-icon-sm" />
+        <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void edit()}>
+          {busy === "edit" ? <Spinner aria-hidden className="size-icon-sm animate-spin motion-reduce:animate-none" /> : <Pencil className="size-icon-sm" />}
           Edit
         </Button>
       </div>
@@ -133,10 +149,11 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
         )}
         <Field label={item.kind === "login" ? "Password" : "Secret"}>
           <span className="min-w-0 flex-1 truncate font-mono">{shown ? shown.secret : "••••••••••••"}</span>
-          <Button variant="ghost" size="icon-sm" aria-label={shown ? "Hide" : "Reveal"} onClick={() => void (shown ? setShown(null) : reveal().then(setShown))}>
-            {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+          <Button variant="ghost" size="icon-sm" disabled={busy !== null} aria-label={shown ? "Hide" : "Reveal"} onClick={() => void (shown ? setShown(null) : reveal("reveal").then(setShown))}>
+            {busy === "reveal" ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => void copySecret()}>
+          <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void copySecret()}>
+            {busy === "copy" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
             Copy
           </Button>
         </Field>
@@ -149,7 +166,8 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
                 <CopyButton text={code.code} tooltip="Copy code" />
               </>
             ) : (
-              <Button variant="ghost" size="sm" onClick={() => void reveal().then((got) => got && setShown(got))}>
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void reveal("code").then((got) => got && setShown(got))}>
+                {busy === "code" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
                 Show code
               </Button>
             )}

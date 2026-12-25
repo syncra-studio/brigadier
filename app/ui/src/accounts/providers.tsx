@@ -21,8 +21,9 @@ import { AgentPage } from "./agent-page";
 import { type Account, type SwitchAgent, accountChats, readAccounts, refreshProviders, removeAccount, setAtLimit, useAccounts, useNow } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, activeLimits, primaryLimit } from "./usage";
-import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, atLimit, SWITCH_ASKS, accountName, activePlan, inUseOf, visibleAccounts } from "../../../shared/accounts";
+import { AT_LIMIT, AT_LIMIT_OPTIONS, type AtLimit, atLimit, cantRun, SWITCH_ASKS, accountName, activePlan, inUseOf, visibleAccounts } from "../../../shared/accounts";
 import { usable } from "../../../shared/accounts-ui";
+import { CANT_RUN } from "../../../shared/words";
 
 /** The page's rows, for Settings search: only those drawn on it, not on an agent's own page. */
 export const PROVIDERS_ROWS = {
@@ -118,7 +119,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
           description="The coding agents Brigadier runs, the accounts you use with them, and which models do what."
           actions={<CheckAgainButton busy={checking.has("*") || accounts.loading || rechecking} label="Check the agents and accounts again" onClick={() => void checkAgain()} />}
         >
-          {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
+          {!online && <p className="text-sm text-muted-foreground">Brigadier isn't answering · reconnecting…</p>}
           <ErrorLine error={failed.check ?? checkError ?? accounts.error} />
           <Overview list={list} online={online} atLimit={fallbackMode} failed={failed} act={act} onAtLimit={atLimitTo} setup={setup} />
         </SettingsPage>
@@ -271,7 +272,8 @@ function AgentRow({
   const plan = activePlan(agent, accounts);
   const rawUsage = inUse?.check.signed_in ? inUse.check.usage : accounts?.usage;
   const live = activeLimits(rawUsage, now);
-  const main = primaryLimit(live, now);
+  const cant = cantRun(inUse, now);
+  const main = cant ? null : primaryLimit(live, now);
   const limited = Boolean(inUse?.limited_until && now < inUse.limited_until && !main);
   const open = (event: MouseEvent) => {
     if (event.target instanceof Element && event.target.closest('[data-slot="switch"], a[href]')) return;
@@ -300,7 +302,7 @@ function AgentRow({
             <UsageMeter limit={main} limits={live} now={now} dim={!on} />
           </div>
         ) : limited ? (
-          <Badge variant="warning" className={cx("me-2 shrink-0", !on && "opacity-disabled")}>At limit</Badge>
+          <Badge variant="warning" className={cx("me-2 shrink-0", !on && "opacity-disabled")}>{cant ? CANT_RUN.short : "At limit"}</Badge>
         ) : null}
       </div>
       <Switch checked={on} disabled={!online} aria-label={`Use ${agent.label}`} onCheckedChange={onEnable} className="relative" />

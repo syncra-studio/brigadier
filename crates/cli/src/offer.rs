@@ -374,9 +374,10 @@ fn put(card: &Card, by: &str, offer: Value) -> Result<(), String> {
     up.map(drop).map_err(|e| e.to_string())
 }
 
-/// `offer <session> raise <feature> [target]`: the user's press on a red step puts up the setup
-/// card it lacks. They asked for it, so an earlier Not now doesn't count.
-fn raise(data: &Path, chat: &str, id: &str, target: &str) -> Result<Value, String> {
+/// `offer <session> raise <feature> [target] [--accept]`: the user's press on a red step puts up
+/// the setup card it lacks, and with `--accept` starts it right away when nothing must be typed.
+/// They asked for it, so an earlier Not now doesn't count.
+fn raise(data: &Path, chat: &str, id: &str, target: &str, accept: bool) -> Result<Value, String> {
     // Sign-ins help once agents use the browser they're brought into.
     let id = match id {
         "browser-import" if elsewhere(data) => "browser",
@@ -405,6 +406,14 @@ fn raise(data: &Path, chat: &str, id: &str, target: &str) -> Result<Value, Strin
         .map_err(|e| e.to_string())?
         .fold;
     if let Some(n) = standing(&fold.offers, f, &target, &UP).next() {
+        let existing = n["offer"]["id"].as_str().unwrap_or("");
+        if accept && n["offer"]["state"] == "open" && !existing.is_empty() {
+            let vals = press::kept(f, n);
+            if lacks(f, &vals).is_none() {
+                let up = Card::new(data, chat, existing);
+                press::begin(&up, f, "open", Map::new(), vals).map_err(|e| e.to_string())?;
+            }
+        }
         return Ok(json!({"ok": true, "id": n["offer"]["id"]}));
     }
     let why = reason::needed(data, chat, f, &target, &name);
@@ -413,6 +422,9 @@ fn raise(data: &Path, chat: &str, id: &str, target: &str) -> Result<Value, Strin
         chat,
         shown(f, &card.id, &target, &name, &why, &values, &steps),
     )?;
+    if accept && lacks(f, &values).is_none() {
+        press::begin(&card, f, "open", Map::new(), values).map_err(|e| e.to_string())?;
+    }
     Ok(json!({"ok": true, "id": card.id}))
 }
 

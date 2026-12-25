@@ -254,7 +254,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   if (!pageReady(tab.id)) {
     await openPage(owner, tab.id, browserPage(tab.id)?.url || tab.target || "about:blank", backgroundBounds());
     await loaded(tab.id);
-    await wakeDevice(tab.id);
+    await wakeDevice(tab.id).catch(() => {});
     if (op.op === "close" && (isPaused(tab.id) || driverOf(tab.id)?.driver !== driver)) return perform({ op, owner, driver, label });
     if (!users && isPaused(tab.id)) return { result: "paused", tab: opened ?? tab.id };
   }

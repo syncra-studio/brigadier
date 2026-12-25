@@ -12,17 +12,35 @@ use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 /// Refuses opening or reading another browser while agents browse in Brigadier's (Settings ›
-/// Browser), unless the user named it (`--asked`).
-pub(super) fn elsewhere(data: &Path, w: &super::Words) -> Option<String> {
+/// Browser), unless the user named it: `--asked` quotes their own words, written in this session
+/// or in the chat it works under. A lead's words to its worker aren't theirs.
+pub(super) fn elsewhere(data: &Path, me: &str, w: &super::Words) -> Option<String> {
+    use brigadier_core::adapters::guard::asked;
     let app: Vec<&str> = (w.rest.iter().copied())
         .take_while(|r| !r.contains("://") && !r.starts_with(['/', '~']))
         .collect();
     let app = app.join(" ");
-    (matches!(w.verb, "open" | "read")
-        && !w.values.contains_key("--asked")
+    if !(matches!(w.verb, "open" | "read")
         && named(&app)
         && crate::settings::get(data, "agent_browser") == "brigadier")
-        .then(|| format!("Refused: {app} is another browser, and Settings › Browser has agents browse in Brigadier's. Use `brigadier browser` for web pages. Only if the user asked for that browser, add --asked \"<their words, as they wrote them>\"."))
+    {
+        return None;
+    }
+    let (chat, _) = crate::workers::place(data, me);
+    let theirs = |q: &str| {
+        [me, &chat]
+            .iter()
+            .any(|id| asked::user_asked(&brigadier_core::session_dir(data, id), q))
+    };
+    let tried = match w.values.get("--asked") {
+        Some(q) if theirs(q) => return None,
+        Some(_) => asked::NOT_QUOTED,
+        None => "",
+    };
+    Some(format!(
+        "Refused: {tried}{app} is another browser, and Settings › Browser has agents browse in Brigadier's. Use `brigadier browser` for web pages, and its `resize <device>` for a phone or tablet size. Only if the user asked for that browser, add --asked and, {}.",
+        asked::QUOTE
+    ))
 }
 
 /// `kept` (a lead's `args` without `--asked`) with the `--asked` it had put back past the verb,

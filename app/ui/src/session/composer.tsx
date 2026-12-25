@@ -248,7 +248,12 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     return { parts, attachmentIds: [...new Set([...back.attachmentIds, ...files.tileIds])] };
   };
   useEffect(() => onGiven(id, (back) => givenRef.current(back)), [id]);
-  usePutBack(id, (message, above, draft, swap) => {
+  usePutBack(id, (message, above, draft, swap, chip) => {
+    if (chip) {
+      field.current?.insert(chip);
+      setEmpty(false);
+      return field.current?.focus();
+    }
     const swapped = swap && swapWords(field.current?.parts() ?? [], swap.was, swap.now);
     if (swapped) {
       field.current?.set(asWords(swapped));

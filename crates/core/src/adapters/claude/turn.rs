@@ -114,7 +114,8 @@ pub fn api_error(v: &Value, text: String) -> Option<Event> {
     Some(match s(v, &["error"]) {
         "" | "max_output_tokens" => return None,
         "rate_limit" => Event::Limited(text, None),
-        "billing_error" => Event::OutOfCredits,
+        // Its subscription ended or wasn't paid: as with no credits, only another account goes on.
+        "billing_error" | "oauth_org_not_allowed" => Event::OutOfCredits,
         "overloaded" => Event::Failed("capacity", text),
         "model_not_found" => Event::Failed("model", text),
         "server_error" => Event::Failed("connection", text),

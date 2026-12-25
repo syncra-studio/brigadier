@@ -134,8 +134,16 @@ export function askWords(approval: PendingApproval): AskWords {
   }
 }
 
-/** An approval's one-line subject: its command, host, files or raw input. */
-export const approvalSubject = ({ action, command, host, paths, input, grant }: PendingApproval) => (action === "app" && grant?.pattern) || command || host || paths?.join(", ") || input || undefined;
+const json = (text: string) => ["{", "["].some((open) => text.trimStart().startsWith(open));
+
+/** An approval's one-line subject: its command, host, files or plain input, else what it asks in words; never raw JSON. */
+export function approvalSubject(approval: PendingApproval): string | undefined {
+  const { action, command, host, paths, input, grant } = approval;
+  const exact = (action === "app" && grant?.pattern) || command || host || paths?.join(", ") || (input && !json(input) && input);
+  if (exact) return exact;
+  const { title } = askWords(approval);
+  return title === APPROVAL_WORDS.allowThis ? undefined : title.replace(/\?$/, "");
+}
 
 /** The approval card's buttons and field; words typed turn Allow to Send. */
 export const APPROVAL_WORDS = {

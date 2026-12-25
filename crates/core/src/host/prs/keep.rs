@@ -40,6 +40,41 @@ impl Pr {
         git(&["config", "--get", &upstream]) || git(&["rev-parse", "--verify", "--quiet", &pushed])
     }
 
+    /// Takes the PRs the session only looked at out of `prs.json`, where older reads kept them. One
+    /// that may be its own stays: attached, on its branch, or seen open in its own repository,
+    /// which an earlier branch's was. Callers must hold `one()`.
+    pub(in crate::host) fn drop_looked(&self, looked: &BTreeSet<String>) {
+        let mut next = kept(&self.dir);
+        let attached = crate::host::create::resolved_attached(&self.dir, &next);
+        let Some(rows) = next["prs"].as_array_mut().filter(|_| !looked.is_empty()) else {
+            return;
+        };
+        let mut changed = false;
+        rows.retain_mut(|p| {
+            let Some(name) = row_ref(p, self.repo.as_ref()).filter(|r| looked.contains(r)) else {
+                return true;
+            };
+            if !self.chat() && p["repo"].is_null() {
+                if p["live"] == true {
+                    return true;
+                }
+                if p["branch"] == *self.branch {
+                    // Merged before a read saw it open: kept from now on as one that was.
+                    p["live"] = true.into();
+                    changed = true;
+                    return true;
+                }
+            }
+            let tied = (attached.iter())
+                .any(|(at, n)| at.as_ref().is_some_and(|at| format!("{at}#{n}") == name));
+            changed |= !tied;
+            tied
+        });
+        if changed {
+            self.save(&next);
+        }
+    }
+
     /// Whether this session has an open PR on `repo`'s host or an unfetched attached/touched PR
     /// that still needs watching even when the checked-out branch is unpublished.
     pub(super) fn has_watch_work(

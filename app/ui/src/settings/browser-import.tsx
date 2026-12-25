@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type ListedSource, type RowTone, importSources, lastImportSources, rowView } from "../browser/imports";
 import { setPrImportReturn } from "../browser/pr-access";
@@ -87,6 +87,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
   const [active, setActive] = useState<ActiveFlow>(null);
   const [checking, setChecking] = useState<string | null>(null);
   const [imported, setImported] = useState(false);
+  const singleAuto = useRef(false);
 
   const fetchList = useCallback(
     () =>
@@ -109,7 +110,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
     return fetchList();
   };
 
-  const openFor = (source: ListedSource) => {
+  const openFor = useCallback((source: ListedSource) => {
     const view = rowView(source);
     if (view.action === "recheck") {
       setChecking(source.key);
@@ -117,7 +118,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
         setChecking(null);
         const fresh = sources?.find((each) => each.key === source.key);
         if (fresh && fresh.state === source.state) showToast(`${fresh.name}: ${rowView(fresh).status}`);
-        else if (fresh) setActive({ source: fresh, initialStep: "confirm" });
+        else if (fresh) openFor(fresh);
       });
       return;
     }
@@ -130,7 +131,21 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
       return;
     }
     setActive({ source, initialStep: "confirm" });
-  };
+  }, []);
+
+  // Only one browser is installed: go straight into its import flow instead of showing a one-choice picker.
+  useEffect(() => {
+    if (!open) {
+      singleAuto.current = false;
+      return;
+    }
+    if (active || singleAuto.current || list.status !== "ready" || list.sources.length !== 1) return;
+    const only = list.sources[0]!;
+    const v = rowView(only);
+    if (v.action === "recheck" || v.action === "none") return;
+    singleAuto.current = true;
+    openFor(only);
+  }, [open, active, list, openFor]);
 
   const lookAgain = () => {
     setChecking("all");
@@ -200,8 +215,8 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
         initialStep={active?.initialStep ?? "confirm"}
         onClose={() => {
           setActive(null);
-          // Done once something came over; back to the browsers when the flow was cancelled.
-          if (imported) closePicker();
+          // Done once something came over, or when we skipped a one-browser picker; otherwise back to the browsers.
+          if (imported || singleAuto.current) closePicker();
           setImported(false);
         }}
         onComplete={() => setImported(true)}

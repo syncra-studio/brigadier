@@ -6,6 +6,7 @@ import { Select } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { useDaemon } from "../daemon";
+import { Spinner } from "../icons";
 import { GENERAL_WORDS, NOTICE_SOUNDS, NOTIFY_FINISHED } from "../../../shared/settings";
 import { type Settings, loadSettings, setSetting, useSettings } from "./api";
 import { SwitchRow, useSave } from "./general";
@@ -110,7 +111,8 @@ export function NotificationsPage() {
               )}
               {notices === "unasked" && (
                 <SettingsRow label="Notifications aren't on yet" description="Allow them to hear when work is done or needs you" error={status.error}>
-                  <Button variant="soft" size="sm" onClick={() => status.run(() => sendNotice({ title: "Notifications are on", body: "Brigadier will tell you when work is done or needs you." }).then(live.load))}>
+                  <Button variant="soft" size="sm" disabled={status.busy} onClick={() => status.run(() => sendNotice({ title: "Notifications are on", body: "Brigadier will tell you when work is done or needs you." }).then(live.load))}>
+                    {status.busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
                     Allow
                   </Button>
                 </SettingsRow>

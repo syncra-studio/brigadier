@@ -1,7 +1,7 @@
 // Mobile-friendly Space management sheets matching desktop space-menu.tsx, space-look.tsx & create-space.tsx:
 // Space Options (All spaces' too: New chat, New folder, Add project, Inbox or Projects view, Rename, Change icon & colour, Reorder, Delete),
 // Look Editor, and Create Space.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PROJECT_ICONS } from "../../../app/shared/projects";
 import { deleteSpaceWords, deleteTarget, nextProjectTint } from "../../../app/shared/sidebar";
@@ -138,10 +138,15 @@ export function SpaceSheet({
   const [draftIntensity, setDraftIntensity] = useState<number | null>(null);
   // Untouched, the projects it was asked to take in; once one is tapped, what's ticked.
   const [pickedProjects, setPickedProjects] = useState<string[] | null>(null);
+  const [shutting, setShutting] = useState(false);
+  const afterClose = useRef<(() => void) | null>(null);
 
   if (!req) return null;
 
   const close = () => {
+    const go = afterClose.current;
+    afterClose.current = null;
+    setShutting(false);
     setInnerMode(null);
     setDraftName("");
     setDraftIcon(null);
@@ -149,6 +154,12 @@ export function SpaceSheet({
     setDraftIntensity(null);
     setPickedProjects(null);
     onClose();
+    go?.();
+  };
+  // Slide this sheet down before opening a prompt or another sheet, so iOS never drops it during dismissal.
+  const shutThen = (go?: () => void) => {
+    afterClose.current = go ?? null;
+    setShutting(true);
   };
 
   // --- CREATE SPACE ---
@@ -167,26 +178,25 @@ export function SpaceSheet({
       colour,
       intensity: draftIntensity,
     };
-    const create = async () => {
+    const create = () => {
       const name = draftName.trim();
       if (!name) return;
       const ids = [...initSet];
-      close();
-      await addSpace(req.mac, { name, icon: draftIcon, colour, intensity: draftIntensity }, ids);
+      shutThen(() => void addSpace(req.mac, { name, icon: draftIcon, colour, intensity: draftIntensity }, ids));
     };
     return (
-      <Sheet title="New space" onClose={close} pin footer={
-        <DialogButton title="Create space" size="lg" disabled={!draftName.trim()} onPress={() => void create()} />
+      <Sheet title="New space" shut={shutting} onClose={close} pin footer={
+        <DialogButton title="Create space" size="lg" disabled={!draftName.trim()} onPress={create} />
       }>
         {all ? null : (
           <Card>
-            <Pressable accessibilityRole="button" onPress={() => (close(), addAllSpaces())} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+            <Pressable accessibilityRole="button" onPress={() => shutThen(addAllSpaces)} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <SpacesIcon width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>Add All spaces</Text>
             </Pressable>
           </Card>
         )}
-        <Input label="Space name" value={draftName} onChange={setDraftName} autoFocus returnKeyType="done" onSubmitEditing={() => void create()} />
+        <Input label="Space name" value={draftName} onChange={setDraftName} autoFocus returnKeyType="done" onSubmitEditing={create} />
         <LookEditor
           space={draft}
           onChange={(patch) => {
@@ -239,32 +249,32 @@ export function SpaceSheet({
     const words = deleteSpaceWords(live.name, pc, cc, to.name);
     Alert.alert(words.title, words.description, [
       { text: "Cancel", style: "cancel" },
-      { text: words.confirm, style: "destructive", onPress: () => (close(), void deleteSpace(live.mac, live.id, to.id)) },
+      { text: words.confirm, style: "destructive", onPress: () => shutThen(() => void deleteSpace(live.mac, live.id, to.id)) },
     ]);
   };
 
   const confirmRemoveAll = () =>
     Alert.alert(REMOVE_ALL_WORDS.title, REMOVE_ALL_WORDS.description, [
       { text: "Cancel", style: "cancel" },
-      { text: REMOVE_ALL_WORDS.confirm, onPress: () => (close(), removeAllSpaces()) },
+      { text: REMOVE_ALL_WORDS.confirm, onPress: () => shutThen(removeAllSpaces) },
     ]);
 
   return (
-    <Sheet title={view === "look" ? "Icon & colour" : live.name} onClose={close}>
+    <Sheet title={view === "look" ? "Icon & colour" : live.name} shut={shutting} onClose={close}>
       {view === "look" ? (
         <LookEditor space={live} onChange={(patch) => void editSpace(live.mac, live.id, patch)} />
       ) : (
         <>
           <Card>
-            <Pressable accessibilityRole="button" onPress={() => (close(), onNewChat(live))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+            <Pressable accessibilityRole="button" onPress={() => shutThen(() => onNewChat(live))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <ComposeEditSquare width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>New chat</Text>
             </Pressable>
-            {isAll ? null : <Pressable accessibilityRole="button" onPress={() => { close(); void askText("New folder", "", { confirm: "Create" }).then((name) => name?.trim() && void addFolder(live.mac, name, { space: live.id, project: null, parent: null, place: Date.now() })); }} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+            {isAll ? null : <Pressable accessibilityRole="button" onPress={() => shutThen(() => void askText("New folder", "", { confirm: "Create" }).then((name) => name?.trim() && void addFolder(live.mac, name, { space: live.id, project: null, parent: null, place: Date.now() })))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <Folder width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>New folder</Text>
             </Pressable>}
-            <Pressable accessibilityRole="button" onPress={() => (close(), onAddProject(live))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+            <Pressable accessibilityRole="button" onPress={() => shutThen(() => onAddProject(live))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <FolderPlus width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>Add a project…</Text>
             </Pressable>
@@ -274,7 +284,7 @@ export function SpaceSheet({
             {VIEWS.map(([id, label, Icon]) => {
               const on = (live.view ?? "inbox") === id;
               return (
-                <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => (close(), on || void editSpace(live.mac, live.id, { view: id }))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+                <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => shutThen(() => { if (!on) void editSpace(live.mac, live.id, { view: id }); })} style={({ pressed }) => [st.row, pressed && st.pressed]}>
                   <Icon width={18} height={18} color={color.foreground} />
                   <Text style={st.rowText}>{label}</Text>
                   {on ? <Check width={16} height={16} color={color.link} /> : null}
@@ -284,7 +294,7 @@ export function SpaceSheet({
           </Card>
 
           <Card>
-            <Pressable accessibilityRole="button" onPress={() => { close(); void askText("Space name", live.name, { confirm: "Save" }).then((name) => name?.trim() && name.trim() !== live.name && void editSpace(live.mac, live.id, { name: name.trim() })); }} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+            <Pressable accessibilityRole="button" onPress={() => shutThen(() => void askText("Space name", live.name, { confirm: "Save" }).then((name) => name?.trim() && name.trim() !== live.name && void editSpace(live.mac, live.id, { name: name.trim() })))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <Pencil width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>Space name</Text>
             </Pressable>

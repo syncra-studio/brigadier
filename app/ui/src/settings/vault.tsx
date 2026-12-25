@@ -2,6 +2,8 @@
 // Touch ID check lasts and the user's own autofill. Importing a browser or a password manager, or adding a login,
 // starts the vault: there is no setup step. Rust keeps every value (crates/cli/src/settings.rs) and the vault
 // (crates/cli/src/browser/vault).
+import { useState } from "react";
+
 import { Button } from "../components/button";
 import { Radio, RadioGroup } from "../components/radio";
 import { Select } from "../components/select";
@@ -9,6 +11,7 @@ import { RowText, SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { showToast } from "../components/toast";
+import { Spinner } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { VAULT_AGENT_ACCESS, VAULT_AUTO_LOCK, VAULT_ROWS, vaultLine } from "../../../shared/settings";
 import { type Settings, setSetting, useSettings } from "./api";
@@ -69,17 +72,22 @@ export function VaultPage() {
   const saved = items.length + passkeys.length;
   const open = useVaultModal();
   const save = useSave();
+  const [exporting, setExporting] = useState<"csv" | "json" | null>(null);
   const close = () => setOpen(null);
 
   const exportVault = async (format: "csv" | "json") => {
-    if (!(await unlockVault("export your Brigadier Vault credentials", true))) return;
+    if (exporting) return;
+    setExporting(format);
     try {
+      if (!(await unlockVault("export your Brigadier Vault credentials", true))) return;
       const file = (await window.brigadierShell.browserImport("savePasswordsFile", { format })) as string | null;
       if (!file) return;
       const reply = await run(["browser", "-", "credentials", "export", format, file]);
       showToast(`Exported ${reply.count ?? 0} items. Delete the file once you're done with it.`);
     } catch (cause: unknown) {
       showToast(errorText(cause) || "Couldn't export.", { tone: "error" });
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -101,10 +109,12 @@ export function VaultPage() {
             </Button>
           </SettingsRow>
           <SettingsRow label={VAULT_ROWS.export.label} description={VAULT_ROWS.export.description}>
-            <Button variant="soft" size="sm" disabled={items.length === 0} onClick={() => void exportVault("csv")}>
+            <Button variant="soft" size="sm" disabled={items.length === 0 || exporting !== null} onClick={() => void exportVault("csv")}>
+              {exporting === "csv" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
               CSV
             </Button>
-            <Button variant="soft" size="sm" disabled={items.length === 0} onClick={() => void exportVault("json")}>
+            <Button variant="soft" size="sm" disabled={items.length === 0 || exporting !== null} onClick={() => void exportVault("json")}>
+              {exporting === "json" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
               JSON
             </Button>
           </SettingsRow>

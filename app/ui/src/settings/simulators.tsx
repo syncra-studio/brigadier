@@ -84,7 +84,7 @@ export function SimulatorsPage({ embedded = false, before = false }: { embedded?
     };
   }, []);
   const show = (key: "helper" | "runtime" | "android" | "jdk" | "openh264") => setStatus((last) => ({ ...last, [key]: { kind: "going", done: 0, size: 1 } }));
-  const fail = (cause: unknown) => setError(errorText(cause));
+  const fail = (cause: unknown) => { setError(errorText(cause)); void load(); };
   const acts: Acts = {
     download: () => (show("helper"), void run(["sim", "download"]).then(load, fail)),
     install: (which) => (show(which === "ios" ? "runtime" : which), void run(["sim", "install", which, ...(which === "android" ? ["--accept-licence"] : [])]).then(load, fail)),
@@ -339,7 +339,7 @@ function SimulatorsView({
                   key={each.id}
                   icon={<Phone />}
                   label={each.name}
-                  description={`${each.os} · ${each.booted ? DW.booted : DW.shutDownTitle}`}
+                  description={`${each.os} · ${each.booted ? DW.running : DW.shutDownTitle}`}
                 >
                   {onDelete && (
                     <Button variant="ghost" size="sm" onClick={() => setDeleting(each)}>
@@ -349,7 +349,7 @@ function SimulatorsView({
                 </SettingsRow>
               ))
             ) : (
-              <SettingsRow icon={<Phone />} label={DW.none} description={MAC && ios ? "Install a runtime or Android SDK above, then create a device." : "Install the Android SDK above, then create a device."} />
+              <SettingsRow icon={<Phone />} label={DW.none} description={MAC && ios ? "Install iOS or the Android SDK above, then create a device." : "Install the Android SDK above, then create a device."} />
             )}
           </SettingsCard>
           <ConfirmDialog
