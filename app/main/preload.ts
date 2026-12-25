@@ -185,6 +185,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   peekOpen: (on: boolean) => ipcRenderer.send("peek-open", on),
   peekGuest: (guest: number, on: boolean) => ipcRenderer.send("brigadier:peek-guest", guest, on),
   onGuestPopup: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-popup", (_event, details) => listener(details)),
+  keepHistory: (tab: string, guest: number | null) => ipcRenderer.invoke("brigadier:keep-history", tab, guest),
   onGuestWindow: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-window", (_event, details) => listener(details)),
   onGuestPermission: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission", (_event, details) => listener(details)),
   onGuestPermissionRefused: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission-refused", (_event, details) => listener(details)),
@@ -198,10 +199,10 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   },
   // A key a page gave up (main's browser/guestKeys.ts). ⌘W, ⌘[ and ⌘] are the menu's, which never saw the press: they go
   // on as its commands; the rest to the page as presses (browser/keys.ts).
-  onGuestShortcut: (listener: (key: string) => void) => void ipcRenderer.on("brigadier:guest-shortcut", (event, key: string) => {
+  onGuestShortcut: (listener: (key: string) => boolean) => void ipcRenderer.on("brigadier:guest-shortcut", (event, key: string) => {
     const command = ({ close: "close-tab", back: "back", forward: "forward" } as Record<string, string>)[key];
     if (command) ipcRenderer.emit("menu", event, command);
-    else listener(key);
+    else if (!listener(key)) ipcRenderer.send("brigadier:page-item-left", key);
   }),
   answerPermission: (request: number, answer: string) => ipcRenderer.invoke("brigadier:permission-answer", request, answer),
   openPermissionSettings: (device: string) => ipcRenderer.invoke("brigadier:permission-open-settings", device),

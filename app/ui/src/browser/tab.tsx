@@ -8,6 +8,7 @@ import { PathBar } from "../shell/path-bar";
 import { setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
 import { browserAddress } from "./address";
 import { AddressField } from "./address-field";
+import { changeDev, devOf } from "./dev";
 import { closeFind, findInPage, findState, openFind, useBrowserFind } from "./find";
 import { followLayout } from "./follow";
 import { showPage } from "./hole";
@@ -233,12 +234,19 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       return true;
     }
     if (key === "back" || key === "forward") return stepTabHistory(owner, id, key === "back" ? -1 : 1);
-    if (!ready) return false;
+    // A page still opening keeps the key from the app around it.
+    if (!ready) return made;
     const find = findState(id);
     switch (key) {
       case "reload":
       case "force-reload":
         act(key);
+        return true;
+      case "print":
+        print();
+        return true;
+      case "devtools":
+        changeDev(id, { devtools: !devOf(id).devtools });
         return true;
       case "find":
         showFind();
@@ -262,7 +270,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
 
   const peekKeys = peek?.keys;
   // The tab's keys while it is in front (see `browserKey`): ⌘L the address, ⌘←/⌘→, ⌘R and ⇧⌘R
-  // the page, ⌘F/⌘G/⇧⌘G finding, ⌘=/⌘-/⌘0 zoom. A field's own ⌘← and ⌘→ stay its own.
+  // the page, ⌘P print, ⌥⌘I its DevTools, ⌘F/⌘G/⇧⌘G finding, ⌘=/⌘-/⌘0 zoom. A field's own ⌘← and ⌘→ stay its own.
   useEffect(() => {
     if (peekKeys) {
       peekKeys.current = (key) => void onBrowserKey(key);
@@ -309,7 +317,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   const addressField = <AddressField owner={owner} tab={tab} url={url} coming={coming} active={active} field={field} open={openField} onGo={goTo} onNewTab={Boolean(onNavigate)} peek={peek} />;
   const placed = typeof children === "function";
   return (
-    <div data-pane="browser" data-active={active || undefined} className="flex min-h-0 flex-1 flex-col">
+    <div data-pane="browser" data-page={made || undefined} data-active={active || undefined} className="flex min-h-0 flex-1 flex-col">
       {/* In Peek nothing lies behind these but its blurred backdrop, and clicks go through where nothing takes them. */}
       <div className={peek ? "pointer-events-auto flex shrink-0 flex-col bg-popover" : "contents"}>
         {/* No line under it on the New tab page, only over a page [D216]. */}
@@ -345,7 +353,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
         >
           {!placed && addressField}
         </PathBar>
-        {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
         {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
         {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}
         {active && !peek && driver !== null && <TabApprovals owner={owner} id={id} />}
@@ -358,6 +365,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       {!peek && <PageChat id={id} owner={owner} area={area} active={active} ready={made && ready} />}
       <BrowserDevFrame id={id} active={active}>
         <div ref={area} data-slot="browser-page" className={cx("browser-device flex min-h-0 w-full flex-1", peek && "relative data-width:outline-1000 data-width:outline-popover")}>
+          {active && ready && finding && <FindBar id={id} input={findInput} anchor={area} inside={Boolean(peek)} onClose={hideFind} />}
           {active && made && <SavePrompt tab={id} anchor={area} />}
           {active && made && <PasskeyPrompt tab={id} anchor={area} />}
           {peek && !placed && children}

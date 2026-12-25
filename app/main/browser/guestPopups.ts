@@ -20,6 +20,8 @@ export const openerTab = (contents: WebContents): WebContents | undefined => tab
 
 /** The tabs' guests the user sees now with no agent holding them (the UI's pause.ts): only their popups show. */
 const seen = new Set<number>();
+/** Whether the user sees the page's tab now, with no agent holding it. */
+export const userSees = (contents: WebContents): boolean => seen.has((tabGuest.get(contents) ?? contents).id);
 /** Each tab's popups, by its guest's id. */
 const popups = new Map<number, Set<BrowserWindow>>();
 /** Popups opened unseen (a hidden or driven tab's): they show only while their tab is seen. */
@@ -49,13 +51,19 @@ function keepsOpener({ disposition, features }: HandlerDetails): boolean {
   return !features.split(/[\s,]+/).some((feature) => /^(noopener|noreferrer)(=|$)/i.test(feature));
 }
 
-export function openAsTab(from: WebContents, url: string): void {
+/** `behind`: the tab in front stays in front. */
+export function openAsTab(from: WebContents, url: string, behind = false): void {
   const guest = tabGuest.get(from) ?? from;
   if (guest.isDestroyed() || !webOrBlank(url)) {
     console.warn("A page's new tab dropped:", url);
     return;
   }
-  guest.hostWebContents?.send("brigadier:guest-popup", { from: guest.id, url });
+  guest.hostWebContents?.send("brigadier:guest-popup", { from: guest.id, url, behind });
+}
+
+/** Tells the page's tab when a sound starts or stops. */
+function watchSound(contents: WebContents): void {
+  contents.on("audio-state-changed", ({ audible }) => contents.hostWebContents?.send("brigadier:guest-action", { from: contents.id, action: audible ? "sound" : "silent" }));
 }
 
 /** Everything a page gets, in a tab's guest or in a popup. */
@@ -63,20 +71,21 @@ export function installGuest(contents: WebContents): void {
   installGuestMenu(contents, openAsTab);
   watchSiteActivity(contents);
   installFailedLoad(contents);
+  watchSound(contents);
   watchSignIn(contents, tabGuest.get(contents) ?? contents);
   installGuestPasskeys(contents, tabGuest.get(contents) ?? contents);
   installGuestLinks(contents);
   contents.setWindowOpenHandler((details) => {
     if (takeOsLink(contents, details.url)) return { action: "deny" };
     if (!keepsOpener(details) || !webOrBlank(details.url)) {
-      openAsTab(contents, details.url);
+      openAsTab(contents, details.url, details.disposition === "background-tab");
       return { action: "deny" };
     }
     // No parent: on macOS that pins it above the whole app, in every space, shown or not.
     return {
       action: "allow",
       overrideBrowserWindowOptions: {
-        show: seen.has((tabGuest.get(contents) ?? contents).id),
+        show: userSees(contents),
         fullscreenable: false,
         // The opener's session comes by itself, so the popup is signed in as its tab is.
         webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, webviewTag: false, webSecurity: true, allowRunningInsecureContent: false },

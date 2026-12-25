@@ -12,6 +12,7 @@ import { attachmentFile, noteImage, PLAIN, projectLogo } from "./assets";
 import { refuseUnsafeSwitches } from "./browser/appPage";
 import { browserData } from "./browser/browserData";
 import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
+import { pageItem, pageItems } from "./browser/guestKeys";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
@@ -394,6 +395,7 @@ function setMenu(): void {
           { label: "New Window", accelerator: keysOf("new-window"), click: (_item, window) => newWindow(window as BrowserWindow | undefined) },
           { type: "separator" },
           { label: "Open Folder…", accelerator: keysOf("open-folder"), click: (_item, window) => void openFolder(window as BrowserWindow | undefined) },
+          pageItem("print"),
           { type: "separator" },
           // Off the Mac there's no app menu: Settings… is here, on the same key.
           ...(process.platform === "darwin" ? [] : [{ label: "Settings…", accelerator: keysOf("settings"), click: openSettings }, { type: "separator" as const }]),
@@ -426,13 +428,7 @@ function setMenu(): void {
         submenu: [
           { label: "Add project…", click: (_item, window) => tell(window as BrowserWindow | undefined, "add-project") },
           { type: "separator" },
-          { role: "reload" },
-          { role: "forceReload" },
-          { role: "toggleDevTools" },
-          { type: "separator" },
-          { role: "resetZoom" },
-          { role: "zoomIn" },
-          { role: "zoomOut" },
+          ...pageItems(),
           { type: "separator" },
           { role: "togglefullscreen" },
           { type: "separator" },

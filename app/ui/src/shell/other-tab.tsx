@@ -1,14 +1,17 @@
 import { cloneElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, useState } from "react";
 
 import { shownAddress } from "../browser/address";
-import { useBrowserPage } from "../browser/pages";
+import { go } from "../browser/layer";
+import { duplicateTab, toggleMute, useBrowserPage } from "../browser/pages";
+import { userUsed } from "../browser/pause";
 import { TabProfileDot } from "../browser/profile-mark";
 import { BrowserTabIcon, BrowserYourTurn } from "../browser/tab-icon";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { useDaemon } from "../daemon";
-import { Pin, X } from "../icons";
+import { Copy, Pin, Reload, Undo, X } from "../icons";
+import { Volume, VolumeOff } from "../icons/browser";
 import { FileIcon } from "../icons/file-types";
 import { boardTabTitle } from "../../../shared/board";
 import { useBoardOf } from "../mockup/board";
@@ -20,7 +23,7 @@ import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE } from "./c
 import { useNoteEmoji, useNoteProject, useNoteTitle } from "./note-tab";
 import { endOf } from "./tab-drag";
 import { TabGroupItems } from "./tab-group";
-import { groupOf, HOME, justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
+import { groupOf, HOME, justOpened, keepTab, reopenTab, selectTab, type Tab, type TabGroup, TAB_KINDS, useTabsProject } from "./tab-store";
 
 export { tabName };
 
@@ -90,6 +93,48 @@ export function TabFace({ id, name, label, icon, after, selected, classes, separ
   );
 }
 
+/** The speaker of a tab whose page plays a sound or is muted; a click mutes it, as its menu does for the keyboard. */
+function TabSound({ id }: { id: string }) {
+  const page = useBrowserPage(id);
+  if (!page?.audible && !page?.muted) return null;
+  const Icon = page.muted ? VolumeOff : Volume;
+  return (
+    <span
+      data-slot="tab-sound"
+      title={page.muted ? "Unmute tab" : "Mute tab"}
+      className="flex shrink-0 text-muted-foreground hover:text-foreground"
+      onClick={(event) => {
+        event.stopPropagation();
+        toggleMute(id);
+      }}
+    >
+      <Icon aria-hidden className="size-icon-sm" />
+    </span>
+  );
+}
+
+/** A browser tab's own menu items. */
+function PageItems({ owner, tab }: { owner: string; tab: Tab }) {
+  const page = useBrowserPage(tab.id);
+  return (
+    <>
+      <DropdownMenuItem disabled={!page?.ready} onClick={() => (userUsed(tab.id), go(tab.id, "reload"))}>
+        <Reload />
+        Reload
+      </DropdownMenuItem>
+      <DropdownMenuItem disabled={!page?.url && !tab.target} onClick={() => duplicateTab(owner, tab)}>
+        <Copy />
+        Duplicate
+      </DropdownMenuItem>
+      <DropdownMenuItem disabled={!page} onClick={() => toggleMute(tab.id)}>
+        {page?.muted ? <Volume /> : <VolumeOff />}
+        {page?.muted ? "Unmute" : "Mute"}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
 /**
  * A tab it opened: the kind's icon, its name and ×. Its button is the drag handle (tab-drag.tsx); Alt+←/→ moves it from the keyboard.
  * In an agent's `group`, on its outline; folded, it shrinks away (tab-bar.tsx's GroupChip).
@@ -134,7 +179,7 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
       name={name}
       label={tab.kind === "mockups" ? mockupLabel || name : undefined}
       icon={<TabIcon owner={owner} tab={tab} />}
-      after={tab.kind === "browser" ? tab.driver && <BrowserYourTurn tabId={tab.id} /> : tab.kind === "mockups" && <BoardTabMark session={owner} feature={mockupFeature} selected={selected} />}
+      after={tab.kind === "browser" ? <>{tab.driver && <BrowserYourTurn tabId={tab.id} />}<TabSound id={tab.id} /></> : tab.kind === "mockups" && <BoardTabMark session={owner} feature={mockupFeature} selected={selected} />}
       selected={selected}
       separator={separator}
       closing={closing}
@@ -169,8 +214,13 @@ export function OtherTab({ owner, tab, onStep, selected, separator, closing, ent
               <DropdownMenuSeparator />
             </>
           )}
+          {tab.kind === "browser" && <PageItems owner={owner} tab={tab} />}
           <TabGroupItems owner={owner} tab={tab} />
           <TabMenuItems owner={owner} id={tab.id} order={order} onClose={onClose} />
+          <DropdownMenuItem onClick={() => reopenTab(owner)}>
+            <Undo />
+            Reopen closed tab
+          </DropdownMenuItem>
         </>
       }
     />

@@ -17,6 +17,7 @@ import { agentShields, dropOverlay, installAgentOverlays, placeOverlay } from ".
 import { askedOf, devToolsChanged, pageUsed, userUsed } from "./pause";
 import { type SignInSeen, signInSeen } from "./sign-in";
 import { recordDates, trustLocalCert } from "./profiles";
+import type { Webview } from "./webview";
 import { isWindow, type WindowSeen, windowOf, windowSeen } from "./windows";
 
 declare global {
@@ -26,16 +27,18 @@ declare global {
       profilePartition(profileId: string): Promise<string>;
       guestFavicon(id: number, href: string): Promise<string | null>;
       siteFavicon(profileId: string, href: string): Promise<string | null>;
-      onGuestPopup(listener: (details: { from: number; url: string }) => void): void;
+      onGuestPopup(listener: (details: { from: number; url: string; behind: boolean }) => void): void;
       onGuestWindow(listener: (details: WindowSeen) => void): void;
       onGuestPermission(listener: (details: { from: number; request: number; origin: string; camera: boolean; microphone: boolean; location: boolean }) => void): void;
       onGuestPermissionRefused(listener: (details: { from: number; origin: string; refused: string[]; why?: string }) => void): void;
       onGuestEscape(listener: (details: { from: number }) => void): void;
-      onGuestAction?(listener: (details: { from: number; action: "inspect" | "pick" | "ask"; text?: string }) => void): void;
+      onGuestAction?(listener: (details: { from: number; action: GuestAction; text?: string }) => void): void;
+      /** Keeps the history of `tab`'s page, by its guest, for the next one made for the tab (main's browser/guestHistory.ts); null drops it. */
+      keepHistory(tab: string, guest: number | null): Promise<void>;
       onGuestKey(listener: () => void): void;
       /** A swipe over a tab's page so far, 0 once it's off or back where it began, and at its end (main's browser/guestSwipe.ts) [D3110]. */
       onPageSwipe(listener: (details: { from: number; dx: number; events: number; end: boolean }) => void): () => void;
-      onGuestShortcut(listener: (key: string) => void): void;
+      onGuestShortcut(listener: (key: string) => boolean): void;
       answerPermission(request: number, answer: "once" | "visiting" | "never" | "dismiss"): Promise<void>;
       openPermissionSettings(device: "camera" | "microphone" | "location" | "bluetooth"): Promise<void>;
       /** DevTools' panes and the element picker (main's browser/browserDevtools.ts), by the guest's id. */
@@ -63,6 +66,8 @@ declare global {
 /** Where a page shows, in the window's CSS pixels. */
 export type BrowserBounds = { x: number; y: number; width: number; height: number };
 type BrowserFound = { found: boolean; current: number; total: number };
+/** What the page's own menu asks of its tab, and whether the page plays a sound. */
+type GuestAction = "inspect" | "pick" | "ask" | "sound" | "silent";
 /** What a tab's page tells its tab. */
 type BrowserEvent =
   | { type: "load"; url: string; loading: boolean; start?: boolean }
@@ -72,36 +77,13 @@ type BrowserEvent =
   | { type: "blocked"; url: string }
   | { type: "failed"; url: string }
   | { type: "crashed" }
-  | { type: "action"; action: "inspect" | "pick" | "ask"; text?: string }
+  | { type: "action"; action: GuestAction; text?: string }
   | { type: "console"; message: string }
   | { type: "escape" }
-  | { type: "popup"; id: string; url: string }
+  | { type: "popup"; url: string; behind: boolean }
   | { type: "closed" }
   | { type: "permissionRefused"; origin: string; refused: string[]; why?: string }
   | { type: "permission"; request: number; origin: string; camera: boolean; microphone: boolean; location: boolean };
-
-/** Electron's <webview> element, as far as the layer uses it. */
-type Webview = HTMLElement & {
-  src: string;
-  getWebContentsId(): number;
-  loadURL(url: string): Promise<void>;
-  getURL(): string;
-  goBack(): void;
-  goForward(): void;
-  canGoBack(): boolean;
-  canGoForward(): boolean;
-  reload(): void;
-  reloadIgnoringCache(): void;
-  stop(): void;
-  isLoading(): boolean;
-  setZoomFactor(factor: number): void;
-  getZoomFactor(): number;
-  findInPage(text: string, options?: { forward?: boolean; findNext?: boolean }): number;
-  stopFindInPage(action: "clearSelection" | "keepSelection" | "activateSelection"): void;
-  print(): Promise<void>;
-  executeJavaScript(code: string): Promise<unknown>;
-  isCurrentlyAudible?(): boolean;
-};
 
 type PageHold = "agent" | "phone" | "peek" | symbol;
 type Page = {
@@ -122,9 +104,13 @@ type Page = {
   abort?: () => void;
   /** The page loads so far: an agent's refs and the user's yes hold within one. */
   generation: number;
+  /** Which history the page has: its first guest's, which the ones made after an idle tab's unload go on with. */
+  history?: number;
 };
 
 const pages = new Map<string, Page>();
+/** The history each unloaded tab's next page goes on with, and the address it was at. */
+const histories = new Map<string, { history: number; url: string }>();
 let layer: HTMLDivElement | null = null;
 
 /** The tab whose page gets the keyboard once it shows: its page may not exist or show yet. */
@@ -160,7 +146,7 @@ export function installTabLayer(): void {
   window.addEventListener("pointercancel", release, { capture: true });
   window.addEventListener("blur", release);
 
-  window.brigadierShell.onGuestPopup(({ from, url }) => pageOf(from)?.emit({ type: "popup", id: crypto.randomUUID(), url }));
+  window.brigadierShell.onGuestPopup(({ from, ...popup }) => pageOf(from)?.emit({ type: "popup", ...popup }));
   window.brigadierShell.onGuestWindow((seen) => {
     const page = pageOf(seen.from);
     if (page) windowSeen(page.id, seen);
@@ -192,6 +178,9 @@ export function installTabLayer(): void {
 
 /** The tab's page's guest, for main's calls on it. */
 export const guestOf = (id: string): number => need(id).element.getWebContentsId();
+
+/** Which history the tab's page is in: it outlasts the guest over an unload. */
+export const historyOf = (id: string): number => need(id).history ?? guestOf(id);
 
 function need(id: string): Page {
   const page = pages.get(id);
@@ -318,12 +307,15 @@ export function openPage(id: string, url: string, profileId: string, bounds: Bro
 async function makePage(id: string, url: string, profileId: string, bounds: BrowserBounds, emit: (event: BrowserEvent) => void, canvas: boolean): Promise<void> {
   const element = document.createElement("webview") as Webview;
   // JPEG drops transparency. Let browser pages paint their own background and keep canvas zoom isolated.
-  element.setAttribute("webpreferences", canvas ? "zoomMode=isolated" : "transparent=no");
+  element.setAttribute("webpreferences", `${canvas ? "zoomMode=isolated" : "transparent=no"},history=${id}`);
   element.toggleAttribute("data-canvas", canvas);
   element.setAttribute("partition", await window.brigadierShell.profilePartition(profileId));
   element.setAttribute("allowpopups", "");
   element.dataset.tab = id;
   const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, hiddenAt: Date.now(), url, loading: true, awake: new Set(), generation: 0 };
+  const was = histories.get(id);
+  histories.delete(id);
+  if (was?.url === url) page.history = was.history;
   pages.set(id, page);
   listen(page);
   place(page, bounds);
@@ -420,11 +412,9 @@ export function go(id: string, action: string): void {
   const { element } = need(id);
   switch (action) {
     case "back":
-    case "back-unless-typing":
       element.goBack();
       break;
     case "forward":
-    case "forward-unless-typing":
       element.goForward();
       break;
     case "reload":
@@ -461,11 +451,11 @@ export function focusPage(id: string | null): void {
   else wantsKeyboard = id;
 }
 
-export function find(id: string, query: string, step: "type" | "next" | "previous"): Promise<BrowserFound> {
+export function find(id: string, query: string, step: "type" | "next" | "previous" | "close"): Promise<BrowserFound> {
   const page = need(id);
   if (!query) {
     answerFind(page, NOT_FOUND);
-    page.element.stopFindInPage("clearSelection");
+    page.element.stopFindInPage(step === "close" ? "keepSelection" : "clearSelection");
     return Promise.resolve(NOT_FOUND);
   }
   return new Promise((resolve) => {
@@ -475,6 +465,8 @@ export function find(id: string, query: string, step: "type" | "next" | "previou
     page.element.findInPage(query, { forward: step !== "previous", findNext: step === "type" });
   });
 }
+
+export const mutePage = (id: string, muted: boolean): void => need(id).element.setAudioMuted(muted);
 
 export function printPage(id: string): Promise<void> {
   return need(id).element.print();
@@ -488,7 +480,9 @@ export const suspendablePages = (): { id: string; hiddenAt: number }[] => {
     .sort((a, b) => a.hiddenAt - b.hiddenAt)
     .map((p) => ({ id: p.id, hiddenAt: p.hiddenAt }));
 };
-export function closePage(id: string): void {
+/** The tab's page goes; `keep`: its history stays for the next one. */
+export function closePage(id: string, keep = false): void {
+  if (!keep && histories.delete(id)) void window.brigadierShell.keepHistory(id, null);
   const page = pages.get(id);
   if (!page) return;
   answerFind(page, NOT_FOUND);
@@ -496,5 +490,9 @@ export function closePage(id: string): void {
   opening.delete(id);
   page.abort?.();
   dropOverlay(id);
-  page.element.remove();
+  if (!keep) return page.element.remove();
+  histories.set(id, { history: page.history ?? page.element.getWebContentsId(), url: page.url });
+  // Told apart from the tab at once; its guest lives till main has read it.
+  page.emit = () => {};
+  window.brigadierShell.keepHistory(id, page.element.getWebContentsId()).catch(() => histories.delete(id)).finally(() => page.element.remove());
 }

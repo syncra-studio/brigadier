@@ -67,15 +67,24 @@ export async function findInPage(id: string, query: string, step: "type" | "next
   }
 }
 
+/** The tab whose find bar just opened: only then does it take the keyboard as it shows. */
+let opened = "";
+export function takeOpened(id: string): boolean {
+  const just = opened === id;
+  if (just) opened = "";
+  return just;
+}
+
 export function openFind(id: string): void {
+  if (!findState(id).open) opened = id;
   patch(id, { open: true });
 }
 
-/** Closes the tab's find bar and lets go of its match; the query stays for the next time. */
+/** Closes the tab's find bar; its match stays selected in the page, and the query stays for the next time. */
 export function closeFind(id: string): void {
   asked.set(id, (asked.get(id) ?? 0) + 1);
   patch(id, { open: false, found: false, current: 0, total: 0, searching: false });
-  find(id, "", "type").catch(() => {});
+  find(id, "", "close").catch(() => {});
 }
 
 /** The tab closed: its find bar goes with it. */

@@ -6,18 +6,20 @@ import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
+import { Popover, PopoverContent } from "../components/popover";
 import { MAC } from "../device/menus";
 import { pressOf } from "../shortcuts";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Sparkle, Spinner, X } from "../icons";
 import { daemonRun } from "../session/composer";
 import { answeringSource, SessionApprovals, useDecisions } from "../session/decisions";
 import { HOME_DRAFT } from "../session/draft";
-import { findInPage, findLabel, useBrowserFind } from "./find";
+import { findInPage, findLabel, takeOpened, useBrowserFind } from "./find";
 import { selectTab, type Tab } from "../shell/tab-store";
 import { webAddress } from "./address";
 import { giveTabToChat } from "./give";
 import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } from "./pause";
 import { dismissBlocked, useBrowserPage } from "./pages";
+import { INSET, usePageVisible } from "./save-prompt";
 import { dismissSignInRejected, useSignInRejected } from "./sign-in";
 import { stopDriving, takeOver, useAgentLit, useAgentPillSlot } from "./overlay";
 import { tabOf } from "./windows";
@@ -80,23 +82,35 @@ export function NavigationCapsule({ disabled, canGoBack, canGoForward, loading, 
 }
 
 /**
- * The page's find bar, under the toolbar at its end: the text, which match of how many, the
- * previous and next match, and close. Enter goes to the next match, Shift+Enter the previous,
- * Esc closes.
+ * The page's find bar, over the top end corner of `anchor`, the tab's page, which stays live and doesn't move: the
+ * text, which match of how many, the previous and next match, and close. Enter goes to the next match, Shift+Enter
+ * the previous, Esc closes. `inside`: drawn in the page's own area, for Peek, whose keys stop at its edge.
  */
-export function FindBar({ id, input, onClose }: { id: string; input: RefObject<HTMLInputElement | null>; onClose: () => void }) {
+export function FindBar({ id, input, anchor, inside, onClose }: { id: string; input: RefObject<HTMLInputElement | null>; anchor: RefObject<HTMLElement | null>; inside: boolean; onClose: () => void }) {
+  const visible = usePageVisible(anchor, true);
   const find = useBrowserFind(id);
   const label = findLabel(find);
   const step = (backwards: boolean) => {
     if (find.query) void findInPage(id, find.query, backwards ? "previous" : "next");
   };
   return (
-    <div data-slot="browser-find-row" className="flex shrink-0 justify-end border-b border-border px-2 py-1">
-      <div
+    <Popover open={visible} onOpenChange={() => {}}>
+      <PopoverContent
+        container={inside ? anchor : undefined}
+        anchor={anchor}
+        side="bottom"
+        align="end"
+        sideOffset={({ anchor: box }) => INSET - box.height}
+        alignOffset={INSET}
         role="search"
         aria-label="Find in page"
         data-slot="browser-find"
-        className="glass flex h-find-row w-browser-find max-w-full min-w-0 items-center gap-2 rounded-overlay ps-4 pe-2 text-foreground shadow-find"
+        // Not a menu: the page stays live around it.
+        data-above-page
+        padded={false}
+        initialFocus={() => (takeOpened(id) ? input.current : false)}
+        finalFocus={false}
+        className="pointer-events-auto flex h-find-row w-browser-find min-w-0 items-center gap-2 ps-4 pe-2 shadow-find"
       >
         <Search aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
         <input
@@ -136,8 +150,8 @@ export function FindBar({ id, input, onClose }: { id: string; input: RefObject<H
         <TooltipIconButton tooltip="Close find" size="icon-xs" onClick={onClose}>
           <X />
         </TooltipIconButton>
-      </div>
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 

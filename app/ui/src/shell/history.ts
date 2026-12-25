@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { go, guestOf, guestPage, loadPage } from "../browser/layer";
+import { go, guestOf, guestPage, historyOf, loadPage } from "../browser/layer";
 import { agentShields } from "../browser/overlay";
 import { browserPage, closeBrowserPage, pageReady, useBrowserPage } from "../browser/pages";
 import { userUsed } from "../browser/pause";
@@ -30,7 +30,7 @@ import { CHAT, closeTab, HOME, isSame, openFile, openTab, readTabsOf, replaceTab
  * deleted) is passed over, so no press is dead.
  */
 
-/** Where in a live page's own history a place is: a page made again has another guest, and none of it. */
+/** Where in a live page's own history a place is: a page made again has another guest, and none of it, but for one an idle tab unloaded, which goes on with the first guest's. */
 type Web = { guest: number; at: number };
 /**
  * A page, Home's draft on Home, and the tab that had focus where there's a tab bar (none until its tabs are read) with
@@ -99,7 +99,7 @@ function webOf(id: string): Web | undefined {
   // shortcut: Chromium keeps 50 entries, so past them each new page looks like the last one replaced.
   let at = 0;
   for (const by of [32, 16, 8, 4, 2, 1]) if (page.canGoToOffset(-(at + by))) at += by;
-  return { guest: guestOf(id), at };
+  return { guest: historyOf(id), at };
 }
 
 /** Where the app is now. `pending`: its browser page hasn't come to its address yet. */
@@ -293,7 +293,7 @@ const pageCan = (id: string, side: Side): boolean => (side < 0 ? browserPage(id)
 function nextOf(side: Side, wanted = (_place: Place) => true): number | null {
   const { places, at } = trail.get();
   const front = frontPage();
-  const guest = front === undefined ? undefined : guestOf(front);
+  const guest = front === undefined ? undefined : historyOf(front);
   // The page steps through its own places itself (stepPage): any left here are ones it passes over, as those no one touched.
   const its = (place: Place) => guest !== undefined && place.web?.guest === guest && sameFrame(place, places[at]!);
   for (let each = at + side; each >= 0 && each < places.length; each += side) if (!same(places[each]!, places[at]!) && !its(places[each]!) && wanted(places[each]!) && reachable(places[each]!)) return each;

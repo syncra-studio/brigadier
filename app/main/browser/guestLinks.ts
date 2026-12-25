@@ -1,30 +1,47 @@
-// mailto: and tel: links in a page go to the OS's default app, as in a normal browser, when the user just pressed
-// something. The press comes from the browser's own input stream, which a page can't write to; one press launches
-// once. Every other scheme stays refused: Electron asks the session's permission handler, which says no. And a
-// page can't go to the app's own schemes or a local one, whichever frame asks. `will-frame-navigate` doesn't see
-// a load the app starts itself; those take web addresses only (the layer's openPage).
-import { shell, type WebContents } from "electron";
+// Links in a page that belong to another app (mailto:, zoommtg:, slack:) go to it, as in a normal browser, but only
+// once the user says so, every time. A page gets one question per press, so it can't ask again and again; the press
+// comes from the browser's own input stream, which a page can't write to. A tab the user doesn't see, or an agent
+// holds, never asks. What gets past here Electron asks the session's permission handler, which says no. And a page
+// can't go to the app's own schemes or a local one, whichever frame asks. `will-frame-navigate` doesn't see a load
+// the app starts itself; those take web addresses only (the layer's openPage).
+import { app, BrowserWindow, dialog, shell, type WebContents } from "electron";
 
+import { userSees } from "./guestPopups";
 import { refusedAddress } from "./pagePolicy";
 
-/** How long after a press a link's load still counts as that press. */
-const GESTURE_MS = 1000;
 const PRESSES = new Set(["mouseUp", "rawKeyDown", "keyDown", "gestureTap"]);
+/** A page's own, or known ways to make the system run something: Chromium launches none of them either. */
+const NEVER_LAUNCHED = /^(https?|about|blob|data|filesystem|wss?|vbscript|shell|res|mk|hcp|ie\.http|ms-help|ms-msdt|search|search-ms|nntp|afp|smb|disks?|vnd\.ms\.radio):/i;
 
-const pressedAt = new WeakMap<WebContents, number>();
+/** Pages that asked and have had no press since. */
+const asked = new WeakSet<WebContents>();
 
-const isOsLink = (url: string) => /^(mailto|tel):/i.test(url);
-
-/** Takes a mailto: or tel: address, launching it only on a fresh press; false for any other address. */
-export function takeOsLink(contents: WebContents, url: string): boolean {
-  if (!isOsLink(url)) return false;
-  const pressed = pressedAt.get(contents);
-  pressedAt.delete(contents);
-  if (pressed === undefined || Date.now() - pressed > GESTURE_MS) {
-    console.warn("A page's mailto:/tel: link without a press, refused:", url);
-    return true;
+async function askToOpen(contents: WebContents, url: string, name: string): Promise<void> {
+  const window = BrowserWindow.fromWebContents(contents.hostWebContents ?? contents);
+  if (!window || !userSees(contents) || asked.has(contents)) {
+    console.warn("A page's link to another app, not asked about:", new URL(url).protocol);
+    return;
   }
-  shell.openExternal(url).catch((error: unknown) => console.warn("Could not open a page's link:", url, error));
+  asked.add(contents);
+  const site = URL.canParse(contents.getURL()) ? new URL(contents.getURL()).host : "";
+  const { response } = await dialog.showMessageBox(window, {
+    type: "question",
+    message: `Open ${name}?`,
+    detail: `${site || "This page"} wants to open a link in ${name}.`,
+    buttons: [`Open ${name}`, "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response === 0) await shell.openExternal(url);
+}
+
+/** Takes an address another app opens, asking the user first; false for any other, or when no app has it. */
+export function takeOsLink(contents: WebContents, url: string): boolean {
+  if (!URL.canParse(url) || NEVER_LAUNCHED.test(url) || refusedAddress(url)) return false;
+  const name = app.getApplicationNameForProtocol(url).replace(/\.app$/, "");
+  if (!name) return false;
+  askToOpen(contents, url, name).catch((error: unknown) => console.warn("Could not open a page's link:", error));
   return true;
 }
 
@@ -36,12 +53,12 @@ function refuse(url: string): boolean {
 
 export function installGuestLinks(contents: WebContents): void {
   contents.on("input-event", (_event, input) => {
-    if (PRESSES.has(input.type)) pressedAt.set(contents, Date.now());
+    if (PRESSES.has(input.type)) asked.delete(contents);
   });
   contents.on("will-frame-navigate", (details) => {
     if (takeOsLink(contents, details.url) || refuse(details.url)) details.preventDefault();
   });
   contents.on("will-redirect", (details) => {
-    if (refuse(details.url)) details.preventDefault();
+    if (takeOsLink(contents, details.url) || refuse(details.url)) details.preventDefault();
   });
 }
