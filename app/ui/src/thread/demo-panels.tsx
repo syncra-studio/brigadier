@@ -162,7 +162,6 @@ const BRIEFS: Record<string, Partial<Review>> = {
 const CHIPS: AgentChip[] = [
   { id: "1", kind: "resolve", conflicts: 3, files: 2, operation: "merging", onto: "main" },
   { id: "2", kind: "run", run: "Tests", failed: "2 jobs failed" },
-  { id: "3", kind: "quote", words: "The tide after that is the highest" },
 ];
 function Chips() {
   const [left, setLeft] = useState(CHIPS);
@@ -183,6 +182,6 @@ export const panels: Group = {
     { name: "A picture of the device was saved", when: "After a screenshot or a recording. It goes after 3 seconds, later while the pointer is on it.", states: [["picture", "Screenshot"], ["video", "Recording"]], Show: Saved },
     { name: "A comment on changed lines", when: "When you pick lines in Review. The chip above the message field goes when you send or remove it.", states: [["write", "Writing"], ["note", "Added"]], Show: Comment },
     { name: "The facts above the changes", when: "At the top of Review when an agent has worked. It changes with every run and every edit.", states: [["good", "Checks passed"], ["bad", "Checks failed"], ["stale", "Changed since"], ["none", "Nothing run"], ["careful", "Worth a look"]], Show: ({ state }) => <BriefStrip review={{ ...REVIEW, ...BRIEFS[state] }} /> },
-    { name: "What waits to go with your message", when: "After you press Fix, Resolve with agent or Ask here. It goes when you send or remove it.", Show: Chips },
+    { name: "What waits to go with your message", when: "After you press Fix or Resolve with agent. It goes when you send or remove it.", Show: Chips },
   ],
 };
