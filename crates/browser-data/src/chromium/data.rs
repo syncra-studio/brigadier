@@ -6,6 +6,7 @@
 use std::cmp::Reverse;
 use std::path::Path;
 
+use rusqlite::types::ValueRef;
 use serde_json::Value;
 
 use super::{Opened, open_sealed};
@@ -164,11 +165,17 @@ fn read_bookmarks_file(dir: &Path, name: &str) -> Result<Readout<Bookmark>, Erro
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .unwrap_or(root_key);
-        // Vivaldi and Opera keep deleted bookmarks here.
-        if root_key == "trash" {
-            let mut trash = Readout::default();
-            collect_bookmarks(node, folder, &mut trash);
-            out.left.add("deleted", trash.items.len());
+        let left_as = match root_key.as_str() {
+            // Vivaldi's and Opera's deleted bookmarks.
+            "trash" => Some("deleted"),
+            // Edge's own for its workspaces, not among the user's bookmarks.
+            "workspaces_v2" => Some("hidden"),
+            _ => None,
+        };
+        if let Some(why) = left_as {
+            let mut skipped = Readout::default();
+            collect_bookmarks(node, folder, &mut skipped);
+            out.left.add(why, skipped.items.len());
             continue;
         }
         collect_bookmarks(node, folder, &mut out);
@@ -251,9 +258,12 @@ fn read_passwords_file(path: &Path, keys: &ChromiumKeys) -> Result<Passwords, Er
         pick("date_created", "0"),
     );
     let open = |sealed: &[u8]| open_sealed(sealed, keys, &|bytes| String::from_utf8(bytes).ok());
-    let blob = |row: &rusqlite::Row<'_>, index| {
-        row.get::<_, Option<Vec<u8>>>(index)
-            .map(Option::unwrap_or_default)
+    // Chromium seals notes into a text column, passwords into a blob.
+    let sealed_bytes = |row: &rusqlite::Row<'_>, index| -> rusqlite::Result<Vec<u8>> {
+        Ok(match row.get_ref(index)? {
+            ValueRef::Null => Vec::new(),
+            value => value.as_bytes()?.to_vec(),
+        })
     };
     let mut left = LeftOut::default();
     let mut out = Passwords::default();
@@ -271,7 +281,7 @@ fn read_passwords_file(path: &Path, keys: &ChromiumKeys) -> Result<Passwords, Er
             left.add("not_web", 1);
             return Ok(());
         };
-        let sealed = blob(row, 4)?;
+        let sealed = sealed_bytes(row, 4)?;
         let password = if sealed.is_empty() {
             Opened::Value(String::new())
         } else {
@@ -295,7 +305,7 @@ fn read_passwords_file(path: &Path, keys: &ChromiumKeys) -> Result<Passwords, Er
         };
         let changed: i64 = row.get::<_, Option<i64>>(6)?.unwrap_or(0);
         let created: i64 = row.get::<_, Option<i64>>(7)?.unwrap_or(0);
-        let sealed_note = blob(row, 8)?;
+        let sealed_note = sealed_bytes(row, 8)?;
         let notes = match open(&sealed_note) {
             Opened::Value(notes) => notes,
             _ => {

@@ -73,12 +73,11 @@ impl std::fmt::Debug for ChromiumKeys {
 }
 
 impl ChromiumKeys {
-    /// Keys from the browser's "Safe Storage" password in the macOS Keychain.
+    /// Keys from the browser's "Safe Storage" password in the macOS Keychain. `v11` there means
+    /// another key, used only for a data folder the user moved, so those values stay closed.
     pub fn from_macos_password(password: &[u8]) -> Self {
-        let key = derive(password, MACOS_ITERATIONS);
         Self {
-            cbc_v10: Some(key),
-            cbc_v11: Some(key),
+            cbc_v10: Some(derive(password, MACOS_ITERATIONS)),
             ..Self::default()
         }
     }
