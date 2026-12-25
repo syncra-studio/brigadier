@@ -69,15 +69,18 @@ function FieldRow({ line, field, tools, children }: { line: boolean; field: Reac
       const style = getComputedStyle(words);
       const tall = words.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) > parseFloat(style.lineHeight) * 1.5;
       const grown = tall || (at.dataset["grown"] !== undefined && Boolean(words.textContent || words.querySelector("[data-lexical-decorator]")));
-      at.toggleAttribute("data-grown", grown);
-      at.dataset["height"] = String(grown ? box.offsetHeight + buttons.offsetHeight : Math.max(box.offsetHeight, buttons.offsetHeight));
+      if ((at.dataset["grown"] !== undefined) !== grown) at.toggleAttribute("data-grown", grown);
+      const next = String(grown ? box.offsetHeight + buttons.offsetHeight : Math.max(box.offsetHeight, buttons.offsetHeight));
+      if (at.dataset["height"] !== next) at.dataset["height"] = next;
     };
     fit();
     // Eased only from here on: mounting, it takes its height at once, not from nothing (the style read first fixes it).
     void at.offsetHeight;
     at.toggleAttribute("data-ready", true);
-    // As words change, before they're drawn; and as the card's width does.
-    const typed = new MutationObserver(fit);
+    // ResizeObserver catches wrapping to a second line; MutationObserver catches clearing back to empty while grown.
+    const typed = new MutationObserver(() => {
+      if (at.dataset["grown"] !== undefined) fit();
+    });
     typed.observe(words, { childList: true, characterData: true, subtree: true });
     const sized = new ResizeObserver(fit);
     sized.observe(words);

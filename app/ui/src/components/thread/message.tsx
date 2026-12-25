@@ -124,23 +124,32 @@ export function UserBubble({
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
+    if (more) {
+      if (element.dataset.cut !== undefined) delete element.dataset.cut;
+      setClipped(false);
+      return;
+    }
     // The cut is 20 lines down, or the end of a code block crossing it, so no block is cut through. Its edge lies under
     // the fade's solid foot, so a line it crosses never shows [D121].
     const measure = () => {
-      delete element.dataset.cut;
-      if (more) return setClipped(false);
+      if (element.dataset.cut !== undefined) delete element.dataset.cut;
       const cut = element.clientHeight;
-      const top = element.getBoundingClientRect().top;
+      const scroll = element.scrollHeight;
+      if (scroll <= cut + 1) return setClipped(false);
+      const blocks = element.querySelectorAll("[data-look]");
       let end = cut;
-      for (const block of element.querySelectorAll("[data-look]")) {
-        const edge = block.getBoundingClientRect();
-        if (edge.top - top < cut && edge.bottom - top > cut) end = Math.max(end, Math.ceil(edge.bottom - top));
+      if (blocks.length > 0) {
+        const top = element.getBoundingClientRect().top;
+        for (const block of blocks) {
+          const edge = block.getBoundingClientRect();
+          if (edge.top - top < cut && edge.bottom - top > cut) end = Math.max(end, Math.ceil(edge.bottom - top));
+        }
       }
       if (end > cut) element.dataset.cut = String(end);
-      setClipped(element.scrollHeight > end + 1);
+      setClipped(scroll > end + 1);
     };
-    measure();
     // Its content grows under a fixed cut (a code block laid out late): watched as well.
+    // ResizeObserver delivers an initial observation after layout without forcing a sync reflow on scroll mount.
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);

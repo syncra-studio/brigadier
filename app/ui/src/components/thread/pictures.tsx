@@ -65,7 +65,6 @@ function useColumns() {
     const box = ref.current;
     if (!box) return;
     const measure = () => setColumns(box.clientWidth < NARROW ? 3 : 4);
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     return () => observer.disconnect();

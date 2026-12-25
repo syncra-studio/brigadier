@@ -8,14 +8,50 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 type FileStamp = Option<(SystemTime, u64)>;
 
-/// Full-precision modification stamp for `Marks`: the session folder, its PR files, and every
-/// claimed repository's `prs.json`.
-#[derive(Default, Clone, PartialEq, Eq)]
+/// Files in the session folder whose change updates `Marks`, `row.touched`, or wakes a session at
+/// rest. Writing `draft` or `focus.json` bumps the folder's mtime without changing any of these.
+const MARK_FILES: [&str; 19] = [
+    "title",
+    "pinned",
+    "placed",
+    "labels",
+    "seen",
+    "snoozed",
+    "archived",
+    "lifecycle.json",
+    core::session::FAILED,
+    "queue.json",
+    "worker.json",
+    "prs.json",
+    "pr-seen",
+    "pr-watch.json",
+    "overnight.json",
+    "tabs.json",
+    "session.json",
+    "owner.json",
+    "background",
+];
+const PRS_INDEX: usize = 11;
+const PR_SEEN_INDEX: usize = 12;
+
+/// Full-precision modification stamp for `Marks`: the session's mark files, `peers/out`, and every
+/// claimed repository's `prs.json`. `dir` caches the folder's mtime to skip re-stating `MARK_FILES`
+/// when the folder itself has not changed; equality ignores `dir` so `draft`/`focus.json` writes
+/// never wake a session at rest or bump `row.touched`.
+#[derive(Default, Clone, Eq)]
 pub(super) struct Stamp {
     dir: Option<SystemTime>,
-    prs: FileStamp,
-    pr_seen: FileStamp,
+    files: [FileStamp; MARK_FILES.len()],
+    peers_out: Option<SystemTime>,
     claims: Vec<(String, FileStamp)>,
+}
+
+impl PartialEq for Stamp {
+    fn eq(&self, other: &Self) -> bool {
+        self.files == other.files
+            && self.peers_out == other.peers_out
+            && self.claims == other.claims
+    }
 }
 
 fn file_stamp(path: &Path) -> FileStamp {
@@ -24,7 +60,17 @@ fn file_stamp(path: &Path) -> FileStamp {
 }
 
 impl Stamp {
-    pub(super) fn of(dir: &Path) -> Stamp {
+    pub(super) fn of(dir: &Path, prev: Option<&super::Entry>) -> Stamp {
+        let dir_at = fs::metadata(dir).and_then(|m| m.modified()).ok();
+        let files = match prev.and_then(|e| e.rest.as_ref()).map(|r| &r.1) {
+            Some(p) if p.dir == dir_at => {
+                let mut f = p.files;
+                f[PRS_INDEX] = file_stamp(&dir.join(MARK_FILES[PRS_INDEX]));
+                f[PR_SEEN_INDEX] = file_stamp(&dir.join(MARK_FILES[PR_SEEN_INDEX]));
+                f
+            }
+            _ => std::array::from_fn(|i| file_stamp(&dir.join(MARK_FILES[i]))),
+        };
         let claims = match fs::metadata(dir.join("repos")).is_ok_and(|m| m.is_dir()) {
             true => core::folder::claims(dir)
                 .into_iter()
@@ -33,9 +79,11 @@ impl Stamp {
             false => Vec::new(),
         };
         Stamp {
-            dir: fs::metadata(dir).and_then(|m| m.modified()).ok(),
-            prs: file_stamp(&dir.join("prs.json")),
-            pr_seen: file_stamp(&dir.join("pr-seen")),
+            dir: dir_at,
+            files,
+            peers_out: fs::metadata(dir.join("peers/out"))
+                .and_then(|m| m.modified())
+                .ok(),
             claims,
         }
     }
@@ -45,6 +93,21 @@ impl Stamp {
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as u64)
     }
+}
+
+/// Builds the rest key for `dir`, reusing `prev`'s file stamps when `dir`'s mtime is unchanged.
+pub(super) fn key(len: u64, dir: &Path, prev: Option<&super::Entry>) -> super::Key {
+    let at = |p: &str| fs::metadata(dir.join(p)).and_then(|m| m.modified()).ok();
+    (len, Stamp::of(dir, prev), at("peers/in"), at("results"))
+}
+
+/// Whether `e.rest` matches `key`, syncing its cached folder mtime when only ignored files changed.
+pub(super) fn same_rest(e: &mut super::Entry, key: &super::Key) -> bool {
+    let Some(rest) = e.rest.as_mut().filter(|r| **r == *key) else {
+        return false;
+    };
+    rest.1.dir = key.1.dir;
+    true
 }
 
 /// Whether archived session `e`, at rest, hasn't moved since its row was worked out, by four reads

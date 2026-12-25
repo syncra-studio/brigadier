@@ -74,10 +74,11 @@ export function CommandChips({ commands }: { commands: SlashCommand[] | null }) 
     if (byLabel.size === 0) return;
     return editor.registerNodeTransform(TextNode, (node) => {
       if (!node.isSimpleText()) return;
+      const text = node.getTextContent();
+      if (!text.includes("/")) return;
       const scan = $scanTo(node);
       if (!scan || scan.fenced || scan.skip) return;
       let { inCode, afterSpace } = scan;
-      const text = node.getTextContent();
       for (let at = 0; at < text.length; at++) {
         const letter = text[at]!;
         if (letter === "`") {
