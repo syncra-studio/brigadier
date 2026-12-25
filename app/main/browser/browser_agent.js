@@ -199,9 +199,12 @@
     if (!field && !editable) return null;
     if (op.isolated && wasPassword().has(element)) return "credentials";
     const auto = (element.getAttribute("autocomplete") || "").toLowerCase();
-    const beside = ["checkbox", "radio"].includes(element.type) ? "" : nearby(element);
-    const hint = [element.name, element.id, element.getAttribute("aria-label"), element.placeholder, element.labels?.[0]?.innerText, beside]
+    const own = [element.name, element.id, element.getAttribute("aria-label"), element.placeholder, element.labels?.[0]?.innerText]
       .join(" ").toLowerCase();
+    // The words beside it count only where they are its name: a heading or an error over a named field isn't about it.
+    const near = ["checkbox", "radio"].includes(element.type) ? "" : nearby(element).toLowerCase();
+    const beside = near && nameOf(element).toLowerCase() === near ? near : "";
+    const hint = `${own} ${beside}`;
     const password = () => {
       if (op.isolated) wasPassword().add(element);
       return "credentials";
@@ -214,7 +217,9 @@
         /card.?number|\bcc.?num|\bcvc\b|\bcvv\b|\bcsc\b|security code|expiry|expiration/.test(hint)) return "card";
     if (/\bone-time-code\b/.test(auto) ||
         /\botp\b|one.?time|verification code|2fa|two.?factor|auth(entication)? code/.test(hint)) return "oneTimeCode";
-    if (["", "text", "search"].includes(element.getAttribute("type") ?? "") && /pass(word|wd|phrase|code)|pwd/.test(hint)) return password();
+    // Beside it, only a label as "Password:": a saved password must never go in the name's box under "Wrong name or password".
+    if (["", "text", "search"].includes(element.getAttribute("type") ?? "") &&
+        (/pass(word|wd|phrase|code)|pwd/.test(own) || /^pass(word|phrase|code)\W*$/.test(beside))) return password();
     return null;
   };
 
