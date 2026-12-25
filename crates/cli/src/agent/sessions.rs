@@ -28,7 +28,7 @@ pub(super) fn sessions(
             let mut r = r.clone();
             saved.mark_row(&mut r);
             let dir = core::session_dir(data, str_of(&r, "id"));
-            r["updated"] = match crate::index::touched(&dir.join("log")) {
+            r["updated"] = match crate::index::mtime(&dir.join("log")) {
                 0 => Value::Null,
                 ms => ms.into(),
             };

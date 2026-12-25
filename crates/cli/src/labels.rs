@@ -2,7 +2,7 @@
 //! replaced under the session's lock, so two windows' changes at once both stick; adding or
 //! removing twice is a no-op. A label lives while some session has it: there's no list of its own.
 
-use crate::{arg, has, index, remove};
+use crate::{arg, has, index};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::fs;
@@ -28,14 +28,20 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let (off, had) = (has(args, "--off"), labels.iter().any(|l| l == name));
-    if off && had {
+    let changed = if off && had {
         labels.retain(|l| l != name);
+        true
     } else if !off && !had {
         labels.push(name.to_string());
-    }
-    match labels.is_empty() {
-        true => remove(&path)?,
-        false => core::write_atomic(&path, &serde_json::to_vec(&labels)?)?,
+        true
+    } else {
+        false
+    };
+    if changed {
+        match labels.is_empty() {
+            true => index::clear_mark(&dir, "labels")?,
+            false => core::write_atomic(&path, &serde_json::to_vec(&labels)?)?,
+        }
     }
     Ok(json!({"ok": true, "at": index::touched(&dir)}))
 }
