@@ -28,21 +28,27 @@ pub fn parse_safari_zip_bytes(data: &[u8]) -> Result<SafariArchive, Error> {
         }
         if lower.ends_with("history.json") {
             if let Ok(text) = std::str::from_utf8(&content) {
-                archive.history.extend(parse_safari_history_json(text));
+                archive
+                    .history
+                    .items
+                    .extend(parse_safari_history_json(text));
             }
         } else if lower.ends_with("bookmarks.html") {
             if let Ok(text) = std::str::from_utf8(&content) {
-                archive.bookmarks.extend(parse_bookmarks_html(text));
+                archive.bookmarks.items.extend(parse_bookmarks_html(text));
             }
         } else if lower.ends_with(".csv") && lower.contains("password") {
             if let Ok(text) = std::str::from_utf8(&content) {
-                archive.logins.extend(parse_passwords_csv(text));
+                archive.logins.items.extend(parse_passwords_csv(text));
             }
         } else if lower.ends_with(".json")
             && lower.contains("password")
             && let Ok(text) = std::str::from_utf8(&content)
         {
-            archive.logins.extend(parse_credential_exchange_json(text));
+            archive
+                .logins
+                .items
+                .extend(parse_credential_exchange_json(text));
         }
     }
     Ok(archive)
