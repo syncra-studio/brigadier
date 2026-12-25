@@ -292,6 +292,44 @@ pub fn remove_tree(path: &Path) -> io::Result<()> {
     trash::remove_tree_resilient(path)
 }
 
+/// Trades the two paths' places in one step: at no moment is either missing.
+#[cfg(target_os = "macos")]
+pub fn swap(a: &Path, b: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+    let (a, b) = (c(a)?, c(b)?);
+    match unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Where `dir` keeps the folder `name`, whose files nobody searches for: on macOS `<name>.noindex`,
+/// the only name Spotlight skips, or an older session's own `name` until `unindex` moves it.
+pub fn unindexed(dir: &Path, name: &str) -> std::path::PathBuf {
+    let old = dir.join(name);
+    match cfg!(target_os = "macos") && (old.is_symlink() || !old.exists()) {
+        true => dir.join(format!("{name}.noindex")),
+        false => old,
+    }
+}
+
+/// `unindexed`, an older session's folder moved there first, as its agent starts: in one step with
+/// the link that takes its place, so what still runs in it, or names a file by its old path, finds it.
+pub fn unindex(dir: &Path, name: &str) -> std::path::PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        let (old, new) = (dir.join(name), dir.join(format!("{name}.noindex")));
+        if old.is_dir() && !old.is_symlink() {
+            let _ = std::os::unix::fs::symlink(format!("{name}.noindex"), &new);
+            if new.is_symlink() && swap(&old, &new).is_err() {
+                let _ = std::fs::remove_file(&new);
+            }
+        }
+    }
+    unindexed(dir, name)
+}
+
 /// Makes `link` a directory junction to `target`, which needs no privilege, as a symlink does
 /// without Developer Mode. `target` is made absolute; `link` must not exist yet.
 #[cfg(windows)]

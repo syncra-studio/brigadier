@@ -390,6 +390,7 @@ pub(crate) fn env(spec: &Spec) -> Option<(String, Vec<(String, String)>)> {
     let token = grant(spec)?;
     let me = std::env::current_exe().ok()?;
     let data = crate::data_of(spec).display().to_string();
+    crate::os::unindex(&spec.dir, "tmp");
     let temp = crate::background::temp(&spec.dir).display().to_string();
     // Windows' own programs read TEMP and TMP: the same folder, so their files go with the session.
     #[cfg(windows)]

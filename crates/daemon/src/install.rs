@@ -368,16 +368,11 @@ fn stage_launcher(bin: &Path) -> io::Result<Option<PathBuf>> {
 /// Puts the copy at its path by one rename, so it is there whole or not at all.
 #[cfg(target_os = "macos")]
 fn swap_launcher(bin: &Path, stage: &Path) -> io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
     let app = bin.join("Brigadier.app");
     if !app.exists() {
         return fs::rename(stage, &app);
     }
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
-    let (a, b) = (c(stage)?, c(&app)?);
-    if unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
+    brigadier_core::os::swap(stage, &app)?;
     let _ = fs::remove_dir_all(stage);
     Ok(())
 }

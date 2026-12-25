@@ -20,7 +20,7 @@ const AT_ONCE: usize = 8;
 /// Live chats' finished workers' build files, and what archived chats left.
 const BUILD: &str = "build";
 const LEFT: &str = "left";
-const BROWSER: &[&str] = &["browser", "chromium"];
+const BROWSER: &[&str] = &["browser", "chromium", "chromium.noindex"];
 /// Brigadier's own programs and installed integrations, with nothing to free automatically.
 const PROGRAMS: [&str; 2] = ["bin", "mods"];
 /// In a kind's total but no session's, which can't be ids: the rest of the data folder, and files

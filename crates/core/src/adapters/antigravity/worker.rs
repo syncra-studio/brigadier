@@ -27,7 +27,7 @@ pub fn run_flags(spec: &Spec, resume: Option<&str>) -> Result<Vec<String>, Strin
 /// every write in a fenced folder, and allows none by rule, so the worker guard judges each.
 fn worker_home(spec: &Spec, fences: &[PathBuf], resume: Option<&str>) -> Result<PathBuf, String> {
     let from = cli_home(spec, ".gemini", "");
-    let home = spec.dir.join("antigravity");
+    let home = crate::os::unindex(&spec.dir, "antigravity");
     let app = home.join("antigravity-acp");
     std::fs::create_dir_all(&app)
         .map_err(|e| format!("Antigravity worker couldn't create {}: {e}", app.display()))?;
