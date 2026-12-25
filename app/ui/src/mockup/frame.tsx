@@ -7,7 +7,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { daemonRun } from "../session/composer";
 import { KeptHold } from "../thread/kept";
-import { heightOf, leavePage, openPage, type Page, pressed, settle, stateOf } from "./bridge";
+import { heightOf, leavePage, openPage, type Page, post, pressed, settle, stateOf } from "./bridge";
 
 type LiveDesignProps = {
   session: string;
@@ -64,9 +64,8 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   // Used in its other place since (the chat's card, side by side): it starts again from there as it comes in view.
   const seen = useEffectEvent((entries: IntersectionObserverEntry[]) => entries.at(-1)!.isIntersecting && stateOf(id) !== page.current?.state && onAgain());
   const hear = useEffectEvent((message: PageMessage) => {
-    const { el, canvas } = page.current!;
+    const { el } = page.current!;
     if (message.type === "ready") {
-      if (canvas) el.contentWindow?.postMessage({ mockup: 1, type: "canvas" }, "*");
       setReady(true);
       setBroken(false);
     }
@@ -93,6 +92,10 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     view.observe(here.el);
     return () => (clearTimeout(late), view.disconnect(), (page.current = null), leavePage(here));
   }, [id, address, offline]);
+  // Played, its keys are its own.
+  useEffect(() => {
+    if (ready && page.current?.canvas) post(page.current.el, { type: "canvas", on: !playing });
+  }, [ready, playing, id, address, offline]);
   // Its page has its own size again: time for it to say so.
   useEffect(() => {
     if (playing) return;

@@ -251,7 +251,7 @@ const helper = (pin: string) => String.raw`(() => {
   addEventListener("message", ({ data }) => {
     if (typeof data === "string") try { data = JSON.parse(data); } catch { return; }
     if (data?.mockup !== 1) return;
-    if (data.type === "canvas") canvas = true;
+    if (data.type === "canvas") canvas = data.on;
     if (data.type === "pins") pins(data.pins ?? []);
     else if (data.type === "spot") say({ type: "at", x: data.x, y: data.y, under: under(data.x, data.y) });
   });

@@ -90,7 +90,7 @@ export type Page = {
   over?: number;
 };
 const pages = new Set<Page>();
-const post = (el: HTMLIFrameElement, message: AppMessage) => el.contentWindow?.postMessage({ mockup: 1, ...message }, "*");
+export const post = (el: HTMLIFrameElement, message: AppMessage) => el.contentWindow?.postMessage({ mockup: 1, ...message }, "*");
 
 /** The message, once it's small enough and well formed; the page may send anything. */
 function read(data: unknown): PageMessage | null {
