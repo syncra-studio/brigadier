@@ -246,7 +246,7 @@ export function Sheets({ id: lead, onOpen }: { id: string; onOpen: (id: string, 
     case "attachment":
       return inTabs(open.fromTabs, <AttachmentSheet owner={id} file={open.file} onClose={close} />);
     case "board":
-      return inTabs(open.fromTabs, <BoardSheet id={id} feature={open.feature} onClose={close} />);
+      return inTabs(open.fromTabs, <BoardSheet id={id} feature={open.feature} round={open.round} onClose={close} />);
     case "menu":
     case "rewinds":
       return <SessionMenu key={open.kind} id={id} rewinds={open.kind === "rewinds"} />;

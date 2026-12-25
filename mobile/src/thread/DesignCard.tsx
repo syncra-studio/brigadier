@@ -5,7 +5,7 @@ import { AccessibilityInfo, Alert, Pressable, ScrollView, type ScrollViewInstanc
 import Animated from "react-native-reanimated";
 import { type BuildSays, buildOf, features, goneWords } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
-import { type Board, type BoardDesign, type BoardScreen, isDraft, shownOf } from "../../../app/shared/mockup";
+import { type Board, type BoardDesign, type BoardScreen, isDraft, isDrawn, roundOfDesign, shownOf } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Plus } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
@@ -133,7 +133,7 @@ function Drawn({ zoom, board, design, size, rounded, live, shown, commenting, pa
     <View style={[s.design, scaled, rounded && s.rounded]}>
       {live ? (
         <View style={[size, { transformOrigin: "top left", transform: [{ scale: zoom }] }]}>
-          <LiveDesign key={size.width} width={size.width} zoom={zoom} id={designKey(mac, id, board.id ?? 0, design.name)} design={design} shown={shown} page={page} onSide={setSide} />
+          <LiveDesign key={size.width} width={size.width} zoom={zoom} id={designKey(mac, id, board.id ?? 0, design.name, roundOfDesign(board, design))} design={design} shown={shown} page={page} onSide={setSide} />
         </View>
       ) : null}
       <Pins pins={pins} next={next} size={scaled} page={{ x: wide.x * zoom, width: wide.width * zoom }} commenting={commenting} onUnder={({ x, y }) => under(page.current, x * wide.width, y * size.height)} onAdd={(...said) => void add(...said)} onRemove={(chip) => chips.drop(id, [chip])} />
@@ -209,7 +209,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const still = useStill();
   const heights = useHeights();
   const showing = useShowing(set);
-  const at = shownOf(designs, showing, !!board.stage);
+  const at = shownOf(designs, showing, isDrawn(board, roundOfDesign(board, designs[0]!)));
   const design = designs[at]!;
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   const [room, setRoom] = useState(screenWidth - 2 * space(4));

@@ -23,8 +23,8 @@ export const rowAt = new Map<string, number>();
 /** What a page keeps for itself, given back as its window's name, while the app runs. */
 const states = new Map<string, string>();
 
-/** A design by its name in its set, so one drawn again keeps what was filled in. */
-export const designKey = (mac: string, session: string, feature: number, name: string) => [mac, session, feature, name].join("\n");
+/** A design by its name in its round, so one drawn again keeps what was filled in. */
+export const designKey = (mac: string, session: string, feature: number, name: string, round: number) => [mac, session, feature, name, round].join("\n");
 export const stateOf = (key: string) => states.get(key) ?? "";
 export const useHeights = () => useSyncExternalStore(heights.subscribe, heights.get);
 export const useShowing = (set: string) => useSyncExternalStore(showing.subscribe, () => showing.get().get(set));
