@@ -19,9 +19,10 @@ import { Primary } from "./vault-modals";
 const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
 
 /** Left behind with nothing lost, so the kind still reads as whole. */
-const HARMLESS = new Set(["expired", "partitioned", "duplicate"]);
+const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password"]);
+const harmless = (kind: ImportKind, why: string) => HARMLESS.has(why) || (why === "not_web" && kind !== "passwords");
 /** A whole kind's failure that trying again can't change. */
-const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported"]);
+const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported", "walled"]);
 
 /** How many of a kind stayed behind, why, and what to do about it. */
 function leftLine(kind: ImportKind, why: string | null, count: number, browser: string): string {
@@ -46,7 +47,34 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
       return `${some} didn't fit Brigadier's browser. ${todo(browser)}`;
     case "invalid":
     case "malformed":
+    case "damaged":
       return `${some} had damaged or missing parts. ${todo(browser)}`;
+    case "not_web":
+      return kind === "passwords"
+        ? `${some} saved for an app, not a website, stayed in ${browser}. ${todo(browser)}`
+        : `${some} pointed to something inside ${browser} or on this computer, not a website. Nothing to do.`;
+    case "hidden":
+      return `${some} only passed by on the way to another page. Nothing to do.`;
+    case "deleted":
+      return `${some} sat in ${browser}'s trash. Nothing to do.`;
+    case "never_saved":
+      return `${counted(count, "site", "sites")} you told ${browser} never to save a password for. Nothing to do.`;
+    case "no_password":
+      return `${counted(count, "entry", "entries")} had no password in it. Nothing to do.`;
+    case "no_site":
+      return `${some} had no website with it. ${todo(browser)}`;
+    case "kept_yours":
+      return `${some} differed from what's already here, and yours here stayed. If one doesn't work, use the one in ${browser}.`;
+    case "container":
+      return `${some} belonged to a container in ${browser}, which Brigadier doesn't have. ${todo(browser)}`;
+    case "note_unreadable":
+      return `${counted(count, "note", "notes")} kept with a password couldn't be opened. The password itself came over.`;
+    case "in_use":
+      return `${some} couldn't be read while ${browser} was using it. Quit ${browser} and import again to bring it.`;
+    case "no_access":
+      return `${some} couldn't be read, because this computer keeps it from Brigadier. ${todo(browser)}`;
+    case "newer_format":
+      return `${some} came from a newer ${browser} than Brigadier's browser can read. ${todo(browser)}`;
     case "too_old":
     case "over_limit":
       return `${some} went past what Brigadier keeps. ${todo(browser)}`;
@@ -68,6 +96,8 @@ function errorLine(kind: ImportKind, error: string, browser: string, rest: boole
     case "locked_to_browser":
     case "no_keyring":
       return `${browser} locks these with a key Brigadier can't get. ${todo(browser)}`;
+    case "walled":
+      return "This test copy of Brigadier never asks for the key to these. Import them in the real app.";
     case "keyring_locked":
       return `The key ${browser} locks these with is in your computer's keyring. Unlock the keyring, then try again.`;
     case "sign_ins_kept":
@@ -113,8 +143,8 @@ function kindView({ kind, found, added, already, left, error }: ImportedKind, br
       : error || found > 0
         ? "None came over"
         : "None to bring";
-  if (here === 0) return { mark: error || reasons.some(({ why }) => !HARMLESS.has(why)) || unexplained > 0 ? "no" : "none", summary, lines };
-  const whole = !error && !restart && unexplained <= 0 && reasons.every(({ why }) => HARMLESS.has(why));
+  if (here === 0) return { mark: error || reasons.some(({ why }) => !harmless(kind, why)) || unexplained > 0 ? "no" : "none", summary, lines };
+  const whole = !error && !restart && unexplained <= 0 && reasons.every(({ why }) => harmless(kind, why));
   return { mark: whole ? "yes" : "part", summary, lines };
 }
 

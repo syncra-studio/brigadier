@@ -288,6 +288,11 @@ export function BrowserImportFlowDialog({
                   ))}
                 </SettingsCard>
               )}
+              {flow.source.open && picked("cookies") && (
+                <p data-slot="import-open" className="px-1 text-xs text-quiet-foreground">
+                  Quit {flow.source.name} first to bring its newest sign-ins too.
+                </p>
+              )}
               {picked("cookies") && (
                 <p className="px-1 text-xs text-quiet-foreground">Google sign-ins stay in {flow.source.name}, so you stay signed in there. Sign in to Google once here.</p>
               )}
@@ -303,10 +308,8 @@ export function BrowserImportFlowDialog({
               )}
               {!zip && flow.source.profiles.length > 1 && (
                 <div className="flex items-center justify-between gap-4 ps-1 text-xs text-quiet-foreground">
-                  <span className="min-w-0">
-                    {WIN ? `Quit ${flow.source.name} first if it's open.` : `${flow.source.name} can stay open while importing.`}
-                  </span>
-                  <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setFlow({ step: "choose", source: flow.source })}>
+                  {WIN && <span className="min-w-0">Quit {flow.source.name} first if it's open.</span>}
+                  <Button variant="ghost" size="sm" className="ms-auto shrink-0" onClick={() => setFlow({ step: "choose", source: flow.source })}>
                     Choose profiles…
                   </Button>
                 </div>
