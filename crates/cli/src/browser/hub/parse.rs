@@ -12,7 +12,7 @@ pub(super) struct Words<'a> {
     pub(super) flags: HashSet<&'a str>,
 }
 
-const VALUES: [&str; 24] = [
+const VALUES: [&str; 25] = [
     "--tab",
     "--go",
     "--since",

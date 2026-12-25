@@ -214,7 +214,7 @@ pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, result: Value)
                             | "wait"
                     )
                 );
-            let mut text = page::text(me, &tab, w, &result["page"], whole);
+            let mut text = page::text(me, &tab, w, &result, whole);
             // A card for the page it left goes [D518].
             super::cards::moved(&tab, &result["page"]);
             if stopped {
@@ -311,11 +311,12 @@ pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, result: Value)
         .map(|from| json!({"from": from, "to": op["path"]}));
     let mut reply = match w.flags.contains("--json") {
         true => {
+            let stopped = result["stopped"] == true;
             let mut r = result;
             if let Some(o) = r.as_object_mut() {
                 o.remove("png");
                 o.remove("pdf");
-                if let Some(page) = o.get_mut("page") {
+                if let Some(page) = o.get_mut("page").filter(|_| !stopped) {
                     page["text"] = page::bounded(w, page).into();
                 }
                 if let Some(path) = file {

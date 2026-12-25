@@ -272,7 +272,8 @@ pub(super) fn bounded(w: &Words, page: &Value) -> String {
 
 /// A read page as the agent gets it: whole the first time and after a new page, or what of it is on
 /// screen if it's long; else what changed, and what came on screen that it wasn't given yet.
-pub(super) fn text(me: &str, tab: &str, w: &Words, page: &Value, whole: bool) -> String {
+pub(super) fn text(me: &str, tab: &str, w: &Words, result: &Value, whole: bool) -> String {
+    let page = &result["page"];
     let s = |k: &str| page[k].as_str().unwrap_or("").trim().to_string();
     let title = Some(s("title"))
         .filter(|t| !t.is_empty())
@@ -283,6 +284,10 @@ pub(super) fn text(me: &str, tab: &str, w: &Words, page: &Value, whole: bool) ->
         ""
     };
     let head = format!("{tab} · {title} — {}{loading}", s("url"));
+    // The words of a stop for the user aren't the page: never searched or cut.
+    if result["stopped"] == true {
+        return format!("{head}\n\n{}", s("text"));
+    }
     // A search or one control says nothing of the rest: the next changes are still since the last read.
     if w.action == "find" || (w.action == "snapshot" && w.values.contains_key("--ref")) {
         return format!("{head}\n\n{}", bounded(w, page));
@@ -316,7 +321,12 @@ pub(super) fn text(me: &str, tab: &str, w: &Words, page: &Value, whole: bool) ->
         ),
         _ => shown(&new, &on, false),
     };
-    format!("{head}\n\n{text}{own}")
+    // Ahead of the page, so a run's step passes it on (batch.rs).
+    let own = match own.trim() {
+        "" => String::new(),
+        own => format!("{own}\n"),
+    };
+    format!("{own}{head}\n\n{text}")
 }
 
 /// The lines agent `me` was given of `tab`'s last read.
@@ -354,7 +364,8 @@ pub(in super::super) fn since(
         _ => inside,
     };
     let had = now(had.start, start)..now(had.end, new.len() - end);
-    let near = mid.saturating_sub(NEAR)..(mid + NEAR).min(new.len());
+    // Never past the lines to show: long ones fill that before `NEAR` of them.
+    let near = mid.saturating_sub(NEAR).max(on.start)..(mid + NEAR).min(on.end);
     let mut given = had.clone();
     if near.start < had.start || near.end > had.end {
         // Only what it wasn't given yet, on the side the page moved to.
