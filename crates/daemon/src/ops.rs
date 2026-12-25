@@ -138,6 +138,7 @@ pub(super) fn serve(
     // The same for each terminal this connection streams, by its id, and the bytes of it the app has
     // drawn: every open terminal tab streams at once [D315].
     let terms: term::Streams = Arc::default();
+    let window: Arc<super::pace::Window> = Arc::default();
     // The same for the checkout this connection watches.
     let gitting = Arc::new(AtomicU64::new(0));
     // The thread this connection watches, by session, for its older pages.
@@ -164,7 +165,11 @@ pub(super) fn serve(
             continue;
         }
         match req["op"].as_str().unwrap_or("") {
-            "subscribe" => lists::subscribe(&mut lock(state), conn, &out, re, &req),
+            "subscribe" => {
+                window.says(&req);
+                lists::subscribe(&mut lock(state), conn, &out, &window, re, &req)
+            }
+            "pace" => window.changed(re, &req, &out),
             "thread_unwatch" => {
                 let (watching, shown) = match req["side"] == true {
                     true => (&side, &side_shown),
@@ -193,6 +198,7 @@ pub(super) fn serve(
                 };
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 let (watching, shown, store) = (watching.clone(), shown.clone(), store.clone());
+                let window = window.clone();
                 thread::spawn(move || {
                     watch::watch(
                         &data,
@@ -205,6 +211,7 @@ pub(super) fn serve(
                         &watching,
                         &shown,
                         &store,
+                        &window,
                     )
                 });
             }

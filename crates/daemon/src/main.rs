@@ -68,6 +68,7 @@ mod lists;
 mod logging;
 mod ops;
 mod ops_run;
+mod pace;
 mod prs;
 mod remote;
 mod replace;
@@ -93,6 +94,7 @@ struct Sub {
     waiting: Option<(Value, Option<String>)>,
     /// Takes a list with sessions not folded yet.
     partial: bool,
+    window: Arc<pace::Window>,
 }
 
 #[derive(Default)]
