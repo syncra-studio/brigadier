@@ -28,6 +28,8 @@ export const DrawingView = requireNativeViewManager("Drawing") as ComponentType<
     onSide?: (event: { nativeEvent: { x: number; width: number } }) => void;
     /** A `whole` one was pulled down from its top. */
     onPull?: () => void;
+    /** A `whole` one's page has painted here, each time it comes to be the one `shown`. */
+    onPainted?: () => void;
     /** It never started, or iOS keeps ending it. */
     onSilent: () => void;
   }
