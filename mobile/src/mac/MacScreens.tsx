@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore }
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
+import { FIRST_SPACE } from "../../../app/shared/spaces";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
 import { Archive, ChevronDown } from "../../../app/ui/src/icons";
 import { activeSpace } from "../lists/ground";
@@ -213,9 +214,9 @@ function ListTitle({ named }: { named: string }) {
   });
   const computerCount = useSyncExternalStore(computers.subscribe, () => Object.keys(computers.get()).length);
   const at = spaceKey.indexOf(":");
-  const base = picked ?? (spaceKey.slice(at + 1) === "main" ? { id: "main", name: "Default", colour: 4, intensity: 100 } : null);
+  const base = picked ?? (spaceKey.slice(at + 1) === "main" ? FIRST_SPACE : null);
   const resolved = at > 0 && base ? { ...base, mac: spaceKey.slice(0, at) } : null;
-  const look = resolved ?? { name: "Default", colour: 4 };
+  const look = resolved ?? FIRST_SPACE;
   const label = look.name;
   const showComputer = computerCount > 1 && named && named !== label;
   // Keep a single stable <Pressable><Glass> tree so switching spaces never unmounts or rebuilds iOS Liquid Glass.

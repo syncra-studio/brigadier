@@ -8,6 +8,7 @@ import { begun, listedIn, needsYou } from "../../../app/shared/rows";
 import { answering } from "../../../app/shared/cards-state";
 import { closed, deleteAsk, laidOver } from "../../../app/shared/session/actions";
 import { answeredRow } from "../../../app/shared/sidebar";
+import { FIRST_SPACE } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat } from "../../../app/ui/src/icons";
@@ -404,7 +405,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.ground }}>
-      <SpaceGroundPager slides={spaceList} progress={progress} />
+      <SpaceGroundPager slides={spaceList.length ? spaceList : [{ ...FIRST_SPACE, mac: "" }]} progress={progress} />
       {needle ? (
         renderSlideList(currentKey, selectedSpace)
       ) : (

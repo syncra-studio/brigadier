@@ -30,6 +30,9 @@ export type Space = {
   hidden_live?: Live["kind"][];
 };
 
+/** The first run's space as Rust makes it (core's `main_space`), standing in until a computer's own are known. */
+export const FIRST_SPACE: Space = { id: "main", name: "Default", icon: "emoji:🏠" };
+
 /**
  * A folder of chats. `project`: the one project whose chats it takes, null: any of its space's. `parent`: the folder it
  * is inside, null at the top of its space. `place` sorts it among the folders and chats beside it (a key as a row's

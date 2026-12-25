@@ -8,7 +8,7 @@ import { rankRuns } from "../../../app/shared/live-folders";
 import { SCHEDULE_WORDS } from "../../../app/shared/scheduled";
 import { archivedOf, deleting } from "../../../app/shared/session/actions";
 import { type FolderEntry, type Laid, lay, placing, SECTIONS, type Slide, spaceSlides } from "../../../app/shared/sidebar";
-import type { Space } from "../../../app/shared/spaces";
+import { FIRST_SPACE, type Space } from "../../../app/shared/spaces";
 import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, shown } from "../mac/mac";
 import type { ArchiveFilter } from "./actions";
 import { autoAt, keptAt, type ListedPull, type LiveMark, type LiveReads, type PullsAt, troubled } from "./LiveFolders";
@@ -74,7 +74,7 @@ export type LayoutParams = {
   ready: boolean;
 };
 
-const FALLBACK_SPACE = (mac: string): ListedSpace => ({ id: "main", name: "Default", mac, colour: 4, intensity: 100 });
+const FALLBACK_SPACE = (mac: string): ListedSpace => ({ ...FIRST_SPACE, mac });
 /** A chat as the slides list it: live, not being deleted. */
 const listed = (row: Listed) => shown(row) && !deleting(row);
 const within = (row: Listed) => row.within ?? null;

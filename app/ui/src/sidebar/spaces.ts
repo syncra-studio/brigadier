@@ -7,7 +7,7 @@ import { setSpaceHere, spaceHere } from "./here";
 import { deleteTarget, nextProjectTint, placing } from "../../../shared/sidebar";
 import { type LivePull, PULL_PREFS } from "../../../shared/live-folders";
 import { pullCommands } from "../../../shared/live-pulls";
-import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
+import { FIRST_SPACE, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -35,7 +35,7 @@ export const change = (args: string[], what: SpaceChange, failed: string): Promi
   );
 
 /** A daemon from before spaces: everything in one Default. */
-const ONE: Space[] = [{ id: "main", name: "Default" }];
+const ONE: Space[] = [FIRST_SPACE];
 const NONE: Folder[] = [];
 const NO_PREFS: Record<string, PullFolderPrefs> = {};
 

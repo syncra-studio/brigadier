@@ -6,7 +6,7 @@ import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedSt
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { store } from "../../../app/shared/store";
 import { tintOf } from "../../../app/shared/sidebar";
-import type { Space } from "../../../app/shared/spaces";
+import { FIRST_SPACE, type Space } from "../../../app/shared/spaces";
 import { computers, type ListedSpace } from "../mac/mac";
 import { color } from "../theme";
 
@@ -155,7 +155,7 @@ export function useActiveSpace(): Tinted {
     return computers.get()[mk]?.spaces?.find((s) => s.id === sid) ?? null;
   });
   // "main" is the space a computer starts with, so it stands in while none is known.
-  return found ?? (!key || key.endsWith(":main") ? { name: "Default", colour: 4, intensity: 100 } : null);
+  return found ?? (!key || key.endsWith(":main") ? FIRST_SPACE : null);
 }
 
 /**
