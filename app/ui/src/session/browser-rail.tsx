@@ -4,7 +4,7 @@ import { Globe, HandRaised } from "../icons";
 import { shownAddress } from "../browser/address";
 import { stopDriving, takeOver, useAgentDoing, useAgentHoldsAny } from "../browser/overlay";
 import { useBrowserPage } from "../browser/pages";
-import { handBack, type SignInStop, useAgentPause } from "../browser/pause";
+import { handBack, pauseNoteOf, type SignInStop, useAgentPause } from "../browser/pause";
 import { useDriverName } from "../browser/tab-icon";
 import { selectTab, type Tab, useTabs } from "../shell/tab-store";
 import { WAITING_FOR_YOU } from "../../../shared/cards";
@@ -65,7 +65,7 @@ function WaitingTab({ session, tab, reason, devtools, asked }: { session: string
           <span className="font-medium text-foreground">{driver}</span> waits in {site}: {reason}
         </span>
         {!devtools && (
-          <Button size="xs" variant="ghost" onClick={() => handBack(tab.id, true)}>
+          <Button size="xs" variant="ghost" onClick={() => handBack(tab.id, true, undefined, pauseNoteOf(tab.id))}>
             {asked ? "Hand back" : "Continue"}
           </Button>
         )}

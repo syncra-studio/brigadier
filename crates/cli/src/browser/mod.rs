@@ -18,7 +18,7 @@ use std::path::Path;
 use std::{fs, io};
 use store::Store;
 
-pub(crate) use hub::{HELP, answered, check, context::on_screen, drivable, ours, who};
+pub(crate) use hub::{HELP, answered, check, context::on_screen, drivable, handoff, ours, who};
 pub use hub::{
     agent, gone, leave, page, paused, rewound, row_seen, screen, turn_ended, unless_acting,
 };

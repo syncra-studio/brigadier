@@ -21,7 +21,7 @@ import { useDriverDone, useDriverName } from "./tab-icon";
 import { useNewTabKeyboard } from "./new-tab-keyboard";
 import { BrowserOptions } from "./options";
 import { PeekProfileButton, ProfileButton } from "./profile-button";
-import { AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing } from "./toolbar-parts";
+import { AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing, TabApprovals } from "./toolbar-parts";
 import { BrowserDevFrame } from "./devtools";
 import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
@@ -340,6 +340,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
         {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
         {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
         {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}
+        {active && !peek && driver !== null && <TabApprovals owner={owner} id={id} />}
         <PageBanners id={id} onReload={() => (ready ? act("reload") : openAt(page?.url || initialUrl || "about:blank"))} />
         <PrAccessBanner id={id} owner={owner} {...(peek && { peek: true, account: peek.account, currentProfile: tab.profile, onSwitchProfile: peek.onSwitchProfile, onBeforeImport: peek.onLeave })} />
         <BrowserPickBar id={id} owner={owner} />

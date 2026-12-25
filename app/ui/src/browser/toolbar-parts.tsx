@@ -6,10 +6,11 @@ import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
-import { Kbd } from "../components/kbd";
 import { MAC } from "../device/menus";
 import { pressOf } from "../shortcuts";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Chat, ChevronDown, ChevronUp, Globe, Reload, Search, Sparkle, Spinner, X } from "../icons";
+import { daemonRun } from "../session/composer";
+import { answeringSource, SessionApprovals, useDecisions } from "../session/decisions";
 import { HOME_DRAFT } from "../session/draft";
 import { findInPage, findLabel, useBrowserFind } from "./find";
 import { selectTab, type Tab } from "../shell/tab-store";
@@ -19,6 +20,7 @@ import { handBack, pauseNoteOf, setPauseNote, type SignInStop, useAgentPause } f
 import { dismissBlocked, useBrowserPage } from "./pages";
 import { dismissSignInRejected, useSignInRejected } from "./sign-in";
 import { stopDriving, takeOver, useAgentLit, useAgentPillSlot } from "./overlay";
+import { tabOf } from "./windows";
 
 /** The address bar's Copy link, for the page's `url`, and Open in external browser, for `outside`; at rest they show on hover. */
 export function AddressLinks({ url, outside, resting }: { url: string; outside: string | null; resting: boolean }) {
@@ -205,7 +207,7 @@ export function PageBanners({ id, onReload }: { id: string; onReload: () => void
 }
 
 /**
- * The floating glass pill at the page's top while an agent holds tab `id`: who works here, Take over, and Stop.
+ * The floating glass pill at the page's bottom while an agent holds tab `id`: who works here, Take over, and Stop.
  * Its words never change, so it sits still; the agent's cursor names each action. The user's click on the shielded
  * page focuses and gently nudges Take over [D779 D902].
  * Drawn in the app's agent layer (overlay.ts) over any site (theme.css's .brigadier-agent-pill).
@@ -237,6 +239,18 @@ export function AgentPill({ id, driver }: { id: string; driver: string }) {
       </button>
     </div>,
     slot,
+  );
+}
+
+/** The approvals of steps on tab `id`, over the page the user watches: the chat's own cards, so its words, choices and answer. */
+export function TabApprovals({ owner, id }: { owner: string; id: string }) {
+  const waiting = useDecisions(owner, answeringSource);
+  const approvals = waiting.approvals.filter((each) => each.tab && tabOf(each.tab) === id);
+  if (approvals.length === 0) return null;
+  return (
+    <div data-slot="browser-approvals" className="shrink-0 border-b border-border p-2">
+      <SessionApprovals id={owner} run={daemonRun} waiting={{ ...waiting, approvals }} onEsc={() => false} />
+    </div>
   );
 }
 
@@ -307,7 +321,6 @@ export function PausedBanner({ owner, id, driver }: { owner: string; id: string;
       )}
       <Button size="sm" disabled={devtoolsOpen} onClick={back}>
         {stop && !devtoolsOpen ? "Done, hand it back" : "Continue"}
-        {!devtoolsOpen && <Kbd variant="chip" aria-hidden>↵</Kbd>}
       </Button>
       <Button size="sm" variant="ghost" onClick={() => selectTab(owner, "chat")}>
         Back to chat

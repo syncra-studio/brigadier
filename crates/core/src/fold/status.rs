@@ -278,6 +278,9 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
                 false => ("approval", format!("ask:{id}"), ask_text(ask)),
             }
         }
+        // A tab its agent asked them to help in, mid-turn too. A failed turn still says so.
+        "idle" | "idle_jobs" if !fold.handoffs.is_empty() => fold.tab_notice()?,
+        _ if turn.is_some() && !fold.handoffs.is_empty() => fold.tab_notice()?,
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.
         _ if turn.is_some() || fold.finished == 0 || fold.last.is_none() => return None,
         // A quiet turn's end is no news [D119]; a summary's tells the done turn it served, once [D92].

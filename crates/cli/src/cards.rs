@@ -57,6 +57,12 @@ fn withdraw(data: &Path, id: &str) {
     let left: Vec<_> = asked.filter(|(c, r)| outlives(r) && !ours(c)).collect();
     // Its host may have gone meanwhile: it writes what's withdrawn.
     let host = || core::load(data, id).and_then(|spec| owner::ensure(data, &spec));
+    // A tab handed to the user in a window the daemon before it knew.
+    let lost = (f.handoffs.keys()).filter(|tab| !crate::browser::handoff::waits(tab));
+    for tab in lost {
+        let item = json!({"kind": "browser_handoff_done", "tab": tab, "status": "ended"});
+        crate::browser::handoff::tell(data, id, item);
+    }
     if left.is_empty() || host().is_err() {
         return;
     }

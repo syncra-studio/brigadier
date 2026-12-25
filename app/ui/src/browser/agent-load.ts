@@ -2,6 +2,7 @@
 import { agentQuiet, agentRequests } from "./hands";
 import { agentPage } from "./layer";
 import { browserPage } from "./pages";
+import { isPaused } from "./pause";
 import { isWindow, tabOf, windowOf } from "./windows";
 
 /** How long a page load may take before the agent hears the page as it is then. */
@@ -13,8 +14,6 @@ const DELAYED_START_MS = 325;
 const REQUEST_MS = 5000;
 const QUIET_MS = 1000;
 
-/** Whether the user is typing in an input of the app, which a tab coming to the front would interrupt. */
-export const typing = (focused = document.activeElement) => focused instanceof HTMLElement && (focused.tagName === "INPUT" || focused.tagName === "TEXTAREA" || focused.isContentEditable);
 export const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** What's loaded in a tab, or in a window its page opened. */
@@ -23,9 +22,10 @@ export const shownPage = (id: string): { url: string; title: string; loading: bo
   return opened ? { ...opened, ready: true } : browserPage(id);
 };
 
-/** Waits for the tab's page to finish loading, `LOAD_WAIT_MS` at most. */
+/** Waits for the tab's page to finish loading, `LOAD_WAIT_MS` at most; the user taking the tab over ends it at once. */
 export async function loaded(tab: string, deadline = Date.now() + LOAD_WAIT_MS): Promise<void> {
-  while (Date.now() < deadline) {
+  const users = isPaused(tabOf(tab));
+  while (Date.now() < deadline && (users || !isPaused(tabOf(tab)))) {
     const shown = shownPage(tab);
     if (!shown) throw new Error("The tab closed.");
     if (shown.ready && !shown.loading) return;
@@ -33,9 +33,20 @@ export async function loaded(tab: string, deadline = Date.now() + LOAD_WAIT_MS):
   }
 }
 
-/** After an action, follow its loads and requests before reading a quiet document. */
+/** After an action, its page once quiet, or as it is when the user takes the tab over: what was asked is done, so it's answered. */
 export async function settled(tab: string, since: number, allowDelayed = false): Promise<string> {
   const left = () => isWindow(tab) && !windowOf(tab) ? tabOf(tab) : tab;
+  let done = false;
+  const following = follow(tab, left, since, allowDelayed).finally(() => { done = true; });
+  const taken = async () => {
+    while (!done && !isPaused(tabOf(tab))) await wait(100);
+    return done ? following : left();
+  };
+  return Promise.race([following, taken()]);
+}
+
+/** Follows an action's loads and requests until its document is quiet. */
+async function follow(tab: string, left: () => string, since: number, allowDelayed: boolean): Promise<string> {
   const startUntil = allowDelayed && left() === tab ? Date.now() + DELAYED_START_MS : 0;
   // Start watching the DOM while the action's requests and navigation have time to reach main.
   const first = agentPage(left());
