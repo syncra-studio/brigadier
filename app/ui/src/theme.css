@@ -5149,9 +5149,11 @@
 .board-world .design-box {
   border-radius: calc(var(--radius-surface) * var(--inv));
   box-shadow: 0 0 0 calc(1px * var(--inv)) var(--color-popover-edge), var(--shadow-mockup-control);
-  & > img, & > .overflow-clip, & .design-page {
+  & > img, & > .overflow-clip {
     border-radius: inherit;
   }
+  /* Its box alone rounds it: a page rounded too is drawn into one picture, which ends 8,192 px down a tall one. */
+  & .design-page { border-radius: 0; }
 }
 /* In chat, only the page scales. Its pins and their fields scroll with it at reading size. */
 .design-stack {
