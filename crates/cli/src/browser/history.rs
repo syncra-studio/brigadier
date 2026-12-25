@@ -5,7 +5,7 @@ use super::now;
 use super::store::Store;
 use brigadier_browser_data::{Bookmark, HistoryEntry};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 
 /// Maximum history entries kept from one browser import.
@@ -14,6 +14,8 @@ pub(crate) const IMPORT_HISTORY_LIMIT: usize = 3_000;
 /// The site icons kept per profile, the newest; each a small PNG of at most `ICON_MAX` bytes.
 const ICONS_KEPT: i64 = 500;
 const ICON_MAX: usize = 16 * 1024;
+/// The most sites the address field completes from.
+const SITES_MAX: usize = 500;
 
 /// A site's key for its icon: the address's host, lowercase, without `www.`.
 fn host_of(url: &str) -> String {
@@ -112,69 +114,166 @@ pub(crate) fn import_bookmarks(store: &Store, bookmarks: &[Bookmark]) -> io::Res
     Ok(added)
 }
 
-/// Suggests matching bookmarks and history entries for address-bar typing; nothing typed, the recent sites alone.
-fn suggest(store: &Store, query: &str, limit: usize) -> io::Result<Value> {
+/// A page visited: its latest title, and how much it is used, each visit counting for less as it ages.
+struct Page {
+    url: String,
+    title: String,
+    score: i64,
+    at: i64,
+}
+
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Every page visited, the most used first.
+fn pages(store: &Store) -> io::Result<Vec<Page>> {
     let sql = io::Error::other;
-    let db = &store.db;
-    let trimmed = query.trim();
-    let like = format!(
-        "%{}%",
-        trimmed
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_")
-    );
-    let cap = i64::try_from(limit.clamp(1, 20)).unwrap_or(6);
-    let mut b_stmt = db
-        .prepare(
-            "SELECT url, title, folder FROM bookmarks
-             WHERE url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\'
-             ORDER BY added_ms DESC LIMIT ?2",
+    let mut stmt = store
+        .db
+        .prepare_cached(
+            "SELECT url, title, MAX(at_ms),
+                    SUM(CASE WHEN at_ms > ?1 THEN 100 WHEN at_ms > ?2 THEN 70
+                             WHEN at_ms > ?3 THEN 50 WHEN at_ms > ?4 THEN 30 ELSE 10 END)
+             FROM visits
+             WHERE url LIKE 'http://%' OR url LIKE 'https://%'
+             GROUP BY url",
         )
         .map_err(sql)?;
-    let bookmarks: Vec<Value> = b_stmt
-        .query_map(
-            rusqlite::params![&like, if trimmed.is_empty() { 0 } else { cap }],
-            |row| {
-                Ok(json!({
-                    "url": row.get::<_, String>(0)?,
-                    "title": row.get::<_, String>(1)?,
-                    "folder": row.get::<_, String>(2)?,
-                }))
-            },
-        )
+    let ago = |days: i64| now() - days * DAY_MS;
+    let mut pages: Vec<Page> = stmt
+        .query_map([ago(4), ago(14), ago(31), ago(90)], |row| {
+            Ok(Page {
+                url: row.get(0)?,
+                title: row.get(1)?,
+                at: row.get(2)?,
+                score: row.get(3)?,
+            })
+        })
         .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .map_err(sql)?;
+    pages.sort_by_key(|page| std::cmp::Reverse((page.score, page.at)));
+    Ok(pages)
+}
 
-    let mut seen: HashSet<String> = bookmarks
-        .iter()
-        .filter_map(|v| v["url"].as_str().map(str::to_owned))
-        .collect();
-
-    let mut h_stmt = db
-        .prepare(
-            "SELECT url, title, MAX(at_ms) AS recent FROM visits
-             WHERE url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\'
-             GROUP BY url
-             ORDER BY recent DESC LIMIT ?2",
-        )
-        .map_err(sql)?;
-    let mut history = Vec::new();
-    let rows = h_stmt
-        .query_map(rusqlite::params![&like, cap * 2], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(sql)?;
-    for row in rows.flatten() {
-        if seen.insert(row.0.clone()) {
-            history.push(json!({"url": row.0, "title": row.1}));
-            if history.len() >= limit {
-                break;
-            }
+/// Each site visited, the most used first: its front page, with that page's title where it was visited.
+fn sites(pages: &[Page]) -> Vec<Page> {
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut sites: Vec<Page> = Vec::new();
+    for page in pages {
+        let host = host_of(&page.url);
+        let Some(url) = front_page(&page.url) else {
+            continue;
+        };
+        let index = *at.entry(host.clone()).or_insert_with(|| {
+            sites.push(Page {
+                url,
+                title: String::new(),
+                score: 0,
+                at: 0,
+            });
+            sites.len() - 1
+        });
+        let site = &mut sites[index];
+        site.score += page.score;
+        site.at = site.at.max(page.at);
+        if site.title.is_empty() && bare(&page.url) == host {
+            site.title.clone_from(&page.title);
         }
     }
-    with_icons(store, &mut history);
-    Ok(json!({"ok": true, "bookmarks": bookmarks, "history": history}))
+    sites.sort_by_key(|site| std::cmp::Reverse((site.score, site.at)));
+    sites
+}
+
+fn front_page(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    // Never one with a password in it.
+    (!host.is_empty() && !host.contains('@')).then(|| format!("{scheme}://{host}/"))
+}
+
+/// An address as it is typed and compared: no scheme, `www.` or last slash.
+fn bare(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    rest.strip_suffix('/').unwrap_or(rest)
+}
+
+/// The sites the address field completes, the pinned ones first, then the most used, then the bookmarked.
+fn known_sites(store: &Store) -> io::Result<Value> {
+    let saved = |items: Vec<Value>| -> Vec<String> {
+        let front = |item: &Value| item["url"].as_str().and_then(front_page);
+        items.iter().filter_map(front).collect()
+    };
+    let visited = sites(&pages(store)?).into_iter().map(|site| site.url);
+    let mut seen = HashSet::new();
+    let list: Vec<Value> = saved(read_pins(store)?)
+        .into_iter()
+        .chain(visited)
+        .chain(saved(read_bookmarks(store)?))
+        .filter(|url| seen.insert(host_of(url)))
+        .take(SITES_MAX)
+        .map(Value::String)
+        .collect();
+    Ok(json!({"ok": true, "sites": list}))
+}
+
+/// The pins, bookmarks and visited pages whose address or title has every word of `query`, those whose site starts
+/// with it first; nothing typed, the recent pages alone.
+fn suggest(store: &Store, query: &str, limit: usize) -> io::Result<Value> {
+    let query = query.trim().to_lowercase();
+    let query = bare(&query);
+    let mut pages = pages(store)?;
+    if query.is_empty() {
+        pages.sort_by_key(|page| std::cmp::Reverse(page.at));
+        let mut history: Vec<Value> = pages.iter().take(limit).map(page_json).collect();
+        with_icons(store, &mut history);
+        return Ok(json!({"ok": true, "pins": [], "bookmarks": [], "history": history}));
+    }
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let matches = |url: &str, title: &str| {
+        let text = format!("{} {}", bare(url), title).to_lowercase();
+        words.iter().all(|word| text.contains(word))
+    };
+    let mut seen = HashSet::new();
+    let mut best = |mut items: Vec<Value>| {
+        items.retain(|item| {
+            let url = item["url"].as_str().unwrap_or("");
+            matches(url, item["title"].as_str().unwrap_or("")) && seen.insert(bare(url).to_owned())
+        });
+        items.sort_by_key(|item| !bare(item["url"].as_str().unwrap_or("")).starts_with(query));
+        items.truncate(limit);
+        with_icons(store, &mut items);
+        items
+    };
+    let pins = best(read_pins(store)?);
+    let bookmarks = best(read_bookmarks(store)?);
+    let history = best(pages.iter().map(page_json).collect());
+    Ok(json!({"ok": true, "pins": pins, "bookmarks": bookmarks, "history": history}))
+}
+
+fn page_json(page: &Page) -> Value {
+    json!({"url": page.url, "title": page.title, "at": page.at})
+}
+
+/// Every bookmark, the newest first.
+fn read_bookmarks(store: &Store) -> io::Result<Vec<Value>> {
+    let sql = io::Error::other;
+    store
+        .db
+        .prepare_cached(
+            "SELECT url, COALESCE(NULLIF(title, ''), url), folder
+             FROM bookmarks
+             ORDER BY added_ms DESC",
+        )
+        .map_err(sql)?
+        .query_map([], |row| {
+            Ok(json!({
+                "url": row.get::<_, String>(0)?,
+                "title": row.get::<_, String>(1)?,
+                "folder": row.get::<_, String>(2)?,
+            }))
+        })
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .map_err(sql)
 }
 
 fn read_pins(store: &Store) -> io::Result<Vec<Value>> {
@@ -200,95 +299,37 @@ fn read_pins(store: &Store) -> io::Result<Vec<Value>> {
     Ok(pins)
 }
 
-/// Top pinned sites, frequent sites, recent visits, and bookmarks for the New Tab page.
+/// Pinned sites, the most used other sites, the recent pages and the newest bookmarks, for the New tab page.
 fn top(store: &Store) -> io::Result<Value> {
-    let sql = io::Error::other;
-    let db = &store.db;
     let pins = read_pins(store)?;
-    let mut freq_stmt = db
-        .prepare(
-            "SELECT url, COALESCE(NULLIF(title, ''), NULLIF(MAX(title), ''), url) AS title, COUNT(*) AS hits, MAX(at_ms) AS recent
-             FROM visits
-             WHERE url LIKE 'http://%' OR url LIKE 'https://%'
-             GROUP BY url
-             ORDER BY hits DESC, recent DESC
-             LIMIT 120",
-        )
-        .map_err(sql)?;
-    let mut seen_hosts = HashSet::new();
-    let mut frequent = Vec::new();
-    let freq_rows = freq_stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-            ))
-        })
-        .map_err(sql)?;
-    for (url, title, hits, at_ms) in freq_rows.flatten() {
-        let host = host_of(&url);
-        if !host.is_empty() && seen_hosts.insert(host) {
-            frequent.push(json!({"url": url, "title": title, "hits": hits, "at": at_ms}));
-            if frequent.len() >= 8 {
-                break;
-            }
-        }
-    }
-
-    let mut rec_stmt = db
-        .prepare(
-            "SELECT url, COALESCE(NULLIF(title, ''), NULLIF(MAX(title), ''), url), MAX(at_ms) AS recent
-             FROM visits
-             WHERE url LIKE 'http://%' OR url LIKE 'https://%'
-             GROUP BY url
-             ORDER BY recent DESC
-             LIMIT 10",
-        )
-        .map_err(sql)?;
-    let mut recent: Vec<Value> = rec_stmt
-        .query_map([], |row| {
-            Ok(json!({
-                "url": row.get::<_, String>(0)?,
-                "title": row.get::<_, String>(1)?,
-                "at": row.get::<_, i64>(2)?,
-            }))
-        })
-        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-        .map_err(sql)?;
-
+    let pinned: HashSet<String> = pins
+        .iter()
+        .filter_map(|pin| pin["url"].as_str().map(host_of))
+        .collect();
+    let mut pages = pages(store)?;
+    let mut frequent: Vec<Value> = sites(&pages)
+        .iter()
+        .filter(|site| !pinned.contains(&host_of(&site.url)))
+        .take(8)
+        .map(page_json)
+        .collect();
+    with_icons(store, &mut frequent);
+    pages.sort_by_key(|page| std::cmp::Reverse(page.at));
+    let mut recent: Vec<Value> = pages.iter().take(10).map(page_json).collect();
     with_icons(store, &mut recent);
-
-    let mut b_stmt = db
-        .prepare(
-            "SELECT url, COALESCE(NULLIF(title, ''), url), folder
-             FROM bookmarks
-             ORDER BY added_ms DESC
-             LIMIT 12",
-        )
-        .map_err(sql)?;
-    let bookmarks: Vec<Value> = b_stmt
-        .query_map([], |row| {
-            Ok(json!({
-                "url": row.get::<_, String>(0)?,
-                "title": row.get::<_, String>(1)?,
-                "folder": row.get::<_, String>(2)?,
-            }))
-        })
-        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-        .map_err(sql)?;
-
+    let mut bookmarks = read_bookmarks(store)?;
+    bookmarks.truncate(12);
     Ok(
         json!({"ok": true, "pins": pins, "frequent": frequent, "recent": recent, "bookmarks": bookmarks}),
     )
 }
 
-/// `history suggest <query> | top | pin <url> [title] | unpin <url> | record <url> [title] | icon <url> <png data: URL> | stats | clear`
+/// `history suggest <query> | sites | top | pin <url> [title] | unpin <url> | record <url> [title] | icon <url> <png data: URL> | stats | clear`
 pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
     let sql = io::Error::other;
     match crate::arg(args, 0)? {
         "suggest" => suggest(store, args.get(1).map_or("", String::as_str), 6),
+        "sites" => known_sites(store),
         "top" => top(store),
         "pin" => {
             let url = crate::arg(args, 1)?;
@@ -405,7 +446,7 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
             Ok(json!({"ok": true}))
         }
         _ => Err(io::Error::other(
-            "usage: history suggest QUERY | top | record URL [TITLE] | icon URL PNG_DATA_URL | stats | clear [--since MS] [--bookmarks]",
+            "usage: history suggest QUERY | sites | top | record URL [TITLE] | icon URL PNG_DATA_URL | stats | clear [--since MS] [--bookmarks]",
         )),
     }
 }
