@@ -1,4 +1,5 @@
-//! Safari: `Cookies.binarycookies`; `History.db` only marks where a profile is.
+//! Safari and Safari Technology Preview: `Cookies.binarycookies`, and history and bookmarks in
+//! [`browsing`].
 //!
 //! Apple doesn't document the binarycookies format; the layout here is the widely
 //! reverse-engineered one (a big-endian file header listing page sizes, little-endian pages of
@@ -13,16 +14,49 @@
 //! names come from `SafariTabs.db` (the `bookmarks` row whose `external_uuid` is the profile's
 //! UUID) when it can be read, else "Profile N".
 
+mod browsing;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+pub(crate) use browsing::{read_bookmarks, read_history};
 
 use crate::sqlite::{io_error, open_copy};
 use crate::{
     APPLE_EPOCH_OFFSET_SECS, Cookie, Cookies, Error, Family, Profile, existing_app, probe,
 };
 
-/// The default profile's id.
-const DEFAULT_ID: &str = "safari/default";
+/// One of Apple's Safari builds, each with folders of its own.
+struct Product {
+    /// The part of its profiles' ids before the `/`.
+    key: &'static str,
+    browser: &'static str,
+    bundle: &'static str,
+    /// Under `~/Library`, and under `Data/Library` in its container.
+    folder: &'static str,
+    /// Under `~/Library/Containers`.
+    container: &'static str,
+}
+
+const PRODUCTS: [Product; 2] = [
+    Product {
+        key: "safari",
+        browser: "Safari",
+        bundle: "Safari.app",
+        folder: "Safari",
+        container: "com.apple.Safari",
+    },
+    Product {
+        key: "safari-technology-preview",
+        browser: "Safari Technology Preview",
+        bundle: "Safari Technology Preview.app",
+        folder: "SafariTechnologyPreview",
+        container: "com.apple.SafariTechnologyPreview",
+    },
+];
+
+/// The default profile's id, after its product's key.
+const DEFAULT_ID: &str = "default";
 /// Size of a cookie record's fixed header, before its strings.
 const RECORD_HEADER: usize = 56;
 /// Cookie flag: Secure.
@@ -30,9 +64,10 @@ const FLAG_SECURE: u32 = 1;
 /// Cookie flag: HttpOnly.
 const FLAG_HTTP_ONLY: u32 = 4;
 
-/// `~/Library/Containers/com.apple.Safari/Data/Library`.
-fn container(home: &Path) -> PathBuf {
-    home.join("Library/Containers/com.apple.Safari/Data/Library")
+/// `~/Library/Containers/<container>/Data/Library`.
+fn container(home: &Path, product: &Product) -> PathBuf {
+    let containers = home.join("Library/Containers");
+    containers.join(product.container).join("Data/Library")
 }
 
 /// Whether a path exists, counting a refusal to look (no Full Disk Access) as existing.
@@ -44,20 +79,26 @@ fn exists(path: &Path) -> bool {
 }
 
 pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
-    let safari_dir = home.join("Library/Safari");
-    let container = container(home);
-    let app = existing_app(app_dirs, "Safari.app");
+    let of = |product| profiles(product, home, app_dirs);
+    PRODUCTS.iter().flat_map(of).collect()
+}
+
+fn profiles(product: &Product, home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
+    let safari_dir = home.join("Library").join(product.folder);
+    let container = container(home, product);
+    let app = existing_app(app_dirs, product.bundle);
     if app.is_none() && !exists(&safari_dir) && !exists(&container) {
         return Vec::new();
     }
     let mut profiles = Vec::new();
 
-    let cookie_file = default_cookie_files(home)
+    let cookie_file = default_cookie_files(home, product)
         .into_iter()
         .find(|path| exists(path));
     let (has_cookies, cookies_readable) = cookie_file.as_deref().map_or((false, true), probe);
     let history_path = safari_dir.join("History.db");
     let (has_history, history_readable) = probe(&history_path);
+    let (has_bookmarks, _) = probe(&safari_dir.join("Bookmarks.plist"));
     let last_used_ms = [cookie_file.as_deref(), Some(history_path.as_path())]
         .into_iter()
         .flatten()
@@ -66,8 +107,8 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
         .max();
     profiles.push(Profile {
-        id: DEFAULT_ID.to_owned(),
-        browser: "Safari".to_owned(),
+        id: format!("{}/{DEFAULT_ID}", product.key),
+        browser: product.browser.to_owned(),
         name: "Default".to_owned(),
         family: Family::Safari,
         dir: safari_dir,
@@ -78,14 +119,16 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
         linux_secret_application: None,
         has_cookies,
         has_history,
-        has_bookmarks: true,
-        has_passwords: true,
+        has_bookmarks,
+        // Kept where only Apple's apps look, so any Safari in use may have some.
+        has_passwords: has_cookies || has_history || has_bookmarks,
         readable: (!has_cookies || cookies_readable) && (!has_history || history_readable),
         is_default: true,
         last_used_ms,
     });
 
-    let Ok(entries) = std::fs::read_dir(container.join("Safari/Profiles")) else {
+    let safari = container.join(product.folder);
+    let Ok(entries) = std::fs::read_dir(safari.join("Profiles")) else {
         return profiles;
     };
     let mut uuids: Vec<String> = entries
@@ -94,9 +137,9 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
     uuids.sort();
-    let names = profile_names(&container);
+    let names = profile_names(&safari);
     for (index, uuid) in uuids.into_iter().enumerate() {
-        let dir = container.join("Safari/Profiles").join(&uuid);
+        let dir = safari.join("Profiles").join(&uuid);
         let p_cookie = profile_cookie_file(&dir);
         let p_history = dir.join("History.db");
         let (has_cookies, cookies_readable) = probe(&p_cookie);
@@ -108,8 +151,8 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
             .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
             .max();
         profiles.push(Profile {
-            id: format!("safari/{uuid}"),
-            browser: "Safari".to_owned(),
+            id: format!("{}/{uuid}", product.key),
+            browser: product.browser.to_owned(),
             name: names
                 .get(&uuid.to_uppercase())
                 .cloned()
@@ -134,9 +177,9 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
 }
 
 /// Safari profile names by uppercased UUID, best effort.
-fn profile_names(container: &Path) -> HashMap<String, String> {
+fn profile_names(safari: &Path) -> HashMap<String, String> {
     let read = || -> Result<HashMap<String, String>, Error> {
-        let conn = open_copy(&container.join("Safari/SafariTabs.db"))?;
+        let conn = open_copy(&safari.join("SafariTabs.db"))?;
         let mut stmt = conn.prepare(
             "SELECT external_uuid, title FROM bookmarks
              WHERE external_uuid IS NOT NULL AND title IS NOT NULL AND title != ''",
@@ -154,11 +197,13 @@ fn profile_names(container: &Path) -> HashMap<String, String> {
 
 /// The default profile's cookie files, current location first: sandboxed Safari keeps them in
 /// its container; older versions used `~/Library/Cookies`.
-fn default_cookie_files(home: &Path) -> [PathBuf; 2] {
-    [
-        container(home).join("Cookies/Cookies.binarycookies"),
-        home.join("Library/Cookies/Cookies.binarycookies"),
-    ]
+fn default_cookie_files(home: &Path, product: &Product) -> Vec<PathBuf> {
+    let file = "Cookies/Cookies.binarycookies";
+    let mut files = vec![container(home, product).join(file)];
+    if product.key == "safari" {
+        files.push(home.join("Library").join(file));
+    }
+    files
 }
 
 /// A Safari 17 profile's cookie file, from its `…/Data/Library/Safari/Profiles/<UUID>` dir.
@@ -173,10 +218,12 @@ fn profile_cookie_file(dir: &Path) -> PathBuf {
 
 /// The cookie file a profile reads: for the default one, the first that exists.
 fn cookie_file(profile: &Profile) -> PathBuf {
-    if profile.id == DEFAULT_ID {
-        // dir = <home>/Library/Safari
+    let (key, name) = profile.id.split_once('/').unwrap_or_default();
+    let product = PRODUCTS.iter().find(|product| product.key == key);
+    if let Some(product) = product.filter(|_| name == DEFAULT_ID) {
+        // dir = <home>/Library/<folder>
         let home = profile.dir.ancestors().nth(2).unwrap_or(&profile.dir);
-        let files = default_cookie_files(home);
+        let files = default_cookie_files(home, product);
         let found = files.iter().find(|path| exists(path)).cloned();
         found.unwrap_or_else(|| files[0].clone())
     } else {
@@ -190,10 +237,10 @@ pub(crate) fn read_cookies(profile: &Profile, now_unix: i64) -> Result<Cookies, 
     parse_binarycookies(&data, now_unix)
 }
 
-/// How many cookies a profile's file holds, expired ones included.
+/// How many cookies a profile's file holds, ones that can't be brought included.
 pub(crate) fn count_cookies(profile: &Profile) -> Result<usize, Error> {
     let read = read_cookies(profile, i64::MIN)?;
-    Ok(read.cookies.len() + read.expired)
+    Ok(read.cookies.len() + read.left_out().total())
 }
 
 fn u32_be(data: &[u8], at: usize) -> Option<u32> {
@@ -307,8 +354,8 @@ fn parse_record(record: &[u8]) -> Option<Cookie> {
         host_only: !domain.starts_with('.'),
         domain,
         path,
-        // Safari stores only persistent cookies here.
-        expires_unix: Some(expires_unix),
+        // A session cookie's expiry is zero.
+        expires_unix: (expiry != 0.0).then_some(expires_unix),
         secure: flags & FLAG_SECURE != 0,
         http_only: flags & FLAG_HTTP_ONLY != 0,
         // The classic layout records no SameSite.
