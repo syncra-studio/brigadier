@@ -24,6 +24,19 @@ pub(super) fn server(all: &[procs::Proc], child: i32) -> BTreeSet<i32> {
     found
 }
 
+/// Brigadier's stand-ins (`brigadier tool-server`) the agent or its CLI's `server` started, each of
+/// which starts its MCP server on first use.
+pub(super) fn stand_ins(all: &[procs::Proc], child: i32, server: &BTreeSet<i32>) -> Vec<i32> {
+    let stands = |pid: i32| {
+        let argv = procs::argv(pid).unwrap_or_default();
+        matches!(&argv[..], [exe, word, ..] if procs::program_name(exe) == "brigadier" && word == "tool-server")
+    };
+    (all.iter())
+        .filter(|p| (p.ppid == child || server.contains(&p.ppid)) && stands(p.pid))
+        .map(|p| p.pid)
+        .collect()
+}
+
 /// The command lines, a program then its args, the session's agent may start an MCP server with: its
 /// config's, the library's and Brigadier's own.
 pub(super) fn mcp_lines(dir: &Path, fold: &super::Fold, backend: &str) -> Vec<Vec<String>> {
