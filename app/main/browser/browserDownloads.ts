@@ -49,8 +49,12 @@ export function watchDownloads(session: Session): void {
     const tab = contents && (openerTab(contents) ?? contents);
     const from = tab?.id, host = tab?.hostWebContents;
     const url = item.getURL().startsWith("data:") ? "data:" : shownUrl(item.getURL());
+    // A new tab whose first address is a download never gets a page, so the app would wait for one and drop the tab: it
+    // gets a blank one, and the app hears of the download once it knows the tab.
+    let told: Promise<unknown> = contents && contents === tab && host && !contents.getURL() ? contents.loadURL("about:blank").catch(() => {}) : Promise.resolve();
     const tell = (state: string, size: number) => {
-      if (host && !host.isDestroyed()) host.send("brigadier:guest-download", { id, from, url, path: item.getSavePath(), size, state });
+      const seen = { id, from, url, path: item.getSavePath(), size, state };
+      told = told.then(() => { if (host && !host.isDestroyed()) host.send("brigadier:guest-download", seen); });
     };
     tell("downloading", item.getTotalBytes());
     // Electron holds an interrupted item open to resume, and "done" never comes; nothing resumes one, so it ends.

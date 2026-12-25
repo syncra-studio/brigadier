@@ -24,7 +24,7 @@ function telling(name: string): "secret" | "either" | null {
 }
 
 /** A small number, a CONSTANT_NAME, a plain word or a sentence: no sign-in's state, code or key. */
-const ordinary = (value: string) => value.length < 200 && (/^\d{0,3}$/.test(value) || /^[A-Z]+(_[A-Z]+)+$/.test(value) || /^[A-Za-z]?[a-z]{1,15}([_ -][a-z]{1,15})*$/.test(value) || /[a-z]{2,}\s+[a-z]{2,}/i.test(value));
+const ordinary = (value: string) => value.length < 200 && (/^\d{0,3}$/.test(value) || /^[A-Z]+(_[A-Z]+)+$/.test(value) || /^[A-Za-z]?[a-z]{1,15}([_ -][a-z]{1,15})*$/.test(value) || /^[A-Za-z][a-z]{0,15}\s+[A-Za-z]{2,}/.test(value));
 const hides = (name: string, value: string) => {
   const says = telling(name);
   return value !== "" && (says === "secret" || (says === "either" && !ordinary(value)));
@@ -47,6 +47,26 @@ const WRITTEN_SO: readonly RegExp[] = [
   /\b(sk|pk|rk|whsec|ghp|gho|ghu|ghs|ghr|github_pat|glpat|xox[a-z]|npm|hf|shpat)[-_][\w-]{12,}|\b(AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[\w-]{30,}|\bya29\.[\w-]+/g,
 ];
 
+/** A name and what goes before its value. `{0,}` is `*`, which scripts/limits takes for a Tailwind class before a bracket. */
+const NAMED = /([A-Za-z_$][\w.$-]{0,60})\\{0,}["']?\]?\s*(?::|=(?!=))\s*/g;
+/** The value: a string, one in a string of its own (\"value\"), or the words up to what ends it. */
+const VALUE = /"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|\\+"[^"]*(?:"|$)|[^\s,;&<>"'\\(){}[\]][^,;&<>"'\r\n(){}[\]]*/y;
+
+/** name=value, name: value and "name":"value". What isn't hidden is looked through too: it may hold the next name. */
+function maskPairs(text: string): string {
+  let shown = "", from = 0;
+  NAMED.lastIndex = 0;
+  for (let named = NAMED.exec(text); named; named = NAMED.exec(text)) {
+    const name = named[1]!.split(".").at(-1)!, at = VALUE.lastIndex = NAMED.lastIndex;
+    if (telling(name) === null) continue;
+    const [, open = "", inner = ""] = /^(\\{0,}["']?)([\s\S]*?)\\{0,}["']?$/.exec(VALUE.exec(text)?.[0] ?? "") ?? [];
+    if (inner.startsWith(HIDDEN) || ["true", "false", "null", "undefined"].includes(inner) || !hides(name, inner)) continue;
+    shown += `${text.slice(from, at)}${open}${HIDDEN}${open}`;
+    from = NAMED.lastIndex = VALUE.lastIndex;
+  }
+  return shown + text.slice(from);
+}
+
 /** Any text with the secrets in it hidden. */
 export function maskText(whole: string): string {
   let text = whole.length > LOOKED_AT ? whole.slice(0, LOOKED_AT) : whole;
@@ -60,13 +80,8 @@ export function maskText(whole: string): string {
     // A form's parts, a page's own fields and an element, each by its name.
     .replace(/(name="([^"]{1,100})"[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n)([\s\S]*?)(?=\r?\n--)/g, (part, head: string, name: string, value: string) => (hides(name, value) ? head + HIDDEN : part))
     .replace(/<(?:input|meta|button)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi, field)
-    .replace(/<([\w:.-]{1,60})((?:\s[^<>]*)?)>([^<]+)(?=<\/)/g, (element, name: string, rest: string, value: string) => (name.toLowerCase() !== "code" && hides(name.split(":").at(-1)!, value.trim()) ? `<${name}${rest}>${HIDDEN}` : element))
-    // name=value, name: value and "name":"value", in a string of its own too (\"name\":\"value\"). `{0,}` is `*`, which scripts/limits
-    // takes for a Tailwind class before a bracket.
-    .replace(/([A-Za-z_$][\w.$-]{0,60})(\\{0,}["']?\]?\s*(?::|=(?!=))\s*)("(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|\\+"[^"]*(?:"|$)|[^\s,;&<>"'\\(){}[\]][^,;&<>"'\r\n(){}[\]]*)/g, (pair, name: string, between: string, value: string) => {
-      const [, open = "", inner = ""] = /^(\\{0,}["']?)([\s\S]*?)\\{0,}["']?$/.exec(value) ?? [];
-      return !inner.startsWith(HIDDEN) && !["true", "false", "null", "undefined"].includes(inner) && hides(name.split(".").at(-1)!, inner) ? `${name}${between}${open}${HIDDEN}${open}` : pair;
-    });
+    .replace(/<([\w:.-]{1,60})((?:\s[^<>]*)?)>([^<]+)(?=<\/)/g, (element, name: string, rest: string, value: string) => (name.toLowerCase() !== "code" && hides(name.split(":").at(-1)!, value.trim()) ? `<${name}${rest}>${HIDDEN}` : element));
+  text = maskPairs(text);
   return whole.length > LOOKED_AT ? `${text.slice(0, -CUT_END)}…` : text;
 }
 

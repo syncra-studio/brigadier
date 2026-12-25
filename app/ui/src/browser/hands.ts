@@ -24,6 +24,8 @@ const WAIT_MS = 5000;
 const LOOK_MS = 100;
 /** How often a wait looks for what ends it at once. */
 const STOP_MS = 50;
+/** How long a call waits for the debugger to come on, at most. */
+const ATTACH_MS = 1000;
 
 /**
  * What one action waits for, over all its looks: until when, in which document, and what its boxes and dialogs were as
@@ -368,7 +370,12 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
     if (owner) takeBackTab(owner.session, id);
   });
   tellSeen(id);
-  if (!resumed) return;
+  if (!resumed) {
+    // The debugger hears what the page asks for from here on (`brigadier browser request`), its next load too. A page that
+    // hangs never answers it, and must not keep its agent from leaving; one the user took over meanwhile stays theirs.
+    if (!isPaused(id)) await Promise.race([agent({ call: "attach", guest: page.guest }).catch(() => {}), sleep(ATTACH_MS)]);
+    return;
+  }
   // Continue: the hold comes back as it was, and refs from before the user's turn mean nothing now.
   await agent({ call: "attach", guest: page.guest });
   await script(page.guest, { kind: "void" });
