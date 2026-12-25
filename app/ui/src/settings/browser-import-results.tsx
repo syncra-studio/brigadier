@@ -12,23 +12,16 @@ import { useDaemon } from "../daemon";
 import { Check, X } from "../icons";
 import { HOME, selectTab } from "../shell/tab-store";
 import { FlowHeader } from "./browser-import-cards";
+import { KINDS } from "./browser-import-kinds";
 import { closeSettings } from "./shell";
 import { Primary } from "./vault-modals";
 
-/** Each kind's name, what one and many of it are called, and what to do about what stayed behind. In the order shown. */
-export const KINDS: Record<ImportKind, { label: string; one: string; many: string; todo: (browser: string) => string }> = {
-  cookies: { label: "Sign-ins & cookies", one: "cookie", many: "cookies", todo: () => "If a site asks, sign in again here." },
-  siteData: { label: "Site data", one: "set of site data", many: "sets of site data", todo: () => "If a site asks, sign in again here." },
-  passwords: { label: "Saved passwords", one: "password", many: "passwords", todo: (browser) => `Still in ${browser}: save it here when you next sign in.` },
-  bookmarks: { label: "Bookmarks", one: "bookmark", many: "bookmarks", todo: (browser) => `Still in ${browser} if you need them.` },
-  history: { label: "Browsing history", one: "page", many: "pages", todo: (browser) => `Still in ${browser} if you need them.` },
-};
 const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
 
 /** Left behind with nothing lost, so the kind still reads as whole. */
 const HARMLESS = new Set(["expired", "partitioned", "duplicate"]);
 /** A whole kind's failure that trying again can't change. */
-const FINAL = new Set(["no_keychain_key", "needs_primary_password", "unsupported"]);
+const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported"]);
 
 /** How many of a kind stayed behind, why, and what to do about it. */
 function leftLine(kind: ImportKind, why: string | null, count: number, browser: string): string {
@@ -49,6 +42,7 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
     case "locked_to_browser":
       return `${some} can only be opened by ${browser}. ${todo(browser)}`;
     case "refused":
+    case "too_big":
       return `${some} didn't fit Brigadier's browser. ${todo(browser)}`;
     case "invalid":
     case "malformed":
@@ -70,7 +64,14 @@ function errorLine(kind: ImportKind, error: string, browser: string, rest: boole
     case "needs_keychain_access":
       return "Your Mac didn't let Brigadier open these. Try again and choose Allow.";
     case "no_keychain_key":
-      return `The key ${browser} locks these with isn't on this computer. ${todo(browser)}`;
+    case "key_off_limits":
+    case "locked_to_browser":
+    case "no_keyring":
+      return `${browser} locks these with a key Brigadier can't get. ${todo(browser)}`;
+    case "keyring_locked":
+      return `The key ${browser} locks these with is in your computer's keyring. Unlock the keyring, then try again.`;
+    case "sign_ins_kept":
+      return `This profile kept its own, because ${browser}'s sign-ins couldn't be read.`;
     case "needs_full_disk_access":
       return "Your Mac keeps these from other apps. Try again to turn on Full Disk Access.";
     case "needs_primary_password":

@@ -1,12 +1,11 @@
 // Shared stacked import dialog used by both Onboarding and Settings › Browser:
 // Confirm data kinds (+ optional profile customization) → what the Mac's password prompt will ask (Keychain guide)
 // or Safari Export ZIP guide → Live cancelable progress → Per-profile & per-kind results.
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   type ImportChoice,
   type ImportFailure,
-  type ImportKind,
   type ImportProgress,
   importProfile,
   importSafariZip,
@@ -21,18 +20,17 @@ import {
 } from "../browser/imports";
 import { nextHue, useProfiles } from "../browser/profiles";
 import { Button } from "../components/button";
-import { CheckboxRow } from "../components/checkbox-row";
 import { Dialog, DialogContent, DialogFooter } from "../components/dialog";
 import { SettingsCard } from "../components/settings-card";
 import { showToast } from "../components/toast";
 import { UsageBar } from "../components/usage-bar";
-import { Download, Globe, Key, Link } from "../icons";
-import { History } from "../icons/note";
+import { Download } from "../icons";
 import { errorText } from "../onboarding/api";
 import { FlowHeader } from "./browser-import-cards";
 import { KeychainPermissionGuide, SafariExportGuide } from "./browser-import-guide";
 import { ProfileImportPick } from "./browser-import-pick";
-import { KINDS, ProfileImportResults } from "./browser-import-results";
+import { ALL, DataRow, importShare, KINDS, missing, needsAccess, offered, type Pick, PICKS, progressLine, STEPS } from "./browser-import-kinds";
+import { ProfileImportResults } from "./browser-import-results";
 import { enterPressesPrimary, loadVault, Primary } from "./vault-modals";
 
 const MAC = window.brigadier?.platform === "darwin";
@@ -51,68 +49,8 @@ type ImportFlowStep =
 /** One profile's import, or a Safari export file's. */
 type ImportJob = { choice: ImportChoice; start: (onProgress: (progress: ImportProgress) => void, signal: AbortSignal) => Promise<ProfileImportResult> };
 
-/** The kinds the user picks from; site data comes with the sign-ins. */
-type Pick = Exclude<ImportKind, "siteData">;
-const PICKS: { kind: Pick; icon: ReactNode }[] = [
-  { kind: "cookies", icon: <Globe className="size-4" /> },
-  { kind: "passwords", icon: <Key className="size-4" /> },
-  { kind: "bookmarks", icon: <Link className="size-4" /> },
-  { kind: "history", icon: <History className="size-4" /> },
-];
-const ALL: Record<Pick, boolean> = { cookies: true, passwords: true, bookmarks: true, history: true };
-
-/** Its sign-ins and passwords are locked with a key Brigadier can't have. */
-const keyless = (source: ListedSource) => source.family === "chromium" && (!source.signIns || source.state === "noKeychainKey");
-
-/** The kinds `source` can bring: Safari's export file has no sign-ins, and Safari itself keeps its passwords to that file. */
-function offered(source: ListedSource, zip: boolean): Pick[] {
-  if (zip) return ["passwords", "bookmarks", "history"];
-  const some = (has: (profile: ListedSource["profiles"][number]) => boolean) => source.profiles.some(has);
-  const kinds: Record<Pick, boolean> = {
-    cookies: !keyless(source) && source.signIns && some((each) => each.hasCookies !== false && each.cookies !== 0),
-    passwords: !keyless(source) && !source.supportsZip && some((each) => each.hasPasswords === true),
-    bookmarks: some((each) => each.hasBookmarks === true),
-    history: some((each) => each.hasHistory === true),
-  };
-  return PICKS.map(({ kind }) => kind).filter((kind) => kinds[kind]);
-}
-
-const number = new Intl.NumberFormat();
-
-/** What's coming over right now, by kind, and from which profile when there are several. */
-function progressLine({ type, done, total, profileName, index = 0, count = 1 }: ImportProgress, browser: string): string {
-  const from = count > 1 && profileName ? `${profileName} (${index + 1} of ${count}) · ` : "";
-  if (type === "reading") return `${from}Reading what ${browser} has…`;
-  const label = KINDS[type].label;
-  return `${from}${label}…${total ? ` ${number.format(done ?? 0)} of ${number.format(total)}` : ""}`;
-}
-
-/** Safari itself was picked and macOS hasn't let Brigadier in yet, so what it holds isn't known. */
-const needsAccess = (source: ListedSource, zip: boolean) => !zip && source.state === "needsFullDiskAccess";
-
-/** The order importProfile brings the kinds in. */
-const STEPS: ImportProgress["type"][] = ["reading", "siteData", "history", "bookmarks", "passwords", "cookies"];
-
-/** How far along the bar is, over every profile. */
-function importShare({ type, done = 0, total = 0, index = 0, count = 1 }: ImportProgress): number {
-  const within = (STEPS.indexOf(type) + (total > 0 ? done / total : 0.5)) / STEPS.length;
-  return ((index + within) / count) * 100;
-}
-
 /** The import still running or tidying up after a cancel; the next one waits for it. */
 let settling: Promise<unknown> = Promise.resolve();
-
-/** One kind of data in the confirm list: its icon and checkbox. */
-function DataRow({ icon, label, checked, onCheckedChange }: { icon: ReactNode; label: string; checked: boolean; onCheckedChange: (next: boolean) => void }) {
-  return (
-    <div className="flex items-center gap-3.5 px-4 py-3">
-      <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-muted-foreground">
-        {icon}
-      </span>
-      <CheckboxRow label={label} checked={checked} onCheckedChange={onCheckedChange} />
-    </div>
-  );
-}
 
 /**
  * The complete browser import dialog, starting from `source` (`open` when non-null).
@@ -164,6 +102,7 @@ export function BrowserImportFlowDialog({
 
   const zip = Boolean(flow?.source.supportsZip) && safariMode === "zip";
   const kinds = flow ? offered(flow.source, zip) : [];
+  const absent = flow ? missing(flow.source, zip) : {};
   const picked = (kind: Pick) => ticked[kind] && kinds.includes(kind);
   const include = {
     includeCookies: picked("cookies"),
@@ -196,8 +135,17 @@ export function BrowserImportFlowDialog({
             outcome: { type: "failed", reason: "readFailed", message: errorText(cause) || reasonText("readFailed", src.name) },
           }),
         );
-        if (signal.aborted) return;
         const { outcome } = result;
+        if (signal.aborted) {
+          // Too late to stop, so say it's here after all.
+          if (outcome.type === "done") {
+            showToast(`${choice.name} finished importing before it could stop.`);
+            setFlow((cur) =>
+              cur?.step === "results" && cur.source === src ? { ...cur, results: [...cur.results, result], stopped: cur.stopped.filter((name) => name !== choice.name) } : cur,
+            );
+          }
+          return;
+        }
         // It stops the whole browser: said on its own step, unless a profile already came over and has to be told of.
         if (outcome.type === "failed" && opensDialog(outcome.reason) && results.length === 0) {
           if (outcome.reason === "needsFullDiskAccess") setFlow({ step: "fullDiskAccess", source: src, checked: false, checking: false });
@@ -222,10 +170,13 @@ export function BrowserImportFlowDialog({
   };
 
   /** Lets go at once; what was under way tidies up behind it. Profiles already over are still told of. */
-  const cancel = ({ source: src, jobs, results }: Extract<ImportFlowStep, { step: "importing" }>) => {
+  const cancel = ({ source: src, progress, jobs, results }: Extract<ImportFlowStep, { step: "importing" }>) => {
     abortRef.current?.abort();
     if (!results.some((each) => each.outcome.type === "done")) {
-      showToast("Import cancelled");
+      const current = jobs[results.length]?.choice;
+      // Past its site data a replaced profile has to finish, or it would be left empty.
+      const finishing = current && current.into !== "new" && STEPS.indexOf(progress.type) >= STEPS.indexOf("siteData");
+      showToast(finishing ? `Finishing ${current.name}, then stopping.` : "Import cancelled");
       return onClose();
     }
     setFlow({ step: "results", source: src, results: [...results], stopped: jobs.slice(results.length).map((job) => job.choice.name), checking: false });
@@ -263,7 +214,9 @@ export function BrowserImportFlowDialog({
     void onRefresh().then((sources) => {
       const fresh = sources?.find((s) => s.key === current.source.key);
       const blocked = (reason: ImportFailure) => setFlow({ step: "blocked", source: fresh ?? current.source, reason, message: null, checking: false });
-      if (!fresh) return blocked("gone");
+      if (!fresh) return blocked(sources ? "gone" : "readFailed");
+      // Safari's export file needs no access, so another try starts from the file again.
+      if (zip && current.step === "results") return setFlow({ step: "confirm", source: fresh });
       switch (fresh.state) {
         case "running":
           return blocked("running");
@@ -313,33 +266,35 @@ export function BrowserImportFlowDialog({
                 needsAccess(flow.source, zip)
                   ? "Your Mac keeps Safari's data from other apps. Next, let Brigadier read it."
                   : kinds.length === 0
-                  ? `There's nothing in ${flow.source.name} Brigadier can bring over.`
-                  : flow.source.profiles.length > 1 && !zip
-                    ? `All ${flow.source.profiles.length} profiles come over, each into its own Brigadier profile.`
-                    : "Pick what to bring over. Nothing in it changes there."
+                    ? `There's nothing in ${flow.source.name} Brigadier can bring over.`
+                    : flow.source.profiles.length > 1 && !zip
+                      ? `All ${flow.source.profiles.length} profiles come over, each into its own Brigadier profile.`
+                      : "Pick what to bring over. Nothing changes there."
               }
             />
 
             <div className="flex flex-col gap-3">
-              {kinds.length > 0 && (
+              {!needsAccess(flow.source, zip) && (kinds.length > 0 || Object.keys(absent).length > 0) && (
                 <SettingsCard>
-                  {PICKS.filter(({ kind }) => kinds.includes(kind)).map(({ kind, icon }) => (
-                    <DataRow key={kind} icon={icon} label={KINDS[kind].label} checked={ticked[kind]} onCheckedChange={(next) => setTicked((current) => ({ ...current, [kind]: next }))} />
+                  {PICKS.filter(({ kind }) => kinds.includes(kind) || absent[kind]).map(({ kind, icon }) => (
+                    <DataRow
+                      key={kind}
+                      icon={icon}
+                      label={KINDS[kind].label}
+                      unavailable={absent[kind]}
+                      checked={picked(kind)}
+                      onCheckedChange={(next) => setTicked((current) => ({ ...current, [kind]: next }))}
+                    />
                   ))}
                 </SettingsCard>
               )}
               {picked("cookies") && (
                 <p className="px-1 text-xs text-quiet-foreground">Google sign-ins stay in {flow.source.name}, so you stay signed in there. Sign in to Google once here.</p>
               )}
-              {keyless(flow.source) && (
-                <p data-slot="import-no-sign-ins" className="px-1 text-xs text-quiet-foreground">
-                  {flow.source.name}'s sign-ins and passwords stay behind: they're locked with a key Brigadier can't use. You'll sign in again here.
-                </p>
-              )}
               {flow.source.supportsZip && (
                 <div className="flex items-center justify-between gap-4 ps-1 text-xs text-quiet-foreground">
                   <span className="min-w-0">
-                    {zip ? "From Safari's export file. Sign-ins aren't in it." : "Straight from Safari. Its passwords come only in its export file."}
+                    {zip ? "From Safari's export file." : `Straight from Safari.${needsAccess(flow.source, zip) ? " Its passwords come only in its export file." : ""}`}
                   </span>
                   <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setSafariMode(zip ? "direct" : "zip")}>
                     {zip ? "Bring sign-ins instead…" : "Use export file"}
