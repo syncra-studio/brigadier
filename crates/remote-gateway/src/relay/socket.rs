@@ -1,4 +1,4 @@
-use super::{DEADLINE, POLL};
+use super::DEADLINE;
 use std::error::Error;
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -7,19 +7,60 @@ use std::thread;
 use std::time::Duration;
 use tungstenite::WebSocket;
 
-/// The TCP socket under it, whose own handle the poll timeout must be set on: on Windows a
-/// `try_clone`'s timeout isn't the original's, so a read would wait out the 10 s handshake one.
-pub(super) trait Io: Read + Write + Send {
-    fn tcp(&self) -> &TcpStream;
+/// The TCP socket under it: it blocks through the handshakes and for a push, and answers
+/// `WouldBlock` once `wait` hands it to the runtime, whose handle then says when to try again.
+pub(super) struct Tcp {
+    std: TcpStream,
+    waited: Option<tokio::net::TcpStream>,
 }
-impl Io for TcpStream {
-    fn tcp(&self) -> &TcpStream {
+
+impl Tcp {
+    /// From here on it never blocks. Called inside the runtime.
+    pub(super) fn wait(&mut self) -> io::Result<()> {
+        let std = self.std.try_clone()?;
+        std.set_nonblocking(true)?;
+        self.waited = Some(tokio::net::TcpStream::from_std(std)?);
+        Ok(())
+    }
+
+    pub(super) fn waited(&self) -> Option<&tokio::net::TcpStream> {
+        self.waited.as_ref()
+    }
+}
+
+impl Read for Tcp {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match &self.waited {
+            Some(tcp) => tcp.try_read(buf),
+            None => self.std.read(buf),
+        }
+    }
+}
+
+impl Write for Tcp {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match &self.waited {
+            Some(tcp) => tcp.try_write(buf),
+            None => self.std.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(super) trait Io: Read + Write + Send {
+    fn tcp(&mut self) -> &mut Tcp;
+}
+impl Io for Tcp {
+    fn tcp(&mut self) -> &mut Tcp {
         self
     }
 }
-impl Io for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
-    fn tcp(&self) -> &TcpStream {
-        &self.sock
+impl Io for rustls::StreamOwned<rustls::ClientConnection, Tcp> {
+    fn tcp(&mut self) -> &mut Tcp {
+        &mut self.sock
     }
 }
 
@@ -47,6 +88,10 @@ pub(super) fn connect(
     if !keep(tcp.try_clone()?) {
         return Ok(None);
     }
+    let tcp = Tcp {
+        std: tcp,
+        waited: None,
+    };
     let io: Box<dyn Io> = if tls {
         let roots = rustls::RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
@@ -68,7 +113,6 @@ pub(super) fn connect(
         .headers_mut()
         .insert("User-Agent", "brigadier".parse()?);
     let (ws, _) = tungstenite::client::client(request, io).map_err(|e| e.to_string())?;
-    ws.get_ref().tcp().set_read_timeout(Some(POLL))?;
     Ok(Some(ws))
 }
 
