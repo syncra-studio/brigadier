@@ -80,8 +80,18 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
   const head = newName || (needsBranch ? PR_WORDS.newBranch : branch);
   // Never committed or pushed onto the base itself; nothing goes before the base is known or not.
   const blocked = Boolean(busy) || base === undefined || (needsBranch && (!newName || newName === base));
+  const close = (next: boolean) => {
+    if (busy) return;
+    onOpenChange(next);
+    if (!next) {
+      setError(null);
+      setExists(null);
+      setRebased(null);
+      setConfirming(false);
+    }
+  };
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && (onOpenChange(next), setExists(null), setRebased(null), setConfirming(false))}>
+    <Dialog open={open} onOpenChange={close}>
       <DialogContent>
         {confirming && rebased ? (
           <ConfirmForm
@@ -101,7 +111,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
         )}
         {confirming && rebased ? null : exists ? (
           <DialogFooter>
-            <Button onClick={() => (openLink(exists, { session: owner, inApp: true }), onOpenChange(false))}>Open PR in browser</Button>
+            <Button onClick={() => (openLink(exists, { session: owner, inApp: true }), close(false))}>Open PR in browser</Button>
           </DialogFooter>
         ) : (
           <>
@@ -170,7 +180,7 @@ function AttachPrDialog({ owner, open, onOpenChange }: { owner: string; open: bo
       .finally(() => setBusy(false));
   };
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(next) => !busy && (onOpenChange(next), !next && setError(null))}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{PR_WORDS.attach}</DialogTitle>
@@ -202,19 +212,17 @@ export function openPrDialog(ask: Ask): void {
 
 /** Where `openPrDialog` shows its dialog: mounted once. */
 export function PrDialogHost() {
-  const [shown, setShown] = useState<{ nonce: number; ask: Ask } | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    let nonce = 0;
-    showAsk = (next) => (setShown({ nonce: ++nonce, ask: next }), setOpen(true));
+    showAsk = (next) => (setAsk(next), setOpen(true));
     return () => {
       showAsk = null;
     };
   }, []);
-  if (!shown) return null;
-  const { nonce, ask } = shown;
-  if (ask.kind === "merge") return <MergeDialog key={`${ask.pr.ref}:${nonce}`} pr={ask.pr} open={open} onOpenChange={setOpen} onDone={() => {}} />;
-  return ask.kind === "create" ? <CreatePrDialog key={`${ask.owner}:${nonce}`} ask={ask} open={open} onOpenChange={setOpen} /> : <AttachPrDialog key={`${ask.owner}:${nonce}`} owner={ask.owner} open={open} onOpenChange={setOpen} />;
+  if (!ask) return null;
+  if (ask.kind === "merge") return <MergeDialog key={ask.pr.ref} pr={ask.pr} open={open} onOpenChange={setOpen} onDone={() => {}} />;
+  return ask.kind === "create" ? <CreatePrDialog key={ask.owner} ask={ask} open={open} onOpenChange={setOpen} /> : <AttachPrDialog key={ask.owner} owner={ask.owner} open={open} onOpenChange={setOpen} />;
 }
 
 /** Merge from a row or ⌘K: a fresh read, then the reason it can't or the PR tab's Merge dialog. */

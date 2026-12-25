@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/dialog";
 import { useOnline } from "../daemon";
-import { AgentCard, stateOf, useAgentSetup } from "../onboarding/agents";
+import { AgentCard, runFailure, stateOf, useAgentSetup } from "../onboarding/agents";
 import { checkAll, checkOne, useAgents } from "../onboarding/api";
 
 /**
@@ -11,30 +11,41 @@ import { checkAll, checkOne, useAgents } from "../onboarding/api";
  */
 export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClose: () => void }) {
   const online = useOnline();
-  const { list, checking } = useAgents();
-  const { starting, failed, begin, close } = useAgentSetup(list, online);
+  const { list, checking, error } = useAgents();
+  const { starting, closing, failed, begin, close } = useAgentSetup(list, online);
   const agent = list?.find((each) => each.name === name);
+  const [checked, setChecked] = useState<string | null>(null);
+  const [chained, setChained] = useState<string | null>(null);
   const autoStarted = useRef<string | null>(null);
-  const chained = useRef(false);
   // Asked afresh as it opens: it may have been set up some other way meanwhile.
   useEffect(() => {
     if (!name) {
       autoStarted.current = null;
-      chained.current = false;
+      setChained(null);
+      setChecked(null);
       return;
     }
-    if (online) void (list ? checkOne(name) : checkAll());
+    if (!online) return;
+    let cancelled = false;
+    setChecked(null);
+    void (list ? checkOne(name) : checkAll()).then(() => {
+      if (!cancelled) setChecked(name);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [name, online]);
   const st = stateOf(agent);
-  // Picking "Set up <Agent>" already asked to set it up: start install or sign-in at once, and chain install into sign-in.
+  // Picking "Set up <Agent>" already asked to set it up: once the fresh check answers, start install or sign-in and chain install into sign-in.
   useEffect(() => {
-    if (!name || !online || !agent || starting[name] || failed[name]) return;
+    if (!name || !online || !agent || checked !== name || error || starting[name]) return;
     if (autoStarted.current !== name) {
-      if (st === "install") {
+      if (failed[name]) return;
+      if (st === "install" && agent.install) {
         autoStarted.current = name;
-        chained.current = true;
+        setChained(name);
         void begin(agent, "install");
-      } else if (st === "signIn") {
+      } else if (st === "signIn" && agent.sign_in) {
         autoStarted.current = name;
         void begin(agent, "sign-in");
       } else if (st === "running" || st === "ready") {
@@ -42,15 +53,21 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
       }
       return;
     }
-    if (chained.current && st === "signIn") {
-      chained.current = false;
-      void begin(agent, "sign-in");
+    if (chained !== name) return;
+    if (failed[name] || runFailure(agent.setup, agent.label)) {
+      setChained(null);
+      return;
     }
-  }, [name, online, agent, st, starting, failed]);
+    if (agent.setup || st === "checking" || st === "install") return;
+    setChained(null);
+    if (st === "signIn" && agent.sign_in) void begin(agent, "sign-in");
+  }, [name, online, agent, checked, error, st, starting, failed, chained]);
   const ready = name !== null && st === "ready";
   useEffect(() => {
     if (ready) onClose();
   }, [ready]);
+  const shown = agent && online && checked !== name && !error && st !== "running" ? { ...agent, path: undefined } : agent;
+  const handingOff = Boolean(name && agent && chained === name && !failed[name] && !runFailure(agent.setup, agent.label));
   return (
     <Dialog open={name !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -59,14 +76,20 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
         </DialogHeader>
         <ul className="flex min-w-0 flex-col">
           <AgentCard
-            agent={agent}
+            agent={shown}
             online={Boolean(online)}
             starting={Boolean(name && starting[name])}
+            closing={Boolean(name && closing[name])}
+            settingUp={handingOff}
             retrying={Boolean(name && checking.has(name))}
             failed={name ? failed[name] : undefined}
-            onAction={(action) => agent && void begin(agent, action)}
+            onAction={(action) => {
+              if (!agent) return;
+              if (action === "install") setChained(agent.name);
+              void begin(agent, action);
+            }}
             onCancel={() => {
-              chained.current = false;
+              setChained(null);
               if (name) void close(name);
             }}
             onRetry={() => name && void checkOne(name)}
