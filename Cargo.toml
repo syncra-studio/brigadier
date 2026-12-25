@@ -7,7 +7,7 @@ resolver = "3"
 version = "1.2.0"
 
 [workspace.dependencies]
-libc = "=0.2.191"
+libc = "=0.2.192"
 windows-sys = "=0.61.2"
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 

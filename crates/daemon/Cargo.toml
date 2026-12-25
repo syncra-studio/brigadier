@@ -23,7 +23,7 @@ snow = { version = "=0.10.3", default-features = false, features = ["use-chacha2
 serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "=6.7.0", default-features = false, features = ["default-rt"] }
+zbus = { version = "=6.8.0", default-features = false, features = ["default-rt"] }
 zruntime = "=0.2.5"
 
 [target.'cfg(windows)'.dependencies]

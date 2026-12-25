@@ -18,7 +18,7 @@
     "package": "scripts/package"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
+    "@base-ui/react": "1.10.0",
     "@dnd-kit/dom": "0.5.4",
     "@dnd-kit/react": "0.5.4",
     "@lexical/clipboard": "0.53.0",
@@ -34,31 +34,31 @@
     "@pierre/diffs": "1.7.3",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "dompurify": "3.5.1",
+    "dompurify": "3.5.2",
     "electron-updater": "6.8.12",
     "highlight.js": "11.13.0",
     "katex": "0.19.1",
     "lexical": "0.53.0",
-    "marked": "18.4.2",
+    "marked": "18.4.4",
     "pele": "1.13.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",
-    "shiki": "4.6.1",
-    "virtua": "0.56.0"
+    "shiki": "4.8.2",
+    "virtua": "0.56.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-react": "6.4.0",
     "electron": "45.8.0",
     "electron-builder": "26.18.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
-    "vite": "8.4.4"
+    "vite": "8.4.5"
   }
 }
