@@ -102,8 +102,9 @@ fn handle_request(st: &mut State, v: Value) {
         return;
     }
     // Live Full level, pure `brigadier` CLI calls in Auto, a worker's own edit or any command the
-    // guards passed (its agy asks for every command and each fenced edit), or a session grant.
-    let worker = !st.fences.is_empty();
+    // guards passed (its agy asks for every command and each fenced edit) but a tool call through
+    // `brigadier mcp`, which asks as a direct one does, or a session grant.
+    let worker = !st.fences.is_empty() && !relays(cmd);
     if st.level == "full"
         || (st.level == "auto" && !cmd.is_empty() && (worker || guard::line::calls(cmd)))
         || (st.level == "auto" && fenced(&st.fences, tc))
@@ -120,6 +121,21 @@ fn handle_request(st: &mut State, v: Value) {
         "brigadier.approval",
         json!({"id": id, "toolCall": tc, "options": opts, "cli": cli}),
     );
+}
+
+/// Whether a line runs a tool through `brigadier mcp call`, wherever it is in it. Words the shell or
+/// `xargs` fills in may be those two.
+fn relays(cmd: &str) -> bool {
+    let found = |file: &str, words: std::vec::IntoIter<String>| {
+        let mut words = words.filter(|w| !w.starts_with("--"));
+        let mut is = |name: &str| match words.next() {
+            Some(w) if w == name => None,
+            w => Some(w.is_none_or(|w| w.contains(['$', '`', '{']))),
+        };
+        let runs = is("mcp").or_else(|| is("call")).unwrap_or(true);
+        (file == "brigadier" && runs).then(String::new)
+    };
+    guard::started(cmd, &found, 0, false).is_some()
 }
 
 /// A request, judged now; but a build waits, before it's judged, while its worktree's build output

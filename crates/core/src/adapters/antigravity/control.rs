@@ -108,13 +108,16 @@ pub fn account_flags(spec: &Spec) -> Vec<String> {
     ]
 }
 
+/// `agy`'s Auto sandbox can't run `brigadier`: told so, it doesn't try there first.
+const UNBOXED: &str = "Run each `brigadier` command as its own call with `BypassSandbox` true: it can't run in your sandbox.";
+
 /// First stdin message to `brigadier helper antigravity`: opens or resumes the ACP session.
 pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let tools = !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed");
     let standing = if tools {
         // Its own advice is to ask yes/no in plain text, so its question tool is named.
         let ask = include_str!("../../standing/antigravity-ask.txt");
-        let extra = format!("{}\n\n{ask}", rule_files(spec));
+        let extra = format!("{}\n\n{ask}\n\n{UNBOXED}", rule_files(spec));
         let text = crate::agent::standing(spec, &extra);
         (!text.trim().is_empty()).then_some(text)
     } else {
