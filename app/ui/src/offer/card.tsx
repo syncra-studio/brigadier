@@ -64,6 +64,7 @@ function OfferCard({ offer, boxed, onHold }: { offer: Offer; boxed: boolean; onH
   const { state, busy, error, send } = useOffer(session, offer, daemonRun);
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
+  const accepted = useRef(false);
   const [dialog, setDialog] = useState<OfferDialog | null>(null);
   // As it last stood, so it folds away as it was.
   const [last, setLast] = useState<Offer | null>(null);
@@ -78,6 +79,7 @@ function OfferCard({ offer, boxed, onHold }: { offer: Offer; boxed: boolean; onH
     hold();
     if (act === "accept") onHold();
     pressed.current = true;
+    accepted.current = act === "accept" || act === "retry";
     void send(act, fields);
   };
   // Held here, as a row the chat moves out of view closes its dialog with it.
@@ -85,6 +87,13 @@ function OfferCard({ offer, boxed, onHold }: { offer: Offer; boxed: boolean; onH
     hold();
     setDialog(name);
   };
+  // Its accept was the press for its only step's dialog: never a second button for the same thing.
+  const to = state === "running" && !listsSteps(offer) ? stepAt(offer)?.open : undefined;
+  useEffect(() => {
+    if (!accepted.current || to?.kind !== "dialog") return;
+    accepted.current = false;
+    show(openStep(to, session));
+  });
   const offline = !!thread?.offline;
   const live = isCard(state);
   return (
