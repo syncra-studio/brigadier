@@ -5,6 +5,7 @@ mod dates;
 mod history;
 mod hub;
 mod imports;
+mod library;
 pub mod passkeys;
 mod permissions;
 pub(crate) mod profiles;
@@ -26,7 +27,7 @@ pub use hub::{
 };
 pub(crate) use imports::imported;
 
-const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|sites|top|pin|unpin|record|icon|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | permissions list|set|import|clear | dates record|since|clear | downloads record JSON [--profile ID] [--json]";
+const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|sites|top|pin|unpin|record|icon|stats|clear|pages|forget|bookmarks|bookmarked|bookmark|unbookmark | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | permissions list|set|import|clear | dates record|since|clear | downloads record JSON|list|remove ID [--profile ID] [--json]";
 
 /// Opens `url` in a quick look over chat `session` in the app's window; false with none open.
 pub(crate) fn peek(url: &str, session: &str) -> bool {
@@ -117,10 +118,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return history::run(&Store::open(&folder.join("browser.sqlite"))?, args);
     }
     if area == "downloads" {
-        if crate::arg(args, 0)? != "record" {
-            return Err(io::Error::other(USAGE));
+        let store = Store::open(&folder.join("browser.sqlite"))?;
+        match crate::arg(args, 0)? {
+            "record" => store.record_download(crate::arg(args, 1)?)?,
+            "remove" => store.remove_download(crate::arg(args, 1)?)?,
+            "list" => {
+                return Ok(serde_json::json!({"ok": true, "downloads": store.all_downloads()?}));
+            }
+            _ => return Err(io::Error::other(USAGE)),
         }
-        Store::open(&folder.join("browser.sqlite"))?.record_download(crate::arg(args, 1)?)?;
         return Ok(serde_json::json!({"ok": true}));
     }
     dates::run(&Store::open(&folder.join("browser.sqlite"))?, args)

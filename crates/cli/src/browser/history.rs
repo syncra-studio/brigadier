@@ -27,7 +27,7 @@ fn host_of(url: &str) -> String {
 }
 
 /// Adds each entry's site icon, where one is kept.
-fn with_icons(store: &Store, items: &mut [Value]) {
+pub(super) fn with_icons(store: &Store, items: &mut [Value]) {
     let Ok(mut stmt) = store
         .db
         .prepare_cached("SELECT icon FROM site_icons WHERE host = ?1")
@@ -147,17 +147,17 @@ pub(crate) fn import_bookmarks(
 }
 
 /// A page visited: its latest title, and how much it is used, each visit counting for less as it ages.
-struct Page {
-    url: String,
-    title: String,
+pub(super) struct Page {
+    pub(super) url: String,
+    pub(super) title: String,
     score: i64,
-    at: i64,
+    pub(super) at: i64,
 }
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Every page visited, the most used first.
-fn pages(store: &Store) -> io::Result<Vec<Page>> {
+pub(super) fn pages(store: &Store) -> io::Result<Vec<Page>> {
     let sql = io::Error::other;
     let mut stmt = store
         .db
@@ -223,7 +223,7 @@ fn front_page(url: &str) -> Option<String> {
 }
 
 /// An address as it is typed and compared: no scheme, `www.` or last slash.
-fn bare(url: &str) -> &str {
+pub(super) fn bare(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let rest = rest.strip_prefix("www.").unwrap_or(rest);
     rest.strip_suffix('/').unwrap_or(rest)
@@ -261,15 +261,12 @@ fn suggest(store: &Store, query: &str, limit: usize) -> io::Result<Value> {
         return Ok(json!({"ok": true, "pins": [], "bookmarks": [], "history": history}));
     }
     let words: Vec<&str> = query.split_whitespace().collect();
-    let matches = |url: &str, title: &str| {
-        let text = format!("{} {}", bare(url), title).to_lowercase();
-        words.iter().all(|word| text.contains(word))
-    };
     let mut seen = HashSet::new();
     let mut best = |mut items: Vec<Value>| {
         items.retain(|item| {
             let url = item["url"].as_str().unwrap_or("");
-            matches(url, item["title"].as_str().unwrap_or("")) && seen.insert(bare(url).to_owned())
+            has_words(&words, url, item["title"].as_str().unwrap_or(""))
+                && seen.insert(bare(url).to_owned())
         });
         items.sort_by_key(|item| !bare(item["url"].as_str().unwrap_or("")).starts_with(query));
         items.truncate(limit);
@@ -282,12 +279,18 @@ fn suggest(store: &Store, query: &str, limit: usize) -> io::Result<Value> {
     Ok(json!({"ok": true, "pins": pins, "bookmarks": bookmarks, "history": history}))
 }
 
-fn page_json(page: &Page) -> Value {
+/// Whether an address or its title has every one of `words`, lowercase.
+pub(super) fn has_words(words: &[&str], url: &str, title: &str) -> bool {
+    let text = format!("{} {}", bare(url), title).to_lowercase();
+    words.iter().all(|word| text.contains(word))
+}
+
+pub(super) fn page_json(page: &Page) -> Value {
     json!({"url": page.url, "title": page.title, "at": page.at})
 }
 
 /// Every bookmark, the newest first.
-fn read_bookmarks(store: &Store) -> io::Result<Vec<Value>> {
+pub(super) fn read_bookmarks(store: &Store) -> io::Result<Vec<Value>> {
     let sql = io::Error::other;
     store
         .db
@@ -356,7 +359,8 @@ fn top(store: &Store) -> io::Result<Value> {
     )
 }
 
-/// `history suggest <query> | sites | top | pin <url> [title] | unpin <url> | record <url> [title] | icon <url> <png data: URL> | stats | clear`
+/// `history suggest <query> | sites | top | pin <url> [title] | unpin <url> | record <url> [title] | icon <url> <png data: URL> | stats | clear`,
+/// and the Library's own (library.rs).
 pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
     let sql = io::Error::other;
     match crate::arg(args, 0)? {
@@ -464,8 +468,6 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
             }
             Ok(json!({"ok": true}))
         }
-        _ => Err(io::Error::other(
-            "usage: history suggest QUERY | sites | top | record URL [TITLE] | icon URL PNG_DATA_URL | stats | clear [--since MS] [--bookmarks]",
-        )),
+        _ => super::library::run(store, args),
     }
 }

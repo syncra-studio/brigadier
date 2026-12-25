@@ -216,6 +216,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   onLocalCert: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-local-cert", (_event, details) => listener(details)),
   onBrowserDates: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-dates", (_event, details) => listener(details)),
   onGuestDownload: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-download", (_event, details) => listener(details)),
+  cancelDownload: (id: number) => ipcRenderer.invoke("brigadier:download-cancel", id),
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
   checkMockup: (url: string, viewport?: unknown) => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
   auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),

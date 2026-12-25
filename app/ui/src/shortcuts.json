@@ -78,6 +78,8 @@
   { "id": "zoom-reset", "keys": ["CmdOrCtrl+0"], "name": "Actual size", "line": "Put the page back to 100%", "where": "On a web page" },
   { "id": "devtools", "keys": ["CmdOrCtrl+Alt+I"], "other": ["CmdOrCtrl+Shift+I"], "name": "DevTools", "line": "Show or hide the page's DevTools", "where": "On a web page" },
   { "id": "ask-page", "keys": ["CmdOrCtrl+E"], "name": "Ask about the page", "line": "Open or close the chat over the page", "where": "On a web page" },
+  { "id": "bookmark", "keys": ["CmdOrCtrl+D"], "name": "Bookmark", "line": "Save the page as a bookmark, or change its bookmark", "where": "On a web page" },
+  { "id": "library", "keys": ["CmdOrCtrl+Y"], "other": ["CmdOrCtrl+H"], "name": "Bookmarks and history", "line": "Search the pages you saved and visited", "where": "On a web page" },
   { "id": "peek", "keys": ["Shift+Click"], "name": "Peek", "line": "Open any link in Peek, a page floating over the app" },
   { "id": "peek-close", "keys": ["Esc", "CmdOrCtrl+W"], "name": "Close Peek", "line": "Close the page, as a click outside it does", "where": "In Peek" },
   { "id": "peek-tab", "keys": ["CmdOrCtrl+O"], "name": "Open as tab", "line": "Turn the page into a browser tab", "where": "In Peek" },
