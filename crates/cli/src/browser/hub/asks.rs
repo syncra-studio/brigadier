@@ -76,7 +76,7 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
                 ));
             }
         },
-        "snapshot" => none().and_then(|()| Ok(json!({"op": "read", "tab": tab()?})))?,
+        "snapshot" | "find" => super::text::read_op(w, tab()?)?,
         "type" => match w.rest.as_slice() {
             [target, text] => json!({"op": "type", "tab": tab()?, "target": target, "text": text,
                 "submit": w.flags.contains("--submit"), "declared": declared, "asks": asks, "always": always}),

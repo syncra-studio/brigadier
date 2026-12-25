@@ -199,31 +199,69 @@ async function filledBut(guest: WebContents, frames: Frame[], acted: Frame): Pro
   return ["card", "credentials", "oneTimeCode"].find((kind) => kinds.includes(kind));
 }
 
-/** The page with what each frame holds under the frame's own line, set in, which no text of a frame's can undo. */
-async function readAll(guest: WebContents, frames: Frame[], op: Op, onPage: (op: Op) => Promise<unknown>): Promise<unknown> {
+/**
+ * The page with what each frame holds under the frame's own line, set in, which no text of a frame's can undo; with a
+ * `target`, that part of the page or frame it is in.
+ */
+async function readAll(guest: WebContents, frames: Frame[], { target, ...op }: Op, onPage: (op: Op) => Promise<unknown>): Promise<unknown> {
+  const first = target ? frameNamed(frames, target) : frames[0]!;
+  if (!first) return { error: `There is no ${target} on the page now: read it again for its controls' refs.` };
   const mark = randomUUID();
   const readOf = async (frame: Frame): Promise<Answer> => {
-    const asked = { ...op, mark };
+    const asked = { ...op, mark, ...(frame === first ? { target } : {}) };
     const answer = await (frame.parent ? soon(handledSoon(guest, frame).then((handled) => runIn(guest, frame, { ...asked, handled })), 2 * FRAME_WAIT_MS) : onPage(asked)) as Answer;
     if (typeof answer?.text !== "string") return answer;
     const inside = await Promise.all(frames.filter((each) => each.parent === frame).map(async (each) => {
       const [at, page] = await Promise.all([soon(runAround(guest, each, { kind: "frameAt" })), readOf(each)]);
-      return { at, url: each.url, text: page?.text as string | undefined };
+      return { at, url: each.url, page: typeof page?.text === "string" ? page : undefined };
     }));
-    const text = answer.text.split("\n").map((line: string) => {
+    const lines: string[] = [];
+    let { at: middle = 0, scrolled } = answer;
+    for (const [index, line] of answer.text.split("\n").entries()) {
+      const shows = index === answer.at;
+      if (shows) middle = lines.length;
       const [said, place] = line.split(` ${mark}:`);
-      if (place === undefined) return line;
-      const held = inside.find(({ at }) => at === Number(place));
-      if (held?.text === undefined) return `${said} (what it holds can't be read)`;
-      const address = /^https?:/.test(held.url) ? ` -> ${shownUrl(held.url).slice(0, 100)}` : "";
-      return [`${said}${address}`, ...(held.text ? held.text.split("\n").map((each) => `  ${each}`) : [])].join("\n");
-    }).join("\n");
-    return { ...answer, text };
+      const held = place === undefined ? undefined : inside.find(({ at }) => at === Number(place));
+      if (place === undefined || !held?.page) {
+        lines.push(place === undefined ? line : `${said} (what it holds can't be read)`);
+        continue;
+      }
+      lines.push(/^https?:/.test(held.url) ? `${said} -> ${shownUrl(held.url).slice(0, 100)}` : said);
+      if (!held.page.text) continue;
+      // The frame at the middle of the screen shows its own middle there.
+      if (shows) [middle, scrolled] = [lines.length + held.page.at, scrolled || held.page.scrolled];
+      for (const each of held.page.text.split("\n")) lines.push(`  ${each}`);
+    }
+    return { ...answer, text: lines.join("\n"), at: middle, scrolled };
   };
-  const page = await readOf(frames[0]!);
+  const answer = await readOf(first);
+  // A frame's part is still the tab's page.
+  const page = first.parent ? { ...(answer ?? { error: GONE }), url: guest.getURL(), title: guest.getTitle() } as Answer : answer;
   const most = Number(op.max) || 20_000;
   if (typeof page?.text !== "string" || page.text.length <= most) return page;
   return { ...page, text: `${page.text.slice(0, most)}\n(The page goes on: ${page.text.length - most} more characters not shown.)` };
+}
+
+const PDF_VIEWER = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/";
+const PDF_WAIT_MS = 5000;
+/** The viewer hands over what is selected, to its own page alone, so all of it is selected first. */
+const PDF_TEXT = `new Promise((done) => {
+  addEventListener("message", function heard({ data }) {
+    if (data?.type !== "getSelectedTextReply") return;
+    removeEventListener("message", heard);
+    done(data.selectedText);
+  });
+  for (const type of ["selectAll", "getSelectedText"]) postMessage({ type }, location.origin);
+})`;
+
+/** A tab's PDF as its page's text, from the viewer in the page's frame; null for any other page. */
+async function readPdf(guest: WebContents, op: Op, onPage: (op: Op) => Promise<unknown>): Promise<unknown> {
+  const viewer = guest.mainFrame.frames.find(({ url }) => url.startsWith(PDF_VIEWER));
+  if (!viewer) return null;
+  const said = await soon<unknown>(viewer.executeJavaScript(PDF_TEXT), PDF_WAIT_MS);
+  const lines = String(said ?? "").split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+  const text = lines.join("\n").slice(0, Number(op.max) || 20_000);
+  return { ...(await onPage(op) as object), text: text || "(A PDF with no text to read here, or one still loading: a screenshot shows it.)" };
 }
 
 /** Where a scroll with no ref goes: into the innermost frame under the page's middle, a screen of it. */
@@ -266,7 +304,7 @@ export async function runInFrames(guest: WebContents, op: Op, focus: boolean, on
   const theirs = new Set<Frame | undefined>();
   if (!op.allowPassword && op.kind !== "hover" && op.kind !== "scroll") for (const each of all) if (each.parent && (theirs.has(each.parent) || stopForAddress(each.address))) theirs.add(each);
   const frames = all.filter((each) => !theirs.has(each));
-  if (op.kind === "read") return readAll(guest, frames, op, onPage);
+  if (op.kind === "read") return (!op.target && (await readPdf(guest, op, onPage))) || readAll(guest, frames, op, onPage);
   if (op.kind === "scroll" && !op.target) return scrollPoint(guest, frames, await onPage(op) as Answer);
   const frame = op.target ? frameNamed(frames, op.target) : await focusedIn(guest, frames);
   if (!frame) return { error: `There is no ${op.target} on the page now: read it again for its controls' refs.` };
