@@ -429,7 +429,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         <div data-footer>
           <div className={`${COLUMN} pb-8`}>
             {after !== null && <Newer after={after} newer={source.newer} />}
-            {line && <div className="pt-3"><LiveLine line={line} turn={last?.status === "running" || last?.held ? last.id : undefined} /></div>}
+            {/* Under a steer as far as a row is (rows.tsx): its actions lie in that gap. */}
+            {line && <div className={tail?.type === "item" && tail.item.kind === "message" && tail.item.steer ? "pt-6" : "pt-3"}><LiveLine line={line} turn={last?.status === "running" || last?.held ? last.id : undefined} /></div>}
             {/* With no rows yet, the footer is the first row, with a first row's gap (rows.tsx). */}
             {/* SentBubbles adds 20 above its first bubble. Match a steer's 24 or a new turn's 32. */}
             {hasFooter && after === null && <div data-rows={rows.length > 0 || undefined} data-first={rows.length === 0 || undefined} className={`${!rows.length ? "pt-8" : running && follow.pending ? "pt-1" : "pt-3"} empty:hidden`}>{footer}</div>}
