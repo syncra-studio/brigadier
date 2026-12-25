@@ -16,6 +16,7 @@ mod old;
 mod pack;
 mod pages;
 mod plain;
+mod rounds;
 mod setup;
 mod stop;
 mod talk;

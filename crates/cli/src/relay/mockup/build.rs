@@ -84,7 +84,8 @@ pub(super) fn start(data: &Path, owner: &str, design: &str, by: By) -> Result<St
             undo,
             mut halt,
         } => {
-            if by == By::Click {
+            // A name in a question is the newest design's called so.
+            if by == By::Click && b.design(&name, 0).is_some_and(|d| d.id == f.id) {
                 answer(&data, &owner, &b, &name);
             }
             // One back at work on its finished build: the board needn't know.

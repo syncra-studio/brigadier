@@ -4,11 +4,12 @@
 
 use super::checks::{Drawn, address, every, looks};
 use super::setup::FOLDER;
-use super::{comments, drafts};
+use super::{comments, drafts, rounds};
 use brigadier_core::board::{self, Board, Frame, Pin};
 use brigadier_core::{self as core};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -112,23 +113,17 @@ pub(super) fn peek(
     Ok(out)
 }
 
-/// The set's design of this name.
-fn named<'a>(b: &'a Board, name: &str) -> Option<&'a Frame> {
-    let name = name.to_lowercase();
-    (b.frames.iter()).find(|f| f.kind == "direction" && f.name.to_lowercase() == name)
-}
-
-/// Whether a design came back untouched: its picture is the one the set has, and no
+/// Whether a design came back untouched: its picture is the one its round has, and no
 /// comment its worker `had` asked for more.
 pub(super) fn same(dir: &Path, b: &Board, d: &Drawn, had: &[u32]) -> bool {
-    named(b, &d.name).is_some_and(|f| {
+    b.design(&d.name, b.round()).is_some_and(|f| {
         !(b.pins.iter()).any(|p| p.frame == f.id && p.state != "done" && had.contains(&p.n))
-            && super::talk::shot(dir, f).is_some_and(|p| fs::read(p).is_ok_and(|png| png == d.png))
+            && rounds::looks(dir, f, d)
     })
 }
 
-/// `show <folder | file.html>`: the pages' designs join their set by name, and the set as it is now
-/// goes in the chat as a new card.
+/// `show <folder | file.html>`: the pages' designs join their round of the set by name, and what
+/// changed of it goes in the chat as a new card.
 pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<String, String> {
     let pages = super::checks::found(data, me, what)?;
     let dir = core::session_dir(data, owner);
@@ -148,6 +143,12 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
         return Err("None of these pages is one of the set's designs: name each page as its design is, \"Two picks\" in two-picks.html.".into());
     }
     good = ours;
+    (good.iter_mut()).for_each(|c| c.designs.retain(|d| !rounds::left(&dir, b, d)));
+    (good.iter().filter(|c| c.designs.is_empty())).for_each(|c| drafts::unused(&dir, b, &c.url));
+    good.retain(|c| !c.designs.is_empty());
+    if good.is_empty() {
+        return Err("Each of these looks as it does in another round, so there is nothing new to show. Draw what the user asked for, then show it.".into());
+    }
     // New ones join in the order they were drawn: by name, as this look gave each a new address.
     good.sort_by_key(|c| {
         let one = |f: &Frame| c.designs.iter().any(|d| drafts::alike(&f.name, &d.name));
@@ -155,11 +156,11 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
     });
     let src = keep(&dir, &pages).map_err(|e| format!("Could not keep its source: {e}"))?;
     let at = now_ms();
-    let (b, (said, about)) = board::update_on(
+    let (b, (said, about, round)) = board::update_on(
         &dir,
         |b| b.id == id,
         |b| {
-            let (version, mut said) = (b.version + 1, Vec::new());
+            let (version, round, mut said) = (b.version + 1, b.round(), Vec::new());
             let mut about = b.stage.as_ref().map_or(vec![], |s| s.names.clone());
             // All of them alike: the change is in how those drawn again behave.
             let hidden = good
@@ -171,7 +172,12 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
                 let shown = (b.frames.iter()).any(|f| drafts::page(&f.url) == c.url);
                 for d in &c.designs {
                     let differs = !same(&dir, b, d, &had) || (hidden && !shown);
-                    let old = named(b, &d.name).map(|f| f.id.clone());
+                    let old = b.design(&d.name, round).map(|f| f.id.clone());
+                    // New in its round, it answers the comments on those of its name before it.
+                    let before = b
+                        .designs()
+                        .filter(|f| old.is_none() && drafts::alike(&f.name, &d.name));
+                    let before: Vec<String> = before.map(|f| f.id.clone()).collect();
                     said.push(match &old {
                         Some(_) if !differs => format!("{} (looks the same)", d.name),
                         Some(_) => format!("{} (changed)", d.name),
@@ -189,7 +195,10 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
                         .find(|o| drafts::alike(&o.name, &d.name))
                         .map(|o| o.id.clone());
                     let its = |p: &&mut Pin| {
-                        had.contains(&p.n) && (p.frame == fid || Some(&p.frame) == draft.as_ref())
+                        had.contains(&p.n)
+                            && (p.frame == fid
+                                || before.contains(&p.frame)
+                                || Some(&p.frame) == draft.as_ref())
                     };
                     for p in b.pins.iter_mut().filter(its) {
                         p.state = "done".into();
@@ -209,14 +218,14 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
             if let Some(a) = b.agent_mut(me) {
                 (a.state, a.line) = ("idle".into(), "Ready".into());
             }
-            Ok((said, about))
+            Ok((said, about, round))
         },
     )?;
-    card(data, owner, &b, false, &about);
+    card(data, owner, &b, false, round, &about);
     // Once the card has its place: the drafts were on screen till then.
     drafts::end(data, owner, b.id);
     let what = format!(
-        "\"{}\", version {}: {}",
+        "\"{}\", round {round}, version {}: {}",
         b.title,
         b.version,
         said.join(", ")
@@ -227,10 +236,12 @@ pub(super) fn show(data: &Path, owner: &str, me: &str, what: &str) -> Result<Str
         let text = format!("Mockups: {what}. It is in the chat, so don't describe it.");
         super::designers::tell_chat(data, owner, first, &key, text);
     }
-    let count = b.frames.iter().filter(|f| f.kind == "direction").count();
+    let count = b.designs().filter(|f| f.nth_round() == round).count();
     let s = if count == 1 { "" } else { "s" };
     let weight: String = good.into_iter().map(|c| c.weight).collect();
-    Ok(format!("Shown in {what}. {count} design{s}.{weight}"))
+    Ok(format!(
+        "Shown in {what}. Round {round} has {count} design{s}.{weight}"
+    ))
 }
 
 /// Set `id`'s worker ended with designs never shown that work: they join the set, in the chat where
@@ -242,7 +253,8 @@ pub(super) fn settle(data: &Path, owner: &str, id: u32) -> bool {
         |b| b.id == id,
         |b| {
             let mut drafts = b.stage.as_ref().map_or(vec![], |s| s.drafts.clone());
-            drafts.retain(|d| named(b, &d.name).is_none());
+            let round = b.round();
+            drafts.retain(|d| b.design(&d.name, round).is_none());
             if b.id != id || drafts.is_empty() {
                 return Err(String::new());
             }
@@ -272,21 +284,21 @@ pub(super) fn settle(data: &Path, owner: &str, id: u32) -> bool {
                 };
             }
             b.reflow();
-            Ok(about)
+            Ok((round, about))
         },
     );
-    if let Ok((b, about)) = &done {
-        card(data, owner, b, false, about);
+    if let Ok((b, (round, about))) = &done {
+        card(data, owner, b, false, *round, about);
     }
     done.is_ok()
 }
 
-/// The designs `about` names, those one change is about, as a card in the chat; with none named, the
-/// whole set. It is where they were drawn, or a new one with designs `dropped`.
-fn card(data: &Path, owner: &str, b: &Board, dropped: bool, about: &[String]) {
+/// The designs of `round` that `about` names, those one change is about, as a card in the chat; with
+/// none named, the whole round. It is where they were drawn, or a new one with designs `dropped`.
+fn card(data: &Path, owner: &str, b: &Board, dropped: bool, round: u32, about: &[String]) {
     let asked = |f: &Frame| about.is_empty() || about.iter().any(|n| drafts::alike(n, &f.name));
-    let designs: Vec<Value> = (b.frames.iter())
-        .filter(|f| f.kind == "direction" && !f.url.is_empty() && asked(f))
+    let designs: Vec<Value> = (b.designs())
+        .filter(|f| f.nth_round() == round && !f.url.is_empty() && asked(f))
         .map(|f| json!({"name": f.name, "frame": f.id, "url": f.url, "shot": f.shot, "w": f.w, "h": f.h, "at": f.at}))
         .collect();
     let screen = if b.screen == "phone" {
@@ -385,13 +397,14 @@ pub(super) fn drop_designs(data: &Path, owner: &str, named: &[&str]) -> Result<S
             names.push(f.name.clone());
         }
         b.each(|b| {
-            let before = b.frames.len();
+            let its = b.designs().filter(|f| ids.contains(&f.id));
+            let rounds: BTreeSet<u32> = its.map(Frame::nth_round).collect();
             for id in &ids {
                 b.remove_frame(id);
             }
-            if b.frames.len() < before {
+            if !rounds.is_empty() {
                 b.version += 1;
-                sets.push(b.id);
+                sets.extend(rounds.into_iter().map(|round| (b.id, round)));
             }
         });
         // A set being drawn still has its worker.
@@ -403,9 +416,13 @@ pub(super) fn drop_designs(data: &Path, owner: &str, named: &[&str]) -> Result<S
         Ok((names, sets))
     })?;
     let mut empty = Vec::new();
-    for id in sets {
+    for (id, round) in sets {
         match b.all().find(|b| b.id == id && !b.frames.is_empty()) {
-            Some(b) => card(data, owner, b, true, &[]),
+            // A round left with none has no card to show.
+            Some(b) if b.designs().any(|f| f.nth_round() == round) => {
+                card(data, owner, b, true, round, &[])
+            }
+            Some(_) => {}
             None => empty.push(id),
         }
     }
@@ -443,13 +460,15 @@ pub(super) fn failed(
     };
     let draft = !b.frames.iter().any(|f| f.id == frame);
     let named = if draft { &name } else { frame };
-    let (to, how) = match super::designers::drawer(data, &b) {
+    // What its worker shows on its own goes to the round it is at: another's is a change of its own.
+    let here = b.frame(frame).is_some_and(|f| f.nth_round() == b.round());
+    let (to, how) = match super::designers::drawer(data, &b).filter(|_| draft || here) {
         Some(w) if draft => (w, "Fix it and look again.".into()),
         Some(w) => (w, "Fix it, look, and show it again.".into()),
         None => (
             owner.into(),
             format!(
-                "Have it fixed: `brigadier mockup draw \"{named}\" \"Its page doesn't open: fix it.\"`."
+                "Have it fixed: `brigadier mockup draw \"{named}\" --round same \"Its page doesn't open: fix it.\"`."
             ),
         ),
     };

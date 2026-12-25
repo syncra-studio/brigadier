@@ -167,7 +167,7 @@ export type Board = {
   unseen?: boolean;
   startedAt: number;
   /** While its designs are drawn: since when, and those that work already, tried on the stage before their card comes. */
-  stage?: { at: number; names: string[]; drafts: BoardFrame[] };
+  stage?: { at: number; round?: number; names: string[]; drafts: BoardFrame[] };
   /** The thread row of its card, to go back to it. */
   n?: number;
   more?: Board[];
