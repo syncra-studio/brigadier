@@ -5022,6 +5022,55 @@
   --z: attr(data-z type(<number>), 1);
   --inv: calc(1 / var(--z));
   transform: translate(attr(data-x px, 0px), attr(data-y px, 0px)) scale(var(--z));
+  /* The build is last in the page, so its own page is never loaded again, and stands beside its design. */
+  reading-flow: flex-visual;
+  & > .design-place {
+    order: attr(data-order type(<integer>), 0);
+  }
+  /* What isn't looked at runs on, out of sight, each at its own size. */
+  & > [data-away], &[data-play] > :not([data-playing]) {
+    position: absolute;
+    visibility: hidden;
+  }
+  /* A design played has the whole tab at real size, under its bar, and scrolls in itself. */
+  &[data-play] {
+    inset: 0;
+    width: auto;
+    transform: none;
+    --z: 1;
+  }
+}
+.design-place[data-playing] {
+  display: grid;
+  flex: 1;
+  grid-template: 100% / 100%;
+  align-self: stretch;
+  place-items: center;
+  width: auto;
+  min-width: 0;
+  & > .frame-label {
+    display: none;
+  }
+  & > .design-box {
+    height: 100%;
+    aspect-ratio: auto;
+    overflow: hidden auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  &[data-playing="phone"] > .design-box {
+    width: min(var(--fw), 100%);
+    height: min(852px, 100%);
+    border-radius: var(--radius-surface);
+    box-shadow: 0 0 0 1px var(--color-popover-edge), var(--shadow-mockup-control);
+  }
+  & .design-page {
+    height: 100%;
+  }
+  & .design-box > img {
+    position: static;
+    height: auto;
+  }
 }
 /* The canvas's dot grid, moving and scaling with the camera; it steps to every other dot as it zooms out, so they
    stay 20 to 40 screen px apart, never a crowd. */
@@ -5071,13 +5120,23 @@
     flex-shrink: 1;
   }
 }
+@container (width < 311px) {
+  .frame-row:has(> .frame-play) > .frame-status {
+    display: none;
+  }
+}
 @container (width < 275px) {
   .frame-row > .frame-status {
     display: none;
   }
 }
+@container (width < 246px) {
+  .frame-row > .frame-copy {
+    display: none;
+  }
+}
 @container (width < 210px) {
-  .frame-row > :is(.frame-copy, .frame-link) {
+  .frame-row > :is(.frame-play, .frame-link) {
     display: none;
   }
 }

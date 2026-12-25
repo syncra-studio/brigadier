@@ -24,7 +24,7 @@ export type Open =
   | { kind: "pr-attach" | "pr-create"; fromTabs?: boolean }
   | { kind: "pr"; pr: Pr; fromTabs?: boolean; fromPrs?: boolean }
   | { kind: "pr-sign" | "pr-force"; power: Power; fromTabs?: boolean }
-  | { kind: "board"; feature?: number; fromTabs?: boolean }
+  | { kind: "board"; feature?: number; round?: number; fromTabs?: boolean }
   | { kind: "attachment"; file: { id: string; name: string; mime: string }; fromTabs?: boolean }
   | { kind: "workers"; agent?: string; worker?: string; fromTabs?: boolean }
   | { kind: "menu" | "rewinds" };

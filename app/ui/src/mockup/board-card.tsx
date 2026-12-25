@@ -2,7 +2,7 @@
 import { useContext, useEffect, useState } from "react";
 
 import { boardOrEmpty, featureId, PAST_CARD, statusWords, STOPPED_STAGE, tabWords, titled } from "../../../shared/board";
-import { askedOf, boardStatus, drawingOf, versionOf } from "../../../shared/mockup";
+import { askedOf, type BoardDesign, boardStatus, drawingOf, lastRound, roundOfDesign, versionOf } from "../../../shared/mockup";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
@@ -12,7 +12,7 @@ import { openTab } from "../shell/tab-store";
 import { ROW_SLOT, SidebarMark } from "../sidebar/row";
 import { seeBoard } from "./acts";
 import { useBoardOf, useFeaturesOf, useWholeBoard } from "./board";
-import { setKey, show } from "./bridge";
+import { look, setKey, show } from "./bridge";
 import { DesignCard, DesignRow, Stage, useDrawer } from "./card";
 
 /** Opens an app area's Mockups tab, or the front area's when `feature` is omitted. */
@@ -88,13 +88,20 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     const kept = drawn ? (boardOrEmpty(whole, fid) ?? undefined) : board;
     const agent = drawn ? undefined : board?.agents.find((each) => each.id === item.worker);
     const doing = drawn ? undefined : { names: item.names, worker: item.worker, board, held: agent?.state === "waiting" ? agent.line : undefined };
-    const both = { session, title: item.title, screen: item.screen, offline: thread?.offline, onSide: (name: string) => (show(setKey(session, fid, versionOf(kept)), name), openBoard(session, fid)) };
+    // At its own round: the one open there may have another design of that name.
+    const open = (design: BoardDesign, play: boolean) => {
+      const round = roundOfDesign(kept, design);
+      look(session, fid, { round: round === lastRound(kept) ? undefined : round, play: play ? { round, frame: design.frame, name: design.name } : undefined });
+      show(setKey(session, fid, versionOf(kept, round)), design.name);
+      openBoard(session, fid);
+    };
+    const both = { session, title: item.title, screen: item.screen, offline: thread?.offline, onSide: (design: BoardDesign) => open(design, false) };
     // What the chat shows: after a change only the designs it was about, as Rust's card has them; the Mockups tab has the
     // whole set. Two or more are a row of small cards, the same from the first moment till they're built; one is a large card.
     const designs = drawn ? item.designs : askedOf(board, drawingOf(board, item.names, step));
     if (designs.length > 1) return !drawn || kept ? <DesignRow {...both} feature={fid} board={kept} designs={designs} doing={doing} /> : null;
     const only = designs[0];
-    if (kept && only?.frame) return <DesignCard {...both} row={item.id} board={kept} design={only} doing={doing} />;
+    if (kept && only?.frame) return <DesignCard {...both} onPlay={(design) => open(design, true)} row={item.id} board={kept} design={only} doing={doing} />;
     return doing ? <Stage screen={item.screen} {...doing} /> : null;
   }
   if (!board) return null;
