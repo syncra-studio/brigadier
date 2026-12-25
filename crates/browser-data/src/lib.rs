@@ -139,20 +139,20 @@ pub fn read_cookies_with_keys(
 }
 
 /// Reads a profile's recent browsing history (up to `limit` entries).
-pub fn read_history(profile: &Profile, limit: usize) -> Result<Vec<HistoryEntry>, Error> {
+pub fn read_history(profile: &Profile, limit: usize) -> Result<Readout<HistoryEntry>, Error> {
     match profile.family {
-        Family::Chromium => chromium::read_history(&profile.dir, limit),
-        Family::Firefox => firefox::read_history(&profile.dir, limit),
-        Family::Safari => Ok(Vec::new()),
+        Family::Chromium => chromium::read_history(&profile.dir, limit).map(Into::into),
+        Family::Firefox => firefox::read_history(&profile.dir, limit).map(Into::into),
+        Family::Safari => Ok(Readout::default()),
     }
 }
 
 /// Reads a profile's bookmarks.
-pub fn read_bookmarks(profile: &Profile) -> Result<Vec<Bookmark>, Error> {
+pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
     match profile.family {
-        Family::Chromium => chromium::read_bookmarks(&profile.dir),
-        Family::Firefox => firefox::read_bookmarks(&profile.dir),
-        Family::Safari => Ok(Vec::new()),
+        Family::Chromium => chromium::read_bookmarks(&profile.dir).map(Into::into),
+        Family::Firefox => firefox::read_bookmarks(&profile.dir).map(Into::into),
+        Family::Safari => Ok(Readout::default()),
     }
 }
 

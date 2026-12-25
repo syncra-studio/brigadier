@@ -292,6 +292,7 @@ pub(crate) fn read_history(dir: &Path, limit: usize) -> Result<Vec<HistoryEntry>
             url: row.get(0)?,
             title: row.get(1)?,
             visit_count: u32::try_from(row.get::<_, i64>(2)?.max(1)).unwrap_or(1),
+            typed_count: 0,
             last_visit_ms: (raw_usec / 1_000).max(0),
         });
     }

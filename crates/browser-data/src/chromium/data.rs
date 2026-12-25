@@ -58,6 +58,7 @@ pub(crate) fn read_history(dir: &Path, limit: usize) -> Result<Vec<HistoryEntry>
             url,
             title,
             visit_count: u32::try_from(visits.max(1)).unwrap_or(1),
+            typed_count: 0,
             last_visit_ms: webkit_to_unix_ms(raw_time).unwrap_or(0),
         });
     }
@@ -140,7 +141,7 @@ pub(crate) fn read_passwords(dir: &Path, keys: &ChromiumKeys) -> Result<Password
             Ok(pw) => {
                 read_any = true;
                 out.logins.extend(pw.logins);
-                out.unreadable += pw.unreadable;
+                out.left.merge(&pw.left);
             }
             Err(Error::NotFound(_)) => {}
             Err(err) => last_err = Some(err),
@@ -194,7 +195,7 @@ fn read_passwords_file(path: &Path, keys: &ChromiumKeys) -> Result<Passwords, Er
             Opened::Value(p) if !p.is_empty() => p,
             Opened::Value(_) => continue,
             Opened::Unreadable => {
-                out.unreadable += 1;
+                out.left.add("unreadable", 1);
                 continue;
             }
         };
@@ -205,6 +206,7 @@ fn read_passwords_file(path: &Path, keys: &ChromiumKeys) -> Result<Passwords, Er
             password,
             notes: String::new(),
             otpauth: String::new(),
+            changed_ms: None,
         });
     }
     Ok(out)

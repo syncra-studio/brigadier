@@ -89,6 +89,7 @@ fn login(
         password: password.to_owned(),
         notes: notes.trim().to_owned(),
         otpauth: otpauth.trim().to_owned(),
+        changed_ms: None,
     })
 }
 
@@ -296,6 +297,7 @@ fn parse_safari_history_json(text: &str) -> Vec<HistoryEntry> {
             url: url.to_owned(),
             title,
             visit_count: visits.max(1),
+            typed_count: 0,
             last_visit_ms,
         });
     }

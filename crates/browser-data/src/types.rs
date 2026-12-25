@@ -58,6 +58,85 @@ pub struct Profile {
     pub last_used_ms: Option<i64>,
 }
 
+/// Rows or values left out, counted by a short snake_case reason the UI has the words for. It
+/// serializes as the `[{why, count}]` an import reports.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LeftOut(pub Vec<Left>);
+
+/// How many were left out for one reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Left {
+    pub why: String,
+    pub count: usize,
+}
+
+impl LeftOut {
+    /// Counts `count` more left out because of `why`; none adds no reason.
+    pub fn add(&mut self, why: &str, count: usize) {
+        if count == 0 {
+            return;
+        }
+        match self.0.iter_mut().find(|left| left.why == why) {
+            Some(left) => left.count += count,
+            None => self.0.push(Left {
+                why: why.to_owned(),
+                count,
+            }),
+        }
+    }
+
+    /// Adds every count of `other`.
+    pub fn merge(&mut self, other: &Self) {
+        for left in &other.0 {
+            self.add(&left.why, left.count);
+        }
+    }
+
+    pub fn total(&self) -> usize {
+        self.0.iter().map(|left| left.count).sum()
+    }
+}
+
+/// The history or bookmarks read from one profile, and what was left out. It reads as a slice of
+/// its items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Readout<T> {
+    pub items: Vec<T>,
+    pub left: LeftOut,
+}
+
+impl<T> Default for Readout<T> {
+    fn default() -> Self {
+        Self::from(Vec::new())
+    }
+}
+
+impl<T> From<Vec<T>> for Readout<T> {
+    fn from(items: Vec<T>) -> Self {
+        Self {
+            items,
+            left: LeftOut::default(),
+        }
+    }
+}
+
+impl<T> std::ops::Deref for Readout<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        &self.items
+    }
+}
+
+/// What came of copying a profile's site storage, counted in databases: one for every site's Local
+/// Storage together, and one per site's IndexedDB.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteStorage {
+    pub copied: usize,
+    pub left: LeftOut,
+}
+
 /// One browsing history entry read from a browser profile or Safari export.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +144,9 @@ pub struct HistoryEntry {
     pub url: String,
     pub title: String,
     pub visit_count: u32,
+    /// How many of those visits were typed into the address bar; 0 where the source doesn't say.
+    #[serde(default)]
+    pub typed_count: u32,
     pub last_visit_ms: i64,
 }
 
@@ -82,6 +164,7 @@ pub struct Bookmark {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedLogin {
+    /// The page or site it belongs to, with its port when it isn't the scheme's own.
     pub origin: String,
     pub action_url: String,
     pub username: String,
@@ -92,6 +175,9 @@ pub struct SavedLogin {
     /// A TOTP secret: an `otpauth://totp/...` URI or a bare base32 key; empty when none.
     #[serde(default)]
     pub otpauth: String,
+    /// When the password was last changed (Unix milliseconds), if known.
+    #[serde(default)]
+    pub changed_ms: Option<i64>,
 }
 
 impl std::fmt::Debug for SavedLogin {
@@ -104,11 +190,14 @@ impl std::fmt::Debug for SavedLogin {
     }
 }
 
-/// Passwords read from one profile, plus the count of unreadable rows.
+/// Passwords read from one profile, and what was left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Passwords {
     pub logins: Vec<SavedLogin>,
-    pub unreadable: usize,
+    pub left: LeftOut,
+    /// Why one of the profile's password stores couldn't be read at all while another could, so
+    /// how many it holds isn't known.
+    pub error: Option<String>,
 }
 
 /// Browsing data parsed from a Safari `Export Browsing Data to File…` ZIP archive.
@@ -165,8 +254,8 @@ pub struct Cookies {
     pub cookies: Vec<Cookie>,
     /// Skipped because they had already expired.
     pub expired: usize,
-    /// Skipped because they were partitioned (per top-level site),
-    /// an isolation WebKit's cookie store can't keep.
+    /// Skipped because they were partitioned (per top-level site) in a form no target can keep.
+    /// Chromium's are in `partitioned_cookies` instead, and never counted here.
     pub partitioned: usize,
     /// Skipped because they could not be decrypted, failed their integrity check or were
     /// malformed.
@@ -176,8 +265,24 @@ pub struct Cookies {
     #[serde(default)]
     pub skipped_bound: usize,
     /// Chromium's partitioned cookies that could be opened, which a Chromium target can keep as
-    /// they were. They are counted in `partitioned` too.
+    /// they were. No other count here includes them.
     pub partitioned_cookies: Vec<PartitionedCookie>,
+    /// Skipped for a reason without a count of its own above.
+    #[serde(default)]
+    pub left: LeftOut,
+}
+
+impl Cookies {
+    /// Everything skipped, by reason. With `cookies` and `partitioned_cookies` it adds up to every
+    /// cookie the profile has.
+    pub fn left_out(&self) -> LeftOut {
+        let mut left = self.left.clone();
+        left.add("expired", self.expired);
+        left.add("partitioned", self.partitioned);
+        left.add("unreadable", self.unreadable);
+        left.add("signs_out_source", self.skipped_bound);
+        left
+    }
 }
 
 /// A cookie kept per top-level site (CHIPS), with what makes up its partition in Chromium.
@@ -275,6 +380,11 @@ pub enum Error {
     /// [`crate::chromium_keys`] on any OS: the browser's cookie key couldn't be fetched.
     #[error("cookie key: {0}")]
     Secret(SecretError),
+    /// Every cookie that could have come across is encrypted with a key Brigadier doesn't have.
+    /// Carries what was counted; its [`Cookies::left_out`] says `locked_to_browser` for the ones no
+    /// other app can open (Windows `v20`).
+    #[error("none of its cookies could be decrypted")]
+    Undecryptable(Box<Cookies>),
     /// The file is not in the shape this crate understands.
     #[error("unexpected format: {0}")]
     Format(String),
