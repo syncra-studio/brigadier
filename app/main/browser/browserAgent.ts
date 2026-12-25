@@ -412,6 +412,7 @@ async function dispatchAgent(event: Electron.IpcMainInvokeEvent, guest: WebConte
         return acting(guest, async (send) => {
           const [from, to] = [await intoPage(guest, call.from.at, call.from), await intoPage(guest, call.to.at, call.to)];
           await from.run({ kind: "watchEffect" });
+          if ((await from.closedRoot()) || (await to.closedRoot())) throw new Error("One of the two places is inside a closed shadow root, which agents can't see into, so nothing was dragged: use another place, or ask the user.");
           await dragTo(guest, send, from, to, () => sending.set(guest.id, "mouseDown"));
         }, call);
       case "upload":

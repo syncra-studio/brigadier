@@ -37,8 +37,8 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
                                send does
   run '<step>' '<step>' …      1 to 20 steps in one call, each a click, type, select, press, hover, scroll, drag,
                                upload or wait as it is alone, such as run 'type e5 \"Ada\"' 'click e9 --asks send':
-                               fill a form this way. Stops where the user must answer or took over, at a new page
-                               or an error, and says what each step did
+                               fill a form this way. Stops where the user must answer or took over, at a new page,
+                               a wait that ran out or an error, and says what each step did
   press <key> [--ref R] [--asks A]
                                a key in the focused control, or in R: Enter, Escape, Tab, ArrowDown, PageDown, F5,
                                a letter, or with modifiers as Meta+K, Shift+Tab

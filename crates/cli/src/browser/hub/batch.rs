@@ -96,11 +96,21 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
             lines.push(format!("Step {n} stopped the run: {said}"));
             break;
         }
+        let another =
+            read().map(|(generation, _)| generation) != on || lock(&HUB.tabs).get(me) != Some(&tab);
+        // The words it waited for never came, or never went (agent-extras.ts's `waited`): the steps
+        // after counted on that.
+        if args[1] == "wait" && said.starts_with("(Waited ") {
+            let why = said.lines().next().unwrap_or_default();
+            lines.push(format!("Step {n} stopped the run: {why}"));
+            whole = another.then(|| said.to_string());
+            break;
+        }
         done = n;
         let name = args[1..args.len() - 2].iter().take(2).cloned();
         let name = name.collect::<Vec<_>>().join(" ");
         // A new page, or a sign-in the tab was let go for: refs of the steps after are of the old.
-        if read().map(|(generation, _)| generation) != on || lock(&HUB.tabs).get(me) != Some(&tab) {
+        if another {
             lines.push(format!(
                 "{n}. {name}: done. The page is another now, so the run ends here."
             ));
@@ -128,7 +138,9 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
     }
     let page = match (whole, known, read()) {
         (Some(whole), ..) => whole,
-        (_, Some((_, before)), Some((_, after))) if done > 0 => text::changes(&before, &after),
+        (_, Some((_, before)), Some((_, after))) if done > 0 || before != after => {
+            text::changes(&before, &after)
+        }
         (_, None, Some((_, after))) => after,
         _ => String::new(),
     };

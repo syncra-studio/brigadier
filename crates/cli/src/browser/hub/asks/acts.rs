@@ -156,9 +156,7 @@ pub(super) fn details(op: &Value, sensitive: &str, what: &str) -> Option<String>
             };
             Some(format!("{does} {what}{with}{answers}."))
         }
-        "drag" => Some(format!(
-            "Drags on the page; it starts or ends on {what}{answers}."
-        )),
+        "drag" => Some(format!("Drags {what}{answers}.")),
         "upload" => {
             let files: Vec<String> = (list(op, "files").iter())
                 .map(|f| format!("{f:?}"))

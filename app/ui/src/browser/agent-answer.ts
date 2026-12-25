@@ -35,7 +35,8 @@ export function withDialogs(result: Result, answer: unknown): Result {
   return { ...result, note: [result.note, ...lines].filter(Boolean).join(" ") };
 }
 
-const SENSITIVE = ["pay", "send", "delete", "signIn", "credentials", "card", "oneTimeCode", "script", "action"];
+/** What an action may ask for, the gravest first. */
+export const SENSITIVE = ["pay", "card", "credentials", "oneTimeCode", "signIn", "delete", "send", "script", "action"];
 
 export function askOf(answer: unknown): { sensitive: string; reasons: string[]; what: string } | null {
   if (typeof answer !== "object" || !answer || !("ask" in answer)) return null;

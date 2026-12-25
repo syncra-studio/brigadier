@@ -1,5 +1,6 @@
 // An agent's hands on a page (agent.ts's calls): the script looks, the cursor glides to what it found, and real input
 // goes in under the focus guard. The main process holds the debugger (main's browser/browserAgent.ts).
+import { SENSITIVE, askOf, urlOf } from "./agent-answer";
 import { devOf } from "./dev";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentPage, loadPage, pageBounds, setPageAwake } from "./layer";
@@ -239,6 +240,18 @@ async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise
   }
 }
 
+/** What a drag's two ends ask, as one question that names both, so one yes covers the drag: the gravest is its kind. */
+function askedOfBoth(from: Answer | null, to: Answer | null): Answer | null {
+  const asks = [askOf(from), askOf(to)], [first, second] = asks.filter((each) => each !== null);
+  if (!first) return null;
+  // A yes is for one address.
+  if (second && urlOf(from) !== urlOf(to)) return { error: "The two places are in different frames, so nothing was dragged. Agents can only drag inside one frame: ask the user." };
+  const reasons = [...first.reasons, ...(second?.reasons ?? [])];
+  const sensitive = SENSITIVE.find((each) => each === first.sensitive || each === second?.sensitive);
+  const [start, end] = asks.map((each) => each?.what.replace(/ ""(?=,|$)/, "") ?? "something");
+  return { ...(asks[0] ? from : to), ask: { sensitive, reasons, what: `${start} to ${end}` } };
+}
+
 /**
  * Drags from one control or place to another, which must show at once. As for a click, the pointer is at the start
  * before the last look at both.
@@ -249,8 +262,13 @@ async function drag(id: string, op: Answer, wait: Wait): Promise<unknown> {
   const glide = ({ x, y }: Point) => glideTo(id, String(op.label ?? "Brigadier"), { x: x * scale, y: y * scale });
   const start = { ...op, drag: true, kind: "click" };
   const first = await ready(id, start, wait);
-  if (!pointOf(first)) return first;
-  const ends = async () => [await look(id, { ...start, kind: "place" }, wait), await look(id, { ...start, kind: "place", target: op.to }, wait)] as const;
+  // Where the start asks, the end is looked at too: it may ask for more.
+  if (!pointOf(first) && !first?.ask) return first;
+  const ends = async () => {
+    const from = await look(id, { ...start, kind: "place" }, wait), to = await look(id, { ...start, kind: "place", target: op.to }, wait);
+    const asked = askedOfBoth(from, to);
+    return asked ? [asked, asked] as const : [from, to] as const;
+  };
   let [from, to] = await ends();
   if (pointOf(from) && to && "error" in to) {
     await script(guest, { kind: "scroll", target: op.to });

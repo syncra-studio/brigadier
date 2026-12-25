@@ -301,7 +301,13 @@ fn question(op: &Value, sensitive: &str, what: &str, url: &str) -> String {
             ),
         };
     }
-    if let Some(own) = acts::question(op, sensitive, named.then_some(name), site) {
+    // A drag's names both its ends.
+    let own = if op["op"] == "drag" {
+        what.trim()
+    } else {
+        name
+    };
+    if let Some(own) = acts::question(op, sensitive, named.then_some(own), site) {
         return own;
     }
     match sensitive {
