@@ -386,6 +386,10 @@ pub(crate) fn is_bound_auth_cookie(host: &str, name: &str) -> bool {
     )
 }
 
+fn is_web(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
 /// Lowercase ASCII key for a browser id, e.g. "Google Chrome Beta" → "google-chrome-beta".
 fn key_for(name: &str) -> String {
     let mut key = String::new();
