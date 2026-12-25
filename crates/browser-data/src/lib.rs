@@ -144,7 +144,7 @@ pub fn read_history(profile: &Profile, limit: usize) -> Result<Readout<HistoryEn
     match profile.family {
         Family::Chromium => chromium::read_history(&profile.dir, limit),
         Family::Firefox => firefox::read_history(&profile.dir, limit),
-        Family::Safari => Ok(Readout::default()),
+        Family::Safari => safari::read_history(&profile.dir, limit),
     }
 }
 
@@ -153,7 +153,7 @@ pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_bookmarks(&profile.dir),
         Family::Firefox => firefox::read_bookmarks(&profile.dir),
-        Family::Safari => Ok(Readout::default()),
+        Family::Safari => safari::read_bookmarks(&profile.dir),
     }
 }
 
@@ -166,7 +166,7 @@ pub fn read_passwords_with_keys(
     match profile.family {
         Family::Chromium => chromium::read_passwords(&profile.dir, keys),
         Family::Firefox => firefox::read_passwords(&profile.dir),
-        Family::Safari => Ok(Passwords::default()),
+        Family::Safari => Err(Error::NotReadable("Safari's passwords")),
     }
 }
 
