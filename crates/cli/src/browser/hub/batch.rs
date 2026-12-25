@@ -56,16 +56,12 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
         let key = (me.to_string(), tab.clone());
         (lock(&HUB.reads).get(&key)).map(|(generation, text, _)| (*generation, text.clone()))
     };
-    let known = read();
-    // A page the agent hasn't read is read first, so a new one is told from it.
-    if known.is_none() {
-        let first = ["browser", "snapshot", "--tab", &tab].map(String::from);
-        let first = super::agent(data, me, &first, here);
-        if first["ok"] != true {
-            return first;
-        }
-    }
-    let on = read().map(|(generation, _)| generation);
+    // Refs mean only what the agent read: a read made here would give the steps' refs to other controls.
+    let Some((on, before)) = read() else {
+        return refuse(&format!(
+            "Nothing was done: you haven't read {tab} this turn, or not since it stopped for the user. `snapshot` it, then run with the refs that shows."
+        ));
+    };
     let began = Instant::now();
     let root = tab.split('/').next().unwrap_or(&tab);
     // A step waits no longer once the user took the tab over: what they do there may change the rest.
@@ -96,8 +92,8 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
             lines.push(format!("Step {n} stopped the run: {said}"));
             break;
         }
-        let another =
-            read().map(|(generation, _)| generation) != on || lock(&HUB.tabs).get(me) != Some(&tab);
+        let another = read().is_none_or(|(generation, _)| generation != on)
+            || lock(&HUB.tabs).get(me) != Some(&tab);
         // The words it waited for never came, or never went (agent-extras.ts's `waited`): the steps
         // after counted on that.
         if args[1] == "wait" && said.starts_with("(Waited ") {
@@ -136,12 +132,9 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
             steps.len()
         )),
     }
-    let page = match (whole, known, read()) {
-        (Some(whole), ..) => whole,
-        (_, Some((_, before)), Some((_, after))) if done > 0 || before != after => {
-            text::changes(&before, &after)
-        }
-        (_, None, Some((_, after))) => after,
+    let page = match (whole, read()) {
+        (Some(whole), _) => whole,
+        (_, Some((_, after))) if done > 0 || before != after => text::changes(&before, &after),
         _ => String::new(),
     };
     // The page alone is cut: the steps' lines always come whole.

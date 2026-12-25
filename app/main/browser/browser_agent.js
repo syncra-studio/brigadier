@@ -20,7 +20,7 @@
 // With `trusted: true` (the Electron shell, in an isolated world) a click or typing isn't done here:
 // it answers { point: { x, y } } for the shell to do with real input, or an error if something covers
 // the control. { kind: "place", ...the click's or typing's own, typing } answers where the control is now, without scrolling, or an
-// error or `ask` as the click or typing would, and for typing refuses a field that lost the focus. With `isolated: true` it runs in a world of its own: refs are kept there, not
+// error or `ask` as the click or typing would (with `drag`, also its `what` and `url`), and for typing refuses a field that lost the focus. With `isolated: true` it runs in a world of its own: refs are kept there, not
 // in the page's DOM, where the page could see or forge them. { kind: "void" } forgets them.
 // { kind: "quiet", ms, most } and { kind: "scrolled", most } answer once the page is still; { kind: "area", target } where a picture of a
 // control, or of the whole page without one, lies.
@@ -855,8 +855,10 @@
     if (!op.target) return { point: { x: innerWidth / 2, y: innerHeight / 2 }, ...by(innerWidth, innerHeight) };
     const found = target();
     if (found.error) return found;
-    if (!spot) found.element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-    if (!op.way) return { done: true, seen: seenOf(found.element) };
+    if (!op.way) {
+      if (!spot) found.element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      return { done: true, seen: seenOf(found.element) };
+    }
     const room = (at) => (sideways ? at.scrollWidth - at.clientWidth : at.scrollHeight - at.clientHeight);
     const rolls = (at) => at !== document.body && at !== document.documentElement && room(at) > 1 && /auto|scroll/.test(getComputedStyle(at)[sideways ? "overflowX" : "overflowY"]);
     let panel = found.element;
@@ -865,6 +867,8 @@
     // At its end a wheel would move the page around it instead. Right to left, a panel starts at 0 and goes below it.
     const at = sideways ? panel.scrollLeft + (getComputedStyle(panel).direction === "rtl" ? room(panel) : 0) : panel.scrollTop;
     if (back ? at < 1 : at > room(panel) - 1) return { error: `${op.target} is scrolled ${op.way} to its end already.` };
+    // The panel, not the control in it: that would take the panel back to where the control is.
+    if (!spot) panel.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     const rect = panel.getBoundingClientRect();
     const [left, top, right, bottom] = [Math.max(rect.left, 0), Math.max(rect.top, 0), Math.min(rect.right, innerWidth), Math.min(rect.bottom, innerHeight)];
     const [x, y] = [(left + right) / 2, (top + bottom) / 2];
@@ -887,7 +891,7 @@
     return { error: `The page has no file field at ${op.target}, so no file was given to it. It may make one only once its button is clicked, which agents can't fill: ask the user to choose the file.` };
   };
 
-  /** Files for a file field always ask as sending does: the page gets them at once. */
+  /** Files for a file field always ask, as sending does where the agent named nothing graver: the page gets them at once. */
   const upload = () => {
     const found = target();
     if (found.error) return found;
@@ -895,7 +899,7 @@
     if (error) return { error };
     if (disabled(field)) return { error: `${op.target} is disabled.` };
     if (op.count > 1 && !field.multiple) return { error: `${op.target} takes one file.` };
-    return ask(["send", op.declared, op.always && "action"], found.element) ?? { done: true, label: labelOf(found.element), seen: seenOf(found.element) };
+    return ask([op.declared, "send", op.always && "action"], found.element) ?? { done: true, label: labelOf(found.element), seen: seenOf(found.element) };
   };
 
   const hover = () => {
@@ -1251,7 +1255,12 @@
           return typeAsk(found.element) ?? { done: true };
         }
         // The control may have become another under the pointer: it's asked about again, as it is now.
-        return clickStop(found.element) ?? placeOf(found.element) ?? later(`${op.target} has no place to click now.`, "it to show");
+        const stop = clickStop(found.element);
+        const at = () => placeOf(found.element) ?? later(`${op.target} has no place to click now.`, "it to show");
+        if (!op.drag || stop?.error) return stop ?? at();
+        // An end of a drag asks only where it can be reached, and is named for the other end's card.
+        const place = at();
+        return place.error ? place : stop ?? { ...place, what: labelOf(found.element), url: op.address ?? location.href };
       }
       default: return { error: `unknown op ${op.kind}` };
     }

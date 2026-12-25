@@ -240,15 +240,20 @@ async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise
   }
 }
 
-/** What a drag's two ends ask, as one question that names both, so one yes covers the drag: the gravest is its kind. */
-function askedOfBoth(from: Answer | null, to: Answer | null): Answer | null {
+/**
+ * What keeps a drag from its two ends: why one can't be used, else what they ask, as one question that names both, so
+ * one yes covers the drag: the gravest is its kind.
+ */
+function heldBy([from, to]: (Answer | null)[]): Answer | null {
   const asks = [askOf(from), askOf(to)], [first, second] = asks.filter((each) => each !== null);
+  if (!pointOf(from) && !asks[0]) return from;
+  if (!pointOf(to) && !asks[1]) return to;
   if (!first) return null;
   // A yes is for one address.
-  if (second && urlOf(from) !== urlOf(to)) return { error: "The two places are in different frames, so nothing was dragged. Agents can only drag inside one frame: ask the user." };
+  if (urlOf(from) !== urlOf(to)) return { error: "The two places are in different frames, so nothing was dragged. Agents can only drag inside one frame: ask the user." };
   const reasons = [...first.reasons, ...(second?.reasons ?? [])];
   const sensitive = SENSITIVE.find((each) => each === first.sensitive || each === second?.sensitive);
-  const [start, end] = asks.map((each) => each?.what.replace(/ ""(?=,|$)/, "") ?? "something");
+  const [start, end] = [from, to].map((each, at) => String(asks[at]?.what ?? each?.what).replace(/ ""(?=,|$)/, ""));
   return { ...(asks[0] ? from : to), ask: { sensitive, reasons, what: `${start} to ${end}` } };
 }
 
@@ -262,27 +267,28 @@ async function drag(id: string, op: Answer, wait: Wait): Promise<unknown> {
   const glide = ({ x, y }: Point) => glideTo(id, String(op.label ?? "Brigadier"), { x: x * scale, y: y * scale });
   const start = { ...op, drag: true, kind: "click" };
   const first = await ready(id, start, wait);
-  // Where the start asks, the end is looked at too: it may ask for more.
-  if (!pointOf(first) && !first?.ask) return first;
-  const ends = async () => {
-    const from = await look(id, { ...start, kind: "place" }, wait), to = await look(id, { ...start, kind: "place", target: op.to }, wait);
-    const asked = askedOfBoth(from, to);
-    return asked ? [asked, asked] as const : [from, to] as const;
-  };
-  let [from, to] = await ends();
-  if (pointOf(from) && to && "error" in to) {
-    await script(guest, { kind: "scroll", target: op.to });
-    [from, to] = await ends();
-    if (!pointOf(from) && pointOf(to)) return { error: `${op.target} and ${op.to} don't show at the same time, so nothing was dragged. Drag it to something nearer, then on from there.` };
+  if (!pointOf(first)) {
+    if (!first?.ask) return first;
+    // Asked before it was brought into view: both ends must be, for one question about a drag that can be done.
+    await script(guest, { kind: "scroll", target: op.target });
   }
-  const at = pointOf(from), there = pointOf(to);
-  if (!at || !there) return at ? to : from;
+  const ends = async () => [await look(id, { ...start, kind: "place" }, wait), await look(id, { ...start, kind: "place", target: op.to }, wait)];
+  let both = await ends();
+  const reached = (end: Answer | null) => Boolean(pointOf(end) || end?.ask);
+  if (reached(both[0]) && both[1] && "error" in both[1]) {
+    await script(guest, { kind: "scroll", target: op.to });
+    both = await ends();
+    if (!reached(both[0]) && reached(both[1])) return { error: `${op.target} and ${op.to} don't show at the same time, so nothing was dragged. Drag it to something nearer, then on from there.` };
+  }
+  const held = heldBy(both), [at, there] = both.map(pointOf);
+  if (held || !at || !there) return held;
   await glide(at);
   const taken = stopOf(id, wait);
   if (taken) return taken;
   await agent({ call: "hover", guest, x: at.x * input, y: at.y * input, look: at });
   await sleep(50);
-  const last = await ends();
+  const last = await ends(), changed = heldBy(last);
+  if (changed) return changed;
   for (const [index, was] of [at, there].entries()) {
     const now = pointOf(last[index]);
     if (!now) return last[index];
