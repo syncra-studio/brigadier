@@ -126,16 +126,21 @@ fn handle_request(st: &mut State, v: Value) {
 /// Whether a line runs a tool through `brigadier mcp call`, wherever it is in it. Words the shell or
 /// `xargs` fills in may be those two.
 fn relays(cmd: &str) -> bool {
+    // cmd's `%X%` and `^`, and PowerShell's `@a`, too.
+    let filled: &[char] = match cfg!(windows) {
+        true => &['$', '`', '{', '%', '^', '@'],
+        false => &['$', '`', '{'],
+    };
     let found = |file: &str, words: std::vec::IntoIter<String>| {
         let mut words = words.filter(|w| !w.starts_with("--"));
         let mut is = |name: &str| match words.next() {
             Some(w) if w == name => None,
-            w => Some(w.is_none_or(|w| w.contains(['$', '`', '{']))),
+            w => Some(w.is_none_or(|w| w.contains(filled))),
         };
         let runs = is("mcp").or_else(|| is("call")).unwrap_or(true);
         (file == "brigadier" && runs).then(String::new)
     };
-    guard::started(cmd, &found, 0, false).is_some()
+    guard::started(cmd, &found, 0, cfg!(windows)).is_some()
 }
 
 /// A request, judged now; but a build waits, before it's judged, while its worktree's build output

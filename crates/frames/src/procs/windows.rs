@@ -27,6 +27,11 @@ fn query(pid: u32) -> Option<Handle> {
     win::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)
 }
 
+/// When a process started, one that has ended too while someone still holds it open.
+pub(super) fn started(pid: i32) -> Option<u64> {
+    win::start_us(&query(u32::try_from(pid).ok()?)?)
+}
+
 /// Each process in a live group job, by the group's pid: the innermost (latest-started) job's.
 fn pgids() -> HashMap<u32, (i32, u64)> {
     let mut of: HashMap<u32, (i32, u64)> = HashMap::new();
