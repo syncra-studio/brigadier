@@ -26,13 +26,15 @@ function pictures(raw: string, above: boolean): number {
 /** The blocks, with two or more pictures that follow each other, each under its title, as one `titled` block at the first title's place. */
 export function titledBlocks(blocks: Block[]): Block[] {
   const out: Block[] = [];
-  let run: { from: number; to: number; count: number } | null = null;
+  // `near`: where the first picture's closest title starts. `headed`: every picture so far has a heading of its own; else a heading over the first is the whole section's, and stays above.
+  let run: { from: number; near: number; to: number; count: number; headed: boolean } | null = null;
   // Where a title that has no picture yet starts.
   let title = -1;
   const close = () => {
     if (run && run.count > 1) {
-      const parts = out.splice(run.from, run.to - run.from);
-      out.splice(run.from, 0, { ...parts[0]!, raw: parts.map((part) => part.raw).join(""), titled: true });
+      const from = run.headed ? run.from : run.near;
+      const parts = out.splice(from, run.to - from);
+      out.splice(from, 0, { ...parts[0]!, raw: parts.map((part) => part.raw).join(""), titled: true });
     }
     run = null;
     title = -1;
@@ -42,24 +44,35 @@ export function titledBlocks(blocks: Block[]): Block[] {
       out.push(block);
       continue;
     }
+    const lines = block.raw.trim().split("\n");
     const count = block.type === "paragraph" ? pictures(block.raw, title >= 0) : 0;
     if (count) {
-      run ??= { from: title < 0 ? out.length : title, to: 0, count: 0 };
+      let from = title < 0 ? out.length : title;
+      // A title in its own paragraph is the picture's; words above that are the reply's.
+      let near = PICTURE.test(lines[0]!) ? out.findLastIndex((each) => each.type !== "space") : out.length;
+      const headed = count === 1 && out[from]?.type === "heading";
+      if (run && (headed ? !run.headed : near > from || (run.headed && run.count > 1))) {
+        const length = out.length;
+        close();
+        from -= length - out.length;
+        near -= length - out.length;
+      }
+      run ??= { from, near, to: 0, count: 0, headed };
       out.push(block);
       run.to = out.length;
       run.count += count;
+      run.headed &&= headed;
       title = -1;
       // Words after its last picture end the run: they stay under it.
-      if (!PICTURE.test(block.raw.trim().split("\n").at(-1)!)) close();
+      if (!PICTURE.test(lines.at(-1)!)) close();
       continue;
     }
     const heading = block.type === "heading";
-    const above = out.findLast((each) => each.type !== "space");
-    // Its words under a heading are that title's; any other title before this one had no picture.
-    const under = title >= 0 && !heading && above?.type === "heading";
+    // Short words under a heading are that title's; any other title before this one had no picture.
+    const under = title >= 0 && block.type === "paragraph" && out[title]!.type === "heading" && block.raw.length <= 240 && !block.raw.includes("![");
     const names = heading ? !block.raw.includes("![") : block.type === "paragraph" && isTitle(block.raw.trim());
     if (title >= 0 && !under) close();
-    if (!names) close();
+    if (!names && !under) close();
     else if (!under) title = out.length;
     out.push(block);
   }
