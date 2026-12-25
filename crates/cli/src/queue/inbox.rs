@@ -48,9 +48,7 @@ pub(super) fn steer(data: &Path, id: &str, q: &Queue, qid: &str) -> io::Result<O
     };
     let reply = change(data, id, &item.cid(), Some("steer"))?;
     Ok(Some(match reply["result"].as_str() {
-        Some("delivered") => {
-            json!({"ok": true, "at": index::touched(&core::session_dir(data, id))})
-        }
+        Some("delivered") => json!({"ok": true, "at": 0}),
         Some("refused") if reply["why"] == adapters::ALREADY_SENT => gone(qid),
         _ => json!({"ok": false, "error": "busy", "message": cant(&reply)}),
     }))

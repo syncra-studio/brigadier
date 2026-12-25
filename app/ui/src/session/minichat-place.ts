@@ -108,8 +108,9 @@ export function useMinichatPlace(open: boolean, active: boolean) {
     const spot = place.card;
     el.toggleAttribute("data-down", !!spot?.down);
     if (!open || !spot) tall.current = null;
-    if (!spot) for (const name of ["left", "top", "bottom", "tall"]) delete el.dataset[name];
-    else {
+    if (!spot) {
+      for (const name of ["left", "top", "bottom", "tall"]) if (el.dataset[name] !== undefined) delete el.dataset[name];
+    } else {
       if (open) setTall(Math.min(tall.current ?? Math.max(spot.down ? height - spot.y : spot.y, 320), most()));
       // Its own size first, then where that fits.
       el.dataset.left ??= "0";
@@ -145,7 +146,7 @@ export function useMinichatPlace(open: boolean, active: boolean) {
     // Closed again, it may stand where the other side has more room.
     if (active && wasOpen.current && !open && place.card && card.current) put({ card: spotAt(inTab(card.current)) });
     wasOpen.current = open;
-  });
+  }, [open, active, folded]);
   useEffect(() => {
     const again = () => latest.current();
     const sizes = new ResizeObserver(again);
