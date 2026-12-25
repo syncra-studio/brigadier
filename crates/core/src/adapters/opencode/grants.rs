@@ -170,7 +170,7 @@ pub(super) fn allow(server: &Server, ask: &Value) {
 pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     let resources = ask["resources"].as_array().cloned().unwrap_or_default();
     // One `brigadier` agent command's grant covers them all [D2026].
-    // and a `brigadier …` pattern covers nothing else (`helper`, later `mcp call`).
+    // and a `brigadier …` pattern covers nothing else (`helper`), but a server's tool its own calls.
     let agent = |v: &Value| crate::agent::call(v.as_str().unwrap_or(""));
     let ours = |v: &Value| {
         let text = v.as_str().unwrap_or("");
@@ -191,8 +191,11 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
         g["action"] == ask["action"]
             && resources.iter().all(|r| {
                 let mine = agent(r);
+                let tool = crate::agent::mcp_prefix(r.as_str().unwrap_or(""));
+                let tool = tool.map(|t| format!("{t} *"));
                 save.iter().any(|p| {
                     (mine && (agent(p) || ours(p)))
+                        || tool.as_deref().is_some_and(|t| p == t)
                         || !(ours(p) && ours(r))
                             && matches(p.as_str().unwrap_or(""), r.as_str().unwrap_or(""))
                 })

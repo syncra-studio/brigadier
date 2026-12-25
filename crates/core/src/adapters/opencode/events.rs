@@ -251,9 +251,17 @@ fn approval(d: &Value) -> Event {
     let resources: Vec<&str> = (d["resources"].as_array().into_iter().flatten())
         .filter_map(Value::as_str)
         .collect();
-    let save: Vec<&str> = (d["save"].as_array().into_iter().flatten())
+    let mut save: Vec<&str> = (d["save"].as_array().into_iter().flatten())
         .filter_map(Value::as_str)
         .collect();
+    // One tool server's tool with any arguments, as its own allow; never `brigadier mcp *`.
+    let tool = match resources[..] {
+        [r] if action == "shell" => crate::agent::mcp_prefix(r).map(|p| format!("{p} *")),
+        _ => None,
+    };
+    if let Some(p) = &tool {
+        save = vec![p];
+    }
     let mut a = json!({"id": d["id"], "action": "other", "reason": d["message"],
                        "cli": {"session": d["sessionID"], "action": action, "save": save}});
     if let Some(call) = d["parent"].as_str() {
