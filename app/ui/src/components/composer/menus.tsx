@@ -152,7 +152,7 @@ export function ComposerMenu({ column, children, top, footer, list, steps }: { c
       {...place}
       // A press anywhere but its filter keeps the keyboard where it is (the field, or the filter).
       onMouseDown={(event) => event.target instanceof HTMLInputElement || event.preventDefault()}
-      // Unlabelled inside Lexical's anchor, which is the listbox the field's aria-controls names.
+      // Unlabelled inside the listbox the field's aria-controls names.
       // Measured before it's first painted, so it's never hidden: the + menu's filter takes the keyboard as it mounts.
       className={cx("absolute z-popup composer-menu-at flex cursor-default flex-col overflow-hidden rounded-menu text-foreground glass outline-none", !steps && "p-1")}
     >
