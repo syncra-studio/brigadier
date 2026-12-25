@@ -1,9 +1,9 @@
 // What a finished turn made and changed, under its answer, after the desktop's components/thread/made.tsx: a file opens read
-// only, a local site in a tab of the chat on the computer, the changes on that turn.
+// only, the changes on that turn.
 import { type ReactNode, useContext, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { IMAGE_FILE } from "../../../../app/shared/files";
-import { FIRST_RESULTS, type Made, MADE_WORDS, type Result, resultKey, resultKind, resultName } from "../../../../app/shared/session/made";
+import { FIRST_RESULTS, type Made, MADE_WORDS, type Result, resultKey, resultKind, resultName, underAnswer } from "../../../../app/shared/session/made";
 import { plural } from "../../../../app/shared/words";
 import { FileDocument, FileImage, Globe } from "../../../../app/ui/src/icons";
 import { Compare } from "../../../../app/ui/src/icons/review";
@@ -44,7 +44,8 @@ function ResultRow({ id, result }: { id: string; result: Result }) {
 }
 
 /** `keep`: its turn, whose results stay shown once asked for. */
-export function MadeCard({ keep, made: { results = [], changes } }: { keep: string; made: Made }) {
+export function MadeCard({ keep, made: { results: found, changes } }: { keep: string; made: Made }) {
+  const results = underAnswer(found);
   const { id } = useThreadSession();
   const [all, setAll] = useKept(`${keep}:made`);
   // Changes reads a turn from its checkout: a chat in no project has none, nor one on a folder of repos.

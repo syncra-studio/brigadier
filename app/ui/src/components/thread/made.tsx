@@ -12,7 +12,7 @@ import { Counts, Line, Rows } from "../../panel/source/rows";
 import { daemonRun } from "../../session/composer";
 import { openAttachment } from "../../shell/tab-store";
 import { openHit } from "../../thread/refs";
-import { FIRST_RESULTS, type Made, MADE_WORDS, type Result, resultKey, resultKind, resultName } from "../../../../shared/session/made";
+import { FIRST_RESULTS, type Made, MADE_WORDS, type Result, resultKey, resultKind, resultName, underAnswer } from "../../../../shared/session/made";
 import { plural } from "../../../../shared/words";
 import { FileTypeIcon } from "../composer/attachments";
 import { copyWithToast } from "../copy-button";
@@ -60,7 +60,8 @@ export function ResultLine({ owner, result }: { owner: string; result: Result })
 }
 
 /** Under a finished answer: what its turn made, then its code edits on one line, which opens Review on that turn. */
-export function MadeCard({ owner, made: { results = [], changes } }: { owner: string; made: Made }) {
+export function MadeCard({ owner, made: { results: all, changes } }: { owner: string; made: Made }) {
+  const results = underAnswer(all);
   // Review reads a turn from its checkout: a chat in no project has none, nor one on a folder of repos.
   const project = useRow(owner)?.project;
   const folderChat = useFolderChat(owner);

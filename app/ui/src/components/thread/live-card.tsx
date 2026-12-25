@@ -23,6 +23,7 @@ import { Button } from "../button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { cx } from "../cx";
 import { StateDot } from "../state-dot";
+import { ROW, TOGGLE } from "./activity-row";
 import { useAppIcon, usePicture } from "./live-picture";
 import { Swap } from "./swap";
 
@@ -132,16 +133,21 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
   );
 }
 
-/** The turn's work on screen once it's over: a small picture, what was done and what was used; a press opens its tab, if it's still there. */
+/** The turn's work on screen once it's over: a small picture, what was done and what was used, or one line as any step's where it has no picture; a press opens its tab, if it's still there. */
 function WorkedRow({ icon, picture, title, used, onOpen }: { icon: ReactNode; picture: string | null | undefined; title: string; used: string; onOpen?: () => void }) {
-  const look = "flex w-fit max-w-full min-w-0 items-center gap-3 rounded-surface border border-code-card-edge bg-code-card p-2 pe-3 text-start";
-  const inside = (
+  const line = picture === null;
+  const look = line ? ROW : "flex w-fit max-w-full min-w-0 items-center gap-3 rounded-surface border border-code-card-edge bg-code-card p-2 pe-3 text-start";
+  const inside = line ? (
     <>
-      {picture === null ? (
-        <span className="ms-1 flex shrink-0 text-muted-foreground *:size-4">{icon}</span>
-      ) : (
-        <span className="h-9 w-14 shrink-0 overflow-hidden rounded-control">{picture && <img src={picture} alt="" className="size-full object-cover object-top" />}</span>
-      )}
+      <span className="flex shrink-0 *:size-4">{icon}</span>
+      <span className="min-w-0 truncate">
+        {title}
+        <span className="text-row-object"> · {used}</span>
+      </span>
+    </>
+  ) : (
+    <>
+      <span className="h-9 w-14 shrink-0 overflow-hidden rounded-control">{picture && <img src={picture} alt="" className="size-full object-cover object-top" />}</span>
       <span className="flex min-h-9 min-w-0 flex-col justify-center">
         <span className="truncate text-sm leading-5.25 text-foreground">{title}</span>
         <span className="truncate text-xs text-muted-foreground">{used}</span>
@@ -150,7 +156,7 @@ function WorkedRow({ icon, picture, title, used, onOpen }: { icon: ReactNode; pi
   );
   if (!onOpen) return <div className={look}>{inside}</div>;
   return (
-    <button type="button" aria-label={`${title}. ${WORDS.openTab}`} onClick={onOpen} className={cx(look, "cursor-pointer transition-colors hover:border-resize-line focus-visible:focus-ring")}>
+    <button type="button" aria-label={`${title}. ${WORDS.openTab}`} onClick={onOpen} className={cx(look, line ? TOGGLE : "cursor-pointer transition-colors hover:border-resize-line focus-visible:focus-ring")}>
       {inside}
     </button>
   );

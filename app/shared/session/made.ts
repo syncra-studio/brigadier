@@ -19,6 +19,9 @@ export const resultKey = (result: Result) => result.url ?? result.at ?? result.p
 export const resultName = (result: Result) => (result.url === undefined ? baseName(result.path) : shownLink(result.url));
 export const resultKind = (result: Result) => (result.url === undefined ? fileKind(result.path) : MADE_WORDS.site);
 
+/** What shows under the answer itself: never a site, which its own words already link. */
+export const underAnswer = (results: readonly Result[] = []) => results.filter((result) => result.url === undefined);
+
 /** Every turn's results, the newest first, each once. */
 export function resultsOf(turns: readonly Made[]): Result[] {
   const all = new Map<string, Result>();
