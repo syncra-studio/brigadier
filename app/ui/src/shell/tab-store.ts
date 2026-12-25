@@ -317,8 +317,10 @@ export function setTabUrl(owner: string, id: string, url: string, title?: string
   act(owner, { args: ["url", id, url, ...(title ? [title] : [])], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (tab.id === id && tab.kind === "browser" ? { ...tab, target: url } : tab)) }) });
 }
 
-/** A browser or New tab's profile, which its page opens on from then on (crates/cli/src/tabs.rs's `profile`) [D515]. */
+/** A browser or New tab's profile, which its page opens on from then on (crates/cli/src/tabs.rs's `profile`) [D515].
+ *  An address already open got no tab `id`: the one that has it keeps its own. */
 export function setTabProfile(owner: string, id: string, profile: string): void {
+  if (!has(tabsOf(owner), id)) return;
   act(owner, { args: ["profile", id, profile], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (tab.id === id && (tab.kind === "browser" || tab.kind === "new") ? { ...tab, profile } : tab)) }) });
 }
 

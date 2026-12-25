@@ -373,9 +373,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   };
   const openFromLibrary = (to: string, behind: boolean) => {
     if (!behind) return goTo(to);
-    const opened = openTab(owner, "browser", to, undefined, true);
-    // An address already open keeps its tab as it is.
-    if (tabsOf(owner).tabs.some((each) => each.id === opened)) setTabProfile(owner, opened, shelfProfile!);
+    setTabProfile(owner, openTab(owner, "browser", to, undefined, true), shelfProfile!);
   };
   return (
     <div data-pane="browser" data-page={made || undefined} data-active={active || undefined} className="flex min-h-0 flex-1 flex-col">
