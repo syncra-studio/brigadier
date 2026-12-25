@@ -16,7 +16,8 @@ First look at the pictures: how many, what shape, what the user wants from them.
 - Choose: a form (--ask; brigadier draw help forms). Each option is <label class="choice"><img …><input type="radio" …><span>
   <b>Name</b><small>how it differs, in a few words</small></span></label>, all in one <fieldset>, so they stand side by side
   and are equally high. The same aspect-ratio for all, object-fit: contain and a var(--color-fill) ground, so none wins by its
-  size. A press on the picture opens it, on the words chooses. Name the one you would take.
+  size. A press on the picture opens it, on the words chooses. The full view shows the chosen one large beside them all: you
+  do nothing for it. Name the one you would take. The drawing's title is not the question again.
 
 Look
 - A few screenshots or pieces of art: whole, object-fit: contain or their own shape. Photos, and many of anything: one shape,

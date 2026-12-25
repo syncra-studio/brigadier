@@ -374,9 +374,9 @@ label.field:has(> *) {
   inline-size: auto;
   flex: 2 1 calc(var(--spacing) * 36);
 }
-/* Under its label before its own choices would wrap. */
+/* As wide as its words, at the line's end; under its label before its own choices would wrap. */
 .field > .segmented {
-  flex: 2 1 auto;
+  flex: 0 1 auto;
 }
 .field > output {
   min-inline-size: calc(var(--spacing) * 5);
@@ -645,14 +645,47 @@ label.choice:hover > input:not(:checked) {
 .choice > span {
   min-inline-size: 0;
 }
+/* One with a picture is a tile, its picture and words inside the same edge; the chosen one's edge is its dot's blue. */
 label.choice:has(> img) {
   display: grid;
   grid-template: auto 1fr / auto 1fr;
+  gap: calc(var(--spacing) * 2.5) calc(var(--spacing) * 2);
+  border-radius: var(--radius-content-card);
+  background: var(--color-fill-subtle);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+}
+label.choice:has(> img):hover {
+  background: var(--color-fill);
+}
+label.choice:has(> img):has(> input:checked) {
+  box-shadow: inset 0 0 0 calc(var(--spacing) * 0.5) var(--color-toggle-on);
 }
 label.choice > img {
   inline-size: -webkit-fill-available;
   inline-size: stretch;
   grid-area: 1 / 1 / auto / -1;
+}
+label.choice > img ~ input {
+  margin-inline-start: calc(var(--spacing) * 1.5);
+}
+label.choice > img ~ span {
+  padding-inline-end: calc(var(--spacing) * 1.5);
+}
+/* The full view: the chosen picture large (kit.js), all of them small in a list beside it. */
+fieldset:has(> .picked) {
+  grid-template-columns: minmax(0, 1fr) calc(var(--spacing) * 84);
+}
+fieldset > .picked {
+  grid-column: 1;
+}
+.picked ~ label.choice {
+  grid-column: 2;
+  grid-template: auto / calc(var(--spacing) * 24) auto 1fr;
+  align-items: center;
+  padding: calc(var(--spacing) * 1.5);
+}
+.picked ~ label.choice > img {
+  grid-area: 1 / 1;
 }
 .choice small {
   display: block;

@@ -180,7 +180,7 @@
       const { width, height } = each.getBoundingClientRect();
       // One in a part that is hidden counts by its own size; one in a row is there to be looked at.
       const large = Math.max(width || each.naturalWidth, height || each.naturalHeight) >= OPENS || each.closest("[data-snap]");
-      const opens = Boolean(large && !each.closest("button, a"));
+      const opens = Boolean(large && !each.closest("button, a, .picked"));
       if (opens === each.hasAttribute("data-opens")) continue;
       each.toggleAttribute("data-opens", opens);
       if (opens) Object.assign(each, { tabIndex: 0, role: "button" });
@@ -498,8 +498,25 @@
     return { draw: render };
   };
 
+  /** In the full view, the chosen one of a question's pictures is also shown large, beside them all (`.picked`). */
+  const enlarge = () => {
+    const on = root.hasAttribute("data-full") && !root.hasAttribute("data-narrow");
+    for (const set of document.querySelectorAll('fieldset:has(> label.choice > img ~ input[type="radio"])')) {
+      const large = set.querySelector(":scope > .picked");
+      const picture = on && (set.querySelector(":scope > .choice:has(> :checked) > img") ?? set.querySelector(":scope > .choice > img"));
+      if (!picture) large?.remove();
+      else if (large?.src !== picture.src) {
+        const next = Object.assign(picture.cloneNode(), { className: "picked", alt: "" });
+        for (const name of ["id", "loading", "data-opens", "tabindex", "role"]) next.removeAttribute(name);
+        next.attributeStyleMap.set("grid-row", `span ${set.querySelectorAll(":scope > .choice").length}`);
+        if (large) large.replaceWith(next);
+        else set.querySelector(":scope > .choice").before(next);
+      }
+    }
+  };
   /** As many columns as fit; of those, the most that leave the last line full or nearly so. */
   const arrange = () => {
+    enlarge();
     for (const el of document.querySelectorAll(".grid, .columns, fieldset:has(> .choice)")) {
       const count = [...el.children].filter((each) => each.localName !== "legend" && !each.matches(".error") && each.checkVisibility()).length;
       const { columnGap, width } = getComputedStyle(el);
