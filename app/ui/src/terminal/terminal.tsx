@@ -36,7 +36,7 @@ function theme(): ITheme {
  * a stale one is refused. `ended`: its host is gone with no exit logged (the Mac restarted); `onRestart` offers a new
  * one once it ends; `onGone`: its folder went (a sweep took it); `active`: it may take the keyboard.
  */
-export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { id: string; ended?: boolean; onRestart?: () => void; onGone?: () => void; active?: boolean }) {
+export function TerminalPane({ id, ended, onRestart, restarting = false, onGone, active = true }: { id: string; ended?: boolean; onRestart?: () => void; restarting?: boolean; onGone?: () => void; active?: boolean }) {
   const { daemon } = useDaemonStatus();
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<{ xterm: Terminal; fit: FitAddon; spawn?: number }>(null);
@@ -167,8 +167,8 @@ export function TerminalPane({ id, ended, onRestart, onGone, active = true }: { 
           <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 border-t border-divider ground-fill py-2 text-sm">
             <span className="text-muted-foreground">{TERMINAL_WORDS.ended}</span>
             {onRestart && (
-              <Button size="xs" variant="ghost" onClick={onRestart}>
-                {TERMINAL_WORDS.restart}
+              <Button size="xs" variant="ghost" disabled={restarting} onClick={onRestart}>
+                {restarting ? "Restarting…" : TERMINAL_WORDS.restart}
               </Button>
             )}
           </div>
@@ -188,13 +188,17 @@ export const typeIn = new Map<string, string>();
 export function TerminalTab({ owner, tab, active }: { owner: string; tab: string; active: boolean }) {
   const { daemon } = useDaemonStatus();
   const [run, setRun] = useState<{ live: boolean; n: number } | { error: string }>();
+  const [restarting, setRestarting] = useState(false);
   const key = own(owner);
   const start = useCallback(
-    (again: boolean) =>
+    (again: boolean) => {
+      if (again) setRestarting(true);
       ask({ op: "run", args: ["terminal", key, again ? "restart" : "start", tab, ...(typeIn.has(tab) ? ["--run", typeIn.get(tab)!] : [])] }, (reply) => {
+        if (again) setRestarting(false);
         typeIn.delete(tab);
         setRun((was) => (reply.ok ? { live: Boolean(reply.live), n: (was && "n" in was ? was.n : 0) + 1 } : { error: String(reply.error ?? "The shell didn't start") }));
-      }),
+      });
+    },
     [key, tab],
   );
   const failed = Boolean(run && "error" in run);
@@ -205,7 +209,7 @@ export function TerminalTab({ owner, tab, active }: { owner: string; tab: string
   if (run && "error" in run) return <EmptyState variant="centered" icon={Dock} title="Terminal" detail={run.error} className="m-auto" />;
   if (!run) return <section className="flex-1" />;
   // Started again once its shell was swept (archived, then restored): a new pane on the new shell.
-  return <TerminalPane key={run.n} id={`term-${tab}`} ended={!run.live} onRestart={() => start(true)} onGone={() => start(false)} active={active} />;
+  return <TerminalPane key={run.n} id={`term-${tab}`} ended={!run.live} restarting={restarting} onRestart={() => start(true)} onGone={() => start(false)} active={active} />;
 }
 
 // The layout's C, so Dvorak works; the physical key only where the layout has no Latin letters.

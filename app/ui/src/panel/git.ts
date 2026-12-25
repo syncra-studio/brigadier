@@ -57,9 +57,10 @@ type Git = {
   /** Restore is under way, or how it was refused. */
   restoring: boolean;
   restoreError: string | null;
+  retrying: boolean;
 };
 
-let git: Git = { key: null, target: null, head: null, files: new Map(), counts: new Map(), stagedCounts: new Map(), unstagedCounts: new Map(), error: null, version: 0, readAtMs: null, truth: null, restoring: false, restoreError: null };
+let git: Git = { key: null, target: null, head: null, files: new Map(), counts: new Map(), stagedCounts: new Map(), unstagedCounts: new Map(), error: null, version: 0, readAtMs: null, truth: null, restoring: false, restoreError: null, retrying: false };
 let re = 0;
 let n = 0;
 let truthGen = 0;
@@ -142,7 +143,7 @@ function count(): void {
 }
 
 function landed(): void {
-  set({ version: git.version + 1, error: null });
+  set({ version: git.version + 1, error: null, retrying: false });
   count();
   readTruth();
 }
@@ -209,7 +210,7 @@ function watch(target: Target, tries = 0): void {
       const missing = !git.head && (err === "not_found" || /isn't there|not found/i.test(err));
       const retries = missing ? 10 : err === "timeout" ? 2 : 0;
       if (tries < retries) return void setTimeout(() => re === mine && git.target === target && watch(target, tries + 1), 1000);
-      return set({ error: err === "disconnected" ? git.error : err });
+      return set({ error: err === "disconnected" ? git.error : err, retrying: false });
     }
     n = reply.n;
     set({ head: reply.git.head, files: new Map(reply.git.files.map((each: Entry) => [each.path, each])), readAtMs: Date.now() });
@@ -260,7 +261,7 @@ export function useGitWatch(owner: string | null): void {
       // A Local start works in its project's folder: that folder's last read draws until its own, so its card is whole from the first frame [D85].
       const local = start?.project && start.args.includes("--local") ? kept.get(JSON.stringify({ project: start.project })) : undefined;
       const last = key ? (kept.get(key) ?? local) : undefined;
-      set({ key, target, head: last?.head ?? null, files: last?.files ?? new Map(), counts: last?.counts ?? new Map(), stagedCounts: last?.stagedCounts ?? new Map(), unstagedCounts: last?.unstagedCounts ?? new Map(), error: null, readAtMs: last?.readAtMs ?? null, truth: last?.truth ?? null, restoring: false, restoreError: null });
+      set({ key, target, head: last?.head ?? null, files: last?.files ?? new Map(), counts: last?.counts ?? new Map(), stagedCounts: last?.stagedCounts ?? new Map(), unstagedCounts: last?.unstagedCounts ?? new Map(), error: null, readAtMs: last?.readAtMs ?? null, truth: last?.truth ?? null, restoring: false, restoreError: null, retrying: false });
     }
     // New sessions open before Rust has made their checkout.
     if (daemon && target && !starting) watch(git.target!);
@@ -285,7 +286,11 @@ export function useGitWatch(owner: string | null): void {
   }, []);
 }
 
-export const retryGit = () => git.target && watch(git.target);
+export const retryGit = () => {
+  if (!git.target || git.retrying) return;
+  set({ retrying: true });
+  watch(git.target);
+};
 
 // The sessions to read ahead, newest first; one read at a time; ones whose read failed, not asked again.
 let wanted: string[] = [];
@@ -314,7 +319,7 @@ function warm(ids: string[]): void {
     if (replies.some((reply) => reply.error === "disconnected")) return;
     if (!read.ok) tried.add(id);
     else if (!kept.has(key) && git.key !== key && kept.size < 8) {
-      const entry: Git = { key, target, head: read.git.head, files: new Map(read.git.files.map((each: Entry) => [each.path, each])), counts: new Map(), stagedCounts: new Map(), unstagedCounts: new Map(), ...(review.ok && countsOf(review.review)), error: null, version: 0, readAtMs: Date.now(), truth: truth.ok ? truth.truth : null, restoring: false, restoreError: null };
+      const entry: Git = { key, target, head: read.git.head, files: new Map(read.git.files.map((each: Entry) => [each.path, each])), counts: new Map(), stagedCounts: new Map(), unstagedCounts: new Map(), ...(review.ok && countsOf(review.review)), error: null, version: 0, readAtMs: Date.now(), truth: truth.ok ? truth.truth : null, restoring: false, restoreError: null, retrying: false };
       const seen = [...kept];
       kept.clear();
       kept.set(key, entry);
@@ -358,10 +363,10 @@ function sourceOf(now: Git): SourceState | null {
 let shown: { from: Git; source: SourceState | null } | null = null;
 
 /** The on-screen checkout: its state. */
-export function useGit(): { source: SourceState | null; error: string | null; version: number; target: Target | null; readAtMs: number | null; truth: Truth | null; restoring: boolean; restoreError: string | null } {
+export function useGit(): { source: SourceState | null; error: string | null; version: number; target: Target | null; readAtMs: number | null; truth: Truth | null; restoring: boolean; restoreError: string | null; retrying: boolean } {
   const now = useSyncExternalStore(subscribe, () => git);
   if (shown?.from !== now) shown = { from: now, source: sourceOf(now) };
-  return { source: shown.source, error: now.error, version: now.version, target: now.target, readAtMs: now.readAtMs, truth: now.truth, restoring: now.restoring, restoreError: now.restoreError };
+  return { source: shown.source, error: now.error, version: now.version, target: now.target, readAtMs: now.readAtMs, truth: now.truth, restoring: now.restoring, restoreError: now.restoreError, retrying: now.retrying };
 }
 
 // The last files read, by checkout and path (the last 8, as `kept`): one opened again shows at once, then is read

@@ -84,7 +84,7 @@ export function SimulatorsPage({ embedded = false, before = false }: { embedded?
     };
   }, []);
   const show = (key: "helper" | "runtime" | "android" | "jdk" | "openh264") => setStatus((last) => ({ ...last, [key]: { kind: "going", done: 0, size: 1 } }));
-  const fail = (cause: unknown) => setError(errorText(cause));
+  const fail = (cause: unknown) => { setError(errorText(cause)); void load(); };
   const acts: Acts = {
     download: () => (show("helper"), void run(["sim", "download"]).then(load, fail)),
     install: (which) => (show(which === "ios" ? "runtime" : which), void run(["sim", "install", which, ...(which === "android" ? ["--accept-licence"] : [])]).then(load, fail)),

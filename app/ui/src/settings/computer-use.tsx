@@ -6,6 +6,7 @@ import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
+import { Spinner } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { setSetting, useSettings } from "./api";
 import { useSave } from "./general";
@@ -296,7 +297,8 @@ function PermissionRow({
         </Badge>
       )}
       {missing && (
-        <Button variant={next ? "default" : "soft"} size="sm" aria-label={asked ? `${WORDS.openSettings} for ${row.label}` : `Allow ${row.label}`} onClick={allow}>
+        <Button variant={next ? "default" : "soft"} size="sm" disabled={act.busy} aria-label={asked ? `${WORDS.openSettings} for ${row.label}` : `Allow ${row.label}`} onClick={allow}>
+          {act.busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
           {asked ? WORDS.openSettings : WORDS.allow}
         </Button>
       )}

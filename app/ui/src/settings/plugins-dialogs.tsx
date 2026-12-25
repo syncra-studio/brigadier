@@ -292,7 +292,8 @@ export function InstallDialog({
   actions: Pick<PluginActions, "signIn" | "cancel">;
   onClose: () => void;
 }) {
-  const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(install ? "choose" : "waiting");
+  const autoInstall = Boolean(install && projects.length === 0 && !app);
+  const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(install ? (autoInstall ? "installing" : "choose") : "waiting");
   const [some, setSome] = useState<string[] | null>(null);
   const [pick, setPick] = useState<AppPick>({ agent: !own, clientId: "" });
   const [device, setDevice] = useState<Device | null>(null);
@@ -313,9 +314,10 @@ export function InstallDialog({
       },
     );
   };
-  // Opened on the sign-in: it starts at once.
+  // Opened on the sign-in, or with All projects as the only valid choice: start at once.
   useEffect(() => {
     if (!install) signIn();
+    else if (autoInstall) go();
     return () => {
       generation.current++;
     };

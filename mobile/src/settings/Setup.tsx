@@ -20,6 +20,7 @@ const closeArgs = (agent: string, account?: string) => ["setup", agent, "close",
 export function SetupBlock({ agent, run, account, changes, onRetry, onChanged }: { agent: Agent; run: Run | null | undefined; account?: string; changes: ReturnType<typeof useChanges>; onRetry?: () => void; onChanged: () => void }) {
   const [code, setCode] = useState("");
   const key = `setup:${account ?? agent.name}`;
+  const busy = Boolean(changes.busy[key]);
   const problem = runFailure(run, agent.label);
   if (!run || (!run.running && !problem)) return <ErrorLine error={changes.failed[key]} xs />;
   const signIn = run.action === "sign-in";
@@ -47,11 +48,11 @@ export function SetupBlock({ agent, run, account, changes, onRetry, onChanged }:
       {run.running && signIn && page && !run.device_code ? (
         <View style={{ flexDirection: "row", gap: space(2), alignItems: "center" }}>
           <Input label="The code from the code page" placeholder="Paste the code" value={code} onChange={setCode} autoCapitalize="none" autoCorrect={false} style={{ flex: 1 }} />
-          <DialogButton title="Send" size="sm" disabled={!code.trim() || code.trim().startsWith("--")} onPress={send} />
+          <DialogButton title="Send" size="sm" busy={busy} disabled={!code.trim() || code.trim().startsWith("--")} onPress={send} />
         </View>
       ) : null}
       <View style={{ flexDirection: "row", gap: space(2) }}>
-        {run.running ? <DialogButton title="Cancel" variant="soft" size="sm" onPress={cancel} /> : null}
+        {run.running ? <DialogButton title="Cancel" variant="soft" size="sm" busy={busy} onPress={cancel} /> : null}
         {problem && onRetry ? <DialogButton title="Try again" variant="soft" size="sm" onPress={onRetry} /> : null}
       </View>
       <ErrorLine error={changes.failed[key]} xs />

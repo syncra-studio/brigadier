@@ -5,7 +5,7 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { Switch } from "../components/switch";
 import { useOnline } from "../daemon";
-import { Globe, Shuffle } from "../icons";
+import { Globe, Shuffle, Spinner } from "../icons";
 import { Sparkle } from "../icons/thread";
 import { ModMark } from "../settings/plugins-integrations";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
@@ -123,7 +123,8 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
                     </div>
                     {!mod.installed && mod.status !== "downloading" && (
                       <Button variant={null} size={null} className={GLASS_BUTTON} disabled={offline || active} onClick={() => install(mod)}>
-                        Install
+                        {active && <Spinner aria-hidden className="size-3.25 animate-spin motion-reduce:animate-none" />}
+                        {active ? "Installing…" : "Install"}
                       </Button>
                     )}
                   </div>

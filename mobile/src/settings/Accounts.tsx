@@ -27,7 +27,7 @@ function lineOf(account: Account, label: string, show: (text: string) => string,
 
 export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent: Agent; mine: SwitchAgent | undefined; changes: ReturnType<typeof useChanges>; onChanged: () => void; onSignIn: () => void }) {
   const { run } = forMac();
-  const { ask, failed } = changes;
+  const { ask, failed, busy } = changes;
   const [menu, setMenu] = useState<Account | null>(null);
   const [next, setNext] = useState<(() => void) | null>(null);
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
@@ -108,6 +108,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             variant="soft"
             size="sm"
             disabled={!agent.path}
+            busy={Boolean(busy.add)}
             onPress={() => (kept ? ask("add", { title: `Add a ${name} account on your computer?`, body: `${name}'s sign-in for it opens on your computer; where it gives a code, it shows here.`, shown: add, args: ["accounts", "add", agent.name, ...SIZE] }, onChanged) : onSignIn())}
           />
         </Row>
@@ -117,6 +118,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
               title="Add"
               variant="soft"
               size="sm"
+              busy={Boolean(busy.login)}
               onPress={() => ask("login", { title: `${ADD_LOGIN}?`, body: `${name}'s own login on your computer goes back on the list, and new work may start on it.`, shown: ADD_LOGIN, args: ["accounts", "add", agent.name, "--login"] }, onChanged)}
             />
           </Row>

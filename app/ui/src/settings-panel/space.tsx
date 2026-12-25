@@ -147,6 +147,14 @@ function AddProject({ space }: { space: Space }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const others = (useProjects() ?? []).filter((each) => !each.pending && !each.out_of_sidebar && ofProject(each) !== space.id);
+  if (others.length === 0) {
+    return (
+      <button type="button" className={cx(LINE, PRESS, "text-muted-foreground")} onClick={() => openAddProject("", space.id)}>
+        <Plus className="size-icon-md" />
+        Add project
+      </button>
+    );
+  }
   const shown = others.filter((each) => each.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <Popover open={open} onOpenChange={(to) => (setOpen(to), setQuery(""))}>

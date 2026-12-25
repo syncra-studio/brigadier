@@ -8,7 +8,7 @@ import { SettingsRow } from "../components/settings-row";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
 import { current, REACH_WORDS } from "../../../shared/away";
-import { Plus, Reload } from "../icons";
+import { Plus, Reload, Spinner } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { useSave } from "./general";
 import { AWAY_ROW, AwaySection, type Push, type Relay, type Tailscale } from "./connections-away";
@@ -217,7 +217,8 @@ export function ConnectionsPage({ remote = daemon, embedded = false, enabled, on
       },
     }[fix];
     return (
-      <Button key={fix} size="sm" variant={variant} disabled={fix === "firewall" && asking} onClick={act}>
+      <Button key={fix} size="sm" variant={variant} disabled={fixSave.busy || (fix === "firewall" && asking)} onClick={act}>
+        {fixSave.busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
         {fix === "retry" ? REACH_WORDS.retry : REACH_WORDS.firewallAllow}
       </Button>
     );

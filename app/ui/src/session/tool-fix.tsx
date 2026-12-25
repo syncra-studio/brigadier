@@ -19,11 +19,12 @@ export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string })
   const target = toolFixTarget(fix);
   const again = at && !at.offline ? () => void sendMessage(daemonRun, at.id, `Run \`${command}\` again.`) : null;
   if (target !== "retry" && "feature" in target) {
+    const immediate = target.feature === "browser" || target.feature === "mcp";
     return (
       <ErrorState
         summary={fix.line}
         action={
-          <RaiseAction to={target} onReady={again ?? undefined}>
+          <RaiseAction to={immediate ? { ...target, accept: true } : target} onReady={again ?? undefined}>
             {fix.fix}
           </RaiseAction>
         }

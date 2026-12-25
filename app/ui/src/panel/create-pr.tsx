@@ -55,9 +55,15 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
     const args = ["host", owner, "create", ...(newName ? ["--branch", newName] : []), ...(commit && changed ? ["--commit"] : []), "--title", title, "--message", message, ...((note || lease) && title.trim() ? ["--as-is"] : []), ...(draft ? ["--draft"] : []), ...(base ? ["--base", base] : []), ...(lease ? ["--force-remote", lease.remote, "--force-branch", lease.branch, "--force-lease", lease.lease] : [])];
     run(args)
       .then((reply) => {
+        // What was written goes back as it is with the force push; confirm it directly without an intermediate button.
+        if (reply.rebased)
+          return (
+            setTitle(String(reply.title ?? "")),
+            setMessage(String(reply.message ?? "")),
+            setRebased({ why: String(reply.why), remote: String(reply.remote), branch: String(reply.branch), lease: String(reply.lease), draft }),
+            setConfirming(true)
+          );
         setConfirming(false);
-        // What was written goes back as it is with the force push.
-        if (reply.rebased) return (setTitle(String(reply.title ?? "")), setMessage(String(reply.message ?? "")), setRebased({ why: String(reply.why), remote: String(reply.remote), branch: String(reply.branch), lease: String(reply.lease), draft }));
         setRebased(null);
         if (reply.existing) return setExists(String(reply.url));
         // The writer failed: git's text to edit, and nothing committed or pushed yet [D1222].
@@ -74,8 +80,18 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
   const head = newName || (needsBranch ? PR_WORDS.newBranch : branch);
   // Never committed or pushed onto the base itself; nothing goes before the base is known or not.
   const blocked = Boolean(busy) || base === undefined || (needsBranch && (!newName || newName === base));
+  const close = (next: boolean) => {
+    if (busy) return;
+    onOpenChange(next);
+    if (!next) {
+      setError(null);
+      setExists(null);
+      setRebased(null);
+      setConfirming(false);
+    }
+  };
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && (onOpenChange(next), setExists(null), setRebased(null), setConfirming(false))}>
+    <Dialog open={open} onOpenChange={close}>
       <DialogContent>
         {confirming && rebased ? (
           <ConfirmForm
@@ -85,7 +101,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
             destructive
             busy={Boolean(busy)}
             onConfirm={() => create(rebased.draft, rebased)}
-            onCancel={() => setConfirming(false)}
+            onCancel={() => (setConfirming(false), setRebased(null))}
           />
         ) : (
           <DialogHeader>
@@ -95,7 +111,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
         )}
         {confirming && rebased ? null : exists ? (
           <DialogFooter>
-            <Button onClick={() => (openLink(exists, { session: owner, inApp: true }), onOpenChange(false))}>Open PR in browser</Button>
+            <Button onClick={() => (openLink(exists, { session: owner, inApp: true }), close(false))}>Open PR in browser</Button>
           </DialogFooter>
         ) : (
           <>
@@ -164,7 +180,7 @@ function AttachPrDialog({ owner, open, onOpenChange }: { owner: string; open: bo
       .finally(() => setBusy(false));
   };
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(next) => !busy && (onOpenChange(next), !next && setError(null))}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{PR_WORDS.attach}</DialogTitle>

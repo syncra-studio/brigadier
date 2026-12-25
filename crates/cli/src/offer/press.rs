@@ -15,7 +15,7 @@ fn no(why: impl Into<String>) -> io::Error {
 }
 
 /// `offer <session> <id> accept|decline|retry|cancel|undo [--fields <json>]`, the user's press,
-/// or `offer <session> raise <feature> [target]`.
+/// or `offer <session> raise <feature> [target] [--accept]`.
 pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
     let (chat, id, act) = (
         crate::arg(args, 1)?,
@@ -23,8 +23,13 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
         crate::arg(args, 3)?,
     );
     if id == "raise" {
-        let target = args.get(4).map_or("", String::as_str);
-        return super::raise(data, chat, act, target).map_err(no);
+        let target = args
+            .get(4)
+            .map(String::as_str)
+            .filter(|s| !s.starts_with("--"))
+            .unwrap_or("");
+        let accept = args.iter().skip(4).any(|a| a == "--accept");
+        return super::raise(data, chat, act, target, accept).map_err(no);
     }
     core::check_id(id)?;
     let card = Card::new(data, chat, id);
@@ -77,7 +82,7 @@ pub fn app(data: &Path, args: &[String]) -> io::Result<Value> {
 }
 
 /// The details as the card has them; a secret is never among them.
-fn kept(f: &Feature, note: &Value) -> Map<String, Value> {
+pub(super) fn kept(f: &Feature, note: &Value) -> Map<String, Value> {
     let mut values = starts(f);
     for x in note["offer"]["fields"].as_array().into_iter().flatten() {
         if let Some(key) = x["key"].as_str() {
@@ -102,7 +107,7 @@ fn accept(card: &Card, f: &'static Feature, note: &Value, fields: &str) -> io::R
 
 /// Starts a card's next try, if it still stands `from`: a second press finds it running and does
 /// nothing. `shown` are the details it keeps.
-fn begin(
+pub(super) fn begin(
     card: &Card,
     f: &'static Feature,
     from: &str,

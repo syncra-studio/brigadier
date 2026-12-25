@@ -41,6 +41,7 @@ export function useSource(owner: string): { data: SourceData; ops: SourceOps } {
     data: {
       source: git.source,
       error: git.error,
+      retrying: git.retrying,
       offline: offline && git.source !== null,
       naming: op.naming,
       // The session's own agent; a project folder's sessions are guarded in Rust [D1082, D1208].
