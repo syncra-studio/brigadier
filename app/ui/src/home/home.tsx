@@ -49,6 +49,10 @@ export type OwnDraft = {
   draw: (form: FormDraft) => ReactNode;
 };
 
+type Listed = { key: string; project: string | undefined; groups: LevelGroup[]; fresh: string[] };
+/** Each project's last list, so Home opens with its model and level in place while they're read again. */
+const lists = new Map<string, Listed>();
+
 /** What a row tells of the model its session last ran on (1q's fold). */
 type Ran = Pick<ModelRow, "project" | "sent" | "backend" | "model" | "effort" | "picked">;
 
@@ -80,7 +84,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const home = useHomeProject();
   const project = mine ? (projects?.find((each) => each.id === draft.project) ?? null) : home;
 
-  const [listed, setListed] = useState<{ key: string; project: string | undefined; groups: LevelGroup[]; fresh: string[] } | null>(null);
+  const [got, setListed] = useState<Listed | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [setUp, setSetUp] = useState<string | null>(null);
   const asked = useRef(0);
@@ -97,6 +101,8 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, effectiveAccount(agent, undefined, now, allowAccountSwitch)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
+  const listed = got?.key === listKey ? got : (lists.get(listKey) ?? got);
+  useEffect(() => void (got && lists.set(got.key, got)), [got]);
   const spot = draft.spot?.project === id ? draft.spot : undefined;
   const known = <T,>(picked: string | undefined, list: T[] | undefined, same: (each: T) => boolean) => (picked && (!list || list.some(same)) ? picked : null);
   // A pick the repository no longer has falls back; until it's read, the pick stands.
@@ -124,7 +130,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
       if (mine !== asked.current) return;
       const got = asGroups(reply.groups) as LevelGroup[];
       setListed((was) => {
-        const now = was?.key === listKey ? was : null;
+        const now = was?.key === listKey ? was : lists.get(listKey);
         // Cache fills an empty picker and says which agents are listed; a group already shown stays till its own check.
         if (!agent) return { key: listKey, project: id, groups: got.map((each) => now?.groups.find((was) => was.provider === each.provider) ?? each), fresh: now?.fresh ?? [] };
         // One agent's fresh check takes its group's place; the others stay as they are.

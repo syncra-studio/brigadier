@@ -5035,7 +5035,8 @@
   position: relative;
   --fw: attr(data-width px);
   width: var(--fw);
-  /* What opens beside the chosen one's comments is over the next design. */
+  /* What opens beside the chosen one's comments is over the next design, whose own layers stay in it. */
+  isolation: isolate;
   &[aria-current] {
     z-index: 1;
   }
@@ -5119,6 +5120,19 @@
   scale: var(--zoom);
   transform-origin: 0 0;
   &.rounded-surface { border-radius: calc(var(--radius-surface) / var(--zoom)); }
+}
+/* Designs' pages run on here while nothing shows them (mockup/bridge.ts): out of sight, each at the size it had. */
+.design-parking {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  contain: strict;
+  & > iframe {
+    width: attr(data-w px, 1440px);
+    height: attr(data-h px, 900px);
+  }
 }
 .board-world .design-box, .design-stack > *, .design-row .design-stage:has(> .design-box) {
   border-radius: var(--radius-surface);
@@ -5223,22 +5237,13 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-/* A design while it is changed: the old one dimmed and a little soft under the words. The new one brightens in its place
-   as they fade. */
-.design-old, .design-changing {
+/* The words over a design while it is changed: they fade in and out. */
+.design-changing {
   transition: 600ms ease-in-out;
-  transition-property: filter, opacity;
+  transition-property: opacity;
   @media (prefers-reduced-motion: reduce) {
     transition-duration: 1ms;
   }
-}
-.design-old[data-changing] {
-  filter: brightness(0.5) saturate(0.85) blur(0.8px);
-  & .design-box > p {
-    display: none;
-  }
-}
-.design-changing {
   --color-live-text: color-mix(in oklab, var(--color-foreground) 72%, transparent);
   --color-live-text-highlight: var(--color-foreground);
   &:not([data-on]) {

@@ -5,7 +5,7 @@
 pub const HELP: &str = "MOCKUPS: a set of designs, live in a card in the chat, that the user tries, compares, comments on and has built.
 
 brigadier mockup draw \"<set>\" --level 0|1|2 --count <n> \"<the user's words, whole>\"   start a new set
-brigadier mockup draw \"<set or design>\" \"<the user's words, whole>\"        change one, add to it, or mix
+brigadier mockup draw \"<set or design>\" --design \"<name>\" \"<the user's words, whole>\"   change one, add to it, or mix
 brigadier mockup drop <design>…                                          take designs out; their card stays, marked so
 brigadier mockup build <design>                                          build it
 brigadier mockup list                                                    every set, its designs and comments
@@ -25,6 +25,8 @@ One worker draws a set and makes each later change to it. You never draw, and ne
    Don't wait, and don't describe them.
 3) What the user says about a design:
    - A change, a comment, another idea: pass it on with draw, word for word, with the path of any picture they gave.
+     Name each design it touches or adds, --design \"<name>\" each: the chat shows only those, and the Mockups tab the
+     whole set. Give one it adds, a mix or a new idea, a short name of its own.
    - They don't like the set: draw a new one at once, with all they said and the names of what they turned down.
      Ask no card again. Stay with designs however often this happens: never change the
      app's own code for it till the user picks one or says so.
@@ -54,6 +56,26 @@ fn level(level: u8) -> &'static str {
             "Surprise me: a fresh, cohesive visual language. Keep what the screen does and says, not its old styling."
         }
     }
+}
+
+/// Which designs a change to set `b` is about, by name, with the idea of each that has one.
+pub(super) fn about(b: &brigadier_core::board::Board, designs: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    for (name, why) in designs {
+        out += if out.is_empty() {
+            "\n\nThe designs this is about:"
+        } else {
+            ""
+        };
+        out += &format!("\n- {name}");
+        if !super::drafts::all(b).any(|f| super::drafts::alike(&f.name, name)) {
+            out += " (new: draw it under this name)";
+        }
+        if !why.is_empty() {
+            out += &format!(": {why}");
+        }
+    }
+    out
 }
 
 /// The brief of the worker that draws a set: `there`, its designs already in the chat and where

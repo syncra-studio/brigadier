@@ -1,6 +1,6 @@
 // The Mockups board's view rules and words, for both apps: its frames' tags and
 // states, its agents' and pins' states. The board itself is Rust's (mockup.ts); each app draws it its own way.
-import { boardStatus, type Board, type BoardAgent, type BoardDesign, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
+import { boardStatus, framesOf, type Board, type BoardAgent, type BoardDesign, type BoardFrame, type BoardPin, type BoardStatus } from "./mockup";
 
 /** Every feature of a session's pushed board, in the order they were started. */
 export const features = (board: Board | null | undefined): Board[] => (board ? [board, ...(board.more ?? [])].sort((a, b) => featureId(a) - featureId(b)) : []);
@@ -34,7 +34,7 @@ export function tabWords(status: BoardStatus, unread: boolean): string {
 /** Who's at work on a frame now, else who last was. */
 const agentOf = (board: Board, frame: string) =>
   board.agents.find((agent) => agent.frame === frame && agent.state === "working") ?? board.agents.findLast((agent) => agent.frame === frame);
-export const frameName = (board: Board | null, id: string) => board?.frames.find((frame) => frame.id === id)?.name ?? id;
+export const frameName = (board: Board | null, id: string) => framesOf(board).find((frame) => frame.id === id)?.name ?? id;
 
 /** What is being drawn: how many are ready. */
 function drawingWords({ ready, of }: Extract<BoardStatus, { phase: "drawing" }>, gap: string): string {
@@ -62,7 +62,7 @@ export function statusWords(status: BoardStatus): string {
 export const PAST_CARD = "changed again below";
 /** What a card's design has come to since it was shown, in place of what can't be done with it any more. */
 export function goneWords(board: Board | null, design: BoardDesign): "Changed below" | "Taken out" | undefined {
-  const now = board?.frames.find((f) => f.id === design.frame);
+  const now = framesOf(board).find((f) => f.id === design.frame);
   return now?.url === design.url ? undefined : now?.name === design.name ? "Changed below" : "Taken out";
 }
 /** A set's board, or an empty one where every design of it was taken out: its card stays. */

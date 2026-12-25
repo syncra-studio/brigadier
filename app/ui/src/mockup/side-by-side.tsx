@@ -4,7 +4,7 @@ import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEv
 
 import { featureId, frameWork, frameWords } from "../../../shared/board";
 import type { CanvasKey, PageMessage } from "../../../shared/design";
-import { type Board, type BoardDesign, type BoardFrame, shownOf } from "../../../shared/mockup";
+import { type Board, type BoardDesign, type BoardFrame, doingTo, drawingOf, drawnAt, isDraft, shownOf, versionOf } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { inField } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
@@ -18,7 +18,7 @@ import { pressOf } from "../shortcuts";
 import { act, answers, seeInApp } from "./acts";
 import { setView, useBoardOf, useViewOf } from "./board";
 import { designKey, setKey, show, useShowing } from "./bridge";
-import { AskLink, Pins, Stage } from "./card";
+import { AskLink, Pins, Stage, useDrawer } from "./card";
 import { BuildButton, CopyDesign } from "./controls";
 import { atHome, attach, bring, cam, detach, dragBy, fitTo, hold, letGo, onCam, panBy, zoomBy, zoomTo100 } from "./engine";
 import { LiveDesign } from "./frame";
@@ -50,18 +50,25 @@ function SideBySide({ session, feature, active }: Props) {
   const [link, setLink] = useState<string | null>(null);
 
   const fid = board ? featureId(board) : (feature ?? 0);
-  const set = setKey(session, fid, board?.version);
+  const set = setKey(session, fid, versionOf(board));
   const showing = useShowing(set);
   const drawn = board?.frames.filter((frame) => frame.kind === "direction") ?? [];
-  const designs = drawn.map(designOf);
-  const at = shownOf(designs, showing);
-  const design = designs[at];
-  const built = board?.picked ? board.frames.findLast((frame) => frame.kind === "built") : undefined;
   const drawer = board?.agents.find((agent) => agent.role === "designer" && (agent.state === "working" || agent.state === "waiting"));
+  const limit = drawer?.state === "waiting" ? drawer.line : undefined;
+  const { step, still } = useDrawer({ worker: drawer?.id, held: limit });
+  // While the set is drawn, those that work already are in it, to use and comment on; the rest have their places.
+  const going = !!board?.stage;
+  const designs: ReturnType<typeof drawingOf> = going ? drawingOf(board, [], step) : drawn.map(designOf);
+  const doing = going ? drawnAt(designs, step) : -1;
+  const at = shownOf(designs, showing, going);
+  const design = designs[at];
+  // Its build stays beside it while it's drawn again.
+  const picked = drawn.find((frame) => frame.id === board?.picked);
+  const built = picked ? board?.frames.findLast((frame) => frame.kind === "built") : undefined;
   // Nothing to see yet: the place they come to, as in the chat.
-  const stage = !!drawer && !designs.some((each) => each.url || each.shot);
+  const stage = (!!drawer || going) && !designs.some((each) => each.frame && (each.url || each.shot));
   const some = !!design && !stage;
-  const { pane, world, fit, used, setSpace, held, dragging, ...drag } = useCanvas(active && some, `${session}:${fid}`, `${set}:${drawn.length}:${built?.id}`, tool);
+  const { pane, world, fit, used, setSpace, held, dragging, ...drag } = useCanvas(active && some, `${session}:${fid}`, `${set}:${designs.length}:${built?.id}`, tool);
 
   // Each old design gets its page as its set is opened, one at a time; its picture shows till then, and if it can't have one.
   const renew = useEffectEvent(async (over: () => boolean) => {
@@ -82,7 +89,7 @@ function SideBySide({ session, feature, active }: Props) {
   const seenAt = useRef(at);
   const go = (next: number) => designs.length && show(set, designs[(next + designs.length) % designs.length]!.name);
   const point = (next: number) => {
-    if (next === at) return;
+    if (designs[next]?.name === showing) return;
     seenAt.current = next;
     go(next);
   };
@@ -156,33 +163,38 @@ function SideBySide({ session, feature, active }: Props) {
         <div ref={pane} {...drag} className={cx("board-stage absolute inset-0 select-none", dragging ? "cursor-grabbing" : held && "cursor-grab")}>
           <div ref={world} className={cx("board-world", (held || dragging) && "pointer-events-none")}>
             {designs.map((each, index) => {
-              const frame = drawn[index]!;
+              const frame = drawn.find(({ id }) => id === each.frame);
+              const page = each.frame ? each : undefined;
               const on = index === at;
-              const live = !!each.url && !old(each);
-              const seen = live || !!each.shot;
+              const live = !!page?.url && !old(page);
+              const seen = live || !!page?.shot;
+              // Its name, which a draft keeps as it's shown, so its page isn't loaded again. An old set can have one twice.
+              const key = designs.findIndex(({ name }) => name === each.name) === index || !each.frame ? each.name : each.frame;
+              const does = going && doingTo(each, index === doing, step);
+              const says = does ? <Says words={still ?? does} works={!still} /> : frame && <Words board={board} frame={frame} />;
               return [
-                <section key={each.frame} aria-label={each.name} aria-current={on || undefined} data-width={widthOf(board, frame)} className="design-place" onPointerDownCapture={() => point(index)}>
-                  <Head name={each.name} says={seen ? <Words board={board} frame={frame} /> : null} on={on} onClick={() => point(index)}>
-                    <span className="frame-copy"><CopyDesign shot={each.shot} /></span>
-                    <span className="frame-build"><BuildButton session={session} board={board} design={each} disabled={offline || !seen} /></span>
+                <section key={key} aria-label={each.name} aria-current={on || undefined} data-width={widthOf(board, page ?? {})} className="design-place" onPointerDownCapture={() => point(index)}>
+                  <Head name={each.name} says={seen ? says : null} on={on} onClick={() => point(index)}>
+                    {page && <span className="frame-copy"><CopyDesign shot={page.shot} /></span>}
+                    {page && <span className="frame-build"><BuildButton session={session} board={board} design={page} disabled={offline || !seen || isDraft(board, page.frame)} /></span>}
                   </Head>
-                  {seen ? (
+                  {page && seen ? (
                     <LiveDesign
-                      ref={(el) => void (el ? frames.current.set(each.frame, el) : frames.current.delete(each.frame))}
+                      ref={(el) => void (el ? frames.current.set(key, el) : frames.current.delete(key))}
                       session={session}
                       id={designKey(session, fid, each.name)}
-                      design={each}
+                      design={page}
                       screen={board.screen ?? "desktop"}
                       offline={offline || !live}
                       onMessage={(message) => hear(index, message)}
                     >
-                      <Pins session={session} board={board} design={each} live={() => frames.current.get(each.frame) ?? null} commenting={commenting} active={on} onDone={() => setTool(null)} />
+                      <Pins session={session} board={board} design={page} live={() => frames.current.get(key) ?? null} commenting={commenting} active={on} onDone={() => setTool(null)} />
                     </LiveDesign>
                   ) : (
-                    <Empty frame={frame} board={board} />
+                    <Empty board={board} frame={frame}>{says}</Empty>
                   )}
                 </section>,
-                built && board.picked === each.frame && <Built key={built.id} session={session} board={board} frame={built} design={each} active={active} offline={offline} />,
+                built && picked?.name === each.name && <Built key={built.id} session={session} board={board} frame={built} design={designOf(picked)} active={active} offline={offline} />,
               ];
             })}
           </div>
@@ -190,7 +202,7 @@ function SideBySide({ session, feature, active }: Props) {
       ) : (
         <div className="absolute inset-0 flex items-center justify-center px-7 pb-32">
           {stage ? (
-            <div className="w-full max-w-reading"><Stage screen={board?.screen ?? "desktop"} names={designs.map((each) => each.name)} worker={drawer.id} board={board ?? undefined} held={drawer.state === "waiting" ? drawer.line : undefined} /></div>
+            <div className="w-full max-w-reading"><Stage screen={board?.screen ?? "desktop"} names={board?.stage?.names ?? designs.map((each) => each.name)} worker={drawer?.id} board={board ?? undefined} held={limit} /></div>
           ) : !board && status === `${session}\0loading` ? (
             <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><SidebarSpinner className="size-4 motion-safe:animate-row-spin" />Loading mockups…</p>
           ) : !board && (status === `${session}\0error` || status === `${session}\0missing`) ? (
@@ -222,14 +234,17 @@ function SideBySide({ session, feature, active }: Props) {
 }
 
 /** How wide a design is at real size; a build is as wide as what it was built from. */
-const widthOf = (board: Board, frame: BoardFrame) => (board.screen === "phone" ? Math.min(frame.w || 393, 393) : frame.w || 1440);
+const widthOf = (board: Board, frame: { w?: number }) => (board.screen === "phone" ? Math.min(frame.w || 393, 393) : frame.w || 1440);
 
 /** What's being done to a design or a build, or how that ended; nothing once it's ready. */
 const Words = ({ board, frame }: { board: Board; frame: BoardFrame }) => {
   const words = frameWords(board, frame);
-  const works = frameWork(board, frame) === "working";
-  return words && <span role="status" title={words} className={cx("frame-status truncate text-muted-foreground", works && "shimmer")} data-shimmer={works ? "" : undefined}>{words}</span>;
+  return words && <Says words={words} works={frameWork(board, frame) === "working"} />;
 };
+
+const Says = ({ words, works }: { words: string; works: boolean }) => (
+  <span role="status" title={words} className={cx("frame-status truncate text-muted-foreground", works && "shimmer")} data-shimmer={works ? "" : undefined}>{words}</span>
+);
 
 /** Over a design, at the screen's size whatever the zoom: its name, what's being done to it, and what to do with it. */
 const Head = ({ name, says, on = false, onClick, children }: { name: string; says: ReactNode; on?: boolean; onClick?: () => void; children?: ReactNode }) => (
@@ -264,9 +279,9 @@ function ZoomPill({ onFit }: { onFit: () => void }) {
 }
 
 /** The place of a design or a build with nothing to show yet, or that never got there. */
-const Empty = ({ board, frame }: { board: Board; frame: BoardFrame }) => (
-  <div className="design-box flex items-center justify-center rounded-surface border border-border bg-card px-4" data-ratio={frame.w && frame.h ? frame.w / frame.h : board.screen === "phone" ? 0.65 : 1.6}>
-    <Words board={board} frame={frame} />
+const Empty = ({ board, frame, children }: { board: Board; frame?: BoardFrame; children: ReactNode }) => (
+  <div className="design-box flex items-center justify-center rounded-surface border border-border bg-card px-4" data-ratio={frame?.w && frame.h ? frame.w / frame.h : board.screen === "phone" ? 0.65 : 1.6}>
+    {children}
   </div>
 );
 
@@ -307,7 +322,7 @@ function Built({ session, board, frame, design, active, offline }: { session: st
           {live && <iframe key={frame.url} src={frame.url} title={`${design.name}, built`} sandbox="allow-scripts allow-forms allow-same-origin" onLoad={() => (setLoaded(frame.url), setLoads((n) => n + 1))} className={cx("design-page relative block", loaded !== frame.url && "opacity-0", !inside && "pointer-events-none")} />}
         </div>
       ) : (
-        <Empty board={board} frame={frame} />
+        <Empty board={board} frame={frame}><Words board={board} frame={frame} /></Empty>
       )}
     </section>
   );
