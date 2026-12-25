@@ -8,13 +8,7 @@ use crate::sqlite::{columns, each_row, open_copy, text};
 use crate::{Error, OpenTab, Profile, Readout, safari};
 
 /// Names Safari gives folders of its own, which it never shows.
-const UNNAMED: [&str; 5] = [
-    "TopScopedBookmarkList",
-    "Untitled",
-    "Start Page",
-    "Local",
-    "Root",
-];
+const UNNAMED: [&str; 5] = ["Unnamed", "Untitled", "Start Page", "Local", "Root"];
 /// More folders than any tab is in.
 const DEEPEST: usize = 64;
 
@@ -118,9 +112,14 @@ pub(super) fn read(profile: &Profile) -> Result<Readout<OpenTab>, Error> {
             };
             match row.title.as_str() {
                 "privatePinned" => is_private = true,
+                // Closed tabs, a tab group's own favourites, and sites Safari picked itself.
+                "recentlyClosed" | "TopScopedBookmarkList" => is_closed = true,
+                _ if row.uuid.starts_with("FVS-") => is_closed = true,
                 // Older ones say it only by name, which the user can give a group too.
                 "Private" if !windows.contains("private_tab_group_id") => is_private = true,
                 title if title.eq_ignore_ascii_case("pinned") => pinned = true,
+                // A profile's own, followed by its id.
+                _ if row.uuid.starts_with("PINNED-") => pinned = true,
                 _ if uuids.contains(&row.uuid) => of = Some(row.uuid.clone()),
                 _ if row.uuid == "DEFAULTPROFILE" => {}
                 title if UNNAMED.contains(&title) => {}

@@ -16,12 +16,13 @@ pub(super) fn read(profile: &Profile) -> Result<Readout<OpenTab>, Error> {
     let bytes = std::fs::read(&path).map_err(|err| io_error(&path, err))?;
     let json: Value = serde_json::from_slice(&bytes)
         .map_err(|err| Error::Format(format!("Arc's sidebar: {err}")))?;
-    // Beside it can be one that only holds settings.
+    // Beside it can be one that only holds settings, and an empty one with spaces of its own.
     let sidebar = json["sidebar"]["containers"]
         .as_array()
         .and_then(|all| {
             all.iter()
-                .find(|it| it["spaces"].is_array() && it["items"].is_array())
+                .filter(|it| it["spaces"].is_array())
+                .max_by_key(|it| it["items"].as_array().map(Vec::len))
         })
         .ok_or_else(|| Error::Format("Arc's sidebar has no spaces".to_owned()))?;
     let list = |key: &str| sidebar[key].as_array().map_or(&[][..], Vec::as_slice);

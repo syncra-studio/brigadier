@@ -192,7 +192,11 @@ impl Session {
             31 => {
                 let mut fields = Fields::new(data)?;
                 let window = fields.int()?;
-                *self.window(window) = fields.text()?;
+                let name = fields.text()?;
+                // Some keep an id of their own here, which is no name.
+                let id =
+                    name.len() == 36 && name.bytes().all(|it| it == b'-' || it.is_ascii_hexdigit());
+                *self.window(window) = if id { String::new() } else { name };
             }
             33 | 255 => {
                 let mut fields = Fields::new(data)?;
@@ -346,7 +350,7 @@ fn dials_in(folder: &Value, dial: bool, out: &mut Readout<OpenTab>) {
         // The browser's own adverts, which the user never chose.
         let advert = !meta["Partner"].is_null() || !meta["partner_id"].is_null();
         if node["children"].is_array() {
-            dials_in(node, false, out);
+            dials_in(node, dial, out);
         } else if dial && !advert {
             let text = |key: &str| node[key].as_str().unwrap_or_default();
             add(out, text("name"), text("url"), &[], true);
