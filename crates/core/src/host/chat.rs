@@ -1,4 +1,4 @@
-//! A folder chat's PRs [D494, D544]: those its own commands looked at in detail, kept in its own
+//! A folder chat's PRs [D494, D544]: those its own commands acted on, kept in its own
 //! `prs.json`, and each repository it claimed's, kept beside the claim; its workers' never.
 
 use super::github::{HOST, hosted, picked};
@@ -86,7 +86,7 @@ fn host_matches(row: &Value, host: &str) -> bool {
         .is_some_and(|(h, _, _)| h.eq_ignore_ascii_case(host))
 }
 
-/// The watch's read of the PRs a folder chat's own commands looked at, in any repository on its
+/// The watch's read of the PRs a folder chat's own commands acted on, in any repository on its
 /// folder's servers, named by the command: what `prs.json` now holds, or None for any other
 /// session, with no supported repository, or before any such command.
 pub fn chat(data: &Path, id: &str) -> Option<Value> {
@@ -115,7 +115,6 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         let gh = servers.remove(i);
         servers.insert(0, gh);
     }
-    let old_rows: Vec<&Value> = old["prs"].as_array().into_iter().flatten().collect();
     // A bare number's (or unqualified command's): the repository its command says it ran in, the
     // folder's or the chat's copy.
     let checkout = |input: &str| {
@@ -139,7 +138,17 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         let repo = super::repo(&url).filter(|r| r.supports_prs() && slug(&r.path))?;
         set.is_none_or(|set| set == "base").then_some(repo)
     };
-    let mut found_by_host = touched_in(&spec.dir, &servers, &checkout);
+    let (mut found_by_host, looked) = touched_in(&spec.dir, &servers, &checkout);
+    let base = Pr {
+        id: id.into(),
+        dir: spec.dir.clone(),
+        ..super::write::page(data)
+    };
+    let one = base.one();
+    let _held = one.lock().unwrap_or_else(|e| e.into_inner());
+    base.drop_looked(&looked);
+    let old = kept(&spec.dir);
+    let old_rows: Vec<&Value> = old["prs"].as_array().into_iter().flatten().collect();
     let mut active = Vec::new();
     for server in &servers {
         let found = found_by_host
@@ -161,15 +170,6 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         }
         active.push((servers[0].clone(), Vec::new()));
     }
-    let base = Pr {
-        id: id.into(),
-        dir: spec.dir.clone(),
-        ..super::write::page(data)
-    };
-    let one = base.one();
-    let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-    let old = kept(&spec.dir);
-    let old_rows: Vec<&Value> = old["prs"].as_array().into_iter().flatten().collect();
     let old_ok = old["okAt"].as_i64();
     let started = brigadier_frames::log::now_ms();
     let read_at = Some(started as i64);
@@ -179,7 +179,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
     let mut failed: Option<(Repo, String)> = None;
     let mut skipped: Vec<Repo> = Vec::new();
     for (server, found) in active {
-        // Read as an account that sees one of the folder's it looked at, else the server's first.
+        // Read as an account that sees one of the folder's it acted on, else the server's first.
         let repo = (repos.iter())
             .find(|r| {
                 r.host.eq_ignore_ascii_case(&server.host)
