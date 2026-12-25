@@ -74,6 +74,8 @@ fn local(url: &str) -> bool {
 #[derive(Default)]
 struct Named {
     files: Vec<String>,
+    /// Of those, the ones it draws in place: `![…](path)`.
+    shown: Vec<String>,
     links: Vec<(String, String)>,
 }
 
@@ -146,6 +148,9 @@ impl Named {
                 None => link.split(" \"").next().unwrap_or(link),
             };
             self.add(link, words.trim());
+            if before[..open].ends_with('!') {
+                self.shown.extend(file(link).filter(|_| !web(link)));
+            }
             self.plain(&before[..open]);
             text = &target[end + 1..];
         }
@@ -215,6 +220,13 @@ fn results(edits: &[&Value], named: &Named, since: u64) -> Vec<Value> {
         // One its steps edited was judged above.
         if !seen.iter().any(|s| names(s, path)) && !out.iter().any(|r| r["path"] == path.as_str()) {
             out.push(json!({"path": path, "since": since}));
+        }
+    }
+    // One the reply draws is still a result, but isn't put under it a second time.
+    for result in &mut out {
+        let path = result["path"].as_str().unwrap_or("");
+        if (named.shown.iter()).any(|s| names(path, s) || names(s, path)) {
+            result["shown"] = true.into();
         }
     }
     if let Some((url, _)) = named.links.iter().find(|(url, _)| local(url)) {

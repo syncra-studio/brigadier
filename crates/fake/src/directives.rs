@@ -438,7 +438,9 @@ impl Agent {
                 emit(json!({"t": "done", "ok": false}));
                 return false;
             }
-            // `apierr:` then claude, claude-other, codex or opencode: that agent's own API error [D339].
+            // `apierr:` then claude, claude-other, claude-plan, codex or opencode: that agent's own API error
+            // [D339]. An ended plan is one account's, as a limit is, so a session moved on from it goes on.
+            "apierr" if word.ends_with("claude-plan") && !limited() => {}
             "apierr" => {
                 api_error(word.split_once(':').map_or("", |w| w.1));
                 return false;

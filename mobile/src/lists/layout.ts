@@ -1,6 +1,6 @@
 // The sessions list's slides, the desktop's sidebar (app/ui/src/sidebar/slide.tsx) laid out by the same rules
-// (app/shared/sidebar.ts): All spaces first while it's on, then one slide a space, each computer's spaces in turn. A slide is New chat, its pinned over a hairline,
-// its Pull requests and Scheduled, its folders, then its chats as its view has them (the Inbox view by what needs you,
+// (app/shared/sidebar.ts): All spaces first while it's on, then one slide a space, each computer's spaces in turn. A slide is New chat, its
+// Pull requests and Scheduled, its pinned over a hairline, its folders, then its chats as its view has them (the Inbox view by what needs you,
 // works and is quiet, or the Projects view with Chats and each project a group), Snoozed and Archived at its foot.
 import { unmarked } from "../../../app/shared/find";
 import { attentionOf, isHelper, needsYou } from "../../../app/shared/rows";
@@ -223,9 +223,9 @@ export function buildSlideSections(slideKey: string, meta: ReturnType<typeof bui
   const pinned = laid.pinned.flatMap((item): Line[] => ("row" in item ? [row(item.row, 0, true)] : "group" in item ? groupLines(item.group) : folderLines(item.folder, 0)));
   const top: Line[] = [
     ...(ready && (isAll && pc === "all" ? connectedSet.size : connectedSet.has(mac)) ? [{ kind: "newchat" as const, space }] : []),
+    ...auto,
     ...pinned,
     ...(pinned.length ? [{ kind: "divider" as const, key: `div:${slideKey}` }] : []),
-    ...auto,
     ...itsFolders.flatMap((entry) => folderLines(entry, 0)),
   ];
   if (top.length) sections.push({ key: `top:${slideKey}`, title: "", open: true, noFold: true, data: top });

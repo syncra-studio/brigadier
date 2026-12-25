@@ -2,12 +2,14 @@ import { useContext, useEffect, useState } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
+import { showToast } from "../components/toast";
 import { ToolRow } from "../components/thread/tool";
 import { ask, useRow } from "../daemon";
+import { Spinner } from "../icons";
 import { openTab } from "../shell/tab-store";
 import { typeIn } from "../terminal/terminal";
 import { isStopKey, running as inView } from "./bang";
-import type { ComposerRow } from "./composer";
+import { type ComposerRow, failure } from "./composer";
 import type { Item } from "../thread/item";
 
 /**
@@ -21,6 +23,7 @@ export function BangRow({ item }: { item: Extract<Item, { kind: "shell" }> }) {
   const row: ComposerRow | undefined = useRow(session);
   const holds = running && row?.queue?.running?.includes(item.cmd);
   const [live, setLive] = useState("");
+  const [busy, setBusy] = useState<"stop" | "background" | null>(null);
   useEffect(() => {
     if (!running || !session) return;
     // shortcut: read whole every 2 s while it runs; stream it as the terminal does if long runs get heavy.
@@ -40,6 +43,17 @@ export function BangRow({ item }: { item: Extract<Item, { kind: "shell" }> }) {
     window.addEventListener("keydown", onKey, true);
     return () => (inView.splice(inView.indexOf(item.cmd), 1), window.removeEventListener("keydown", onKey, true));
   }, [running, session, item.cmd]);
+  useEffect(() => {
+    if (!running) setBusy(null);
+  }, [running]);
+  const act = (kind: "stop" | "background", args: string[]) => {
+    if (busy) return;
+    setBusy(kind);
+    ask({ op: "run", args }, (reply) => {
+      setBusy(null);
+      if (!reply.ok) showToast(failure(reply), { tone: "error" });
+    });
+  };
   const again = () => session && typeIn.set(openTab(session, "terminal"), item.command);
   return (
     <div className="flex min-w-0 flex-col">
@@ -48,12 +62,14 @@ export function BangRow({ item }: { item: Extract<Item, { kind: "shell" }> }) {
       {session && (
         <div className="flex gap-1 ps-5">
           {running && (
-            <Button size="xs" variant="ghost" onClick={() => ask({ op: "run", args: ["shell", session, "stop", item.cmd] })}>
+            <Button size="xs" variant="ghost" disabled={busy !== null} aria-busy={busy === "stop"} onClick={() => act("stop", ["shell", session, "stop", item.cmd])}>
+              {busy === "stop" && <Spinner aria-hidden className="size-icon-xs animate-spin motion-reduce:animate-none" />}
               Stop
             </Button>
           )}
           {holds && (
-            <Button size="xs" variant="ghost" onClick={() => ask({ op: "run", args: ["queue", session, "background", item.cmd] })}>
+            <Button size="xs" variant="ghost" disabled={busy !== null} aria-busy={busy === "background"} onClick={() => act("background", ["queue", session, "background", item.cmd])}>
+              {busy === "background" && <Spinner aria-hidden className="size-icon-xs animate-spin motion-reduce:animate-none" />}
               Run in background
             </Button>
           )}

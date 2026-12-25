@@ -2,17 +2,12 @@ import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "
 import { createPortal } from "react-dom";
 
 import { quoteChip } from "../../../shared/chips";
-import { type ForkOffer, forkRefused } from "../../../shared/session/fork";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
-import { showToast } from "../components/toast";
 import { spacingPx } from "../components/tooltip";
-import { ask, useRow } from "../daemon";
-import { startFork } from "../home/start";
-import { ArrowUpRight, Chat } from "../icons";
-import { addChip } from "../panel/chips";
-import { putBack } from "../session/side";
+import { Quote } from "../icons";
+import { putChip } from "../session/side";
 import type { Source } from "./thread";
 
 /** Words picked in one reply: its row, and where they start and end in the reply's text, which holds while more is written under them. */
@@ -70,12 +65,11 @@ function reselect(root: HTMLElement, pick: Pick): void {
 }
 
 /**
- * By words selected in a reply: Ask here and Ask in a side chat, which quote them to the agent, and Copy. It shows once
- * the pointer is up, and leaves on Esc, a scroll or a press elsewhere.
+ * By words selected in a reply: Quote, which puts them in the composer's text as a chip, and Copy. It shows once the
+ * pointer is up, and leaves on Esc, a scroll or a press elsewhere.
  */
 export const SelectionBar = memo(function SelectionBar({ source, scroller }: { source: Source; scroller: () => HTMLElement | null }) {
   const session = useContext(SessionOfThread);
-  const row = useRow(session?.id);
   const [shown, setShown] = useState<{ pick: Pick; text: string } | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const place = useRef(() => {});
@@ -190,24 +184,11 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
   if (!shown) return null;
 
   const { pick, text } = shown;
-  /** The words as a chip on the composer `to` gives, which takes the focus with its draft kept. */
-  const quote = (to: (turn: string, give: (id: string) => void) => void) => {
+  const quote = () => {
     setShown(null);
     const item = source.get()?.items.find((each) => each.id === pick.row);
-    if (item?.kind !== "message") return;
-    to(item.turnId, (id) => {
-      addChip(id, quoteChip(text, item));
-      putBack(id, "", true);
-    });
+    if (item?.kind === "message") putChip(session!.id, quoteChip(text, item));
   };
-  const aside = () =>
-    quote((turn, give) =>
-      ask({ op: "run", args: ["fork", session!.id, "--check", turn] }, (reply: Record<string, any>) => {
-        if (!reply.ok) return showToast(forkRefused(reply, "Couldn't open a side chat"), { tone: "error" });
-        const offer = reply as unknown as ForkOffer;
-        give(startFork(session!.id, row?.project ?? null, turn, offer.default, offer.fingerprint, `Fork of ${row?.title ?? ""}`));
-      }),
-    );
   return createPortal(
     <div
       ref={bar}
@@ -219,17 +200,10 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
     >
       {session && (
         <>
-          <Button size="sm" variant="ghost" disabled={session.offline} onClick={() => quote((_, give) => give(session.id))}>
-            <Chat />
-            Ask here
+          <Button size="sm" variant="ghost" disabled={session.offline} onClick={quote}>
+            <Quote />
+            Quote
           </Button>
-          {/* A note's own chat is one already. */}
-          {!row?.noteChat && (
-            <Button size="sm" variant="ghost" disabled={session.offline} onClick={aside}>
-              <ArrowUpRight />
-              Ask in a side chat
-            </Button>
-          )}
           <span aria-hidden className="mx-0.5 h-4 w-px bg-divider" />
         </>
       )}

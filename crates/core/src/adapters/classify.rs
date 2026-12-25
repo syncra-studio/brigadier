@@ -34,6 +34,9 @@ pub fn classify(message: &str) -> Option<Event> {
         "out of credits",
         "billing_error",
         "payment required",
+        // A subscription that ended or wasn't paid: the account can't run till the user pays.
+        "plan has ended",
+        "past due",
     ];
     if credits.iter().any(|k| m.contains(k)) {
         return Some(Event::OutOfCredits);

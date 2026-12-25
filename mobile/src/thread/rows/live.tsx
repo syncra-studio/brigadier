@@ -17,7 +17,7 @@ export const SURFACE_ICONS: Record<Surface, IconType> = { browser: Globe, comput
 
 /**
  * A turn's one row for its work in the browser, an app or a simulator: the step as it goes, then what was done, with its
- * last picture. The same size all along; a tap opens the agent's tab while it's there.
+ * last picture, or as one line where it has none. A tap opens the agent's tab while it's there.
  */
 export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "live" }>; used: Used; turn: Turn | undefined }) {
   const { id, session } = useThreadSession();
@@ -29,6 +29,8 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
   const names = usedNames(used.steps);
   const said = useHeld({ title: stepTitle(step, moves), moves }, (words) => (live ? words.title : undefined));
   const under = !live && newest.progress === "cancelled" ? LIVE_WORDS.stopped(names) : names;
+  const shot = usePicture({ attachment: item.picture, rev: String(turn?.endedAt ?? ""), label: "" });
+  const line = !live && (surface === "sim" || shot.failed);
   const tab = surface === "browser" ? session?.tabs?.open.findLast((each) => each.kind === "browser" && each.driver === id) : undefined;
   return (
     <Pressable
@@ -36,21 +38,24 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
       accessibilityLabel={`${said.title}. ${tab ? LIVE_WORDS.openTab : under}`}
       disabled={!tab}
       onPress={() => id && tab && sheet.set({ id, kind: "screen", tab: tab.id })}
-      style={({ pressed }) => [st.card, pressed && { opacity: 0.6 }]}
+      style={({ pressed }) => [line ? s.line : st.card, pressed && { opacity: 0.6 }]}
     >
-      <View style={st.shot}>{live || surface === "sim" ? <RowIcon icon={SURFACE_ICONS[surface]} /> : <Shot attachment={item.picture} rev={String(turn?.endedAt ?? "")} icon={SURFACE_ICONS[surface]} />}</View>
-      <View style={s.shrink}>
-        <Words verb={said.title} live={said.moves} />
-        <Text style={s.small} numberOfLines={1}>{under}</Text>
-      </View>
+      {line ? (
+        <>
+          <StepIcon icon={SURFACE_ICONS[surface]} />
+          <Words verb={said.title} object={`· ${under}`} />
+        </>
+      ) : (
+        <>
+          <View style={st.shot}>{live ? <RowIcon icon={SURFACE_ICONS[surface]} /> : shot.uri && <Image source={{ uri: shot.uri }} style={st.fill} resizeMode="cover" />}</View>
+          <View style={s.shrink}>
+            <Words verb={said.title} live={said.moves} />
+            <Text style={s.small} numberOfLines={1}>{under}</Text>
+          </View>
+        </>
+      )}
     </Pressable>
   );
-}
-
-function Shot({ attachment, rev, icon }: { attachment: string; rev: string; icon: IconType }) {
-  const { uri, failed } = usePicture({ attachment, rev, label: "" });
-  if (failed) return <RowIcon icon={icon} />;
-  return uri ? <Image source={{ uri }} style={st.fill} resizeMode="cover" /> : null;
 }
 
 /** Pictures the agent looked at, one after another: "Viewed 3 images" over a strip of them, whole and small; one that's gone is only counted. */

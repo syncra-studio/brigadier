@@ -2,7 +2,7 @@
 // followed by clean effort pills, conditional Fast toggle (only when supported), and compact account/usage rows.
 import { useState, useSyncExternalStore } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { accountName, activeLimits, countdown, isBurned, limitsOf, primaryLimit, type SwitchAgent, usageTone, visibleAccounts } from "../../../app/shared/accounts";
+import { accountName, activeLimits, cantRun, countdown, isBurned, limitsOf, primaryLimit, type SwitchAgent, usageTone, visibleAccounts } from "../../../app/shared/accounts";
 import { effortOf, favorites, type ModelChoice, type ModelGroup, type Quota, star } from "../../../app/shared/session/model";
 import { effortLabel, MODEL_WORDS, noMatch, notSetUp, showOlder } from "../../../app/shared/session/composer";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
@@ -223,6 +223,7 @@ export function ModelSheet({ groups, description, value: saved, accounts, logins
                   const q = quota.find((item) => item.account === each.value);
                   const acc = aboutAgent?.accounts?.list.find((item) => item.id === each.value);
                   const burned = isBurned(acc, now);
+                  const cant = cantRun(acc, now);
                   const active = each.value === current;
                   return (
                     <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: active, disabled: each.disabled }} disabled={each.disabled} onPress={() => {
@@ -232,20 +233,23 @@ export function ModelSheet({ groups, description, value: saved, accounts, logins
                     }} style={({ pressed }) => [st.accountRow, pressed && st.pressed]}>
                       <View style={[st.grow, { gap: 4 }]}>
                         <Text style={[st.name, (each.disabled || burned) && !active && { color: color.mutedForeground }]} numberOfLines={1}>{each.label}</Text>
-                        {q ? <CompactLimit limits={q.limits} burned={burned} /> : each.hint ? <Text style={st.limitMuted}>{each.hint}</Text> : null}
+                        {cant ? <Text style={st.limitMuted}>{cant}</Text> : q ? <CompactLimit limits={q.limits} burned={burned} /> : each.hint ? <Text style={st.limitMuted}>{each.hint}</Text> : null}
                       </View>
                       {active ? <Check width={16} height={16} color={color.link} /> : null}
                     </Pressable>
                   );
                 })
-              : quota.map((each) => (
-                  <View key={each.account} style={st.accountRow}>
-                    <View style={[st.grow, { gap: 4 }]}>
-                      <Text style={st.name} numberOfLines={1}>{each.name}</Text>
-                      <CompactLimit limits={each.limits} />
+              : quota.map((each) => {
+                  const cant = cantRun(aboutAgent?.accounts?.list.find((item) => item.id === each.account), now);
+                  return (
+                    <View key={each.account} style={st.accountRow}>
+                      <View style={[st.grow, { gap: 4 }]}>
+                        <Text style={st.name} numberOfLines={1}>{each.name}</Text>
+                        {cant ? <Text style={st.limitMuted}>{cant}</Text> : <CompactLimit limits={each.limits} />}
+                      </View>
                     </View>
-                  </View>
-                ))}
+                  );
+                })}
           </Card>
         </View>
       ) : null}

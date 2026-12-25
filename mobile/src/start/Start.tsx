@@ -38,7 +38,7 @@ import { useLevel } from "../powers/Level";
 import { say } from "../lists/actions";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInPick } from "../../../app/shared/projects";
-import { Field, Link, type Named, named, partsOf, st as cs, Tile } from "../compose/parts";
+import { Field, fieldWords, Link, type Named, named, partsOf, st as cs, Tile } from "../compose/parts";
 import { type Command, Commands, Mentions, OVERNIGHT, useCommands, useMenu, usePlaced } from "../compose/Menus";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
@@ -85,7 +85,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // A sample screen's canned replies stand in for the Mac.
   const connected = conn >= 0 || !!canned.reply;
-  const [words, setWords] = useState(() => plainText(drafts.draftOf(key)?.parts ?? []));
+  const [words, setWords] = useState(() => fieldWords(drafts.draftOf(key)?.parts ?? []));
   const words$ = useRef(words);
   // Where the caret last was, so dictated words go in there, as the session composer's [D163].
   const caret = useRef(words.length);
@@ -120,7 +120,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
     fileStore.sent(HOME_DRAFT);
     fileStore.restore(HOME_DRAFT, files$.current.ids);
     fileStore.load(HOME_DRAFT);
-    void drafts.loadDraft(run, key).then((saved) => saved && !words$.current.trim() && ((named$.current = saved.parts.filter(named)), put(plainText(saved.parts), filesOf(saved)), fileStore.restore(HOME_DRAFT, saved.attachmentIds)));
+    void drafts.loadDraft(run, key).then((saved) => saved && !words$.current.trim() && ((named$.current = saved.parts.filter(named)), put(fieldWords(saved.parts), filesOf(saved)), fileStore.restore(HOME_DRAFT, saved.attachmentIds)));
   }, []);
   // A tile ready or taken away is kept with the draft, once Rust's draft is in; not on mount, before its tiles are listed.
   const ready = home.tiles.filter((each) => home.all.get(each)?.state === "ready").join();
@@ -141,7 +141,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   useEffect(() => {
     const release = drafts.onGiven(key, (back) => {
       const typed = words$.current;
-      const next = typed.trim() ? `${plainText(back.parts)}\n\n${typed}` : plainText(back.parts);
+      const next = typed.trim() ? `${fieldWords(back.parts)}\n\n${typed}` : fieldWords(back.parts);
       const theirs = filesOf(back);
       named$.current = [...back.parts.filter(named), ...named$.current];
       put(next, { chips: [...theirs.chips, ...files$.current.chips], ids: [...new Set([...theirs.ids, ...files$.current.ids])] });

@@ -1,6 +1,8 @@
 // Both clients review the same redacted text and send exactly the selected sections.
 export const evidenceNames = ["Screenshot", "Location", "Recent actions", "System details", "App log", "Daemon log", "Agent log", "Error shown"] as const;
 export type EvidenceName = (typeof evidenceNames)[number];
+/** A section's name as the user reads it; the report keeps `Daemon log`, which Rust trims by name. */
+export const evidenceLabel = (name: EvidenceName) => (name === "Daemon log" ? "Background log" : name);
 export type Evidence = Partial<Record<EvidenceName, string>>;
 type PublicDraft = { title: string; body: string; duplicate?: number | null; duplicate_title?: string | null; duplicate_url?: string | null };
 export type Posted = { url: string; warning?: string | null; browser?: boolean; text?: string | null };
@@ -19,6 +21,8 @@ export function redact(text: string): string {
 export function diagnostics(reply: Record<string, any>): Evidence {
   return { "System details": reply.system, "App log": reply.app, "Daemon log": reply.daemon, "Agent log": reply.agent };
 }
+/** Why it didn't go, ended as a sentence, and that the note is still there. */
+export const notSent = (why: string) => `${why.trim().replace(/[^.!?…]$/, "$&.")} Your note is kept.`;
 /** Where a note is: written, on its way (`words` say which step), asking, or done. Both apps' feedback flow. */
 export type Phase =
   | { at: "write" }

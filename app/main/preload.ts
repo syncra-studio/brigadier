@@ -59,8 +59,8 @@ contextBridge.exposeInMainWorld("brigadier", {
   openLink: (url: string) => ipcRenderer.send("open-link", url),
   // Device windows (device/views.ts): the layout's list to keep, a window closed or moved, one brought forward.
   deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean }[]) => ipcRenderer.send("device-windows", list),
-  onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }, pip?: boolean) => void) => {
-    const heard = (_event: unknown, what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number }, pip?: boolean) => listener(what, device, session, bounds, pip);
+  onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number; moved?: boolean }, pip?: boolean) => void) => {
+    const heard = (_event: unknown, what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number; moved?: boolean }, pip?: boolean) => listener(what, device, session, bounds, pip);
     ipcRenderer.on("device-window", heard);
     return () => void ipcRenderer.off("device-window", heard);
   },

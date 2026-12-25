@@ -7,7 +7,7 @@ import { Segmented } from "../components/segmented";
 import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { Check, ChevronDown, Plus, ToolsSkills } from "../icons";
+import { Check, ChevronDown, Plus, Spinner, ToolsSkills } from "../icons";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { modSizeText } from "../../../shared/mods";
 import { SearchField } from "./archived-toolbar";
@@ -155,7 +155,7 @@ function ModRow({ mod, projects, onOpen, onSwitch }: { mod: ModItem; projects: {
 }
 
 /** An extension not installed yet: what it brings, and Install. */
-function InstallCard({ mod, onOpen, onInstall }: { mod: ModItem; onOpen: () => void; onInstall: () => void }) {
+function InstallCard({ mod, installing, onOpen, onInstall }: { mod: ModItem; installing: boolean; onOpen: () => void; onInstall: () => void }) {
   const size = modSizeText(mod.size);
   return (
     <SettingsCard split={false} onClick={opensBy(onOpen)} className="cursor-pointer gap-3 p-4">
@@ -165,8 +165,9 @@ function InstallCard({ mod, onOpen, onInstall }: { mod: ModItem; onOpen: () => v
       </button>
       <p className="flex-1 text-label text-quiet-foreground">{mod.about || mod.line}</p>
       <span className="flex items-center gap-3">
-        <Button size="sm" onClick={onInstall}>
-          Install
+        <Button size="sm" disabled={installing} onClick={onInstall}>
+          {installing && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
+          {installing ? "Installing…" : "Install"}
         </Button>
         {size && <span className="text-xs text-faint-foreground">{size}</span>}
       </span>
@@ -185,7 +186,7 @@ type ListActions = {
 };
 
 /** The page's list under the sheet's kind and the page's search. */
-export function CapsList({ value, mods, show, query, actions }: { value: Plugins; mods: ModsPageData | null; show: Show; query: string; actions: ListActions }) {
+export function CapsList({ value, mods, show, query, installingMod, actions }: { value: Plugins; mods: ModsPageData | null; show: Show; query: string; installingMod?: string | null; actions: ListActions }) {
   const projects = value.projects;
   const problem = (item: Item) => item.on && (item.status === "needs_sign_in" || item.status === "cant_reach");
   const rows = rowsOf(value);
@@ -261,8 +262,9 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
                 line={mod.error || "Its install stopped before it finished."}
                 onOpen={() => actions.onOpenMod(mod.id)}
                 end={
-                  <Button size="sm" onClick={() => actions.onInstallMod(mod)}>
-                    Retry
+                  <Button size="sm" disabled={installingMod === mod.id} onClick={() => actions.onInstallMod(mod)}>
+                    {installingMod === mod.id && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
+                    {installingMod === mod.id ? "Retrying…" : "Retry"}
                   </Button>
                 }
               />
@@ -274,7 +276,7 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
         <Category title="Install Brigadier extensions">
           <div className="grid grid-cols-1 gap-4 @reading:grid-cols-2">
             {toInstall.map((mod) => (
-              <InstallCard key={mod.id} mod={mod} onOpen={() => actions.onOpenMod(mod.id)} onInstall={() => actions.onInstallMod(mod)} />
+              <InstallCard key={mod.id} mod={mod} installing={installingMod === mod.id} onOpen={() => actions.onOpenMod(mod.id)} onInstall={() => actions.onInstallMod(mod)} />
             ))}
           </div>
         </Category>
@@ -336,6 +338,7 @@ export function AddCatalog({
   onAdd,
   onOpenMod,
   onInstallMod,
+  installingMod,
   onWay,
 }: {
   value: Plugins;
@@ -346,6 +349,7 @@ export function AddCatalog({
   onAdd: (first: AddFirst, added: () => void) => void;
   onOpenMod: (id: string) => void;
   onInstallMod: (mod: ModItem) => void;
+  installingMod?: string | null;
   onWay: (way: Exclude<Way, "catalog" | "extension">) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -368,7 +372,7 @@ export function AddCatalog({
       </div>
       {query.trim() ? (
         <div className="flex min-h-72 flex-col">
-          <SearchResults value={value} mods={mods} asked={query.trim()} browse={browse} onEntry={onEntry} onOpen={onOpen} onAdd={onAdd} onOpenMod={onOpenMod} onInstallMod={onInstallMod} />
+          <SearchResults value={value} mods={mods} asked={query.trim()} browse={browse} onEntry={onEntry} onOpen={onOpen} onAdd={onAdd} onOpenMod={onOpenMod} onInstallMod={onInstallMod} installingMod={installingMod} />
         </div>
       ) : (
         <>

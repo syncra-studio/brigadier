@@ -69,7 +69,7 @@ impl Active {
 /// Every recording running, by device: the one record of who started each, which every way of
 /// stopping one clears.
 static RECORDING: Mutex<Option<HashMap<String, Active>>> = Mutex::new(None);
-/// By session, its recordings taken out of `RECORDING` and not yet saved.
+/// By session (an agent's) and by device, the recordings taken out of `RECORDING` and not yet saved.
 static SAVING: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
 static SAVED: Condvar = Condvar::new();
 
@@ -81,26 +81,33 @@ pub(in crate::sim) struct Taken(Active, String);
 fn take(all: &mut HashMap<String, Active>, udid: &str) -> Option<Taken> {
     let a = all.remove(udid)?;
     let _ = fs::remove_file(&a.note);
-    if let Some((s, _)) = &a.by {
-        *lock(&SAVING)
-            .get_or_insert_default()
-            .entry(s.clone())
-            .or_default() += 1;
+    let taken = Taken(a, udid.into());
+    let mut all = lock(&SAVING);
+    for key in taken.keys() {
+        *all.get_or_insert_default().entry(key).or_default() += 1;
     }
-    Some(Taken(a, udid.into()))
+    Some(taken)
+}
+
+impl Taken {
+    fn keys(&self) -> impl Iterator<Item = String> {
+        let by = self.0.by.as_ref().map(|(s, _)| s.clone());
+        by.into_iter().chain([self.1.clone()])
+    }
 }
 
 impl Drop for Taken {
     fn drop(&mut self) {
         super::super::live::tell_state(&self.1);
-        let Some((s, _)) = &self.0.by else { return };
         let mut all = lock(&SAVING);
         let all = all.get_or_insert_default();
-        if all.get_mut(s).is_some_and(|n| {
-            *n -= 1;
-            *n == 0
-        }) {
-            all.remove(s);
+        for key in self.keys() {
+            if all.get_mut(&key).is_some_and(|n| {
+                *n -= 1;
+                *n == 0
+            }) {
+                all.remove(&key);
+            }
         }
         SAVED.notify_all();
     }
@@ -116,6 +123,12 @@ pub(in crate::sim) fn end_by(me: &str, which: impl Fn(&str, Option<&str>) -> boo
         .map(|(u, _)| u.clone())
         .collect();
     mine.iter().filter_map(|u| take(all, u)).collect()
+}
+
+/// Whether a recording of `udid` starts, runs or is being saved: its device stays up till it's whole.
+pub(in crate::sim) fn under_way(udid: &str) -> bool {
+    (lock(&RECORDING).as_ref()).is_some_and(|all| all.contains_key(udid))
+        || (lock(&SAVING).as_ref()).is_some_and(|all| all.contains_key(udid))
 }
 
 /// Waits, up to 3 minutes, till every recording session `me` started that's being finished is saved.

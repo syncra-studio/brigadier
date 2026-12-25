@@ -1,24 +1,20 @@
 FORMS IN A DRAWING
 
 brigadier draw start "Book a table" --ask "Book it": the app puts a button with those words, and Skip, under your page.
-A plain form stays plain: the questions, straight in a <form>. The kit puts them side by side over the whole width and one
-above the other when narrow. A <div>, a heading or choices with a line about each take a whole line. Two of about the same
-height after each other leave no hole. Ask only what you can't find out or guess: three to six questions.
+Ask only what you can't find out or guess: three to six questions, each one filled in with your best guess, so a good form is
+sent with one press. The choice that matters most is the largest: tiles with a line that helps to decide. The small ones are
+quiet around it.
+
+The questions go straight in a <form>. The kit puts them two side by side over the whole width, one above the other when
+narrow; a <div>, a heading, choices with a line about each and a question alone take a whole line. Pair short ones.
 
 Fields
-  <label class="field"><span>Name <small>As on the card</small></span><input name="name"></label>    words left, for short ones
-  <label>Notes<textarea name="notes"></textarea></label>    words above, for long ones
-  <label class="field"><span>Breakfast</span><input type="checkbox" role="switch" name="breakfast"></label>   a switch
-  the slider and the tick are in the guide
+  <label>Day<input type="date" name="day"></label>    words above, two to a line: the usual
+  <label class="field"><span>Breakfast <small>From seven</small></span><input type="checkbox" role="switch" name="breakfast"></label>
+    words left, the control at the line's end: for a switch or a .segmented
 
 One of several
-  Two to four short words, side by side:
-    <fieldset class="field"><legend>Beds</legend><div class="segmented">
-      <label><input type="radio" name="beds" value="double" checked>Double</label>
-      <label><input type="radio" name="beds" value="twin">Twin</label>
-    </div></fieldset>
-  Choices with a line about each, side by side by themselves:
-    <label class="choice"><input type="radio" name="when" value="today"><span><b>Today</b><small>Live by six.</small></span></label>
+  Two to six short words: a .segmented, as People below. Choices with a line about each: .choice tiles, as the seats below.
   With a picture: <img> first inside the label, and it lies over the words (brigadier draw help pictures).
   Plain ones: written as a tick, with type="radio".
   Each group sits in a <fieldset>, the question its <legend>. To choose several: type="checkbox", one name;
@@ -35,15 +31,20 @@ Yes or No for a tick. You do nothing for it.
 - Never ask for a password, a key or a card number.
   brigadier.value(name, label, value)  adds a result no control holds, such as a total, to the answer
 
-One to copy
+One to learn from
 
 <form>
-  <label class="field"><span>Day</span><input type="date" name="day" required></label>
-  <label class="field"><span>People</span><input type="number" name="people" min="1" max="12" value="2" required></label>
+  <label>Day<input type="date" name="day" value="2026-03-14" required></label>
+  <label>Time<select name="time"><option>18:00</option><option selected>19:30</option><option>21:00</option></select></label>
+  <fieldset class="field"><legend>People</legend><div class="segmented">
+    <label><input type="radio" name="people" value="1">1</label><label><input type="radio" name="people" value="2" checked>2</label>
+    <label><input type="radio" name="people" value="3">3</label><label><input type="radio" name="people" value="4">4</label>
+    <label><input type="radio" name="people" value="5">5</label><label><input type="radio" name="people" value="6">6</label></div></fieldset>
   <fieldset>
     <legend>Where would you like to sit?</legend>
-    <label class="choice"><input type="radio" name="seat" value="in" required><span><b>Inside</b><small>Quiet, by the fire.</small></span></label>
-    <label class="choice"><input type="radio" name="seat" value="out"><span><b>Outside</b><small>Under cover, dogs welcome.</small></span></label>
+    <label class="choice"><input type="radio" name="seat" value="in" checked><span><b>By the fire</b><small>Quiet, a table for two is free</small></span></label>
+    <label class="choice"><input type="radio" name="seat" value="out"><span><b>On the terrace</b><small>Under cover, dogs welcome</small></span></label>
+    <label class="choice"><input type="radio" name="seat" value="bar"><span><b>At the bar</b><small>You see the kitchen work</small></span></label>
   </fieldset>
-  <label>Anything we should know? (optional)<textarea name="note" rows="2"></textarea></label>
+  <label>Anything we should know? (optional)<input name="note" placeholder="An allergy, a birthday"></label>
 </form>

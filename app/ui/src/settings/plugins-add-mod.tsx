@@ -8,7 +8,7 @@ import { Input } from "../components/input";
 import { Radio, RadioGroup } from "../components/radio";
 import { Segmented } from "../components/segmented";
 import { RowText, SettingsCard } from "../components/settings-card";
-import { Folder, X } from "../icons";
+import { Folder, Spinner, X } from "../icons";
 import { errorText } from "../onboarding/api";
 import type { ModsPageData } from "../../../shared/mods";
 import type { Scope } from "../../../shared/plugins";
@@ -57,7 +57,7 @@ export function AddIntegrationDialog({
               <X />
             </DialogClose>
           </div>
-          <DialogDescription>Extensions live in Brigadier's own mods folder and can add a command, skills or an MCP server. Install only extensions you trust.</DialogDescription>
+          <DialogDescription>An extension can add a command, skills or an MCP server. Install only ones you trust.</DialogDescription>
         </div>
         <div className="flex flex-col gap-4">
           <Segmented
@@ -103,11 +103,12 @@ export function AddIntegrationDialog({
           <ErrorLine error={error} />
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button disabled={!ready || busy || some?.length === 0} onClick={submit}>
-            Install
+            {busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
+            {busy ? "Installing…" : "Install"}
           </Button>
         </div>
       </DialogContent>

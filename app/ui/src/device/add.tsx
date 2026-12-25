@@ -56,7 +56,7 @@ export function useAddDevice(onCreated?: () => void): { open: (platform: Platfor
           <DialogTitle>{shown?.platform === "android" ? W.newEmulator : W.newSimulator}</DialogTitle>
           <DialogDescription>{W.newLine}</DialogDescription>
         </DialogHeader>
-        {shown?.error ? (
+        {shown?.error && !shown.choices ? (
           <ErrorLine error={shown.error} wrap />
         ) : !shown?.choices ? (
           <p className="flex items-center gap-2 text-muted-foreground">
@@ -100,6 +100,7 @@ export function useAddDevice(onCreated?: () => void): { open: (platform: Platfor
                 onKeyDown={(event) => event.key === "Enter" && create()}
               />
             </Row>
+            {shown.error && <ErrorLine error={shown.error} wrap />}
           </div>
         )}
         <DialogFooter data-confirm>

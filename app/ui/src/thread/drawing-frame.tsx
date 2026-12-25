@@ -201,9 +201,9 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
         }}
         onKeyDown={(event) => event.stopPropagation()}
         onClick={(event) => event.target === event.currentTarget && onClose()}
-        className={over ? "fixed inset-0 m-0 flex size-full max-h-none max-w-none items-center justify-center bg-dialog-backdrop p-10 text-foreground transition-opacity duration-popup-fast backdrop:bg-transparent starting:opacity-0" : "contents"}
+        className={over ? "fixed inset-0 m-0 flex size-full max-h-none max-w-none items-center justify-center bg-dialog-backdrop p-10 text-foreground backdrop-blur-popover transition-opacity duration-popup-fast backdrop:bg-transparent starting:opacity-0" : "contents"}
       >
-        <div className={over ? cx("flex max-h-full w-full max-w-287 flex-col glass dialog-card", speak && "h-full") : "contents"}>
+        <div className={over ? cx("flex max-h-full w-full max-w-287 flex-col bg-popover shadow-material dialog-card", speak && "h-full") : "contents"}>
           {over && (
             <div className="flex items-center gap-4 py-3 ps-6 pe-3">
               <h3 className="min-w-0 flex-1 truncate text-base font-medium">{title}</h3>

@@ -469,11 +469,11 @@ export class Follow {
     const content = rows.offsetHeight + footer.offsetHeight - Number(spacer.getAttribute("height"));
     const grown = refit || this.content === null ? 0 : content - this.content;
     this.content = content;
-    if (refit) this.space.set(this.ceiling(this.height));
-    if (refit || this.reserve < 0) this.reserve = content + this.space.get();
-    // Growth comes out of the space and shrinking gives it back up to what the send reserved (a fold, a stop, a sent
-    // message's row taking its bubble's place before Virtua has measured it), so the view a send placed never moves.
-    // Written now, not on the spacer's render, so a view the browser clamped as rows shrank goes back unpainted [D45].
+    const cap = this.ceiling(this.height);
+    if (refit) this.space.set(cap);
+    this.reserve = refit || this.reserve < 0 ? content + Math.min(cap, this.space.get()) : this.reserve > 0 ? Math.min(this.reserve, content + cap) : 0;
+    // Growth leaves the space; shrinking returns it up to what the send reserved, never past the ceiling when a prior
+    // failed or stopped turn folds above. Written now so a view clamped as rows shrank goes back unpainted [D45].
     this.space.set(Math.max(0, Math.min(this.space.get() - grown, this.reserve - content)));
     this.clearIfFits();
     if (Number(spacer.getAttribute("height")) !== this.space.get()) spacer.setAttribute("height", String(this.space.get()));

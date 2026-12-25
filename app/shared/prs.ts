@@ -38,8 +38,11 @@ export function lasted(ms: number): string {
 export const MERGE_METHODS = [
   { value: "squash", label: "Squash", confirm: "Squash and merge" },
   { value: "merge", label: "Merge commit", confirm: "Create merge commit" },
-  { value: "rebase", label: "Do not squash", confirm: "Merge without squashing" },
+  { value: "rebase", label: "Keep each commit", confirm: "Merge each commit" },
 ] as const;
+
+/** Under them: the host merges only the commit shown [D1077]. */
+export const MERGE_NOTE = "It won't merge if someone pushed changes you haven't seen here.";
 
 /** Submit review's decisions [D166]. */
 export const REVIEW_DECISIONS = [

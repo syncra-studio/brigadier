@@ -325,7 +325,7 @@ function useReviewers(id: string): Worker[] {
 function TimelineReview({ reviewer, owner, follow }: { reviewer: Worker; owner: string; follow: boolean }) {
   const source = useLive(reviewer.id, follow, onHand(reviewer));
   const session = useSyncExternalStore(source.subscribe, source.get);
-  return <ReviewBlock reviewer={reviewer} items={session?.items ?? NO_ITEMS} turns={session?.turns ?? NO_TURNS} onEnd={() => void stop(owner, [reviewer.id])} />;
+  return <ReviewBlock reviewer={reviewer} items={session?.items ?? NO_ITEMS} turns={session?.turns ?? NO_TURNS} onEnd={() => stop(owner, [reviewer.id])} />;
 }
 
 /**

@@ -78,10 +78,10 @@ const ICON_SIZES = {
  * A failed write leaves the copy icon.
  */
 /** The desktop's TooltipIconButton with `pressed`, e.g. code's wrap: its label for the tooltip, bg-fill-subtle while on. */
-export function ToggleIconButton({ label, on, size, onPress, children }: { label: string; on: boolean; size: keyof typeof ICON_SIZES; onPress: () => void; children: ReactNode }) {
+export function ToggleIconButton({ label, on, size, disabled = false, onPress, children }: { label: string; on: boolean; size: keyof typeof ICON_SIZES; disabled?: boolean; onPress: () => void; children: ReactNode }) {
   const { box } = ICON_SIZES[size];
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={() => (haptic.light(), onPress())} hitSlop={(touch - box.height) / 2} style={({ pressed }) => [styles.button, box, (on || pressed) && { backgroundColor: on ? color.fillSubtle : color.fill }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on, disabled }} disabled={disabled} onPress={() => (haptic.light(), onPress())} hitSlop={(touch - box.height) / 2} style={({ pressed }) => [styles.button, box, (on || pressed) && { backgroundColor: on ? color.fillSubtle : color.fill }, disabled && { opacity: opacity.disabled }]}>
       {children}
     </Pressable>
   );

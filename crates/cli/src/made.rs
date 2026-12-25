@@ -55,7 +55,11 @@ pub fn live(data: &Path, owner: &str, page: &mut Value) {
                     .any(within)
             };
             if meta.is_file() && (result["made"] == true || own()) && seen.insert(at) {
-                kept.push(hit.clone());
+                let mut hit = hit.clone();
+                if result["shown"] == true {
+                    hit["shown"] = true.into();
+                }
+                kept.push(hit);
             }
         }
         match kept.is_empty() {

@@ -1,6 +1,7 @@
 // The chips a message takes from the side panel (a diff comment, a Fix or Resolve with agent) or a Browser tab (a
 // pick), for both apps [D58].
 
+import type { Chip as DraftChip } from "./draft";
 import { type Board, type BoardDesign, framesOf, roundOf, roundOfDesign } from "./mockup";
 import { store } from "./store";
 import { peek } from "./markdown";
@@ -76,8 +77,9 @@ export type DiffComment = {
 };
 
 /**
- * What waits above the composer for the agent: a Resolve with agent, a failed run's Fix or words picked in a reply. Nothing is
- * sent until the user sends [D1019, D1027, D1044]. The composer carries it as an `agent` chip (panel/chips.ts).
+ * What waits above the composer for the agent: a Resolve with agent or a failed run's Fix. Nothing is sent until the user
+ * sends [D1019, D1027, D1044]. The composer carries it as an `agent` chip (panel/chips.ts). `quote`: words picked in a
+ * reply, kept from before they went in the text.
  */
 export type AgentChip =
   | { id: string; kind: "resolve"; conflicts: number; files: number; operation: "merging" | "rebasing" | "pulling"; onto: string }
@@ -91,12 +93,14 @@ export const agentChipWords = (chip: AgentChip): { title: string; detail: string
 /** Words as a Markdown quote. */
 export const quoted = (text: string) => text.trim().split("\n").map((line) => `> ${line}`).join("\n");
 
-/** `text`, picked in the agent's reply `from`: the agent reads which reply it's from, then the words, quoted. */
-export function quoteChip(text: string, from: { id: string; text: string; sentAt?: number }): Chip {
-  const id = crypto.randomUUID();
+/** `text`, picked in the agent's reply `from`, as a chip in the message's text: the agent reads which reply it's from, then the words, quoted. */
+export function quoteChip(text: string, from: { text: string; sentAt?: number }): Extract<DraftChip, { kind: "quote" }> {
   const start = peek(from.text);
   const which = `your reply${from.sentAt === undefined ? "" : ` at ${sentAt(from.sentAt)}`}${start && `, which starts “${start.length > 80 ? `${start.slice(0, 80).trimEnd()}…` : start}”`}`;
-  return { kind: "agent", id, key: `quote:${from.id}`, pr: null, chip: { id, kind: "quote", words: text.trim().replace(/\s+/g, " ").slice(0, 200) }, text: `From ${which}:\n\n${quoted(text)}` };
+  const words = text.trim();
+  // In quote marks, so the phone's field, which finds a chip by its label, never takes a word typed there for it.
+  const line = [...words.replace(/\s+/g, " ")];
+  return { kind: "quote", id: crypto.randomUUID(), label: `“${line.length > 40 ? `${line.slice(0, 40).join("").trimEnd()}…` : line.join("")}”`, from: which, text: words };
 }
 
 /** Where a diff comment is: "auth.ts:12" or "auth.ts:12–14". */

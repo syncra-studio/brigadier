@@ -25,7 +25,7 @@ const startingRuns = store<Readonly<Record<string, SetupAction>>>({});
 const verifyingRuns = store<Readonly<Record<string, boolean>>>({});
 // Window-wide poll & close dedup so dual-mounted `UpdatesRow` + Settings/Onboarding never fire duplicate 2s polls or closes.
 const pollRefs = new Map<string, { refs: number; timer: number }>();
-const closingRuns = new Set<string>();
+const closingRuns = store<Readonly<Record<string, boolean>>>({});
 
 /**
  * What drives an agent's card: its install or sign-in run, checked again while it goes and closed once it ends well,
@@ -34,6 +34,7 @@ const closingRuns = new Set<string>();
 export function useAgentSetup(list: Agent[] | undefined, online: unknown) {
   const starting = startingRuns.use();
   const verifying = verifyingRuns.use();
+  const closing = closingRuns.use();
   const [failed, setFailed] = useState<Record<string, string>>({});
 
   // While a run goes its agent is checked again (deduped window-wide); one that ended well goes by itself.
@@ -67,8 +68,8 @@ export function useAgentSetup(list: Agent[] | undefined, online: unknown) {
 
   // Closed, then the agent is checked again, live; `verify`: it counts as verifying until that check is in.
   const close = (name: string, verify = false) => {
-    if (closingRuns.has(name)) return Promise.resolve();
-    closingRuns.add(name);
+    if (closingRuns.get()[name]) return Promise.resolve();
+    closingRuns.set({ ...closingRuns.get(), [name]: true });
     if (verify) verifyingRuns.set({ ...verifyingRuns.get(), [name]: true });
     return run(["setup", name, "close"])
       .then(
@@ -76,7 +77,8 @@ export function useAgentSetup(list: Agent[] | undefined, online: unknown) {
         (cause) => setFailed((all) => ({ ...all, [name]: errorText(cause) })),
       )
       .finally(() => {
-        closingRuns.delete(name);
+        const { [name]: _c, ...restClosing } = closingRuns.get();
+        closingRuns.set(restClosing);
         const { [name]: _, ...rest } = verifyingRuns.get();
         verifyingRuns.set(rest);
       });
@@ -100,7 +102,7 @@ export function useAgentSetup(list: Agent[] | undefined, online: unknown) {
     }
   };
 
-  return { starting, verifying, failed, begin, close };
+  return { starting, verifying, closing, failed, begin, close };
 }
 
 /**
@@ -136,7 +138,7 @@ export function AgentsStep({
   // Set once every agent has finished its live check, so cards don't freeze on stale cache or jump.
   const [order, setOrder] = useState<string[] | null>(null);
   const online = Boolean(daemon);
-  const { starting, failed, begin, close } = useAgentSetup(list, daemon);
+  const { starting, closing, failed, begin, close } = useAgentSetup(list, daemon);
   const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
   const [retried, setRetried] = useState<ReadonlySet<string>>(new Set());
   const [waiting, setWaiting] = useState(false);
@@ -275,7 +277,7 @@ export function AgentsStep({
       <StepHeader title="Choose your AI" description={description} />
       <div className="scroll-gutter-both mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-2">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-3">
-          {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
+          {!online && <p className="text-sm text-muted-foreground">Brigadier isn't answering · reconnecting…</p>}
           {error && (
             <div className="flex items-center gap-3 text-sm">
               <ErrorLine size="sm" error={error} />
@@ -295,6 +297,7 @@ export function AgentsStep({
                   online={online}
                   plain={plain}
                   starting={Boolean(agent && starting[agent.name])}
+                  closing={Boolean(agent && closing[agent.name])}
                   settingUp={handingOff(agent)}
                   retrying={Boolean(agent && checking.has(agent.name))}
                   failed={failed[agent.name] ?? (untested[agent.name] && "Didn't answer its test prompt")}
@@ -329,12 +332,13 @@ const CARD_BUTTON = cx(PILL, "gap-1.75 border border-border bg-background px-3 t
  * An agent's card, our shape [D616]: its mark at the top, then its name (with its docs) over how it
  * stands, and the one thing it needs next. Installed, it takes its own surface, by the name its adapter gives.
  */
-export function AgentCard({ agent, online, plain = false, starting, settingUp = false, retrying, failed, testing = false, glass = false, onAction, onCancel, onRetry, onRetest }: {
+export function AgentCard({ agent, online, plain = false, starting, closing = false, settingUp = false, retrying, failed, testing = false, glass = false, onAction, onCancel, onRetry, onRetest }: {
   agent: Agent | undefined;
   online: boolean;
   /** First-run newcomer mode: use each provider's plain name where it has one. */
   plain?: boolean;
   starting: boolean;
+  closing?: boolean;
   /** Install ended cleanly and onboarding is handing straight over to sign-in. */
   settingUp?: boolean;
   retrying: boolean;
@@ -446,14 +450,14 @@ export function AgentCard({ agent, online, plain = false, starting, settingUp = 
             variant={null}
             size={null}
             aria-label={glass ? `Cancel connecting ${label}` : `Cancel ${installing ? "installing" : "signing in to"} ${label}`}
-            disabled={starting}
+            disabled={starting || closing}
             onClick={onCancel}
             className={cx(CARD_BUTTON, "group")}
           >
             <span className="grid">
               <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.75 group-enabled:group-hover:invisible">
                 <Spinner className="size-3.25 animate-spin" />
-                {installing ? (glass ? "Setting up…" : "Installing…") : updating ? "Updating…" : "Signing in…"}
+                {closing ? "Cancelling…" : installing ? (glass ? "Setting up…" : "Installing…") : updating ? "Updating…" : "Signing in…"}
               </span>
               <span aria-hidden className="invisible col-start-1 row-start-1 group-enabled:group-hover:visible">
                 Cancel

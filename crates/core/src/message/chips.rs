@@ -25,9 +25,13 @@ pub(super) fn tool(id: &str) -> &'static str {
     }
 }
 
-/// An element of a mockup's design, or the user's comment on a spot of one, as an agent reads it.
-pub(super) fn element(part: &Value) -> String {
+/// An element of a mockup's design, the user's comment on a spot of one, or words of a reply they
+/// quote, as an agent reads it after `before`.
+pub(super) fn element(part: &Value, before: &str) -> String {
     let of = |k: &str| part[k].as_str().unwrap_or("");
+    if part["kind"] == "quote" {
+        return quote(part, before);
+    }
     if part["kind"] == "design" {
         let at = |k: &str| part[k].as_f64().unwrap_or(0.0).round();
         // A draft's id is gone once a newer one takes its place: its name stays.
@@ -53,6 +57,14 @@ pub(super) fn element(part: &Value) -> String {
         };
     }
     format!("[{} `{}` in {}]", of("label"), of("selector"), of("frame"))
+}
+
+/// Words of a reply the user quotes, whole, in a block of their own where `before` ends.
+fn quote(part: &Value, before: &str) -> String {
+    let of = |k: &str| part[k].as_str().unwrap_or("").trim();
+    let lines: Vec<String> = of("text").lines().map(|l| format!("> {l}")).collect();
+    let gap = if before.trim().is_empty() { "" } else { "\n\n" };
+    format!("{gap}From {}:\n\n{}\n\n", of("from"), lines.join("\n"))
 }
 
 /// A message that comments on designs or points at their elements: how the lead passes a change on,

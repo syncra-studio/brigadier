@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import type { Draft } from "../components/composer/draft";
+import type { Chip, Draft } from "../components/composer/draft";
 import type { SlashCommand } from "../components/composer/menus";
 import { StartedLine } from "../components/thread/started";
 import { holdRuns, releaseRuns, threadSource, useDaemonStatus, useRow } from "../daemon";
@@ -23,7 +23,7 @@ export const NEW_SESSION: SlashCommand = { id: "new-session", kind: "command", .
 const side = sideState();
 const usePending = () => useSyncExternalStore(side.pending.subscribe, side.pending.get);
 const { put } = side;
-export const { putBack } = side;
+export const { putBack, putChip } = side;
 
 /** Starts `text` as a new session from session `source`; `qid`: the queued message it was edited from [D237];
  * `made`: its new session's id and the message's, when chips were handed to it first. */
@@ -46,12 +46,12 @@ const sideRun: Runner = (args) =>
 /** The last put back, without taking it: the PR page's review chat comes forward for one [D237]. */
 export const usePutBackAsked = () => useSyncExternalStore(side.back.subscribe, side.back.get);
 
-/** Fills session `id`'s composer when one of its lines puts a message back. */
-export function usePutBack(id: string, fill: (text: string, above: boolean, draft?: Draft | null, swap?: Swap) => void): void {
+/** Fills session `id`'s composer when one of its lines puts a message back, or words of a reply are quoted. */
+export function usePutBack(id: string, fill: (text: string, above: boolean, draft?: Draft | null, swap?: Swap, chip?: Chip) => void): void {
   const asked = usePutBackAsked();
   useEffect(() => {
     if (asked?.source !== id) return;
-    fill(asked.text, asked.above, asked.draft, asked.swap);
+    fill(asked.text, asked.above, asked.draft, asked.swap, asked.chip);
     // Taken once: the composer mounts again each time its session opens.
     side.back.set(null);
   }, [asked?.n]);

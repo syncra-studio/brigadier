@@ -3,7 +3,7 @@
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
-import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, DEFAULT, fullUntil, isBurned, hasEmail, inUseOf, limitsOf, maskEmails, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { type Account, accountName, ADD_LOGIN, accountSource, activeLimits, type Agent, cantRun, DEFAULT, fullUntil, isBurned, hasEmail, inUseOf, limitsOf, maskEmails, OWN_LOGIN, planName, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { renamed, signInLine, titleOf, usable } from "../../../app/shared/accounts-ui";
 import { DotsHorizontal, Eye, EyeOff } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -27,7 +27,7 @@ function lineOf(account: Account, label: string, show: (text: string) => string,
 
 export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent: Agent; mine: SwitchAgent | undefined; changes: ReturnType<typeof useChanges>; onChanged: () => void; onSignIn: () => void }) {
   const { run } = forMac();
-  const { ask, failed } = changes;
+  const { ask, failed, busy } = changes;
   const [menu, setMenu] = useState<Account | null>(null);
   const [next, setNext] = useState<(() => void) | null>(null);
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
@@ -54,7 +54,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   const nowIn = inUseOf(mine);
   const chosen = kept?.list.find((each) => each.id === kept.use);
   const moved = Boolean(chosen && nowIn && nowIn.id !== chosen.id);
-  const full = moved && isBurned(chosen, now);
+  const full = moved && isBurned(chosen, now) && !cantRun(chosen, now);
   const fullTill = full ? fullUntil(chosen, now) : null;
   const singleUsage = !kept && mine?.usage ? activeLimits(mine.usage, now) : [];
   return (
@@ -66,7 +66,8 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
           const isChosen = !synthetic && account.id === chosen?.id;
           const note = !moved || !chosen || !nowIn ? null : isChosen ? DEFAULT.away(full, fullTill === null ? null : resetsWords(fullTill, now), accountName(nowIn)) : account.id === nowIn.id ? DEFAULT.here(full ? accountName(chosen) : null) : null;
           const limited = account.limited_until !== null && now < account.limited_until;
-          const limits = account.check.signed_in === true ? activeLimits(limitsOf(account), now) : [];
+          const cant = cantRun(account, now);
+          const limits = !cant && account.check.signed_in === true ? activeLimits(limitsOf(account), now) : [];
           const key = account.id || account.name;
           const open = revealed.has(key);
           const show = (text: string) => (open ? text : maskEmails(text));
@@ -75,7 +76,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             <Row
               key={key}
               label={titleOf(account, show)}
-              line={[lineOf(account, name, show, kept?.home), synthetic ? "Connected" : null, isChosen ? DEFAULT.badge : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
+              line={[lineOf(account, name, show, kept?.home), synthetic ? "Connected" : null, isChosen ? DEFAULT.badge : null, cant ?? (limited ? "Hit its limit" : null)].filter(Boolean).join(" · ")}
               error={failed[account.id]}
               below={
                 <>
@@ -107,6 +108,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             variant="soft"
             size="sm"
             disabled={!agent.path}
+            busy={Boolean(busy.add)}
             onPress={() => (kept ? ask("add", { title: `Add a ${name} account on your computer?`, body: `${name}'s sign-in for it opens on your computer; where it gives a code, it shows here.`, shown: add, args: ["accounts", "add", agent.name, ...SIZE] }, onChanged) : onSignIn())}
           />
         </Row>
@@ -116,6 +118,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
               title="Add"
               variant="soft"
               size="sm"
+              busy={Boolean(busy.login)}
               onPress={() => ask("login", { title: `${ADD_LOGIN}?`, body: `${name}'s own login on your computer goes back on the list, and new work may start on it.`, shown: ADD_LOGIN, args: ["accounts", "add", agent.name, "--login"] }, onChanged)}
             />
           </Row>

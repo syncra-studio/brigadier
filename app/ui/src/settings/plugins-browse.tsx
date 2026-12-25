@@ -6,7 +6,7 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { RowText } from "../components/settings-card";
 import { Skeleton } from "../components/skeleton";
-import { ChevronRight, Plus } from "../icons";
+import { ChevronRight, Plus, Spinner } from "../icons";
 import { errorText } from "../onboarding/api";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { type Entry, type Kind, markOf, type Plugins } from "./plugins";
@@ -103,9 +103,9 @@ const matchesQuery = (asked: string, ...texts: string[]) => {
   return !q || texts.some((text) => norm(text).includes(q));
 };
 const installedBadge = <Badge variant="secondary">Installed</Badge>;
-const plus = (name: string, onClick: () => void) => (
-  <Button variant="ghost" size="icon-md" aria-label={`Install ${name}`} onClick={onClick}>
-    <Plus aria-hidden />
+const plus = (name: string, onClick: () => void, busy = false) => (
+  <Button variant="ghost" size="icon-md" aria-label={`Install ${name}`} disabled={busy} onClick={onClick}>
+    {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Plus aria-hidden />}
   </Button>
 );
 
@@ -130,6 +130,7 @@ export function SearchResults({
   onAdd,
   onOpenMod,
   onInstallMod,
+  installingMod,
 }: {
   value: Plugins;
   mods: ModsPageData | null;
@@ -140,6 +141,7 @@ export function SearchResults({
   onAdd: (first: AddFirst, added: () => void) => void;
   onOpenMod: (id: string) => void;
   onInstallMod: (mod: ModItem) => void;
+  installingMod?: string | null;
 }) {
   const [state, setState] = useState<SourceState>({ servers: null, skills: null, serverError: null, skillError: null });
   useEffect(() => {
@@ -230,7 +232,7 @@ export function SearchResults({
                 name={mod.name}
                 line={`${mod.maker || "Brigadier"} • ${mod.line}`}
                 onOpen={() => onOpenMod(mod.id)}
-                end={mod.installed ? installedBadge : plus(mod.name, () => onInstallMod(mod))}
+                end={mod.installed ? installedBadge : plus(mod.name, () => onInstallMod(mod), installingMod === mod.id)}
               />
             ))}
           </PickGrid>

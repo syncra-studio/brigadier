@@ -10,7 +10,7 @@ pub use picker::launch;
 pub(super) use recovery::{helper_gone, shutting_down};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -30,6 +30,7 @@ pub use input::input;
 
 struct Watch {
     conn: u64,
+    data: PathBuf,
     udid: String,
     /// What the helper's ops take to reach the device: `udid`, or Android's `grpc` and `token`.
     target: Value,
@@ -191,7 +192,9 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         again,
         session,
     } = request;
-    super::warm::touch(device);
+    if super::warm::is_theirs(data, device) {
+        super::warm::touch(device);
+    }
     let answer = |v: Value| {
         let mut v = v;
         v["re"] = re.clone();
@@ -248,6 +251,7 @@ pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: 
         let had = shared(map, &stream);
         let w = Watch {
             conn,
+            data: data.into(),
             udid: d.udid.clone(),
             target: joined.as_ref().map_or(&target, |j| &j.2).clone(),
             out: out.clone(),

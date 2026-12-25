@@ -113,7 +113,8 @@ export function PrAccessBanner({
   if (!issue || dismissed === issue.prUrl) return null;
   const host = connected?.host || issue.host;
   const account = connected?.account;
-  const switches = profiles.length > 1;
+  const otherProfiles = profiles.filter((each) => each.id !== current);
+  const switches = otherProfiles.length > 0;
   const inProfile = switches && <> in <span className="font-medium">{profiles.find((each) => each.id === current)?.name}</span></>;
   const switchTo =
     onSwitchProfile ??
@@ -137,21 +138,23 @@ export function PrAccessBanner({
 
   const banner = (
     <Banner slot="browser-pr-access" text={text} onDismiss={() => setDismissed(issue.prUrl)}>
-      {switches && (
+      {otherProfiles.length === 1 ? (
+        <Button size="sm" variant="soft" onClick={() => switchTo(otherProfiles[0]!.id)}>
+          Switch to {otherProfiles[0]!.name}
+        </Button>
+      ) : otherProfiles.length > 1 ? (
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button size="sm" variant="soft" />}>Switch profile</DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-browser-profiles">
-            {profiles
-              .filter((each) => each.id !== current)
-              .map((each) => (
-                <DropdownMenuItem key={each.id} className="h-browser-menu-item" onClick={() => switchTo(each.id)}>
-                  <ProfileDisc profile={each} />
-                  <span className="min-w-0 flex-1 truncate">{each.name}</span>
-                </DropdownMenuItem>
-              ))}
+            {otherProfiles.map((each) => (
+              <DropdownMenuItem key={each.id} className="h-browser-menu-item" onClick={() => switchTo(each.id)}>
+                <ProfileDisc profile={each} />
+                <span className="min-w-0 flex-1 truncate">{each.name}</span>
+              </DropdownMenuItem>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
-      )}
+      ) : null}
       <Button
         size="sm"
         variant={switches ? "ghost" : "soft"}

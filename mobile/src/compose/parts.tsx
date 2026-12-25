@@ -55,6 +55,25 @@ export function partsOf(words: string, chips: readonly Named[]): Draft["parts"] 
   return parts;
 }
 
+/** `parts` as the field holds them: each chip its label, which `partsOf` finds again. */
+export const fieldWords = (parts: Draft["parts"]) => parts.map((part) => (typeof part === "string" ? part : named(part) ? part.label : "")).join("");
+
+/** `next`, typed over `was`: an edit that cuts into a quote takes all of it, as its label is only its start, and one
+ * typed inside goes after it. */
+export function quotesWhole(was: string, next: string, chips: readonly Named[]): string {
+  if (!chips.some((chip) => chip.kind === "quote")) return next;
+  const most = Math.min(was.length, next.length);
+  let [start, end] = [0, 0];
+  while (start < most && was[start] === next[start]) start++;
+  while (end < most - start && was[was.length - 1 - end] === next[next.length - 1 - end]) end++;
+  let [from, to, at] = [start, was.length - end, 0];
+  for (const [part, chip] of segments(was, chips)) {
+    const stop = at + part.length;
+    if (chip?.kind === "quote" && from < stop && to > at) [from, to] = from === to ? [stop, stop] : [Math.min(from, at), Math.max(to, stop)];
+    at = stop;
+  }
+  return was.slice(0, from) + next.slice(start, next.length - end) + was.slice(to);
+}
 
 /** A reply lost with the link: what it asked may have been done. */
 export const lostReply = (reply: Record<string, any>) => unanswered(reply) || reply.error === "disconnected";
@@ -122,7 +141,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
         onChangeText={(next) => {
           if (!shell) {
             if (next.startsWith("!")) strip.current = true;
-            return onChange(next);
+            return onChange(quotesWhole(words, next, chips));
           }
           const unstripped = strip.current && next.startsWith("!") && next !== words && (next.startsWith(words) || words.startsWith(next));
           if (!unstripped) strip.current = false;

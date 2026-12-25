@@ -155,18 +155,21 @@ fn where_words(at: &str) -> &'static str {
     }
 }
 
+/// `chat`'s Devices panel opens if `spot` puts `udid` there.
+fn open_panel(data: &Path, chat: &str, udid: &str, spot: &Spot) -> Result<(), String> {
+    if views::in_panel(data, chat, udid, spot) {
+        let args = ["panel", chat, "view", "device"].map(String::from);
+        crate::panel::run(data, &args).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Adds a newly booted device to this session's Devices panel (or keeps it where it already is):
 /// whether it opened a view for it.
 pub(in crate::sim) fn on_boot(data: &Path, chat: &str, udid: &str) -> bool {
     crate::sim::holder::followed(chat, udid);
-    let Ok(placed) = views::place(data, chat, udid, Spot::Stay) else {
-        return false;
-    };
-    if placed.now == "panel" {
-        let args = ["panel", &placed.chat, "view", "device"].map(String::from);
-        let _ = crate::panel::run(data, &args);
-    }
-    placed.was.is_none()
+    let _ = open_panel(data, chat, udid, &Spot::Stay);
+    views::place(data, chat, udid, Spot::Stay).is_ok_and(|placed| placed.was.is_none())
 }
 
 /// A boot that failed: the view it opened goes.
@@ -204,6 +207,7 @@ pub(in crate::sim) fn run(
         (_, "panel") => Spot::Panel,
         _ => Spot::Stay,
     };
+    open_panel(data, chat, &d.udid, &spot)?;
     let placed = views::place(data, chat, &d.udid, spot)?;
     let into = placed.now;
     let off = match d.booted {
@@ -226,10 +230,6 @@ pub(in crate::sim) fn run(
         });
     }
     crate::sim::holder::followed(chat, &d.udid);
-    if into == "panel" {
-        let args = ["panel", &placed.chat, "view", "device"].map(String::from);
-        crate::panel::run(data, &args).map_err(|e| e.to_string())?;
-    }
     let at = match into {
         "pip" => format!(
             "a picture in picture at the chat's {} corner",

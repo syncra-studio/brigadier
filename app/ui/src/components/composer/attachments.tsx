@@ -84,7 +84,7 @@ export function TileRemove({
       className={cx(
         "flex shrink-0 cursor-pointer items-center justify-center rounded-capsule bg-foreground text-background focus-visible:focus-ring",
         "transition-all motion-safe:active:scale-press",
-        small ? "relative size-icon-xs after:absolute after:-inset-1" : "absolute end-1.5 top-1.5 z-10 size-icon-md",
+        small ? "relative size-icon-xs after:absolute after:-inset-y-1 after:-start-1 after:end-0" : "absolute end-1.5 top-1.5 z-10 size-icon-md",
         onHover && "opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100",
       )}
     >

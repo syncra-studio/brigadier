@@ -43,6 +43,11 @@ pub(super) fn api_error(shape: &str) {
         "opencode" => vec![json!({"type": "session.execution.failed", "data": {"error":
             {"type": "provider.transport", "message": "Unable to connect. Is the computer able to access the url?"}}})],
         "claude-other" => claude("invalid_request", bad),
+        // A subscription that ended, in its CLI's own words.
+        "claude-plan" => claude(
+            "oauth_org_not_allowed",
+            "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly)",
+        ),
         _ => claude("server_error", dns),
     };
     let backend = shape.split('-').next().unwrap_or("claude");

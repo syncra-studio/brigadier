@@ -292,7 +292,7 @@ export function AnswerMarks({ id = "", text, time, turn, fork, older = false }: 
   const reading = useReading() === id;
   return (
     <div className="group/answer flex min-w-0 flex-col gap-1.5">
-      {owner && turn && <MadeCard owner={owner} made={turn} />}
+      {owner && turn && <MadeCard owner={owner} keep={`${id}:made`} made={turn} />}
       {/* Only the latest answer keeps them in view; an older one's show on hover or focus [D82], and while its menu is open or it's read aloud. */}
       <div className={cx("-ms-1 flex items-center gap-0.5 text-faint-foreground", older && !reading && "opacity-0 group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 has-data-popup-open:opacity-100")}>
         <CopyButton text={copiedReply(text)} tooltip="Copy response" size="icon-answer" />

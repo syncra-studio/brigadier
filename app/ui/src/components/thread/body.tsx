@@ -257,7 +257,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
             text={text}
             link={
               <span className="ms-1.5">
-                <RaiseAction to={{ feature }}>{label}</RaiseAction>
+                <RaiseAction to={{ feature, accept: feature === "browser" }}>{label}</RaiseAction>
               </span>
             }
           />

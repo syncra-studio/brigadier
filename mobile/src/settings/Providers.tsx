@@ -4,8 +4,9 @@ import { askText } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { usable } from "../../../app/shared/accounts-ui";
-import { activeLimits, activePlan, type Agent as AgentRow, AT_LIMIT, type AtLimit, atLimit, atLimitArgs, inUseOf, OVERVIEW_ROWS, planName, primaryLimit, type SwitchAgent, standing, stateOf, SWITCH_ASKS, versionText } from "../../../app/shared/accounts";
+import { activeLimits, activePlan, type Agent as AgentRow, AT_LIMIT, type AtLimit, atLimit, atLimitArgs, cantRun, inUseOf, OVERVIEW_ROWS, planName, primaryLimit, type SwitchAgent, standing, stateOf, SWITCH_ASKS, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
+import { CANT_RUN } from "../../../app/shared/words";
 import { Reload } from "../../../app/ui/src/icons/review";
 import { DialogButton } from "../Button";
 import { ProviderMark } from "../compose/KindIcons";
@@ -153,9 +154,10 @@ export function Providers({ go }: { go: Go }) {
           const inUse = inUseOf(mine);
           const plan = activePlan(agent, mine);
           const rawUsage = inUse?.check.signed_in ? inUse.check.usage : mine?.usage;
-          const limit = primaryLimit(activeLimits(rawUsage, nowMs), nowMs);
+          const cant = cantRun(inUse, nowMs);
+          const limit = cant ? null : primaryLimit(activeLimits(rawUsage, nowMs), nowMs);
           const atCap = Boolean(inUse?.limited_until && nowMs < inUse.limited_until);
-          const summary = [line, plan ? `${planName(plan)} plan` : null, atCap ? "At limit" : null].filter(Boolean).join(" · ");
+          const summary = [line, plan ? `${planName(plan)} plan` : null, cant ? CANT_RUN.short : atCap ? "At limit" : null].filter(Boolean).join(" · ");
           return (
             <Pressable key={agent.name} accessibilityRole="button" accessibilityLabel={`${agent.label}, ${summary}`} onPress={() => go({ page: "agent", name: agent.name })} style={({ pressed }) => pressed && st.pressed}>
               <Row

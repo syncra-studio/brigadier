@@ -15,7 +15,7 @@ import { CodeBlock } from "./Code";
 import { Diagram } from "./Diagram";
 import { DisplayFormula, Formula, Words } from "./Formula";
 import { Table } from "./Table";
-import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
+import { Check, Eye, Info, Quote as QuoteMark, Warning } from "../../../app/ui/src/icons";
 import { RowIcon } from "./rows/parts";
 import { CommandIcon, MentionSymbol } from "../compose/KindIcons";
 import { chipTone, type Command } from "../compose/Menus";
@@ -77,17 +77,18 @@ function InlineCode({ text, hits }: { text: string; hits?: Hit[] }) {
   return inLink ? code : <RefWord word={codeWord(text)} plain={code} />;
 }
 
-/** A sent command or mention, in place as the desktop's ComposerChip: its kind's icon and its name, in its tone. */
+/** A sent command or mention, in place as the desktop's ComposerChip: its kind's icon and its name, in its tone. No line ends between the two (\u2060, \u202f with a hair's gap). */
 function ChipWord({ chip }: { chip: Named }) {
   if (chip.kind === "element") return <Text style={{ color: chipTone(chip) }}>{chip.label}</Text>;
   // The user's own words: its place stands out, its words read on.
   if (chip.kind === "design") return <Text><Text style={{ color: color.link }}>{designCommentAt(chip)}</Text>{` ${chip.text}`}</Text>;
+  if (chip.kind === "quote") return <Text style={{ color: color.link }}><QuoteMark className="size-icon-sm" color={color.link} />{`\u202f${chip.label.slice(1, -1)}`}</Text>;
   const command = chip.kind === "command";
   const name = command || ["note", "chat", "tab", "plugin"].includes(chip.type) ? chip.label : chip.label.slice(chip.label.lastIndexOf("/") + 1);
   return (
     <Text style={{ color: chipTone(chip) }}>
       {command ? <CommandIcon command={{ id: chip.id, kind: chip.type as Command["kind"], label: chip.label, instant: false }} sm /> : <MentionSymbol item={chip as Mention} size={spacing.iconSm} />}
-      {name}
+      {`\u2060${name}`}
     </Text>
   );
 }

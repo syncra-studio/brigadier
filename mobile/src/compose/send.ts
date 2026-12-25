@@ -265,7 +265,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       // The card closed first: it comes back to the field, what waited above it too. Refused, only that waits again.
       let closed = false;
       const back = () => ((closed = true), drafts.takeBack(run, id, { cid: newId(), parts, attachmentIds: tiles, chips: sent }));
-      void answerWith(id, plainText(parts).trim(), tiles, filed ? asGiven({ parts: withSent(parts, sent), attachmentIds: tiles }) : message, back).then((taken) => {
+      void answerWith(id, plainText(parts).trim(), tiles, asGiven({ parts: withSent(parts, sent), attachmentIds: tiles }), back).then((taken) => {
         if (closed || sent.length === 0) return;
         if (taken) waitingChips.drop(id, sent.map((chip) => chip.id));
         else waitingChips.back(id, sent);

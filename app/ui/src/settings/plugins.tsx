@@ -112,6 +112,7 @@ export function ExtensionsPage({
   const [open, setOpen] = useState<Open | null>(null);
   const [mine, setMine] = useState<{ base: Plugins; shown: Plugins } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [installingMod, setInstallingMod] = useState<string | null>(null);
   const ops = useRef(0);
   const confirmed = useRef<{ base: Plugins; shown: Plugins } | null>(null);
   const shown = mine && mine.base === value ? mine.shown : value;
@@ -151,14 +152,17 @@ export function ExtensionsPage({
     });
   };
   const onInstallMod = (mod: ModItem) => {
+    if (installingMod) return;
     setFailed(null);
+    setInstallingMod(mod.id);
     void modActions
       .install(mod.id)
       .then((next) => {
         onMods(next);
         onDetail(`mod:${mod.id}`);
       })
-      .catch((cause: unknown) => setFailed(errorText(cause)));
+      .catch((cause: unknown) => setFailed(errorText(cause)))
+      .finally(() => setInstallingMod(null));
   };
   const onSwitchMod = (id: string, on: boolean) => {
     setFailed(null);
@@ -203,6 +207,7 @@ export function ExtensionsPage({
       onAdd={(first, added) => setOpen({ type: "add", remote, first, added })}
       onOpenMod={(id) => onDetail(`mod:${id}`)}
       onInstallMod={onInstallMod}
+      installingMod={installingMod}
       onWay={(way) => setOpen({ type: "add", remote, first: { form: { kind: way === "folder" ? "skill" : "server", remote } } })}
     />
   );
@@ -242,6 +247,7 @@ export function ExtensionsPage({
             mods={mods}
             show={show}
             query={query}
+            installingMod={installingMod}
             actions={{
               onOpen: onDetail,
               onSwitch,

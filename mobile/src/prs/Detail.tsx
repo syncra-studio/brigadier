@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { askText, choose, confirm } from "../ask";
 import type { PrCheck, PrReviewer, PullRequest } from "../../../app/shared/pull-requests";
-import { ago, CHECK_WORDS, lasted, MERGE_METHODS, prActions, prArgs, prRefused, REVIEW_DECISIONS, REVIEW_WORDS, reviewerActions, STATE_WORDS } from "../../../app/shared/prs";
+import { ago, CHECK_WORDS, lasted, MERGE_METHODS, MERGE_NOTE, prActions, prArgs, prRefused, REVIEW_DECISIONS, REVIEW_WORDS, reviewerActions, STATE_WORDS } from "../../../app/shared/prs";
 import { wholeSha } from "../../../app/shared/live-folders";
 import { failure } from "../../../app/shared/session/run";
 import { ArrowRight, CheckCircle, Clock, DotsHorizontal, Minus, PR_LOOK, Spinner, XCircle } from "../../../app/ui/src/icons";
@@ -116,10 +116,9 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached, onRead, onWritt
 
   const off = busy || !fresh;
   const { live, blocked, pending, mine, behind, conflicts, canReview, primary: main } = prActions(pr);
-  const host = pr.host || "The host";
 
   // Merge pull request: the method's own words confirm it, only while the host still has the head shown [D164, D1077].
-  const merge = () => void choose("Merge pull request", MERGE_METHODS.map((m) => m.confirm), { message: `${host} will merge only if the displayed head commit still matches.` })
+  const merge = () => void choose("Merge pull request", MERGE_METHODS.map((m) => m.confirm), { message: MERGE_NOTE })
     .then((at) => at !== null && act("merge", MERGE_METHODS[at]!.value, "--head", pr.head));
   // Submit review: a decision, then its comment below (required but for Approve); your own PR only comments, or discards its pending review.
   const review = () => {
@@ -143,7 +142,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached, onRead, onWritt
   const primary: { title: string; disabled?: boolean; go: () => void } | null =
     main === "ready" ? { title: "Mark ready", go: () => void act("ready") }
     : main === "merge" ? { title: "Merge", go: merge }
-    : main === "approve" ? { title: pending ? `Approve · ${pending}` : "Approve", go: review }
+    : main === "approve" ? { title: pending ? `Approve · ${pending}` : "Approve", go: () => setReviewing("approve") }
     : main === "update" ? { title: "Update branch", go: update }
     : main === "merge-blocked" ? { title: "Merge", disabled: true, go: merge }
     : main === "reopen" ? { title: "Reopen", go: () => void act("reopen") }

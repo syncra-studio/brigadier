@@ -12,7 +12,7 @@ import { DEVICE_WORDS as W, shortList, type Listed } from "../../../shared/devic
 import { bootOnShow, DeviceView } from "./live";
 import { PipWidth } from "./zoom";
 import { MenusShown, useDetail } from "./menus";
-import { placePip, setExpanded, toPanel, useDeviceList, useEveryWindow, useLooks, useViews, useViewsFromRust, windowHeard } from "./views";
+import { keepUp, placePip, setExpanded, toPanel, useDeviceList, useEveryWindow, useLooks, useViews, useViewsFromRust, windowHeard } from "./views";
 
 /*
  * Where device views live besides a main-area tab (simulator.md "Several device views at once"): the Devices panel, one
@@ -211,7 +211,7 @@ export function DeviceWindowPage({ device, pip }: { device: string; pip?: boolea
       window.brigadier?.deviceWindowSet?.({ move: { x: event.screenX + drag.dx, y: event.screenY + drag.dy, done } });
     };
     const up = (event: PointerEvent) => {
-      if (drag?.moved) (move(event, true), (dropped = event.timeStamp));
+      if (drag?.moved) (move(event, true), keepUp(device), (dropped = event.timeStamp));
       drag = undefined;
     };
     // The click a drag ends with isn't one.
@@ -219,7 +219,7 @@ export function DeviceWindowPage({ device, pip }: { device: string; pip?: boolea
     const on = [["mousemove", heard], ["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up], ["click", click]] as const;
     for (const [name, listen] of on) addEventListener(name, listen as EventListener, true);
     return () => on.forEach(([name, listen]) => removeEventListener(name, listen as EventListener, true));
-  }, [pip]);
+  }, [pip, device]);
   if (pip)
     return (
       <div data-ground className="flex min-h-dvh items-start justify-center">

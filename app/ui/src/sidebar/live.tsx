@@ -1,12 +1,15 @@
 import type { ReactNode } from "react";
 
 import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "../components/menu";
-import { Eye, Folder as FolderIcon, PullRequestOpen } from "../icons";
+import { Eye, Filter, Folder as FolderIcon, PullRequestOpen } from "../icons";
 import { useKeptPulls } from "./live-pulls";
-import { openPullsCreator } from "./live-pulls-filter";
+import { openPullsCreator, openPullsFilter } from "./live-pulls-filter";
 import { useKeptRuns } from "./live-scheduled";
 import { hideLive, useSpaces } from "./spaces";
 import type { SessionRow } from "./words";
+import { autoShown } from "./live-parts";
+import { PULL_PREFS } from "../../../shared/live-folders";
+import { isPullsFiltered } from "../../../shared/live-pulls";
 import type { Folder } from "../../../shared/spaces";
 
 export { autoShown, Count, Drawer, LiveIcon, WaitsMark } from "./live-parts";
@@ -30,9 +33,13 @@ export function useLive(folder: Folder, rows: SessionRow[], row: (each: SessionR
   return pulls ?? runs;
 }
 
-/** The space right-click's and bottom +'s Live folder submenu: creates a Pull requests folder with its own filters, or shows the space's hidden one. */
+/** The space right-click's and bottom +'s Live folder submenu: creates a Pull requests folder with its own filters, shows the space's hidden one, or opens the filters that left it empty. */
 export function LiveFolderItems({ space }: { space: string }) {
-  const own = useSpaces().list.find((one) => one.id === space);
+  const { list, folders, pullPrefs } = useSpaces();
+  const own = list.find((one) => one.id === space);
+  const hidden = own?.hidden_live?.includes("pulls");
+  const prefs = pullPrefs[space] ?? PULL_PREFS;
+  const emptied = !autoShown.use().includes(`pulls:${space}`) && !folders.some((each) => each.live?.kind === "pulls" && each.space === space) && (isPullsFiltered(prefs) || Object.keys(prefs.dismissed).length > 0);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
@@ -44,7 +51,13 @@ export function LiveFolderItems({ space }: { space: string }) {
           <PullRequestOpen />
           Pull requests…
         </DropdownMenuItem>
-        {own?.hidden_live?.includes("pulls") && (
+        {!hidden && emptied && (
+          <DropdownMenuItem onClick={() => openPullsFilter(space, space, "Pull requests")}>
+            <Filter />
+            Filters and dismissed…
+          </DropdownMenuItem>
+        )}
+        {own && hidden && (
           <DropdownMenuItem onClick={() => void hideLive(own, "pulls", false)}>
             <Eye />
             Show hidden folder

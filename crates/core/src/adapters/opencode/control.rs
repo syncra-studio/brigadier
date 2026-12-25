@@ -289,7 +289,7 @@ pub fn rules(spec: &Spec) -> Value {
 }
 
 /// A question's answers by field key, or the user's own message as the first one. A skipped
-/// question stays out; a multiselect takes the labels it names, else the text as one answer.
+/// question says so; a multiselect takes the labels it names, else the text as one answer.
 pub fn answers(r: &Value, msg: &Value) -> Value {
     let fields = r["cli"]["fields"].as_array().cloned().unwrap_or_default();
     let given = match msg["reply"].is_string() {
@@ -298,7 +298,7 @@ pub fn answers(r: &Value, msg: &Value) -> Value {
     };
     let mut out = serde_json::Map::new();
     for (f, a) in fields.iter().zip(&given) {
-        let Some(a) = a.as_str() else { continue };
+        let a = a.as_str().unwrap_or(crate::adapters::SKIPPED);
         let labels: Vec<&str> = (f["options"].as_array().into_iter().flatten())
             .filter_map(|o| o["label"].as_str())
             .collect();

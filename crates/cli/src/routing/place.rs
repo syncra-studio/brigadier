@@ -397,8 +397,10 @@ fn room_in(
         .flat_map(|k| [(accounts::model_key(&k, model), true), (k, false)])
         .filter_map(|(k, own)| {
             let marked = v["limited_at"][&k].as_u64().unwrap_or(0);
-            let known = (ws.iter())
-                .any(|w| w.used.is_some() && w.at > marked && (!own || w.models.is_some()));
+            // An ended plan's usage still reads, so no reading lifts a credits mark.
+            let known = v["credits"][&k].is_null()
+                && (ws.iter())
+                    .any(|w| w.used.is_some() && w.at > marked && (!own || w.models.is_some()));
             v["limited"][&k].as_u64().filter(|u| now < *u && !known)
         })
         .max();

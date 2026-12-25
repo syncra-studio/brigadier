@@ -464,7 +464,7 @@ pub fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
 }
 
 /// A round's answers by question id, or the user's own message as the first one; a skipped
-/// question stays out.
+/// question says so.
 fn answers(cli: &Value, msg: &Value) -> Value {
     let ids = cli["ids"].as_array().cloned().unwrap_or_default();
     let given = match msg["reply"].as_str() {
@@ -473,7 +473,8 @@ fn answers(cli: &Value, msg: &Value) -> Value {
     };
     let mut out = serde_json::Map::new();
     for (id, a) in ids.iter().zip(&given) {
-        if let (Some(id), Some(a)) = (id.as_str(), a.as_str()) {
+        if let Some(id) = id.as_str() {
+            let a = a.as_str().unwrap_or(crate::adapters::SKIPPED);
             out.insert(id.into(), json!({"answers": [a]}));
         }
     }

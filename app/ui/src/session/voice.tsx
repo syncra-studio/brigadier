@@ -49,6 +49,8 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
   const live = useRef(true);
   // Set while the mic opens, so an Esc pressed meanwhile still cancels.
   const opening = useRef(false);
+  const [starting, setStarting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   useEffect(() => {
     const check = () =>
       void call<VoiceModel>(VOICE.status).then((model) => {
@@ -70,6 +72,7 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
 
   const cancel = () => {
     opening.current = false;
+    setStarting(false);
     turn.current++;
     then.current = undefined;
     rec.current?.end();
@@ -111,12 +114,14 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
       opened = await recorder();
     } catch (cause) {
       opening.current = false;
+      setStarting(false);
       const denied = cause instanceof DOMException && cause.name === "NotAllowedError";
       showToast(denied ? W.denied : String(cause), { tone: "error", actions: denied ? [{ label: W.openSettings, run: () => void window.brigadierShell.openPermissionSettings("microphone") }] : [] });
       return setMode("idle");
     }
     if (!live.current || !opening.current) return opened.end();
     opening.current = false;
+    setStarting(false);
     rec.current = opened;
     const started = performance.now();
     setWave(QUIET);
@@ -142,11 +147,13 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
     // One start at a time: a second tap or shortcut while the mic opens is dropped.
     if (opening.current) return;
     opening.current = true;
+    setStarting(true);
     const model = await call<VoiceModel>(VOICE.status);
     if (!live.current || !opening.current) return;
     const step = model.ok && micStep(model);
     if (step === "recording") return void record();
     opening.current = false;
+    setStarting(false);
     if (!step) return void (setMode("idle"), showToast(model.error ?? W.failed, { tone: "error" }));
     if (step === "getting") return getting();
     setMode("asking");
@@ -199,8 +206,8 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
   const shortcut = keysOf("dictate")[0];
   return (
     <span ref={box} data-slot="voice" className="contents">
-      <TooltipIconButton tooltip={W.mic} shortcut={shortcut} look="bar" disabled={mode !== "idle"} onClick={() => void tap()}>
-        <Mic />
+      <TooltipIconButton tooltip={W.mic} shortcut={shortcut} look="bar" disabled={mode !== "idle" || starting} onClick={() => void tap()}>
+        {starting ? <Spinner aria-hidden className="size-icon-sm animate-spin motion-reduce:animate-none" /> : <Mic />}
       </TooltipIconButton>
       {(mode === "recording" || mode === "turning") && (
         <div data-slot="voice-bar" className="absolute inset-0 z-10 flex items-center gap-1 bg-composer">
@@ -242,18 +249,27 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
       )}
       <ConfirmDialog
         open={mode === "asking"}
-        onOpenChange={(open) => !open && setMode("idle")}
+        onOpenChange={(open) => !open && !downloading && setMode("idle")}
         title={W.askTitle}
         description={W.ask}
         cancel={W.notNow}
         confirm={W.download}
-        onConfirm={() =>
-          void call<VoiceModel>(VOICE.get).then(() => {
+        busy={downloading}
+        onConfirm={() => {
+          if (downloading) return;
+          setDownloading(true);
+          void call<VoiceModel>(VOICE.get).then((reply) => {
+            if (!live.current) return;
+            setDownloading(false);
+            if (!reply.ok) {
+              setMode("idle");
+              return void showToast(reply.error ?? W.failed, { tone: "error" });
+            }
             setEnabled(true);
             window.dispatchEvent(new Event("brigadier:voice-changed"));
             getting();
-          })
-        }
+          });
+        }}
       />
     </span>
   );

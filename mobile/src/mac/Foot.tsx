@@ -8,6 +8,7 @@ import { Alert, StyleSheet, Text, useWindowDimensions, View } from "react-native
 import { Switch } from "../kit";
 import { countdown, type UsageEntry as Entry, usageEntries } from "../../../app/shared/accounts";
 import { KEEP_AWAKE, type Settings } from "../../../app/shared/settings";
+import { CANT_RUN } from "../../../app/shared/words";
 import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { cached, keep } from "../cache";
@@ -29,6 +30,7 @@ const SETTLE_MS = 300;
 export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go: () => void) => void }) {
   const { run } = forMac(pk);
   const [entries, setEntries] = useState<Entry[]>(() => cached<Entry[]>(pk, "usage") ?? []);
+  const [pending, setPending] = useState<Settings["awake"] | null>(null);
   // The live Settings store is the front computer's only once its reply lands: this computer's kept copy until then.
   useSyncExternalStore(saved.subscribe, saved.get);
   const settings = cached<Settings>(pk, "settings");
@@ -59,22 +61,26 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
   const top = entries[0];
   const used = top?.limit?.used ?? 0;
   const alert = top && !top.limit ? color.warning : used >= 90 ? color.destructive : used >= 80 ? color.warning : undefined;
-  const usage = !top ? "No usage yet" : !top.limit ? "Sign in" : used >= 100 ? "At limit" : `${used}%`;
+  const usage = !top ? "No usage yet" : !top.limit ? (top.status === "limited" && top.error ? CANT_RUN.short : "Sign in") : used >= 100 ? "At limit" : `${used}%`;
   const resets = top?.limit?.resets != null ? countdown(top.limit.resets, Date.now()) : null;
   // A night holds it whatever the setting, as the daemon does.
-  const mode = settings?.awake;
+  const mode = pending ?? settings?.awake;
   const on = night || mode === "always" || (mode !== undefined && mode !== "off" && working > 0);
   const option = KEEP_AWAKE.find((each) => each.value === mode);
   const awake = on ? "Awake" : "Sleeps";
   // Its word whole beside the bulb and switch: too narrow a drawer or too large a text puts the chip on its own line.
   const awakeWidth = 88 + 48 * Math.min(ROW_TEXT, useWindowDimensions().fontScale);
   // Keep awake is set on the computer in front, which must still be this one.
-  const set = (value: Settings["awake"]) =>
-    macNow() === pk && void signed(["awake", value]).then((reply) => {
+  const set = (value: Settings["awake"]) => {
+    if (macNow() !== pk) return;
+    setPending(value);
+    void signed(["awake", value]).then((reply) => {
+      setPending(null);
       if (!reply.ok) return Alert.alert("Couldn't change Keep awake", refusal(reply));
       const next = settings && { ...settings, awake: reply.awake ?? value };
       if (next) (keep(pk, "settings", next), saved.set(next));
     });
+  };
   const choose = () =>
     pick({ title: "Keep awake", options: [...KEEP_AWAKE.map((each) => each.label), "More in Settings"], note: option?.hint, selected: KEEP_AWAKE.findIndex((each) => each.value === mode) }).then((index) => {
       if (index === null) return;

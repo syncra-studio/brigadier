@@ -1,10 +1,10 @@
-import { type ReactNode, useContext, useEffect } from "react";
+import { type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../../accounts/limit";
 import { useBrowserPage } from "../../browser/pages";
 import { useDaemonStatus, useRow, useRowState } from "../../daemon";
 import { toPip, useDeviceList, useViews, whereIs } from "../../device/views";
-import { ArrowUpRight, ChevronRightAlt, Cursor, Globe, Phone } from "../../icons";
+import { ArrowUpRight, ChevronRightAlt, Cursor, Globe, Phone, Spinner } from "../../icons";
 import { PictureInPicture } from "../../icons/note";
 import { usePanelMemory } from "../../panel/memory";
 import { daemonRun } from "../../session/composer";
@@ -14,7 +14,7 @@ import type { Item, Turn } from "../../thread/item";
 import { useKept } from "../../thread/kept";
 import { isLive, running } from "../../thread/lines";
 import { type PendingApproval, WAITING_FOR_YOU } from "../../../../shared/cards";
-import { sendAnswer } from "../../../../shared/cards-state";
+import { answering, sendAnswer } from "../../../../shared/cards-state";
 import { appName, appOf, deviceOf, LIVE_WORDS as WORDS, siteOf, stepTitle, type Surface, type ToolStep, type Used, usedNames } from "../../../../shared/live-work";
 import { liveLine } from "../../../../shared/session/turn";
 import { toolFixTarget, useHeld } from "../../../../shared/thread-rows";
@@ -23,6 +23,7 @@ import { Button } from "../button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { cx } from "../cx";
 import { StateDot } from "../state-dot";
+import { ROW, TOGGLE } from "./activity-row";
 import { useAppIcon, usePicture } from "./live-picture";
 import { Swap } from "./swap";
 
@@ -132,16 +133,21 @@ export function LiveRow({ item, used, turn }: { item: Extract<Item, { kind: "liv
   );
 }
 
-/** The turn's work on screen once it's over: a small picture, what was done and what was used; a press opens its tab, if it's still there. */
+/** The turn's work on screen once it's over: a small picture, what was done and what was used, or one line as any step's where it has no picture; a press opens its tab, if it's still there. */
 function WorkedRow({ icon, picture, title, used, onOpen }: { icon: ReactNode; picture: string | null | undefined; title: string; used: string; onOpen?: () => void }) {
-  const look = "flex w-fit max-w-full min-w-0 items-center gap-3 rounded-surface border border-code-card-edge bg-code-card p-2 pe-3 text-start";
-  const inside = (
+  const line = picture === null;
+  const look = line ? ROW : "flex w-fit max-w-full min-w-0 items-center gap-3 rounded-surface border border-code-card-edge bg-code-card p-2 pe-3 text-start";
+  const inside = line ? (
     <>
-      {picture === null ? (
-        <span className="ms-1 flex shrink-0 text-muted-foreground *:size-4">{icon}</span>
-      ) : (
-        <span className="h-9 w-14 shrink-0 overflow-hidden rounded-control">{picture && <img src={picture} alt="" className="size-full object-cover object-top" />}</span>
-      )}
+      <span className="flex shrink-0 *:size-4">{icon}</span>
+      <span className="min-w-0 truncate">
+        {title}
+        <span className="text-row-object"> · {used}</span>
+      </span>
+    </>
+  ) : (
+    <>
+      <span className="h-9 w-14 shrink-0 overflow-hidden rounded-control">{picture && <img src={picture} alt="" className="size-full object-cover object-top" />}</span>
       <span className="flex min-h-9 min-w-0 flex-col justify-center">
         <span className="truncate text-sm leading-5.25 text-foreground">{title}</span>
         <span className="truncate text-xs text-muted-foreground">{used}</span>
@@ -150,7 +156,7 @@ function WorkedRow({ icon, picture, title, used, onOpen }: { icon: ReactNode; pi
   );
   if (!onOpen) return <div className={look}>{inside}</div>;
   return (
-    <button type="button" aria-label={`${title}. ${WORDS.openTab}`} onClick={onOpen} className={cx(look, "cursor-pointer transition-colors hover:border-resize-line focus-visible:focus-ring")}>
+    <button type="button" aria-label={`${title}. ${WORDS.openTab}`} onClick={onOpen} className={cx(look, line ? TOGGLE : "cursor-pointer transition-colors hover:border-resize-line focus-visible:focus-ring")}>
       {inside}
     </button>
   );
@@ -241,6 +247,8 @@ export const WaitingLine = () => (
 export function AppApproval({ keep, request, denied }: { keep: string; request: PendingApproval; denied: boolean }) {
   const at = useContext(SessionOfThread);
   const [open, setOpen] = useKept(keep);
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const error = useSyncExternalStore(answering.subscribe, () => answering.get().get(at?.id ?? "")?.get(request.id)?.error);
   const app = request.input ? appName(request.input) : null;
   const icon = <AppIcon url={useAppIcon(app, request.input)} />;
   const name = app ?? "the app";
@@ -251,7 +259,11 @@ export function AppApproval({ keep, request, denied }: { keep: string; request: 
       </DoneRow>
     );
   }
-  const answer = (decision: "allow" | "deny") => () => void sendAnswer(daemonRun, at!.id, { request, decision });
+  const answer = (decision: "allow" | "deny") => () => {
+    if (!at || busy) return;
+    setBusy(decision);
+    void sendAnswer(daemonRun, at.id, { request, decision }).finally(() => setBusy(null));
+  };
   return (
     <LiveCard
       icon={icon}
@@ -260,10 +272,12 @@ export function AppApproval({ keep, request, denied }: { keep: string; request: 
       action={
         at && !at.offline && (
           <>
-            <Button variant="ghost" size="xs" onClick={answer("deny")}>
+            <Button variant="ghost" size="xs" disabled={busy !== null} onClick={answer("deny")}>
+              {busy === "deny" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
               Deny
             </Button>
-            <Button size="xs" onClick={answer("allow")}>
+            <Button size="xs" disabled={busy !== null} onClick={answer("allow")}>
+              {busy === "allow" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
               Allow in this chat
             </Button>
           </>
@@ -271,6 +285,7 @@ export function AppApproval({ keep, request, denied }: { keep: string; request: 
       }
     >
       <WaitingLine />
+      {error && <span className="mt-1 text-xs text-destructive">{error}</span>}
     </LiveCard>
   );
 }

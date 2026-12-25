@@ -6,10 +6,11 @@ import { cx } from "../components/cx";
 import { Input } from "../components/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { StateDot } from "../components/state-dot";
+import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useRow } from "../daemon";
 import { ArrowUpRight, Globe, Plus, Unpin } from "../icons";
-import { run } from "../onboarding/api";
+import { errorText, run } from "../onboarding/api";
 import { HOME, type Tab } from "../shell/tab-store";
 import { browserAddress } from "./address";
 import { readFavicon, useDarkInk } from "./favicon";
@@ -145,7 +146,7 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
             });
           }
         },
-        () => {},
+        (cause: unknown) => showToast(errorText(cause) || "Couldn't pin site.", { tone: "error" }),
       );
     },
     [owner, profile.id],
@@ -168,7 +169,7 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
             });
           }
         },
-        () => {},
+        (cause: unknown) => showToast(errorText(cause) || "Couldn't unpin site.", { tone: "error" }),
       );
     },
     [owner, profile.id],
@@ -287,13 +288,18 @@ function AddPinTile({
   const [open, setOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [titleInput, setTitleInput] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
   const available = suggestions.filter((s) => !pinnedUrls.has(s.url)).slice(0, 5);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const resolved = browserAddress(urlInput.trim());
-    if (!resolved || !/^https?:\/\//i.test(resolved)) return;
+    if (!resolved || !/^https?:\/\//i.test(resolved)) {
+      setError("Enter a web address like linear.app or https://example.com");
+      return;
+    }
+    setError(null);
     onPin(resolved, titleInput.trim() || hostOf(resolved));
     setUrlInput("");
     setTitleInput("");
@@ -301,7 +307,13 @@ function AddPinTile({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setError(null);
+      }}
+    >
       <PopoverTrigger
         render={
           <button
@@ -320,11 +332,15 @@ function AddPinTile({
           <Input
             autoFocus
             value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
+            onChange={(e) => {
+              setUrlInput(e.target.value);
+              if (error) setError(null);
+            }}
             placeholder="URL (e.g. linear.app)"
             aria-label="Site URL"
             className="h-control-sm text-xs"
           />
+          {error && <p role="alert" className="text-2xs text-destructive">{error}</p>}
           <Input
             value={titleInput}
             onChange={(e) => setTitleInput(e.target.value)}

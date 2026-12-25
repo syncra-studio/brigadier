@@ -4,7 +4,7 @@ import { type ReactNode, useContext, useEffect, useRef, useSyncExternalStore } f
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { Frame } from "../../../../app/shared/client";
 import type { Offer, OfferAct, OfferStep } from "../../../../app/shared/offer";
-import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, pastWords, stepAt, stepWords, termsLink, useOffer, useOfferFields } from "../../../../app/shared/offer-state";
+import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, pastWords, quietAct, stepAt, stepWords, termsLink, useOffer, useOfferFields } from "../../../../app/shared/offer-state";
 import { failure } from "../../../../app/shared/session/run";
 import { store } from "../../../../app/shared/store";
 import type { Item } from "../../../../app/shared/thread";
@@ -73,6 +73,8 @@ type BoxProps = {
   line: string | null | undefined;
   live?: boolean;
   error?: string | null;
+  /** Shown inline under the line so the user can read it before tapping accept. */
+  terms?: ReactNode;
   /** Stands whether it's open or not. */
   code?: ReactNode;
   /** What its details come to, on the press that opens `children`; without one nothing opens. */
@@ -89,7 +91,7 @@ type BoxProps = {
  * One card: its badge, its title over its reason, then its details and its button on one line. Open, the details sit in
  * place over both buttons, in halves.
  */
-function Box({ offer, line, live = false, error, code, detail, opened, onOpened, out, main, children }: BoxProps) {
+function Box({ offer, line, live = false, error, terms, code, detail, opened, onOpened, out, main, children }: BoxProps) {
   // At a large text size nothing shares a line but the two buttons, and live words wrap, which a shimmer can't.
   const large = useWindowDimensions().fontScale >= LARGE;
   const open = opened && !!detail;
@@ -116,6 +118,7 @@ function Box({ offer, line, live = false, error, code, detail, opened, onOpened,
         <View style={s.fill}>
           <Text style={s.title}>{offer.title}</Text>
           {error ? <Text style={[s.why, { color: color.destructive }]} accessibilityRole="alert">{error}</Text> : live && !large ? <Live style={s.why}>{line}</Live> : line ? <Text style={s.why}>{line}</Text> : null}
+          {terms}
         </View>
       </View>
       {code}
@@ -139,20 +142,20 @@ function OpenForm({ session, ...pressed }: Pressed & { session: string }) {
   const of = useOfferFields(session, offer);
   const [opened, setOpened] = useOpened(offer);
   const link = offer.terms ? termsLink(offer.terms) : null;
-  // What it can't go on without is asked for first, and what accepting agrees to is read first.
-  const first = !opened && (of.missing || !!offer.terms);
+  // What it can't go on without is asked for first.
+  const first = !opened && of.missing;
   return (
     <Box
       offer={offer}
       line={offerLine(offer)}
       error={error ?? offer.error}
-      detail={of.asked.length || offer.terms ? of.summary || W.details : null}
+      terms={link ? <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(link.url)} style={s.link}><Text style={[s.why, { color: color.link }]}>{link.words}</Text></Pressable> : null}
+      detail={of.asked.length ? of.summary || W.details : null}
       opened={opened}
       onOpened={setOpened}
       out={{ title: W.notNow, disabled: busy !== null, onPress: () => send("decline") }}
       main={{ title: offer.accept, disabled: busy !== null || (of.missing && !first), busy: busy === "accept", onPress: () => (first ? setOpened(true) : send("accept", of.all())) }}
     >
-      {link ? <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(link.url)} style={s.link}><Text style={[s.why, { color: color.link }]}>{link.words}</Text></Pressable> : null}
       <Fields of={of} locked={busy !== null} />
     </Box>
   );
@@ -182,7 +185,7 @@ function Started({ offer, busy, error, send }: Pressed) {
       detail={listsSteps(offer) ? W.steps : null}
       opened={opened}
       onOpened={setOpened}
-      out={failed ? { title: W.notNow, disabled: busy !== null, onPress: () => send("decline") } : { title: W.cancel, disabled: busy !== null, busy: busy === "cancel", onPress: () => send("cancel") }}
+      out={quietAct(offer) === "decline" ? { title: W.notNow, disabled: busy !== null, onPress: () => send("decline") } : { title: W.cancel, disabled: busy !== null, busy: busy === "cancel", onPress: () => send("cancel") }}
       main={failed ? { title: W.retry, disabled: busy !== null, busy: busy === "retry", onPress: () => send("retry") } : page && { title: page.label, onPress: () => void Linking.openURL(page.target) }}
     >
       <View style={s.steps}>

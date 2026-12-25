@@ -161,7 +161,11 @@ export function watchActivity(guest: WebContents, isActive: (id: number) => bool
   });
   // agent.ts tells a navigate whose page stayed by this line.
   guest.on("will-prevent-unload", () => add(id, "navigation", "the page asked to stay (unsaved changes), so it didn't leave"));
-  guest.on("render-process-gone", (_event, { reason }) => add(id, "error", `the page's process ended: ${reason}`));
+  guest.on("render-process-gone", (_event, { reason }) => {
+    add(id, "error", `the page's process ended: ${reason}`);
+    for (const [reqId, sent] of pending) if (sent.guest === id) pending.delete(reqId);
+    requestWaiters.get(id)?.forEach((check) => check());
+  });
   guest.on("dom-ready", async () => {
     // Ends with its document, when nothing answers any more.
     for (;;) {

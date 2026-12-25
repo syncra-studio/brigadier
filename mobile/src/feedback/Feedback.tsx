@@ -8,10 +8,12 @@ import type Svg from "react-native-svg";
 import type { Frame } from "../../../app/shared/client";
 import {
   diagnostics,
+  evidenceLabel,
   evidenceNames,
   going,
   handoffMessage,
   issueOf,
+  notSent,
   type Phase,
   redact,
   sendReport,
@@ -223,11 +225,11 @@ function Desk({ current }: { current: Capture }) {
             {names.map((name) => (
               <View key={name}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: 44 }}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`${name}, show what's sent`} style={{ flex: 1 }} onPress={() => show(shown === name ? null : name)}>
-                    <Text style={ink}>{name}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${evidenceLabel(name)}, show what's sent`} style={{ flex: 1 }} onPress={() => show(shown === name ? null : name)}>
+                    <Text style={ink}>{evidenceLabel(name)}</Text>
                     <Text style={muted} numberOfLines={1}>{sumOf(evidence[name]!)}</Text>
                   </Pressable>
-                  <Switch label={name} on={!left.includes(name)} disabled={busy} onChange={(on) => setLeft((old) => (on ? old.filter((n) => n !== name) : [...old, name]))} />
+                  <Switch label={evidenceLabel(name)} on={!left.includes(name)} disabled={busy} onChange={(on) => setLeft((old) => (on ? old.filter((n) => n !== name) : [...old, name]))} />
                 </View>
                 {shown === name ? <Text selectable style={muted}>{redact(evidence[name]!)}</Text> : null}
               </View>
@@ -264,7 +266,7 @@ function Desk({ current }: { current: Capture }) {
               </>
             )}
             {phase.at === "busy" ? <Text style={muted}>{`${phase.words} Close this, it keeps going.`}</Text> : null}
-            {phase.at === "error" ? <Text accessibilityRole="alert" style={{ color: color.destructive }}>{`${phase.why} Your note is kept.`}</Text> : null}
+            {phase.at === "error" ? <Text accessibilityRole="alert" style={{ color: color.destructive }}>{notSent(phase.why)}</Text> : null}
             {phase.at === "handoff" || phase.at === "signin" ? null : (
               <>
                 <DialogButton title={sendWords(phase)} busy={busy} disabled={busy || !note.trim() || (!!shot && !imageReady)} onPress={send} />

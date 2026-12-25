@@ -246,6 +246,12 @@ type EditorTarget =
 
 const editor = store<EditorTarget | null>(null);
 
+/** Whether a folder's filters are open to edit. */
+export const useFiltering = (id: string): boolean => {
+  const target = editor.use();
+  return target?.mode === "edit" && target.id === id;
+};
+
 const sidebarAnchor = () => document.querySelector<HTMLElement>('[data-sidebar="sidebar"]');
 const folderAnchor = (id: string, space: string) =>
   document.querySelector<HTMLElement>(`[data-sidebar="sidebar"] [data-space-active] [data-folder-id="${CSS.escape(id)}"] [data-folder-head]`) ??

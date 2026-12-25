@@ -109,10 +109,11 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
     guest.debugger.removeListener("message", message);
     guest.debugger.removeListener("detach", watch.end);
     guest.removeListener("destroyed", watch.end);
+    guest.removeListener("render-process-gone", watch.end);
     guest.removeListener("did-navigate", navigated);
     await watch.ready.catch(() => {});
     if (!guest.isDestroyed() && guest.debugger.isAttached()) {
-      await guest.debugger.sendCommand("Page.stopScreencast").catch(() => {});
+      if (!guest.isCrashed()) await guest.debugger.sendCommand("Page.stopScreencast").catch(() => {});
       if (!held() && !guest.isDestroyed() && guest.debugger.isAttached()) guest.debugger.detach();
     }
     if (watches.get(guest.id) === watch) watches.delete(guest.id);
@@ -126,6 +127,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   guest.debugger.on("message", message);
   guest.debugger.once("detach", watch.end);
   guest.once("destroyed", watch.end);
+  guest.once("render-process-gone", watch.end);
   guest.on("did-navigate", navigated);
   const frame = next(watch);
   try {
