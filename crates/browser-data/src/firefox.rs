@@ -1,6 +1,10 @@
 //! Firefox: discovers profiles from `profiles.ini` and reads cookies, history and bookmarks.
 
+mod passwords;
+
 use std::path::{Path, PathBuf};
+
+pub(crate) use passwords::read as read_passwords;
 
 use crate::sqlite::{columns, open_copy};
 use crate::{
