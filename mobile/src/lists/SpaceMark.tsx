@@ -5,13 +5,12 @@ import Reanimated, { Extrapolation, interpolate, type SharedValue, useAnimatedSt
 import { SafeAreaView } from "react-native-safe-area-context";
 import { projectInitials } from "../../../app/shared/rows";
 import { type GLYPHS, iconOf } from "../../../app/shared/sidebar";
-import { ALL_SPACES, type Space } from "../../../app/shared/spaces";
+import type { Space } from "../../../app/shared/spaces";
 import {
   BarChart, Bell, Bolt, Bug, Chat, Code, ComposeEditSquare, Cursor, Desktop, Document, Folder, Globe, House, Key,
-  Lightbulb, Moon, Nodes, Phone, Pin, Plug, Plus, Sparkle, Stack, Star, Storage, Sun, Tag, Terminal, Tools, Tray, TrayFilled,
+  Lightbulb, Moon, Nodes, Phone, Pin, Plug, Plus, Sparkle, Stack, Star, Storage, Sun, Tag, Terminal, Tools,
 } from "../../../app/ui/src/icons";
 import { Camera, Images, Lock, MapPin, Mic } from "../../../app/ui/src/icons/browser";
-import { SpacesIcon } from "../../../app/ui/src/icons/sidebar";
 import { DialogButton } from "../Button";
 import { Glass, ToastLayer } from "../Glass";
 import { haptic } from "../haptics";
@@ -32,9 +31,8 @@ const SLOT_W = 38;
 const SLOT_GAP = 4;
 const SLOT_STEP = SLOT_W + SLOT_GAP;
 
-/** A space's badge, the desktop's SpaceMark: its picked image, its emoji, one of our icons or its initials on its colour. The Inbox's
- *  own icon is the tray (`filled` where it's the one showing); with no colour its icon stands bare, `bare` its size then. */
-export function SpaceMark({ space, size = 20, filled, bare = Math.round(size * 0.9) }: { space: Pick<Space, "name" | "icon" | "colour"> & { id?: string; mac?: string }; size?: number; filled?: boolean; bare?: number }) {
+/** A space's badge, the desktop's SpaceMark: its picked image, its emoji, one of our icons or its initials on its colour. */
+export function SpaceMark({ space, size = 20 }: { space: Pick<Space, "name" | "icon" | "colour"> & { id?: string; mac?: string }; size?: number }) {
   const icon = space.icon;
   const { kind, value } = iconOf(icon);
   const logo = useLogo(space.id !== undefined && kind === "image" ? { id: space.id, icon, mac: space.mac } : undefined);
@@ -48,10 +46,7 @@ export function SpaceMark({ space, size = 20, filled, bare = Math.round(size * 0
   }
   const tile = spaceTintColor(space);
   const rad = Math.round(size * 0.28);
-  const inbox = space.id === ALL_SPACES;
-  // All spaces' own is no space's to pick.
-  const Glyph = (kind === "glyph" ? (value === "Spaces" ? SpacesIcon : SPACE_GLYPHS[value as keyof typeof SPACE_GLYPHS]) : undefined) ?? (inbox ? (filled ? TrayFilled : Tray) : undefined);
-  if (Glyph && inbox && space.colour == null) return <Glyph width={bare} height={bare} color={color.foreground} />;
+  const Glyph = kind === "glyph" ? SPACE_GLYPHS[value as keyof typeof SPACE_GLYPHS] : undefined;
   if (Glyph) {
     const g = Math.round(size * 0.62);
     return (

@@ -1,15 +1,14 @@
 // Mobile Space & Folder mutations matching desktop app/ui/src/sidebar/spaces.ts.
 import { failure } from "../../../app/shared/session/run";
-import { ALL_SPACES, type AllSpaces, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../app/shared/spaces";
+import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { askText } from "../ask";
 import { forMac } from "../compose/state";
 import { haptic } from "../haptics";
 import { computers, type Listed, type ListedFolder, type ListedProject, type ListedSpace, show } from "../mac/mac";
 import { unanswered } from "../mac/pending";
-import { NOT_CONNECTED } from "../powers/powers";
 import { type Choice, say } from "./actions";
-import { activeSpace, allSpacesMacs, INBOX_SPACE, ownSpace } from "./ground";
+import { activeSpace } from "./ground";
 
 export type SpaceSheetReq =
   | { mode: "menu"; space: ListedSpace }
@@ -43,36 +42,13 @@ export async function addSpace(mac: string, space: Omit<Space, "id"> & { id?: st
   return id;
 }
 
-/** All spaces is one on the phone: changed on every computer shown, so none says otherwise. */
-export async function editSpace(mac: string, id: string, patch: Partial<Omit<AllSpaces, "id">>): Promise<boolean> {
+export function editSpace(mac: string, id: string, patch: Partial<Omit<Space, "id">>): Promise<boolean> {
   haptic.select();
-  if (id === ALL_SPACES) {
-    const macs = allSpacesMacs();
-    if (!macs.length) return (say(`Couldn't update space: ${NOT_CONNECTED}`), false);
-    return (await Promise.all(macs.map((each) => change(each, spaceCommands.edit(id, patch), "Couldn't update space")))).every(Boolean);
-  }
   return change(mac, spaceCommands.edit(id, patch), "Couldn't update space");
 }
 
-/** All spaces brought back and shown. */
-export function addAllSpaces() {
-  void editSpace("", ALL_SPACES, { off: false });
-  activeSpace.set(INBOX_SPACE);
-}
-/** All spaces taken away: nothing in it goes, and the last space shows. */
-export function removeAllSpaces() {
-  activeSpace.set(ownSpace());
-  void editSpace("", ALL_SPACES, { off: true });
-}
-
-/** Where new things from `space` go: All spaces holds nothing of its own, so the last of the user's own `spaces` shown, on a computer that's `on`. */
-export function ownHome(space: ListedSpace, spaces: readonly ListedSpace[], on: ReadonlySet<string>): ListedSpace {
-  if (space.id !== ALL_SPACES) return space;
-  const near = spaces.filter((each) => on.has(each.mac));
-  return near.find((each) => `${each.mac}:${each.id}` === ownSpace()) ?? near[0] ?? spaces[0] ?? space;
-}
 /** Whether `space` can be changed now. */
-export const reaches = (space: ListedSpace) => (space.id === ALL_SPACES ? allSpacesMacs().length > 0 : Boolean(computers.get()[space.mac]?.ready));
+export const reaches = (space: ListedSpace) => Boolean(computers.get()[space.mac]?.ready);
 
 /** A project's group closed (`on`) or open, in every window. */
 export function foldProject(project: ListedProject, on: boolean) {

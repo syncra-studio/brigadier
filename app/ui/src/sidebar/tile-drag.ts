@@ -71,13 +71,13 @@ type Lift<T> = { id: string; at: number; item?: T };
  * A dragged tile lifts out; the rest make room where it would land as the pointer moves, and a drop puts it there.
  * `type` is what its drag carries; `order` takes the new order, when it's new, with what was brought in. `bring` says
  * what else held comes in as a tile, `leaves` which leave their slot (`at` -1) off the tiles, `hold` hears what's
- * dragged and, at the end, null; `lead` children before the tiles stay put.
+ * dragged and, at the end, null.
  */
 export function useTileDrag<T extends { id: string }>(
   items: T[],
   type: string,
   order: (ids: string[], brought?: T) => void,
-  { bring, leaves, hold, lead = 0 }: { bring?: (types: readonly string[]) => Lift<T> | null; leaves?: (item: T) => boolean; hold?: (item: T | null) => void; lead?: number } = {},
+  { bring, leaves, hold }: { bring?: (types: readonly string[]) => Lift<T> | null; leaves?: (item: T) => boolean; hold?: (item: T | null) => void } = {},
 ) {
   const nav = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
@@ -129,7 +129,7 @@ export function useTileDrag<T extends { id: string }>(
     const over = all.findIndex((box) => box.height > 0 && x >= box.left - half && x < box.right + half && y >= box.top - half && y < box.bottom + half);
     // The slot under the pointer, one after the tiles being the end; off them all, where it was, or the end once back from off.
     const most = next.item ? items.length : items.length - 1;
-    const at = over >= 0 ? Math.min(Math.max(over - lead, 0), most) : next.at >= 0 ? next.at : most;
+    const at = over >= 0 ? Math.min(over, most) : next.at >= 0 ? next.at : most;
     liftTo({ ...next, at });
   };
 

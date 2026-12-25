@@ -7,8 +7,8 @@ import { StackActions, useIsFocused, useNavigation } from "@react-navigation/nat
 import { begun, listedIn, needsYou } from "../../../app/shared/rows";
 import { answering } from "../../../app/shared/cards-state";
 import { closed, deleteAsk, laidOver } from "../../../app/shared/session/actions";
-import { answeredRow } from "../../../app/shared/sidebar";
-import { ALL_SPACES } from "../../../app/shared/spaces";
+import { answeredRow, standsAt } from "../../../app/shared/sidebar";
+import { FIRST_SPACE } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat } from "../../../app/ui/src/icons";
@@ -30,10 +30,10 @@ import { color, opacity, space, touch } from "../theme";
 import { actionsOf, archived, archiveFilter, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone, restoreRows } from "./actions";
 import { useBegin } from "./begin";
 import { Folders } from "./Folders";
-import { activeSpace, SpaceGroundPager, useAllSpaces } from "./ground";
+import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Group, type LayoutParams, type Line, lineKey, type Section } from "./layout";
 import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
-import { ArchiveMenu, cardAnswered, ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
+import { ArchiveMenu, cardAnswered, ChatsGroupRow, FoldCell, FolderRow, liveOf, MoreRow, NewChatLine, onLive, openLiveTurn, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { SearchTrouble, useSearch } from "./search";
@@ -69,7 +69,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const all = useSyncExternalStore(computers.subscribe, computers.get);
   const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs, rows: saved } = useSessions(pc, all);
   const every = useSessions("all", all);
-  const allSpaces = useAllSpaces();
   const line = useStanding();
   const { trying, down } = standingOf(paired, pc);
   const standing = down ? (
@@ -112,6 +111,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [connected]);
   useEffect(() => pcs.forEach((each) => (actionsOf(each.pk).caught(all[each.pk]?.rows), pruneGone(each.pk, all[each.pk]?.rows))), [all, connected]);
 
+  const openTurn = useSyncExternalStore(onLive, openLiveTurn);
   const everyRow = useMemo(() => {
     const byMac = new Map<string, Listed[]>();
     for (const row of every.rows) {
@@ -129,11 +129,12 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         if (gone.has(`${pk}:${row.id}`)) continue; // Deleting: gone from the list at once, as Rust's row will be [D35].
         // A chat just started works from its first row, before its message is in Rust's log.
         const start = starts.get().get(row.id);
-        out.push(answeredRow(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row), cardAnswered));
+        // The open chat stands where its icon says, as its thread knows it before its Mac's row does.
+        out.push(standsAt(answeredRow(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row), cardAnswered), liveOf(row)));
       }
     }
     return out;
-  }, [every.rows, overlayRev]);
+  }, [every.rows, overlayRev, openTurn]);
   const rows = useMemo(() => (pc === "all" ? everyRow : everyRow.filter((row) => row.mac === pc)), [everyRow, pc]);
   const labelsByMac = useMemo(() => new Map(pcs.map((each) => [each.pk, labelsInUse(each.pk)])), [all, connected]);
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);
@@ -203,9 +204,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [navigation, bare]);
 
   const layoutParams: LayoutParams = useMemo(() => ({
-    pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, everyProjects: every.projects, spaces, all: allSpaces, folders: spaceFolders,
+    pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, everyProjects: every.projects, spaces, folders: spaceFolders,
     connectedSet, openLive: liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready,
-  }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, allSpaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready]);
+  }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready]);
 
   const meta = useMemo(() => buildSlides(layoutParams), [layoutParams]);
   const { projectOf, onTwo, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
@@ -287,7 +288,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     pagerRef.current?.scrollTo({ x: idx * width, animated: true });
   }, [slides, width, lastCrossed, targetSlide]);
 
-  const { homeOf, startNewInSpace, startChatIn, addProjectTo } = useBegin({ meta, rows, pcs, connectedSet, onNew, onChat, onAddProject: setAddProjectSpace });
+  const { startNewInSpace, startChatIn, addProjectTo } = useBegin({ meta, rows, pcs, connectedSet, onNew, onChat, onAddProject: setAddProjectSpace });
 
   const countsForSpace = useCallback((sp: ListedSpace) => {
     const key = `${sp.mac}:${sp.id}`;
@@ -402,11 +403,11 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   };
 
   const dockSpaces = useMemo(() => slides.map((s) => ({ key: s.key, space: s.space, attention: s.attention })), [slides]);
-  const primaryMac = (selectedSpace && homeOf(selectedSpace).mac) ?? pcs[0]?.pk ?? paired?.macs[0]?.pk;
+  const primaryMac = selectedSpace?.mac ?? pcs[0]?.pk ?? paired?.macs[0]?.pk;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.ground }}>
-      <SpaceGroundPager slides={slides.map((s) => (s.space.id === ALL_SPACES ? null : s.space))} progress={progress} />
+      <SpaceGroundPager slides={spaceList.length ? spaceList : [{ ...FIRST_SPACE, mac: "" }]} progress={progress} />
       {needle ? (
         renderSlideList(currentKey, selectedSpace)
       ) : (
@@ -480,7 +481,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       ) : null}
       <SpaceSheet
         req={spaceReq}
-        all={allSpaces}
         spaces={spaceList}
         projects={projects}
         counts={countsForSpace}

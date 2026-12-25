@@ -5,7 +5,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { newChat } from "../home/start";
 import { ChatCompose, ExternalLink, FolderOpen, Plus, StickyNote } from "../icons";
 import { SquarePlus } from "../icons/note";
-import { SpacesIcon } from "../icons/sidebar";
 import { Clock } from "../icons/source";
 import { newSchedule } from "../scheduled/route";
 import { openAddProject } from "../projects/store";
@@ -17,8 +16,8 @@ import { NewFolderItem } from "./folders";
 import { spaceHere } from "./here";
 import { LiveFolderItems } from "./live";
 import { type FootProps, FootSpaces } from "./foot-spaces";
-import { addAllSpaces, newFolder, useSpaces } from "./spaces";
-import { ALL_SPACES, type Space as UserSpace } from "../../../shared/spaces";
+import { newFolder } from "./spaces";
+import type { Space as UserSpace } from "../../../shared/spaces";
 
 /*
  * The sidebar's foot, one stationary row floating over the list's bottom: Keep awake and Usage on the left, the spaces
@@ -28,14 +27,13 @@ import { ALL_SPACES, type Space as UserSpace } from "../../../shared/spaces";
 
 /**
  * The foot's +: what you write first (a chat, a note, a window), then what makes the sidebar (a space, a project, a
- * folder, a live one); `space`: the user's own showing, none on All spaces, which holds no folder of its own.
+ * folder, a live one); `space`: the one showing.
  */
 function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: boolean; onNewSpace: () => void }) {
   const keys = (id: string) => <DropdownMenuShortcut>{keysOf(id)[0]}</DropdownMenuShortcut>;
   // A picked item keeps the focus it moved; only a dismissed menu hands it back to the +.
   const picked = useRef(false);
   const [open, setOpen] = useState(false);
-  const { all } = useSpaces();
   return (
     <DropdownMenu
       modal={false}
@@ -91,12 +89,6 @@ function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: bo
           <SquarePlus />
           New space
         </DropdownMenuItem>
-        {!all && (
-          <DropdownMenuItem onClick={addAllSpaces}>
-            <SpacesIcon />
-            All spaces
-          </DropdownMenuItem>
-        )}
         <DropdownMenuItem onClick={() => openAddProject("", space?.id)}>
           <FolderOpen />
           Add project…
@@ -116,7 +108,7 @@ function PlusMenu({ space, hidden, onNewSpace }: { space?: UserSpace; hidden: bo
 export function SidebarBottom({ onNewSpace, ...props }: FootProps & { onNewSpace: () => void }) {
   // The + is gone while a new space shows, its icon lit at the end in its place.
   const fresh = props.draft !== null && props.draft === props.current;
-  const space = props.spaces.find((each) => each.id === props.current && each.id !== ALL_SPACES)?.space;
+  const space = props.spaces.find((each) => each.id === props.current)?.space;
   const updates = useUpdates();
   const waiting = updates.app !== null || updates.tools.length > 0;
   return (

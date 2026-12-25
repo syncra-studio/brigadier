@@ -1,15 +1,14 @@
 // Mobile-friendly Space management sheets matching desktop space-menu.tsx, space-look.tsx & create-space.tsx:
-// Space Options (All spaces' too: New chat, New folder, Add project, Inbox or Projects view, Rename, Change icon & colour, Reorder, Delete),
+// Space Options (New chat, New folder, Add project, Inbox or Projects view, Rename, Change icon & colour, Reorder, Delete),
 // Look Editor, and Create Space.
 import { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PROJECT_ICONS } from "../../../app/shared/projects";
 import { deleteSpaceWords, deleteTarget, nextProjectTint } from "../../../app/shared/sidebar";
-import { ALL_SPACES, REMOVE_ALL_WORDS, type Space } from "../../../app/shared/spaces";
+import type { Space } from "../../../app/shared/spaces";
 import {
-  Check, ChevronLeft, ChevronRight, ComposeEditSquare, Folder, FolderPlus, Folders, Pencil, Sparkles, Trash, Tray, X,
+  Check, ChevronLeft, ChevronRight, ComposeEditSquare, Folder, FolderPlus, Folders, Pencil, Sparkles, Trash, Tray,
 } from "../../../app/ui/src/icons";
-import { SpacesIcon } from "../../../app/ui/src/icons/sidebar";
 import { askText } from "../ask";
 import { DialogButton } from "../Button";
 import { haptic } from "../haptics";
@@ -20,7 +19,7 @@ import { color, fontWeight, space as sp, touch } from "../theme";
 import { TAG_COLORS, tintOf } from "./ground";
 import { ProjectBadge } from "./rows";
 import { SPACE_GLYPHS, SpaceMark } from "./SpaceMark";
-import { addAllSpaces, addFolder, addSpace, deleteSpace, editSpace, orderSpaces, putProjectInSpace, removeAllSpaces, type SpaceSheetReq } from "./spaces";
+import { addFolder, addSpace, deleteSpace, editSpace, orderSpaces, putProjectInSpace, type SpaceSheetReq } from "./spaces";
 
 /** A space's two views, as the desktop's space menu has them. */
 const VIEWS = [
@@ -112,7 +111,6 @@ function LookEditor({
 
 export function SpaceSheet({
   req,
-  all,
   spaces,
   projects,
   counts,
@@ -121,8 +119,6 @@ export function SpaceSheet({
   onAddProject,
 }: {
   req: SpaceSheetReq | null;
-  /** All spaces; null once removed, when it can be brought back. */
-  all: ListedSpace | null;
   spaces: readonly ListedSpace[];
   projects: readonly ListedProject[];
   counts: (space: ListedSpace) => { projects: number; chats: number };
@@ -188,14 +184,6 @@ export function SpaceSheet({
       <Sheet title="New space" shut={shutting} onClose={close} pin footer={
         <DialogButton title="Create space" size="lg" disabled={!draftName.trim()} onPress={create} />
       }>
-        {all ? null : (
-          <Card>
-            <Pressable accessibilityRole="button" onPress={() => shutThen(addAllSpaces)} style={({ pressed }) => [st.row, pressed && st.pressed]}>
-              <SpacesIcon width={18} height={18} color={color.foreground} />
-              <Text style={st.rowText}>Add All spaces</Text>
-            </Pressable>
-          </Card>
-        )}
         <Input label="Space name" value={draftName} onChange={setDraftName} autoFocus returnKeyType="done" onSubmitEditing={create} />
         <LookEditor
           space={draft}
@@ -226,11 +214,10 @@ export function SpaceSheet({
     );
   }
 
-  const isAll = req.space.id === ALL_SPACES;
-  const live = (isAll ? all : undefined) ?? spaces.find((s) => s.mac === req.space.mac && s.id === req.space.id) ?? req.space;
+  const live = spaces.find((s) => s.mac === req.space.mac && s.id === req.space.id) ?? req.space;
   const sameMacSpaces = spaces.filter((s) => s.mac === live.mac);
   const idx = sameMacSpaces.findIndex((s) => s.id === live.id);
-  const only = isAll || sameMacSpaces.length <= 1;
+  const only = sameMacSpaces.length <= 1;
   const view = innerMode ?? req.mode;
 
   const moveSpace = (dir: -1 | 1) => {
@@ -253,12 +240,6 @@ export function SpaceSheet({
     ]);
   };
 
-  const confirmRemoveAll = () =>
-    Alert.alert(REMOVE_ALL_WORDS.title, REMOVE_ALL_WORDS.description, [
-      { text: "Cancel", style: "cancel" },
-      { text: REMOVE_ALL_WORDS.confirm, onPress: () => shutThen(removeAllSpaces) },
-    ]);
-
   return (
     <Sheet title={view === "look" ? "Icon & colour" : live.name} shut={shutting} onClose={close}>
       {view === "look" ? (
@@ -270,10 +251,10 @@ export function SpaceSheet({
               <ComposeEditSquare width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>New chat</Text>
             </Pressable>
-            {isAll ? null : <Pressable accessibilityRole="button" onPress={() => shutThen(() => void askText("New folder", "", { confirm: "Create" }).then((name) => name?.trim() && void addFolder(live.mac, name, { space: live.id, project: null, parent: null, place: Date.now() })))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
+            <Pressable accessibilityRole="button" onPress={() => shutThen(() => void askText("New folder", "", { confirm: "Create" }).then((name) => name?.trim() && void addFolder(live.mac, name, { space: live.id, project: null, parent: null, place: Date.now() })))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <Folder width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>New folder</Text>
-            </Pressable>}
+            </Pressable>
             <Pressable accessibilityRole="button" onPress={() => shutThen(() => onAddProject(live))} style={({ pressed }) => [st.row, pressed && st.pressed]}>
               <FolderPlus width={18} height={18} color={color.foreground} />
               <Text style={st.rowText}>Add a project…</Text>
@@ -317,14 +298,6 @@ export function SpaceSheet({
             ) : null}
           </Card>
 
-          {isAll ? (
-            <Card>
-              <Pressable accessibilityRole="button" onPress={confirmRemoveAll} style={({ pressed }) => [st.row, pressed && st.pressed]}>
-                <X width={18} height={18} color={color.foreground} />
-                <Text style={st.rowText}>Remove All spaces…</Text>
-              </Pressable>
-            </Card>
-          ) : null}
           {!only ? (
             <Card>
               <Pressable accessibilityRole="button" onPress={confirmDelete} style={({ pressed }) => [st.row, pressed && st.pressed]}>

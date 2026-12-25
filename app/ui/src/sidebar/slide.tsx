@@ -10,7 +10,6 @@ import { AddStrip } from "../projects/next-space";
 import type { Project } from "../projects/projects";
 import { openAddProject } from "../projects/store";
 import { lay as layOut, type Lay as SharedLay, type Pinned as SharedPinned, SECTIONS, visible } from "../../../shared/sidebar";
-import { ALL_SPACES } from "../../../shared/spaces";
 import { type DropZone, FOLDER_DRAG, PROJECT_DRAG, useDragEnd } from "./drop";
 import { type FolderEntry, FolderItem, type LevelProps } from "./folders";
 import { SessionPullsFolder } from "./live";
@@ -18,7 +17,7 @@ import { Groups, LaidGroup, NewChatRow } from "./groups";
 import { ROW_DRAG, SessionRowItem } from "./row";
 import { nameOf, SectionHead, SectionLabel, type Space, UnpinAll, useFold } from "./space";
 import { SpaceContextMenu, SpacesHint } from "./space-menu";
-import { type Spaces, useSpaces } from "./spaces";
+import type { Spaces } from "./spaces";
 import type { SessionRow } from "./words";
 
 /*
@@ -26,7 +25,7 @@ import type { SessionRow } from "./words";
  * kept); Pinned, its pinned chats, whole projects and folders; then the rest of its chats as its view has them: the Projects
  * view under its Projects header, its folders, Chats and each project a group; the Inbox view its folders, then by what
  * needs you, works and is quiet (Recents). Snoozed comes last, at the foot while the list is short. Each header folds
- * what's under it, per space. All spaces has the same, of every space together.
+ * what's under it, per space.
  */
 
 export type Pinned = SharedPinned<SessionRow, Project>;
@@ -34,24 +33,10 @@ export type Lay = SharedLay<SessionRow, Project>;
 
 /** A slide's sorted parts and its keyboard order, top to bottom as drawn (shared/sidebar.ts): a kept live folder's chats first, as they're drawn. */
 export const lay = (each: Space, active: string | null, more: string[], seen: Spaces): Lay => {
-  const laid = each.id === ALL_SPACES ? layAll(each, active, more, seen) : layOut(each, active, more, seen);
+  const laid = layOut(each, active, more, seen);
   const live = new Set(visible(laid.folders.filter((entry) => entry.folder.live), active));
   return live.size > 0 ? { ...laid, order: [...live, ...laid.order.filter((row) => !live.has(row))] } : laid;
 };
-
-/** All spaces': its folders space by space, and the keyboard's order to match. */
-function layAll(each: Space, active: string | null, more: string[], seen: Spaces): Lay {
-  const laid = layOut(each, active, more, seen);
-  const folders = seen.list.flatMap((space) => laid.folders.filter((entry) => entry.folder.space === space.id));
-  const inFolders = visible(laid.folders, active);
-  const at = laid.order.indexOf(inFolders[0]!);
-  return { ...laid, folders, order: at < 0 ? laid.order : laid.order.toSpliced(at, inFolders.length, ...visible(folders, active)) };
-}
-
-/** Folders by the space they're in, one list each: a space's own is one, All spaces' one per space. */
-const bySpace = (entries: FolderEntry[]) => [...Map.groupBy(entries, (entry) => entry.folder.space)];
-
-const folderList = (entries: FolderEntry[], level: Omit<LevelProps, "project" | "zone">) => entries.map((entry) => <FolderItem key={entry.folder.id} entry={entry} depth={0} {...level} />);
 
 export const Slide = memo(function Slide({
   each,
@@ -125,8 +110,8 @@ export const Slide = memo(function Slide({
         ) : (
           <>
             <NewChatRow space={each.id} />
-            <SpacesHint only={only && each.id !== ALL_SPACES} name={nameOf(each)} />
-            {each.id !== ALL_SPACES && <SessionPullsFolder space={each.id} here={here} />}
+            <SpacesHint only={only} name={nameOf(each)} />
+            <SessionPullsFolder space={each.id} here={here} />
             <FolderLists name="folders:live" entries={folders.filter((entry) => entry.folder.live)} level={level} />
             <PinnedPart here={here} pinned={pinned} {...level} />
             {projectsView && (
@@ -144,7 +129,7 @@ export const Slide = memo(function Slide({
             <Groups groups={restFolded ? [] : groups} {...level} under={(project) => <AddStrip project={project} />}>
               {sections.map(([title, items]) => items.length > 0 && (
                 <section key={title}>
-                  {title === SECTIONS.quiet ? <SectionHead label="Recents" open={!recentsFolded} count={items.length} onFold={foldRecents} /> : <SectionLabel>{title}</SectionLabel>}
+                  {title === SECTIONS.quiet ? <SectionHead label={title} open={!recentsFolded} count={items.length} onFold={foldRecents} /> : <SectionLabel>{title}</SectionLabel>}
                   {!(title === SECTIONS.quiet && recentsFolded) && (
                     <ul {...drop(title, items, false)} className="sidebar-drop flex flex-col gap-px">
                       {items.map((item) => row(item, true))}
@@ -167,13 +152,15 @@ export const Slide = memo(function Slide({
   );
 });
 
-/** Folders at a space's top, each space's a list of its own: only its own move in it. */
+/** Folders at a space's top. */
 const FolderLists = ({ name, entries, level }: { name: string; entries: FolderEntry[]; level: Omit<LevelProps, "project" | "zone"> }) =>
-  bySpace(entries).map(([space, own]) => (
-    <ul key={space} {...level.drop(`${name}:${space}`, [], false, () => true, { parent: null, entries: own, space })} className="sidebar-drop flex shrink-0 flex-col gap-px">
-      {folderList(own, { ...level, space })}
+  entries.length > 0 && (
+    <ul {...level.drop(name, [], false, () => true, { parent: null, entries, space: level.space })} className="sidebar-drop flex shrink-0 flex-col gap-px">
+      {entries.map((entry) => (
+        <FolderItem key={entry.folder.id} entry={entry} depth={0} {...level} />
+      ))}
     </ul>
-  ));
+  );
 
 /** Whether a chat, project or folder is held now, which the pinned take. */
 function useHolding(here: boolean) {
@@ -198,8 +185,6 @@ function PinnedPart({ here, pinned, ...level }: Omit<LevelProps, "project" | "zo
   const holding = useHolding(here);
   const count = pinned.length;
   const open = !folded || count === 0;
-  // On All spaces each is drawn as in the space it's in.
-  const { ofProject } = useSpaces();
   return (
     <>
       {(count > 0 || holding) && <SectionHead label="Pinned" open={open} count={count} onFold={fold} menu={<UnpinAll pinned={pinned} />} />}
@@ -214,9 +199,9 @@ function PinnedPart({ here, pinned, ...level }: Omit<LevelProps, "project" | "zo
             "row" in item ? (
               row(item.row, true)
             ) : "group" in item ? (
-              <LaidGroup key={item.id} laid={item.group} className={cx("not-first:mt-2", !("group" in (pinned[at + 1] ?? item)) && "mb-2")} {...level} space={ofProject(item.group.project!)} />
+              <LaidGroup key={item.id} laid={item.group} className={cx("not-first:mt-2", !("group" in (pinned[at + 1] ?? item)) && "mb-2")} {...level} />
             ) : (
-              <FolderItem key={item.id} entry={item.folder} depth={0} {...level} space={item.folder.folder.space} />
+              <FolderItem key={item.id} entry={item.folder} depth={0} {...level} />
             ),
           )}
         </ul>

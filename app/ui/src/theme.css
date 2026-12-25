@@ -2445,10 +2445,6 @@
   &[data-sliding] {
     mask-image: linear-gradient(to right, transparent, black calc(var(--spacing) * 4), black calc(100% - var(--spacing) * 4), transparent);
   }
-  /* A pull at All spaces' edge shows the ring there, not the space beyond, till it goes. */
-  &[data-pulled] > * > :not([data-space-active]) {
-    opacity: 0;
-  }
 }
 /* What letting go does, in a chip above what's dragged (sidebar/held.tsx); the pointer's x and its top come as data-x/y. */
 @utility sidebar-held {
@@ -2578,20 +2574,6 @@
   &[aria-pressed="true"] > :first-child {
     opacity: 1;
     filter: none;
-  }
-  /* All spaces: its four dots bare, coloured as the usage button and +, a touch apart so they read as four. */
-  & > [data-all] {
-    width: 16px;
-    height: 16px;
-    color: var(--color-strip-foreground);
-    opacity: 1;
-    filter: none;
-    & circle {
-      r: 3.5px;
-    }
-  }
-  &:is(:hover, [aria-pressed="true"]) > [data-all] {
-    color: var(--color-foreground);
   }
   &:hover {
     background-color: var(--color-fill);
@@ -2780,7 +2762,7 @@
     pointer-events: none;
   }
 }
-/* Soft edge shadow/glow that builds as you pull past the last space, or in or out of All spaces (sidebar/swipe.ts): at the right, or data-side=start the left. */
+/* Soft edge shadow/glow that builds as you pull past the last space (sidebar/swipe.ts), at the right. */
 @utility sidebar-new-edge {
   position: absolute;
   inset-block: 0;
@@ -2792,14 +2774,9 @@
   background-image:
     radial-gradient(ellipse 90% 28% at 100% 50%, color-mix(in srgb, var(--color-primary) 14%, transparent) 0%, transparent 100%),
     radial-gradient(ellipse 100% 48% at 100% 50%, color-mix(in srgb, var(--color-ground) 45%, transparent) 0%, color-mix(in srgb, var(--color-ground) 18%, transparent) 50%, transparent 100%);
-  &[data-side="start"] {
-    inset-inline: 0 auto;
-    scale: -1 1;
-  }
 }
 /* The white + circle centred on the sidebar's right edge while pulling past the last space (sidebar/swipe.ts):
-   starts as an outline arc and fills to a solid white disc at 23.5 pt damped pull (data-armed). In or out of All
-   spaces (data-gate) it has the mark of the space it goes to; data-side=start puts it on the left edge. */
+   starts as an outline arc and fills to a solid white disc at 23.5 pt damped pull (data-armed). */
 @utility sidebar-new-band {
   position: absolute;
   inset-inline-end: -14px;
@@ -2814,21 +2791,6 @@
   transform: translate(0, -50%);
   pointer-events: none;
   will-change: transform, opacity;
-  &[data-side="start"] {
-    inset-inline: -14px auto;
-  }
-  & .sidebar-new-mark {
-    position: absolute;
-    display: none;
-  }
-  &[data-gate] {
-    & .sidebar-new-mark {
-      display: flex;
-    }
-    & .sidebar-new-cross {
-      display: none;
-    }
-  }
   & .sidebar-new-svg {
     width: 28px;
     height: 28px;

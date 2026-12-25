@@ -24,7 +24,7 @@ export { closeSheets };
 import { allTabs, HOME, selectTab, type Tab, tabsRead } from "../shell/tab-store";
 import { keysOf, pressShortcut } from "../shortcuts";
 import { goSpace, setSpaceHere } from "../sidebar/here";
-import { shownSpace } from "../sidebar/active";
+import { activeSpace } from "../sidebar/active";
 import { LiveIcon } from "../sidebar/live";
 import { openPrInPeek } from "../sidebar/live-pulls-filter";
 import { openAppPage, PageChip } from "../sidebar/pins";
@@ -70,7 +70,7 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
   useBrowserPages();
   const projectOf = new Map(projects.map((each) => [each.id, each]));
   const rowOf = new Map(rows.map((each) => [each.id, each]));
-  const here = shownSpace();
+  const here = activeSpace();
 
   const openFolder = (folder: (typeof spaces.folders)[number]) => {
     // Its space, with it and the folders it's in open, as its tile opens it.
@@ -114,10 +114,10 @@ export function usePlaces(rows: SessionRow[], projects: Project[], front: Projec
 
   return [
     ...APP_PAGES.map(({ page, label }) => ({ id: `page:${page}`, title: label, icon: <PageChip page={page} />, keys: keysOf(page)?.[0], place: "Page", run: () => openAppPage(page) })),
-    ...[...(spaces.all ? [spaces.all] : []), ...spaces.list]
+    ...spaces.list
       .filter((each) => each.id !== here)
       .map((each) => ({ id: `space:${each.id}`, title: each.name, also: "switch to space go", icon: <SpaceMark space={each} />, place: "Space", run: () => goSpace(each.id) })),
-    ...[...(spaces.all ? [spaces.all] : []), ...spaces.list].map((each) => ({ id: `space-settings:${each.id}`, title: `${each.name} settings`, also: "space theme icon view projects", icon: <SpaceMark space={each} />, place: "Space", typed: true, run: () => openSpace(each.id) })),
+    ...spaces.list.map((each) => ({ id: `space-settings:${each.id}`, title: `${each.name} settings`, also: "space theme icon view projects", icon: <SpaceMark space={each} />, place: "Space", typed: true, run: () => openSpace(each.id) })),
     // The project in front first, as its settings are listed with nothing typed.
     ...projects
       .toSorted((a, b) => Number(b === front) - Number(a === front))

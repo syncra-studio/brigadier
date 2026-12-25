@@ -24,8 +24,8 @@ import { Pins, usePins } from "./pins";
 import { SessionRowItem } from "./row";
 import { type Lay, lay, Slide } from "./slide";
 import { finished, type Space, TopPill } from "./space";
-import { spaceGround, SpaceMark } from "./space-mark";
-import { DeleteSpaceAsk, RemoveAllSpacesAsk } from "./space-menu";
+import { spaceGround } from "./space-mark";
+import { DeleteSpaceAsk } from "./space-menu";
 import { draftPicks, draftSpace, keepDraft, newFolder, newSpace, putChat, putProject, type Spaces, useSpaces } from "./spaces";
 import { glideSoon, press, SPRINGS } from "./motion";
 import { useSpaceSwipe } from "./swipe";
@@ -33,12 +33,11 @@ import { useWalk } from "./walk";
 import { sameSidebarRow, type SessionRow } from "./words";
 import { panel } from "../settings-panel/store";
 import { useWarmProjects } from "../projects/adding";
-import { allSlide, nextProjectTint, spaceSlides } from "../../../shared/sidebar";
-import { ALL_SPACES } from "../../../shared/spaces";
+import { nextProjectTint, spaceSlides } from "../../../shared/sidebar";
 
 /*
  * The app's sidebar (oRRjI, fn0j4): the top pill, the favorites, then one slide for each of the user's spaces
- * (slide.tsx), All spaces first with everything of theirs together. Every other is walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, an icon
+ * (slide.tsx), each walled: its own projects, folders and chats. The foot has Settings, Keep awake, Usage, an icon
  * per space and + (bottom.tsx). Two fingers across the list, ⌃1–9 or an icon change the space; its colour tints the window (frame-ground). Pins and spaces are Rust's;
  * the space showing, width and fold are this window's.
  */
@@ -147,7 +146,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     () => rows?.filter((row) => !(row as { worker?: unknown }).worker && !(row as { noteChat?: boolean }).noteChat && !(row.project && leaving.has(row.project))),
     [rows, leaving],
   );
-  const { live: shown } = useArchiveSplit(useShown(sessions));
+  const { live: shown } = useArchiveSplit(useShown(sessions, active));
   const pickedList = usePicked();
   const picks = useMemo<ReadonlySet<string>>(() => (pickedList.length ? new Set(pickedList.map((each) => each.id)) : NO_PICKS), [pickedList]);
   const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
@@ -155,7 +154,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const draft = draftSpace.use();
   const settings = panel.use().views.length > 0 && !draft;
   const more = expanded.use();
-  // All spaces while it's on, then the user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
+  // The user's spaces (a new one last till it's kept), each with its projects in the sidebar and its chats.
   // A schedule's run is the Scheduled page's, unless pinned or put in a folder; the phone, with no such page, lists it.
   // A favorite chat lives in the grid alone, leaving its list (the phone still lists it).
   const pins = usePins();
@@ -163,13 +162,10 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     const listed = projects.filter((project) => !leaving.has(project.id));
     const favorites = new Set(pins.flatMap((pin) => (pin.kind === "session" ? [pin.session] : [])));
     const own = (shown ?? NO_ROWS).filter((row) => !favorites.has(row.id) && (!row.schedule || row.pinned || seen.within(row)));
-    const each = spaceSlides(draft ? [...seen.list, draft] : seen.list, own, listed, seen);
-    return seen.all ? [allSlide(seen.all, own, listed, seen.within), ...each] : each;
+    return spaceSlides(draft ? [...seen.list, draft] : seen.list, own, listed, seen);
   }, [shown, projects, leaving, seen, draft, pins]);
   const spaceAt = Math.max(slides.findIndex((each) => each.id === space), 0);
   const current = slides[spaceAt]!;
-  // What a pull past All spaces' edge goes to: the first space from it, else it.
-  const beyond = (space === ALL_SPACES ? slides[1] : slides[0])?.space;
   // ⌘K lists projects not added yet: looked for as the app starts.
   useWarmProjects();
   // Left untouched, a new space goes as soon as another shows.
@@ -204,7 +200,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     layCache.current = next;
     return { laid: out, slideActives: actives };
   }, [slides, active, more, listedSeen]);
-  const only = slides.filter((slide) => slide.id !== ALL_SPACES).length === 1;
+  const only = slides.length === 1;
   const { order } = laid[spaceAt]!;
   const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
   useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
@@ -373,10 +369,9 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
   const zone = useDropZones(current.rows);
   // A new space is kept by what's moved into it.
   const into = (to: string) => (to === draft?.id ? keepDraft() : Promise.resolve(true));
-  // All spaces holds everything already.
   const moveProject = (id: string, to: string) => {
     const project = projectOf.get(id);
-    if (project && to !== ALL_SPACES && seen.ofProject(project) !== to) void into(to).then((kept) => kept && putProject(project, to));
+    if (project && seen.ofProject(project) !== to) void into(to).then((kept) => kept && putProject(project, to));
   };
   return (
     <SidebarPanel
@@ -427,7 +422,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
                   <circle cx="14" cy="14" r="12.25" className="sidebar-new-arc" />
                   <path d="M14 9.5v9M9.5 14h9" className="sidebar-new-cross" />
                 </svg>
-                {beyond && <span className="sidebar-new-mark"><SpaceMark space={beyond} size="size-3.5" /></span>}
               </div>
             </div>
           </div>
@@ -442,7 +436,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
               const held = shown?.find((each) => each.id === id);
               if (!held) return undefined;
               const from = seen.ofRow(held);
-              if (to && to !== ALL_SPACES && !held.project && to !== from) void into(to).then((kept) => kept && putChat(held, to));
+              if (to && !held.project && to !== from) void into(to).then((kept) => kept && putChat(held, to));
               return { at: from, loose: !held.project };
             }}
             onProject={moveProject}
@@ -466,7 +460,6 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
           return { projects: slide?.projects?.length ?? 0, chats: slide?.rows.filter((each) => !each.project).length ?? 0 };
         }}
       />
-      <RemoveAllSpacesAsk />
       <LivePullsEditor />
       <RenameDialog row={renaming} onClose={() => setRenaming(null)} onRename={(title, branch) => renaming && rename(renaming, title, branch)} />
     </SidebarPanel>

@@ -4,12 +4,10 @@ import { useDaemon, view } from "../daemon";
 import { ChevronDown } from "../icons";
 import { newSession } from "../home/start";
 import { ProjectSources } from "../onboarding/projects";
-import { shownSpace } from "../sidebar/active";
 import { setSpaceHere } from "../sidebar/here";
 import { draftSpace, keepDraft, putProject, useSpaces } from "../sidebar/spaces";
 import { landing } from "./adding";
 import { addSheet, daemonSource, showProject } from "./store";
-import { ALL_SPACES } from "../../../shared/spaces";
 
 /*
  * Add project (owner, 13 Dec): a sheet over the window with onboarding's sources in it, This Mac, the GitHub accounts and
@@ -62,7 +60,7 @@ function Inside({ space, name, path }: { space: string; name: string; path: stri
     // Rust puts a new project in the first space; each goes where the sheet was opened.
     for (const id of ids) void putProject({ id, name: view.projects?.find((each) => each.id === id)?.name ?? "the project" }, space);
     close();
-    if (shownSpace() !== ALL_SPACES) setSpaceHere(space);
+    setSpaceHere(space);
     if (!ids[0]) return;
     landing.set({ id: ids[0] });
     newSession(ids[0]);

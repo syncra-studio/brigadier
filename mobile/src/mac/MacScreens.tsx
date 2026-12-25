@@ -5,9 +5,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore }
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
+import { FIRST_SPACE } from "../../../app/shared/spaces";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
 import { Archive, ChevronDown } from "../../../app/ui/src/icons";
-import { activeSpace, allSpacesMacs, INBOX_SPACE, useAllSpaces, useInboxLook } from "../lists/ground";
+import { activeSpace } from "../lists/ground";
 import { ActionToasts, SpaceMark } from "../lists/SpaceMark";
 import { spaceSheetAsk } from "../lists/spaces";
 import { Sessions } from "../lists/Sessions";
@@ -205,7 +206,6 @@ function ListTitle({ named }: { named: string }) {
   const { width } = useWindowDimensions();
   const spaceKey = useSyncExternalStore(activeSpace.subscribe, activeSpace.get);
   const picked = useSyncExternalStore(computers.subscribe, () => {
-    if (spaceKey === INBOX_SPACE) return null;
     const at = spaceKey.indexOf(":");
     if (at <= 0) return null;
     const [mk, sid] = [spaceKey.slice(0, at), spaceKey.slice(at + 1)];
@@ -213,21 +213,13 @@ function ListTitle({ named }: { named: string }) {
     return list.find((s) => s.id === sid) ?? null;
   });
   const computerCount = useSyncExternalStore(computers.subscribe, () => Object.keys(computers.get()).length);
-  const all = useAllSpaces();
-  const canChangeAll = useSyncExternalStore(computers.subscribe, () => allSpacesMacs().length > 0);
-  const resolved = spaceKey === INBOX_SPACE
-    ? (canChangeAll ? all : null)
-    : (() => {
-        const at = spaceKey.indexOf(":");
-        if (at <= 0) return null;
-        const [mk, sid] = [spaceKey.slice(0, at), spaceKey.slice(at + 1)];
-        const base = picked ?? (sid === "main" ? { id: "main", name: "Default", colour: 4, intensity: 100 } : null);
-        return base ? { ...base, mac: mk } : null;
-      })();
-  const inbox = useInboxLook();
-  const label = (resolved ?? inbox).name;
+  const at = spaceKey.indexOf(":");
+  const base = picked ?? (spaceKey.slice(at + 1) === "main" ? FIRST_SPACE : null);
+  const resolved = at > 0 && base ? { ...base, mac: spaceKey.slice(0, at) } : null;
+  const look = resolved ?? FIRST_SPACE;
+  const label = look.name;
   const showComputer = computerCount > 1 && named && named !== label;
-  // Keep a single stable <Pressable><Glass> tree so switching Inbox <-> Space never unmounts or rebuilds iOS Liquid Glass.
+  // Keep a single stable <Pressable><Glass> tree so switching spaces never unmounts or rebuilds iOS Liquid Glass.
   return (
     <Pressable
       accessibilityRole={resolved ? "button" : "header"}
@@ -237,7 +229,7 @@ function ListTitle({ named }: { named: string }) {
       style={({ pressed }) => pressed && resolved && { opacity: 0.8 }}
     >
       <Glass interactive style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", alignItems: "center", gap: space(2) }}>
-        <SpaceMark space={resolved ?? inbox} size={18} filled bare={15} />
+        <SpaceMark space={look} size={18} />
         <Text accessibilityRole="header" style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>
           {showComputer ? `${label} · ${named}` : label}
         </Text>

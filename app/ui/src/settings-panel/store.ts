@@ -1,9 +1,8 @@
 import { showToast } from "../components/toast";
 import { errorText, store } from "../onboarding/api";
-import { shownSpace, spaceOf } from "../sidebar/active";
+import { spaceOf } from "../sidebar/active";
 import { setSpaceHere } from "../sidebar/here";
 import { cancelDraft, draftSpace } from "../sidebar/spaces";
-import { ALL_SPACES } from "../../../shared/spaces";
 
 /*
  * Space and project settings, one panel beside the sidebar: a space's page, a project's over the space it was opened
@@ -27,10 +26,10 @@ export function openSpace(id: string, field?: string, back = false): void {
   show([{ kind: "space", id }], back, field);
 }
 
-/** A project's settings, at `field`, over its space's: All spaces' while that shows. */
+/** A project's settings, at `field`, over its space's. */
 export function openProject(id: string, field?: string): void {
   if (draftSpace.get()) cancelDraft();
-  const space = shownSpace() === ALL_SPACES ? ALL_SPACES : spaceOf(id);
+  const space = spaceOf(id);
   if (space) setSpaceHere(space);
   show([...panel.get().views.filter((each) => each.id === space), { kind: "project", id }], false, field);
 }
@@ -54,7 +53,6 @@ export function follow(space: string, home: string | undefined): void {
 
 /** The project shown went to another space: the one under it follows. */
 export function movedTo(space: string): void {
-  if (shownSpace() === ALL_SPACES) return;
   setSpaceHere(space);
   panel.set({ ...panel.get(), views: panel.get().views.map((each) => (each.kind === "space" ? { ...each, id: space } : each)) });
 }

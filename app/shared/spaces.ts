@@ -30,6 +30,9 @@ export type Space = {
   hidden_live?: Live["kind"][];
 };
 
+/** The first run's space as Rust makes it (core's `main_space`), standing in until a computer's own are known. */
+export const FIRST_SPACE: Space = { id: "main", name: "Default", icon: "emoji:🏠" };
+
 /**
  * A folder of chats. `project`: the one project whose chats it takes, null: any of its space's. `parent`: the folder it
  * is inside, null at the top of its space. `place` sorts it among the folders and chats beside it (a key as a row's
@@ -86,7 +89,7 @@ export const newFolderId = () => fresh("f");
 /**
  * `run [...]`, each answering `{ ok, rev }` after the push:
  *   ["space", "add", <Space json>, <project id>...]   made, those projects moved in
- *   ["space", "edit", id, <partial Space json>]          All spaces' look too, by its id; `off` takes it away or brings it back
+ *   ["space", "edit", id, <partial Space json>]
  *   ["space", "order", id...]                 ["space", "delete", id]
  *   ["space", "icon", id]                     its picked image, for the phone: `{ ok, icon: { kind, data } | null }`
  *   ["space", "put", <space id>, "project" | "chat", id]     a project, or a loose chat, into a space
@@ -96,33 +99,25 @@ export const newFolderId = () => fresh("f");
  *   ["folder", "edit", id, <{ name?, open? } json>]          ["folder", "move", id, <FolderSpot json>]
  *   ["folder", "delete", id]
  *   ["folder", "put", <folder id> | "--out", <chat id>...]   chats into a folder, or out to its level's list
- *   ["folder", "pulls", <folder or space id, ALL_SPACES too>, "filter", <PullFilter>] | [.., "drafts", "on" | "off"]
+ *   ["folder", "pulls", <folder or space id>, "filter", <PullFilter>] | [.., "drafts", "on" | "off"]
  *     | [.., "dismiss", <ref>, "--head"?, "--failed"?, "--conflicts"?, "--unresolved"?] | [.., "restore", <ref> | "all"]
  * A chat's order beside its neighbours stays `place` (sessions' own). A new loose chat says where it starts with
  * `start … --space <id>`; without it, or with a space that's gone, it's the first space's.
  */
-/** All spaces, every space's projects and chats together: its id, never a space's. Things always go in a space of the user's. */
-export const ALL_SPACES = "all";
-/** Its look and view, kept as a space's; `off`: the user took it away, and nothing of it shows till they bring it back. */
-export type AllSpaces = Space & { off?: boolean };
-/** Remove All spaces' ask: nothing in it goes. */
-export const REMOVE_ALL_WORDS = { title: "Remove All spaces?", description: "Your spaces, projects and chats all stay. You can add All spaces back from + at the bottom.", confirm: "Remove" };
 
-/** What the app holds of them, as the list frames carry it. `inbox`: All spaces, called the Inbox once; none from an older daemon. */
+/** What the app holds of them, as the list frames carry it. */
 export type SpacesHeld = {
   spaces: Space[];
-  inbox?: AllSpaces;
   folders: Folder[];
-  /** By the kept folder's id, or its space's (ALL_SPACES too) for the one that shows by itself; none kept is the default. */
+  /** By the kept folder's id, or its space's for the one that shows by itself; none kept is the default. */
   pullPrefs?: Record<string, PullFolderPrefs>;
 };
 
-/** A list frame's `spaces`, `inbox`, `folders` and `pull_prefs` are each whole whenever one changed, the first frame's always. */
+/** A list frame's `spaces`, `folders` and `pull_prefs` are each whole whenever one changed, the first frame's always. */
 export function applySpacesFrame(frame: Record<string, any>, held: SpacesHeld): SpacesHeld {
-  if (!frame.spaces && !frame.inbox && !frame.folders && !frame.pull_prefs) return held;
+  if (!frame.spaces && !frame.folders && !frame.pull_prefs) return held;
   return {
     spaces: (frame.spaces as Space[] | undefined) ?? held.spaces,
-    inbox: (frame.inbox as AllSpaces | undefined) ?? held.inbox,
     folders: (frame.folders as Folder[] | undefined) ?? held.folders,
     pullPrefs: (frame.pull_prefs as SpacesHeld["pullPrefs"]) ?? held.pullPrefs,
   };
@@ -131,7 +126,6 @@ export function applySpacesFrame(frame: Record<string, any>, held: SpacesHeld): 
 /** One change Rust hasn't answered yet, as each app guesses it; Rust alone decides what is where. */
 export type SpaceChange = {
   spaces?: (list: Space[]) => Space[];
-  all?: Partial<AllSpaces>;
   folders?: (list: Folder[]) => Folder[];
   /** A project's or a loose chat's space, by its id. */
   at?: Record<string, string>;
@@ -147,11 +141,10 @@ export type SpaceCommand = [args: string[], what: SpaceChange];
 
 /** `held` with the unanswered `changes` on top, in the order made: one refused goes alone, and the others stand. */
 export function pendingSpaces(held: SpacesHeld, changes: readonly SpaceChange[]) {
-  let { spaces, inbox, folders, pullPrefs } = held;
+  let { spaces, folders, pullPrefs } = held;
   const at: Record<string, string> = {}, moved: Record<string, string> = {}, folded: Record<string, boolean> = {}, within: Record<string, string | null> = {};
   for (const each of changes) {
     if (each.spaces) spaces = each.spaces(spaces);
-    if (each.all && inbox) inbox = { ...inbox, ...each.all };
     if (each.folders) folders = each.folders(folders);
     if (each.pulls) pullPrefs = each.pulls(pullPrefs ?? {});
     Object.assign(at, each.at);
@@ -159,7 +152,7 @@ export function pendingSpaces(held: SpacesHeld, changes: readonly SpaceChange[])
     Object.assign(folded, each.folded);
     Object.assign(within, each.within);
   }
-  return { spaces, inbox, folders, pullPrefs, at, moved, folded, within };
+  return { spaces, folders, pullPrefs, at, moved, folded, within };
 }
 
 const intoFolder = (ids: string[], folder: string | null) => Object.fromEntries(ids.map((id) => [id, folder]));
@@ -169,7 +162,7 @@ const folderAs = (id: string, part: Partial<Folder>): SpaceChange => ({ folders:
 export const spaceCommands = {
   /** Made with the projects `picks` moved in. */
   add: (space: Space, picks: string[]): SpaceCommand => [["space", "add", JSON.stringify(space), ...picks], { spaces: (list) => (list.some((each) => each.id === space.id) ? list : [...list, space]), at: Object.fromEntries(picks.map((id) => [id, space.id])) }],
-  edit: (id: string, part: Partial<AllSpaces>): SpaceCommand => [["space", "edit", id, JSON.stringify(part)], id === ALL_SPACES ? { all: part } : { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }],
+  edit: (id: string, part: Partial<Space>): SpaceCommand => [["space", "edit", id, JSON.stringify(part)], { spaces: (list) => list.map((each) => (each.id === id ? { ...each, ...part } : each)) }],
   order: (ids: string[]): SpaceCommand => [["space", "order", ...ids], { spaces: (list) => [...list].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }],
   /** Its projects and chats go to space `to`. */
   delete: (id: string, to: string): SpaceCommand => [["space", "delete", id], { spaces: (list) => list.filter((each) => each.id !== id), moved: { [id]: to } }],

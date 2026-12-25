@@ -10,7 +10,7 @@ use brigadier_core::{check_id, host, session_dir};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread;
@@ -148,6 +148,7 @@ pub(super) fn execute(
     let run = || {
         brigadier::run(data, args).unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
     };
+    let woken = wakes(args).and_then(|id| wake(data, id));
     let reply = match args.first().map(String::as_str) {
         // `--check` is read-only: never evict or drop watchers.
         Some("delete") if !is_check => {
@@ -203,6 +204,13 @@ pub(super) fn execute(
         Some(cmd) if routed.contains(&cmd) => run(),
         _ => json!({"ok": false, "error": format!("not routed: {args:?}")}),
     };
+    // Refused, it never reached the chat: snoozed as it was.
+    if let Some((file, until)) = woken
+        && reply["ok"] != true
+        && reply["logged"] != true
+    {
+        let _ = brigadier_core::write_atomic(&file, &until);
+    }
     // A project's, a space's or a folder's change goes out before its reply, so the app's pending
     // row can leave as the reply lands [D30]. Before the first pass, that pass sends it.
     let ready = lock(state).ready;
@@ -251,6 +259,28 @@ pub(super) fn execute(
     }
     sync_prs(data, args, &reply, state);
     reply
+}
+
+/// The chat whose snooze this command ends: the user's own message to it, or their answer to its
+/// card. Another session's, a worker's or a schedule's never comes through `execute`.
+fn wakes(args: &[String]) -> Option<&str> {
+    let word = |at: usize| args.get(at).map(String::as_str);
+    match (word(0)?, word(2)) {
+        ("send" | "answer", _) | ("queue", Some("add")) | ("draft", Some("retry")) => word(1),
+        ("draw", _) if matches!(word(1), Some("answer" | "skip")) => word(2),
+        _ => None,
+    }
+}
+
+/// Ends `id`'s snooze before its message goes, so its row never shows both; what it was, to put
+/// back if the message is refused.
+fn wake(data: &Path, id: &str) -> Option<(PathBuf, Vec<u8>)> {
+    check_id(id).ok()?;
+    let dir = session_dir(data, id);
+    let file = dir.join("snoozed");
+    let until = std::fs::read(&file).ok()?;
+    brigadier::index::clear_mark(&dir, "snoozed").ok()?;
+    Some((file, until))
 }
 
 /// Whether `id` names an unarchived session or one of its folder-chat repo claims (`<sid>@<repo>`).

@@ -25,7 +25,7 @@ export { followSide, side, sideOlder } from "./side";
 
 /** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]; `pulls`: its pull requests folders' kept searches, the same; `picks`: what a new chat starts on, Rust's. */
 /** `indexing`: while Rust rebuilds its list, the partial rows it has so far, the sidebar's alone; `rows` stays the last whole list. */
-type Lists = Position & { rows: Row[]; indexing?: Row[]; projects: Project[]; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number; pulls?: number; picks?: ModelPicks };
+type Lists = Position & { rows: Row[]; indexing?: Row[]; projects: Project[]; spaces: Space[]; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"]; ready: boolean; name: string; usage?: number; pulls?: number; picks?: ModelPicks };
 /** Each computer's lists by its key: `ready` while its stream is signed in; once it ends, what was shown stays, not live. */
 export const computers = store<Record<string, Lists>>({});
 const EMPTY = { rows: [], projects: [], spaces: [], folders: [], ready: false, mac: "" };
@@ -52,7 +52,7 @@ const put = (pk: string, l: Partial<Lists>, save = true) => {
   const next = { ...was, ...l };
   if (save && !("n" in l)) next.cursor = undefined; // An optimistic edit isn't a server snapshot.
   sent.set(pk, next);
-  if (save && !next.indexing) keep(pk, "lists", { cursor: next.cursor, n: next.n, rows: next.rows, projects: next.projects, spaces: next.spaces, inbox: next.inbox, folders: next.folders, pullPrefs: next.pullPrefs, name: next.name, picks: next.picks });
+  if (save && !next.indexing) keep(pk, "lists", { cursor: next.cursor, n: next.n, rows: next.rows, projects: next.projects, spaces: next.spaces, folders: next.folders, pullPrefs: next.pullPrefs, name: next.name, picks: next.picks });
   show(pk);
 };
 
@@ -197,7 +197,7 @@ thread.subscribe(() => {
 });
 
 // Each computer's list subscription: the last push's number and the rows and projects held.
-type Sub = Position & { re: number; rows: Map<string, Row>; projects: Map<string, Project>; spaces: Space[]; inbox?: Space; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"] };
+type Sub = Position & { re: number; rows: Map<string, Row>; projects: Map<string, Project>; spaces: Space[]; folders: Folder[]; pullPrefs?: SpacesHeld["pullPrefs"] };
 const subs = new Map<string, Sub>();
 const subOf = (pk: string) => subs.get(pk) ?? subs.set(pk, { re: 0, rows: new Map(), projects: new Map(), spaces: [], folders: [] }).get(pk)!;
 
@@ -295,7 +295,7 @@ function subscribe(pk: string, partial = true) {
     if (reply.delta) applyListFrame(reply, sub.rows, sub.projects);
     sub.cursor = reply.cursor;
     const sf = applySpacesFrame(reply, reply.delta && held ? held : { spaces: [], folders: [] });
-    [sub.spaces, sub.inbox, sub.folders, sub.pullPrefs] = [sf.spaces, sf.inbox, sf.folders, sf.pullPrefs];
+    [sub.spaces, sub.folders, sub.pullPrefs] = [sf.spaces, sf.folders, sf.pullPrefs];
     sub.n = reply.n;
     // An older daemon sends none: the phone's own kept ones stand.
     const picks = reply.picks ?? held?.picks;
@@ -459,7 +459,7 @@ function putList(pk: string, sub: Sub, indexing: boolean, rest: Partial<Lists>, 
   const projects = was && change && !change.projects?.length && !change.projects_gone?.length ? was.projects : [...sub.projects.values()];
   // A local edit invalidated the saved cursor. Only a new snapshot can vouch for those rows.
   const cursor = change && !was?.cursor && !was?.indexing ? undefined : sub.cursor;
-  const held = { cursor, n: sub.n, projects, spaces: sub.spaces, inbox: sub.inbox, folders: sub.folders, pullPrefs: sub.pullPrefs, ...rest };
+  const held = { cursor, n: sub.n, projects, spaces: sub.spaces, folders: sub.folders, pullPrefs: sub.pullPrefs, ...rest };
   put(pk, indexing ? { ...held, indexing: rows } : { ...held, rows, indexing: undefined }, !indexing);
 }
 

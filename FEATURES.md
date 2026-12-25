@@ -370,9 +370,6 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
 - **Spaces.** A space holds your projects, each with its chats, and loose chats too. You see
   one space at a time: swipe the sidebar, pick one from the name at its top, or press Ctrl+1 to 9 (Alt on Windows and Linux).
   Drag spaces into your order.
-- **All spaces.** The first space shows the projects and chats of every space in one list. Remove it whenever you like and
-  add it back from **+** at the foot; nothing in it goes. It has its own Space settings for its name, icon and theme.
-  To swipe into or out of it, pull till the ring at the edge fills, as for a new space (macOS).
 - **Space settings.** They open beside the sidebar from the space's name: its look, its projects and each project's
   settings, and the GitHub account and browser profile its projects use.
 - **Favorites.** Pin chats, pages and sites as tiles at the top of the sidebar. Drag them into your order.
