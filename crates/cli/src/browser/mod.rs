@@ -6,6 +6,7 @@ mod history;
 mod hub;
 mod imports;
 pub mod passkeys;
+mod permissions;
 pub(crate) mod profiles;
 mod store;
 pub(crate) mod vault;
@@ -25,7 +26,7 @@ pub use hub::{
 };
 pub(crate) use imports::imported;
 
-const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|sites|top|pin|unpin|record|icon|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | dates record|since|clear | downloads record JSON [--profile ID] [--json]";
+const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|sites|top|pin|unpin|record|icon|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | permissions list|set|import|clear | dates record|since|clear | downloads record JSON [--profile ID] [--json]";
 
 /// Opens `url` in a quick look over chat `session` in the app's window; false with none open.
 pub(crate) fn peek(url: &str, session: &str) -> bool {
@@ -65,6 +66,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "history",
         "credentials",
         "certs",
+        "permissions",
         "dates",
         "downloads",
     ]
@@ -80,7 +82,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return vault::run(data, session, &args[3..]);
     }
     // Hold profiles.lock only for browser-profiles.json mutations and brief profile resolution;
-    // never block history, imports, Keychain prompts, site-storage copies, certs or dates.
+    // never block history, imports, Keychain prompts, site-storage copies, certs, permissions or dates.
     let profile = {
         let _one = core::projects::lock(&root, "profiles.lock")?;
         #[cfg(unix)]
@@ -104,6 +106,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let args = &args[3..];
     if area == "certs" {
         return certs::run(&folder, args);
+    }
+    if area == "permissions" {
+        return permissions::run(&folder, args);
     }
     if area == "imports" {
         return imports::run(data, &profile, args);

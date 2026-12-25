@@ -229,6 +229,7 @@ export const BROWSER_ROWS = {
   data: { label: "Browsing data", description: "Clear the built-in browser's cookies, site data and cache", section: "General" },
   agentTabCleanup: { label: "Clean up agent-opened tabs", description: "Close idle tabs opened by agents after a delay, sooner once a worker finishes; dragging a tab out keeps it", section: "General" },
   profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new chats start on" },
+  sitePermissions: { label: "Site permissions", description: "Sites you let use your camera, microphone or location, and sites you didn't" },
 } as const;
 
 export const AGENT_TAB_CLEANUP = [

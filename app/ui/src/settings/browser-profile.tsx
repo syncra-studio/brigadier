@@ -10,6 +10,7 @@ import { Switch } from "../components/switch";
 import { showToast } from "../components/toast";
 import { plural } from "../panel/words";
 import { ClearBrowsingDataDialog } from "./browser-clear";
+import { SitePermissionsSection } from "./browser-permissions";
 import { ProfileDeleteDialog, useSessionIds } from "./browser-profile-dialogs";
 import { SettingsPage, SettingsSection } from "./parts";
 import { openSettings } from "./shell";
@@ -103,6 +104,7 @@ export function ProfileDetailPage({ id }: { id: string }) {
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
+      <SitePermissionsSection profile={id} />
       <SettingsSection>
         <SettingsCard>
           <SettingsRow

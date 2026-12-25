@@ -1,7 +1,9 @@
-// What a web page may have. The camera, microphone and location go by the site's answer earlier in this run, then
+// What a web page may have. The camera, microphone and location go by the site's remembered answer, then
 // a question in the tab, then the system's; everything else not listed is refused: no handler at all would mean
 // Electron grants it.
-import type { Session, WebContents } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+import { app, type Session, type WebContents } from "electron";
 
 import { handleFromApp, isAppPage } from "./appPage";
 import { openOsSettings, type OsDevice, refusedByOs } from "./browserPermissionsOs";
@@ -20,9 +22,33 @@ const watched = new WeakSet<WebContents>();
 /** The site each tab was last told about a location refusal with no card (a store finder's timer): once, until it leaves. */
 const toldLocation = new WeakMap<WebContents, string>();
 
-/** Each profile's Allow while visiting the site and Don't allow, until Brigadier quits: nothing saves them, as Settings has no page for them [D731]. */
-const siteAnswers = new Map<string, Map<string, SiteChoice>>();
-const siteChoice = (profileId: string, origin: string): SiteChoice | undefined => siteAnswers.get(profileId)?.get(origin);
+const DEVICES = ["camera", "microphone", "location"] as const;
+
+/**
+ * Each profile's Allow while visiting the site and Don't allow, by origin. Rust keeps them
+ * (crates/cli/src/browser/permissions.rs), at <data>/browser/<profile>/site-permissions.json; main reads the file
+ * again once it changed, so a change in Settings holds from the page's next check.
+ */
+const siteAnswers = new Map<string, { changed: number; sites: Map<string, SiteChoice> }>();
+
+function answersOf(profileId: string): Map<string, SiteChoice> {
+  const file = path.join(app.getPath("userData"), "..", "browser", profileId, "site-permissions.json");
+  const known = siteAnswers.get(profileId);
+  let changed = 0;
+  let sites = new Map<string, SiteChoice>();
+  try {
+    changed = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (known?.changed === changed) return known.sites;
+    if (changed) sites = new Map(Object.entries(JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, SiteChoice>));
+  } catch (error) {
+    // Unreadable: every site asks again.
+    console.error("Reading the sites' permissions failed", error);
+  }
+  siteAnswers.set(profileId, { changed, sites });
+  return sites;
+}
+
+const siteChoice = (profileId: string, origin: string): SiteChoice | undefined => answersOf(profileId).get(origin);
 
 function originOf(url: string): string | null {
   try {
@@ -102,17 +128,19 @@ function request(permission: string, profileId: string, guest: WebContents, requ
 export function installPermissionAnswers(): void {
   handleFromApp("brigadier:permission-answer", (_event, request: number, choice: CardAnswer) => {
     const question = questions.get(request);
-    if (!question) return;
+    if (!question) return null;
     questions.delete(request);
     const { profileId, guest, origin, asked, answer } = question;
-    if (choice === "visiting" || choice === "never") {
-      const kept = siteAnswers.get(profileId) ?? new Map<string, SiteChoice>();
-      const devices = (["camera", "microphone", "location"] as const).filter((device) => asked[device]);
-      kept.set(origin, { ...kept.get(origin), ...Object.fromEntries(devices.map((device) => [device, choice === "visiting" ? "allow" : "block"])) });
-      siteAnswers.set(profileId, kept);
+    const kept = choice === "visiting" ? "allow" : choice === "never" ? "block" : null;
+    const devices = kept ? DEVICES.filter((device) => asked[device]) : [];
+    if (kept) {
+      // At once, for the page's next check: the app's page has Rust save it from what this returns.
+      const sites = answersOf(profileId);
+      sites.set(origin, { ...sites.get(origin), ...Object.fromEntries(devices.map((device) => [device, kept])) });
     }
     if (cardAllows(choice)) grant(guest, origin, asked, answer, true);
     else answer(false);
+    return kept && { profile: profileId, rows: devices.map((device) => ({ origin, device, answer: kept })) };
   });
   handleFromApp("brigadier:permission-open-settings", (_event, device: OsDevice) => openOsSettings(device));
 }

@@ -7,7 +7,7 @@ import { CHAT, selectTab, type Tab } from "../shell/tab-store";
 import { browserAddress, shownAddress } from "./address";
 import { BrowserAutofillButton } from "./autofill";
 import { focusPage } from "./layer";
-import { originOf, useBrowserPage } from "./pages";
+import { isTemporary, originOf, useBrowserPage } from "./pages";
 import { useAgentPause, userUsed } from "./pause";
 import { OsRefusedNotice, PermissionPrompt } from "./permission";
 import { SiteInfo } from "./site-info";
@@ -118,7 +118,7 @@ export function AddressField({ owner, tab, url, coming, active, field, open, onG
         title={resting ? shown : undefined}
         className={cx("group/address relative flex h-control-md min-w-0 items-center rounded-capsule p-0.5", resting ? "hover:bg-fill" : "w-full bg-control ring-1 ring-glass-stroke ring-inset")}
       >
-        {resting && url && !coming && <span className="relative z-10 flex shrink-0"><SiteInfo url={url} /></span>}
+        {resting && url && !coming && <span className="relative z-10 flex shrink-0"><SiteInfo url={url} profile={isTemporary(id) ? undefined : tab.profile} /></span>}
         {resting && <span aria-hidden className="flex min-w-0"><Path parts={[{ label: site }, ...(title && title !== site && title !== url ? [{ label: title }] : [])]} /></span>}
         <input
           ref={field}
