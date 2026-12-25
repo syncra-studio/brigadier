@@ -140,29 +140,7 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
         "eval" => {
             json!({"op": "eval", "tab": tab()?, "script": shown_script(&one("a script, in quotes")?)?, "asks": always})
         }
-        "events" => {
-            none()?;
-            let since = match w.values.get("--since").map(|s| s.parse::<u64>()) {
-                None => 0,
-                Some(Ok(n)) => n,
-                Some(Err(_)) => {
-                    return Err(refuse("--since takes the number the last answer gave."));
-                }
-            };
-            let kinds: Vec<&str> = w
-                .values
-                .get("--kinds")
-                .map_or(vec![], |k| k.split(',').collect());
-            if let Some(k) = kinds
-                .iter()
-                .find(|k| !["navigation", "network", "console", "error"].contains(k))
-            {
-                return Err(refuse(&format!(
-                    "--kinds takes navigation, network, console and error, not {k:?}."
-                )));
-            }
-            json!({"op": "events", "tab": tab()?, "since": since, "kinds": kinds})
-        }
+        "events" | "request" | "save-pdf" => super::devtools::op(w, tab()?)?,
         "show" if me != owner => {
             return Err(refuse(
                 "Only the thread brings a tab to the front, when the user asks to see it.",

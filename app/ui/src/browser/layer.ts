@@ -131,7 +131,7 @@ let layer: HTMLDivElement | null = null;
 let wantsKeyboard: string | null = null;
 
 /** The page whose guest is `from`, once it has one. */
-const pageOf = (from: number) => [...pages.values()].find((page) => page.ready && page.element.getWebContentsId() === from);
+export const pageOf = (from: number) => [...pages.values()].find((page) => page.ready && page.element.getWebContentsId() === from);
 /** The tab's page whose guest is `from`, for walking its history; none under an agent's shield, whose passed-on wheels
  * the page tallies as a swipe of its own [D3110]. */
 export const guestPage = (from: number): Webview | undefined => {

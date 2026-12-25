@@ -24,6 +24,8 @@ const WAIT_MS = 5000;
 const LOOK_MS = 100;
 /** How often a wait looks for what ends it at once. */
 const STOP_MS = 50;
+/** How long a call waits for the debugger to come on, at most. */
+const ATTACH_MS = 1000;
 
 /**
  * What one action waits for, over all its looks: until when, in which document, and what its boxes and dialogs were as
@@ -368,7 +370,12 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
     if (owner) takeBackTab(owner.session, id);
   });
   tellSeen(id);
-  if (!resumed) return;
+  if (!resumed) {
+    // The debugger hears what the page asks for from here on (`brigadier browser request`), its next load too. A page that
+    // hangs never answers it, and must not keep its agent from leaving; one the user took over meanwhile stays theirs.
+    if (!isPaused(id)) await Promise.race([agent({ call: "attach", guest: page.guest }).catch(() => {}), sleep(ATTACH_MS)]);
+    return;
+  }
   // Continue: the hold comes back as it was, and refs from before the user's turn mean nothing now.
   await agent({ call: "attach", guest: page.guest });
   await script(page.guest, { kind: "void" });
@@ -399,9 +406,15 @@ export function agentLoad(id: string, url: string): void {
   loadPage(id, url);
 }
 
-export function agentEvents(id: string, since: number, kinds: readonly string[]): Promise<unknown> {
-  return agent({ call: "events", guest: agentPage(id).guest, since, kinds });
+export function agentEvents(id: string, since: number, kinds: readonly string[], types?: readonly string[]): Promise<unknown> {
+  return agent({ call: "events", guest: agentPage(id).guest, since, kinds, types });
 }
+
+/** A request's headers and body, masked in main. */
+export const agentRequest = (id: string, request: number): Promise<unknown> => agent({ call: "request", guest: agentPage(id).guest, id: request });
+
+/** The page as a PDF, as base64. */
+export const agentPdf = (id: string): Promise<unknown> => agent({ call: "pdf", guest: agentPage(id).guest });
 
 export function agentRequests(id: string, since: number, until: number, startUntil = 0): Promise<boolean> {
   const page = maybePage(id);
