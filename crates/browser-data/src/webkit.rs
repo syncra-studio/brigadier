@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use plist::{Dictionary, Value};
 
+use crate::default_browser::app_bundle_id;
+use crate::safari::exists;
 use crate::sqlite::{each_row, io_error, open_copy, text};
 use crate::{
     Bookmark, Cookies, Error, Family, HistoryEntry, LeftOut, Passwords, Profile, Readout,
@@ -19,6 +21,7 @@ const ORION_ID: &str = "com.kagi.kagimacOS";
 /// Orion's default profile, by its folder.
 const DEFAULT: &str = "Defaults";
 const DUCKDUCKGO: &str = "duckduckgo";
+/// The download from DuckDuckGo's own site. The Mac App Store's has another id, and is sandboxed.
 const DUCKDUCKGO_ID: &str = "com.duckduckgo.macos.browser";
 
 /// The browser's key when `profile` is one of these two's.
@@ -54,7 +57,8 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
         }
     }
     if let Some(app) = existing_app(app_dirs, "DuckDuckGo.app") {
-        let container = library.join("Containers").join(DUCKDUCKGO_ID);
+        let id = app_bundle_id(&app).unwrap_or_else(|| DUCKDUCKGO_ID.to_owned());
+        let container = library.join("Containers").join(&id);
         let dir = container.join("Data/Library/Application Support");
         found.extend(profile(
             format!("{DUCKDUCKGO}/default"),
@@ -63,7 +67,7 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
             true,
             &app,
             [
-                app_cookies(&library, DUCKDUCKGO_ID),
+                duckduckgo_cookies(&library, &id),
                 dir.join("Database.sqlite"),
                 dir.join("Bookmarks.sqlite"),
             ],
@@ -84,9 +88,15 @@ fn profile(
     dir: PathBuf,
 ) -> Option<Profile> {
     // Looked at, not opened: macOS may ask the user before one app opens another's files.
-    let [cookies, history, bookmarks] = files.map(|file| std::fs::metadata(file).ok());
-    let last_used = [&cookies, &history, &bookmarks]
-        .into_iter()
+    let [has_cookies, has_history, has_bookmarks] = files.each_ref().map(|file| exists(file));
+    if !(has_cookies || has_history || has_bookmarks) {
+        return None;
+    }
+    let looked = files.map(std::fs::metadata);
+    let refused = |err: &std::io::Error| err.kind() == std::io::ErrorKind::PermissionDenied;
+    let readable = !looked.iter().any(|it| it.as_ref().is_err_and(refused));
+    let last_used = looked
+        .iter()
         .flatten()
         .filter_map(|meta| {
             meta.modified()
@@ -94,7 +104,7 @@ fn profile(
                 .duration_since(std::time::UNIX_EPOCH)
                 .ok()
         })
-        .max()?;
+        .max();
     Some(Profile {
         id,
         browser: browser.to_owned(),
@@ -106,13 +116,13 @@ fn profile(
         keychain_account: None,
         local_state: None,
         linux_secret_application: None,
-        has_cookies: cookies.is_some(),
-        has_history: history.is_some(),
-        has_bookmarks: bookmarks.is_some(),
+        has_cookies,
+        has_history,
+        has_bookmarks,
         has_passwords: true,
-        readable: true,
+        readable,
         is_default,
-        last_used_ms: i64::try_from(last_used.as_millis()).ok(),
+        last_used_ms: last_used.and_then(|at| i64::try_from(at.as_millis()).ok()),
     })
 }
 
@@ -157,6 +167,17 @@ fn app_cookies(library: &Path, id: &str) -> PathBuf {
         .join(format!("{id}.binarycookies"))
 }
 
+/// The App Store's DuckDuckGo keeps its cookies in its container, the other one outside.
+fn duckduckgo_cookies(library: &Path, id: &str) -> PathBuf {
+    let inside = library.join("Containers").join(id).join("Data/Library");
+    let sandboxed = [
+        inside.join("Cookies/Cookies.binarycookies"),
+        app_cookies(&inside, id),
+    ];
+    let found = sandboxed.into_iter().find(|file| exists(file));
+    found.unwrap_or_else(|| app_cookies(library, id))
+}
+
 fn orion_cookies(library: &Path, folder: &str) -> PathBuf {
     if folder == DEFAULT {
         return app_cookies(library, ORION_ID);
@@ -175,7 +196,8 @@ pub(crate) fn read_cookies(profile: &Profile, now_unix: i64) -> Result<Cookies, 
         let folder = profile.dir.file_name().unwrap_or_default();
         orion_cookies(library, &folder.to_string_lossy())
     } else {
-        app_cookies(library, DUCKDUCKGO_ID)
+        let id = profile.dir.ancestors().nth(3).and_then(Path::file_name);
+        duckduckgo_cookies(library, &id.unwrap_or_default().to_string_lossy())
     };
     let data = std::fs::read(&path).map_err(|err| io_error(&path, err))?;
     safari::parse_binarycookies(&data, now_unix)

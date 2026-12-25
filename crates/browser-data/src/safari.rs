@@ -71,7 +71,7 @@ fn container(home: &Path, product: &Product) -> PathBuf {
 }
 
 /// Whether a path exists, counting a refusal to look (no Full Disk Access) as existing.
-fn exists(path: &Path) -> bool {
+pub(crate) fn exists(path: &Path) -> bool {
     match std::fs::metadata(path) {
         Ok(_) => true,
         Err(err) => err.kind() == std::io::ErrorKind::PermissionDenied,
