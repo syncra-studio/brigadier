@@ -382,7 +382,7 @@ export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.appearance}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className={SURFACE}>
-            <DropdownMenuRadioGroup value={known.state.appearance ?? ""} onValueChange={(value: "light" | "dark") => appearance(value)}>
+            <DropdownMenuRadioGroup value={known.state.appearance ?? ""} onValueChange={(value: "" | "light" | "dark") => value && appearance(value)}>
               {(["light", "dark"] as const).map((each) => <DropdownMenuRadioItem key={each} value={each}>{W[each]}</DropdownMenuRadioItem>)}
             </DropdownMenuRadioGroup>
             {item(W.toggle, () => appearance("toggle"))}
