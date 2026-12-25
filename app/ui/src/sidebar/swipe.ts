@@ -286,6 +286,8 @@ export function useSpaceSwipe(
       if (!gesture.armed && damped >= SWIPE.armPt) {
         gesture.armed = true;
         band.current?.setAttribute("data-armed", "");
+        // Under the fingers, as macOS taps only there: letting go now opens New space.
+        window.brigadier?.haptic("level");
       } else if (gesture.armed && damped < SWIPE.disarmPt) {
         gesture.armed = false;
         band.current?.removeAttribute("data-armed");
