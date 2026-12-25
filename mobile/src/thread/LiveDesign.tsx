@@ -22,12 +22,15 @@ export function pictureOf(f: Pick<BoardFrame, "shot" | "name">): Picture | null 
 
 const HEAD = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${DESIGN_CSP}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=no"><style>html{-webkit-text-size-adjust:100%}</style>`;
 
+/** A live page's address: whose it is, and which. A board from before those has only pictures. */
+const LIVE = /^mockup:\/\/([^/]+)\/p(\d+)\/page/;
+
 /** A design's page, from the phone's own copy or brought over; null till then, and for a board from before live designs. */
 function useHtml(url: string, mac: string) {
   const connected = useConnected();
   const [html, setHtml] = useState<string | null>();
   useEffect(() => {
-    const [, owner, n] = /^mockup:\/\/([^/]+)\/p(\d+)\/page/.exec(url) ?? [];
+    const [, owner, n] = LIVE.exec(url) ?? [];
     if (!owner || html) return;
     setHtml(undefined);
     let live = true;
@@ -40,7 +43,7 @@ function useHtml(url: string, mac: string) {
   return html;
 }
 
-type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void; /** Played: its page has painted as the one shown, or won't open. */ onPainted?: () => void };
+type Props = { width: number; zoom: number; design: BoardDesign; id: string; /** Not a neighbour made ready out of sight. */ shown: boolean; page: RefObject<Page | null>; /** One wider than its place: how wide, and how far it's scrolled. */ onSide: (side: { x: number; width: number }) => void; /** Told how to try again when it doesn't open, and nothing once it's asked for again: for a place too small to say so here. */ onBroken?: (again: (() => void) | undefined) => void; /** Played: it has the whole screen and scrolls in itself, and tells when it's pulled down from its top. */ onPull?: () => void; /** Played: its page has painted as the one shown, or there's only its picture. */ onPainted?: () => void };
 
 /** Said over a design that takes more than a moment to open. */
 export function Opening({ words = "Opening design…" }: { words?: string }) {
@@ -80,7 +83,8 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
 
   const failed = broken || html === null;
   useEffect(() => onBroken?.(failed ? onAgain : undefined), [failed]);
-  useEffect(() => void (failed && shown && onPainted?.()), [failed, shown]);
+  const still = failed || !LIVE.test(url);
+  useEffect(() => void (still && shown && onPainted?.()), [still, shown]);
 
   const fail = (error: string) => {
     if (broken || ready) return;
