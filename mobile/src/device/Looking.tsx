@@ -55,7 +55,7 @@ export function LookingBar({ looking, paused, refused, onOpenChat }: { looking?:
         </View>
       ) : null}
       {refused ? (
-        <View style={st.bar} accessibilityLiveRegion="polite"><Text style={st.error}>{refused}</Text></View>
+        <View style={st.bar}><Text style={st.error}>{refused}</Text></View>
       ) : null}
     </>
   );

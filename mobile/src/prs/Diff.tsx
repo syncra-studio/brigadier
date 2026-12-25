@@ -135,7 +135,7 @@ export function Diff({ id, path, before, after, hunks, patch, notes, onComment }
           const lineComments = commentsByLine.get(`${side}:${each.number}`);
           return (
             <Fragment key={at}>
-              <Pressable accessibilityRole="button" accessibilityHint={COMMENT_HINT} onPress={() => pick(side, each.number)} style={[st.line, each.mark !== " " && { backgroundColor: each.mark === "+" ? color.diffAdded : color.diffRemoved }, picked && { backgroundColor: color.fillActive }]}>
+              <Pressable accessibilityRole="button" onPress={() => pick(side, each.number)} style={[st.line, each.mark !== " " && { backgroundColor: each.mark === "+" ? color.diffAdded : color.diffRemoved }, picked && { backgroundColor: color.fillActive }]}>
                 {each.mark !== " " ? <View style={[st.indicator, { backgroundColor: each.mark === "+" ? color.success : color.destructive }]} /> : null}
                 <Text style={[st.code, st.number]}>{String(each.number).padStart(digits)}</Text>
                 <Text style={[st.code, st.content]}>{each.line}</Text>
@@ -157,8 +157,6 @@ export function Diff({ id, path, before, after, hunks, patch, notes, onComment }
     </ScrollView>
   );
 }
-
-const COMMENT_HINT = "Comment on this line, or take it into the comment open";
 
 const st = StyleSheet.create({
   // The diff on a rounded dark card of its own.

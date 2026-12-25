@@ -71,7 +71,7 @@ export function SearchTrouble({ search: { failed, away }, name, trying }: { sear
   if (!failed.length && !away.length) return null;
   const on = (pk: string) => (name(pk) ? ` on ${name(pk)}` : "");
   return (
-    <View accessibilityLiveRegion="polite">
+    <View>
       {failed.map(({ pk, error }) => <Text key={pk} accessibilityRole="alert" style={st.empty}>{`Couldn't search messages${on(pk)} · ${error}`}</Text>)}
       {away.map((pk) => <Text key={pk} style={st.empty}>{`Searching titles only${on(pk)} · ${trying(pk) ? "reconnecting…" : "offline"}`}</Text>)}
     </View>

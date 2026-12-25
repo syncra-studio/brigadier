@@ -169,7 +169,7 @@ function Sliding({ x, top, glassy, onEntered, onTall, children }: { x: Animated.
   const { width } = useWindowDimensions();
   useEffect(() => onEntered?.(), []);
   return (
-    <Animated.View accessibilityElementsHidden={!top} importantForAccessibility={top ? "auto" : "no-hide-descendants"} pointerEvents={top ? "auto" : "none"} style={[StyleSheet.absoluteFill, glassy ? { opacity: x.interpolate({ inputRange: [-width * 0.3, 0], outputRange: [0, 1], extrapolate: "clamp" }) } : st.layer, { transform: [{ translateX: x }] }]}>
+    <Animated.View pointerEvents={top ? "auto" : "none"} style={[StyleSheet.absoluteFill, glassy ? { opacity: x.interpolate({ inputRange: [-width * 0.3, 0], outputRange: [0, 1], extrapolate: "clamp" }) } : st.layer, { transform: [{ translateX: x }] }]}>
       <ScrollView contentContainerStyle={st.column} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets onContentSizeChange={onTall && ((_, tall) => onTall(tall))}>
         {children}
       </ScrollView>

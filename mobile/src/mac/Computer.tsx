@@ -58,9 +58,6 @@ export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress
         accessibilityRole="button"
         accessibilityState={{ selected: lit }}
         accessibilityLabel={`${name}, ${line}`}
-        accessibilityHint={again ? "Try again" : undefined}
-        accessibilityActions={onForget ? [...(onRename ? [{ name: "rename", label: "Rename" }] : []), { name: "forget", label: "Forget this computer" }] : undefined}
-        onAccessibilityAction={(e) => (e.nativeEvent.actionName === "rename" ? onRename : onForget)?.()}
         onPress={onPress}
         // No press highlight: the ring and the grown line change on the tap, and a dim would read as a flash [D135].
         style={c.row}
@@ -129,7 +126,7 @@ function Grow({ children }: { children: ReactNode }) {
     <Reanimated.View style={[c.grow, style]}>
       {/* Laid out at its own height, so it is measured whole while the row around it is still short. Shutting, its
           controls take no touch: they belong to the computer no longer in front. */}
-      {shown ? <View style={c.grownAt} pointerEvents={opens ? "auto" : "none"} accessibilityElementsHidden={!opens} onLayout={(e) => {
+      {shown ? <View style={c.grownAt} pointerEvents={opens ? "auto" : "none"} onLayout={(e) => {
         const to = e.nativeEvent.layout.height;
         if (height.value) return void (height.value = withTiming(to, GROW));
         height.value = to;
@@ -139,7 +136,7 @@ function Grow({ children }: { children: ReactNode }) {
   );
 }
 
-/** One of the grown line's two controls: its whole face a tap (`label` what VoiceOver reads). */
+/** One of the grown line's two controls: its whole face a tap. */
 export function Chip({ label, minWidth, onPress, children }: { label: string; minWidth?: number; onPress: () => void; children: ReactNode }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [c.chip, { minWidth }, pressed && c.pressed]}>

@@ -4,12 +4,12 @@ import React, { Children, createContext, Fragment, isValidElement, type ReactNod
 import { Animated, Dimensions, Easing, type FlatList, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
-import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
+import { accessibilityLabel, disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import { haptic } from "./haptics";
 import { Check, ChevronDown, SidebarSpinner } from "../../app/ui/src/icons";
 import { Spin } from "./compose/motion";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { sliderText, snapSlider, stepSlider, type SliderRange } from "../../app/shared/slider";
+import { sliderText, snapSlider, type SliderRange } from "../../app/shared/slider";
 import { StateDot } from "./StateDot";
 import { color, fontWeight, mono, opacity, radius, shadow, space, text } from "./theme";
 
@@ -38,22 +38,17 @@ export function Slider({ label, unit, range, disabled, onChange }: {
         <Text style={[text.sm, { color: color.foreground, flexShrink: 1 }]}>{label}</Text>
         <Text style={[text.sm, { color: color.mutedForeground }]}>{sliderText(range, unit)}</Text>
       </View>
-      {/* SwiftUI's own, as @expo/ui's community slider is. SwiftUI reads its value out as a 0–1 fraction whatever
-          accessibilityValue says, so VoiceOver gets this wrapper instead: the snapped value with its unit, a step a swipe. */}
-      <View accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: sliderText(range, unit) }} accessibilityState={{ disabled }}
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        onAccessibilityAction={({ nativeEvent }) => !disabled && (haptic.select(), onChange(stepSlider(range, nativeEvent.actionName === "increment" ? 1 : -1)))}>
-        <Host matchContents={{ vertical: true }} ignoreSafeArea="all">
-          <BaseSlider min={range.min} max={range.max} step={range.step} value={range.value} onValueChange={(value) => { const next = snapSlider(range, value); if (next !== range.value) haptic.select(); onChange(next); }}
-            modifiers={[tint(color.link), off(disabled === true)]} />
-        </Host>
-      </View>
+      {/* SwiftUI's own, as @expo/ui's community slider is. */}
+      <Host matchContents={{ vertical: true }} ignoreSafeArea="all">
+        <BaseSlider min={range.min} max={range.max} step={range.step} value={range.value} onValueChange={(value) => { const next = snapSlider(range, value); if (next !== range.value) haptic.select(); onChange(next); }}
+          modifiers={[tint(color.link), off(disabled === true), accessibilityLabel(label)]} />
+      </Host>
     </View>
   );
 }
 
-type Option<V> = { value: V; label: string; hint?: string; /** Work goes on there: a small spinner, and these words for VoiceOver. */ busy?: string };
-const spoken = ({ label, hint, busy }: Option<string>) => [label, hint, busy].filter(Boolean).join(", ");
+type Option<V> = { value: V; label: string; hint?: string; /** Work goes on there: a small spinner, and these words in its label. */ busy?: string };
+const labelled = ({ label, hint, busy }: Option<string>) => [label, hint, busy].filter(Boolean).join(", ");
 const Busy = () => <Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin>;
 
 /** select.tsx: a capsule trigger (the value and a ⌄) opening menu.tsx's surface under it, the picked row checked. */
@@ -65,7 +60,7 @@ export function Select<V extends string>({ label, value, options, disabled, onCh
   const busy = options.find((each) => each.busy)?.busy;
   return (
     <>
-      <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: spoken({ value, label: shown, busy }) }} disabled={disabled} onPress={open} style={({ pressed }) => [k.trigger, (pressed || at) && k.triggerOpen, disabled && { opacity: opacity.disabled }]}>
+      <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={open} style={({ pressed }) => [k.trigger, (pressed || at) && k.triggerOpen, disabled && { opacity: opacity.disabled }]}>
         <Text style={k.value} numberOfLines={1}>{shown}</Text>
         {busy ? <Busy /> : null}
         <ChevronDown width={14} height={14} color={color.mutedForeground} />
@@ -89,7 +84,7 @@ export function Menu<V extends string>({ anchor, options, value, onClose, onPick
       <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
       <Animated.View accessibilityRole="menu" style={[k.surface, { left, opacity: shown, transform: [{ scale: shown.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] }, up ? { bottom: height - anchor.y + space(1.5) } : { top: below }, { width: w }]}>
         {options.map((each) => (
-          <Pressable key={each.value} accessibilityRole="menuitem" accessibilityLabel={spoken(each)} accessibilityState={{ checked: each.value === value }} onPress={() => onPick(each.value)} style={({ pressed }) => [k.item, pressed && k.itemOn]}>
+          <Pressable key={each.value} accessibilityRole="menuitem" accessibilityLabel={labelled(each)} accessibilityState={{ checked: each.value === value }} onPress={() => onPick(each.value)} style={({ pressed }) => [k.item, pressed && k.itemOn]}>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={k.itemText}>{each.label}</Text>
               {each.hint ? <Text style={k.hint}>{each.hint}</Text> : null}
@@ -113,7 +108,7 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
           <Pressable
             key={each.value}
             accessibilityRole="radio"
-            accessibilityLabel={spoken(each)}
+            accessibilityLabel={labelled(each)}
             accessibilityState={{ checked: on, disabled }}
             disabled={disabled}
             onPress={() => !on && (haptic.select(), onChange(each.value))}

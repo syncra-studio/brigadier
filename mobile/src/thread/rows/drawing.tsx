@@ -57,7 +57,7 @@ function Failed({ item, session, mac, able }: { item: Drawing; session?: string;
     void sending.sendMessage(run, session!, D.again(item.title));
   };
   return (
-    <View accessibilityLiveRegion="polite" style={d.failed}>
+    <View style={d.failed}>
       <Text style={s.row}>{D.failed}</Text>
       {able && <DialogButton title={D.retry} variant="link-blue" size="inline" onPress={redraw} />}
     </View>

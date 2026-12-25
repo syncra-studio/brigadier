@@ -56,7 +56,7 @@ export function CardBody({ title, detail, hint, children }: { title: ReactNode; 
   return (
     <ScrollView ref={scroll} style={st.shrink} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
       onLayout={reveal} onContentSizeChange={reveal}>
-      <View style={st.titleGroup} accessibilityLiveRegion="polite">
+      <View style={st.titleGroup}>
         <Text style={st.title} accessibilityRole="header" selectable>{title}</Text>
         {detail ? <Text style={st.detail} selectable><CodeSpans text={detail} /></Text> : null}
         {hint ? <Text style={st.hint}>{hint}</Text> : null}
