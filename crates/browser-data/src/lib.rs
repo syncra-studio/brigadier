@@ -102,7 +102,7 @@ pub fn discover_layout(layout: &Layout) -> Vec<Profile> {
     profiles
 }
 
-/// Reads a profile's cookies, skipping expired and partitioned ones. `chromium_password` is the
+/// Reads a profile's cookies, skipping expired ones. `chromium_password` is the
 /// macOS Keychain password from [`chromium_password`]; without it, encrypted Chromium cookies
 /// count as unreadable. `now_unix` decides what has expired. For any OS, use
 /// [`read_cookies_with_keys`].
@@ -123,9 +123,10 @@ pub fn read_cookies(
     }
 }
 
-/// Reads a profile's cookies on any OS, skipping expired and partitioned ones. `keys` comes from
-/// [`chromium_keys`] and is ignored for other browser families, which don't encrypt cookies;
-/// without the right one, encrypted Chromium cookies count as unreadable.
+/// Reads a profile's cookies on any OS, skipping expired ones. `keys` comes from [`chromium_keys`]
+/// and is ignored for other browser families, which don't encrypt cookies. Encrypted Chromium
+/// cookies count as unreadable without a key, and are [`Error::Undecryptable`] when none opens with
+/// the keys given.
 pub fn read_cookies_with_keys(
     profile: &Profile,
     keys: &ChromiumKeys,
@@ -138,21 +139,21 @@ pub fn read_cookies_with_keys(
     }
 }
 
-/// Reads a profile's recent browsing history (up to `limit` entries).
-pub fn read_history(profile: &Profile, limit: usize) -> Result<Vec<HistoryEntry>, Error> {
+/// Reads a profile's browsing history, newest first; past `limit` it only counts.
+pub fn read_history(profile: &Profile, limit: usize) -> Result<Readout<HistoryEntry>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_history(&profile.dir, limit),
-        Family::Firefox => firefox::read_history(&profile.dir, limit),
-        Family::Safari => Ok(Vec::new()),
+        Family::Firefox => firefox::read_history(&profile.dir, limit).map(Into::into),
+        Family::Safari => Ok(Readout::default()),
     }
 }
 
 /// Reads a profile's bookmarks.
-pub fn read_bookmarks(profile: &Profile) -> Result<Vec<Bookmark>, Error> {
+pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_bookmarks(&profile.dir),
-        Family::Firefox => firefox::read_bookmarks(&profile.dir),
-        Family::Safari => Ok(Vec::new()),
+        Family::Firefox => firefox::read_bookmarks(&profile.dir).map(Into::into),
+        Family::Safari => Ok(Readout::default()),
     }
 }
 
