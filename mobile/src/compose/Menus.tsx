@@ -174,7 +174,7 @@ function StepMenu({ now, query, at, setAt, waitWords, onPick, onErase }: { now: 
   return (
     <Glass style={st.panel}>
       {section ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={`Back from ${section.title}`} accessibilityHint="Shows every section" onPress={() => (haptic.select(), setAt(null))} style={({ pressed }) => [st.row, st.back, pressed && { backgroundColor: color.fill }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Back from ${section.title}`} onPress={() => (haptic.select(), setAt(null))} style={({ pressed }) => [st.row, st.back, pressed && { backgroundColor: color.fill }]}>
           <View style={st.icon}><ChevronLeft width={20} height={20} color={color.mutedForeground} /></View>
           <Text style={[st.title, { fontWeight: fontWeight.semibold }]} numberOfLines={1}>{section.title}</Text>
           <Text style={st.detail}>{section.count}</Text>
@@ -201,7 +201,7 @@ function StepRow({ row, query, onPress }: { row: Step; query: string; onPress: (
     const more = row.type === "section" && row.more;
     const label = row.type === "section" ? row.label : "Search everywhere";
     return (
-      <Pressable {...shared} accessibilityLabel={row.count === undefined ? label : `${label}, ${row.count}`} accessibilityHint={row.type === "section" ? "Opens this section" : "Leaves this section"}>
+      <Pressable {...shared} accessibilityLabel={row.count === undefined ? label : `${label}, ${row.count}`}>
         {more ? null : <View style={st.icon}>{row.type === "section" ? <SectionSymbol id={row.id} /> : <Search width={20} height={20} color={color.mutedForeground} />}</View>}
         <Text style={[st.title, { flexShrink: 1 }, more && { color: color.mutedForeground }]} numberOfLines={1}>{label}</Text>
         <Text style={[st.detail, { flex: 1 }]}>{row.count}</Text>

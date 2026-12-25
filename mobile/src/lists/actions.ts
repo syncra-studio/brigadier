@@ -3,7 +3,7 @@
 // a session's Rename, Fork, Label, Copy, Project settings, Archive and Delete (an archived one's Unarchive and Delete); a
 // project's New chat, Settings, Pin, Rename, Archive chats and Remove [D28]. Not here: Reveal in Finder, a Mac's own.
 // Delete removes a worktree, so it is confirmed, then signed (remote/rows.rs); Remove too.
-import { askText, choose, confirm } from "../ask";
+import { askText, confirm } from "../ask";
 import * as Clipboard from "expo-clipboard";
 import { Alert } from "react-native";
 import type { Frame } from "../../../app/shared/client";
@@ -198,12 +198,6 @@ function newLabel(row: Row, mac: string) {
 
 /** What a failed delete left behind, said over a held row's actions. */
 export const leftWords = (row: Row) => (row.lifecycle?.left ? `Couldn't delete everything: ${row.lifecycle.left[0]}` : undefined);
-
-/** A held row's menu (`its`) from the bottom, for VoiceOver's Actions (the row's own menu is iOS's context menu). */
-export function rowMenu(row: Row, its: Choice[]) {
-  const choices = its.flatMap((each) => each.sub?.map((sub) => ({ ...sub, label: `${each.label} ${sub.label}${sub.on ? " ✓" : ""}` })) ?? [each]);
-  choose(row.title || "New chat", choices.map((each) => each.label), { message: leftWords(row), destructiveButtonIndex: choices.length - 1 }).then((at) => at !== null && choices[at]?.run());
-}
 
 /** Rename session: a row's action, and its chat's /rename [D54]. */
 export function rename(row: Row, mac: string) {

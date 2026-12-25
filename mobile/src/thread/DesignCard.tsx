@@ -1,7 +1,7 @@
 // Designs, as the desktop's mockup/card.tsx: one live design and one row of controls. In the chat it's one alone, the row
 // under it (two or more are rows/board.tsx's); in the board's sheet (`swipe`) they lie side by side, the row over them.
 import { type ComponentType, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Alert, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { type BuildSays, buildOf, features, goneWords } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
@@ -157,7 +157,6 @@ function CopyDesign({ design }: { design: BoardDesign }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
-    AccessibilityInfo.announceForAccessibility("Copied");
     const timer = setTimeout(() => setCopied(false), 3000);
     return () => clearTimeout(timer);
   }, [copied]);
@@ -280,7 +279,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
       {tight ? null : side}
       <View hitSlop={UPDOWN} style={[s.quiet, s.capsule, tall, tight && s.line1]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous design" disabled={count < 2} hitSlop={{ ...UPDOWN, left: SLOP }} onPress={() => (haptic.select(), go(at - 1))} style={({ pressed }) => [s.arrow, s.first, pressed && s.pressed, count < 2 && s.off]}><ChevronLeft width={15} height={15} color={color.mutedForeground} /></Pressable>
-        <Pressable ref={picker} accessibilityRole="button" accessibilityLabel="Choose a design" accessibilityValue={{ text: `${design.name}, ${at + 1} of ${count}` }} hitSlop={UPDOWN} onPress={() => (haptic.soft(), picker.current?.measureInWindow((x, y, w, h) => setMenu({ x, y, w, h })))} style={({ pressed }) => [s.picker, (pressed || menu) && s.pressed]}>
+        <Pressable ref={picker} accessibilityRole="button" accessibilityLabel="Choose a design" hitSlop={UPDOWN} onPress={() => (haptic.soft(), picker.current?.measureInWindow((x, y, w, h) => setMenu({ x, y, w, h })))} style={({ pressed }) => [s.picker, (pressed || menu) && s.pressed]}>
           {/* Laid from the right, so the count is what goes to a second line, out of sight, when there's no room. */}
           <View style={[s.words, { height: Math.ceil(20 * scale) }]}>
             <View style={s.named}>

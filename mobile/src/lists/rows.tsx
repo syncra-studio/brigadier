@@ -16,7 +16,7 @@ import { Spin } from "../compose/motion";
 import { computers, type Listed, type ListedSpace, type ListedFolder, thread, threadMacNow } from "../mac/mac";
 import { hasCached } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
-import { ARCHIVE_KINDS, ARCHIVE_ORDERS, type ArchiveFilter, archiveFilter, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
+import { ARCHIVE_KINDS, ARCHIVE_ORDERS, type ArchiveFilter, archiveFilter, type Choice, leftWords, type Opens, rowChoices } from "./actions";
 import type { ArchiveShown } from "./layout";
 import { getProjectLogo, logoSvg, logoUri, macOf, SHARED_PX, subscribeLogos, svgShot, svgShots } from "./logos";
 import { rowSpaceChoices } from "./spaces";
@@ -235,16 +235,14 @@ export const SessionRow = memo(function SessionRow({ row, badged, project, compu
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
   const kept = mac !== undefined || hasCached(row.mac, `thread:${row.id}`);
   const onPress = picking ? (pickable ? picking.toggle : undefined) : kept ? () => (haptic.soft(), onOpen(row)) : undefined;
-  // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
   const choices = (at: string): Choice[] => [{ label: "Select", icon: "CheckCircle", run: onSelect }, ...rowSpaceChoices(row, spaces, folders), ...rowChoices(row, at, opens, labels)];
-  const onActions = mac === undefined ? undefined : () => rowMenu(row, choices(mac));
   const title = row.title || SIDEBAR_WORDS.untitled;
   const marked = useMark(row);
   const staleWorking = mac === undefined && marked === "working";
   const mark = staleWorking ? null : marked;
   const words = staleWorking ? undefined : statusWords({ ...row, mark: marked, state: marked === "working" && row.state === "waiting_answer" ? "working" : row.state });
   const line = (
-    <Pressable onTouchStart={onActions && !picking && !touched ? () => setTouched(true) : undefined} accessibilityRole={box ? "checkbox" : "button"} accessibilityState={picking ? { checked: box ? picking.on : undefined, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
+    <Pressable onTouchStart={mac !== undefined && !picking && !touched ? () => setTouched(true) : undefined} accessibilityRole={box ? "checkbox" : "button"} accessibilityState={picking ? { checked: box ? picking.on : undefined, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, row.pinned && !closed(row) && SIDEBAR_WORDS.pinned, words].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [st.row, indent > 0 && { paddingLeft: space(2) + indent * space(6) }, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
       {box ? picking.on ? <CheckCircle width={22} height={22} color={color.link} /> : <View style={{ width: 18, height: 18, margin: 2, borderRadius: 9, borderWidth: 2, borderColor: color.faintForeground }} /> : null}
       {badged && <ProjectBadge project={project} />}
