@@ -110,6 +110,13 @@ export function FindBar({ id, input, anchor, inside, onClose }: { id: string; in
         padded={false}
         initialFocus={() => (takeOpened(id) ? input.current : false)}
         finalFocus={false}
+        // From its buttons too, which hold the keyboard after a click.
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
         className="pointer-events-auto flex h-find-row w-browser-find min-w-0 items-center gap-2 ps-4 pe-2 shadow-find"
       >
         <Search aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
@@ -129,10 +136,6 @@ export function FindBar({ id, input, anchor, inside, onClose }: { id: string; in
             if (event.key === "Enter") {
               event.preventDefault();
               step(event.shiftKey);
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              onClose();
             }
           }}
           className="h-6 min-w-0 flex-1 bg-transparent text-label outline-none placeholder:text-muted-foreground"
