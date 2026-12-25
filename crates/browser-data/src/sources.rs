@@ -8,8 +8,28 @@ use crate::{Family, Layout, Profile, discover_layout};
 /// The browsers listed first, by key, in this order; every other browser follows by name, and
 /// the stores found only by their shape ("‹App› (Chromium)") come last.
 const ORDER: &[&str] = &[
-    "chrome", "chromium", "helium", "edge", "brave", "vivaldi", "opera", "arc", "dia", "safari",
+    "chrome",
+    "chromium",
+    "helium",
+    "edge",
+    "brave",
+    "vivaldi",
+    "opera",
+    "opera-gx",
+    "arc",
+    "dia",
+    "comet",
+    "safari",
+    "safari-technology-preview",
     "firefox",
+    "firefox-dev",
+    "firefox-nightly",
+    "zen",
+    "librewolf",
+    "floorp",
+    "waterfox",
+    "orion",
+    "duckduckgo",
 ];
 
 /// One installed browser and the profiles found for it.
@@ -17,7 +37,7 @@ const ORDER: &[&str] = &[
 pub struct Source {
     /// The browser's key, the part of its profiles' ids before the `/`, e.g. `dia`.
     pub key: String,
-    /// Its display name, e.g. "Google Chrome" or "Comet (Chromium)".
+    /// Its display name, e.g. "Google Chrome" or "Yandex (Chromium)".
     pub name: String,
     pub family: Family,
     /// Its app (a bundle on macOS, an executable or launcher elsewhere), which exists.
