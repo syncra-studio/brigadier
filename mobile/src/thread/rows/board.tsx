@@ -2,7 +2,7 @@
 // a row of small ones, the place they come to while they're drawn, and a line for a board from before design cards.
 // They open the board's sheet.
 import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, Image, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Svg, { Circle, Defs, Pattern, Rect } from "react-native-svg";
 import { listNames } from "../../../../app/shared/accounts";
 import { boardOrEmpty, buildOf, featureId, features, FRAME_STATE, goneWords, PAST_CARD, statusWords, STOPPED_STAGE, titled } from "../../../../app/shared/board";
@@ -10,7 +10,7 @@ import { askedOf, type Board, type BoardDesign, type BoardScreen, boardStatus, C
 import type { Item } from "../../../../app/shared/thread";
 import { asWorker } from "../../../../app/shared/workers";
 import { duration } from "../../../../app/shared/words";
-import { SidebarSpinner } from "../../../../app/ui/src/icons";
+import { Play as PlayIcon, SidebarSpinner } from "../../../../app/ui/src/icons";
 import { Shimmer, Spin, useStill } from "../../compose/motion";
 import { haptic } from "../../haptics";
 import { Spinning } from "../../Loader";
@@ -19,9 +19,10 @@ import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { color, colorOf, fontWeight, opacity, radius, shadow, space, text, touch } from "../../theme";
 import { act, designKey, type Page, rowAt, show, useConnected } from "../design";
-import { BuildButton, chatSize, Designs, useCapped } from "../DesignCard";
+import { BuildButton, chatSize, Designs, Round, useCapped } from "../DesignCard";
 import { type Picture, usePicture } from "../Image";
 import { LiveDesign, pictureOf } from "../LiveDesign";
+import { canPlay, Play } from "../Play";
 import { useThreadSession } from "../session-context";
 import { useSecond } from "./work";
 
@@ -45,7 +46,7 @@ function useFeature(id: string, feature: number): Board | undefined {
 type StageItem = Extract<Item, { kind: "board"; card: "stage" }>;
 
 /** What the set's worker does now, and what it says where it stands still: paused, or held at a limit. */
-function useDrawer(item: StageItem | undefined, board: Board | undefined) {
+export function useDrawer(item: Pick<StageItem, "worker"> | undefined, board: Board | undefined) {
   const row = useSyncExternalStore(lists.subscribe, () => (item ? lists.get().rows.find((each) => each.id === item.worker) : undefined));
   const worker = row?.worker && asWorker({ ...row, worker: row.worker });
   const agent = item && board?.agents.find((each) => each.id === item.worker);
@@ -167,9 +168,9 @@ function Live({ design, feature, round, screen, size }: { design: BoardDesign; f
   );
 }
 
-type SmallProps = { name: string; design?: BoardDesign; feature: number; round: number; screen: BoardScreen; width: number; size: Size; /** What its line says, for VoiceOver. */ state?: string; changed?: boolean; onPress?: () => void; /** What is done to it while it is changed. */ over: ReactNode; coming: boolean; /** The right of its line. */ children?: ReactNode };
+type SmallProps = { name: string; design?: BoardDesign; feature: number; round: number; screen: BoardScreen; width: number; size: Size; /** What its line says, for VoiceOver. */ state?: string; changed?: boolean; onPress?: () => void; onPlay?: () => void; /** What is done to it while it is changed. */ over: ReactNode; coming: boolean; /** The right of its line. */ children?: ReactNode };
 /** One design of a row: on its stage, one line under it. The whole card is its button, but for what's pressed on it. */
-function Small({ name, design, feature, round, screen, width, size, state, changed, onPress, over, coming, children }: SmallProps) {
+function Small({ name, design, feature, round, screen, width, size, state, changed, onPress, onPlay, over, coming, children }: SmallProps) {
   const [pressed, setPressed] = useState(false);
   const picture = design && pictureOf(design);
   const height = size.height + 2 * PAD;
@@ -182,6 +183,7 @@ function Small({ name, design, feature, round, screen, width, size, state, chang
         {picture ? <Shot key={design!.shot} picture={picture} design={design!} size={size} /> : design?.url ? <Live key={design.url} design={design} feature={feature} round={round} screen={screen} size={size} /> : null}
       </View>
       <View pointerEvents="none" style={[s.on, { height }]}><Changing on={coming}>{over}</Changing></View>
+      {onPlay ? <View style={s.play}><Round icon={PlayIcon} label={`Play ${name}`} onPress={onPlay} /></View> : null}
       <View pointerEvents="box-none" style={s.under}>
         <View pointerEvents="none" accessibilityElementsHidden style={s.named}>
           <Text style={s.title} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text>
@@ -218,9 +220,18 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
     haptic.light();
     onOpen(design);
   };
+  const [playing, setPlaying] = useState<string | null>(null);
+  const cards = useRef<ScrollViewInstance>(null);
+  // Closed, the row is at the one it ended on, and so is the sheet.
+  const turn = (name: string) => {
+    const index = designs.findIndex((each) => each.name === name), design = designs[index];
+    if (design?.frame) show(setKey(id, feature, versionOf(board, roundOfDesign(board, design))), name);
+    cards.current?.scrollTo({ x: index * (width + GAP), animated: false });
+    setPlaying(name);
+  };
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={s.row}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} alwaysBounceHorizontal={false} decelerationRate="fast" snapToInterval={width + GAP} keyboardShouldPersistTaps="handled" contentOffset={{ x: start, y: 0 }} scrollEventThrottle={100} onScroll={(e) => rowAt.set(set, e.nativeEvent.contentOffset.x)} style={s.bleed} contentContainerStyle={s.cards}>
+      <ScrollView ref={cards} horizontal showsHorizontalScrollIndicator={false} alwaysBounceHorizontal={false} decelerationRate="fast" snapToInterval={width + GAP} keyboardShouldPersistTaps="handled" contentOffset={{ x: start, y: 0 }} scrollEventThrottle={100} onScroll={(e) => rowAt.set(set, e.nativeEvent.contentOffset.x)} style={s.bleed} contentContainerStyle={s.cards}>
         {designs.map((each, index) => {
           const design = each.frame ? each : undefined;
           const gone = design && goneWords(board ?? null, design);
@@ -228,7 +239,7 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
           const state = design ? (item ? (coming(each) ? CHANGING : undefined) : (gone ?? says)) : (held ?? FRAME_STATE.drawing);
           const opens = design && gone !== "Taken out";
           return (
-            <Small key={each.name} name={each.name} design={design} feature={feature} round={design ? roundOfDesign(board, design) : 1} screen={screen} width={width} size={size} state={state} changed={design?.changed && !gone} coming={coming(each)} over={index === at && <Step small over says={changingStep(each.name, step)} held={held} since={board?.stage?.at} />} onPress={opens ? () => open(design) : undefined}>
+            <Small key={each.name} name={each.name} design={design} feature={feature} round={design ? roundOfDesign(board, design) : 1} screen={screen} width={width} size={size} state={state} changed={design?.changed && !gone} coming={coming(each)} over={index === at && <Step small over says={changingStep(each.name, step)} held={held} since={board?.stage?.at} />} onPress={opens ? () => open(design) : undefined} onPlay={design && canPlay(board, design) ? () => setPlaying(each.name) : undefined}>
               {design && says ? (
                 <BuildButton small says={says} name={each.name} disabled={!connected} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={() => open(design)} />
               ) : state && !(coming(each) && index === at) ? ( // Over it, it says so itself.
@@ -238,6 +249,7 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
           );
         })}
       </ScrollView>
+      {playing !== null ? <Play board={board} designs={designs.filter((each) => each.frame !== undefined)} screen={screen} name={playing} onTurn={turn} onClose={() => setPlaying(null)} /> : null}
       {/* Over the stages, not in the scroll: in sight wherever the row is, and no height to give back. On a card being changed it says it itself. */}
       {item && !coming(designs[at]!) ? <View pointerEvents="none" style={[s.chip, s.step, { maxWidth: width - 2 * space(2) }]}><StageLine item={item} board={board} small /></View> : null}
     </View>
@@ -314,6 +326,8 @@ const s = StyleSheet.create({
   dotted: { overflow: "hidden", borderRadius: radius.thread, borderWidth: 1, borderColor: color.codeCardEdge, backgroundColor: color.codeCard },
   on: { position: "absolute", top: 0, left: 0, right: 0, alignItems: "center", justifyContent: "center" },
   design: { overflow: "hidden", borderRadius: radius.surface, backgroundColor: color.background, boxShadow: shadow.raised },
+  // In the corner the words over a row being drawn never come to.
+  play: { position: "absolute", top: space(2), right: space(2) },
   gone: { opacity: 0 },
   broken: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: space(1), paddingHorizontal: space(4) },
   again: { ...text.label, color: color.link },

@@ -19,12 +19,12 @@ export function RoundPicker({ rounds, round, drawing, onChange }: { rounds: read
   const name = (each: number) => <span className="flex items-center gap-1.5">Round {each}{each === drawing && <Drawing />}</span>;
   if (rounds.length <= SIDE_BY_SIDE)
     return (
-      <div onMouseDown={keepFocus} className="canvas-chrome start-3 top-3 p-1">
+      <div onMouseDown={keepFocus} data-rounds="" className="canvas-chrome start-3 top-3 p-1">
         <Segmented label="Round" value={String(round)} options={rounds.map((each) => ({ value: String(each), label: name(each) }))} onChange={(next) => onChange(Number(next))} />
       </div>
     );
   return (
-    <div className="canvas-chrome start-3 top-3 p-1">
+    <div data-rounds="" className="canvas-chrome start-3 top-3 p-1">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="rounded-capsule" />}>
           Round {round}

@@ -7,7 +7,7 @@ import { type BuildSays, buildOf, features, goneWords } from "../../../app/share
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
 import { type Board, type BoardDesign, type BoardScreen, isDraft, isDrawn, roundOfDesign, shownOf } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Plus } from "../../../app/ui/src/icons";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Play as PlayIcon, Plus } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
 import { Grid } from "../../../app/ui/src/icons/tab";
 import { Shimmer, useStill } from "../compose/motion";
@@ -19,6 +19,7 @@ import { color, fontWeight, opacity, radius, shadow, space, text, touch } from "
 import { LiveDesign, pictureOf } from "./LiveDesign";
 import { act, designKey, type Page, show, under, useConnected, useHeights, useShowing } from "./design";
 import { copyImage, imageUri } from "./Image";
+import { canPlay, Play } from "./Play";
 import { useThreadSession } from "./session-context";
 
 /** A spot on a design, as parts of its page's width and height. */
@@ -142,7 +143,7 @@ function Drawn({ zoom, board, design, size, rounded, live, shown, commenting, pa
 }
 
 /** The one surface every control in the row sits on. */
-function Round({ icon: Icon, label, on = false, disabled = false, onPress }: { icon: ComponentType<IconProps>; label: string; on?: boolean; disabled?: boolean; onPress: () => void }) {
+export function Round({ icon: Icon, label, on = false, disabled = false, onPress }: { icon: ComponentType<IconProps>; label: string; on?: boolean; disabled?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on, disabled }} disabled={disabled} hitSlop={SLOP} onPress={() => (haptic.light(), onPress())} style={({ pressed }) => [s.quiet, s.round, on ? s.on : pressed && s.pressed, disabled && s.off]}>
       <Icon width={16} height={16} color={on ? color.background : color.mutedForeground} />
@@ -214,6 +215,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   const [room, setRoom] = useState(screenWidth - 2 * space(4));
   const [commenting, setCommenting] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const picker = useRef<React.ComponentRef<typeof View>>(null);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -254,18 +256,20 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   // The row is one line while a short name fits beside everything else in it, else the capsule has a line of its own.
   const scale = Math.min(fontScale, ROW_TEXT);
   const row = Math.min(room, s.row.maxWidth);
-  const tight = row - (onSide ? 3 : 2) * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
+  const tight = row - (onSide ? 4 : 3) * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
   const tall = { height: Math.max(ROW, Math.ceil(20 * scale) + space(3)) };
   const side = onSide && gone !== "Taken out" ? <Round icon={Grid} label="Open side by side" onPress={onSide} /> : null;
   const build = <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off || isDraft(board, design.frame)} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />;
   const comment = gone ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />;
   const copy = <CopyDesign key={design.name} design={design} />;
+  const play = gone === "Taken out" ? null : <Round icon={PlayIcon} label="Play" disabled={!canPlay(board, design)} onPress={() => (setCommenting(false), setPlaying(true))} />;
   // One alone has nothing to turn to: its name, and what to do with it.
   const alone = (
     <View style={[s.alone, tall]}>
       <Text style={[s.strong, s.fill]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{design.name}</Text>
       {comment}
       {copy}
+      {play}
       {side}
       {draft ? null : gone ? <Text style={s.gone} maxFontSizeMultiplier={ROW_TEXT}>{gone}</Text> : <View hitSlop={UPDOWN} style={[s.quiet, s.only, tall]}>{build}</View>}
     </View>
@@ -293,6 +297,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
       {tight ? side : null}
       {comment}
       {copy}
+      {play}
     </View>
   );
   return (
@@ -307,6 +312,7 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
         ) : drawn}
       </Animated.View>
       {swipe ? null : controls}
+      {playing ? <Play board={board} designs={designs} screen={screen} name={design.name} onTurn={(name) => show(set, name)} onClose={() => setPlaying(false)} /> : null}
       {menu ? (
         <Menu
           anchor={menu}
