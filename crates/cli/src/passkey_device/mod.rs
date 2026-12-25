@@ -1,7 +1,9 @@
-//! `brigadier browser - passkey-device`: one passkey request answered by a phone (its QR code) or a USB security
-//! key. Electron's main process runs it, writes the request as the first line of stdin, and hears one JSON event a
-//! line. It ends with its answer, on `cancel`, or with its stdin, and the system lets Bluetooth and the key go then.
+//! `brigadier browser - passkey-device`: one passkey request answered by a phone (its QR code), a USB security
+//! key or Apple's own window, which main opens for it. Electron's main process runs it, writes the request as the
+//! first line of stdin, and hears one JSON event a line. It ends with its answer, on `cancel`, or with its stdin, and
+//! the system lets Bluetooth and the key go then.
 
+mod apple;
 mod ctap;
 mod extensions;
 mod large_blobs;
@@ -19,7 +21,7 @@ use std::sync::mpsc;
 
 #[derive(Deserialize)]
 struct Request {
-    /// `qr` or `usb`.
+    /// `apple`, `qr` or `usb`.
     mode: String,
     #[serde(flatten)]
     ask: Ask,
@@ -48,16 +50,20 @@ fn status(status: &str) {
     tell(json!({"event": "status", "status": status}));
 }
 
-/// The key's PIN as main passes it on. `cancel` and the end of stdin stop everything at once.
-fn listen(pins: mpsc::Sender<String>) {
+/// The key's PIN or Apple's answer, as main passes it on. `cancel` and the end of stdin stop everything at once.
+fn listen(heard: mpsc::Sender<String>) {
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let Ok(said) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        match (said["cmd"].as_str(), said["pin"].as_str()) {
-            (Some("cancel"), _) => break,
-            (Some("pin"), Some(pin)) => drop(pins.send(pin.to_owned())),
-            _ => {}
+        let given = match said["cmd"].as_str() {
+            Some("cancel") => break,
+            Some("pin") => said["pin"].as_str(),
+            Some("apple") => said["answer"].as_str(),
+            _ => None,
+        };
+        if let Some(given) = given {
+            drop(heard.send(given.to_owned()));
         }
     }
     process::exit(0);
@@ -71,11 +77,12 @@ fn answer() -> Result<Value, Refusal> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| failed(e.to_string()))?;
     let asked = ctap::Asked::new(request.ask)?;
     // Only now: two readers of one stdin would split its lines.
-    let (heard, pins) = mpsc::channel();
+    let (heard, said) = mpsc::channel();
     std::thread::spawn(move || listen(heard));
     match request.mode.as_str() {
+        "apple" => apple::answer(asked, said),
         "qr" => phone::answer(&rt, &asked),
-        "usb" => usb::answer(&rt, &asked, pins),
+        "usb" => usb::answer(&rt, &asked, said),
         _ => Err(unread()),
     }
 }

@@ -1,7 +1,7 @@
 // A page's passkey request, from its guest preload (guestPasskey.ts) to the card that asks the user
 // (app/ui/src/browser/passkeys.ts) and back. Main names the asking site from the frame itself, never from what the page
-// says, and runs Touch ID and the phone and security key command (crates/cli/src/passkey_device). Keys and signing
-// are Rust's.
+// says, and runs Touch ID, the phone and security key command (crates/cli/src/passkey_device) and, once Apple lets the
+// app, Apple's own passkey window. Keys and signing are Rust's or the system's.
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
@@ -17,9 +17,18 @@ const MOST_OPTIONS = 256 * 1024;
 /** What ends the request when a phone or key says it; after anything else the card stays, to try again or another way. */
 const FINAL = new Set(["InvalidStateError", "NotSupportedError", "SecurityError", "TypeError"]);
 
+/** Apple's passkey window (crates/panel/src/passkeys.m). `passkey` returns the number `passkeyCancel` takes, 0 when it couldn't open. */
+export type PasskeyAddon = { passkeysAllowed?: () => boolean; passkey?: (window: Buffer, request: string, done: (answer: string) => void) => number; passkeyCancel?: (opened: number) => void };
+let addon: () => PasskeyAddon | undefined = () => undefined;
+/** The panel addon's getter, which loads it: a page may ask before the addon's warm-up. */
+export const usePasskeyAddon = (get: () => PasskeyAddon | undefined) => void (addon = get);
+/** The running app is signed for Apple's window, and macOS lets it, or will ask. */
+const appleAllowed = () => addon()?.passkeysAllowed?.() === true;
+
 type Failure = { name: string; message: string };
 type Answer = { response?: unknown; error?: Failure; native?: true };
 type Options = { rp?: object; rpId?: string };
+type Mode = "apple" | "qr" | "usb";
 type Request = { create: boolean; origin: string; topOrigin?: string; options: Options };
 type Asking = Request & {
   /** Whose page asked: the tab's, or a popup's. */
@@ -29,6 +38,8 @@ type Asking = Request & {
   /** Answers the page, once. `message` says why to the user, for an ending they didn't choose. */
   end: (answer: Answer, message?: string) => void;
   device?: ChildProcess;
+  /** Apple's window, open for `device`. */
+  opened?: number;
 };
 
 const asking = new Map<number, Asking>();
@@ -44,8 +55,9 @@ const notAllowed = () => refusal("NotAllowedError", "The operation either timed 
 const touchId = () => process.platform === "darwin" && systemPreferences.canPromptTouchID();
 
 function stopDevice(request: Asking): void {
-  const { device } = request;
-  request.device = undefined;
+  const { device, opened } = request;
+  request.device = request.opened = undefined;
+  if (opened) addon()?.passkeyCancel?.(opened);
   // Killed, it lets Bluetooth and the key go at once.
   device?.kill();
 }
@@ -105,7 +117,7 @@ export function installGuestPasskeys(contents: WebContents, tab: WebContents): v
       pending = { id, frame, stop: closed };
       contents.once("destroyed", gone);
       if (contents !== tab) tab.once("destroyed", closed);
-      tell({ from: tab.id, ...request, touchId: touchId(), popup: seen });
+      tell({ from: tab.id, ...request, touchId: touchId(), apple: appleAllowed(), popup: seen });
     });
   });
   contents.ipc.on("brigadier:guest-passkey-cancel", (event, id: number) => {
@@ -119,8 +131,17 @@ export function installGuestPasskeys(contents: WebContents, tab: WebContents): v
   contents.on("render-process-gone", () => pending?.stop());
 }
 
-/** Runs the phone or security key command for a request, and passes its words on to the card. */
-function startDevice(request: Asking, mode: "qr" | "usb"): void {
+/** Opens Apple's window over the tab's own for `child`, which wrote its request and reads its answer. */
+function openApple(request: Asking, child: ChildProcess, asked: object): void {
+  const host = request.tab.hostWebContents;
+  const window = host && BrowserWindow.fromWebContents(host);
+  if (window) request.opened = addon()?.passkey?.(window.getNativeWindowHandle(), JSON.stringify(asked), (answer) => void child.stdin?.write(`${JSON.stringify({ cmd: "apple", answer })}\n`));
+  // Its end tells the card.
+  if (!request.opened) child.kill();
+}
+
+/** Runs the phone, security key or Apple command for a request, and passes its words on to the card. */
+function startDevice(request: Asking, mode: Mode): void {
   stopDevice(request);
   const { create, origin, topOrigin, options } = request;
   const child = spawn(cliPath, ["browser", "-", "passkey-device"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
@@ -136,7 +157,8 @@ function startDevice(request: Asking, mode: "qr" | "usb"): void {
   let ended = false;
   createInterface(child.stdout).on("line", (line) => {
     if (request.device !== child) return;
-    const said = JSON.parse(line) as { event: string; response?: unknown } & Failure;
+    const said = JSON.parse(line) as { event: string; response?: unknown; request: object } & Failure;
+    if (said.event === "apple") return openApple(request, child, said.request);
     ended ||= said.event === "done" || said.event === "error";
     if (said.event === "done") request.end({ response: said.response });
     else if (said.event === "error" && FINAL.has(said.name)) request.end(refusal(said.name, said.message), said.message);
@@ -144,7 +166,7 @@ function startDevice(request: Asking, mode: "qr" | "usb"): void {
   });
   child.once("close", () => {
     if (request.device !== child) return;
-    request.device = undefined;
+    stopDevice(request);
     if (!ended) failed("That stopped before it finished. Try again.");
   });
 }
@@ -160,16 +182,16 @@ async function verify(request: Asking): Promise<{ ok: boolean; verified: boolean
   );
 }
 
-type Args = { requestId: number; mode: "qr" | "usb"; pin: string; answer: Answer };
+type Args = { requestId: number; mode: Mode; pin: string; answer: Answer };
 
-/** The card's side: `verify`, `device` and `stop` for a phone or key, `pin`, and `finish` with the page's answer. */
+/** The card's side: `verify`, `device` and `stop` for Apple's window, a phone or key, `pin`, and `finish` with the page's answer. */
 export function installBrowserPasskeys(): void {
   handleFromApp("brigadier:passkeys", (_event, op: string, { requestId, mode, pin, answer }: Args) => {
     const request = asking.get(requestId);
     // The page may have ended it meanwhile; `finish` says whether it was still there to hear.
     if (!request) return op === "verify" ? { ok: false, verified: false } : false;
     if (op === "verify") return verify(request);
-    if (op === "device") return startDevice(request, mode === "usb" ? "usb" : "qr");
+    if (op === "device") return startDevice(request, mode === "usb" || (mode === "apple" && appleAllowed()) ? mode : "qr");
     if (op === "stop") return stopDevice(request);
     if (op === "pin") return void request.device?.stdin?.write(`${JSON.stringify({ cmd: "pin", pin: String(pin) })}\n`);
     if (op === "finish") return request.end(answer), true;

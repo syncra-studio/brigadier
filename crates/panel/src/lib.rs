@@ -9,6 +9,7 @@
 //! `location_ask`) [D516, C68]: Electron never does, and Chromium waits on macOS's answer. And it
 //! draws devices' screens natively under the page (src/screens.m): Electron has no layer of its own.
 //! And it taps the trackpad (`haptic`) as the sidebar passes a space, folds or drops: Electron can't.
+//! And it opens Apple's own passkey window for a web page (src/passkeys.m), once Apple lets the app.
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -69,8 +70,9 @@ mod mac {
         fn napi_get_value_uint32(env: Id, value: Id, result: *mut u32) -> i32;
     }
 
-    // src/screens.m and src/scroll.m, built in by build.rs: add their calls to the addon's exports.
+    // src/passkeys.m, src/screens.m and src/scroll.m, built in by build.rs: add their calls to the addon's exports.
     unsafe extern "C" {
+        fn brigadier_passkeys(env: Id, exports: Id);
         fn brigadier_screens(env: Id, exports: Id);
         fn brigadier_scroll(env: Id, exports: Id);
     }
@@ -122,6 +124,7 @@ mod mac {
                     napi_set_named_property(env, exports, name.as_ptr(), function);
                 }
             }
+            brigadier_passkeys(env, exports);
             brigadier_screens(env, exports);
             brigadier_scroll(env, exports);
         }
