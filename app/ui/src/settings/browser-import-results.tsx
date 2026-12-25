@@ -19,7 +19,7 @@ import { Primary } from "./vault-modals";
 const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
 
 /** Left behind with nothing lost, so the kind still reads as whole. */
-const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account"]);
+const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account", "private"]);
 const harmless = (kind: ImportKind, why: string) => HARMLESS.has(why) || (why === "not_web" && kind !== "passwords");
 /** A whole kind's failure that trying again can't change. */
 const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported", "walled"]);
@@ -54,6 +54,8 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
       return `${some} only passed by on the way to another page. Nothing to do.`;
     case "deleted":
       return `${some} sat in ${browser}'s trash. Nothing to do.`;
+    case "private":
+      return `${some} open in a private window stayed there. Nothing to do.`;
     case "never_saved":
       return `${counted(count, "site", "sites")} you told ${browser} never to save a password for. Nothing to do.`;
     case "no_password":

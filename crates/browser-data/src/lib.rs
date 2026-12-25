@@ -28,6 +28,7 @@ mod safari_zip;
 mod site_storage;
 mod sources;
 mod sqlite;
+mod tabs;
 mod webkit;
 
 use std::path::{Path, PathBuf};
@@ -161,6 +162,11 @@ pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
         Family::Firefox => firefox::read_bookmarks(&profile.dir),
         Family::Safari => safari::read_bookmarks(&profile.dir),
     }
+}
+
+/// Reads the tabs a profile has open, their groups and workspaces, and the sites pinned in it.
+pub fn read_tabs(profile: &Profile) -> Result<Readout<OpenTab>, Error> {
+    tabs::read(profile)
 }
 
 /// Reads and decrypts a profile's saved logins. Only Chromium needs `keys`; Firefox's own are in

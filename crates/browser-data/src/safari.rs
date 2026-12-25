@@ -202,6 +202,18 @@ fn profile_names(safari: &Path) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
+/// Where Safari keeps the tabs of all its profiles.
+pub(crate) fn tabs_folder(profile: &Profile) -> PathBuf {
+    let (key, name) = profile.id.split_once('/').unwrap_or_default();
+    let product = PRODUCTS.iter().find(|product| product.key == key);
+    // dir = <home>/Library/<folder>, or <that folder>/Profiles/<UUID>
+    let up = profile.dir.ancestors().nth(2).unwrap_or(&profile.dir);
+    match product.filter(|_| name == DEFAULT_ID) {
+        Some(product) => container(up, product).join(product.folder),
+        None => up.to_owned(),
+    }
+}
+
 /// The default profile's cookie files, current location first: sandboxed Safari keeps them in
 /// its container; older versions used `~/Library/Cookies`.
 fn default_cookie_files(home: &Path, product: &Product) -> Vec<PathBuf> {

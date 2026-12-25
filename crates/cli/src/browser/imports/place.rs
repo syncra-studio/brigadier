@@ -5,12 +5,16 @@ use super::super::store::Store;
 use super::super::{history, now, vault};
 use super::{Record, home, read, refused, secrets};
 use brigadier_browser_data::{
-    self as reader, Error, Family, LeftOut, Profile, Readout, SecretError,
+    self as reader, Error, Family, LeftOut, OpenTab, Profile, Readout, SecretError,
 };
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
+
+/// How many pinned sites an import fills the New tab page up to, so it still fits a window.
+const MOST_PINS: i64 = 24;
 
 /// What one kind of data came to. What the source had is `added`, `already` and `left` together.
 #[derive(Default)]
@@ -106,6 +110,9 @@ pub(super) fn place(
         "bookmarks" => or_reason(reader::read_bookmarks(from)).and_then(|read| {
             bring(read, |items| history::import_bookmarks(&store()?, items)).map_err(failed)
         }),
+        "tabs" => or_reason(reader::read_tabs(from)).and_then(|read| {
+            bring(read, |items| import_tabs(&store()?, &source.name, items)).map_err(failed)
+        }),
         "passwords" => passwords(key, from).and_then(|read| {
             let logins = Readout {
                 items: read.logins,
@@ -152,6 +159,82 @@ pub(super) fn place(
             report(kind, Tally::default(), Some(why))
         }
     })
+}
+
+/// Pins what `browser` had pinned after the user's own, and keeps its other tabs as bookmarks in a folder of their
+/// own. What is pinned or bookmarked here already stays as it is.
+fn import_tabs(store: &Store, browser: &str, items: &[OpenTab]) -> io::Result<Tally> {
+    let sql = io::Error::other;
+    let tx = store.db.unchecked_transaction().map_err(sql)?;
+    let (mut pins, last): (i64, i64) = tx
+        .query_row(
+            "SELECT COUNT(*), COALESCE(MAX(at_ms), 0) FROM pinned_sites",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(sql)?;
+    let mut at = now().max(last + 1);
+    let home = format!("{browser} tabs");
+    let mut tally = Tally::default();
+    let mut seen = HashSet::new();
+    // Pinned ones first: a site that is both pinned and open is pinned.
+    let (pinned, open): (Vec<_>, Vec<_>) = items.iter().partition(|tab| tab.pinned);
+    for tab in pinned.into_iter().chain(open) {
+        if !seen.insert(tab.url.as_str()) {
+            tally.left.add("duplicate", 1);
+            continue;
+        }
+        // Chromium writes a tab down before it knows its title; the history just imported does.
+        let title: String = tx
+            .query_row(
+                "SELECT COALESCE(NULLIF(?2, ''),
+                     (SELECT title FROM visits WHERE url = ?1 AND title != '' ORDER BY at_ms DESC LIMIT 1), ?1)",
+                [&tab.url, &tab.title],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        if tab.pinned {
+            // One that found the page full in an earlier import stays in the folder.
+            let here: bool = tx
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM pinned_sites WHERE url = ?1)
+                         OR EXISTS (SELECT 1 FROM bookmarks WHERE url = ?1
+                                    AND (folder = ?2 OR substr(folder, 1, length(?2) + 3) = ?2 || ' / '))",
+                    [&tab.url, &home],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?;
+            if here {
+                tally.already += 1;
+                continue;
+            }
+            if pins < MOST_PINS {
+                tx.execute(
+                    "INSERT INTO pinned_sites (url, title, at_ms) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![tab.url, title, at],
+                )
+                .map_err(sql)?;
+                (pins, at) = (pins + 1, at + 1);
+                tally.added += 1;
+                continue;
+            }
+        }
+        let folder = if tab.folder.is_empty() {
+            home.clone()
+        } else {
+            format!("{home} / {}", tab.folder)
+        };
+        let new = tx
+            .execute(
+                "INSERT OR IGNORE INTO bookmarks (url, title, folder, added_ms) VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![tab.url, title, folder, now()],
+            )
+            .map_err(sql)?;
+        tally.added += new;
+        tally.already += 1 - new;
+    }
+    tx.commit().map_err(sql)?;
+    Ok(tally)
 }
 
 fn passwords(key: &str, from: &Profile) -> Result<reader::Passwords, String> {

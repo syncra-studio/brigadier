@@ -5,6 +5,7 @@ import type { ImportKind, ImportProgress, ListedSource } from "../browser/import
 import { CheckboxRow } from "../components/checkbox-row";
 import { Globe, Key, Link } from "../icons";
 import { History } from "../icons/note";
+import { Pin } from "../icons/sidebar";
 
 /** Each kind's name, what one and many of it are called, and what to do about what stayed behind. In the order shown. */
 export const KINDS: Record<ImportKind, { label: string; one: string; many: string; todo: (browser: string) => string }> = {
@@ -12,6 +13,7 @@ export const KINDS: Record<ImportKind, { label: string; one: string; many: strin
   siteData: { label: "Site data", one: "set of site data", many: "sets of site data", todo: () => "If a site asks, sign in again here." },
   passwords: { label: "Saved passwords", one: "password", many: "passwords", todo: (browser) => `Still in ${browser}: save it here when you next sign in.` },
   bookmarks: { label: "Bookmarks", one: "bookmark", many: "bookmarks", todo: (browser) => `Still in ${browser} if you need them.` },
+  tabs: { label: "Open tabs & pins", one: "tab", many: "tabs", todo: (browser) => `Still in ${browser} if you need them.` },
   history: { label: "Browsing history", one: "page", many: "pages", todo: (browser) => `Still in ${browser} if you need them.` },
 };
 
@@ -21,9 +23,10 @@ export const PICKS: { kind: Pick; icon: ReactNode }[] = [
   { kind: "cookies", icon: <Globe className="size-4" /> },
   { kind: "passwords", icon: <Key className="size-4" /> },
   { kind: "bookmarks", icon: <Link className="size-4" /> },
+  { kind: "tabs", icon: <Pin className="size-4" /> },
   { kind: "history", icon: <History className="size-4" /> },
 ];
-export const ALL: Record<Pick, boolean> = { cookies: true, passwords: true, bookmarks: true, history: true };
+export const ALL: Record<Pick, boolean> = { cookies: true, passwords: true, bookmarks: true, tabs: true, history: true };
 
 /** Its sign-ins and passwords are locked with a key Brigadier can't have. */
 export const keyless = (source: ListedSource) => source.family === "chromium" && (!source.signIns || source.state === "noKeychainKey");
@@ -36,6 +39,8 @@ export function offered(source: ListedSource, zip: boolean): Pick[] {
     cookies: !keyless(source) && source.signIns && some((each) => each.hasCookies !== false && each.cookies !== 0),
     passwords: !keyless(source) && !source.supportsZip && some((each) => each.hasPasswords === true),
     bookmarks: some((each) => each.hasBookmarks === true),
+    // Orion and DuckDuckGo keep theirs in a form Brigadier doesn't read.
+    tabs: source.key !== "orion" && source.key !== "duckduckgo" && some(() => true),
     history: some((each) => each.hasHistory === true),
   };
   return PICKS.map(({ kind }) => kind).filter((kind) => kinds[kind]);
@@ -67,7 +72,7 @@ export function progressLine({ type, done, total, profileName, index = 0, count 
 export const needsAccess = (source: ListedSource, zip: boolean) => !zip && source.state === "needsFullDiskAccess";
 
 /** The order importProfile brings the kinds in. */
-export const STEPS: ImportProgress["type"][] = ["reading", "history", "bookmarks", "siteData", "cookies", "passwords"];
+export const STEPS: ImportProgress["type"][] = ["reading", "history", "bookmarks", "tabs", "siteData", "cookies", "passwords"];
 
 /** How far along the bar is, over every profile. */
 export function importShare({ type, done = 0, total = 0, index = 0, count = 1 }: ImportProgress): number {
