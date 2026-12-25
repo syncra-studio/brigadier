@@ -19,7 +19,7 @@ import { Primary } from "./vault-modals";
 const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
 
 /** Left behind with nothing lost, so the kind still reads as whole. */
-const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password"]);
+const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account"]);
 const harmless = (kind: ImportKind, why: string) => HARMLESS.has(why) || (why === "not_web" && kind !== "passwords");
 /** A whole kind's failure that trying again can't change. */
 const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported", "walled"]);
@@ -67,6 +67,8 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
       return `${some} differed from what's already here, and yours here stayed. If one doesn't work, use the one in ${browser}.`;
     case "container":
       return `${some} belonged to a container in ${browser}, which Brigadier doesn't have. ${todo(browser)}`;
+    case "browser_account":
+      return `${some} for your ${browser} account only works inside ${browser}, so it stayed there. Nothing to do.`;
     case "note_unreadable":
       return `${counted(count, "note", "notes")} kept with a password couldn't be opened. The password itself came over.`;
     case "in_use":
