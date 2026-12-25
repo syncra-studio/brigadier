@@ -141,8 +141,9 @@ pub struct Thread {
     member: HashMap<usize, usize>,
     /// Subagents not yet ended, by tool id: one in the background may end turns later [D78].
     children: HashMap<String, usize>,
-    /// Every subagent's row, by index, so the whole list goes out without reading the rest back.
+    /// Every subagent's row and every mockup card's, by index: both are looked up without reading the rest back.
     agents: Vec<usize>,
+    boards: Vec<usize>,
     /// Turns that ended while their subagents ran on, by id, with their work: it folds when the
     /// last of them ends [D67, D114].
     #[serde(default)]
@@ -474,8 +475,10 @@ impl Thread {
             self.cids.insert(cid.into());
         }
         self.dirty_proj = true;
-        if row["kind"] == "childAgent" {
-            self.agents.push(at);
+        match row["kind"].as_str() {
+            Some("childAgent") => self.agents.push(at),
+            Some("board") => self.boards.push(at),
+            _ => {}
         }
         self.asked(&row, n);
         self.mark_row(&mut row);

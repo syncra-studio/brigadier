@@ -51,7 +51,7 @@ function BatchRow({ keep, workers, words = `${batchNames(workers)} ${batchWords(
   const line = washed(words, washes.find((wash) => wash.back >= 0) ?? washes[0]);
   if (workers.length === 1)
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={words} accessibilityHint="Opens it" onPress={() => onOpen(workers[0]!)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={words} onPress={() => onOpen(workers[0]!)}>
         <Line>
           <Glyphs workers={workers} />
           <Text style={[s.row, s.shrink]} numberOfLines={1}>{line}</Text>
@@ -67,7 +67,7 @@ function BatchRow({ keep, workers, words = `${batchNames(workers)} ${batchWords(
       {open && (
         <View style={s.steps}>
           {workers.map((worker) => (
-            <Pressable key={worker.id} accessibilityRole="button" accessibilityHint="Opens it" onPress={() => onOpen(worker)}>
+            <Pressable key={worker.id} accessibilityRole="button" onPress={() => onOpen(worker)}>
               <Line>
                 <Glyph><WorkerGlyph id={worker.id} className="size-4 shrink-0" /></Glyph>
                 <Text style={[s.row, s.shrink]} numberOfLines={1}>{washed(worker.name, washOf(marks, worker.id))} {outcomeWords(worker)}</Text>

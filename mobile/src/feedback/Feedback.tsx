@@ -261,7 +261,7 @@ function Desk({ current }: { current: Capture }) {
                 <Text style={ink}>{handoffMessage(phase.posted, phase.duplicate, !!picture.current)}</Text>
                 {phase.posted.text ? <DialogButton variant="soft" title="Copy text" onPress={() => copyAgain(phase.posted.text)} /> : null}
                 {picture.current ? <DialogButton variant="soft" title="Copy screenshot" onPress={() => copyAgain()} /> : null}
-                {copied ? <Text accessibilityLiveRegion="polite" style={muted}>{copied}</Text> : null}
+                {copied ? <Text style={muted}>{copied}</Text> : null}
                 <DialogButton title="Done" onPress={close} />
               </>
             )}

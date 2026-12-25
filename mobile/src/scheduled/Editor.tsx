@@ -100,7 +100,7 @@ export function Editor({ pc, all, saved, fresh, ran, onOpen, onChat, onBack }: P
   return (
     <>
       {failed ? <Failed error={W.failed(failed)} action={W.dismiss} onAction={kept.dismiss} /> : null}
-      {!ready ? <Text accessibilityLiveRegion="polite" style={group.detail}>{W.offline}</Text> : null}
+      {!ready ? <Text style={group.detail}>{W.offline}</Text> : null}
       <View style={{ gap: 4 }}>
         <Input bare label={W.name} placeholder={nameOf(text) || W.new} value={each.name} returnKeyType="done" textStyle={s.name} onChange={(name) => change({ name }, true)} onBlur={() => local.name !== undefined && (local.name.trim() ? setLocal(({ name: _, ...rest }) => rest) : change({ name: nameOf(text) }))} />
         <Input bare multiline label="Task" placeholder="What should an agent do each time?" value={text} textStyle={s.task} onChange={(words) => change({ start: withText(each.start, words) }, true)} />
@@ -115,7 +115,7 @@ export function Editor({ pc, all, saved, fresh, ran, onOpen, onChat, onBack }: P
         </Card>
       ) : null}
       <WhenCard when={each.when} onWhen={(when, typed) => change({ when }, typed)} />
-      <Text accessibilityLiveRegion="polite" style={[group.detail, s.next]}>{nextLine(each, next)}</Text>
+      <Text style={[group.detail, s.next]}>{nextLine(each, next)}</Text>
       <Card>
         {!fresh ? <ListRow key="on" icon={<Mark kind={state.kind} />} title={W.on} line={saving ? "Saving…" : state.words || undefined} end={<Switch label={W.on} on={each.on && !each.archived} onChange={(on) => change({ on })} />} /> : null}
         <PickRow key="project" label={W.project} shown={form.project?.name ?? W.noProject} onPress={() => void pickProject()} />

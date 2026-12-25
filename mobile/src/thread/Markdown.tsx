@@ -105,7 +105,7 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
   // A video plays in iOS's own player (QuickLook), as the desktop's plays in place.
   if (view && (IMAGE.test(path) || video)) {
     return (
-      <Text style={st.link} accessibilityRole="link" accessibilityHint={video ? "Plays the video" : "Shows the image"} onPress={() => view(path)}>
+      <Text style={st.link} accessibilityRole="link" onPress={() => view(path)}>
         {children}
       </Text>
     );
@@ -113,7 +113,7 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
   if (url.startsWith("#")) return <Text style={st.link}>{children}</Text>;
   if (!web) return <Text style={[st.inlineCode, st.codeBox]}>{children}</Text>;
   return (
-    <Text style={st.link} accessibilityRole="link" accessibilityHint={url} onPress={() => (onLink ? onLink(url) : openLink(url))} onLongPress={() => holdLink(url)}>
+    <Text style={st.link} accessibilityRole="link" onPress={() => (onLink ? onLink(url) : openLink(url))} onLongPress={() => holdLink(url)}>
       {children}
     </Text>
   );
@@ -168,7 +168,7 @@ function Flow({ children, inItem = false, style }: { children: ReactNode; inItem
       const [{ props }] = elements(child) as [ReturnType<typeof elements>[number]];
       const { node } = props;
       const kind = tag === "pre" && node ? fenceIn(node, openEnd).fence.kind : "code";
-      // GFM's footnotes heading is for screen readers only.
+      // GFM's footnotes heading is never shown.
       if (!props.className?.includes("sr-only")) out.push({ tag: kind === "code" || kind === "diagram" ? tag : kind === "math" ? kind : "card", node: child });
     } else run.push(child);
   }

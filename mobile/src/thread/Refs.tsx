@@ -166,7 +166,7 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
     const { Icon, tint } = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state];
     // In its sheet, as the desktop opens its tab.
     return (
-      <Text style={{ color: color.link }} accessibilityRole="link" accessibilityHint={pr.title} onPress={() => sheet.set({ id: owner, kind: "pr", pr })}>
+      <Text style={{ color: color.link }} accessibilityRole="link" onPress={() => sheet.set({ id: owner, kind: "pr", pr })}>
         <RowIcon icon={Icon} tint={colorOf(tint.replace("text-", ""))} />#{pr.number}
       </Text>
     );

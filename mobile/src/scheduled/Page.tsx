@@ -115,7 +115,7 @@ function List({ pc, onPc, onOpen, onChat }: Go & { pc: string; onPc: (pc: string
       {Object.keys(pcs).length > 1 ? <Select label="Computer" value={pc} options={Object.entries(pcs).map(([value, each]) => ({ value, label: each.name }))} onChange={onPc} /> : null}
       {error === OLD ? null : <DialogButton title={W.new} size="lg" onPress={() => create()} />}
       {failed ? <Failed error={W.failed(failed)} action={W.dismiss} onAction={kept.dismiss} /> : null}
-      {!ready ? <Text accessibilityLiveRegion="polite" style={group.detail}>{W.offline}</Text> : null}
+      {!ready ? <Text style={group.detail}>{W.offline}</Text> : null}
       {schedules?.length ? <Input label={W.search} value={query} onChange={setQuery} autoCorrect={false} returnKeyType="search" /> : null}
       {draft && unsaved ? <Card><ListRow icon={icon(Clock)} title={nameIn(draft) || W.new} line={W.notSaved} end={chevron} onPress={() => open(draft.id)} /></Card> : null}
       {live.length ? <Card>{live.map(rowOf)}</Card> : null}

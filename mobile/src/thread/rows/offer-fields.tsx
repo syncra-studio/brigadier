@@ -41,7 +41,7 @@ const Name = ({ field }: { field: OfferField }) => (
 /** The whole box is the press. */
 function Line({ field, shown, locked, onPress }: { field: OfferField; shown: string; locked: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${field.label}, ${shown}`} accessibilityHint={field.hint ?? undefined} accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [s.tile, s.line, (pressed || locked) && { opacity: opacity.disabled }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${field.label}, ${shown}`} accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => (haptic.soft(), onPress())} style={({ pressed }) => [s.tile, s.line, (pressed || locked) && { opacity: opacity.disabled }]}>
       <Name field={field} />
       <View style={s.value}>
         <Text style={s.shown} numberOfLines={2}>{shown}</Text>

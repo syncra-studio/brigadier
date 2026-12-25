@@ -1,6 +1,6 @@
 import * as Clipboard from "expo-clipboard";
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text } from "react-native";
 import { copyWords } from "../../app/shared/code";
 import { Check, Copy, type IconProps, Spinner } from "../../app/ui/src/icons";
 import { Spin } from "./compose/motion";
@@ -74,8 +74,8 @@ const ICON_SIZES = {
 };
 
 /**
- * The desktop's CopyButton (components/copy-button.tsx): copies `text`, then shows a check and says `copied` for 3 s
- * (the phone has no tooltip: VoiceOver hears it). A failed write leaves the copy icon.
+ * The desktop's CopyButton (components/copy-button.tsx): copies `text`, then shows a check and is named `copied` for 3 s.
+ * A failed write leaves the copy icon.
  */
 /** The desktop's TooltipIconButton with `pressed`, e.g. code's wrap: its label for the tooltip, bg-fill-subtle while on. */
 export function ToggleIconButton({ label, on, size, disabled = false, onPress, children }: { label: string; on: boolean; size: keyof typeof ICON_SIZES; disabled?: boolean; onPress: () => void; children: ReactNode }) {
@@ -97,7 +97,6 @@ export function CopyButton({ text: words, copied: said, size, tint = color.chatF
       clearTimeout(timer.current);
       haptic.success();
       setCopied(true);
-      AccessibilityInfo.announceForAccessibility(said);
       timer.current = setTimeout(() => setCopied(false), 3000);
     }, () => {});
   return (

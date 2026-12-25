@@ -1,7 +1,7 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Alert, Animated, Easing, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Animated, Easing, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
 import { kindOf } from "../../../../app/shared/session/composer";
@@ -121,10 +121,9 @@ export function Bubble({ keep, text: words, chips, time, files, actions, under =
   const [more, setMore] = useKept(`${keep}:more`);
   const lines = words.split("\n");
   const folds = lines.length > FOLD_LINES;
-  const reader = useScreenReader();
   const bubble = words.trim() !== "" || !files;
-  // Only a bubble can be tapped to show them: a message of only files, or one VoiceOver reads, keeps its row in view.
-  const tucked = under && bubble && !reader;
+  // Only a bubble can be tapped to show them: a message of only files keeps its row in view.
+  const tucked = under && bubble;
   return (
     <View style={[st.user, stacked && st.stacked]}>
       <View style={[st.column, stacked && st.stacked]}>
@@ -152,33 +151,6 @@ export function Bubble({ keep, text: words, chips, time, files, actions, under =
       </View>
     </View>
   );
-}
-
-/** Shared VoiceOver state across all message bubbles (one native bridge query + listener for the app lifetime). */
-let screenReaderOn = false;
-let screenReaderWatching = false;
-const screenReaderListeners = new Set<() => void>();
-function subscribeScreenReader(cb: () => void) {
-  screenReaderListeners.add(cb);
-  if (!screenReaderWatching) {
-    screenReaderWatching = true;
-    void AccessibilityInfo.isScreenReaderEnabled().then((val) => {
-      if (val !== screenReaderOn) {
-        screenReaderOn = val;
-        screenReaderListeners.forEach((fn) => fn());
-      }
-    });
-    AccessibilityInfo.addEventListener("screenReaderChanged", (val) => {
-      if (val !== screenReaderOn) {
-        screenReaderOn = val;
-        screenReaderListeners.forEach((fn) => fn());
-      }
-    });
-  }
-  return () => void screenReaderListeners.delete(cb);
-}
-function useScreenReader() {
-  return useSyncExternalStore(subscribeScreenReader, () => screenReaderOn);
 }
 
 /** Another session's message, in the user's bubble, captioned with who sent it; never the user [D2034]. `waiting`: its agent hasn't got it yet. */
@@ -291,7 +263,7 @@ export function WorkingMark() {
 export function ThinkingLine({ heading, turn }: { heading?: string | null; turn: string | undefined }) {
   const words = heading || workingWord(turn);
   return (
-    <View accessibilityLiveRegion="polite" style={s.line}>
+    <View style={s.line}>
       <Swap name="mark" live><WorkingMark /></Swap>
       <Swap name={words} live style={s.shrink}><Live>{words}</Live></Swap>
     </View>

@@ -36,11 +36,9 @@ enum Cover {
         w.rootViewController = UIViewController()
         let root = w.rootViewController!.view!
         root.backgroundColor = UIColor(named: "SplashScreenBackground") ?? .black
-        root.accessibilityViewIsModal = true
 
         let mark = UIImageView(image: UIImage(named: "SplashScreenLogo"))
         mark.contentMode = .scaleAspectFit
-        mark.isAccessibilityElement = false
         let words = UILabel()
         words.text = "Brigadier is locked"
         words.font = .preferredFont(forTextStyle: .subheadline)

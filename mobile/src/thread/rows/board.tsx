@@ -87,7 +87,7 @@ function Changing({ on, children }: { on: boolean; children: ReactNode }) {
   }, [on]);
   if (!up) return null;
   return (
-    <Animated.View pointerEvents="none" accessibilityElementsHidden style={[s.changing, { opacity: shown }]}>
+    <Animated.View pointerEvents="none" style={[s.changing, { opacity: shown }]}>
       {last ? <View style={s.middle}><View style={s.chip}>{last}</View></View> : null}
     </Animated.View>
   );
@@ -95,7 +95,7 @@ function Changing({ on, children }: { on: boolean; children: ReactNode }) {
 
 /** Beside a design's name: what is done to it. */
 const Doing = ({ says, held }: { says: string; held: boolean }) => (
-  <View pointerEvents="none" accessibilityElementsHidden style={s.says}>
+  <View pointerEvents="none" style={s.says}>
     {held ? null : <Spin><SidebarSpinner width={12} height={12} color={color.mutedForeground} /></Spin>}
     <Text style={s.state} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{says}</Text>
   </View>
@@ -158,7 +158,7 @@ function Live({ design, feature, round, screen, size }: { design: BoardDesign; f
   const width = screen === "phone" ? 393 : 1440;
   return (
     <>
-      <View pointerEvents="none" accessibilityElementsHidden style={[s.design, { width: size.width, height: size.height }, again && s.gone]}>
+      <View pointerEvents="none" style={[s.design, { width: size.width, height: size.height }, again && s.gone]}>
         <View style={{ width, height: size.height / size.zoom, transformOrigin: "top left", transform: [{ scale: size.zoom }] }}>
           <LiveDesign width={width} zoom={size.zoom} id={designKey(mac, id, feature, design.name, round)} design={design} shown page={page} onSide={() => undefined} onBroken={(retry) => setAgain(() => retry)} />
         </View>
@@ -168,15 +168,15 @@ function Live({ design, feature, round, screen, size }: { design: BoardDesign; f
   );
 }
 
-type SmallProps = { name: string; design?: BoardDesign; feature: number; round: number; screen: BoardScreen; width: number; size: Size; /** What its line says, for VoiceOver. */ state?: string; changed?: boolean; onPress?: () => void; onPlay?: () => void; /** What is done to it while it is changed. */ over: ReactNode; coming: boolean; /** The right of its line. */ children?: ReactNode };
+type SmallProps = { name: string; design?: BoardDesign; feature: number; round: number; screen: BoardScreen; width: number; size: Size; changed?: boolean; onPress?: () => void; onPlay?: () => void; /** What is done to it while it is changed. */ over: ReactNode; coming: boolean; /** The right of its line. */ children?: ReactNode };
 /** One design of a row: on its stage, one line under it. The whole card is its button, but for what's pressed on it. */
-function Small({ name, design, feature, round, screen, width, size, state, changed, onPress, onPlay, over, coming, children }: SmallProps) {
+function Small({ name, design, feature, round, screen, width, size, changed, onPress, onPlay, over, coming, children }: SmallProps) {
   const [pressed, setPressed] = useState(false);
   const picture = design && pictureOf(design);
   const height = size.height + 2 * PAD;
   return (
     <View style={[{ width }, pressed && s.pressed]}>
-      <Pressable accessibilityRole={onPress ? "button" : undefined} accessibilityLabel={[name, changed && CHANGED, state].filter(Boolean).join(", ")} accessibilityHint={onPress && "Opens side by side"} disabled={!onPress} hitSlop={{ bottom: touch }} onPress={onPress} onPressIn={() => setPressed(true)} onPressOut={() => setPressed(false)} style={[s.dotted, { height }]}>
+      <Pressable accessibilityRole={onPress ? "button" : undefined} accessibilityLabel={name} disabled={!onPress} hitSlop={{ bottom: touch }} onPress={onPress} onPressIn={() => setPressed(true)} onPressOut={() => setPressed(false)} style={[s.dotted, { height }]}>
         <Dots width={width - 2} height={height - 2} />
       </Pressable>
       <View pointerEvents="box-none" style={[s.on, { height }]}>
@@ -185,7 +185,7 @@ function Small({ name, design, feature, round, screen, width, size, state, chang
       <View pointerEvents="none" style={[s.on, { height }]}><Changing on={coming}>{over}</Changing></View>
       {onPlay ? <View style={s.play}><Round icon={PlayIcon} label={`Play ${name}`} onPress={onPlay} /></View> : null}
       <View pointerEvents="box-none" style={s.under}>
-        <View pointerEvents="none" accessibilityElementsHidden style={s.named}>
+        <View pointerEvents="none" style={s.named}>
           <Text style={s.title} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{name}</Text>
           {changed ? <Text style={s.changed} maxFontSizeMultiplier={ROW_TEXT}>{CHANGED}</Text> : null}
         </View>
@@ -239,7 +239,7 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
           const state = design ? (item ? (coming(each) ? CHANGING : undefined) : (gone ?? says)) : (held ?? FRAME_STATE.drawing);
           const opens = design && gone !== "Taken out";
           return (
-            <Small key={each.name} name={each.name} design={design} feature={feature} round={design ? roundOfDesign(board, design) : 1} screen={screen} width={width} size={size} state={state} changed={design?.changed && !gone} coming={coming(each)} over={index === at && <Step small over says={changingStep(each.name, step)} held={held} since={board?.stage?.at} />} onPress={opens ? () => open(design) : undefined} onPlay={design && canPlay(board, design) ? () => setPlaying(each.name) : undefined}>
+            <Small key={each.name} name={each.name} design={design} feature={feature} round={design ? roundOfDesign(board, design) : 1} screen={screen} width={width} size={size} changed={design?.changed && !gone} coming={coming(each)} over={index === at && <Step small over says={changingStep(each.name, step)} held={held} since={board?.stage?.at} />} onPress={opens ? () => open(design) : undefined} onPlay={design && canPlay(board, design) ? () => setPlaying(each.name) : undefined}>
               {design && says ? (
                 <BuildButton small says={says} name={each.name} disabled={!connected} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={() => open(design)} />
               ) : state && !(coming(each) && index === at) ? ( // Over it, it says so itself.

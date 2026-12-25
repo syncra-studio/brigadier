@@ -318,7 +318,7 @@ export function Skeleton({ rows = 4, words = "Loading" }: { rows?: number; words
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={words} pointerEvents="none" style={st.skeleton}>
       {Array.from({ length: rows }, (_, i) => (
-        <View key={i} style={st.bars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View key={i} style={st.bars}>
           <View style={[st.bar, { width: i % 2 ? "55%" : "70%" }]} />
           <View style={[st.bar, st.short]} />
         </View>

@@ -5,7 +5,7 @@ public class DrawingModule: Module {
         Name("Drawing")
         OnCreate { DispatchQueue.main.async { DrawingPage.build() } }
         View(DrawingView.self) {
-            Events("onSaid", "onField", "onSide", "onPull", "onSilent")
+            Events("onSaid", "onField", "onSide", "onPull", "onPainted", "onSilent")
             Prop("page") { (view: DrawingView, page: String) in view.page = page }
             Prop("kept") { (view: DrawingView, kept: String) in view.kept = kept }
             Prop("design") { (view: DrawingView, design: String) in view.design = design }
