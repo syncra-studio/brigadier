@@ -16,6 +16,21 @@ html {
   background: transparent;
   -webkit-text-size-adjust: none;
 }
+/* What sits on the blue: the lighter end of the theme. And what the page lies on, to cut a chart's words out of its lines. */
+:root {
+  --on-blue: var(--color-primary);
+  --ground: var(--color-background);
+}
+:root[data-full] {
+  --ground: var(--color-popover);
+}
+/* A tint over the page: no one colour cuts out of it. */
+:is(form, .box) {
+  --ground: transparent;
+}
+:root[data-light] {
+  --on-blue: var(--color-background);
+}
 body {
   margin: 0;
   color: var(--color-chat-foreground);
@@ -31,10 +46,10 @@ section,
   display: flex;
   min-inline-size: 0;
   flex-direction: column;
-  gap: calc(var(--spacing) * 3);
+  gap: calc(var(--spacing) * 4);
 }
 /* Buttons keep their own width in a column. */
-:is(body, section, .stack) > :is(button, output, .segmented) {
+:is(body, section, .stack) > :is(button:not(.choice), output, .segmented) {
   align-self: start;
 }
 /* A form's questions share its width: two side by side while both fit, the last one alone over the whole line. One with
@@ -43,7 +58,7 @@ form {
   display: flex;
   min-inline-size: 0;
   flex-wrap: wrap;
-  gap: calc(var(--spacing) * 3) calc(var(--spacing) * 6);
+  gap: calc(var(--spacing) * 5) calc(var(--spacing) * 4);
 }
 form > * {
   min-inline-size: 0;
@@ -52,12 +67,15 @@ form > * {
 form > :is(h1, h2, h3, h4, p, hr, ul, ol, div, section, table, svg, figure, .error, :has(+ .error), fieldset:has(> .choice)) {
   flex-basis: calc(var(--spacing) * 300);
 }
+:root[data-full] form > .field:has(> .segmented) {
+  flex-basis: calc(var(--spacing) * 300);
+}
 form > :is(button, output) {
   flex: 0 0 auto;
 }
 /* A page wrapped in one plain div keeps the same room between its parts. */
 body > div:not([class], [data-snap], [role]) > :not(style, script, [hidden]) ~ :is(div, p, h2, h3, table, svg, form, section, fieldset, ul, ol, figure, .field) {
-  margin-block-start: calc(var(--spacing) * 3);
+  margin-block-start: calc(var(--spacing) * 4);
 }
 
 /* Words. */
@@ -65,14 +83,16 @@ body > div:not([class], [data-snap], [role]) > :not(style, script, [hidden]) ~ :
   margin: 0;
 }
 :is(h1, h2) {
-  font-size: var(--text-base);
+  font-size: var(--text-lg);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--text-base--line-height);
+  letter-spacing: var(--tracking-section);
+  line-height: var(--text-lg--line-height);
+  text-wrap: balance;
 }
 :is(h3, h4) {
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: var(--font-weight-medium);
-  line-height: var(--text-sm--line-height);
+  line-height: var(--text-base--line-height);
 }
 :is(ul, ol) {
   padding-inline-start: calc(var(--spacing) * 5);
@@ -88,6 +108,9 @@ figcaption {
   font-weight: var(--font-weight-normal);
   line-height: var(--text-xs--line-height);
 }
+:is(p, small, .note, figcaption) {
+  text-wrap: pretty;
+}
 figcaption {
   margin-block-start: calc(var(--spacing) * 1.5);
 }
@@ -100,10 +123,26 @@ figcaption {
 .bad {
   color: var(--color-destructive);
 }
+/* A few words on a chosen, best or new thing. */
+.tag {
+  display: inline-block;
+  border-radius: var(--radius-capsule);
+  background: var(--color-picked-row);
+  padding-inline: calc(var(--spacing) * 2);
+  color: var(--color-link);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  line-height: calc(var(--spacing) * 5);
+  white-space: nowrap;
+}
 .num,
 output {
   font-variant-numeric: tabular-nums;
   overflow-wrap: normal;
+}
+/* A number keeps its unit beside it. */
+.num:not(td, th) {
+  white-space: nowrap;
 }
 code {
   border-radius: var(--radius-badge);
@@ -135,8 +174,17 @@ hr {
   align-items: center;
   gap: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
 }
+/* Figures beside each other start on one line, whatever their size. */
+.row > .stat:has(~ .stat),
+.row > .stat ~ .stat {
+  align-self: baseline;
+}
 .end {
   margin-inline-start: auto;
+}
+/* A third figure goes to the next line there, where the edge is the left one. */
+:root[data-narrow] .row > .stat ~ .stat ~ .end {
+  margin-inline-start: 0;
 }
 [data-columns="1"] {
   --columns: 1;
@@ -183,9 +231,9 @@ hr {
   display: none;
 }
 .box {
-  border-radius: var(--radius-row);
+  border-radius: var(--radius-content-card);
   background: var(--color-fill-subtle);
-  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4);
 }
 .box > :is(p, div) + :is(button, .row) {
   margin-block-start: calc(var(--spacing) * 2);
@@ -213,14 +261,20 @@ button {
   border: 0;
   border-radius: var(--radius-capsule);
   background: var(--color-muted);
-  padding: 0 calc(var(--spacing) * 2.5);
+  padding: 0 calc(var(--spacing) * 3);
   color: var(--color-foreground);
   font: inherit;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  transition: background-color var(--default-transition-duration) var(--ease-standard);
+  transition:
+    background-color var(--default-transition-duration) var(--ease-standard),
+    color var(--default-transition-duration) var(--ease-standard),
+    scale var(--duration-sidebar-press) var(--ease-out);
+}
+button:not(.segmented > *, [role="tab"]):active {
+  scale: 0.98;
 }
 button:where(:not([class*="bg-"])):hover {
   background: var(--color-popover);
@@ -239,8 +293,9 @@ button[aria-pressed="true"]:not(.choice, [class*="bg-"]) {
 /* A bar to press keeps its colour. */
 button[class*="bg-"] {
   overflow: hidden;
-  border-radius: var(--radius-badge);
-  padding-inline: calc(var(--spacing) * 1.5);
+  justify-content: start;
+  border-radius: var(--radius-sm);
+  padding-inline: calc(var(--spacing) * 2);
   white-space: nowrap;
 }
 button[class*="bg-"][aria-pressed="true"] {
@@ -263,14 +318,23 @@ textarea {
   min-inline-size: 0;
   max-inline-size: -webkit-fill-available;
   max-inline-size: stretch;
-  block-size: var(--spacing-control-md);
+  block-size: calc(var(--spacing) * 9);
   margin: 0;
   border: thin solid transparent;
-  border-radius: var(--radius-capsule);
+  border-radius: var(--radius-surface);
   background: var(--color-fill);
-  padding: 0 calc(var(--spacing) * 3.5);
-  color: var(--color-foreground);
+  padding: 0 calc(var(--spacing) * 3);
+  color: var(--color-chat-foreground);
   font: inherit;
+  font-weight: var(--font-weight-normal);
+  transition: background-color var(--default-transition-duration) var(--ease-standard);
+}
+:is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):hover {
+  background-color: var(--color-fill-hover);
+}
+/* A field being filled in shows a full blue edge. */
+:is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):focus-visible {
+  outline-width: calc(var(--focus-ring-width) * 2);
 }
 ::placeholder {
   color: var(--color-muted-foreground);
@@ -282,14 +346,14 @@ textarea {
   max-block-size: calc(var(--spacing) * 40);
   flex: 1 0 auto;
   border-radius: var(--radius-surface);
-  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   field-sizing: content;
   resize: none;
 }
 /* The clear border keeps the browser's own arrow off the edge. */
 select {
   border-inline-end-width: calc(var(--spacing) * 2.5);
-  padding-inline: calc(var(--spacing) * 2.75) 0;
+  padding-inline: calc(var(--spacing) * 2.25) 0;
   cursor: pointer;
 }
 /* Windows and Linux paint the open list from this, and a see-through colour lands on white there. */
@@ -320,13 +384,15 @@ label {
   display: flex;
   min-inline-size: 0;
   flex-direction: column;
-  gap: var(--spacing);
+  gap: calc(var(--spacing) * 1.5);
+  font-weight: var(--font-weight-medium);
 }
 /* No stronger than a plain label, so one class of the page's own can lay it out anew. */
 label:where(:has(> :is([type="checkbox"], [type="radio"]))) {
   flex-direction: row;
   align-items: start;
   gap: calc(var(--spacing) * 2);
+  font-weight: var(--font-weight-normal);
   cursor: pointer;
 }
 label small {
@@ -344,6 +410,7 @@ fieldset {
   padding: 0;
 }
 fieldset:has(> .choice) {
+  gap: calc(var(--spacing) * 2.5);
   grid-template-columns: repeat(var(--columns, auto-fit), minmax(calc(var(--spacing) * 38), 1fr));
 }
 fieldset > :not(label) {
@@ -353,6 +420,7 @@ fieldset > :not(label) {
 legend {
   float: inline-start;
   padding: 0;
+  font-weight: var(--font-weight-medium);
 }
 .field {
   display: flex;
@@ -364,6 +432,7 @@ legend {
 label.field:has(> *) {
   flex-direction: row;
   align-items: center;
+  font-weight: var(--font-weight-normal);
   gap: var(--spacing) calc(var(--spacing) * 4);
 }
 .field > :is(span, label, legend):first-child {
@@ -386,7 +455,7 @@ label.field:has(> *) {
   flex: 1 1 calc(var(--spacing) * 300);
 }
 label + .error {
-  margin-block-start: calc(var(--spacing) * -2.5);
+  margin-block-start: calc(var(--spacing) * -3.5);
 }
 .error {
   color: var(--color-destructive);
@@ -409,6 +478,9 @@ input:is([type="checkbox"], [type="radio"]) {
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
+  transition:
+    background-color var(--default-transition-duration) var(--ease-out),
+    border-color var(--default-transition-duration) var(--ease-out);
 }
 input[type="radio"] {
   border-radius: var(--radius-capsule);
@@ -421,7 +493,7 @@ input[type="radio"]:checked::before {
   inline-size: calc(var(--spacing) * 1.5);
   block-size: calc(var(--spacing) * 1.5);
   border-radius: var(--radius-capsule);
-  background: var(--color-foreground);
+  background: var(--on-blue);
   content: "";
 }
 input[type="checkbox"]:not([role="switch"]):checked::before {
@@ -429,7 +501,7 @@ input[type="checkbox"]:not([role="switch"]):checked::before {
   block-size: calc(var(--spacing) * 2.25);
   translate: 0 calc(var(--spacing) * -0.25);
   rotate: 45deg;
-  border: solid var(--color-foreground);
+  border: solid var(--on-blue);
   border-width: 0 calc(var(--spacing) * 0.4) calc(var(--spacing) * 0.4) 0;
   content: "";
 }
@@ -448,7 +520,7 @@ input[role="switch"][type="checkbox"]::before {
   inline-size: calc(var(--spacing) * 4);
   block-size: calc(var(--spacing) * 4);
   border-radius: var(--radius-capsule);
-  background: var(--color-foreground);
+  background: var(--on-blue);
   box-shadow: var(--shadow-thumb);
   content: "";
   transition: translate var(--default-transition-duration) var(--ease-out);
@@ -460,29 +532,40 @@ input[role="switch"][type="checkbox"]:checked::before {
   translate: calc(var(--spacing) * 3) 0;
 }
 
-/* A slider, its track blue up to the thumb: the thumb's border image paints both sides, cut off by the input. */
+/* A slider, its track blue up to the thumb: kit.js says where that is. */
 input[type="range"] {
+  --thumb: calc(var(--spacing) * 5);
+  --track: calc(var(--spacing) * 1.5);
   inline-size: -webkit-fill-available;
   inline-size: stretch;
-  block-size: calc(var(--spacing) * 4);
-  margin-block: calc(var(--spacing) * 2);
-  overflow: hidden;
+  block-size: var(--thumb);
+  margin-block: calc(var(--spacing) * 1.5) var(--spacing);
   border: 0;
+  border-radius: var(--radius-capsule);
   background: transparent;
   padding: 0;
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
 }
-input[type="range"]::-webkit-slider-thumb {
-  inline-size: calc(var(--spacing) * 4);
-  block-size: calc(var(--spacing) * 4);
+input[type="range"]::-webkit-slider-runnable-track {
+  block-size: var(--track);
   border-radius: var(--radius-capsule);
-  border-image: linear-gradient(to right, var(--color-toggle-on), var(--color-fill-hover)) 0 1 / calc(var(--spacing) * 1.25)
-    var(--container-reading) / 0 var(--container-reading);
-  background: var(--color-toggle-on);
+  background: linear-gradient(to right, var(--color-toggle-on) calc(var(--at, 0) + var(--thumb) * var(--inset, 0)), var(--color-fill-active) 0);
+}
+input[type="range"]::-webkit-slider-thumb {
+  inline-size: var(--thumb);
+  block-size: var(--thumb);
+  margin-block-start: calc((var(--track) - var(--thumb)) / 2);
+  border-radius: var(--radius-capsule);
+  background: var(--on-blue);
+  box-shadow: var(--shadow-image-viewer-button);
   appearance: none;
   -webkit-appearance: none;
+  transition: scale var(--duration-sidebar-press) var(--ease-out);
+}
+:root:not([data-touch]) input[type="range"]:is(:hover, :active)::-webkit-slider-thumb {
+  scale: 1.1;
 }
 .slider {
   display: grid;
@@ -490,12 +573,14 @@ input[type="range"]::-webkit-slider-thumb {
   align-items: baseline;
   gap: 0 calc(var(--spacing) * 2);
   color: var(--color-muted-foreground);
+  font-weight: var(--font-weight-normal);
 }
 /* The input comes first in the page, or the label would name the output. */
 .slider > output {
   grid-area: 1 / 2;
   color: var(--color-chat-foreground);
-  font-weight: var(--font-weight-medium);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-semibold);
 }
 .slider > input {
   grid-area: 2 / 1 / auto / -1;
@@ -506,7 +591,7 @@ input[type="range"]::-webkit-slider-thumb {
 progress {
   inline-size: -webkit-fill-available;
   inline-size: stretch;
-  block-size: calc(var(--spacing) * 1.5);
+  block-size: calc(var(--spacing) * 2);
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-capsule);
@@ -528,22 +613,22 @@ progress::-webkit-progress-value {
   min-inline-size: 0;
   flex-flow: row wrap;
   gap: calc(var(--spacing) * 0.5);
-  border-radius: var(--radius-content-card);
-  background: var(--color-fill-subtle);
+  border-radius: var(--radius-image);
+  background: var(--color-fill);
   padding: calc(var(--spacing) * 0.5);
 }
 .segmented > * {
   position: relative;
   display: flex;
-  min-block-size: var(--spacing-control-xs);
+  min-block-size: var(--spacing-control-sm);
   flex: 1 1 auto;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-capsule);
+  border-radius: calc(var(--radius-image) - var(--spacing) * 0.5);
   background: transparent;
-  padding: 0 calc(var(--spacing) * 2);
-  color: var(--color-faint-foreground);
+  padding: 0 calc(var(--spacing) * 3);
+  color: var(--color-muted-foreground);
   font-size: var(--text-label);
   font-weight: var(--font-weight-normal);
   line-height: var(--text-label--line-height);
@@ -559,8 +644,9 @@ label:is(.segmented > *) {
   color: var(--color-foreground);
 }
 .segmented > :is([aria-pressed="true"], [aria-selected="true"], :has(:checked)):is(button, label) {
-  background: var(--color-fill-hover);
-  color: var(--color-foreground);
+  background: var(--color-fill-active);
+  box-shadow: var(--shadow-thumb);
+  color: var(--color-chat-foreground);
 }
 .segmented input[type="radio"] {
   position: absolute;
@@ -608,8 +694,8 @@ label:is(.segmented > *) {
   z-index: -1;
 }
 
-/* A choice with a line about it: a label around a radio or checkbox, plain as a tick, or a button. A picture in it
-   lies over its words, and all in a row are as high. */
+/* A choice with a line about it, a tile to press: a label around a radio or checkbox, or a button. A picture in it
+   lies over its words, all in a row are as high, and the chosen one's edge is blue. */
 .choice {
   display: flex;
   min-block-size: 0;
@@ -618,26 +704,29 @@ label:is(.segmented > *) {
   align-items: start;
   justify-content: start;
   gap: calc(var(--spacing) * 2.5);
-  border: thin solid transparent;
-  border-radius: var(--radius-row);
+  border: 0;
+  border-radius: var(--radius-content-card);
   background: var(--color-fill-subtle);
-  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-divider);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3.5);
   color: var(--color-chat-foreground);
   font-weight: var(--font-weight-normal);
   text-align: start;
   cursor: pointer;
+  transition:
+    background-color var(--default-transition-duration) var(--ease-standard),
+    box-shadow var(--default-transition-duration) var(--ease-standard),
+    scale var(--duration-sidebar-press) var(--ease-out);
 }
 .choice:hover {
   background: var(--color-fill);
 }
-.choice[aria-pressed="true"] {
-  border-color: var(--color-timeline-past);
+.choice:active {
+  scale: 0.99;
 }
-label.choice {
-  gap: calc(var(--spacing) * 2);
-  border: 0;
-  background: transparent;
-  padding: 0;
+.choice:is([aria-pressed="true"], :has(> input:checked)) {
+  background: var(--color-drop-tint);
+  box-shadow: inset 0 0 0 calc(var(--focus-ring-width) * 2) var(--color-toggle-on);
 }
 label.choice:hover > input:not(:checked) {
   border-color: var(--color-timeline-past);
@@ -645,20 +734,12 @@ label.choice:hover > input:not(:checked) {
 .choice > span {
   min-inline-size: 0;
 }
-/* One with a picture is a tile, its picture and words inside the same edge; the chosen one's edge is its dot's blue. */
+/* One with a picture: its words start at the picture's own edge, its dot at the end of their line. */
 label.choice:has(> img) {
   display: grid;
-  grid-template: auto 1fr / auto 1fr;
+  grid-template: auto 1fr / 1fr auto;
   gap: calc(var(--spacing) * 2.5) calc(var(--spacing) * 2);
-  border-radius: var(--radius-content-card);
-  background: var(--color-fill-subtle);
   padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
-}
-label.choice:has(> img):hover {
-  background: var(--color-fill);
-}
-label.choice:has(> img):has(> input:checked) {
-  box-shadow: inset 0 0 0 calc(var(--spacing) * 0.5) var(--color-toggle-on);
 }
 label.choice > img {
   inline-size: -webkit-fill-available;
@@ -666,10 +747,12 @@ label.choice > img {
   grid-area: 1 / 1 / auto / -1;
 }
 label.choice > img ~ input {
-  margin-inline-start: calc(var(--spacing) * 1.5);
+  grid-area: 2 / 2;
+  margin-inline-end: calc(var(--spacing) * 1.5);
 }
 label.choice > img ~ span {
-  padding-inline-end: calc(var(--spacing) * 1.5);
+  grid-area: 2 / 1;
+  padding-inline-start: calc(var(--spacing) * 1.5);
 }
 /* The full view: the chosen picture large (kit.js), all of them small in a list beside it. */
 fieldset:has(> .picked) {
@@ -677,18 +760,29 @@ fieldset:has(> .picked) {
 }
 fieldset > .picked {
   grid-column: 1;
+  border-radius: var(--radius-content-card);
 }
 .picked ~ label.choice {
   grid-column: 2;
-  grid-template: auto / calc(var(--spacing) * 24) auto 1fr;
+  grid-template: auto / calc(var(--spacing) * 24) 1fr auto;
   align-items: center;
   padding: calc(var(--spacing) * 1.5);
 }
 .picked ~ label.choice > img {
   grid-area: 1 / 1;
 }
+.picked ~ label.choice > input {
+  grid-area: 1 / 3;
+}
+.picked ~ label.choice > span {
+  grid-area: 1 / 2;
+  padding-inline-start: 0;
+}
 .choice small {
   display: block;
+}
+.choice .tag {
+  margin-block-start: calc(var(--spacing) * 1.5);
 }
 
 /* Figures. */
@@ -702,14 +796,26 @@ fieldset > .picked {
 }
 .stat > :is(b, output) {
   color: var(--color-chat-foreground);
-  font-size: var(--text-base);
+  font-size: var(--text-xl);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
-  line-height: var(--text-base--line-height);
+  letter-spacing: var(--tracking-section);
+  line-height: var(--text-xl--line-height);
 }
 .stat.big > :is(b, output) {
-  font-size: var(--text-lg);
-  line-height: var(--text-lg--line-height);
+  font-family: var(--font-display);
+  font-size: var(--text-hero);
+  letter-spacing: var(--tracking-hero);
+  line-height: var(--text-hero--line-height);
+}
+.stat small {
+  display: block;
+}
+/* Several in a grid are tiles. */
+.grid > .stat {
+  border-radius: var(--radius-content-card);
+  background: var(--color-fill-subtle);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3.5);
 }
 .stat > .good {
   color: var(--color-success);
@@ -726,7 +832,7 @@ table {
 }
 th {
   border-block-end: thin solid var(--color-border);
-  padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 1.5);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   color: var(--color-muted-foreground);
   font-size: var(--text-xs);
   font-weight: var(--font-weight-normal);
@@ -737,9 +843,16 @@ th {
 td,
 tbody th {
   border-block-end: thin solid var(--color-table-rule);
-  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
   text-align: start;
   vertical-align: top;
+}
+/* A column's name that is one of the things compared. */
+thead b {
+  display: block;
+  color: var(--color-chat-foreground);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
 }
 tbody th {
   color: inherit;
@@ -749,15 +862,42 @@ tbody th {
 tbody > tr:last-child > * {
   border-block-end: 0;
 }
+/* Its words start at the page's edge; where a row is tinted, all rows make room for the tint. */
+table:has(tr.best) {
+  --edge: calc(var(--spacing) * 3);
+}
 :is(th, td):first-child {
-  padding-inline-start: 0;
+  padding-inline-start: var(--edge, 0);
 }
 :is(th, td):last-child,
 :root[data-narrow] :is(th, td):nth-last-child(1 of :not(.wide)) {
-  padding-inline-end: 0;
+  padding-inline-end: var(--edge, 0);
 }
 :is(th, td).num {
   text-align: end;
+}
+/* The column or row to take, tinted from end to end. */
+:is(th, td).best,
+tr.best > * {
+  background: var(--color-drop-tint);
+}
+:is(th, td).best {
+  padding-inline: calc(var(--spacing) * 3);
+}
+thead tr:first-child > .best {
+  border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+}
+tbody tr:last-child > .best {
+  border-radius: 0 0 var(--radius-surface) var(--radius-surface);
+}
+tr.best > :first-child {
+  border-start-start-radius: var(--radius-surface);
+  border-end-start-radius: var(--radius-surface);
+}
+tr.best > :last-child,
+:root[data-narrow] tr.best > :nth-last-child(1 of :not(.wide)) {
+  border-start-end-radius: var(--radius-surface);
+  border-end-end-radius: var(--radius-surface);
 }
 :is(th, td) small {
   display: block;
@@ -1011,8 +1151,7 @@ svg text.on-color {
 }
 .rule {
   fill: none;
-  stroke: var(--color-input);
-  stroke-dasharray: 1 2;
+  stroke: var(--color-divider);
 }
 .link {
   fill: none;
@@ -1040,10 +1179,29 @@ svg text.on-color {
 .bg-3 { background: var(--color-group-pink); }
 .bg-4 { background: var(--color-group-orange); }
 .bg-rest { background: var(--color-timeline-past); }
+.bg-bad { background: var(--color-destructive); }
 i[class*="bg-"] {
   display: block;
   block-size: calc(var(--spacing) * 4);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-badge);
+  font-style: normal;
+}
+/* A bar on its track: an i with a width, or a few of them. */
+.bar {
+  display: flex;
+  min-inline-size: 0;
+  overflow: clip;
+  gap: calc(var(--spacing) * 0.5);
+  border-radius: var(--radius-capsule);
+  background: var(--color-fill);
+}
+.bar > i {
+  min-inline-size: 0;
+  block-size: calc(var(--spacing) * 2.5);
+  border-radius: 0;
+}
+.bar > i:last-of-type {
+  border-radius: 0 var(--radius-capsule) var(--radius-capsule) 0;
 }
 .area-1 { fill: var(--color-toggle-on); }
 .area-2 { fill: var(--color-group-grey); }
@@ -1052,9 +1210,35 @@ i[class*="bg-"] {
 :is(.area-1, .area-2, .area-3, .area-4) {
   fill-opacity: 0.14;
 }
+/* The point a line ends at or is pointed at, cut out of what is under it. */
+.dot {
+  stroke: var(--ground);
+  stroke-width: 2;
+}
+.dot.fill-rest {
+  fill: var(--color-group-grey);
+}
+/* A line drawing beside words, in their colour. */
+.icon {
+  inline-size: var(--spacing-icon-md);
+  block-size: var(--spacing-icon-md);
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 /* What brigadier.chart draws by itself. */
 .chart {
   touch-action: pan-y;
+}
+/* Words over a line are cut out of it. */
+.chart text:not(.on-color) {
+  stroke: var(--ground);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 .axis,
 .pointer {
@@ -1083,10 +1267,10 @@ i[class*="bg-"] {
   gap: calc(var(--spacing) * 1.5);
 }
 .legend i {
-  inline-size: calc(var(--spacing) * 3);
+  inline-size: calc(var(--spacing) * 2);
   block-size: calc(var(--spacing) * 2);
   flex-shrink: 0;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-capsule);
 }
 .legend b {
   color: var(--color-foreground);
@@ -1099,26 +1283,25 @@ i[class*="bg-"] {
   padding: 0;
   list-style: none;
 }
+/* A step to press is the box itself, not a button in it. */
+.flow > :not(:has(> button)),
+.flow > * > button {
+  border: 0;
+  border-radius: var(--radius-content-card);
+  background: var(--color-fill-subtle);
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-divider);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3.5);
+}
 .flow > * {
   position: relative;
   min-inline-size: 0;
   flex: 1 1 0;
-  border: thin solid transparent;
-  border-radius: var(--radius-row);
-  background: var(--color-fill-subtle);
-  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
-}
-.flow > [aria-current] {
-  border-color: var(--color-toggle-on);
 }
 .flow small {
   display: block;
 }
-/* A step to press is the box itself, not a button in it. */
 .flow > :has(> button) {
   display: flex;
-  background: transparent;
-  padding: 0;
 }
 .flow > * > button {
   block-size: auto;
@@ -1126,48 +1309,52 @@ i[class*="bg-"] {
   flex: 1;
   flex-flow: column;
   align-items: start;
+  justify-content: start;
   gap: 0;
-  border: thin solid transparent;
-  border-radius: var(--radius-row);
-  background: var(--color-fill-subtle);
-  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
   text-align: start;
   white-space: normal;
 }
 .flow > * > button:hover {
   background: var(--color-fill);
 }
+.flow > [aria-current]:not(:has(> button)),
 .flow > * > button:is([aria-pressed="true"], [aria-selected="true"], [aria-current]) {
-  border-color: var(--color-toggle-on);
+  background: var(--color-drop-tint);
+  box-shadow: inset 0 0 0 calc(var(--focus-ring-width) * 2) var(--color-toggle-on);
 }
 .flow > * + *::before {
   position: absolute;
   inset-block: 0;
-  inset-inline-start: calc(var(--spacing) * -7);
-  display: grid;
-  inline-size: calc(var(--spacing) * 7);
-  place-items: center;
-  color: var(--color-faint-foreground);
-  content: "→";
+  inset-inline-start: calc(var(--spacing) * -5.25);
+  inline-size: calc(var(--spacing) * 2);
+  block-size: calc(var(--spacing) * 2);
+  margin-block: auto;
+  border: solid var(--color-timeline-past);
+  border-width: calc(var(--focus-ring-width) * 1.5) calc(var(--focus-ring-width) * 1.5) 0 0;
+  rotate: 45deg;
+  content: "";
 }
 :root[data-narrow] .flow {
   flex-direction: column;
 }
 :root[data-narrow] .flow > * + *::before {
-  inset: calc(var(--spacing) * -7) 0 auto;
-  inline-size: auto;
-  block-size: calc(var(--spacing) * 7);
-  content: "↓";
+  inset: calc(var(--spacing) * -5.25) 0 auto;
+  margin: 0 auto;
+  rotate: 135deg;
 }
 
-/* Steps down the page, each with its dot on one line. */
+/* Steps down the page, or .across it while there is room. An ol numbers them, a ul has a dot for each; those before
+   the current one are done. */
 .steps {
+  counter-reset: step;
   padding: 0;
   list-style: none;
 }
 .steps > li {
+  --line: var(--color-divider);
   position: relative;
-  padding: 0 0 calc(var(--spacing) * 4) calc(var(--spacing) * 7);
+  counter-increment: step;
+  padding: 0 0 calc(var(--spacing) * 5) calc(var(--spacing) * 8);
 }
 .steps > li:last-child {
   padding-block-end: 0;
@@ -1177,32 +1364,87 @@ i[class*="bg-"] {
 }
 .steps > li::before {
   position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: grid;
+  box-sizing: border-box;
+  inline-size: calc(var(--spacing) * 5);
+  block-size: calc(var(--spacing) * 5);
+  place-content: center;
+  border-radius: var(--radius-capsule);
+  background: var(--color-fill-hover);
+  color: var(--color-muted-foreground);
+  content: counter(step);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+ul.steps > li::before {
   inset-block-start: calc(var(--spacing) * 1.25);
-  inset-inline-start: calc(var(--spacing) * 0.75);
+  inset-inline-start: calc(var(--spacing) * 1.25);
   inline-size: calc(var(--spacing) * 2.5);
   block-size: calc(var(--spacing) * 2.5);
-  border: thin solid var(--color-timeline-past);
-  border-radius: var(--radius-capsule);
+  background: var(--color-timeline-past);
   content: "";
 }
-.steps > li[aria-current]::before {
-  border-color: var(--color-toggle-on);
+.steps > li:has(~ [aria-current]) {
+  --line: var(--color-toggle-on);
+}
+.steps > li:has(~ [aria-current])::before {
   background: var(--color-toggle-on);
+  color: var(--on-blue);
+}
+ol.steps > li:has(~ [aria-current])::before {
+  content: "✓";
+}
+.steps > li[aria-current]::before {
+  background: var(--color-picked);
+  box-shadow: inset 0 0 0 calc(var(--focus-ring-width) * 2) var(--color-toggle-on);
+  color: var(--color-chat-foreground);
 }
 .steps > li:not(:last-child)::after {
   position: absolute;
-  inset-block: calc(var(--spacing) * 5) 0;
-  inset-inline-start: calc(var(--spacing) * 2);
-  border-inline-start: thin solid var(--color-divider);
+  inset-block: calc(var(--spacing) * 6.5) calc(var(--spacing) * 1.5);
+  inset-inline-start: calc(var(--spacing) * 2.5 - var(--focus-ring-width));
+  inline-size: calc(var(--focus-ring-width) * 2);
+  border-radius: var(--radius-capsule);
+  background: var(--line);
   content: "";
+}
+ul.steps > li:not(:last-child)::after {
+  inset-block: calc(var(--spacing) * 5.25) calc(var(--spacing) * 0.25);
+}
+:root:not([data-narrow]) .steps.across {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+:root:not([data-narrow]) .steps.across > li {
+  padding: calc(var(--spacing) * 8) calc(var(--spacing) * 4) 0 0;
+}
+:root:not([data-narrow]) .steps.across > li::before {
+  inset-inline-start: 0;
+}
+:root:not([data-narrow]) .steps.across > li:not(:last-child)::after {
+  inset-block: calc(var(--spacing) * 2.5 - var(--focus-ring-width)) auto;
+  inset-inline: calc(var(--spacing) * 6.5) calc(var(--spacing) * 1.5);
+  inline-size: auto;
+  block-size: calc(var(--focus-ring-width) * 2);
 }
 
 /* Looked over by the app before the user sees it, as wide as it is in the chat (crates/cli/src/draw.rs). */
 :root[data-looked] {
-  background: var(--color-background);
+  padding: calc(var(--spacing) * 5);
+  background: var(--ground);
 }
 :root[data-looked] body {
   max-inline-size: var(--container-reading);
+  margin-inline: auto;
+}
+/* A form stands in a card (drawing.tsx). */
+:root[data-looked]:not([data-narrow], [data-full]) body:has(> form) {
+  max-inline-size: calc(var(--container-reading) - var(--spacing) * 8.5);
 }
 :root[data-looked][data-full] body {
   max-inline-size: calc(var(--spacing) * 262);
@@ -1243,18 +1485,14 @@ i[class*="bg-"] {
 }
 /* Its thumb is as wide as a finger; what shows of it is a circle, at the track's very ends too. */
 :root[data-touch] input[type="range"] {
-  margin-block: calc(var(--spacing) * -1) 0;
+  --thumb: calc(var(--spacing) * 11);
+  max-inline-size: none;
+  margin: calc(var(--spacing) * -1) calc(var(--spacing) * -2) 0;
   clip-path: inset(0 calc(var(--spacing) * 2));
 }
 :root[data-touch] input[type="range"]::-webkit-slider-thumb {
-  inline-size: calc(var(--spacing) * 11);
-  block-size: calc(var(--spacing) * 11);
-  border-radius: 0;
+  background: radial-gradient(circle, var(--on-blue) calc(var(--spacing) * 3.4), transparent calc(var(--spacing) * 3.5));
   box-shadow: none;
-  border-image-width: calc(var(--spacing) * 4.75) var(--container-reading);
-  background:
-    radial-gradient(circle, var(--color-toggle-on) calc(var(--spacing) * 3.5), transparent calc(var(--spacing) * 3.6)),
-    linear-gradient(to right, var(--color-toggle-on) calc(var(--spacing) * 5.5), var(--color-fill-hover) 0) center / auto calc(var(--spacing) * 1.5) no-repeat;
 }
 /* A finger scrolls. */
 :root[data-touch] [data-snap]::scroll-button(*) {
