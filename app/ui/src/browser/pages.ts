@@ -13,6 +13,7 @@ import { askPage } from "./give";
 import { pinTab } from "./profiles";
 import { isScreenWatched } from "./screen";
 import { forgetSignIn } from "./sign-in";
+import { setSitePermissions } from "./site-permissions";
 
 /**
  * The Browser tabs' pages as the app knows them, one per tab: what each shows, heard from its
@@ -246,12 +247,15 @@ export function duplicateTab(owner: string, tab: Tab): void {
   if (tab.profile) setTabProfile(owner, copy, tab.profile);
 }
 
-/** The tab answers its page's question, which goes. */
+/** The tab answers its page's question, which goes; main says what of the answer to remember, if any. */
 export function answerPermission(id: string, answer: PermissionAnswer): void {
   const asking = pages.get(id)?.asking;
   if (!asking) return;
   update(id, { asking: null });
-  window.brigadierShell.answerPermission(asking.request, answer).catch((error: unknown) => console.error("answering the page failed", error));
+  window.brigadierShell.answerPermission(asking.request, answer).then(
+    (kept) => kept && setSitePermissions(kept.profile, kept.rows),
+    (error: unknown) => console.error("answering the page failed", error),
+  );
 }
 
 export function closeOsRefused(id: string): void {

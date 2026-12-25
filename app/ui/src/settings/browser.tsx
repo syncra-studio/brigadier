@@ -5,6 +5,7 @@ import { Select } from "../components/select";
 import { ClearBrowsingDataDialog } from "./browser-clear";
 import { BrowserImportPickerDialog } from "./browser-import";
 import { setClearingBrowsingData as setClearing, setImportingBrowserData as setImporting, useClearingBrowsingData, useImportingBrowserData } from "./browser-parts";
+import { SitePermissionsSection } from "./browser-permissions";
 import { ProfileDetailPage } from "./browser-profile";
 import { ProfilesSection } from "./browser-profiles";
 import { SettingsCard } from "../components/settings-card";
@@ -98,6 +99,7 @@ export function BrowserPage({ detail = "" }: { detail?: string }) {
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
+      <SitePermissionsSection />
       <ClearBrowsingDataDialog open={clearing} onOpenChange={setClearing} />
       <BrowserImportPickerDialog open={importing} onOpenChange={setImporting} />
     </SettingsPage>

@@ -38,7 +38,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier source <id> files [<repo>...] | folder <path> | find <query> | reveal [<path>] | since | repos
        brigadier source <id>|--project P branches | switch <branch> [--remote] | create <name> [--from <ref>]
        brigadier browser <session|-|@home> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|site-pick|tab-pick|resolve ... [--json]
-       brigadier browser <session|-|@home> imports sources|origins|read|place | certs trust|clear | dates record|since|clear [--profile ID | --tab T] [--json] | browser answer <call> <json> | browser <session> paused <tab> true|false [<agent>]
+       brigadier browser <session|-|@home> imports sources|origins|read|place | certs trust|clear | permissions list|set|import|clear | dates record|since|clear [--profile ID | --tab T] [--json] | browser answer <call> <json> | browser <session> paused <tab> true|false [<agent>]
        brigadier computer ", computer_usage!(), "
        brigadier voice status|get|remove|transcribe <base64 clip>
        brigadier mods [list | install <id> ['<scope>'] | add '<json>' | set <id> '<json>' | remove <id> | reveal <id>]

@@ -180,6 +180,8 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   one it has.
 - **Passkeys.** Create one or sign in with one: kept in the Vault, on your phone or tablet, or on a USB
   security key. On Windows, Windows Hello can hold it too. Only you can use a passkey, never an agent.
+- **Sites remember your answer.** A site you let use your camera, microphone or location, or told not to, isn't asked
+  about again, in that profile. Change or remove an answer from the address field's lock or in **Settings › Browser**.
 - **Profiles switch in place.** Pick another profile and the tab reopens there at the same address, even
   while an agent drives it.
 - **Zero-leak agent sign-in.** Agents fill saved Vault credentials by reference without ever seeing

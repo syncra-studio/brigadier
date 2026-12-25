@@ -39,7 +39,7 @@ declare global {
       /** A swipe over a tab's page so far, 0 once it's off or back where it began, and at its end (main's browser/guestSwipe.ts) [D3110]. */
       onPageSwipe(listener: (details: { from: number; dx: number; events: number; end: boolean }) => void): () => void;
       onGuestShortcut(listener: (key: string) => boolean): void;
-      answerPermission(request: number, answer: "once" | "visiting" | "never" | "dismiss"): Promise<void>;
+      answerPermission(request: number, answer: "once" | "visiting" | "never" | "dismiss"): Promise<import("./site-permissions").KeptAnswers | null>;
       openPermissionSettings(device: "camera" | "microphone" | "location" | "bluetooth"): Promise<void>;
       /** DevTools' panes and the element picker (main's browser/browserDevtools.ts), by the guest's id. */
       devtools(op: string, args: { guest: number } & Record<string, unknown>): Promise<unknown>;
