@@ -33,8 +33,9 @@ pub fn left_up(data: &Path, rows: &BTreeMap<String, Value>) {
     static LOOKED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     for (id, row) in rows {
         let first = LOOKED.lock().unwrap().insert(id.clone());
-        // A worker's card its lead answers doesn't mark it.
-        let up = matches!(row["mark"].as_str(), Some("needs" | "working"))
+        // A worker's card its lead answers doesn't mark it; a failed turn's amber hides a tab left
+        // to the user.
+        let up = matches!(row["mark"].as_str(), Some("needs" | "working" | "amber"))
             || row["worker"]["asks"] == true;
         if first && up {
             let (data, id) = (data.to_path_buf(), id.clone());

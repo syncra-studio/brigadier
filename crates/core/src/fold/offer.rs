@@ -25,6 +25,11 @@ impl super::Fold {
             || !self.handoffs.is_empty()
     }
 
+    /// Whether a drawing, or such a tab, still waits once no turn runs, the user's own stop too.
+    pub(super) fn left_open(&self) -> bool {
+        self.turn.is_none() && (self.open_drawing() || !self.handoffs.is_empty())
+    }
+
     /// A tab went to the user (pause.ts), or came back. One they took themselves asks nothing.
     pub(super) fn handed(&mut self, item: &Value, ts: u64) {
         let tab = item["tab"].as_str().unwrap_or("").to_string();

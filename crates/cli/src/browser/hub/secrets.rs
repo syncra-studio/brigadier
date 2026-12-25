@@ -275,6 +275,7 @@ fn fill_credential(
             "reason": question,
             "body": format!("Brigadier types `{}` directly into the page; the agent never sees the secret.", item.label),
             "grant": grant,
+            "tab": tab,
         });
         let (to, answer) = mpsc::channel();
         lock(&CARDS).insert(

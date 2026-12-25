@@ -183,10 +183,8 @@ pub fn mark(
         {
             Some("needs")
         }
-        // So does an unanswered drawing, once no turn runs.
-        "idle" | "idle_jobs" | "stopped"
-            if fold.turn.is_none() && fold.open_drawing() && !super::quit(fold, state) =>
-        {
+        // So does an unanswered drawing, or a tab handed to them, once no turn runs.
+        "idle" | "idle_jobs" | "stopped" if fold.left_open() && !super::quit(fold, state) => {
             Some("needs")
         }
         // A start past its clock still has its agent alive: calm, never amber [D148].
