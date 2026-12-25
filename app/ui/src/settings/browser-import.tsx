@@ -189,7 +189,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
           ) : list.status === "error" ? (
             <ErrorLine error={list.message} size="sm" className="px-1" />
           ) : list.sources.length === 0 ? (
-            <EmptyState variant="centered" icon={Globe} title="No browsers found" detail="No supported browser is installed on this computer." />
+            <EmptyState variant="centered" icon={Globe} title="No browsers found" detail="Install one and look again, or import a password manager's file in Settings › Brigadier Vault." />
           ) : (
             <div className="flex flex-col gap-3">
               <BrowserCardGrid glass sources={list.sources} selectedKey={selected?.key ?? null} nowMs={list.atMs} onSelect={setSelectedKey} onConfirm={openFor} />
@@ -200,6 +200,11 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
             <Button variant="ghost" onClick={closePicker}>
               Cancel
             </Button>
+            {(list.status === "error" || (list.status === "ready" && !selected)) && (
+              <Primary disabled={checking !== null} onClick={lookAgain}>
+                {list.status === "error" ? "Try again" : "Look again"}
+              </Primary>
+            )}
             {selected && view && (
               <Primary disabled={busy || view.action === "none"} onClick={() => openFor(selected)}>
                 {busy && <Reload aria-hidden className="animate-spin motion-reduce:animate-none" />}

@@ -1,4 +1,4 @@
-import { counted, type ListedSource, latestSession, openProfile, type ProfileImportResult, restartApp } from "../browser/imports";
+import { counted, type ImportedKind, type ImportKind, type ListedSource, latestSession, openProfile, type ProfileImportResult, restartApp, retryable } from "../browser/imports";
 import { openPeek } from "../browser/peek";
 import { usePrImportReturn } from "../browser/pr-access";
 import { pickSiteProfile, reopenTabOnProfile } from "../browser/profiles";
@@ -15,77 +15,196 @@ import { FlowHeader } from "./browser-import-cards";
 import { closeSettings } from "./shell";
 import { Primary } from "./vault-modals";
 
-type Mark = "yes" | "no" | "part";
+/** Each kind's name, what one and many of it are called, and what to do about what stayed behind. In the order shown. */
+export const KINDS: Record<ImportKind, { label: string; one: string; many: string; todo: (browser: string) => string }> = {
+  cookies: { label: "Sign-ins & cookies", one: "cookie", many: "cookies", todo: () => "If a site asks, sign in again here." },
+  siteData: { label: "Site data", one: "set of site data", many: "sets of site data", todo: () => "If a site asks, sign in again here." },
+  passwords: { label: "Saved passwords", one: "password", many: "passwords", todo: (browser) => `Still in ${browser}: save it here when you next sign in.` },
+  bookmarks: { label: "Bookmarks", one: "bookmark", many: "bookmarks", todo: (browser) => `Still in ${browser} if you need them.` },
+  history: { label: "Browsing history", one: "page", many: "pages", todo: (browser) => `Still in ${browser} if you need them.` },
+};
+const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
+
+/** Left behind with nothing lost, so the kind still reads as whole. */
+const HARMLESS = new Set(["expired", "partitioned", "duplicate"]);
+/** A whole kind's failure that trying again can't change. */
+const FINAL = new Set(["no_keychain_key", "needs_primary_password", "unsupported"]);
+
+/** How many of a kind stayed behind, why, and what to do about it. */
+function leftLine(kind: ImportKind, why: string | null, count: number, browser: string): string {
+  const { one, many, todo } = KINDS[kind];
+  const some = counted(count, one, many);
+  switch (why) {
+    case "google_sign_in":
+    case "signs_out_source":
+      return `${some} for Google stayed in ${browser}, so you stay signed in there. Sign in to Google once here.`;
+    case "expired":
+      return `${some} had already expired. Nothing to do.`;
+    case "partitioned":
+      return `${some} for content inside other sites' pages stayed behind. Sites make new ones, so there's nothing to do.`;
+    case "duplicate":
+      return `${some} repeated another. Nothing to do.`;
+    case "unreadable":
+      return `${some} couldn't be opened. ${todo(browser)}`;
+    case "locked_to_browser":
+      return `${some} can only be opened by ${browser}. ${todo(browser)}`;
+    case "refused":
+      return `${some} didn't fit Brigadier's browser. ${todo(browser)}`;
+    case "invalid":
+    case "malformed":
+      return `${some} had damaged or missing parts. ${todo(browser)}`;
+    case "too_old":
+    case "over_limit":
+      return `${some} went past what Brigadier keeps. ${todo(browser)}`;
+    case "unsupported":
+      return `${some} can't be used outside ${browser}. ${todo(browser)}`;
+    default:
+      return `${some} couldn't be brought over. ${todo(browser)}`;
+  }
+}
+
+/** Why a kind, or the `rest` of one that partly came over, couldn't be read, and what to do about it. */
+function errorLine(kind: ImportKind, error: string, browser: string, rest: boolean): string {
+  const { todo } = KINDS[kind];
+  switch (error) {
+    case "needs_keychain_access":
+      return "Your Mac didn't let Brigadier open these. Try again and choose Allow.";
+    case "no_keychain_key":
+      return `The key ${browser} locks these with isn't on this computer. ${todo(browser)}`;
+    case "needs_full_disk_access":
+      return "Your Mac keeps these from other apps. Try again to turn on Full Disk Access.";
+    case "needs_primary_password":
+      return `${browser} locks these with its primary password. Export them from ${browser} to a file, then import that in Settings › Brigadier Vault.`;
+    case "browser_running":
+      return `${browser} was still using these. Quit it, then try again.`;
+    case "unsupported":
+      return `Brigadier can't read these from ${browser}. ${todo(browser)}`;
+    default:
+      return `${rest ? "Some more" : "These"} couldn't be read. Try again. ${todo(browser)}`;
+  }
+}
+
+type Mark = "yes" | "no" | "part" | "none";
 
 function Tick({ mark }: { mark: Mark }) {
+  if (mark === "none") return <span aria-hidden className="size-icon-sm shrink-0" />;
   if (mark === "no") return <X aria-hidden className="size-icon-sm shrink-0 text-destructive" />;
   return <Check aria-hidden className={cx("size-icon-sm shrink-0", mark === "part" ? "text-warning" : "text-success")} />;
 }
 
-/** How many profiles came across and how many didn't, for the heading [D746]. */
-function resultSummary(results: readonly ProfileImportResult[]): string {
-  const failed = results.filter((result) => result.outcome.type === "failed").length;
-  const done = results.length - failed;
-  const lines = [done === 0 ? "Nothing was imported." : `${counted(done, "profile", "profiles")} imported.`];
-  if (failed > 0) lines.push(`${counted(failed, "profile", "profiles")} couldn't be.`);
-  return lines.join(" ");
+const number = new Intl.NumberFormat();
+
+/** One kind: what came over, and a line for each reason some of it didn't. */
+function kindView({ kind, found, added, already, left, error }: ImportedKind, browser: string, restart: boolean): { mark: Mark; summary: string; lines: string[] } {
+  const reasons = left.filter(({ count }) => count > 0);
+  // Whatever the counts don't explain is told too, never dropped.
+  const unexplained = error ? 0 : found - added - already - reasons.reduce((sum, { count }) => sum + count, 0);
+  const lines = [
+    ...(restart ? ["Finishes when you restart Brigadier."] : []),
+    ...(error ? [errorLine(kind, error, browser, added + already > 0)] : []),
+    ...reasons.map(({ why, count }) => leftLine(kind, why, count, browser)),
+    ...(unexplained > 0 ? [leftLine(kind, null, unexplained, browser)] : []),
+  ];
+  const here = added + already;
+  const summary =
+    here > 0
+      ? [...(added > 0 ? [`${number.format(added)} ${restart ? "ready" : "added"}`] : []), ...(already > 0 ? [`${number.format(already)} already here`] : [])].join(" · ")
+      : error || found > 0
+        ? "None came over"
+        : "None to bring";
+  if (here === 0) return { mark: error || reasons.some(({ why }) => !HARMLESS.has(why)) || unexplained > 0 ? "no" : "none", summary, lines };
+  const whole = !error && !restart && unexplained <= 0 && reasons.every(({ why }) => HARMLESS.has(why));
+  return { mark: whole ? "yes" : "part", summary, lines };
 }
 
-/** What happened to one profile, including per-kind counts [D747]. */
-function statusOf({ outcome }: ProfileImportResult): { mark: Mark; line: string } {
-  if (outcome.type === "failed") return { mark: "no", line: `Couldn't import: ${outcome.message}` };
-  const parts: string[] = [];
-  const unread = Boolean(outcome.unreadableCookies && !outcome.cookieCount);
-  if (outcome.cookieCount) parts.push(counted(outcome.cookieCount, "cookie", "cookies"));
-  if (outcome.passwordsCount) parts.push(counted(outcome.passwordsCount, "password", "passwords"));
-  if (outcome.bookmarksCount) parts.push(counted(outcome.bookmarksCount, "bookmark", "bookmarks"));
-  if (outcome.historyCount) parts.push(counted(outcome.historyCount, "history item", "history items"));
-  if (unread) parts.push(outcome.walled ? "sign-ins skipped without keychain access" : "sign-ins couldn’t be decrypted");
-  const joined = parts.join(" · ") || "Imported";
-  const summary = joined[0]!.toUpperCase() + joined.slice(1);
-  if (outcome.siteStorage === "nextStart") return { mark: "part", line: `${summary} · site storage finishes on restart` };
-  return { mark: unread ? "part" : "yes", line: summary };
-}
-
-function ProfileResult({ result, onReopen }: { result: ProfileImportResult; onReopen?: () => void }) {
-  const { profile, choice, replaced } = result;
-  const { mark, line } = statusOf(result);
+function ProfileResult({ result, browser, onReopen }: { result: ProfileImportResult; browser: string; onReopen?: () => void }) {
+  const { profile, choice, replaced, outcome } = result;
+  const name = profile.name || choice.name;
   return (
-    <div data-slot="import-result" data-mark={mark} className="flex items-center gap-2.5 px-4 py-3 not-last:border-b not-last:border-divider">
-      <ProfileDisc profile={profile} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-label">
-          <span className="font-medium">{profile.name}</span>
-          {choice.name.trim().toLowerCase() !== profile.name.trim().toLowerCase() && (
-            <span className="text-quiet-foreground"> ← {choice.name}</span>
-          )}
+    <div data-slot="import-result" className="flex flex-col gap-3 px-4 py-3 not-last:border-b not-last:border-divider">
+      <div className="flex items-center gap-2.5">
+        <ProfileDisc profile={profile} />
+        <p className="min-w-0 flex-1 truncate text-label">
+          <span className="font-medium">{name}</span>
+          {choice.name.trim().toLowerCase() !== name.trim().toLowerCase() && <span className="text-quiet-foreground"> ← {choice.name}</span>}
         </p>
-        <p className={cx("flex items-center gap-1.5 text-xs", mark === "no" ? "text-destructive" : "text-quiet-foreground")}>
-          <Tick mark={mark} />
-          <span className="min-w-0">{line}</span>
-        </p>
+        {onReopen ? (
+          <Button size="xs" variant="soft" className="shrink-0" onClick={onReopen}>
+            Reopen PR
+          </Button>
+        ) : (
+          outcome.type === "done" && (
+            <Badge variant="secondary" className="shrink-0 font-normal">
+              {replaced ? "Replaced" : "New"}
+            </Badge>
+          )
+        )}
       </div>
-      {onReopen ? (
-        <Button size="xs" variant="soft" className="shrink-0" onClick={onReopen}>
-          Reopen PR
-        </Button>
+      {outcome.type === "failed" ? (
+        <p className="flex items-start gap-2.5 text-xs text-destructive">
+          <Tick mark="no" />
+          <span className="min-w-0">Couldn't import: {outcome.message}</span>
+        </p>
       ) : (
-        <Badge variant="secondary" className="shrink-0 font-normal">
-          {replaced ? "Replaced" : "New"}
-        </Badge>
+        <ul className="flex flex-col gap-2.5">
+          {KIND_ORDER.flatMap((kind) => outcome.kinds.filter((each) => each.kind === kind)).map((each) => {
+            const { mark, summary, lines } = kindView(each, browser, each.kind === "siteData" && outcome.siteStorage === "nextStart");
+            return (
+              <li key={each.kind} data-slot="import-kind" data-kind={each.kind} data-mark={mark} className="flex items-start gap-2.5">
+                <Tick mark={mark} />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <p className="flex justify-between gap-4 text-label leading-4">
+                    <span>{KINDS[each.kind].label}</span>
+                    <span className="shrink-0 text-quiet-foreground">{summary}</span>
+                  </p>
+                  {lines.map((line) => (
+                    <p key={line} className="text-xs text-quiet-foreground">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
 }
 
-/** Each profile and what happened to it, and a restart when site storage waits for one [D746 D747]. */
-export function ProfileImportResults({ source, results, onDone }: { source: ListedSource; results: readonly ProfileImportResult[]; onDone: () => void }) {
+const canRetry = ({ outcome }: ProfileImportResult): boolean =>
+  outcome.type === "failed" ? retryable(outcome.reason) : outcome.kinds.some(({ error }) => error !== null && !FINAL.has(error));
+
+/** Each profile, every kind of data it brought and what stayed behind, and a restart when site data waits for one [D746 D747]. */
+export function ProfileImportResults({
+  source,
+  results,
+  stopped,
+  checking,
+  onRetry,
+  onDone,
+}: {
+  source: ListedSource;
+  results: readonly ProfileImportResult[];
+  /** Profiles a cancel left out. */
+  stopped: readonly string[];
+  checking: boolean;
+  onRetry: () => void;
+  onDone: () => void;
+}) {
   const session = latestSession(useDaemon().rows);
   const returnPr = usePrImportReturn();
   const done = results.filter((result) => result.outcome.type === "done");
   const first = done[0];
-  const waiting = results.some(({ outcome }) => outcome.type === "done" && outcome.siteStorage === "nextStart");
-  const skippedBound = results.reduce((sum, { outcome }) => sum + (outcome.type === "done" ? (outcome.skippedBound ?? 0) : 0), 0);
+  const waiting = done.some(({ outcome }) => outcome.type === "done" && outcome.siteStorage === "nextStart");
+  const retry = results.some(canRetry);
+  const failed = results.length - done.length;
+  const summary = [
+    done.length > 0 ? `${counted(done.length, "profile", "profiles")} imported.` : "",
+    failed > 0 ? `${counted(failed, "profile", "profiles")} couldn't be.` : "",
+    stopped.length > 0 ? `You cancelled before ${new Intl.ListFormat("en", { type: "conjunction" }).format(stopped)} came over.` : "",
+    waiting ? "Restart Brigadier to finish the site data." : "",
+  ];
   const reopen = (profileId: string) => {
     const target = returnPr;
     if (!target) return;
@@ -105,22 +224,23 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
   };
   return (
     <>
-      <FlowHeader source={source} title={`Imported from ${source.name}`} description={resultSummary(results)} />
+      <FlowHeader source={source} title={first ? `Imported from ${source.name}` : `Nothing came over from ${source.name}`} description={summary.filter(Boolean).join(" ")} />
       <SettingsCard split={false} data-slot="import-results" className="max-h-import-results overflow-y-auto">
         {results.map((result) => (
           <ProfileResult
             key={result.choice.id}
             result={result}
+            browser={source.name}
             onReopen={returnPr && done.length > 1 && result.outcome.type === "done" ? () => reopen(result.profile.id) : undefined}
           />
         ))}
       </SettingsCard>
-      {skippedBound > 0 && (
-        <p data-slot="import-bound-note" className="px-1 text-xs text-quiet-foreground">
-          Protected Google sessions were kept separate so {source.name} stays signed in. Sign in once here or autofill from Brigadier Vault.
-        </p>
-      )}
       <DialogFooter>
+        {retry && first && (
+          <Button variant="ghost" className="me-auto" disabled={checking} onClick={onRetry}>
+            {checking ? "Checking…" : "Try again"}
+          </Button>
+        )}
         {first && returnPr ? (
           <Button variant="ghost" onClick={() => reopen(first.profile.id)}>
             {done.length > 1 ? `Reopen in ${first.profile.name}` : "Reopen pull request"}
@@ -142,6 +262,15 @@ export function ProfileImportResults({ source, results, onDone }: { source: List
               Later
             </Button>
             <Primary onClick={restartApp}>Restart Brigadier</Primary>
+          </>
+        ) : retry && !first ? (
+          <>
+            <Button variant="ghost" onClick={onDone}>
+              Close
+            </Button>
+            <Primary disabled={checking} onClick={onRetry}>
+              {checking ? "Checking…" : "Try again"}
+            </Primary>
           </>
         ) : (
           <Primary onClick={onDone}>Done</Primary>
