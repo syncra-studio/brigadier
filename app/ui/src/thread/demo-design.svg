@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" font-family="system-ui" font-size="32">
+  <!-- A design and a made picture for the Cards page: served by the page's own server, as a design's page has to run a script. -->
+  <g id="look" fill="black" stroke="black">
+    <rect id="page" width="1440" height="900" fill="white" stroke="none" />
+    <text x="64" y="150" font-size="88" stroke="none">Settings</text>
+    <g fill="none" stroke-width="2"><rect x="64" y="220" width="1312" height="104" /><rect x="64" y="356" width="1312" height="104" /><rect x="64" y="492" width="1312" height="104" /></g>
+    <g stroke="none"><text x="96" y="283">Appearance</text><text x="96" y="419">Notifications</text><text x="96" y="555">Sounds</text></g>
+  </g>
+  <script>
+    const [ink, page] = { "Night desk": ["lightgreen", "midnightblue"], Tiles: ["indigo", "lavender"] }[new URLSearchParams(location.hash.slice(1)).get("design")] ?? ["black", "white"];
+    for (const each of ["fill", "stroke"]) document.getElementById("look").setAttribute(each, ink);
+    document.getElementById("page").setAttribute("fill", page);
+    parent.postMessage({ mockup: 1, type: "ready", h: 900 }, "*");
+  </script>
+</svg>

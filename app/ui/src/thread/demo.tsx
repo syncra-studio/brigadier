@@ -1,5 +1,5 @@
 // The thread on fake data: `pnpm thread`. Pick a size, stream replies, jump around.
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { ApprovalCard, type PendingApproval } from "../components/composer/approval";
@@ -12,6 +12,8 @@ import { setBoard } from "../mockup/board";
 import { FakeThread, fakeSession } from "./fake";
 import type { Item, Session, Turn } from "./item";
 import { Thread, type Source, type ThreadHandle } from "./thread";
+
+const Cards = lazy(() => import("./demo-cards").then((m) => ({ default: m.Cards })));
 
 const SIZES = [1_000, 10_000, 100_000];
 /** The bench's fast scroll: 1,500 px a frame (about 90,000 px/s), far past a trackpad flick. */
@@ -81,7 +83,12 @@ function fling(handle: ThreadHandle) {
   requestAnimationFrame(step);
 }
 
+/** The thread, or at `#cards` every card of the app. */
 export function Demo() {
+  return location.hash.startsWith("#cards") ? <Cards /> : <ThreadDemo />;
+}
+
+function ThreadDemo() {
   const [size, setSize] = useState(10_000);
   const [huge, setHuge] = useState(false);
   const [streaming, setStreaming] = useState(true);
@@ -117,6 +124,7 @@ export function Demo() {
         <Toggle on={samples} onClick={() => setSamples(!samples)}>
           Samples
         </Toggle>
+        <Toggle onClick={() => ((location.hash = "cards"), location.reload())}>Cards</Toggle>
         {samples && <Toggle on={summary.shown} onClick={summary.toggle}>Summary</Toggle>}
         <Toggle on={huge} onClick={() => setHuge(!huge)}>
           Huge outputs
