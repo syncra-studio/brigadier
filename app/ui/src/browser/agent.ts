@@ -11,7 +11,7 @@ import { loaded, settled, shownPage, START_MS, typing, wait } from "./agent-load
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
-import { onProfileChanged } from "./profiles";
+import { onProfileChanged, resolveProfile } from "./profiles";
 import { canVaultSignIn, goesOn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
@@ -189,10 +189,12 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     // Explicit --tab always targets that tab; --subprofile always opens a fresh isolated tab.
     const wantSub = typeof op.subprofile === "string";
     if (op.named) return perform({ op: { ...op, op: "navigate", tab: op.tab }, owner, driver, label });
-    const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id)) : undefined;
+    // `profile` (hub/user_data.rs), the user's yes behind it: only a tab already on that profile is gone on in. With none,
+    // the lead takes a worker's tab only on the profile its own would open on: the yes for another was that worker's.
+    const own = driver === owner && typeof op.profile !== "string" ? (await resolveProfile(owner, { url: String(op.url) })).profile : null;
+    const onIt = (tab: Tab) => (typeof op.profile === "string" ? tab.profile === op.profile : tab.driver === driver || !tab.profile || tab.profile === own);
+    const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id) && onIt(tab)) : undefined;
     if (pausedMine) return { result: "paused", tab: pausedMine.id };
-    // `profile` (hub/user_data.rs), the user's yes behind it: only a tab already on that profile is gone on in.
-    const onIt = (tab: Tab) => typeof op.profile !== "string" || tab.profile === op.profile;
     // `anew` (hub.rs): only its own tab, loaded again, or a new one. A worker never takes another worker's tab; the lead may.
     const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && (tab.driver === driver || driver === owner) && sameAddress(tab.target, op.url) && !isPaused(tab.id) && onIt(tab));
     const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id) && onIt(tab));

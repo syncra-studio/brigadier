@@ -10,6 +10,7 @@ use super::{HUB, asks, lock, secrets, who};
 use crate::agent::{ago, cap, refuse};
 use crate::browser::profiles::Places;
 use crate::browser::store::Store;
+use crate::schedules::agent::MONTHS;
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -228,6 +229,11 @@ pub(super) fn open(
         now.known(id).map_err(failed)?;
     }
     op["profile"] = id.as_str().into();
+    // Its last tab, on another profile, isn't where this opens: one the user took over there doesn't hold it.
+    let last = op["tab"].as_str().and_then(|t| t.split('/').next());
+    if last.is_some_and(|t| crate::tabs::profile(data, owner, t).as_ref() != Some(id)) {
+        op["tab"] = Value::Null;
+    }
     Ok(())
 }
 
@@ -324,22 +330,19 @@ fn matches(words: &[String], title: &str, url: &str, also: &str) -> bool {
     (words.iter()).all(|w| text.contains(w) || also.split(' ').any(|a| a == w))
 }
 
-/// The day of `ms`, for a word to name: "24 dec", and "today" or "yesterday".
+/// The day of `ms`, for a word to name: "24 dec 2026", and "today" or "yesterday".
 fn day(ms: u64) -> String {
-    let date = |ms: u64| {
-        let t = core::os::local_time((ms / 1000) as i64);
-        (t.tm_year, t.tm_yday)
-    };
+    let local = |ms: u64| core::os::local_time((ms / 1000) as i64);
+    let date = |ms: u64| (local(ms).tm_year, local(ms).tm_yday);
     let now = brigadier_frames::log::now_ms();
     let named = match date(ms) {
         d if d == date(now) => "today",
         d if d == date(now.saturating_sub(DAY_MS)) => "yesterday",
         _ => "",
     };
-    // Its clock is the last word: left out, so a number is a day and not a minute.
-    let when = crate::agent::read::when(ms).to_lowercase();
-    let on = when.rsplit_once(' ').map_or("", |(on, _)| on);
-    format!("{on} {named}")
+    let t = local(ms);
+    let month = MONTHS[t.tm_mon as usize % 12].to_lowercase();
+    format!("{} {month} {} {named}", t.tm_mday, t.tm_year + 1900)
 }
 
 fn history(store: &Store, words: &[String]) -> rusqlite::Result<(Vec<Value>, bool)> {
