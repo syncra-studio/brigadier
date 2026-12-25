@@ -29,7 +29,7 @@ import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldEx
 import { RaiseAction } from "./raise";
 import { Divider, ErrorState, Glyph, type IconType, Live, RowIcon, s } from "./parts";
 
-/** Something the app or agent wants seen after its icon, the desktop's NoticeRow; an error in red, announced as it comes [D120]. */
+/** Something the app or agent wants seen after its icon, the desktop's NoticeRow; an error in red [D120]. */
 function NoticeRow({ level, text, wash, link }: {
   level: "info" | "warning" | "error"; text: string; /** Find's, on them. */ wash?: Wash | null; /** After its words: where it's fixed. */ link?: ReactNode;
 }) {
@@ -129,7 +129,7 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   const at = logo && mark ? words.lastIndexOf(mark.agent) : -1;
   const shown = at < 0 || !mark ? words : <>{words.slice(0, at)}<ProviderMark mark={logo} size={13} />{words.slice(at + mark.agent.length)}</>;
   const after = live && open ? <SwitchPast id={open} change={change} agents={agents} /> : undefined;
-  // VoiceOver reads the agent's name where its logo stands.
+  // Labelled with the agent's name where its logo stands.
   const label = shown === words ? undefined : status !== undefined ? `${status} ${words}` : words;
   if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after} label={label}>{words ? <>{`${status} `}{shown}</> : status}</Divider>;
   // What the move's login changed of the chat's connections: one quiet line, none when nothing did [D225].

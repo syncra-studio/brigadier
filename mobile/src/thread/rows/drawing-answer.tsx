@@ -1,5 +1,4 @@
-import { useEffect, useRef } from "react";
-import { AccessibilityInfo, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { DRAW_WORDS as D } from "../../../../app/shared/draw";
 import type { DrawAnswer } from "../../../../app/shared/draw-answer";
@@ -26,12 +25,6 @@ export function AnsweredCard({ title, rows, answer, onRetry, onEdit }: {
   const skipped = answer.kind === "skipped";
   const at = sentAt(answer.at);
   const when = state === "sending" ? D.sending : state === "failed" ? D.notSent : skipped ? at : D.answered(at);
-  // The button just pressed is gone: VoiceOver hears what took its place, and how it went.
-  const was = useRef(state);
-  useEffect(() => {
-    if (state !== "done" || was.current !== state) AccessibilityInfo.announceForAccessibility([skipped && D.skipped, when, answer.error].filter(Boolean).join(". "));
-    was.current = state;
-  }, [state]);
   const mark = (
     <Glyph>
       {state === "sending" ? <Spin><RowIcon icon={Spinner} /></Spin>

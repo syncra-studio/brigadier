@@ -330,7 +330,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         renderSectionHeader={({ section: { title, open, noFold, archive } }: { section: Section }) =>
           title ? <SectionHeader title={title} open={open} noFold={noFold} trailing={archive && <ArchiveMenu of={archive} onSelect={(rows) => (haptic.select(), setPicked(new Map(rows.map((row) => [`${row.mac}:${row.id}`, row]))))} />} onToggle={() => (haptic.soft(), setDockOpen(!dockOpen))} /> : null
         }
-        ListFooterComponent={needle && search.waiting ? <Text accessibilityLiveRegion="polite" style={st.empty}>Searching…</Text> : undefined}
+        ListFooterComponent={needle && search.waiting ? <Text style={st.empty}>Searching…</Text> : undefined}
         ListHeaderComponent={needle ? <SearchTrouble search={search} name={(pk) => (inView.length > 1 ? (names[pk] ?? all[pk]?.name) : undefined)} trying={(pk) => standingOf(paired, pk).trying} /> : !ready && (rows.length > 0 || sections.some((s) => s.key === "needs")) ? (standing ?? (hushed ? undefined : <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>)) : undefined}
         renderItem={({ item }) =>
           item.kind === "newchat" ? (

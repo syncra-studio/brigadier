@@ -8,6 +8,12 @@ enum Pages {
     /// Designs with no place on screen now, whole as the user left them, oldest first: two rounds of three.
     private static let parkedMost = 6
     private static var parked: [DrawingPage] = []
+    /// What the user did in each design's page, for when that had to end and loads again: by its `share`, so one drawn
+    /// again since, at another address, gets none of it.
+    static var did: [String: String] = [:]
+    private typealias Picture = (share: String, whole: Bool, width: CGFloat, jpeg: Data)
+    /// How each last looked, till it has loaded again: the newest few.
+    private static var pictures: [Picture] = []
     private static let places = NSHashTable<DrawingView>.weakObjects()
     private static var timer: Timer?
     /// An empty one, already started, for the next page: WebKit takes a second or more to start one. It counts as alive.
@@ -49,6 +55,17 @@ enum Pages {
     static func parked(_ share: String) -> DrawingPage? {
         guard !share.isEmpty, let at = parked.firstIndex(where: { $0.share == share }) else { return nil }
         return parked.remove(at: at)
+    }
+
+    static func keep(_ jpeg: Data, of share: String, whole: Bool, width: CGFloat) {
+        pictures.removeAll { $0.share == share && $0.whole == whole }
+        pictures.append((share, whole, width, jpeg))
+        if pictures.count > 24 { pictures.removeFirst() }
+    }
+
+    /// Of another width it would show the page laid out in another way.
+    static func picture(_ share: String, whole: Bool, width: CGFloat) -> UIImage? {
+        pictures.first { $0.share == share && $0.whole == whole && $0.width == width }.flatMap { UIImage(data: $0.jpeg) }
     }
 
     static func forget(_ page: DrawingPage) { parked.removeAll { $0 === page } }
@@ -95,7 +112,10 @@ enum Pages {
         trim()
         // One played covers all the rest.
         let played = keep.contains { $0.whole && $0.shown }
-        for view in keep { view.rest(!view.seen || (played && !view.whole)) }
+        for view in keep {
+            view.rest(!view.seen || (played && !view.whole))
+            view.paint()
+        }
         // Once those have started, or it would slow them.
         if keep.count == most { cool() } else if !keep.contains(where: \.starting) { warm() }
     }
@@ -107,6 +127,7 @@ final class DrawingView: ExpoView {
     let onField = EventDispatcher()
     let onSide = EventDispatcher()
     let onPull = EventDispatcher()
+    let onPainted = EventDispatcher()
     let onSilent = EventDispatcher()
     var page = ""
     var kept = ""
@@ -115,11 +136,19 @@ final class DrawingView: ExpoView {
     /// The places of one design have the same: they share its page. Empty for a drawing, which ends with its place.
     var share = ""
     /// Not one that only waits, out of sight, beside the one shown.
-    var shown = true { didSet { if shown != oldValue { Pages.soon() } } }
+    var shown = true {
+        didSet {
+            guard shown != oldValue else { return }
+            told = false
+            Pages.soon()
+        }
+    }
     /// Played: it has the whole screen, and scrolls in itself.
     var whole = false
 
-    private var inner: DrawingPage?
+    private var inner: DrawingPage? { didSet { told = false } }
+    /// It has said that its page painted here.
+    private var told = false
     /// How its page looked as it left or fell asleep, till it's back.
     private var still: UIView?
     private var deaths = 0
@@ -181,6 +210,16 @@ final class DrawingView: ExpoView {
         // In this same pass, so one that's back never shows without its page.
         if inner == nil, shown, window != nil, bounds.width > 0, let back = Pages.parked(share) { put(back) }
         inner?.frame = bounds
+        recall()
+    }
+
+    /// How its page looked before that ended, till it has loaded again.
+    private func recall() {
+        guard still == nil, inner?.opened != true, window != nil, let last = Pages.picture(share, whole: whole, width: bounds.width) else { return }
+        let picture = UIImageView(image: last)
+        picture.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.width * last.size.height / last.size.width)
+        still = picture
+        addSubview(picture)
     }
 
     func load() {
@@ -240,6 +279,13 @@ final class DrawingView: ExpoView {
         addSubview(now)
     }
 
+    /// Played, it says when its page has painted, each time it comes to be the one shown.
+    func paint() {
+        guard whole, shown, !told, seen, let inner, inner.opened, inner.superview != nil else { return }
+        told = true
+        inner.painted { [weak self, weak inner] in if let self, self.shown, self.inner === inner { self.onPainted() } }
+    }
+
     /// Its page has painted.
     func awake() {
         still?.removeFromSuperview()
@@ -249,6 +295,7 @@ final class DrawingView: ExpoView {
     /// iOS took its memory: it loads again when it's near. One that keeps dying in front of the user has failed.
     func died() {
         inner = nil
+        recall()
         guard UIApplication.shared.applicationState == .active else { return }
         deaths += 1
         if deaths > 2 { onSilent() }
@@ -281,6 +328,7 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     private var outbox: [String] = []
     private var waiting: ((Any?, String?) -> Void)?
     private var silence: Timer?
+    private var calm: Timer?
     private var ready = Date.distantFuture
 
     private static let world = WKContentWorld.world(name: "brigadier")
@@ -352,6 +400,7 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         wide = nil
         if web.scrollView.isScrollEnabled { host?.onSide(["x": 0, "width": 0]) }
         silence?.invalidate()
+        calm?.invalidate()
         web.navigationDelegate = nil
         web.uiDelegate = nil
         web.scrollView.delegate = nil
@@ -365,10 +414,31 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
 
     func painted(_ then: @escaping () -> Void) { web?.takeSnapshot(with: nil) { _, _ in then() } }
 
+    /// Keeps how it looks, once it has been left alone for a moment.
+    private func picture() {
+        guard !share.isEmpty else { return }
+        calm?.invalidate()
+        calm = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+            guard let self, let web = self.web, self.window != nil, self.opened else { return }
+            let (share, whole, width) = (self.share, self.whole, self.bounds.width)
+            let how = WKSnapshotConfiguration()
+            // A very tall one less sharp: whole, its picture would take more memory than the page.
+            let screens = self.bounds.height / (2 * UIScreen.main.bounds.height)
+            if screens > 1 { how.snapshotWidth = NSNumber(value: Double(width / screens.squareRoot())) }
+            web.takeSnapshot(with: how) { image, _ in
+                DispatchQueue.global(qos: .utility).async {
+                    guard let jpeg = image?.jpegData(compressionQuality: 0.85) else { return }
+                    DispatchQueue.main.async { Pages.keep(jpeg, of: share, whole: whole, width: width) }
+                }
+            }
+        }
+    }
+
     /// To another place, which hears what it said last as if it had opened there.
     func move(to host: DrawingView) {
         self.host = host
         fit()
+        picture()
         for type in ["ready", "size", "state"] { if let said = last[type] { host.onSaid(["said": said, "back": true]) } }
     }
 
@@ -411,6 +481,7 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
         scripts.addScriptMessageHandler(self, contentWorld: Self.world, name: "app")
         if isDesign { scripts.addUserScript(WKUserScript(source: Self.designSide, injectionTime: .atDocumentStart, forMainFrameOnly: false)) }
         scripts.addUserScript(WKUserScript(source: Self.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
+        if !share.isEmpty { scripts.addUserScript(WKUserScript(source: "\(Self.keep)(\(Pages.did[share] ?? "null"))", injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world)) }
         if #unavailable(iOS 18.4) {
             scripts.addUserScript(WKUserScript(source: Self.noFiles, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
             scripts.addUserScript(WKUserScript(source: Self.noPicker, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -484,6 +555,10 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
             return hand()
         }
         replyHandler(nil, nil)
+        if let did = body["did"] as? String {
+            if !share.isEmpty, did.utf8.count <= 512 * 1024 { Pages.did[share] = did }
+            return picture()
+        }
         if let said = body["said"] as? String {
             let type = body["type"] as? String ?? ""
             // One that threw before it was ready is blank as often as not.
@@ -492,6 +567,7 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
             if type == "ready" {
                 silence?.invalidate()
                 ready = Date()
+                picture()
                 // Once it has painted: shown sooner, it covers its picture with a blank page.
                 if let web, web.alpha == 0 { painted { [weak self] in
                     web.alpha = 1
@@ -506,20 +582,15 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     }
 
     /// In a world of its own, before the page's scripts. The page's words go up as they are, but `ask` only for a real
-    /// press, once each, as a design's `link`: a press VoiceOver makes has no pointer, so the browser's own word on it counts too.
+    /// press, once each, as a design's `link`.
     private static let bridge = """
     (() => {
       const app = (message) => webkit.messageHandlers.app.postMessage(message);
-      let presses = 0, taken = -1, checked = 0;
+      let presses = 0, taken = 0, checked = 0;
       for (const type of ["pointerup", "keydown"]) addEventListener(type, ({ isTrusted }) => { if (isTrusted) presses += 1; }, true);
       const pressed = () => {
         if (!navigator.userActivation.isActive || taken === presses) return false;
         taken = presses;
-        const timer = setInterval(() => {
-          if (navigator.userActivation.isActive) return;
-          clearInterval(timer);
-          taken = -1;
-        }, 100);
         return true;
       };
       const FROM_PAGE = ["ready", "height", "values", "ask", "error", "state"];
@@ -546,6 +617,85 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
       };
       next().catch(() => {});
     })()
+    """
+
+    /// Keeps what the user did in a design as they do it, and does it again as the page loads anew: each field's value or
+    /// tick, each `details`, and how far all that scrolls is. By its place in the page, for the design's helper keeps only
+    /// fields with a name (app/shared/design-helper.ts). What a page's own script holds is the page's: `mockup.save`.
+    private static let keep = """
+    ((before) => {
+      const kept = { fields: { ...before?.fields }, at: { ...before?.at } }, waited = { fields: { ...before?.fields }, at: { ...before?.at } };
+      const FIELDS = "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=file], [type=password]), select, textarea, details";
+      const ticks = (el) => el.type === "radio" || el.type === "checkbox";
+      // With what it is: a form's next step can have another field in the same place. A label may show its field's number.
+      const keyOf = (el) => {
+        const place = [];
+        for (let up = el; up.parentElement; up = up.parentElement) place.unshift([...up.parentElement.children].indexOf(up));
+        return [place, el.localName, el.type, el.name, el.placeholder, el.getAttribute("aria-label"), el.labels?.[0]?.textContent.replace(/[\\d.,]+/g, "").trim()].join("|");
+      };
+      const find = (key) => {
+        let el = document.documentElement;
+        for (const at of key.split("|", 1)[0].split(",")) if (at) el = el?.children[at];
+        return el && keyOf(el) === key ? el : null;
+      };
+      const valueOf = (el) => (el.localName === "details" ? el.open : ticks(el) ? el.checked : el.localName === "select" ? [...el.selectedOptions].map((each) => each.value) : el.value);
+      // As the user would, so a component's own state follows. False while a list's choices aren't there yet.
+      const fill = (el, to) => {
+        if (String(valueOf(el)) === String(to)) return true;
+        if (el.localName === "details") return (el.open = to), true;
+        if (ticks(el)) {
+          if (el.type === "radio" && !to) return true;
+          if (el.disabled) el.checked = to;
+          else el.click();
+          return true;
+        }
+        if (el.localName === "select") {
+          const options = [...el.options];
+          if (!to.every((each) => options.some(({ value }) => value === each))) return false;
+          for (const option of options) option.selected = to.includes(option.value);
+        } else el.value = to;
+        for (const type of ["input", "change"]) el.dispatchEvent(new Event(type, { bubbles: true }));
+        return true;
+      };
+      const restore = () => {
+        for (const [key, to] of Object.entries(waited.fields)) {
+          const el = find(key);
+          if (el && fill(el, to)) delete waited.fields[key];
+        }
+        for (const [key, [left, top]] of Object.entries(waited.at)) {
+          const el = find(key);
+          el?.scrollTo({ left, top, behavior: "instant" });
+          if (el && Math.abs(el.scrollLeft - left) < 2 && Math.abs(el.scrollTop - top) < 2) delete waited.at[key];
+        }
+      };
+      let saving = 0;
+      const save = () => {
+        clearTimeout(saving);
+        saving = 0;
+        for (const el of document.querySelectorAll(FIELDS)) {
+          const key = keyOf(el);
+          if (!(key in waited.fields)) kept.fields[key] = valueOf(el);
+        }
+        webkit.messageHandlers.app.postMessage({ did: JSON.stringify(kept) });
+      };
+      const later = () => (saving ||= setTimeout(save, 100));
+      for (const type of ["input", "change", "click", "keyup", "toggle"]) addEventListener(type, later, true);
+      addEventListener("input", ({ isTrusted, target }) => isTrusted && delete waited.fields[keyOf(target)], true);
+      addEventListener("scroll", ({ target }) => {
+        const el = target === document ? document.scrollingElement : target;
+        kept.at[keyOf(el)] = [el.scrollLeft, el.scrollTop];
+        later();
+      }, true);
+      // The user's own scroll is where it stays.
+      addEventListener("touchstart", () => (waited.at = {}), { capture: true, passive: true });
+      document.addEventListener("visibilitychange", save);
+      addEventListener("DOMContentLoaded", () => {
+        restore();
+        // Fields a script builds later, and a page that grows as its pictures come.
+        if (before) new MutationObserver(restore).observe(document.body, { childList: true, subtree: true });
+      });
+      if (before) addEventListener("load", restore, true);
+    })
     """
 
     /// In a design's own world: how its helper reaches the bridge, and no WebRTC.

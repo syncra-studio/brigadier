@@ -240,7 +240,7 @@ function HopStop({ item }: { item: Peer }) {
 /** A session a row names, as the desktop's PeerLink: a tap opens it; a deleted one is only its name. */
 function PeerName({ peer, open }: { peer: PeerRef; open: (id: string, title: string) => void }) {
   if (peer.gone) return <Text style={s.object}>{peer.title}</Text>;
-  return <Text accessibilityRole="link" accessibilityHint={`Opens ${peer.title}`} style={s.object} onPress={() => open(peer.session, peer.title)}>{peer.title}</Text>;
+  return <Text accessibilityRole="link" style={s.object} onPress={() => open(peer.session, peer.title)}>{peer.title}</Text>;
 }
 
 /**

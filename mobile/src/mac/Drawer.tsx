@@ -129,7 +129,7 @@ function Dock({ icon: Icon, label, onPress }: { icon: ComponentType<IconProps>; 
       {({ pressed }) => (
         <>
           <View style={[st.dockRound, pressed && st.addOn]}><Icon width={22} height={22} color={color.foreground} /></View>
-          {/* Fixed under Larger Text, as iOS tab bar labels are; the button keeps its spoken name. */}
+          {/* Fixed under Larger Text, as iOS tab bar labels are. */}
           <Text style={st.dockLabel} numberOfLines={2} maxFontSizeMultiplier={1}>{label}</Text>
         </>
       )}
