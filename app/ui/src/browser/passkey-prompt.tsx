@@ -22,7 +22,7 @@ const INSET = 12;
 const MAC = window.brigadier?.platform === "darwin";
 const WINDOWS = window.brigadier?.platform === "win32";
 
-const WAYS: Record<PasskeyWay, string> = { vault: "Vault", qr: "Phone or tablet", usb: "Security key" };
+const WAYS: Record<PasskeyWay, string> = { vault: "Vault", apple: "Apple", qr: "Phone or tablet", usb: "Security key" };
 
 /** What the phone or key command is doing (crates/cli/src/passkey_device). */
 const STATUS: Record<string, string> = {
@@ -107,10 +107,10 @@ function Choose({ ask, armed }: { ask: PasskeyAsk; armed: boolean }) {
       <p className="text-xs text-quiet-foreground">{ask.create ? "Choose where to save it." : "Choose where your passkey is."}</p>
       {ask.ways.map((way) => (
         <Button key={way} size="sm" variant="secondary" disabled={!armed} onClick={() => startDevice(ask, way)}>
-          {WAYS[way]}
+          {way === "apple" ? "Apple Passwords" : WAYS[way]}
         </Button>
       ))}
-      {!ask.create && <p className="text-xs text-quiet-foreground">Is it in Apple Passwords? Use it through your phone, or open this page in another browser.</p>}
+      {!ask.create && !ask.apple && <p className="text-xs text-quiet-foreground">Is it in Apple Passwords? Use it through your phone, or open this page in another browser.</p>}
     </div>
   );
 }
@@ -146,7 +146,7 @@ function Device({ ask, way, armed }: { ask: PasskeyAsk; way: PasskeyWay; armed: 
           <Skeleton className="size-48 shrink-0 self-center rounded-settings" />
         ))}
       <p role="status" className="text-xs text-quiet-foreground">
-        {STATUS[status ?? ""] ?? (way === "qr" ? "Getting a code…" : "Looking for your security key…")}
+        {STATUS[status ?? ""] ?? (way === "apple" ? "Continue in Apple's window." : way === "qr" ? "Getting a code…" : "Looking for your security key…")}
       </p>
       {status === "pin_required" && <Pin key={ask.message} ask={ask} armed={armed} />}
     </div>
@@ -215,10 +215,10 @@ function Prompt({ ask, anchor }: { ask: PasskeyAsk; anchor: RefObject<HTMLElemen
 }
 
 /**
- * A page's passkey request, in the top end corner of `anchor`, a tab's page: the vault's own passkeys, a phone by its
- * QR code, or a USB security key. The page stays live around it, and it goes only when answered, closed or ended by the
- * page. One asked while an agent holds the tab waits for the user to have it, and an agent taking the tab back ends the
- * one the user had: a passkey is the user's to give.
+ * A page's passkey request, in the top end corner of `anchor`, a tab's page: the vault's own passkeys, Apple's
+ * window, a phone by its QR code, or a USB security key. The page stays live around it, and it goes only when answered,
+ * closed or ended by the page. One asked while an agent holds the tab waits for the user to have it, and an agent taking
+ * the tab back ends the one the user had: a passkey is the user's to give.
  */
 export function PasskeyPrompt({ tab, anchor }: { tab: string; anchor: RefObject<HTMLElement | null> }) {
   const ask = usePasskeyAsk(tab);

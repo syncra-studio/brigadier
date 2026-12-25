@@ -23,6 +23,7 @@ import { openedFile, serveFiles } from "./files";
 import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
 import { type ScreensAddon, serveScreens } from "./screens";
+import { type PasskeyAddon, usePasskeyAddon } from "./browser/browserPasskeys";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
 import { forwardScrollWheel, type ScrollAddon, useScrollAddon } from "./scrolls";
@@ -86,7 +87,7 @@ protocol.registerSchemesAsPrivileged([
 // The app's addon (crates/panel), loaded once. Loading it readies the folder picker: the first open panel of a run
 // loads its frameworks, about half a second, paid off the user's click so Choose folder and Change open at once (the
 // old app's warm_folder_picker) [D389]. It also tells Settings what macOS lets notices do [D611].
-let addon: ({ notifications?: () => string | null; haptic?: (pattern: number) => void } & ScrollAddon & LocationAddon & ScreensAddon) | undefined;
+let addon: ({ notifications?: () => string | null; haptic?: (pattern: number) => void } & ScrollAddon & LocationAddon & PasskeyAddon & ScreensAddon) | undefined;
 function panel(): typeof addon {
   if (addon || process.platform !== "darwin") return addon;
   addon = {};
@@ -481,6 +482,7 @@ void app.whenReady().then(async () => {
   serveWindows((route, near) => openWindow(route, false, near), () => introSeen(dataDir));
   serveNotices(panel);
   useLocationAddon(panel);
+  usePasskeyAddon(panel);
   serveTray();
   serveScreens(panel, introColours.clear);
   serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, clear: introColours.clear, foreground: themeForeground, platform, wire, openLink, openMain: (route) => openWindow(route) });
