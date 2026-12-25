@@ -197,18 +197,19 @@ fn unstick(data: &Path, id: &str, row: &Value) -> io::Result<u64> {
             }
             Ok(2_000)
         }
-        "stalled" => {
-            // Its process stopped, or not a word for long: a tool it runs would show as working.
-            let silent = row["reason"]["silent_ms"].as_u64().unwrap_or(SILENT_MS);
-            if silent >= SILENT_MS {
-                halt(data, id, "overnight")?;
+        state @ ("stalled" | "no_turn_started") => {
+            // Its process stopped (no such time), or not a word for long: a tool it runs would show as working.
+            let since = row["reason"]["silent_since"].as_u64().unwrap_or(0);
+            let limit = if state == "stalled" {
+                SILENT_MS
+            } else {
+                BEGIN_MS
+            };
+            let left = (since + limit).saturating_sub(log::now_ms());
+            if left > 0 {
+                return Ok(left.min(MINUTE));
             }
-            Ok(MINUTE)
-        }
-        "no_turn_started" => {
-            if row["reason"].as_u64().unwrap_or(0) >= BEGIN_MS {
-                halt(data, id, "overnight")?;
-            }
+            halt(data, id, "overnight")?;
             Ok(MINUTE)
         }
         "interrupted" => {

@@ -80,7 +80,7 @@ function GroupChip({ owner, driver, tabs, group, closing, entering, onFold, onAs
                   <span className="font-normal opacity-70">{tabs.length}</span>
                 </span>
                 <span data-shown={state || undefined} className="tab-group-chip-extra">
-                  {mark === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
+                  {mark === "working" && <span className="inline-flex shrink-0 motion-safe:animate-row-spin"><Spinner aria-label="Working" className="size-icon-sm" /></span>}
                   {mark && mark !== "working" && <span aria-label={mark === "failed" ? "Failed" : "Your turn"} data-failed={mark === "failed" || undefined} className="tab-group-chip-dot" />}
                 </span>
               </button>

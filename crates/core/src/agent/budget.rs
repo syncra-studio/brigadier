@@ -77,6 +77,12 @@ pub fn spawn_daemon(stop: &'static AtomicBool) {
     windows::spawn(stop);
 }
 
+/// Wakes the daemon's pool manager so it exits promptly on shutdown without polling `stop`.
+pub fn stop_daemon() {
+    #[cfg(unix)]
+    pool::wake();
+}
+
 /// Live counts of cores handed out and compiles waiting, or `None` when no pool is active.
 pub fn status() -> Option<Status> {
     #[cfg(unix)]

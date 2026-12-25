@@ -24,7 +24,7 @@ export function Ring({ done, of, working, over }: { done: number; of: number; wo
 
 function Mark({ status, working }: { status: string; working: boolean }) {
   if (status === "completed") return <CheckCircle className="text-success" />;
-  if (status === "in_progress") return working ? <Spinner className="text-foreground motion-safe:animate-spin" /> : <PauseCircle className="text-foreground" />;
+  if (status === "in_progress") return working ? <span className="inline-flex motion-safe:animate-row-spin"><Spinner className="text-foreground" /></span> : <PauseCircle className="text-foreground" />;
   if (status === "failed") return <Warning className="text-warning" />;
   if (status === "cancelled") return <X />;
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><circle cx={12} cy={12} r={9} /></svg>;

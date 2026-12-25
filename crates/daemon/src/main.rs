@@ -442,6 +442,7 @@ fn main() -> io::Result<()> {
         lid.set(&data, on && brigadier_core::lid::wanted(&data));
         changed = brigadier::queue::wake::changed(changed, TICK);
     }
+    brigadier_core::agent::budget::stop_daemon();
     lid.shutdown(&data);
     awake.set(false);
     brigadier::voice::stop_helper();

@@ -52,7 +52,7 @@ const AgentRow: FC<{ owner: string; worker: Worker; subagent: boolean; selected:
         <span className="min-w-0 flex-1">
           <span className="flex min-h-5.5 items-center gap-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate">{worker.name}</span>
-            {!finished(worker) && !isWaiting && <Spinner className="size-3 shrink-0 animate-spin text-muted-foreground" />}
+            {!finished(worker) && !isWaiting && <span className="inline-flex shrink-0 motion-safe:animate-row-spin"><Spinner className="size-3 text-muted-foreground" /></span>}
             <RowTime worker={worker} ago className="text-xs" />
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5">

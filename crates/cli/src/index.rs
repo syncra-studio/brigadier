@@ -173,6 +173,10 @@ impl Index {
         let mut known = None;
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
+            let quick = !full && !projects_changed && !poked.contains(id);
+            if quick && self.entries.get(id).is_some_and(|e| marks::still(e, &dir)) {
+                continue;
+            }
             // Being removed: it goes from the list, never reset to a blank "New chat" row.
             if !dir.join("session.json").exists() {
                 gone.push(id.clone());
@@ -189,9 +193,8 @@ impl Index {
             if catching && !new && self.entries[id].seen_len == len {
                 continue;
             }
-            let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
             // Read before all else, so a change meanwhile shows in the next pass.
-            let at = |p: &str| time(&dir.join(p));
+            let at = |p: &str| fs::metadata(dir.join(p)).and_then(|m| m.modified()).ok();
             let key: Key = (len, Stamp::of(&dir), at("peers/in"), at("results"));
             if fresh && new {
                 started.get_or_insert_with(Instant::now);

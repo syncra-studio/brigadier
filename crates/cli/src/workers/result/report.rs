@@ -13,9 +13,9 @@ use std::{collections::HashSet, io, path::Path};
 
 fn git_lines(dir: &str, args: &[&str], most: usize) -> Vec<String> {
     let out = git(dir, args).unwrap_or_default();
-    let lines: Vec<String> = out.lines().map(String::from).collect();
-    let more = lines.len().saturating_sub(most);
-    let mut shown: Vec<String> = lines.into_iter().take(most).collect();
+    let mut shown: Vec<String> = out.lines().map(String::from).collect();
+    let more = shown.len().saturating_sub(most);
+    shown.truncate(most);
     if more > 0 {
         shown.push(format!("… {more} more"));
     }
@@ -111,6 +111,14 @@ pub(in crate::workers) fn write_as(
     of: Of,
 ) -> io::Result<()> {
     let _writing = super::Writing::enter(wid);
+    if !super::parent_exists(data, &l.parent) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, &*l.parent));
+    }
+    let key = of.late.then(|| format!("{turn}.{}", of.end));
+    let path = path_of(data, &l.parent, wid, key.as_deref().unwrap_or(turn));
+    if path.exists() {
+        return Ok(());
+    }
     let (board, direct) = (l.asked["board"] == "designer", of.direct);
     let dir = core::session_dir(data, wid);
     let spec = core::load(data, wid).ok();
@@ -293,13 +301,14 @@ pub(in crate::workers) fn write_as(
     let held = review::said(data, l, wid, turn, &f, &mut top);
     text.insert_str(head, &top);
     // That turn's own last message, not a later turn's the user started in the worker [D3006].
-    let (said, until) =
-        (of.said).unwrap_or_else(|| (f.end(turn).map_or(turn, |e| &e.id).into(), u64::MAX));
-    // A late wake's own words only: its turn's were in that turn's result already.
-    let turns = || last_by(data, wid, turn, until).filter(|_| !of.late);
-    let own = last_by(data, wid, &said, until).or_else(turns);
     let batch = (!of.late).then(|| review::batch(l).or(held)).flatten();
-    let last = batch.or_else(|| own.clone());
+    let last = batch.or_else(|| {
+        let fallback = || (f.end(turn).map_or(turn, |e| &e.id).into(), u64::MAX);
+        let (said, until) = of.said.unwrap_or_else(fallback);
+        // A late wake's own words only: its turn's were in that turn's result already.
+        let found = last_by(data, wid, &said, until);
+        found.or_else(|| (!of.late && said != turn).then(|| last_by(data, wid, turn, until))?)
+    });
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
@@ -316,12 +325,11 @@ pub(in crate::workers) fn write_as(
         });
     if let Some(r) = repeat {
         // Its wake settled all the same (`told`, `over` see the file); a string, read as no result.
-        let path = path_of(data, &l.parent, wid, &format!("{turn}.{}", of.end));
         let _one = review::lock_at(&core::session_dir(data, &l.parent).join("results.lock"))?;
-        return match path.exists() {
-            true => Ok(()),
-            false => write_json(&path, &format!("repeats {}", r.id)),
-        };
+        if !path.exists() {
+            write_json(&path, &format!("repeats {}", r.id))?;
+        }
+        return Ok(());
     }
     // Past a summary turn it wrote since, the turn that summary served [D92].
     let summary = (f.last.as_ref()).is_some_and(|l| l["origin"] == "summary");
@@ -420,11 +428,6 @@ pub(in crate::workers) fn write_as(
         end: of.end,
     };
     core::mkdir_in(data, &l.parent, "results")?;
-    let key = match of.late {
-        true => format!("{turn}.{}", of.end),
-        false => turn.into(),
-    };
-    let path = path_of(data, &l.parent, wid, &key);
     {
         // The daemon and the parent's own `wait` may both write it: the first one's stands.
         let _one = review::lock_at(&core::session_dir(data, &l.parent).join("results.lock"))?;
@@ -480,19 +483,13 @@ fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<&str
     };
     let tail = format!("`brigadier read {wid}` for more.");
     // The head carries the Checks lines: half the budget at most, so the message keeps the rest.
-    let mut end = head.len().min(DIRECT / 2);
-    while !head.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = head.floor_char_boundary(head.len().min(DIRECT / 2));
     let cut = if end < head.len() { "…\n" } else { "" };
     let mut text = format!("{}{cut}{merge}", &head[..end]);
     if let Some(last) = last.map(|l| l.trim().to_string()).filter(|l| !l.is_empty()) {
         let lead = "Its words:\n";
         let room = DIRECT.saturating_sub(text.len() + lead.len() + tail.len() + 6);
-        let mut at = room.min(last.len());
-        while !last.is_char_boundary(at) {
-            at -= 1;
-        }
+        let at = last.floor_char_boundary(room.min(last.len()));
         let cut = if at < last.len() { "…" } else { "" };
         text += &format!("{lead}{}{cut}\n", &last[..at]);
     }

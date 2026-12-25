@@ -182,14 +182,17 @@ fn guard(pid: &str, marker: &Path) -> io::Result<Child> {
     } else {
         "/usr/bin/sudo -n /usr/bin/pmset disablesleep 0"
     };
+    // Blocks on stdin EOF (zero wakeups while the daemon lives); if stdin closes early, falls back
+    // to polling the daemon's pid before restoring sleep.
     let script = format!(
-        r#"while kill -0 "$1" 2>/dev/null; do sleep 5; done
+        r#"cat >/dev/null
+while kill -0 "$1" 2>/dev/null; do sleep 5; done
 if [ "$(cat "$2" 2>/dev/null)" = "$1" ]; then {restore} && rm -f "$2"; fi"#
     );
     Command::new("/bin/sh")
         .args(["-c", &script, "brigadier-sleep-guard", pid])
         .arg(marker)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0)

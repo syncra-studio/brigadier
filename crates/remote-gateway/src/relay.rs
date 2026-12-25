@@ -54,12 +54,14 @@ use socket::{Socket, connect};
 
 /// What the daemon sends the relay: a stream (0 for a control frame), a kind and its bytes.
 type Out = (u32, u8, Vec<u8>);
+/// One phone stream's frames waiting, and their bytes.
+type StreamQueue = (usize, VecDeque<(u8, Vec<u8>)>);
 
 /// The phone streams' frames, each stream's queue apart and sent in turn, so one phone's burst
 /// never holds up or ends another's.
 #[derive(Default)]
 struct Phones {
-    queues: HashMap<u32, (usize, VecDeque<(u8, Vec<u8>)>)>,
+    queues: HashMap<u32, StreamQueue>,
     /// The streams with frames waiting, the next to send first.
     turns: VecDeque<u32>,
     /// Streams cut for falling behind, until the cut goes: nothing more of theirs goes, as it

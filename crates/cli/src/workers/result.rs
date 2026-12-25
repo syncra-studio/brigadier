@@ -10,6 +10,7 @@ mod images;
 mod into;
 mod measured;
 mod report;
+mod retry;
 pub(crate) mod standing;
 mod take;
 pub(super) mod told;
@@ -26,7 +27,7 @@ pub(crate) use measured::{active, now};
 pub(super) use report::{Of, own, write, write_as};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -87,19 +88,27 @@ pub(super) struct Res {
 
 /// Parents with a result not yet settled; filled from disk at the daemon's first pass.
 static OPEN: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
-/// Each worker's end last looked at, so a pass folds only one that changed.
-static SEEN: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 /// Workers whose results are being written: refcounted across daemon and direct callers.
 static WRITING: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
 
 /// Keeps `wid` marked as writing in `WRITING` until dropped, even on panic.
-pub(super) struct Writing(String);
+pub(super) struct Writing {
+    wid: String,
+    wake: bool,
+}
 
 impl Writing {
     pub(super) fn enter(wid: &str) -> Self {
         let mut writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
         *writing.entry(wid.into()).or_insert(0) += 1;
-        Self(wid.into())
+        Self {
+            wid: wid.into(),
+            wake: true,
+        }
+    }
+
+    pub(super) fn quiet(&mut self) {
+        self.wake = false;
     }
 }
 
@@ -107,22 +116,27 @@ impl Drop for Writing {
     fn drop(&mut self) {
         let done = {
             let mut writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-            match writing.get_mut(&self.0) {
+            match writing.get_mut(&self.wid) {
                 Some(n) if *n > 1 => {
                     *n -= 1;
                     false
                 }
                 Some(_) => {
-                    writing.remove(&self.0);
+                    writing.remove(&self.wid);
                     true
                 }
                 None => false,
             }
         };
-        if done {
+        if done && self.wake {
             crate::queue::wake::now();
         }
     }
+}
+
+/// Whether `pid` still has a live session folder on disk (the same check `core::mkdir_in` makes).
+pub(in crate::workers) fn parent_exists(data: &Path, pid: &str) -> bool {
+    core::session_dir(data, pid).join("session.json").exists()
 }
 
 pub(super) fn dir_of(data: &Path, pid: &str) -> PathBuf {
@@ -163,9 +177,7 @@ pub(super) fn open(data: &Path, pid: &str) {
 
 /// Clears the cached end snapshot for `wid` so the next pass re-checks its results and review.
 pub(super) fn recheck(wid: &str) {
-    if let Some(seen) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        seen.remove(wid);
-    }
+    retry::recheck(wid);
 }
 
 /// After a pass's rows: a worker whose reported turn ended gets its result written. Only a worker
@@ -188,17 +200,10 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
         row["worker"]["reviewing"],
         row["worker"]["review"],
     ]);
-    {
-        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        if seen
-            .get_or_insert_with(HashMap::new)
-            .insert(wid.into(), at.clone())
-            == Some(at)
-        {
-            return;
-        }
+    if !retry::claim(wid, &at) {
+        return;
     }
-    let guard = Writing::enter(wid);
+    let mut guard = Writing::enter(wid);
     let (data, wid, cut) = (
         data.to_path_buf(),
         wid.to_string(),
@@ -208,12 +213,9 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     std::thread::spawn(move || {
         // A bug in it still frees the worker for its next end.
         let waits = std::panic::catch_unwind(|| write_ended(&data, &wid, cut));
-        // One waiting on background work, or whose check errored, is looked at again on the next pass.
-        if !matches!(waits, Ok(Ok(false))) {
-            SEEN.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_mut()
-                .map(|s| s.remove(&wid));
+        // One waiting on background work, or whose check errored, backs off without self-waking.
+        if !retry::finish(&wid, at, waits) {
+            guard.quiet();
         }
         drop(guard);
     });
@@ -236,6 +238,10 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
     let Some(mut l) = link(data, wid) else {
         return Ok(false);
     };
+    // An orphaned worker whose parent session was deleted has nowhere to write its result.
+    if !l.review["of"].is_string() && !parent_exists(data, &l.parent) {
+        return Ok(false);
+    }
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
     if take::handed(data, wid, &l, &f)? {
         l = link(data, wid).unwrap_or(l);
@@ -352,6 +358,9 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             let Some(how) = how else { break };
             if late && !direct && how == "finished" {
                 review::ran(data, &l, wid, turn, of.end);
+            }
+            if !parent_exists(data, &l.parent) {
+                continue;
             }
             report::write_as(data, &l, wid, turn, how, None, of)?;
         }

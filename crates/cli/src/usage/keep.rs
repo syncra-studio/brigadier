@@ -16,6 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
+use std::time::SystemTime;
 
 /// How old a check may get before the keeper takes it again (proposed).
 const IN_USE: u64 = 60 * 1000;
@@ -44,9 +45,60 @@ const UNCLOSED: u64 = 30 * 1000;
 /// When the keeper last checked each agent's card.
 static CARDS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
+type FileStamp = Option<(SystemTime, u64)>;
+
+#[derive(PartialEq, Eq)]
+struct PassKey {
+    data: PathBuf,
+    files: [FileStamp; 4],
+    max_finished: u64,
+    running_len: usize,
+}
+
+/// Fast-path gate for `pass`: skips disk reads, PATH scans and O(N) row scans on idle 500 ms ticks
+/// when no relevant file changed, no turn finished, no running refresh ended, and nothing is due yet.
+static LAST_PASS: Mutex<Option<(PassKey, u64)>> = Mutex::new(None);
+/// Upper bound on how long the fast-path can skip before rechecking time-based jobs (like `UNCLOSED`).
+const RECHECK: u64 = 5_000;
+
+fn file_stamp(path: PathBuf) -> FileStamp {
+    let m = fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
 /// Starts per-agent keeper threads off the pass for any agent with jobs due and not already busy.
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
-    let due = due(data, rows, now_ms());
+    let now = now_ms();
+    let max_finished = rows
+        .values()
+        .filter_map(|r| r["finished"].as_u64())
+        .max()
+        .unwrap_or(0);
+    let running_len = RUNNING.lock().unwrap().as_ref().map_or(0, HashSet::len);
+    let pass_key = PassKey {
+        data: data.to_path_buf(),
+        files: [
+            file_stamp(data.join("usage.json")),
+            file_stamp(data.join("accounts.json")),
+            file_stamp(data.join("settings.json")),
+            file_stamp(data.join("routing.json")),
+        ],
+        max_finished,
+        running_len,
+    };
+    if let Some((last, next_at)) = LAST_PASS.lock().unwrap().as_ref()
+        && *last == pass_key
+        && now < *next_at
+    {
+        return;
+    }
+    let due = due(data, rows, now);
+    let next_at = if due.is_empty() {
+        now.saturating_add(RECHECK)
+    } else {
+        0
+    };
+    *LAST_PASS.lock().unwrap() = Some((pass_key, next_at));
     if due.is_empty() {
         return;
     }

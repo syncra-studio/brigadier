@@ -17,6 +17,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -51,14 +52,26 @@ fn run(stop: &'static AtomicBool) {
     }
 }
 
+static SLEEP_LOCK: Mutex<()> = Mutex::new(());
+static SLEEP_WAKE: Condvar = Condvar::new();
+
+/// Ends the pool thread's sleep, so a stopping daemon needn't be polled for.
+pub(super) fn wake() {
+    let _g = SLEEP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    SLEEP_WAKE.notify_all();
+}
+
 fn sleep_until(stop: &AtomicBool, dur: Duration) {
     let end = Instant::now() + dur;
+    let mut g = SLEEP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     while !stop.load(Ordering::Relaxed) {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             break;
         }
-        thread::sleep(left.min(Duration::from_millis(100)));
+        g = (SLEEP_WAKE.wait_timeout(g, left))
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
     }
 }
 

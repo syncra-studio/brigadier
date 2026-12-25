@@ -79,8 +79,9 @@ pub(super) fn runs(argv: &[String], line: &[String]) -> bool {
 
 /// What runs under the agent `child` but its CLI and Brigadier's own MCP server: its other MCP
 /// servers, a helper of its CLI's, a tool. Its stop ends them all, and what they held in memory.
-/// Brigadier's own is the very line its agent was given, the program beside this one by its path
-/// (the fake agent's stand-in too); where pipes can't be told apart, only the CLI itself is its.
+/// Never a `console`, which holds nothing. Brigadier's own is the very line its agent was given,
+/// the program beside this one by its path (the fake agent's stand-in too); where pipes can't be
+/// told apart, only the CLI itself is its.
 pub fn beside(all: &[procs::Proc], child: i32) -> usize {
     let cli = server(all, child);
     let cli = cli
@@ -104,7 +105,7 @@ pub fn beside(all: &[procs::Proc], child: i32) -> usize {
         skip.extend(procs::descendants(all, p.pid).iter().map(|d| d.pid));
     }
     (below.iter())
-        .filter(|p| !p.zombie && !skip.contains(&p.pid))
+        .filter(|p| !p.zombie && !skip.contains(&p.pid) && !console(p))
         .count()
 }
 
@@ -112,17 +113,25 @@ pub fn beside(all: &[procs::Proc], child: i32) -> usize {
 /// nothing else tells them: Windows' console host, which a console program started without one
 /// gets as its child and which ends with that console; and git's own file-system monitor, which a
 /// `git status` starts detached, which stays in the agent's job on Windows, and which git starts
-/// again when it's needed (#927).
+/// again when it's needed (#927). Claude Code runs that monitor for its whole life under a shell
+/// handed git's command as `$@`, whose forked stopper has the same args.
 pub(super) fn console(p: &procs::Proc) -> bool {
     let Some(exe) = procs::exe(p.pid) else {
         return false;
     };
     let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let git = || {
-        procs::program_name(name).eq_ignore_ascii_case("git")
-            && procs::args(p.pid).is_some_and(|a| a.0.iter().any(|a| a == "fsmonitor--daemon"))
+    let program = procs::program_name(name).to_ascii_lowercase();
+    let monitor = || {
+        let argv = procs::argv(p.pid).unwrap_or_default();
+        let args = match &argv[..] {
+            _ if program == "git" => &argv[..],
+            [_, c, _, _, run, args @ ..] if c == "-c" && procs::program_name(run) == "git" => args,
+            _ => &[],
+        };
+        args.iter().any(|a| a == "fsmonitor--daemon")
     };
-    (cfg!(windows) && name.eq_ignore_ascii_case("conhost.exe")) || git()
+    (cfg!(windows) && name.eq_ignore_ascii_case("conhost.exe"))
+        || ((program == "git" || program.ends_with("sh")) && monitor())
 }
 
 /// A readable one-line label from a call in `fold.calls` when `fold.typed` has none.
