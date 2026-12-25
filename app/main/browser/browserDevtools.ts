@@ -8,7 +8,7 @@
 // while a menu or dialog is over it (BrowserDevTools.tsx).
 import { BrowserWindow, webContents, WebContentsView, type IpcMainInvokeEvent, type WebContents } from "electron";
 
-import { handleFromApp } from "./appPage";
+import { assertGuestAlive, handleFromApp, mapCrashError, PAGE_CRASHED } from "./appPage";
 import { beforeDevTools, devToolsEnded, devToolsOpen } from "./browserAgent";
 import { crop, describePicked, design, pickOff, pickOn, scrollOf, shot, spotAt, wheel } from "./browserPick";
 
@@ -62,9 +62,10 @@ async function openDevTools(sender: WebContents, guest: WebContents, bounds: Bou
   // as its next ask fails.
   await pickOff(guest);
   await beforeDevTools(guest);
-  // If guest was destroyed or DevTools was closed while awaiting, clean up instead of attaching.
-  if (guest.isDestroyed() || view.webContents.isDestroyed() || fronts.get(guest.id) !== entry) {
+  // If guest was destroyed, crashed, or DevTools was closed while awaiting, clean up instead of attaching.
+  if (guest.isDestroyed() || guest.isCrashed() || view.webContents.isDestroyed() || fronts.get(guest.id) !== entry) {
     if (fronts.get(guest.id) === entry) dropFront(guest.id);
+    if (!guest.isDestroyed() && guest.isCrashed()) throw new Error(PAGE_CRASHED);
     return;
   }
   guest.setDevToolsWebContents(view.webContents);
@@ -79,6 +80,7 @@ const deviceListeners = new WeakSet<WebContents>();
 const deviceScaleOf = (guestId: number): number => devices.get(guestId)?.device.scale ?? 1;
 
 function applyDevice(guest: WebContents, device: Device): void {
+  if (guest.isDestroyed() || guest.isCrashed()) return;
   guest.enableDeviceEmulation({
     // Not "mobile", also for a phone: that lays a page out 980 wide, ignoring its width=device-width (seen on 393 and 768).
     screenPosition: "desktop",
@@ -122,7 +124,7 @@ function clearDevice(guest: WebContents): boolean {
   const kept = devices.get(guest.id);
   if (!kept) return false;
   devices.delete(guest.id);
-  guest.disableDeviceEmulation();
+  if (!guest.isCrashed()) guest.disableDeviceEmulation();
   const changed = guest.getUserAgent() !== kept.ownAgent;
   if (changed) guest.setUserAgent(kept.ownAgent);
   return changed;
@@ -144,46 +146,56 @@ type Args = {
   end?: "restore" | "keep";
 };
 
+const SAFE_CRASHED_DEVTOOLS = new Set(["place", "close", "pickOff"]);
+
 export function installBrowserDevtools(): void {
-  handleFromApp("brigadier:devtools", (event: IpcMainInvokeEvent, op: string, args: Args) => {
+  handleFromApp("brigadier:devtools", async (event: IpcMainInvokeEvent, op: string, args: Args) => {
     const guest = guestFor(event.sender, args.guest);
-    switch (op) {
-      case "open":
-        return openDevTools(event.sender, guest, args.bounds as Bounds);
-      case "place":
-        placeFront(guest.id, args.bounds ?? null);
-        return null;
-      case "close":
-        guest.closeDevTools();
-        dropFront(guest.id);
-        return null;
-      case "device":
-        return setDevice(guest, args.device as Device);
-      case "deviceClear":
-        return clearDevice(guest);
-      case "pickOn":
-        // L128: Pick holds the debugger, which DevTools holds while it is open.
-        if (devToolsOpen(guest) || fronts.has(guest.id)) throw new Error("devtools_open");
-        return pickOn(guest);
-      case "pickOff":
-        return pickOff(guest).then(() => null);
-      case "spot":
-        return spotAt(guest, args.x ?? 0, args.y ?? 0, deviceScaleOf(guest.id));
-      case "describe":
-        return describePicked(guest, args.node ?? 0);
-      case "design":
-        return design(guest, args.node ?? 0, deviceScaleOf(guest.id), args.styles, args.text, args.end);
-      case "scroll":
-        return scrollOf(guest);
-      case "wheel":
-        wheel(guest, { x: args.x ?? 0, y: args.y ?? 0, deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 });
-        return null;
-      case "crop":
-        return crop(guest, args.bounds as Bounds, deviceScaleOf(guest.id));
-      case "shot":
-        return shot(guest, args.whole === true, args.copy === true);
-      default:
-        throw new Error(`Unknown DevTools call ${op}`);
+    if (op === "deviceClear") {
+      const changed = clearDevice(guest);
+      assertGuestAlive(guest);
+      return changed;
+    }
+    if (!SAFE_CRASHED_DEVTOOLS.has(op)) assertGuestAlive(guest);
+    try {
+      switch (op) {
+        case "open":
+          return await openDevTools(event.sender, guest, args.bounds as Bounds);
+        case "place":
+          placeFront(guest.id, args.bounds ?? null);
+          return null;
+        case "close":
+          guest.closeDevTools();
+          dropFront(guest.id);
+          return null;
+        case "device":
+          return setDevice(guest, args.device as Device);
+        case "pickOn":
+          // L128: Pick holds the debugger, which DevTools holds while it is open.
+          if (devToolsOpen(guest) || fronts.has(guest.id)) throw new Error("devtools_open");
+          return await pickOn(guest);
+        case "pickOff":
+          return await pickOff(guest).then(() => null);
+        case "spot":
+          return await spotAt(guest, args.x ?? 0, args.y ?? 0, deviceScaleOf(guest.id));
+        case "describe":
+          return await describePicked(guest, args.node ?? 0);
+        case "design":
+          return await design(guest, args.node ?? 0, deviceScaleOf(guest.id), args.styles, args.text, args.end);
+        case "scroll":
+          return await scrollOf(guest);
+        case "wheel":
+          wheel(guest, { x: args.x ?? 0, y: args.y ?? 0, deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 });
+          return null;
+        case "crop":
+          return await crop(guest, args.bounds as Bounds, deviceScaleOf(guest.id));
+        case "shot":
+          return await shot(guest, args.whole === true, args.copy === true);
+        default:
+          throw new Error(`Unknown DevTools call ${op}`);
+      }
+    } catch (error) {
+      mapCrashError(guest, error);
     }
   });
 }

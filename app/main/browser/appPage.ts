@@ -2,7 +2,59 @@
 // it with; these checks hold if that ever stops being so, or if a window of ours is sent somewhere else.
 import path from "node:path";
 
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, shell, webContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, shell, webContents, type WebContents } from "electron";
+
+/** Plain message returned when a tab's renderer process crashed. */
+export const PAGE_CRASHED = "This page crashed. Reload or open another URL.";
+
+const CRASH_ERROR = /Render frame was disposed|Inspected target navigated or closed|Target closed|Session closed/i;
+
+export const isCrashError = (error: unknown): boolean =>
+  CRASH_ERROR.test(error instanceof Error ? error.message : String(error));
+
+/** Throws a plain error when `guest` is closed or its renderer crashed. */
+export function assertGuestAlive(guest: WebContents): void {
+  if (guest.isDestroyed()) throw new Error("That page is gone.");
+  if (guest.isCrashed()) throw new Error(PAGE_CRASHED);
+}
+
+/** Turns raw dead-frame or detached-debugger errors into plain words when `guest` crashed or closed. */
+export function mapCrashError(guest: WebContents, error: unknown): never {
+  if (guest.isDestroyed()) throw new Error("That page is gone.");
+  if (guest.isCrashed() || isCrashError(error)) throw new Error(PAGE_CRASHED);
+  throw error;
+}
+
+/**
+ * Protects every WebContents against Electron native crashes and stuck debuggers after its renderer dies:
+ * `enableDeviceEmulation`/`disableDeviceEmulation` dereference a null RenderWidgetHost (SIGSEGV on 45.8.0 and 45.8.2),
+ * and an attached debugger stays attached while later `sendCommand` calls hang forever unless detached.
+ */
+export function guardWebContents(contents: WebContents): void {
+  const enable = contents.enableDeviceEmulation.bind(contents);
+  const disable = contents.disableDeviceEmulation.bind(contents);
+  contents.enableDeviceEmulation = (params) => {
+    if (!contents.isDestroyed() && !contents.isCrashed()) enable(params);
+  };
+  contents.disableDeviceEmulation = () => {
+    if (!contents.isDestroyed() && !contents.isCrashed()) disable();
+  };
+  const dbg = contents.debugger;
+  const send = dbg.sendCommand.bind(dbg);
+  dbg.sendCommand = (method, commandParams, sessionId) =>
+    contents.isDestroyed()
+      ? Promise.reject(new Error("That page is gone."))
+      : contents.isCrashed()
+        ? Promise.reject(new Error(PAGE_CRASHED))
+        : send(method, commandParams, sessionId);
+  contents.on("render-process-gone", () => {
+    if (!contents.isDestroyed() && dbg.isAttached()) {
+      try {
+        dbg.detach();
+      } catch {}
+    }
+  });
+}
 
 let page: URL | null = null;
 

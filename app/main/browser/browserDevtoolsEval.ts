@@ -5,6 +5,7 @@ import { Script } from "node:vm";
 
 import type { WebContents } from "electron";
 
+import { isCrashError, PAGE_CRASHED } from "./appPage";
 import { agentScriptBody, sweptAndScrubbed } from "./browserAgentSecrets";
 
 /** Under the daemon's wait for the app (browser_tool.rs's CALL_TIMEOUT). */
@@ -56,15 +57,25 @@ async function run(guest: WebContents, script: string): Promise<{ text: string; 
     }
   })()`;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onGone: (() => void) | undefined;
   const late = new Promise<{ error: string }>((resolve) => {
     timer = setTimeout(() => resolve({ error: `The script hadn't finished after ${SCRIPT_WAIT_MS / 1000} seconds. It may still be running in the page.` }), SCRIPT_WAIT_MS);
+    onGone = () => resolve({ error: guest.isDestroyed() ? "That page is gone." : PAGE_CRASHED });
+    guest.once("render-process-gone", onGone);
+    guest.once("destroyed", onGone);
   });
   try {
     return await Promise.race([guest.executeJavaScript(code) as Promise<{ text: string; seen?: Seen }>, late]);
   } catch (error) {
+    if (guest.isDestroyed()) return { error: "That page is gone." };
+    if (guest.isCrashed() || isCrashError(error)) return { error: PAGE_CRASHED };
     return { error: `The script threw: ${messageOf(error)}` };
   } finally {
     clearTimeout(timer);
+    if (onGone) {
+      guest.off("render-process-gone", onGone);
+      guest.off("destroyed", onGone);
+    }
   }
 }
 

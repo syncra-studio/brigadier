@@ -29,7 +29,7 @@ function inFrame<T>(frame: WebFrameMain, code: string): Promise<T | null> {
 
 /** Whether this page should stop an agent now, and why. */
 export async function stopOf(guest: WebContents): Promise<SignInStop | null> {
-  if (guest.isDestroyed()) return null;
+  if (guest.isDestroyed() || guest.isCrashed()) return null;
   const url = guest.getURL();
   const byAddress = stopForAddress(url);
   if (byAddress) return byAddress;

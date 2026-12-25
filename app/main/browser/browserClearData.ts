@@ -94,7 +94,7 @@ function originsSince(profileId: string, profileSession: Session, sinceMs: numbe
   const origins = new Set(dated);
   for (const [origin, lastMs] of waiting.get(profileId)?.sites ?? []) if (lastMs >= sinceMs) origins.add(origin);
   for (const contents of webContents.getAllWebContents()) {
-    if (contents.session !== profileSession) continue;
+    if (contents.session !== profileSession || contents.isDestroyed() || contents.isCrashed()) continue;
     for (const frame of contents.mainFrame.framesInSubtree) {
       const origin = originOf(frame.url);
       if (origin) origins.add(origin);
