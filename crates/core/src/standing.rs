@@ -88,7 +88,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
             })
             .collect();
         format!(
-            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]` — pick effort by task difficulty; user-pinned models override it):\n{}",
+            "\n\nJobs (`brigadier start --job \"<name>\" [--effort low|medium|high|max]` — pick effort by task difficulty; user-pinned models override it). Before you start a task, and again at each phase of it, compare it with every line here. If one fits and the work isn't tiny, start a worker on that job without being told, even when it changes no code. When the cause or the answer must first be found, that is its own phase, on the job for finding out; what it finds then goes to the job that fits the fix. Quick questions and small look-ups stay yours:\n{}",
             lines.join("\n")
         )
     } else {
