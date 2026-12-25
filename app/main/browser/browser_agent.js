@@ -6,7 +6,10 @@
 // Ops: { kind: "read", max } -> { url, title, text }
 //        (a control with no role reads as "clickable"; `handled`: where the page's own click handlers are, from the shell)
 //      { kind: "click", target, declared, approved } -> { done } | { ask, url } | { error }
-//      { kind: "type", target, text, submit, declared, approved } -> the same
+//        (`target` may be a place on the picture { kind: "pictured" } went before, "300,200"; `drag`: it is one end of a drag)
+//      { kind: "type", target, text, submit, declared, approved } -> the same (`options`: a list's, all of them, for `text`)
+//      { kind: "scroll", target, way } -> { point, scroll, sideways } | { done } | { error }
+//      { kind: "upload", target, count, declared, approved } -> { done, label } | { ask, url } | { error }, then { kind: "fileField", target, label, event }
 // A password field, seen by its type, its autocomplete, its computed text security or its names, shows only as a line
 // with no ref and nothing goes into it, yes or no, unless `allowPassword` (Auto and Full): then it has a ref and takes
 // typing, and its value never shows. An action that pays, sends or signs in
@@ -402,13 +405,50 @@
     return focused;
   };
 
+  const labelOf = (element) => `${controlOf(element) || element.localName} ${quoted(nameOf(element))}`;
+
+  /** The place on the last picture of the page a target names instead of a ref ("300,200"). */
+  const spot = /^(\d+),(\d+)$/.exec(op.target ?? "")?.slice(1).map(Number);
+  /**
+   * The page as the picture the agent is about to get shows it, till what is at a place in it may be another thing:
+   * what scrolled and what came since, the page's size, and the dialogs over it.
+   * shortcut: something hidden before and shown since without a dialog's role isn't seen; look at styles too if that matters.
+   */
+  const pictured = () => {
+    window.__brigadierPictured?.end();
+    const since = new Set();
+    const size = () => `${innerWidth}:${innerHeight}:${scrollX}:${scrollY}:${modals()}`;
+    const was = size();
+    const scrolled = (event) => { since.add(event.target); };
+    const observer = new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) since.add(node);
+      // A page that never stops changing isn't kept hold of: its picture is old by then.
+      if (since.size > 5000) window.__brigadierPictured?.end();
+    });
+    const end = () => {
+      observer.disconnect();
+      removeEventListener("scroll", scrolled, true);
+      window.__brigadierPictured = undefined;
+    };
+    addEventListener("scroll", scrolled, true);
+    observer.observe(document, { subtree: true, childList: true });
+    window.__brigadierPictured = { end, holds: (hit) => size() === was && ![...since].some((each) => within(each, hit)) };
+  };
+
   const target = () => {
+    if (spot) {
+      const hit = deepest(...spot);
+      if (!hit) return { error: `${op.target} is outside the page's visible part.` };
+      if (!window.__brigadierPictured?.holds(hit)) return { error: `You have no screenshot of the page as it is now, so nothing was done at ${op.target}: take one with \`screenshot\`, without --full or --ref, and give a place in it.` };
+      for (let at = hit; at; at = around(at)) if (controlOf(at)) return { element: at };
+      return { element: hit };
+    }
     const element = find(op.target);
     if (!element || !element.isConnected) {
       return { error: `There is no ${op.target} on the page now: read it again for its controls' refs.` };
     }
     const was = op.isolated && refs().seen.get(op.target);
-    const now = `${controlOf(element) || element.localName} ${quoted(nameOf(element))}`;
+    const now = labelOf(element);
     if (was && was !== now) return { error: `${op.target} is now ${now}, not ${was}, so nothing was done: read it again for its controls' refs.` };
     return { element };
   };
@@ -510,7 +550,7 @@
     const covers = (each) => (op.covered ? ["action", "delete", "send", "script"].includes(each) : each === "action" || !op.approvedFor || op.approvedFor.includes(each));
     const sensitive = needed.find((each) => !yes || !covers(each));
     if (!sensitive) return null;
-    const what = `${controlOf(element) || element.localName} ${quoted(nameOf(element))}${words ? `, which shows ${quoted(words)}` : ""}`;
+    const what = `${labelOf(element)}${words ? `, which shows ${quoted(words)}` : ""}`;
     return { ask: { sensitive, reasons: needed, what }, url: here };
   };
 
@@ -521,8 +561,10 @@
     if (FRAMES.has(element.localName)) return { error: `${op.target} is a frame, so nothing was clicked: click a control in it by its own ref, such as f1e2. With none in a new read, agents can't see into it: ask the user.` };
     // A control with no role acts as a button does, whatever it's made of, so it asks as one.
     const role = controlOf(element) || "clickable";
-    const kind = role === "button" || role === "clickable" ? filledKind(scopeOf(element)) || op.elsewhere : null;
-    const said = role === "button" || role === "link" || role === "clickable" ? saidBy(element) : null;
+    const kind = ["button", "clickable", "canvas"].includes(role) ? filledKind(scopeOf(element)) || op.elsewhere : null;
+    // Bare ground at a place, or what a drag starts or ends on, holds much that a click there isn't on.
+    const ground = !controlOf(element) && (op.drag || (spot && element.innerText?.length > MOST_WORDS));
+    const said = ["button", "link", "clickable"].includes(role) && !ground ? saidBy(element) : null;
     return ask([op.declared, kind, ...(said?.kinds ?? []), op.always && "action"], element, said?.words) ?? unready(element);
   };
 
@@ -579,8 +621,7 @@
     const rects = element.getClientRects();
     const rect = rects.length ? rects[0] : null;
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
+    const [x, y] = spot ?? [rect.left + rect.width / 2, rect.top + rect.height / 2];
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
     const hit = deepest(x, y);
     const label = hit?.closest?.("label");
@@ -593,7 +634,7 @@
     if (!hovering && hit && hit !== element && FRAMES.has(hit.localName)) {
       return { error: `${op.target}'s middle is a frame, so nothing was clicked: click a control in it by its own ref, such as f1e2. With none in a new read, agents can't see into it: ask the user.` };
     }
-    const roled = roleOf(element);
+    const roled = roleOf(element) || op.drag;
     let depth = 1;
     if (!roled || within(element, hit)) {
       // A card's middle may be a control it holds, whose click is another. One with a role is read with no refs for what it holds, so there it asks.
@@ -601,7 +642,7 @@
         const role = controlOf(at);
         if (role && !roled) return { error: `${op.target}'s middle is its ${role} ${quoted(nameOf(at))}, so clicking it would click that: use that one's own ref.` };
         // A handler set with addEventListener can't be seen: what is named as a sensitive control may be one, so it asks.
-        const said = !hovering && (role || !roled) && within(element, at) ? saidBy(at) : null;
+        const said = !hovering && !op.drag && (role || !roled) && within(element, at) ? saidBy(at) : null;
         const asked = said && ask(said.kinds, at, said.words);
         if (asked) return asked;
       }
@@ -617,7 +658,7 @@
     const stop = clickStop(element);
     if (stop) return stop;
     if (op.trusted) {
-      element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      if (!spot) element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       const place = placeOf(element);
       if (place) return place;
       // Don't silently bypass trusted input / --confirm with a synthetic click when element is off-screen or zero-rect.
@@ -731,10 +772,15 @@
       key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true,
     }));
 
+  /** A slider or a colour, which takes its value whole. */
+  const takesValue = (element) => element.localName === "input" && ["range", "color"].includes(element.type);
+
   const typeStop = (element) => {
     if (handsOff(element)) return { error: HANDS_OFF };
     const role = roleOf(element);
-    if (!["textbox", "searchbox", "combobox", "spinbutton"].includes(role)) {
+    if (op.options && element.localName !== "select") return { error: `${op.target} isn't a list the browser draws (it is a ${role || element.localName}), so \`select\` can't choose in it: click it, read the page, and click its options.` };
+    if (role === "slider" && !takesValue(element)) return { error: `${op.target} is a slider of the page's own, which takes no typing: \`press ArrowRight --ref ${op.target}\` or ArrowLeft moves it, or \`drag\` it.` };
+    if (element.localName !== "select" && !takesValue(element) && !["textbox", "searchbox", "combobox", "spinbutton"].includes(role)) {
       return { error: `${op.target} isn't a field to type in (it is a ${role || element.localName}).` };
     }
     const asked = typeAsk(element);
@@ -752,10 +798,27 @@
     element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     element.focus({ preventScroll: true });
     if (element.localName === "select") {
+      const chosen = [];
+      for (const words of op.options ?? [op.text]) {
+        const option = [...element.options].find((each) => clean(each.text).toLowerCase() === clean(words).toLowerCase() || each.value === words);
+        if (!option) return { error: `${op.target} has no option ${quoted(words)}.` };
+        if (option.disabled || option.parentElement.disabled) return { error: `${op.target}'s option ${quoted(words)} is disabled.` };
+        chosen.push(option);
+      }
+      if (chosen.length > 1 && !element.multiple) return { error: `${op.target} takes one option.` };
+      if (element.multiple) for (const each of element.options) each.selected = chosen.includes(each);
+      else chosen[0].selected = true;
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (takesValue(element)) {
+      const was = element.value;
       const wanted = clean(op.text).toLowerCase();
-      const option = [...element.options].find((each) => clean(each.text).toLowerCase() === wanted || each.value === op.text);
-      if (!option) return { error: `${op.target} has no option ${quoted(op.text)}.` };
-      element.value = option.value;
+      setValue(element, wanted);
+      if (element.type === "range" ? !wanted || Number(element.value) !== Number(wanted) : element.value !== wanted) {
+        setValue(element, was);
+        const takes = element.type === "range" ? `a number from ${element.min || 0} to ${element.max || 100}${element.step === "any" ? "" : ` in steps of ${element.step || 1}`}` : "a colour as # and six hex digits";
+        return { error: `${op.target} takes ${takes}, not ${quoted(op.text)}. It is still ${was}.` };
+      }
       element.dispatchEvent(new Event("input", { bubbles: true }));
       element.dispatchEvent(new Event("change", { bubbles: true }));
     } else if (op.trusted && typeof op.text === "string") {
@@ -779,6 +842,60 @@
     }
     watchEffect();
     return { done: true };
+  };
+
+  /**
+   * Where the wheel goes for a scroll and how far, most of what shows: the page, or with a target the panel there, the
+   * nearest around it that scrolls that way.
+   */
+  const scroll = () => {
+    const sideways = op.way === "left" || op.way === "right";
+    const back = op.way === "up" || op.way === "left";
+    const by = (width, height) => ({ scroll: Math.round((sideways ? width : height) * 0.8) * (back ? -1 : 1), sideways });
+    if (!op.target) return { point: { x: innerWidth / 2, y: innerHeight / 2 }, ...by(innerWidth, innerHeight) };
+    const found = target();
+    if (found.error) return found;
+    if (!spot) found.element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    if (!op.way) return { done: true, seen: seenOf(found.element) };
+    const room = (at) => (sideways ? at.scrollWidth - at.clientWidth : at.scrollHeight - at.clientHeight);
+    const rolls = (at) => at !== document.body && at !== document.documentElement && room(at) > 1 && /auto|scroll/.test(getComputedStyle(at)[sideways ? "overflowX" : "overflowY"]);
+    let panel = found.element;
+    while (panel && !rolls(panel)) panel = around(panel);
+    if (!panel) return { error: `Nothing at ${op.target} scrolls ${op.way} by itself.` };
+    // At its end a wheel would move the page around it instead. Right to left, a panel starts at 0 and goes below it.
+    const at = sideways ? panel.scrollLeft + (getComputedStyle(panel).direction === "rtl" ? room(panel) : 0) : panel.scrollTop;
+    if (back ? at < 1 : at > room(panel) - 1) return { error: `${op.target} is scrolled ${op.way} to its end already.` };
+    const rect = panel.getBoundingClientRect();
+    const [left, top, right, bottom] = [Math.max(rect.left, 0), Math.max(rect.top, 0), Math.min(rect.right, innerWidth), Math.min(rect.bottom, innerHeight)];
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+    const hit = right > left && bottom > top ? deepest(x, y) : null;
+    if (!hit) return { error: `${op.target} doesn't show now.` };
+    if (!within(panel, hit)) return { error: `${op.target} is covered by ${labelOf(hit)}: deal with that first.` };
+    return { point: { x, y }, ...by(right - left, bottom - top) };
+  };
+
+  /** The file field a control is for: itself, its label's, else the only one in the nearest thing around it that holds any. */
+  const fileField = (element) => {
+    const isFile = (at) => at?.localName === "input" && at.type === "file";
+    const own = element.localName === "label" ? element.control : element;
+    if (isFile(own)) return { field: own };
+    for (let at = element; at; at = around(at)) {
+      const fields = [...each(at)].filter(isFile);
+      if (fields.length > 1) return { error: `There are ${fields.length} file fields at ${op.target}: use the ref of the one you mean.` };
+      if (fields.length) return { field: fields[0] };
+    }
+    return { error: `The page has no file field at ${op.target}, so no file was given to it. It may make one only once its button is clicked, which agents can't fill: ask the user to choose the file.` };
+  };
+
+  /** Files for a file field always ask as sending does: the page gets them at once. */
+  const upload = () => {
+    const found = target();
+    if (found.error) return found;
+    const { field, error } = fileField(found.element);
+    if (error) return { error };
+    if (disabled(field)) return { error: `${op.target} is disabled.` };
+    if (op.count > 1 && !field.multiple) return { error: `${op.target} takes one file.` };
+    return ask(["send", op.declared, op.always && "action"], found.element) ?? { done: true, label: labelOf(found.element), seen: seenOf(found.element) };
   };
 
   const hover = () => {
@@ -921,16 +1038,20 @@
       }
       case "press": return still(press, pressStop);
       case "hover": return still(hover);
-      case "scroll": {
-        if (op.target) {
-          const found = target();
-          if (found.error) return found;
-          found.element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-          return { done: true, seen: seenOf(found.element) };
-        }
-        const step = Math.round(innerHeight * 0.8) * (op.way === "up" ? -1 : 1);
-        return { point: { x: innerWidth / 2, y: innerHeight / 2 }, scroll: step };
+      case "scroll": return scroll();
+      case "upload": return upload();
+      // The field the files go into, told to the shell by an event whose name only it knows.
+      case "fileField": {
+        const found = target();
+        if (found.error) return found;
+        if (labelOf(found.element) !== op.label) return { error: `${op.target} became another control, so no file was given to it. Read the page again.` };
+        const { field, error } = fileField(found.element);
+        if (error) return { error };
+        watchEffect();
+        field.dispatchEvent(new CustomEvent(op.event, { bubbles: true, composed: true }));
+        return { done: true };
       }
+      case "pictured": pictured(); return { done: true };
       case "watchEffect": watchEffect(); return true;
       // After an action: until the page is quiet, with more time for effects that haven't started yet.
       case "quiet": return new Promise((done) => {
@@ -1014,6 +1135,7 @@
       case "describe": return describe(op.element);
       case "void":
         window.__brigadierRefs = undefined;
+        window.__brigadierPictured?.end();
         return { done: true };
       case "insert": {
         // The page's own editing, which needs no window focus: a debugger's insertText is routed by the window's.
