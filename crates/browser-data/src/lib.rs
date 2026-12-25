@@ -157,14 +157,16 @@ pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
     }
 }
 
-/// Reads and decrypts saved logins from a Chromium profile using `keys`.
+/// Reads and decrypts a profile's saved logins. Only Chromium needs `keys`; Firefox's own are in
+/// the profile.
 pub fn read_passwords_with_keys(
     profile: &Profile,
     keys: &ChromiumKeys,
 ) -> Result<Passwords, Error> {
     match profile.family {
         Family::Chromium => chromium::read_passwords(&profile.dir, keys),
-        Family::Safari | Family::Firefox => Ok(Passwords::default()),
+        Family::Firefox => firefox::read_passwords(&profile.dir),
+        Family::Safari => Ok(Passwords::default()),
     }
 }
 
