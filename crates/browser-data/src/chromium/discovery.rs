@@ -168,7 +168,8 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
             // same name.
             let mut key = key_for(&folder);
             if KNOWN.iter().any(|known| known.key == key)
-                || matches!(key.as_str(), "safari" | "firefox")
+                || key.starts_with("safari")
+                || crate::firefox::is_known_key(&key)
             {
                 key.push_str("-chromium");
             }
@@ -214,6 +215,8 @@ fn root_profiles(root: &Root) -> Vec<Profile> {
                 let name = info
                     .get("name")
                     .and_then(|name| name.as_str())
+                    // Opera writes an empty one.
+                    .filter(|name| !name.is_empty())
                     .unwrap_or(dir);
                 names.insert(dir.clone(), name.to_owned());
                 if let Some(secs) = info.get("active_time").and_then(|v| v.as_f64())

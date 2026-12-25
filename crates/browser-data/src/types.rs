@@ -9,7 +9,8 @@ pub enum Family {
     Chromium,
     /// Safari.
     Safari,
-    /// Firefox and Gecko-based profiles.
+    /// Firefox and Gecko-based profiles, and Orion and DuckDuckGo: all are read straight from their
+    /// folder, without a key.
     Firefox,
 }
 
@@ -98,7 +99,7 @@ impl LeftOut {
     }
 }
 
-/// The history or bookmarks read from one profile, and what was left out. It reads as a slice of
+/// What was read of one kind from one profile or file, and what was left out. It reads as a slice of
 /// its items. `error` is why one of the profile's stores couldn't be read at all while another
 /// could, so how many it holds isn't known.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,9 +207,9 @@ pub struct Passwords {
 /// Browsing data parsed from a Safari `Export Browsing Data to File…` ZIP archive.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SafariArchive {
-    pub history: Vec<HistoryEntry>,
-    pub bookmarks: Vec<Bookmark>,
-    pub logins: Vec<SavedLogin>,
+    pub history: Readout<HistoryEntry>,
+    pub bookmarks: Readout<Bookmark>,
+    pub logins: Readout<SavedLogin>,
 }
 
 /// A cookie as a browser stored it, in the shape WebKit needs to set it again.

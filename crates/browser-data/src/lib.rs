@@ -28,6 +28,7 @@ mod safari_zip;
 mod site_storage;
 mod sources;
 mod sqlite;
+mod webkit;
 
 use std::path::{Path, PathBuf};
 
@@ -85,6 +86,7 @@ pub fn discover_layout(layout: &Layout) -> Vec<Profile> {
             let app_dirs: Vec<&Path> = app_dirs.iter().map(PathBuf::as_path).collect();
             profiles.extend(chromium::discover(home, &app_dirs));
             profiles.extend(safari::discover(home, &app_dirs));
+            profiles.extend(webkit::discover(home, &app_dirs));
             profiles.extend(firefox::discover(layout));
         }
         Layout::Windows { .. } | Layout::Linux { .. } => {
@@ -119,6 +121,7 @@ pub fn read_cookies(
             chromium::read_cookies(&profile.dir, &keys, now_unix)
         }
         Family::Safari => safari::read_cookies(profile, now_unix),
+        Family::Firefox if webkit::is(profile) => webkit::read_cookies(profile, now_unix),
         Family::Firefox => firefox::read_cookies(&profile.dir, now_unix),
     }
 }
@@ -135,6 +138,7 @@ pub fn read_cookies_with_keys(
     match profile.family {
         Family::Chromium => chromium::read_cookies(&profile.dir, keys, now_unix),
         Family::Safari => read_cookies(profile, None, now_unix),
+        Family::Firefox if webkit::is(profile) => webkit::read_cookies(profile, now_unix),
         Family::Firefox => firefox::read_cookies(&profile.dir, now_unix),
     }
 }
@@ -143,8 +147,9 @@ pub fn read_cookies_with_keys(
 pub fn read_history(profile: &Profile, limit: usize) -> Result<Readout<HistoryEntry>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_history(&profile.dir, limit),
-        Family::Firefox => firefox::read_history(&profile.dir, limit).map(Into::into),
-        Family::Safari => Ok(Readout::default()),
+        Family::Firefox if webkit::is(profile) => webkit::read_history(profile, limit),
+        Family::Firefox => firefox::read_history(&profile.dir, limit),
+        Family::Safari => safari::read_history(&profile.dir, limit),
     }
 }
 
@@ -152,19 +157,23 @@ pub fn read_history(profile: &Profile, limit: usize) -> Result<Readout<HistoryEn
 pub fn read_bookmarks(profile: &Profile) -> Result<Readout<Bookmark>, Error> {
     match profile.family {
         Family::Chromium => chromium::read_bookmarks(&profile.dir),
-        Family::Firefox => firefox::read_bookmarks(&profile.dir).map(Into::into),
-        Family::Safari => Ok(Readout::default()),
+        Family::Firefox if webkit::is(profile) => webkit::read_bookmarks(profile),
+        Family::Firefox => firefox::read_bookmarks(&profile.dir),
+        Family::Safari => safari::read_bookmarks(&profile.dir),
     }
 }
 
-/// Reads and decrypts saved logins from a Chromium profile using `keys`.
+/// Reads and decrypts a profile's saved logins. Only Chromium needs `keys`; Firefox's own are in
+/// the profile.
 pub fn read_passwords_with_keys(
     profile: &Profile,
     keys: &ChromiumKeys,
 ) -> Result<Passwords, Error> {
     match profile.family {
         Family::Chromium => chromium::read_passwords(&profile.dir, keys),
-        Family::Safari | Family::Firefox => Ok(Passwords::default()),
+        Family::Firefox if webkit::is(profile) => Ok(webkit::read_passwords()),
+        Family::Firefox => firefox::read_passwords(&profile.dir),
+        Family::Safari => Err(Error::NotReadable("Safari's passwords")),
     }
 }
 
@@ -174,6 +183,7 @@ pub fn count_cookies(profile: &Profile) -> Result<usize, Error> {
     match profile.family {
         Family::Chromium => chromium::count_cookies(&profile.dir),
         Family::Safari => safari::count_cookies(profile),
+        Family::Firefox if webkit::is(profile) => webkit::count_cookies(profile),
         Family::Firefox => firefox::count_cookies(&profile.dir),
     }
 }
@@ -384,6 +394,10 @@ pub(crate) fn is_bound_auth_cookie(host: &str, name: &str) -> bool {
             | "__Secure-1PSIDRT"
             | "__Secure-3PSIDRT"
     )
+}
+
+fn is_web(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
 }
 
 /// Lowercase ASCII key for a browser id, e.g. "Google Chrome Beta" → "google-chrome-beta".
