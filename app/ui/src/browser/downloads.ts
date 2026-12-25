@@ -6,7 +6,7 @@ import { pageOf } from "./layer";
 import { driverOf, isDriven } from "./pause";
 
 type Told = { id: number; from?: number; url: string; path: string; size: number; state: "downloading" | "completed" | "cancelled" | "interrupted" };
-type Going = { url: string; path: string; size: number; session: string; tab: string; agent: string };
+type Going = { url: string; path: string; size: number; session: string; tab: string; profile?: string; agent: string };
 
 const shell = window.brigadierShell as typeof window.brigadierShell & { onGuestDownload?(listener: (told: Told) => void): void };
 
@@ -19,15 +19,17 @@ function heard({ id, from, url, path, size, state }: Told): void {
     const tab = from === undefined ? undefined : pageOf(from)?.id;
     const found = tab === undefined ? null : tabAnywhere(tab);
     // A page in no tab (a quick look) has no session to record it under.
-    if (tab && found) going.set(id, { url, path, size, session: found.owner, tab, agent: isDriven(tab) ? driverOf(tab)?.driver ?? "" : "" });
+    if (tab && found) going.set(id, { url, path, size, session: found.owner, tab, profile: found.tab.profile, agent: isDriven(tab) ? driverOf(tab)?.driver ?? "" : "" });
     return;
   }
   const start = going.get(id);
   // Save As the user cancelled has no path.
   if (!start || !path) return void going.delete(id);
   const record = JSON.stringify({ url, path, size, state, agent: start.agent });
+  // In the profile it began on: the tab may have closed or moved to another since. Only a sub-profile's page has none.
+  const [session, ...where] = start.profile ? ["-", "--profile", start.profile] : [start.session, "--tab", start.tab];
   recorded = recorded
-    .then(() => run(["browser", start.session, "downloads", "record", record, "--tab", start.tab]))
+    .then(() => run(["browser", session!, "downloads", "record", record, ...where]))
     .catch((error: unknown) => console.error("recording a download failed", error))
     .finally(() => going.delete(id));
 }
