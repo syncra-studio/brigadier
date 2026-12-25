@@ -57,6 +57,9 @@ contextBridge.exposeInMainWorld("brigadier", {
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
   ignoreMenuKeys: (on: boolean | "device") => ipcRenderer.send("ignore-menu-keys", on),
   openLink: (url: string) => ipcRenderer.send("open-link", url),
+  takesLinks: () => ipcRenderer.send("takes-links"),
+  defaultBrowser: (): Promise<boolean> => ipcRenderer.invoke("default-browser"),
+  makeDefaultBrowser: (): Promise<boolean> => ipcRenderer.invoke("make-default-browser"),
   // Device windows (device/views.ts): the layout's list to keep, a window closed or moved, one brought forward.
   deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean }[]) => ipcRenderer.send("device-windows", list),
   onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number; moved?: boolean }, pip?: boolean) => void) => {

@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use super::catalog::*;
 use super::cookies_path;
 use crate::layout::join_rel;
-use crate::{Family, Layout, Profile, app_path, existing_app, key_for, opens_web_links, probe};
+use crate::{
+    Family, Layout, Profile, app_path, existing_app, is_brigadier, key_for, opens_web_links, probe,
+};
 
 /// Folders never treated as a browser even if they look like one.
 const SKIP: &[&str] = &["Google/Chrome for Testing"];
@@ -156,8 +158,9 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
             {
                 continue;
             }
-            let Some(app) =
-                existing_app(app_dirs, &format!("{folder}.app")).filter(|app| opens_web_links(app))
+            // Brigadier opens web links too, and is no browser to import from.
+            let Some(app) = existing_app(app_dirs, &format!("{folder}.app"))
+                .filter(|app| opens_web_links(app) && !is_brigadier(app))
             else {
                 continue;
             };
