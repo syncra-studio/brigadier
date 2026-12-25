@@ -84,7 +84,7 @@ pub(super) fn board(dir: &Path) -> Option<Board> {
     let waiting = crate::queue::waiting(dir);
     let mut b = board::read(dir)?;
     for parts in &waiting {
-        b.comment(parts);
+        b.comment(parts, None);
     }
     Some(b)
 }

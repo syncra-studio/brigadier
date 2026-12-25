@@ -133,7 +133,7 @@ pub struct Pin {
     pub text: String,
     /// `comment`.
     pub kind: String,
-    /// `open`, `working` or `done`.
+    /// `open`, `working` once the worker that draws its design has it, or `done`.
     pub state: String,
 }
 
@@ -253,13 +253,14 @@ impl Board {
         (self.frames.iter().chain(self.drafts())).find(|f| f.id == id)
     }
 
-    /// The frame an agent names by its id in any feature, else by its name in any case, this feature's newest first.
+    /// The frame an agent names by its id in any feature, else by its name in any case, this feature's newest first:
+    /// a draft before the design shown that it is to replace.
     pub fn find_frame(&self, query: &str) -> Option<&Frame> {
         let (query, name) = (query.trim(), query.trim().to_lowercase());
         (self.all().find_map(|b| b.frame(query))).or_else(|| {
             (self
                 .all()
-                .flat_map(|b| b.frames.iter().rev().chain(b.drafts())))
+                .flat_map(|b| b.drafts().chain(b.frames.iter().rev())))
             .find(|f| f.name.to_lowercase() == name)
         })
     }
@@ -297,8 +298,9 @@ impl Board {
             + 1
     }
 
-    /// Pins a message's comments on designs, each once however often it's sent. Whether it took any.
-    pub fn comment(&mut self, parts: &Value) -> bool {
+    /// Pins a message's comments on designs, each once however often it's sent: `to` is the session
+    /// that has the message. Whether it took any.
+    pub fn comment(&mut self, parts: &Value, to: Option<&str>) -> bool {
         let mut took = false;
         let all = parts["parts"].as_array().into_iter().flatten();
         for p in all.filter(|p| p["kind"] == "design") {
@@ -315,7 +317,7 @@ impl Board {
                 continue;
             };
             let size = |k: &str| p[k].as_f64().filter(|n| *n > 0.0);
-            let pin = Pin {
+            let mut pin = Pin {
                 n: self.next_pin(),
                 frame: frame.clone(),
                 x: p["x"].as_f64().unwrap_or(0.0),
@@ -328,7 +330,15 @@ impl Board {
                 kind: "comment".into(),
                 state: "open".into(),
             };
-            self.with(|b| b.has(&frame), |b| b.pins.push(pin));
+            self.with(
+                |b| b.has(&frame),
+                |b| {
+                    if to.is_some() && b.on("", "designer").map(|a| a.id.as_str()) == to {
+                        pin.state = "working".into();
+                    }
+                    b.pins.push(pin);
+                },
+            );
             took = true;
         }
         took

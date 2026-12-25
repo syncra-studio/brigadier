@@ -140,7 +140,7 @@ export type BoardPin = {
   el?: BoardEl | null;
   text: string;
   kind: "comment";
-  state: "open" | "done";
+  state: "open" | "working" | "done";
 };
 
 /** One feature's board. A session's push is the feature being worked on, its others beside it in `more`. */

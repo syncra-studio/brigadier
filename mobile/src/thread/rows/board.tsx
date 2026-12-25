@@ -269,7 +269,7 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     if (!kept || !only?.frame) return drawn ? null : <Stage item={item} board={board} />;
     return (
       <>
-        <Designs board={kept} designs={[only]} screen={item.screen} set={set} draft={!drawn} onSide={onOpen} />
+        <Designs board={kept} designs={[only]} screen={item.screen} set={set} draft={!drawn} onSide={() => (show(setKey(id, feature, versionOf(kept)), only.name), onOpen())} />
         {drawn ? null : <StageLine item={item} board={board} />}
       </>
     );

@@ -3,7 +3,7 @@
 
 use super::checks::{Checked, address};
 use super::pages::same;
-use brigadier_core::board::{self, Board, Frame, Stage};
+use brigadier_core::board::{self, Board, Frame, Pin, Stage};
 use brigadier_core::{self as core, fold::Fold};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
@@ -132,12 +132,18 @@ pub(super) fn file(dir: &Path, url: &str) -> Option<PathBuf> {
 }
 
 /// The designs of a page just checked join set `b`'s stage by name; those that look as they were
-/// shown leave it.
-pub(super) fn add(dir: &Path, owner: &str, b: &mut Board, c: &Checked) -> Result<(), String> {
+/// shown leave it. A draft's comments its worker `had` are dealt with once a newer one takes its place.
+pub(super) fn add(
+    dir: &Path,
+    owner: &str,
+    b: &mut Board,
+    c: &Checked,
+    had: &[u32],
+) -> Result<(), String> {
     // A page the set shows already is no draft, as `show` has it.
     let shown = b.frames.iter().any(|f| page(&f.url) == c.url);
     let differ: Vec<bool> = (c.designs.iter())
-        .map(|d| !shown && !same(dir, b, d))
+        .map(|d| !shown && !same(dir, b, d, had))
         .collect();
     let wide = b.wide();
     for (i, (d, differs)) in c.designs.iter().zip(differ).enumerate() {
@@ -173,6 +179,10 @@ pub(super) fn add(dir: &Path, owner: &str, b: &mut Board, c: &Checked) -> Result
             at.map(|at| s.drafts.remove(at))
         };
         if let Some(old) = old {
+            let its = |p: &&mut Pin| p.frame == old.id && had.contains(&p.n);
+            for p in b.pins.iter_mut().filter(its) {
+                p.state = "done".into();
+            }
             gone(dir, b, &old);
         }
     }

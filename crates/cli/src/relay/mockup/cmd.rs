@@ -269,7 +269,7 @@ fn resolve(
             f.at = now_ms();
         }
         // Its last comment settles the builder at once, before its turn ends.
-        let more = (b.pins.iter()).any(|p| p.frame == frame && p.state == "open");
+        let more = (b.pins.iter()).any(|p| p.frame == frame && p.state != "done");
         if let Some(a) = b.agent_mut(me) {
             if a.role == "builder" && !more {
                 (a.state, a.line) = ("idle".into(), "Built".into());

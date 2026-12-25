@@ -189,9 +189,13 @@ fn change(
     )?;
     drafts::start(data, owner, id, Some(&wid), names.clone(), going);
     let on = on.map(|f| f.name.as_str());
-    let marked = comments::marked(&core::session_dir(data, owner), &b, on);
+    let dir = core::session_dir(data, owner);
+    let (marked, all) = comments::marked(&dir, &b, on);
     match heard(data, &wid, &format!("{said}{marked}")) {
-        true => Ok(told(&b.title)),
+        true => {
+            comments::told(&dir, id, &all);
+            Ok(told(&b.title))
+        }
         false => begin(data, owner, id, Some(said), names, a),
     }
 }
@@ -260,7 +264,9 @@ fn begin(
             None => {}
         }
     }
-    there += &comments::marked(&core::session_dir(data, owner), &b, None);
+    let (marked, all) = comments::marked(&core::session_dir(data, owner), &b, None);
+    there += &marked;
+    comments::told(&core::session_dir(data, owner), id, &all);
     let folder = folder.to_string_lossy();
     board::update_on(
         &core::session_dir(data, owner),
