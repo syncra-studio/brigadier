@@ -9,7 +9,8 @@ pub enum Family {
     Chromium,
     /// Safari.
     Safari,
-    /// Firefox and Gecko-based profiles.
+    /// Firefox and Gecko-based profiles, and Orion and DuckDuckGo: all are read straight from their
+    /// folder, without a key.
     Firefox,
 }
 
