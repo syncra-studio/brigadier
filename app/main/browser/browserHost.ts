@@ -16,6 +16,7 @@ import { installBrowserPasskeys } from "./browserPasskeys";
 import { installBrowserDevtools, watchDevToolsLinks } from "./browserDevtools";
 import { installDurableStorage, keepStorageOf } from "./durableStorage";
 import { installGuestFavicon } from "./guestFavicon";
+import { installGuestHistory, restoreHistory } from "./guestHistory";
 import { installGuestKeys, installPeekKeys } from "./guestKeys";
 import { installGuestSwipe } from "./guestSwipe";
 import { installGuest, installGuestPopups, webOrBlank } from "./guestPopups";
@@ -59,6 +60,7 @@ export function installBrowserHost(origin: string): void {
   installLocalCerts();
   installGuestPopups();
   installPeekKeys();
+  installGuestHistory();
 
   const ephemeralSessions = new WeakSet<Electron.Session>();
   const configureProfileSession = (created: Electron.Session, ephemeral: boolean) => {
@@ -123,6 +125,7 @@ export function installBrowserHost(origin: string): void {
       preferences.allowRunningInsecureContent = false;
       // Chromium's PDF viewer, the only plugin there is.
       preferences.plugins = true;
+      restoreHistory(contents, params);
     });
   });
 

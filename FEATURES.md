@@ -209,6 +209,11 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   browser tab—so you can click an element or drag a box and add a note. Password fields are painted out of
   every picture.
 - Swipe sideways on the trackpad to go Back and Forward, over frames inside the page too. A PDF opens in its tab.
+- The keys, links and menus of any browser: ⌘R, ⌘P, zoom and DevTools act on the page in front, ⌘-click opens a link
+  behind, find floats over the page, and right-click brings web search and a picture's own items.
+- A tab shows when it plays a sound and can be muted, reloaded, duplicated or reopened from its menu. One put to sleep
+  to save memory keeps its Back and Forward.
+- A link that opens another app, such as a meeting or an email, always asks you first.
 - Live agent cursor animates across scripted clicks, focus, fill, key presses and scrolls without slowing
   agents down.
 - **Design mode.** Pick an element on a page and change its size, color, spacing or corners right there, then add a note
