@@ -9,7 +9,7 @@ import { watchSiteActivity } from "./browserClearData";
 import { asksPasskey, installGuestPasskeys } from "./browserPasskeys";
 import { watchSignIn } from "./browserSignIn";
 import { installFailedLoad } from "./guestFailedLoad";
-import { installGuestLinks, takeOsLink } from "./guestLinks";
+import { askWaiting, installGuestLinks, takeOsLink } from "./guestLinks";
 import { installGuestMenu } from "./guestMenu";
 
 /** Which tab's guest a popup came from, however many popups deep: a tab it opens goes beside that one. */
@@ -40,6 +40,7 @@ export function installGuestPopups(): void {
         if (!asksPasskey(window.webContents)) window.show();
       } else window.hide();
     }
+    if (shows === true) askWaiting(tab);
   });
 }
 

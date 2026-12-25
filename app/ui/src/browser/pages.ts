@@ -4,7 +4,7 @@ import { newId } from "../session/store";
 import { closeTab, driveTab, openTab, replaceTab, setTabProfile, type Tab, tabsOf } from "../shell/tab-store";
 import { changeDev, forgetDev } from "./dev";
 import { closeFind, findState, forgetFind } from "./find";
-import { type BrowserBounds, closePage as closeInLayer, focusPage, guestOf, mutePage, navigatePage, openPage as openInLayer, pageBounds, suspendablePages, zoom } from "./layer";
+import { type BrowserBounds, closePage as closeInLayer, focusPage, guestOf, mutePage, navigatePage, openPage as openInLayer, pageBounds, placePage, suspendablePages, zoom } from "./layer";
 import { agentShields } from "./overlay";
 import { asksPasskey } from "./passkeys";
 import { devToolsOpen, isPaused } from "./pause";
@@ -186,7 +186,8 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
           if (from?.profile) setTabProfile(at, popup, from.profile);
           // Not for an address already open: that tab stands for it.
           const bounds = event.behind && tabsOf(at).tabs.some((tab) => tab.id === popup && !tab.driver) ? pageBounds(id) : null;
-          if (bounds) openPage(at, popup, event.url, bounds).catch(() => {});
+          // Then it's a hidden tab like any other, for the idle sweep too, unless the user went to it meanwhile.
+          if (bounds) openPage(at, popup, event.url, bounds).then(() => void (tabsOf(at).active !== popup && placePage(popup, null)), () => {});
         }
       } else if (event.type === "closed") {
         const at = owners.get(id);

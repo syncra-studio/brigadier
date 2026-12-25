@@ -204,10 +204,10 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   /** A click on the toolbar took the keyboard from the page; it goes back, so the page can be used at once. */
   const keyboardToPage = () => focusPage(id);
 
-  const showFind = () => {
+  const showFind = (step: "reopen" | "next" | "previous" = "reopen") => {
     const { query, open } = findState(id);
     openFind(id);
-    if (!open && query) void findInPage(id, query, "type");
+    if (!open && query) void findInPage(id, query, step);
     requestAnimationFrame(() => {
       findInput.current?.focus();
       findInput.current?.select();
@@ -253,7 +253,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
         return true;
       case "find-next":
       case "find-previous":
-        if (!find.open || !find.query) showFind();
+        if (!find.open || !find.query) showFind(key === "find-next" ? "next" : "previous");
         else void findInPage(id, find.query, key === "find-next" ? "next" : "previous");
         return true;
       case "zoom-in":
@@ -347,7 +347,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
               )}
               <BrowserShotButton id={id} ready={ready} />
               <BrowserPickButton id={id} ready={ready} />
-              <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} />
+              <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={() => showFind()} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} />
             </>
           }
         >

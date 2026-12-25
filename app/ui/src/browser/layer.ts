@@ -341,6 +341,8 @@ async function makePage(id: string, url: string, profileId: string, bounds: Brow
     const ready = () => { page.ready = true; finish(); };
     element.addEventListener("dom-ready", ready, { once: true });
     element.addEventListener("render-process-gone", ready, { once: true });
+    // A first load that goes to another app instead stops with no dom-ready.
+    element.addEventListener("did-stop-loading", ready, { once: true });
     element.addEventListener("did-fail-load", (event: Event) => {
       const { isMainFrame, errorCode } = event as Event & { isMainFrame?: boolean; errorCode?: number };
       if (isMainFrame && errorCode !== -3) ready();
