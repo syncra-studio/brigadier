@@ -252,7 +252,7 @@ async function scrollPoint(guest: WebContents, frames: Frame[], answer: Answer):
   };
 }
 
-const FRAMED = new Set<unknown>(["read", "click", "type", "press", "hover", "scroll", "place", "insert"]);
+const FRAMED = new Set<unknown>(["read", "click", "type", "press", "hover", "scroll", "place", "insert", "upload"]);
 const SEES_HANDLERS = new Set<unknown>(["click", "place", "hover"]);
 export const runsInFrames = (op: Op): boolean => FRAMED.has(op.kind);
 
@@ -292,6 +292,25 @@ export async function runInFrames(guest: WebContents, op: Op, focus: boolean, on
     if (guest.isDestroyed() || !guest.debugger.isAttached()) throw error;
     return { error: GONE };
   }
+}
+
+/**
+ * Puts the files in the file field `op.target` is of, as the page's own chooser would. The script finds the field, and
+ * tells the debugger's side which it is by an event only the two know the name of.
+ */
+export async function filesInto(guest: WebContents, op: Op, files: string[]): Promise<void> {
+  const frame = frameNamed(await framesOf(guest, true), op.target);
+  if (!frame) throw new Error(GONE);
+  const event = randomUUID();
+  await evaluateIn(guest, frame, `addEventListener("${event}", (event) => { globalThis.__baField = event.composedPath()[0]; }, { capture: true, once: true }); 0`);
+  const asked = { ...op, kind: "fileField", event };
+  const found = await (frame.parent ? runIn(guest, frame, asked) : runScript(guest, asked)) as Answer;
+  if (found?.error) throw new Error(found.error);
+  const { result } = await send(guest, "Runtime.evaluate", { contextId: await contextOf(guest, frame), expression: "globalThis.__baField" }, frame.session);
+  if (!found || !result?.objectId) throw new Error(GONE);
+  if (frame.parent) last.set(guest, frame);
+  else last.delete(guest);
+  await send(guest, "DOM.setFileInputFiles", { files, objectId: result.objectId }, frame.session);
 }
 
 /** The document a ref is of: the tab's own for a plain one, none for a frame's that is gone. */

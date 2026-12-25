@@ -1,5 +1,6 @@
 // An agent's hands on a page (agent.ts's calls): the script looks, the cursor glides to what it found, and real input
 // goes in under the focus guard. The main process holds the debugger (main's browser/browserAgent.ts).
+import { SENSITIVE, askOf, urlOf } from "./agent-answer";
 import { devOf } from "./dev";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentPage, loadPage, pageBounds, setPageAwake } from "./layer";
@@ -161,6 +162,8 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
   const { guest, element, zoom } = agentPage(id);
   const scale = scaleOf(id), input = inputScaleOf(id);
   if (op.kind === "press") return press(id, op, wait);
+  if (op.kind === "drag") return drag(id, op, wait);
+  if (op.kind === "upload") return upload(id, op, wait);
   if (op.kind === "hover" || op.kind === "scroll") {
     const answer = op.kind === "hover" ? await ready(id, op, wait) : await script(guest, op);
     const point = pointOf(answer);
@@ -173,7 +176,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
     // A scroll is the page's own wheel under its middle, as a person's: it reaches the list there, not only the window.
     if (op.kind === "hover") return await agent({ call: "hover", guest, ...at, look: point });
     show(id, op, null, point);
-    return agent({ call: "scroll", guest, ...at, look: point, deltaY: scrolled });
+    return agent({ call: "scroll", guest, ...at, look: point, [(answer as { sideways?: unknown }).sideways ? "deltaX" : "deltaY"]: scrolled });
   }
   if (op.kind !== "click" && op.kind !== "type") return show(id, op, await script(guest, op));
   const answer = await ready(id, op, wait, refused);
@@ -231,10 +234,88 @@ async function clickAt(id: string, op: Answer, from: Point, wait: Wait): Promise
   const release = guardFocus(element);
   try {
     pressAt(id);
-    return await agent({ call: "click", guest, x: at.x * input, y: at.y * input, look: at, confirm: op.confirm === true });
+    return await agent({ call: "click", guest, x: at.x * input, y: at.y * input, look: at, press: { count: op.count, button: op.button, modifiers: op.modifiers }, confirm: op.confirm === true, answer: op.answer });
   } finally {
     release();
   }
+}
+
+/**
+ * What keeps a drag from its two ends: why one can't be used, else what they ask, as one question that names both, so
+ * one yes covers the drag: the gravest is its kind.
+ */
+function heldBy([from, to]: (Answer | null)[]): Answer | null {
+  const asks = [askOf(from), askOf(to)], [first, second] = asks.filter((each) => each !== null);
+  if (!pointOf(from) && !asks[0]) return from;
+  if (!pointOf(to) && !asks[1]) return to;
+  if (!first) return null;
+  // A yes is for one address.
+  if (urlOf(from) !== urlOf(to)) return { error: "The two places are in different frames, so nothing was dragged. Agents can only drag inside one frame: ask the user." };
+  const reasons = [...first.reasons, ...(second?.reasons ?? [])];
+  const sensitive = SENSITIVE.find((each) => each === first.sensitive || each === second?.sensitive);
+  const [start, end] = [from, to].map((each, at) => String(asks[at]?.what ?? each?.what).replace(/ ""(?=,|$)/, ""));
+  return { ...(asks[0] ? from : to), ask: { sensitive, reasons, what: `${start} to ${end}` } };
+}
+
+/**
+ * Drags from one control or place to another, which must show at once. As for a click, the pointer is at the start
+ * before the last look at both.
+ */
+async function drag(id: string, op: Answer, wait: Wait): Promise<unknown> {
+  const { guest, element } = agentPage(id);
+  const scale = scaleOf(id), input = inputScaleOf(id);
+  const glide = ({ x, y }: Point) => glideTo(id, String(op.label ?? "Brigadier"), { x: x * scale, y: y * scale });
+  const start = { ...op, drag: true, kind: "click" };
+  const first = await ready(id, start, wait);
+  if (!pointOf(first)) {
+    if (!first?.ask) return first;
+    // Asked before it was brought into view: both ends must be, for one question about a drag that can be done.
+    await script(guest, { kind: "scroll", target: op.target });
+  }
+  const ends = async () => [await look(id, { ...start, kind: "place" }, wait), await look(id, { ...start, kind: "place", target: op.to }, wait)];
+  let both = await ends();
+  const reached = (end: Answer | null) => Boolean(pointOf(end) || end?.ask);
+  if (reached(both[0]) && both[1] && "error" in both[1]) {
+    await script(guest, { kind: "scroll", target: op.to });
+    both = await ends();
+    if (!reached(both[0]) && reached(both[1])) return { error: `${op.target} and ${op.to} don't show at the same time, so nothing was dragged. Drag it to something nearer, then on from there.` };
+  }
+  const held = heldBy(both), [at, there] = both.map(pointOf);
+  if (held || !at || !there) return held;
+  await glide(at);
+  const taken = stopOf(id, wait);
+  if (taken) return taken;
+  await agent({ call: "hover", guest, x: at.x * input, y: at.y * input, look: at });
+  await sleep(50);
+  const last = await ends(), changed = heldBy(last);
+  if (changed) return changed;
+  for (const [index, was] of [at, there].entries()) {
+    const now = pointOf(last[index]);
+    if (!now) return last[index];
+    if (Math.abs(now.x - was.x) > 0.5 || Math.abs(now.y - was.y) > 0.5) return { error: `${index ? op.to : op.target} keeps moving, so nothing was dragged. Try again in a moment.` };
+  }
+  const stop = stopOf(id, wait);
+  if (stop) return stop;
+  if (userComposing()) return { error: COMPOSING };
+  const release = guardFocus(element);
+  const place = (point: Point) => ({ ...point, at: { x: point.x * input, y: point.y * input } });
+  try {
+    pressAt(id);
+    void glide(there);
+    return await agent({ call: "drag", guest, from: place(at), to: place(there), confirm: op.confirm === true, answer: op.answer });
+  } finally {
+    release();
+  }
+}
+
+/** Gives the page the user's files, once the script has found the field for them and nothing is left to ask. */
+async function upload(id: string, op: Answer, wait: Wait): Promise<unknown> {
+  const { guest } = agentPage(id);
+  const files = op.files as string[];
+  const looked = await script(guest, { ...op, files: undefined, count: files.length });
+  if (!looked || !("done" in looked)) return looked;
+  show(id, op, looked);
+  return stopOf(id, wait) ?? agent({ call: "upload", guest, target: op.target, label: looked.label, files });
 }
 
 /** A key, once the page's script has looked at where it goes: a password field only at Auto and Full, and a sensitive Enter asks first. */

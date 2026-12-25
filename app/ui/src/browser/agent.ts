@@ -325,7 +325,9 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
     }
     case "click":
     case "type":
-    case "press": {
+    case "press":
+    case "drag":
+    case "upload": {
       const before = idsNow(owner, driver);
       const waited = waitFrom(tab);
       const started = Date.now();
@@ -333,8 +335,13 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
         kind: op.op,
         label,
         target: op.target,
-        ...(op.op === "type" ? { text: op.text, submit: op.submit } : {}),
-        ...(op.op === "press" ? { key: op.key, modifiers: op.modifiers } : {}),
+        ...(op.op === "type" ? { text: op.text, submit: op.submit, options: op.options } : {}),
+        ...(op.op === "press" ? { key: op.key } : {}),
+        ...(op.op === "click" ? { count: op.count, button: op.button } : {}),
+        ...(op.op === "drag" ? { to: op.to } : {}),
+        ...(op.op === "upload" ? { files: op.files } : {}),
+        modifiers: op.modifiers,
+        answer: op.answer ?? undefined,
         allowPassword: op.level === "auto" || op.level === "full",
         confirm: op.confirm,
         declared: op.declared,
@@ -385,6 +392,8 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return { result: "evaluated", tab, url, text: String((answer as { text?: unknown }).text ?? "") };
     }
     case "screenshot": {
+      // The page as this picture has it, for a click at a place in it.
+      if (!op.full && !op.ref && op.mayScroll !== false) await agentRun(tab, { kind: "pictured" }).catch(() => null);
       const shot = await agentCapture(tab, { full: op.full, ref: op.ref, mayScroll: op.mayScroll !== false });
       const { url } = await agentShown(tab, shot.url);
       return { result: "shot", tab, url, png: shot.png };

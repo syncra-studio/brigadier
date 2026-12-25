@@ -15,7 +15,7 @@ pub(crate) fn on_screen(me: &str) -> bool {
     lock(&HUB.pages).iter().any(|p| p.2 == me)
 }
 
-/// `context` or `keep`, else None for every other verb.
+/// `context`, `keep` or `run`, else None for every other verb.
 pub(super) fn handle(
     data: &Path,
     me: &str,
@@ -23,8 +23,11 @@ pub(super) fn handle(
     here: &dyn Fn() -> bool,
 ) -> Option<Value> {
     let verb = args.get(1).map(String::as_str)?;
-    if !matches!(verb, "context" | "keep") || args.iter().any(|a| a == "--help") {
+    if !matches!(verb, "context" | "keep" | "run") || args.iter().any(|a| a == "--help") {
         return None;
+    }
+    if verb == "run" {
+        return Some(super::batch::run(data, me, args, here));
     }
     let named = (args.iter().position(|a| a == "--tab")).and_then(|i| args.get(i + 1).cloned());
     let owner = super::owner(data, me);

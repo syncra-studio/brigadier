@@ -195,6 +195,11 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   titles and addresses a time, with sign-in codes hidden. In Ask access you're asked first; another profile asks in
   Auto too.
 - Agents read a page as text with every control named, so they rarely need a screenshot.
+- **A whole form in one call.** An agent sends up to 20 steps at once: fields, lists that take several options,
+  sliders, colors and files. The run stops where you must answer, when you take over, at a new page or at an error.
+- Agents drag and drop, double-click, right-click, click with Shift or ⌘ held, scroll inside a panel or sideways,
+  answer a page's prompt box, and click a spot on a canvas or map from a fresh screenshot.
+- **Uploads ask first.** Unless the agent has Full access, its card names each file and the site before the site gets it.
 - Fast: each action waits for the page's own activity to settle, not a fixed time. A click that loads
   nothing takes about a quarter of a second; one that loads a page or starts requests waits for them.
 - **Screenshot** puts the visible area or the whole page into the chat, or copies it. **Pick** outlines
