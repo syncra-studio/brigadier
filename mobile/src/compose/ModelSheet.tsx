@@ -239,14 +239,17 @@ export function ModelSheet({ groups, description, value: saved, accounts, logins
                     </Pressable>
                   );
                 })
-              : quota.map((each) => (
-                  <View key={each.account} style={st.accountRow}>
-                    <View style={[st.grow, { gap: 4 }]}>
-                      <Text style={st.name} numberOfLines={1}>{each.name}</Text>
-                      <CompactLimit limits={each.limits} />
+              : quota.map((each) => {
+                  const cant = cantRun(aboutAgent?.accounts?.list.find((item) => item.id === each.account), now);
+                  return (
+                    <View key={each.account} style={st.accountRow}>
+                      <View style={[st.grow, { gap: 4 }]}>
+                        <Text style={st.name} numberOfLines={1}>{each.name}</Text>
+                        {cant ? <Text style={st.limitMuted}>{cant}</Text> : <CompactLimit limits={each.limits} />}
+                      </View>
                     </View>
-                  </View>
-                ))}
+                  );
+                })}
           </Card>
         </View>
       ) : null}

@@ -26,11 +26,11 @@ export type RingAccounts = { value?: string; automatic?: string; onPick: (accoun
 /** What the model picker's foot shows for an agent: the account picked, else the one it starts on, and the list to pick from. */
 export type PickerUsage = { account?: string; accounts?: RingAccounts };
 
-/** An agent's account picked, else the one `model` starts on, its live limits and the tightest of them. */
+/** An agent's account picked, else the one `model` starts on, its live limits and the tightest of them; none while it can't run. */
 export function usageOf(agents: readonly SwitchAgent[] | undefined, provider: string, model: string | null | undefined, account: string | undefined, now: number, allowSwitch = false) {
   const agent = agents?.find((each) => each.name === provider);
   const picked = agent?.accounts ? (agent.accounts.list.find((each) => each.id === (account ?? effectiveAccount(agent, model, now, allowSwitch))) ?? inUseOf(agent, model)) : undefined;
-  const limits = activeLimits(agent?.accounts ? limitsOf(picked) : agent?.usage, now);
+  const limits = cantRun(picked, now) ? [] : activeLimits(agent?.accounts ? limitsOf(picked) : agent?.usage, now);
   return { agent, picked, limits, top: tightest(limits, now) };
 }
 
@@ -214,6 +214,7 @@ export function UsageFoot({ id, provider, model, usage, login, container, back, 
               </div>
             ) : (
               <div className="flex flex-col gap-2.5 px-2 py-1.5">
+                {cant && <span className="text-xs text-destructive">{cant}</span>}
                 {limits.map((limit) => (
                   <div key={limit.name} className="flex flex-col gap-1">
                     <span className="flex items-baseline justify-between gap-2 text-xs tabular-nums">

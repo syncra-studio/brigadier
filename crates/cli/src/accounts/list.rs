@@ -36,6 +36,23 @@ pub(super) fn lift(data: &Path, works: impl Fn(&str, &str, u64) -> bool) -> io::
 /// `accounts.json`'s write and the newest turn end `worked` last looked at: neither moved, no look.
 static WORKED: Mutex<Option<(SystemTime, u64)>> = Mutex::new(None);
 
+/// Whether session `id`'s last turn ended well after `hit`, on the account its row names: a chat a
+/// Remove since moved here ran that turn on the account it left.
+fn ran_well(data: &Path, v: &Value, id: &str, agent: &str, hit: u64) -> bool {
+    let Ok(f) = brigadier_core::fold(&brigadier_core::session_dir(data, id), true) else {
+        return false;
+    };
+    let f = f.fold;
+    let last = f.last.as_ref().filter(|l| l["outcome"] == "done");
+    let Some(at) = last.and_then(|l| l["ts"].as_u64()).filter(|&at| at > hit) else {
+        return false;
+    };
+    let since = |t: &Value| t.as_u64().is_some_and(|t| t >= at);
+    f.turn.is_none()
+        && !(f.convs.iter()).any(|(b, a, _)| b == agent && since(&v["removed"][a.as_str()]))
+        && !(f.moved.contains_key(agent) && since(&v["logins_off"][agent]))
+}
+
 /// Lifts an account's credits mark once a turn on its quota ended well after the hit.
 pub(crate) fn worked(data: &Path, rows: &BTreeMap<String, Value>) {
     let wrote = fs::metadata(data.join("accounts.json")).and_then(|m| m.modified());
@@ -46,13 +63,13 @@ pub(crate) fn worked(data: &Path, rows: &BTreeMap<String, Value>) {
     if WORKED.lock().unwrap().replace(seen) == Some(seen) {
         return;
     }
-    let u = usage::load(data);
+    let (u, v) = (usage::load(data), load(data));
     let done = lift(data, |agent, id, hit| {
-        rows.values().any(|r| {
+        rows.iter().any(|(chat, r)| {
             r["backend"] == agent
-                && matches!(r["state"].as_str(), Some("idle" | "idle_jobs"))
                 && r["finished"].as_u64().is_some_and(|at| at > hit)
                 && usage::one_quota(&u, agent, id, r["account"].as_str().unwrap_or(""))
+                && ran_well(data, &v, chat, agent, hit)
         })
     });
     if let Err(e) = done {
