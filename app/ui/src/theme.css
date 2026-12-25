@@ -5121,6 +5121,11 @@
   transform-origin: 0 0;
   &.rounded-surface { border-radius: calc(var(--radius-surface) / var(--zoom)); }
 }
+/* Under another tab the chat stays laid out (shell/tab-views.tsx), so its designs would draw on unseen. Not one still
+   starting: it has yet to say its height. */
+[data-slot="page-surface"] > [inert] .design-box > :has(> .design-page:not(.opacity-0)) {
+  content-visibility: hidden;
+}
 /* Designs' pages run on here while nothing shows them (mockup/bridge.ts): out of sight, each at the size it had. */
 .design-parking {
   position: fixed;
