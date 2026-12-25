@@ -2,9 +2,9 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { listNames } from "../../../shared/accounts";
-import { FRAME_STATE, goneWords } from "../../../shared/board";
+import { goneWords } from "../../../shared/board";
 import { COMMENT_WORDS, type DesignComment, type DesignPin, designPins } from "../../../shared/chips";
-import { type Board, type BoardDesign, type BoardScreen, CHANGED, CHANGING, changingStep, type drawingOf, drawingStep, drawnAt, toCome } from "../../../shared/mockup";
+import { type Board, type BoardDesign, type BoardScreen, CHANGED, changingStep, doingTo, type drawingOf, drawnAt } from "../../../shared/mockup";
 import type { PageMessage } from "../../../shared/design";
 import { asWorker } from "../../../shared/workers";
 import { duration } from "../../../shared/words";
@@ -37,17 +37,23 @@ async function placeOf(design: BoardDesign, live: HTMLIFrameElement | null, spot
 
 type PinsProps = { session: string; board: Board; design: BoardDesign; live: () => HTMLIFrameElement | null; commenting: boolean; /** The one selected of several: only its box for a new one stays open. */ active?: boolean; onDone: () => void };
 
+type Draft = Spot & { place: ReturnType<typeof placeOf> };
+/** A comment being typed: it outlives the page it's on, which a newer look replaces while the design is drawn. */
+const typed = new Map<string, { draft: Draft; words: string }>();
+
 /** A design's comments: numbered pins at their spots, each opening its words, and the box for a new one, which waits in the composer. */
 export function Pins({ session, board, design, live, commenting, active = true, onDone }: PinsProps) {
   const { pins, next } = designPins(board, design, useChips(session));
-  const [draft, setDraft] = useState<(Spot & { place: ReturnType<typeof placeOf> }) | null>(null);
-  const [words, setWords] = useState("");
+  const key = designKey(session, board.id ?? 0, design.name);
+  const [draft, setDraft] = useState(() => typed.get(key)?.draft ?? null);
+  const [words, setWords] = useState(() => typed.get(key)?.words ?? "");
   const [open, setOpen] = useState<string | number | null>(null);
   const [inside, setInside] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
   // What had the keyboard goes: Escape and the arrows stay with the designs.
   const clear = () => (setDraft(null), setWords(""), setOpen(null), layer.current?.focus({ preventScroll: true }));
   useEffect(() => void ((commenting && active) || (setDraft(null), setWords(""))), [commenting, active]);
+  useEffect(() => void (commenting && active && (draft ? typed.set(key, { draft, words }) : typed.delete(key))), [commenting, active, draft, words, key]);
   const fit = (el: Element, x: number) => setInside(x + BESIDE > (el.closest("[data-room]") ?? document.documentElement).getBoundingClientRect().right);
   const add = () => {
     const text = words.trim();
@@ -120,11 +126,10 @@ const FRAME = "relative rounded-thread border border-code-card-edge bg-code-card
 /** `words`: they fade out behind the words in the middle. */
 const Dots = ({ words }: { words?: boolean }) => <div aria-hidden data-words={words || undefined} className="design-dots pointer-events-none absolute inset-0" />;
 
-type DesignCardProps = { row: string; session: string; board: Board; title: string; screen: BoardScreen; design: BoardDesign; offline?: boolean; /** It's the one shown before, being changed. */ coming?: boolean; /** Opens it side by side; a draft has none. */ onSide?: (name: string) => void; /** While it is drawn. */ doing?: StageProps };
+type DesignCardProps = { row: string; session: string; board: Board; title: string; screen: BoardScreen; design: BoardDesign; offline?: boolean; /** Opens it side by side. */ onSide?: (name: string) => void; /** While it is drawn. */ doing?: StageProps };
 
 /** One design alone: live, to use and comment on in its place. */
-export function DesignCard({ row, session, board, title, screen, design, coming = false, offline = false, onSide, doing }: DesignCardProps) {
-  const { step, still } = useDrawer(doing ?? {});
+export function DesignCard({ row, session, board, title, screen, design, offline = false, onSide, doing }: DesignCardProps) {
   const feature = board.id ?? 0;
   const [commenting, setCommenting] = useState(false);
   const [link, setLink] = useState<string | null>(null);
@@ -157,14 +162,12 @@ export function DesignCard({ row, session, board, title, screen, design, coming 
       <div className="relative p-3.5">
         <Dots />
         <div className="design-stack relative">
-          <div data-changing={coming || undefined} className="design-old flex w-full justify-center">
+          <div className="flex w-full justify-center">
             <LiveDesign ref={live} session={session} id={designKey(session, feature, design.name)} design={design} screen={screen} offline={offline} onMessage={hear}>
               <Pins session={session} board={board} design={design} live={() => live.current} commenting={commenting && newest} onDone={() => setCommenting(false)} />
             </LiveDesign>
           </div>
         </div>
-        <Changing on={coming}><Step says={changingStep(design.name, step)} still={still} since={doing?.board?.stage?.at} /></Changing>
-        {coming && <OpenSide name={design.name} onSide={onSide!} />}
       </div>
       <ControlRow
         session={session}
@@ -173,9 +176,9 @@ export function DesignCard({ row, session, board, title, screen, design, coming 
         commenting={commenting && newest}
         onCommenting={setCommenting}
         offline={offline}
-        side={doing ? undefined : onSide && { tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
+        side={onSide && { tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
       >
-        {doing && !coming && <StageLine {...doing} className="*:truncate" />}
+        {doing && <StageLine {...doing} className="*:truncate" />}
       </ControlRow>
       <AskLink session={session} link={link} onDone={() => setLink(null)} />
     </div>
@@ -185,7 +188,7 @@ export function DesignCard({ row, session, board, title, screen, design, coming 
 type StageProps = { names: string[]; /** Who draws them, and the board they are drawn on. */ worker?: string | null; board?: Board; /** Why the drawing waits. */ held?: string };
 
 /** The set's worker, what it does now, and what it says where it stands still: paused, or held at a limit. */
-function useDrawer({ worker: id, held }: Pick<StageProps, "worker" | "held">) {
+export function useDrawer({ worker: id, held }: Pick<StageProps, "worker" | "held">) {
   const row = useRow(id ?? undefined);
   const worker = row?.worker && asWorker({ ...row, worker: row.worker });
   return { now: worker?.now, step: row?.worker?.drawing, still: held ?? (worker && worker.kind !== "working" ? worker.word : undefined) };
@@ -211,7 +214,7 @@ function StageLine({ names, worker, board, held, className }: StageProps & { cla
   return <Step says={now ?? `Drawing ${listNames(names) || "the designs"}`} still={still} since={board?.stage?.at} className={className} />;
 }
 
-/** Over the whole card of a design while it is changed: what is done to it. As the new one takes over it says that still, fading. */
+/** Over a design while it is changed: what is done to it. As the new one takes over it says that still, fading. */
 function Changing({ on, children }: { on: boolean; children: ReactNode }) {
   const [last, setLast] = useState(on ? children : null);
   if (on && children !== last) setLast(children);
@@ -234,6 +237,7 @@ export function DesignRow({ session, feature, board, title, screen, designs, off
           const design = each.frame ? each : undefined;
           const gone = design && goneWords(board ?? null, design);
           const coming = !!design?.coming;
+          const says = doing && doingTo(each, index === at, step);
           const since = index === at ? board?.stage?.at : undefined;
           const off = offline || !!gone || !(design?.url || design?.shot);
           return (
@@ -241,13 +245,12 @@ export function DesignRow({ session, feature, board, title, screen, designs, off
               <div className={FRAME}>
                 <Dots />
                 <div className="p-3.5">
-                  <div data-changing={coming || undefined} className="design-stage design-old relative mx-auto" data-width={screen === "phone" ? 393 : undefined}>
+                  <div className="design-stage relative mx-auto" data-width={screen === "phone" ? 393 : undefined}>
                     {/* Its page is only looked at here: the card's button is over it, and the keyboard passes it by. */}
                     {design && <LiveDesign ref={(el) => void (el && (el.inert = true))} session={session} id={designKey(session, feature, design.name)} design={design} screen={screen} offline={offline} />}
                   </div>
                 </div>
                 <Changing on={coming}>{index === at && <Step says={changingStep(each.name, step)} still={still} since={since} />}</Changing>
-                {/* A draft isn't on the board yet, nor is one taken out. */}
                 {design && gone !== "Taken out" && <OpenSide name={design.name} onSide={onSide} />}
               </div>
               <div className="mt-2 flex h-7 items-center gap-2 px-1 text-sm">
@@ -258,7 +261,7 @@ export function DesignRow({ session, feature, board, title, screen, designs, off
                 {!doing ? (
                   gone ? <span className="shrink-0 text-muted-foreground">{gone}</span> : <BuildButton session={session} board={board ?? null} design={design!} disabled={off} />
                 ) : (
-                  coming ? index !== at && <Doing says={CHANGING} still={!!still} /> : (index === at || toCome(each)) && <Doing says={still ?? (index === at && step ? drawingStep({ ...step, name: "" }).trim() : FRAME_STATE.drawing)} still={!!still} since={since} />
+                  says && !(coming && index === at) && <Doing says={still ?? says} still={!!still} since={since} />
                 )}
               </div>
             </li>

@@ -30,10 +30,14 @@ pub(super) fn element(part: &Value) -> String {
     let of = |k: &str| part[k].as_str().unwrap_or("");
     if part["kind"] == "design" {
         let at = |k: &str| part[k].as_f64().unwrap_or(0.0).round();
+        // A draft's id is gone once a newer one takes its place: its name stays.
+        let id = match of("frame") {
+            draft if draft.starts_with('d') => String::new(),
+            frame => format!(" ({frame})"),
+        };
         let said = format!(
-            "Comment on \"{}\" ({}), at {},{} on {} by {}: {}",
+            "Comment on \"{}\"{id}, at {},{} on {} by {}: {}",
             of("name"),
-            of("frame"),
             at("x"),
             at("y"),
             at("w"),

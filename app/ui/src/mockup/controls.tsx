@@ -28,7 +28,7 @@ export function CopyDesign({ shot }: { shot: string }) {
 }
 
 /** Whether a card's design is still the newest of its frame: one drawn again since has its own card further down. */
-export const isNewest = (board: Board | null, design: BoardDesign) => board?.frames.find((f) => f.id === design.frame)?.url === design.url;
+export const isNewest = (board: Board | null, design: BoardDesign) => !goneWords(board, design);
 
 export function BuildButton({ session, board, design, disabled }: { session: string; board: Board | null; design: BoardDesign; disabled: boolean }) {
   const [asked, setAsked] = useState(false);
@@ -75,7 +75,7 @@ export function BuildButton({ session, board, design, disabled }: { session: str
   );
 }
 
-/** The foot of a design's card in the chat: its name, and what to do with it. A draft has no `side`: it can only be looked at, and `children` says what is done to it. */
+/** The foot of a design's card in the chat: its name, and what to do with it. While it's drawn `children` says what is done to it, and it can't be built yet. */
 export function ControlRow({ session, board, design, commenting, onCommenting, offline = false, side, children }: {
   session: string;
   board: Board | null;
@@ -100,8 +100,8 @@ export function ControlRow({ session, board, design, commenting, onCommenting, o
           {!gone && <Quiet tooltip={commenting ? "Stop commenting" : "Comment"} pressed={commenting} disabled={off} onClick={() => onCommenting(!commenting)}><Comment /></Quiet>}
           <CopyDesign shot={design.shot} />
           {gone !== "Taken out" && <Quiet tooltip={side.tooltip} onClick={side.onClick}>{side.icon}</Quiet>}
-          {!gone && <span className="w-1 shrink-0" />}
-          {!gone && <BuildButton session={session} board={board} design={design} disabled={off} />}
+          {!gone && !children && <span className="w-1 shrink-0" />}
+          {!gone && !children && <BuildButton session={session} board={board} design={design} disabled={off} />}
         </>
       )}
     </div>

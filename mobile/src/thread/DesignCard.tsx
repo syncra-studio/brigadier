@@ -5,7 +5,7 @@ import { AccessibilityInfo, Alert, Pressable, ScrollView, type ScrollViewInstanc
 import Animated from "react-native-reanimated";
 import { type BuildSays, buildOf, features, goneWords } from "../../../app/shared/board";
 import { COMMENT_WORDS, type DesignPin, designPins } from "../../../app/shared/chips";
-import { type Board, type BoardDesign, type BoardScreen, shownOf } from "../../../app/shared/mockup";
+import { type Board, type BoardDesign, type BoardScreen, isDraft, shownOf } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, type IconProps, Plus } from "../../../app/ui/src/icons";
 import { Comment } from "../../../app/ui/src/icons/sidebar";
@@ -199,19 +199,17 @@ type DesignsProps = {
   swipe?: boolean;
   /** Opens them side by side; the sheet that already does has none. */
   onSide?: () => void;
-  /** Not shown as a set yet: nothing to do but look at it. */
+  /** Being drawn: all but to build it. */
   draft?: boolean;
-  /** Over the design, while it is changed. */
-  over?: ReactNode;
 };
 
-export function Designs({ board, designs, screen, set, swipe = false, onSide, draft = false, over }: DesignsProps) {
+export function Designs({ board, designs, screen, set, swipe = false, onSide, draft = false }: DesignsProps) {
   const { id, mac } = useThreadSession();
   const connected = useConnected();
   const still = useStill();
   const heights = useHeights();
   const showing = useShowing(set);
-  const at = shownOf(designs, showing);
+  const at = shownOf(designs, showing, !!board.stage);
   const design = designs[at]!;
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   const [room, setRoom] = useState(screenWidth - 2 * space(4));
@@ -226,8 +224,8 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const width = swipe ? (screen === "phone" ? Math.min(room, natural) : room) : natural;
   const heightOf = (each: BoardDesign) => heights.get(`${width}:${each.url}`) ?? Math.round(width * (each.w && each.h ? each.h / each.w : screen === "phone" ? 852 / 393 : 0.625));
   // One drawn again since has its own card further down.
-  const off = !connected || board.frames.find((f) => f.id === design.frame)?.url !== design.url;
-  const gone = draft ? undefined : goneWords(board, design);
+  const gone = goneWords(board, design);
+  const off = !connected || !!gone;
   const count = designs.length;
 
   const go = (next: number) => {
@@ -259,9 +257,9 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
   const tight = row - (onSide ? 3 : 2) * touch - 2 * touch + SLOP - (56 + 44) * scale - 17 < 0;
   const tall = { height: Math.max(ROW, Math.ceil(20 * scale) + space(3)) };
   const side = onSide && gone !== "Taken out" ? <Round icon={Grid} label="Open side by side" onPress={onSide} /> : null;
-  const build = <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />;
-  const comment = draft || gone ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />;
-  const copy = draft ? null : <CopyDesign key={design.name} design={design} />;
+  const build = <BuildButton key={design.name} says={buildOf(board, design).says} name={design.name} disabled={off || isDraft(board, design.frame)} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={onSide} />;
+  const comment = gone ? null : <Round icon={Comment} label={commenting ? "Stop commenting" : "Comment"} on={commenting} disabled={off} onPress={() => setCommenting(!commenting)} />;
+  const copy = <CopyDesign key={design.name} design={design} />;
   // One alone has nothing to turn to: its name, and what to do with it.
   const alone = (
     <View style={[s.alone, tall]}>
@@ -307,7 +305,6 @@ export function Designs({ board, designs, screen, set, swipe = false, onSide, dr
             {drawn}
           </ScrollView>
         ) : drawn}
-        {over}
       </Animated.View>
       {swipe ? null : controls}
       {menu ? (
