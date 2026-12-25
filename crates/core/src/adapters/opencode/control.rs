@@ -190,7 +190,7 @@ const RISKY: &str = concat!(
     "git -C * checkout -- *|sh|bash|zsh|sh -s *|bash -s *|npx *|bunx *|bun x *|",
     "uvx *|pnpm dlx *|yarn dlx *|npm exec *|pipx *|uv tool *|npm install*|npm i *|npm add *|pnpm add *|pnpm install *|yarn add *|bun add *|pip install *|",
     "pip3 install *|uv add *|cargo install *|brew install *|gem install *|",
-    "*mcp?*call*|*mcp $*|*brigadier $*|*xargs*brigadier*",
+    "*mcp?*call*|*mcp*$*|*brigadier $*|*brigadier ?$*|*xargs*brigadier*",
 );
 
 /// A summary turn's rules [D92]: the level's, then every tool denied, so OpenCode offers it none
