@@ -35,8 +35,6 @@ export type Session = {
   questions?: PendingQuestion[];
   /** The user messages a rewind can go back to, by command id; Rust decides [D384]. */
   rewind?: string[];
-  /** Where each step of its plan began, by the step's words: its first row's `n`. */
-  steps?: Record<string, number>;
   /** Its Mockups board, whole, as Rust keeps it, or null; a frame's own `board` replaces it. */
   board?: Board | null;
   /** Its tabs on the computer, as Rust lists them for the phone; a frame's own `tabs` replaces them. */
@@ -440,7 +438,6 @@ export function applyThreadFrame(session: Session, frame: Record<string, any>, b
     approvals: frame.approvals ?? session.approvals,
     questions: frame.questions ?? session.questions,
     rewind: frame.rewind ?? session.rewind,
-    steps: frame.steps ?? session.steps,
   };
 }
 

@@ -688,7 +688,7 @@
       opacity: 0.56;
     }
   }
-  /* Stepped at 10 a second: smooth, the plan's small dot alone redrew the glass card under it 120 times a second. */
+  /* Stepped at 10 a second: smooth, one small dot alone redraws the window 120 times a second. */
   --animate-pulse: pulse 2s steps(10, end) infinite;
   @keyframes pulse {
     50% {

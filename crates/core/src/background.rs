@@ -385,9 +385,15 @@ fn wait(tree: &[Proc], grace: Duration) {
     }
 }
 
-/// A session's throwaway files and test instances, its own folder's `tmp`: gone with it.
+/// A session's throwaway files and test instances, its own folder's `tmp`: gone with it. On macOS
+/// `tmp.noindex`, so Spotlight never reads the builds and copies in it; an older session keeps its `tmp`.
 pub fn tmp(dir: &Path) -> PathBuf {
-    dir.join("tmp")
+    let old = dir.join("tmp");
+    if cfg!(target_os = "macos") && !old.exists() {
+        dir.join("tmp.noindex")
+    } else {
+        old
+    }
 }
 
 /// The link to `tmp` its agent's TMPDIR names, for the folder's own path has a space, which builds

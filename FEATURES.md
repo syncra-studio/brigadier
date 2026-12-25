@@ -36,7 +36,7 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
 - Workers and subagents live together in one **Agents** tab with a filterable left rail (`All`,
   `Workers`, `Subagents`) and live view, never in your sidebar. Active workers, subagents, background
   tasks, watches and reviews sit together in the workers strip above the composer; the chat's summary
-  and plan are cards pinned beside it, shown or hidden with the **Summary** button. Archive a session and its
+  is a card pinned beside it, shown or hidden with the **Summary** button. Archive a session and its
   finished workers go with it.
 - Sessions message each other across agents, and search and read past sessions.
 - Each worker's result carries Brigadier's verified record first—how it ended, disk-verified check status

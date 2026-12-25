@@ -1,38 +1,7 @@
 //! What a thread sends: what changed since the last call, or nothing.
 
 use super::Thread;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
-
-/// Where each step of the agent's plan began, by its text, for the Plan card to lead there.
-#[derive(Default, Clone, Serialize, Deserialize)]
-pub(super) struct Steps {
-    /// The `n` of the first row after it was marked under way.
-    pub places: HashMap<String, u64>,
-    #[serde(skip)]
-    changed: bool,
-}
-
-impl Steps {
-    /// The plan written anew, `rows` in the thread so far. A step put back to do starts over; one
-    /// only ever marked done has no known start.
-    pub fn wrote(&mut self, plan: &Value, rows: usize) {
-        let mut was = std::mem::take(&mut self.places);
-        for step in plan.as_array().into_iter().flatten() {
-            let text = step["text"].as_str().unwrap_or("");
-            let place = match step["status"].as_str() {
-                Some("pending") => None,
-                Some("in_progress") => was.remove(text).or(Some(rows as u64 + 1)),
-                _ => was.remove(text),
-            };
-            if let Some(n) = place {
-                self.places.insert(text.into(), n);
-            }
-        }
-        self.changed = true;
-    }
-}
 
 impl Thread {
     /// What changed since the last call: rows and turns to replace by id, and new work.
@@ -54,16 +23,12 @@ impl Thread {
             out["setup"] = self.setup.clone();
         }
         let points_changed = self.send_points(&mut out);
-        let steps_changed = std::mem::take(&mut self.steps.changed);
-        if steps_changed {
-            out["steps"] = json!(self.steps.places);
-        }
         // What waits on the user goes whole whenever it changed, to replace what the view holds.
         if std::mem::take(&mut self.pending_changed) {
             for (k, v) in self.requests().as_object().unwrap() {
                 out[k] = v.clone();
             }
-        } else if quiet && !setup_changed && !points_changed && !steps_changed {
+        } else if quiet && !setup_changed && !points_changed {
             return None;
         }
         Some(out)
@@ -130,7 +95,6 @@ impl Thread {
         self.changed_turns.clear();
         self.sent_work = self.work.len();
         self.pending_changed = false;
-        self.steps.changed = false;
     }
 }
 

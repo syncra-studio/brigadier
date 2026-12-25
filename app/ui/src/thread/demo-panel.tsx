@@ -10,7 +10,6 @@ import { ResultsCard } from "../panel/card-results";
 import { openSources, SourcesCard } from "../panel/card-sources";
 import { useGitWatch } from "../panel/git";
 import { openPr, openReview } from "../panel/open";
-import { Plan } from "../panel/plan";
 import { useSource } from "../panel/source/view";
 import { EmptyState } from "../components/empty-state";
 import { useRow } from "../daemon-hooks";
@@ -108,16 +107,6 @@ function Prs({ id, state }: Shown) {
   );
 }
 
-const steps = (...all: string[]) => ["Read the station list", "Draw the chart", "Check it on a phone", "Write the page"].map((text, at) => ({ text, status: all[at] ?? "pending" }));
-const PLANS: Record<string, [label: string, plan: ReturnType<typeof steps>, working: boolean]> = {
-  working: ["Working", steps("completed", "in_progress"), true],
-  stopped: ["Stopped", steps("completed", "in_progress"), false],
-  failed: ["One didn’t work", steps("completed", "failed", "in_progress"), true],
-  done: ["Done", steps("completed", "completed", "cancelled", "completed"), false],
-  one: ["One step", steps("in_progress").slice(0, 1), true],
-};
-const Steps = ({ id, state }: Shown) => <Plan owner={id} plan={PLANS[state]![1]} working={PLANS[state]![2]} places={undefined} surface={SURFACE} onJump={() => {}} />;
-
 const job = (n: number, label: string, port: number) => ({ pid: 5000 + n, start_us: (NOW - n * HOUR) * 1000, label, ports: [port], apps: [] });
 const RAN: Partial<Row> = { background: [job(1, "pnpm dev", 5173), job(2, "make preview", 8080)], background_ran: true } as Partial<Row>;
 /** Everything else a chat ran, made and read, from the open chat as the app reads it. */
@@ -151,7 +140,6 @@ export const summary: Group = {
     entry("Changes", "In every chat of a project with files under git. The row opens the review, which isn’t on this page.", CHECKOUTS, Changes),
     entry("Changes in several projects", "In a chat on a folder that holds several projects, once it has touched one.", null, Repos),
     entry("Pull requests", "Once the chat has a pull request. Merged ones fold away under Merged PRs.", PRS, Prs),
-    entry("The agent’s steps", "Once the agent writes itself a list of several steps. Press it to see them all; it shrinks to one line when done.", PLANS, Steps),
     entry("What it ran, made and read", "Each part comes with its first helper, running app, result, link or file. With none of them the chat says so.", { full: ["Everything"], reply: ["Sources of one answer"], empty: ["Nothing yet"] }, Rest, (state) => (state === "empty" ? {} : RAN)),
   ],
 };

@@ -4,8 +4,8 @@ import { lazy, useEffect, useRef, useState, useSyncExternalStore, type ReactNode
 import { SessionOfThread } from "../accounts/limit";
 import { ApprovalCard, type PendingApproval } from "../components/composer/approval";
 import { type PendingQuestion, QuestionCard } from "../components/composer/question";
+import { EmptyState } from "../components/empty-state";
 import { WorkingLine } from "../components/thread/work";
-import { Plan } from "../panel/plan";
 import { SummaryPane, SURFACE, useCardToggle } from "../shell/summary-pane";
 import type { Board } from "../../../shared/mockup";
 import { setBoard } from "../mockup/board";
@@ -45,14 +45,6 @@ const SAMPLES: Source = (() => {
 
 const SAMPLE_SESSION = { id: "samples", offline: true };
 
-/** A plan under way, for its card. */
-const PLAN = [
-  { text: "Read the tide tables", status: "completed" },
-  { text: "Check every high and low tide against the station's own predictions", status: "in_progress" },
-  { text: "Draw the chart", status: "pending" },
-  { text: "Write the report", status: "pending" },
-  { text: "Make the page", status: "pending" },
-];
 // Its designs, one of them being changed for a while. The samples are in no session.
 const { board } = files["../../../shared/samples/board.json"] as unknown as { board: Board };
 setBoard("", { ...board, stage: { ...board.stage!, at: Date.now() - 72_000 } });
@@ -155,7 +147,7 @@ function ThreadDemo() {
         <Toggle onClick={() => thread.current && fling(thread.current)}>Fling</Toggle>
         <div className="app-drag h-full flex-1" />
       </header>
-      <SummaryPane owner="samples" card={samples ? <Plan owner="samples" plan={PLAN} working places={undefined} surface={SURFACE} onJump={() => {}} /> : null}>
+      <SummaryPane owner="samples" card={samples ? <div className={SURFACE}><EmptyState variant="centered" title="Nothing here yet" detail="What this chat changes, runs and makes shows here" /></div> : null}>
         <div className="relative min-h-0 flex-1">
           <SessionOfThread value={samples ? SAMPLE_SESSION : null}>
             <Thread key={samples ? "samples" : shown?.key} source={source} ref={thread} footer={samples ? <SampleCards /> : running && store ? <Working store={store} /> : null} />

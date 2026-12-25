@@ -12,7 +12,7 @@ import { useSide } from "./right-panel";
 import { CHAT, HOME, tabsOf, useTabs } from "./tab-store";
 
 /*
- * Where the summary card and the plan's under it sit [D132–D137]: pinned at the thread pane's top end, 8 from its edges.
+ * Where the summary card sits [D132–D137]: pinned at the thread pane's top end, 8 from its edges.
  * Where the pane has room beside the thread's column it sits there; with less, the column moves aside for it, keeping
  * its width; below a 1096 pane it opens over the thread only when asked, and a click outside closes it.
  */
@@ -90,7 +90,6 @@ function setCard(owner: string, change: Partial<Card>) {
   cards.set(owner, { ...cardOf(owner), ...change });
   for (const listener of listeners) listener();
 }
-export const closeFloating = (owner: string) => cardOf(owner).floating && setCard(owner, { floating: false });
 const useCard = (owner: string) => useSyncExternalStore(subscribe, () => cardOf(owner));
 const visible = (card: Card) => (card.layout === "float" ? card.floating : card.pinned);
 

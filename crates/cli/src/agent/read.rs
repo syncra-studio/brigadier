@@ -253,7 +253,7 @@ fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
         return Ok(json!({"ok": true, "text": note, "note": note}));
     }
     let (dir, name) = (
-        core::session_dir(data, me).join("tmp"),
+        core::background::tmp(&core::session_dir(data, me)),
         format!("note-{id}.txt"),
     );
     let path = dir.join(&name);
@@ -318,7 +318,7 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
             "{id}#{at} is no message, step, summary or decision: `brigadier search` gives those."
         ));
     }
-    let dir = core::session_dir(data, me).join("tmp");
+    let dir = core::background::tmp(&core::session_dir(data, me));
     let name = format!("read-{id}-{at}.txt");
     let path = dir.join(&name);
     let wrote = create(&dir, &name).and_then(|mut file| file.write_all(out.as_bytes()));
