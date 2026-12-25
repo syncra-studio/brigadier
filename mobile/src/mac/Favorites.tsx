@@ -222,15 +222,12 @@ function Tile({ id, place, slot, count, wide, onMove, onDrop, onHold }: { id: st
     [id, wide, onMove, onDrop, onHold, lift],
   );
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }, { scale: withSpring(held.value ? 1.1 : 1, SPRING) }], zIndex: held.value ? 1 : 0 }));
-  const step = (to: number) => (onMove(id, to), requestAnimationFrame(onDrop));
   return (
     <GestureDetector gesture={gesture}>
       <Reanimated.View style={[st.slot, { width: wide }, style]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={place.label}
-          accessibilityActions={[...(slot > 0 ? [{ name: "earlier", label: "Move earlier" }] : []), ...(slot < count - 1 ? [{ name: "later", label: "Move later" }] : []), { name: "remove", label: PIN_WORDS.unpin }]}
-          onAccessibilityAction={({ nativeEvent: { actionName } }) => (actionName === "remove" ? onHold(id) : step(slot + (actionName === "later" ? 1 : -1)))}
           onPressIn={() => (lifted.current = false)}
           onPress={() => lifted.current || (haptic.soft(), place.open())}
           style={st.tile}
@@ -241,7 +238,7 @@ function Tile({ id, place, slot, count, wide, onMove, onDrop, onHold }: { id: st
                 {place.icon}
                 {place.row && ["working", "needs", "amber"].includes(place.row.mark ?? "") ? <View style={st.mark}><SidebarMark row={place.row} label="" /></View> : null}
               </View>
-              {/* Fixed under Larger Text, as the dock's below; the tile keeps its spoken name. */}
+              {/* Fixed under Larger Text, as the dock's below. */}
               <Text style={st.label} numberOfLines={1} maxFontSizeMultiplier={1}>{place.label}</Text>
             </>
           )}

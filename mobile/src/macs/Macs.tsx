@@ -80,7 +80,7 @@ export function RelayUse({ macs, status, onUnlimited }: { macs: Mac[]; status: R
         {usage && on ? <View style={[st.row, st.info]}>
           <Text style={[st.rowLine, st.grow, (usage.paused !== null || nearly(usage)) && st.warning]}>{usage.paused !== null ? pausedLine(usage.paused === "budget" ? 0 : usage.until, on.name) : usage.ceiling > 0 && !usage.paid ? `${mb(usage.used)} of ${mb(usage.ceiling)} MB` : used(usage)}</Text>
           {usage.ceiling > 0 && (
-            <View accessibilityLabel="Used this month" accessibilityValue={{ min: 0, max: 100, now: Math.round(share) }} style={st.bar}>
+            <View accessibilityLabel="Used this month" style={st.bar}>
               <View style={[st.fill, { width: `${share}%` }, (usage.paused !== null || share >= 80) && st.fillWarning]} />
             </View>
           )}

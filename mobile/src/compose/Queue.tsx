@@ -102,7 +102,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
             <FadeIn key={item.id}>
               <View style={[st.row, item.note === "handed" && { opacity: opacity.disabled }]}>
                 <View style={st.glyph}>{item.shell ? <View accessible accessibilityLabel="Shell command"><Terminal width={15} height={15} color={color.queueGlyph} /></View> : <QueueGlyph width={15} height={15} color={color.queueGlyph} />}</View>
-                <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 15 }, whole && { paddingVertical: 8 }]} numberOfLines={whole ? undefined : 1} accessibilityRole="button" accessibilityHint={QUEUE_WORDS.read} accessibilityState={{ expanded: whole }} onPress={() => setRead(whole ? null : item.id)}>
+                <Text style={[st.words, item.shell && { fontFamily: mono, fontSize: 15 }, whole && { paddingVertical: 8 }]} numberOfLines={whole ? undefined : 1} accessibilityRole="button" accessibilityState={{ expanded: whole }} onPress={() => setRead(whole ? null : item.id)}>
                   {words ? (
                     <>
                       {words}

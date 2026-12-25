@@ -427,7 +427,6 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={tip}
-      accessibilityHint={steers ? "Hold to steer it into the running turn" : undefined}
       accessibilityState={{ disabled: off }}
       disabled={off}
       onPress={press}

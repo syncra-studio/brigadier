@@ -146,7 +146,6 @@ export const ThreadImage = memo(function ThreadImage({
       <Pressable
         accessibilityRole={still ? "image" : "imagebutton"}
         accessibilityLabel={picture.label}
-        accessibilityHint={still ? "Hold for Copy, Save and Share" : "Opens full screen; hold for Copy, Save and Share"}
         onPress={still ? undefined : () => setOpen(true)}
         onLongPress={() => offer(uri)}
         style={[sized as object, { overflow: "hidden" }]}

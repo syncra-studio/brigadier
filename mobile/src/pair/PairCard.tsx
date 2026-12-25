@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 import * as Haptics from "expo-haptics";
 import Reanimated, { FadeIn, FadeInDown, FadeOutDown } from "react-native-reanimated";
-import { AccessibilityInfo, ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { checkWords } from "../../../app/shared/words";
 import { Globe, Warning, X } from "../../../app/ui/src/icons";
 import type { Mac } from "../../modules/link";
@@ -66,7 +66,6 @@ function Connected({ mac, onDone }: { mac: Mac; onDone: () => void }) {
   const line = `${mac.name} is on this iPhone. From now on Brigadier finds it by itself.`;
   useEffect(() => {
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    AccessibilityInfo.announceForAccessibility(`Connected. ${line}`);
     // 1.5 s held after the check; the away-from-home note gets time to be read.
     const done = setTimeout(onDone, mac.relay ? 2200 : 3700);
     return () => clearTimeout(done);

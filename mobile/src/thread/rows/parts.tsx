@@ -128,7 +128,7 @@ function Tip({ tip, shown, onPress }: { tip: string; shown: boolean; onPress: ()
  * A line across the thread between two hairlines, the desktop's ThreadLine (or InlineStatus, `inline`): its icon held to
  * the first line, the words, an ⓘ showing the rest under it; `live` shimmers.
  */
-export function Divider({ icon, children, tip, live = false, inline = false, after, iconGap = space(2), label }: { icon?: IconType; children: ReactNode; tip?: string | null; live?: boolean; inline?: boolean; after?: ReactNode; /** After the icon: a ThreadLine's 8, a compaction's 12, a switch's 6. */ iconGap?: number; /** What VoiceOver reads where the words hold a logo. */ label?: string }) {
+export function Divider({ icon, children, tip, live = false, inline = false, after, iconGap = space(2), label }: { icon?: IconType; children: ReactNode; tip?: string | null; live?: boolean; inline?: boolean; after?: ReactNode; /** After the icon: a ThreadLine's 8, a compaction's 12, a switch's 6. */ iconGap?: number; /** The words in full, where they hold a logo. */ label?: string }) {
   const [shown, setShown] = useState(false);
   return (
     <View>

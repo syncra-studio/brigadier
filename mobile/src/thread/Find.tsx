@@ -279,10 +279,10 @@ export function FindField({ placeholder, label, previous, next, count, busy, not
             submitBehavior="submit"
             onSubmitEditing={() => onStep(1)}
           />
-          {note ? <Text accessibilityLiveRegion="polite" style={st.note} numberOfLines={1}>{note}</Text> : null}
+          {note ? <Text style={st.note} numberOfLines={1}>{note}</Text> : null}
         </View>
         {busy ? <Spinning accessibilityLabel={busy} /> : null}
-        {count !== null && <Text accessibilityLiveRegion="polite" style={st.count} numberOfLines={1}>{count}</Text>}
+        {count !== null && <Text style={st.count} numberOfLines={1}>{count}</Text>}
         <Pressable accessibilityRole="button" accessibilityLabel={previous} disabled={none} onPress={() => onStep(-1)} hitSlop={4} style={st.icon}>
           <ChevronLeft width={17} height={17} color={none ? color.placeholder : color.foreground} />
         </Pressable>

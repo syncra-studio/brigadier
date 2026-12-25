@@ -173,7 +173,7 @@ export const Remove = ({ label, onPress, image }: { label: string; onPress: () =
 /** A card in the tiles row: an icon in its box, a title over a second line, and its ✕ where it has one. */
 export function Card({ icon, title, detail, label = detail, invalid, wide, onPress, children }: { icon: React.ReactNode; title: string; detail: React.ReactNode; label?: React.ReactNode; invalid?: boolean; /** As wide as its words, up to a point. */ wide?: boolean; /** Opens it, as the desktop's attachment tab. */ onPress?: () => void; children?: React.ReactNode }) {
   return (
-    // Read as one, but for a card with its ✕, which VoiceOver must reach on its own.
+    // One element, but for a card with its ✕, a button of its own.
     <Pressable disabled={!onPress} onPress={onPress} accessibilityRole={onPress ? "button" : undefined} accessible={!children} accessibilityLabel={`${title}, ${label}`} style={[st.fileCard, wide && st.wideCard, invalid && { borderColor: color.invalid }]}>
       <View style={st.iconBox}>{icon}</View>
       <View style={wide ? { flexShrink: 1, minWidth: 0 } : { flex: 1, minWidth: 0 }}>
