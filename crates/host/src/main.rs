@@ -139,7 +139,8 @@ fn main() -> io::Result<()> {
                 }
                 let now = stamp(&watch_exe);
                 if now.is_none() || now == born {
-                    busy = false;
+                    // Gone for a moment, mid-update: looked at each second till it's back.
+                    busy = now.is_none();
                     continue;
                 }
                 // Spawns wait on this guard, so nothing can start (or inherit the lock) from here on.

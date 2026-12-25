@@ -344,17 +344,7 @@ impl Thread {
     pub(super) fn worked(&self, t: &Value) -> bool {
         let limit =
             |r: &Value| r["turnId"] == t["id"] && kind(r) == "switch" && r["reason"] != "picked";
-        if t["status"] == "done" {
-            return true;
-        }
-        if t["status"] != "failed" {
-            return false;
-        }
-        let from = t["id"]
-            .as_str()
-            .and_then(|id| self.first_rows.get(id).copied())
-            .unwrap_or(0);
-        self.items.range(from..self.items.len()).any(limit)
+        t["status"] == "done" || t["status"] == "failed" && self.items.iter().any(limit)
     }
 
     /// A row hidden for itself: showing its quiet turn whole never shows it.

@@ -22,13 +22,10 @@ struct ConfigSnapshot {
 }
 
 static CONFIG_CACHE: Mutex<Option<HashMap<PathBuf, ConfigSnapshot>>> = Mutex::new(None);
-/// Local HEAD, repo config, worktree config, common config and global gitconfig are all stamped,
-/// so the TTL only guards less common system/included config edits without expiring on the 30 s PR poll.
-const REMOTE_TTL: Duration = Duration::from_secs(300);
+const REMOTE_TTL: Duration = Duration::from_secs(30);
 
-/// Local HEAD and config file stamps (including a worktree's common config and global gitconfig)
-/// so branch switches, detached HEAD transitions (`includeIf.onbranch`), and config edits invalidate
-/// the cache immediately.
+/// Local HEAD and config file stamps (including a worktree's common config) so branch switches,
+/// detached HEAD transitions (`includeIf.onbranch`), and local config edits invalidate the cache.
 fn config_stamp(checkout: &Checkout) -> String {
     let stamp_of =
         |p: PathBuf| fs::metadata(p).map_or_else(|_| "-".into(), |m| crate::os::stamp(&m));
@@ -45,14 +42,7 @@ fn config_stamp(checkout: &Checkout) -> String {
         .map(|s| checkout.git_dir.join(s.trim()).join("config"))
         .map(stamp_of)
         .unwrap_or_default();
-    let home = crate::adapters::home_path("");
-    let global = stamp_of(home.join(".gitconfig"));
-    let xdg = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"))
-        .join("git/config");
-    let xdg_stamp = stamp_of(xdg);
-    format!("{head}|{own}|{wt}|{common}|{global}|{xdg_stamp}")
+    format!("{head}|{own}|{wt}|{common}")
 }
 
 fn load_config(checkout: &Checkout) -> io::Result<ConfigSnapshot> {

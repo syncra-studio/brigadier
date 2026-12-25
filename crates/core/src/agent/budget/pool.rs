@@ -22,23 +22,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(500);
-/// Slower idle cadence when every token is free in the FIFO, no build waits and no check is queued:
-/// a starting `rustc` takes a token straight from the FIFO without waiting for this thread.
-const IDLE_TICK: Duration = Duration::from_secs(2);
 const CPU_SAMPLE: Duration = Duration::from_secs(1);
 /// Grace before reissuing a token missing with no live wrappers (avoids racing a brand-new
 /// wrapper between its FIFO read and `t<idx>` lock).
 const IDLE_LEAK_GRACE: Duration = Duration::from_secs(1);
 /// Safety net for a codegen token leaked by a killed rustc while another build keeps running.
 const CODEGEN_LEAK_GRACE: Duration = Duration::from_secs(60);
-
-static SLEEP_LOCK: Mutex<()> = Mutex::new(());
-static SLEEP_WAKE: Condvar = Condvar::new();
-
-pub(super) fn wake() {
-    let _g = SLEEP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    SLEEP_WAKE.notify_all();
-}
 
 pub(super) fn spawn(stop: &'static AtomicBool) {
     let _ = thread::Builder::new()
@@ -51,16 +40,25 @@ fn run(stop: &'static AtomicBool) {
         match Pool::try_open() {
             Ok(Some(mut pool)) => {
                 while !stop.load(Ordering::Relaxed) {
-                    let Some(idle) = pool.tick() else {
+                    if !pool.tick() {
                         break;
-                    };
-                    sleep_until(stop, if idle { IDLE_TICK } else { TICK });
+                    }
+                    sleep_until(stop, TICK);
                 }
             }
             Ok(None) => sleep_until(stop, Duration::from_secs(1)),
             Err(_) => sleep_until(stop, Duration::from_secs(2)),
         }
     }
+}
+
+static SLEEP_LOCK: Mutex<()> = Mutex::new(());
+static SLEEP_WAKE: Condvar = Condvar::new();
+
+/// Ends the pool thread's sleep, so a stopping daemon needn't be polled for.
+pub(super) fn wake() {
+    let _g = SLEEP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    SLEEP_WAKE.notify_all();
 }
 
 fn sleep_until(stop: &AtomicBool, dur: Duration) {
@@ -71,13 +69,9 @@ fn sleep_until(stop: &AtomicBool, dur: Duration) {
         if left.is_zero() {
             break;
         }
-        let (guard, wait) = SLEEP_WAKE
-            .wait_timeout(g, left)
-            .unwrap_or_else(|e| e.into_inner());
-        g = guard;
-        if wait.timed_out() {
-            break;
-        }
+        g = (SLEEP_WAKE.wait_timeout(g, left))
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
     }
 }
 
@@ -202,11 +196,9 @@ impl Pool {
         }
     }
 
-    /// Returns `None` if the pool lock/fifo must be reopened, `Some(true)` when completely idle
-    /// (every token is in the FIFO, no waiters, no queued checks), or `Some(false)` when active.
-    fn tick(&mut self) -> Option<bool> {
+    fn tick(&mut self) -> bool {
         if !same_file(&self.lock, &self.dir.join("pool.lock")) {
-            return None;
+            return false;
         }
         let fifo_path = self.dir.join("fifo");
         if !same_file(&self.fifo, &fifo_path) {
@@ -214,25 +206,13 @@ impl Pool {
                 Ok((f, created)) => {
                     self.fifo = f;
                     self.initial_fill(created);
-                    return Some(false);
+                    return true;
                 }
-                Err(_) => return None,
+                Err(_) => return false,
             }
         }
         let waiters = count_waiters(&self.dir, true);
         let queued = queue::waiting() > 0;
-        // Fast path when idle: if no tokens are held back or missing and `FIONREAD` confirms all
-        // `total` bytes are sitting in the FIFO untouched, avoid draining and rewriting the pipe.
-        if waiters == 0
-            && !queued
-            && self.held_back.is_empty()
-            && !self.unseen_since.iter().any(Option::is_some)
-            && fifo_bytes(&self.fifo) == Some(self.total)
-        {
-            self.reset_idle();
-            self.write_state(0, 0);
-            return Some(true);
-        }
         let mut in_fifo = drain_fifo(&self.fifo, self.total);
         let mut daemon_held = [false; MAX_TOKENS];
         for &idx in &self.held_back {
@@ -246,7 +226,7 @@ impl Pool {
             .count();
         if accounted == self.total && waiters == 0 {
             self.finish_idle(&mut in_fifo, queued);
-            return Some(!queued);
+            return true;
         }
         let now = Instant::now();
         let mut wrapper_locked = 0usize;
@@ -288,7 +268,7 @@ impl Pool {
             wrapper_locked > 0 || waiters > 0 || self.unseen_since.iter().any(Option::is_some);
         if !still_active {
             self.finish_idle(&mut in_fifo, queued);
-            return Some(!queued);
+            return true;
         }
         while self.held_back.len() > self.want_hold {
             if let Some(idx) = self.held_back.pop() {
@@ -306,7 +286,7 @@ impl Pool {
         let free = in_fifo[..self.total].iter().filter(|&&x| x).count();
         self.write_state(self.total.saturating_sub(free), waiters);
         self.sample();
-        Some(false)
+        true
     }
 
     fn write_state(&mut self, out: usize, waiting: usize) {
@@ -401,12 +381,6 @@ fn ensure_fifo(path: &Path) -> io::Result<(File, bool)> {
     }
     let file = open_fifo(path).ok_or_else(|| io::Error::other("could not open budget fifo"))?;
     Ok((file, created))
-}
-
-fn fifo_bytes(fifo: &File) -> Option<usize> {
-    let mut avail: libc::c_int = 0;
-    let rc = unsafe { libc::ioctl(fifo.as_raw_fd(), libc::FIONREAD, &mut avail) };
-    (rc == 0 && avail >= 0).then_some(avail as usize)
 }
 
 fn drain_fifo(fifo: &File, total: usize) -> [bool; MAX_TOKENS] {

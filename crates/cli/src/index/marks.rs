@@ -12,7 +12,7 @@ type FileStamp = Option<(SystemTime, u64)>;
 /// claimed repository's `prs.json`.
 #[derive(Default, Clone, PartialEq, Eq)]
 pub(super) struct Stamp {
-    pub(super) dir: Option<SystemTime>,
+    dir: Option<SystemTime>,
     prs: FileStamp,
     pr_seen: FileStamp,
     claims: Vec<(String, FileStamp)>,
@@ -40,17 +40,24 @@ impl Stamp {
         }
     }
 
-    pub(super) fn fast_same(&self, dir: &Path, rest_len: u64) -> bool {
-        let dir_mtime = fs::metadata(dir).and_then(|m| m.modified()).ok();
-        let log_len = fs::metadata(dir.join("log")).map(|m| m.len()).unwrap_or(0);
-        dir_mtime == self.dir && log_len == rest_len
-    }
-
     pub(super) fn touched(&self) -> u64 {
         self.dir
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as u64)
     }
+}
+
+/// Whether archived session `e`, at rest, hasn't moved since its row was worked out, by four reads
+/// in place of them all: asked between full passes, which alone see a claimed repository's PRs.
+pub(super) fn still(e: &super::Entry, dir: &Path) -> bool {
+    let time = |p: &str| fs::metadata(dir.join(p)).and_then(|m| m.modified()).ok();
+    let Some((len, stamp, peers, results)) = e.rest.as_ref().filter(|_| e.archived_settled) else {
+        return false;
+    };
+    time("") == stamp.dir
+        && fs::metadata(dir.join("log")).map_or(0, |m| m.len()) == *len
+        && time("peers/in") == *peers
+        && time("results") == *results
 }
 
 /// Marks published by creating or renaming entries in the session folder.

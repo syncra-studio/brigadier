@@ -18,7 +18,11 @@ pub(super) fn clear(wid: &str) {
     if let Some(seen) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         seen.remove(wid);
     }
-    if let Some(retry) = RETRY_AFTER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+    if let Some(retry) = RETRY_AFTER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
         retry.remove(wid);
     }
 }
@@ -44,10 +48,18 @@ pub(super) fn claim(wid: &str, at: &Value) -> bool {
 }
 
 /// Records the outcome of `write_ended` for `wid` at snapshot `at`.
-pub(super) fn finish(wid: &str, at: Value, outcome: Result<io::Result<bool>, Box<dyn std::any::Any + Send>>) {
+pub(super) fn finish(
+    wid: &str,
+    at: Value,
+    outcome: Result<io::Result<bool>, Box<dyn std::any::Any + Send>>,
+) {
     match outcome {
         Ok(Ok(false)) => {
-            if let Some(r) = RETRY_AFTER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            if let Some(r) = RETRY_AFTER
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+            {
                 r.remove(wid);
             }
         }

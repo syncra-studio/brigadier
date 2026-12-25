@@ -11,7 +11,7 @@ use crate::projects::{From, Project, account};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex};
 use std::{env, fs, io, thread};
 
@@ -194,10 +194,16 @@ fn sees(repos: &[&Repo], logins: &[String]) -> Vec<Option<bool>> {
                     let Some(&(li, ri)) = jobs.get(i) else {
                         break;
                     };
-                    if failed[li].load(Ordering::Relaxed) { continue; }
-                    let Some(gh) = ghs[li].as_ref() else { continue; };
+                    if failed[li].load(Ordering::Relaxed) {
+                        continue;
+                    }
+                    let Some(gh) = ghs[li].as_ref() else {
+                        continue;
+                    };
                     let res = reads(gh, repos[ri]);
-                    if res == Some(false) { failed[li].store(true, Ordering::Relaxed); }
+                    if res == Some(false) {
+                        failed[li].store(true, Ordering::Relaxed);
+                    }
                     answers.lock().unwrap_or_else(|e| e.into_inner())[li][ri] = res;
                 }
             });
@@ -219,12 +225,8 @@ fn sees(repos: &[&Repo], logins: &[String]) -> Vec<Option<bool>> {
 
 /// GitHub facts for Project settings, also saved so they show at once after a restart.
 static SEEN: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
-static SEEN_STAMP: AtomicU64 = AtomicU64::new(0);
 static PROBING: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
 static PROBED: Condvar = Condvar::new();
-
-/// Bumped whenever cached project GitHub facts change so list publication can skip unchanged rebuilds.
-pub fn stamp() -> u64 { SEEN_STAMP.load(Ordering::Acquire) }
 
 fn kept_path(data: &Path, id: &str) -> PathBuf {
     crate::projects::dir(data, id).join("github.json")
@@ -256,8 +258,9 @@ fn keep(data: &Path, p: &Project, facts: &Value) -> io::Result<()> {
     let path = kept_path(data, &p.id);
     fs::create_dir_all(crate::projects::dir(data, &p.id))?;
     crate::write_atomic(&path, facts.to_string().as_bytes())?;
-    SEEN.lock().unwrap_or_else(|e| e.into_inner()).insert(p.id.clone(), facts.clone());
-    SEEN_STAMP.fetch_add(1, Ordering::Release);
+    SEEN.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(p.id.clone(), facts.clone());
     Ok(())
 }
 

@@ -74,11 +74,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
         .filter_map(|r| r["finished"].as_u64())
         .max()
         .unwrap_or(0);
-    let running_len = RUNNING
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map_or(0, HashSet::len);
+    let running_len = RUNNING.lock().unwrap().as_ref().map_or(0, HashSet::len);
     let pass_key = PassKey {
         data: data.to_path_buf(),
         files: [

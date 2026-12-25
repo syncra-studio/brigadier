@@ -176,13 +176,7 @@ pub(crate) use brigadier_core::handoff::settled;
 /// Moves a parent's results on: a sent one settles by the parent's log, then the written ones are
 /// sent as one message, under the oldest's id. A parent with none left open leaves the set.
 /// Returns how long `deliver` may skip re-checking while inputs stay unchanged (zero if work moved).
-fn settle(
-    data: &Path,
-    pid: &str,
-    state: &str,
-    finished: u64,
-    defer: bool,
-) -> io::Result<Duration> {
+fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io::Result<Duration> {
     let mut results = all(data, pid);
     // A stopped worker's result goes once a turn of the parent's ends after it [D314].
     let due = |r: &Res| r.state == "held" && !r.ended && r.at < finished;
@@ -334,10 +328,6 @@ fn settle(
         r.state = "sent".into();
         write_json(&path, &r)?;
         return Ok(Duration::ZERO);
-    }
-    // A parent the user stopped (or paused) isn't woken: skip host ping and process scan.
-    if fold::resumable(&locked_fold, state) {
-        return Ok(Duration::from_secs(5));
     }
     let spec = core::load(data, pid)?;
     if unsent::waits(&spec, &locked_fold, &r) {

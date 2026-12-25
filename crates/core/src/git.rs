@@ -198,7 +198,10 @@ pub fn at(data: &Path, folder: &Path) -> io::Result<Checkout> {
                 if map.len() >= 512 {
                     map.clear();
                 }
-                map.insert((data.to_path_buf(), folder.to_path_buf()), (stamp, checkout.clone()));
+                map.insert(
+                    (data.to_path_buf(), folder.to_path_buf()),
+                    (stamp, checkout.clone()),
+                );
             }
             Ok(checkout)
         }
