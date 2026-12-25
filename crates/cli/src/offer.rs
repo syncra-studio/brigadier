@@ -25,7 +25,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// A lead's `brigadier browser` verbs that drive a page rather than look at it [D22].
-const DRIVES: [&str; 5] = ["click", "type", "press", "hover", "eval"];
+const DRIVES: [&str; 9] = [
+    "click", "type", "select", "press", "hover", "drag", "upload", "run", "eval",
+];
 
 /// An agent's `brigadier browser|sim …`.
 pub fn run(
