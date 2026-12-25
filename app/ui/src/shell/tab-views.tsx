@@ -66,7 +66,7 @@ function useInProject(owner: string): boolean {
  * The page under the tab bar: the chat, which stays as it was (scrolled, its draft typed) under the open tabs, each
  * keeping its place too, with only the one in front showing: the main card. Beside it, the side's cards.
  */
-/** Claims the session's mounted chat body into a floating host (the Mockups minichat) and returns a release callback. */
+/** Claims the session's mounted chat body into a floating host (the Mockups minichat, or the one over a web page) and returns a release callback. */
 export const ChatHost = createContext<((surface: HTMLElement) => () => void) | null>(null);
 
 export function TabbedMain({ owner, archived, children }: { owner: string; archived: boolean; children: ReactNode }) {

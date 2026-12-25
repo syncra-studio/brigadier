@@ -1,10 +1,17 @@
 import type { Chip } from "../components/composer/draft";
 import { showToast } from "../components/toast";
+import { pageQuoteChip } from "../../../shared/chips";
+import { store } from "../../../shared/store";
 import { HOME_DRAFT } from "../session/draft";
-import { putBack } from "../session/side";
-import { driveTab, selectTab, tabsOf, ungroupTabs, userTab } from "../shell/tab-store";
+import { unfoldMinichat } from "../session/minichat-place";
+import { putBack, putChip } from "../session/side";
+import { CHAT, driveTab, HOME, selectTab, tabsOf, ungroupTabs, userTab } from "../shell/tab-store";
+import { pressShortcut } from "../shortcuts";
+import { agentShown } from "./hands";
 import { browserPage } from "./pages";
 import { handBack, isPaused } from "./pause";
+import { peek } from "./peek";
+import { chatOf } from "./pick";
 import { takenBack } from "./agent";
 
 /**
@@ -41,6 +48,38 @@ export function giveTabToChat(owner: string, id: string): void {
 function tabChip(id: string, url: string): Chip {
   const shown = url.replace(/^[a-z]+:\/\//i, "").replace(/\/$/, "").slice(0, 80);
   return { kind: "mention", id, type: "tab", label: shown };
+}
+
+/** The sessions whose chat is open over their pages, and the one whose composer takes the keyboard once it shows there. */
+export const pageChats = store<ReadonlySet<string>>(new Set());
+export const pageChatFocus = store<string | null>(null);
+
+export function openPageChat(session: string): void {
+  unfoldMinichat();
+  pageChatFocus.set(session);
+  pageChats.set(new Set(pageChats.get()).add(session));
+}
+
+export function closePageChat(session: string): void {
+  pageChatFocus.set(null);
+  pageChats.set(new Set([...pageChats.get()].filter((each) => each !== session)));
+}
+
+/** "Ask Brigadier", in a page's menu: the words selected there go into the chat, which opens over the page, for the user to ask about. */
+export async function askPage(id: string, text: string): Promise<void> {
+  const session = chatOf(id);
+  if (!session) return void showToast("There is no chat open to add it to.", { tone: "error" });
+  // Peek's page becomes a tab first: the chat opens over a tab's page, and the agent finds it there.
+  if (peek.get()?.id === id) pressShortcut("peek-tab");
+  const shown = await agentShown(id, browserPage(id)?.url ?? "", browserPage(id)?.title);
+  const chip = pageQuoteChip(text, { tab: id, ...shown });
+  if (session === HOME) {
+    putBack(HOME_DRAFT, "", true, { parts: [chip, " "], attachmentIds: [] });
+    selectTab(HOME, CHAT);
+    return;
+  }
+  openPageChat(session);
+  putChip(session, chip);
 }
 
 /** Each tab a sent message's chips name goes to the session's agent, as the menu's Give does. */

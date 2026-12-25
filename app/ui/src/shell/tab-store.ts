@@ -312,9 +312,9 @@ export function setTabScope(owner: string, id: string, scope: string): void {
   act(owner, { args: ["scope", id, scope], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, scope } : tab)) }) });
 }
 
-/** A browser tab follows its page, so it opens there again after a restart. */
-export function setTabUrl(owner: string, id: string, url: string): void {
-  act(owner, { args: ["url", id, url], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (tab.id === id && tab.kind === "browser" ? { ...tab, target: url } : tab)) }) });
+/** A browser tab follows its page, so it opens there again after a restart; Rust keeps its title for the `@` menu. */
+export function setTabUrl(owner: string, id: string, url: string, title?: string): void {
+  act(owner, { args: ["url", id, url, ...(title ? [title] : [])], change: (now) => ({ ...now, tabs: now.tabs.map((tab) => (tab.id === id && tab.kind === "browser" ? { ...tab, target: url } : tab)) }) });
 }
 
 /** A browser or New tab's profile, which its page opens on from then on (crates/cli/src/tabs.rs's `profile`) [D515]. */

@@ -8,6 +8,7 @@ import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage,
 import { agentShields } from "./overlay";
 import { devToolsOpen, isPaused } from "./pause";
 import { togglePick } from "./pick";
+import { askPage } from "./give";
 import { pinTab } from "./profiles";
 import { isScreenWatched } from "./screen";
 import { forgetSignIn } from "./sign-in";
@@ -187,6 +188,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       else if (event.type === "action") {
         if (event.action === "inspect") changeDev(id, { devtools: true });
         else if (event.action === "pick") togglePick(id);
+        else if (event.text) void askPage(id, event.text);
       }
       else if (event.type === "console" && !pages.get(id)?.error) update(id, { error: event.message });
     }, canvas);

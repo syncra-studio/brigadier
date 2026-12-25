@@ -5,7 +5,7 @@ import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
 import { canTabBack, canTabForward, stepTabHistory, useHistory } from "../shell/history";
 import { Path, PathBar } from "../shell/path-bar";
-import { selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
+import { HOME, selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
 import { browserAddress, shownAddress } from "./address";
 import { closeFind, findInPage, findState, openFind, useBrowserFind } from "./find";
 import { followLayout } from "./follow";
@@ -24,6 +24,7 @@ import { BrowserOptions } from "./options";
 import { PeekProfileButton, ProfileButton } from "./profile-button";
 import { AddressLinks, AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing } from "./toolbar-parts";
 import { BrowserDevFrame } from "./devtools";
+import { PageChat } from "./page-chat";
 import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
 import { BrowserDeviceBar } from "./device-sizes";
@@ -158,6 +159,13 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     followed.current = saveUrl;
     setTabUrl(owner, id, saveUrl);
   }, [owner, id, saveUrl]);
+  // Its title once it has settled: some pages blink theirs.
+  const title = page?.title?.trim();
+  useEffect(() => {
+    if (peek || !title || loading || saveUrl !== url || !/^https?:/i.test(url) || url.length > URL_MAX) return;
+    const later = setTimeout(() => setTabUrl(owner, id, url, title), 1000);
+    return () => clearTimeout(later);
+  }, [owner, id, url, saveUrl, title, loading]);
 
   // Kept in the tab's own profile, which Rust can't look up for Peek's page.
   const keep = useEffectEvent((...words: string[]) => {
@@ -474,6 +482,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
         <BrowserDeviceBar id={id} />
       </div>
       <PickLayer id={id} owner={owner} area={area} active={active} />
+      {!peek && !owner.startsWith(HOME) && <PageChat id={id} owner={owner} area={area} active={active} ready={made && ready} />}
       <BrowserDevFrame id={id} active={active}>
         <div ref={area} data-slot="browser-page" className={cx("browser-device flex min-h-0 w-full flex-1", peek && "relative data-width:outline-1000 data-width:outline-popover")}>
           {active && made && <SavePrompt tab={id} anchor={area} />}

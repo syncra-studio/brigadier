@@ -14,6 +14,8 @@ const put = (next: Partial<Place>) => {
   place = { ...place, ...next };
   listeners.forEach((listener) => listener());
 };
+/** The ball opens again, for a chat asked for by its shortcut. */
+export const unfoldMinichat = () => put({ folded: null });
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
 /** The margin kept to the tab's edges, which the card has inside its own box, above and below. */

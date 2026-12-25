@@ -66,7 +66,7 @@ fn keep(data: &Path, me: &str, owner: &str, named: Option<String>) -> Value {
     json!({"ok": true, "tab": tab, "text": format!("Tab {tab} stays open for the user as theirs after your turn. You may read it now with --tab {tab}, not act in it.")})
 }
 
-/// The tab the user looks at (else `--tab`, else the agent's last, else the session's first page):
+/// The tab the user looks at, or last did before the chat (else `--tab`, else the agent's last, else the session's first page):
 /// its address, title and console errors, and its text, bounded.
 fn context(
     data: &Path,
@@ -76,11 +76,11 @@ fn context(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let focus = core::message::context::focus(&core::session_dir(data, owner));
-    let front = (focus["tab"]["kind"] == "browser")
-        .then(|| focus["tab"]["id"].as_str())
-        .flatten();
     let tabs = crate::tabs::run(data, &["tabs".into(), owner.into()]).unwrap_or_default();
-    let first = (tabs["tabs"].as_array().into_iter().flatten())
+    let open = || tabs["tabs"].as_array().into_iter().flatten();
+    // In front, else the one they left for the chat.
+    let front = (focus["browser"]["tabId"].as_str()).filter(|id| open().any(|t| t["id"] == *id));
+    let first = open()
         .find(|t| t["kind"] == "browser")
         .and_then(|t| t["id"].as_str());
     let Some(tab) = named

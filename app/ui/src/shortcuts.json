@@ -69,6 +69,7 @@
   { "id": "go-to-line", "keys": ["Ctrl+G"], "name": "Go to line", "line": "Jump to a line of the file in front" },
   { "id": "comment", "keys": ["CmdOrCtrl+Enter"], "name": "Comment", "line": "Add the comment on the picked lines", "where": "In a comment on a file" },
 
+  { "id": "ask-page", "keys": ["CmdOrCtrl+E"], "name": "Ask about the page", "line": "Open or close the chat over the page", "where": "On a web page" },
   { "id": "peek", "keys": ["Shift+Click"], "name": "Peek", "line": "Open any link in Peek, a page floating over the app" },
   { "id": "peek-close", "keys": ["Esc", "CmdOrCtrl+W"], "name": "Close Peek", "line": "Close the page, as a click outside it does", "where": "In Peek" },
   { "id": "peek-tab", "keys": ["CmdOrCtrl+O"], "name": "Open as tab", "line": "Turn the page into a browser tab", "where": "In Peek" },

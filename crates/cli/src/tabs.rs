@@ -55,6 +55,8 @@ const TERMINAL: &str = "terminal";
 const NEW: &str = "new";
 /// A checkout file, opened by `file` only, as it needs a line and a preview too [D1002, D1032].
 const FILE: &str = "file";
+/// The most of a page's title a tab keeps.
+const TITLE_MAX: usize = 200;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Tab {
@@ -65,6 +67,9 @@ struct Tab {
     /// What it shows, as its kind names it: a file tab's path, a browser tab's address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<String>,
+    /// A browser tab's page's title, for the `@` menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
     /// A file tab's line last asked for, and whether it's the preview the next file opened takes
     /// the place of, as in the old app [D1002].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -163,7 +168,7 @@ fn state(tabs: &Tabs) -> Value {
     json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs, "groups": tabs.groups, "terminal": tabs.terminal, "reveal": tabs.reveal})
 }
 
-/// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> |
+/// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> [<title>] | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | fold <driver> <yes|no> | move-group <driver> <to> | file <tab> <path> <line|-> <keep|preview> |
 /// keep <tab> | scope <tab> <scope> | select <tab> | close <tab> | close-others <tab> | close-right <tab> | move <tab> <to> |
 /// reopen | take <@home…> <tab>…] [--behind]`, for a session or Home; `--behind` keeps the tab in front, as a worker's `show` [D519].
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -355,6 +360,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             {
                 now.tabs[at].kind = kind;
                 now.tabs[at].target = target;
+                now.tabs[at].title = None;
                 now.tabs[at].line = None;
                 now.active = tab.into();
             }
@@ -365,6 +371,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             check_target("browser", Some(url))?;
             if let Some(at) = now.at(tab).filter(|&at| now.tabs[at].kind == "browser") {
                 now.tabs[at].set_url(url);
+                if let Some(title) = args.get(5).map(|t| t.trim()).filter(|t| !t.is_empty()) {
+                    now.tabs[at].title = Some(title.chars().take(TITLE_MAX).collect());
+                }
             }
         }
         "profile" => {
