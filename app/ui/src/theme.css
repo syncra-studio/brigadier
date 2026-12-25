@@ -5209,7 +5209,6 @@
   width: 0;
   height: 0;
   contain: strict;
-  content-visibility: hidden;
   & > iframe {
     width: attr(data-w px, 1440px);
     height: attr(data-h px, 900px);
