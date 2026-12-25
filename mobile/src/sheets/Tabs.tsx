@@ -109,7 +109,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
     const open = thread.get();
     return Boolean(open?.id === id && open.status === "ready" && !open.session?.tabs);
   });
-  // How far the agent is in its plan while it works, as the desktop's panel/plan-pill.tsx.
+  // How far the agent is in its plan while it works.
   const step = useSyncExternalStore(lists.subscribe, () => {
     const row = lists.get().rows.find((each) => each.id === id);
     return row?.mark === "working" ? planStep(row.plan ?? [])?.words : undefined;

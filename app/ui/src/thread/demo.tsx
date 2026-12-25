@@ -6,9 +6,7 @@ import { ApprovalCard, type PendingApproval } from "../components/composer/appro
 import { type PendingQuestion, QuestionCard } from "../components/composer/question";
 import { WorkingLine } from "../components/thread/work";
 import { Plan } from "../panel/plan";
-import { PlanPill } from "../panel/plan-pill";
 import { SummaryPane, SURFACE, useCardToggle } from "../shell/summary-pane";
-import type { Row } from "../daemon";
 import type { Board } from "../../../shared/mockup";
 import { setBoard } from "../mockup/board";
 import { FakeThread, fakeSession } from "./fake";
@@ -45,7 +43,7 @@ const SAMPLES: Source = (() => {
 
 const SAMPLE_SESSION = { id: "samples", offline: true };
 
-/** A plan under way, for its card and the pill that stands in for it. */
+/** A plan under way, for its card. */
 const PLAN = [
   { text: "Read the tide tables", status: "completed" },
   { text: "Check every high and low tide against the station's own predictions", status: "in_progress" },
@@ -53,7 +51,6 @@ const PLAN = [
   { text: "Write the report", status: "pending" },
   { text: "Make the page", status: "pending" },
 ];
-const PLAN_ROW = { id: "samples", plan: PLAN, mark: "working", state: "working" } as unknown as Row;
 // Its designs, one of them being changed for a while. The samples are in no session.
 const { board } = files["../../../shared/samples/board.json"] as unknown as { board: Board };
 setBoard("", { ...board, stage: { ...board.stage!, at: Date.now() - 72_000 } });
@@ -155,7 +152,6 @@ export function Demo() {
           <SessionOfThread value={samples ? SAMPLE_SESSION : null}>
             <Thread key={samples ? "samples" : shown?.key} source={source} ref={thread} footer={samples ? <SampleCards /> : running && store ? <Working store={store} /> : null} />
           </SessionOfThread>
-          {samples && <PlanPill owner="samples" row={PLAN_ROW} />}
         </div>
         {/* Stands in for the composer, keeping its height and gap to the window's bottom. */}
         <div className="mx-auto w-full max-w-reading shrink-0 px-6 pb-3">
