@@ -268,10 +268,11 @@ export function designPins(board: Board, design: BoardDesign, chips: readonly Ch
   // Another round's design may have the same name.
   const round = roundOfDesign(board, design);
   const ids = [design.frame, ...same.filter((each) => roundOf(each) === round).map((each) => each.id)];
-  // One made on a draft that is gone goes by its name, as Rust has it: to the newest round that has it.
-  const newest = same.every((each) => roundOf(each) <= round);
+  // One made on a draft that is gone goes by its name, as Rust has it: to the last one of that name to change.
+  const newest = Math.max(0, ...same.map((each) => each.at));
+  const latest = !same.length || same.some((each) => each.at === newest && roundOf(each) === round);
   const there = [board, ...(board.more ?? [])].flatMap(framesOf).map((each) => each.id);
-  const isOn = ({ frame, name }: DesignComment) => ids.includes(frame) || (newest && !there.includes(frame) && named(name));
+  const isOn = ({ frame, name }: DesignComment) => ids.includes(frame) || (latest && !there.includes(frame) && named(name));
   return {
     pins: [
       ...board.pins.filter((pin) => ids.includes(pin.frame) && pin.state !== "done").map(({ n, x, y, w, h, text }) => ({ n, x: x / (w || design.w || 1), y: y / (h || design.h || 1), text })),
