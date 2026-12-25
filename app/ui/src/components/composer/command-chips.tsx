@@ -16,7 +16,7 @@ function tick(text: string, at: number, inCode: number): { inCode: number; lengt
 }
 
 /** The field's lines in order: its paragraphs and its list items, nested ones too. */
-function $lines(parent: ElementNode): ElementNode[] {
+export function $lines(parent: ElementNode): ElementNode[] {
   return parent.getChildren().flatMap((node) => (!$isElementNode(node) ? [] : $isListNode(node) || $isListNode(node.getFirstChild()) ? $lines(node) : [node]));
 }
 

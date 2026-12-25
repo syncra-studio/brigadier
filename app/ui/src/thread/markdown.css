@@ -127,6 +127,10 @@
   /* Inline code [D90]. */
   & :not(pre) > code {
     @apply rounded-sm bg-code-card px-1.5 py-px font-mono text-code-inline;
+    /* A click copies it. */
+    &[role="button"] {
+      @apply cursor-pointer hover:bg-fill-hover focus-visible:focus-ring;
+    }
   }
   /* The thread's answer: regular weight [D87], a softer white than its headings and bold. */
   [data-chat] > & {
@@ -138,6 +142,9 @@
     @apply wrap-anywhere font-normal;
     & :not(pre) > code {
       @apply bg-fill-hover;
+      &[role="button"] {
+        @apply hover:bg-fill-active;
+      }
     }
   }
   /* A table's box (table.tsx), as wide as the table until that's the whole column. */
