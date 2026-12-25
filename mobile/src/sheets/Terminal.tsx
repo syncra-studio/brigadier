@@ -7,6 +7,7 @@ import { type ComponentRef, memo, useCallback, useEffect, useRef, useState } fro
 import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { confirm } from "../ask";
+import { Asks } from "../Asks";
 import type { Frame } from "../../../app/shared/client";
 import { TERMINAL_WORDS, terminalStream } from "../../../app/shared/terminal";
 import { ArrowLeft, Copy, Dock, Trash, X } from "../../../app/ui/src/icons";
@@ -120,6 +121,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
   const setLost = (on: boolean) => showLost((isLost.current = on));
   const held = useRef({ text: "", caret: 0, spaceGone: false });
   const [closing, setClosing] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -285,7 +287,14 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
         .run(["tabs", id, "close", tab])
         .then((reply) => (reply.ok ? onClosed() : (setClosing(false), Alert.alert("Couldn't close terminal", refusal(reply)))));
     });
-  const restart = () => connected() && void forMac(link.pk).run(["terminal", id, "restart", tab, String(size.cols), String(size.rows)]).then((reply) => setError(reply.ok ? null : refusal(reply)));
+  const restart = () => {
+    if (!connected() || restarting) return;
+    setRestarting(true);
+    void forMac(link.pk)
+      .run(["terminal", id, "restart", tab, String(size.cols), String(size.rows)])
+      .then((reply) => setError(reply.ok ? null : refusal(reply)))
+      .finally(() => setRestarting(false));
+  };
   const live = state === "live" && stream >= 0;
   const focusInput = useCallback(() => { if (live) input.current?.focus(); }, [live]);
   const renderLine = useCallback(({ item }: { item: Run[] }) => <TermRow runs={item} onFocus={focusInput} />, [focusInput]);
@@ -311,7 +320,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
               <Pressable accessibilityRole="button" accessibilityLabel={copied ? "Copied" : "Copy output"} onPress={copyAll}>
                 <Glass interactive style={st.round}><Copy width={16} height={16} color={copied ? color.success : color.foreground} /></Glass>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={TERMINAL_WORDS.close} disabled={closing} onPress={closeTerm}>
+              <Pressable accessibilityRole="button" accessibilityLabel={TERMINAL_WORDS.close} disabled={closing} onPress={closeTerm} style={closing ? st.keyOff : undefined}>
                 <Glass interactive style={st.round}><Trash width={16} height={16} color={color.destructive} /></Glass>
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="Done" onPressIn={Keyboard.dismiss} onPress={onClose}>
@@ -350,7 +359,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
           {state === "exited" ? (
             <View style={st.exitedBar}>
               <Text style={sheet.muted}>{TERMINAL_WORDS.ended}</Text>
-              <DialogButton title={TERMINAL_WORDS.restart} size="sm" onPress={restart} />
+              <DialogButton title={TERMINAL_WORDS.restart} size="sm" busy={restarting} onPress={restart} />
             </View>
           ) : null}
 
@@ -423,6 +432,7 @@ export function TerminalScreen({ id, tab, name, start, onBack, onClose, onClosed
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      <Asks />
     </Modal>
   );
 }

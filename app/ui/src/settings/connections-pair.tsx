@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { ErrorLine } from "../components/error-line";
 import { Skeleton } from "../components/skeleton";
 import { StateDot } from "../components/state-dot";
-import { Phone, Reload } from "../icons";
+import { Phone, Reload, Spinner } from "../icons";
 import { MAC } from "../onboarding/parts";
 import { REACH_WORDS } from "../../../shared/away";
 import { checkWords, codeWords, CONNECTION_WORDS } from "../../../shared/words";
@@ -51,15 +51,21 @@ export function PairDialog({ open, first, status, glance, standing, done: doneNo
   const [held, setHeld] = useState({ done: doneNow, pending: pendingNow });
   if (open && (held.done !== doneNow || held.pending !== pendingNow)) setHeld({ done: doneNow, pending: pendingNow });
   const { done, pending } = open ? { done: doneNow, pending: pendingNow } : held;
-  const at = done ? (done.choose ? 4 : 3) : pending ? 2 : 1;
-  // A fourth step, away from home, only while neither way is on: fixed at the Allow, so turning one on doesn't renumber.
-  const of = (done ? done.ask : !status?.relay.on && !status?.tailscale_on) ? 4 : 3;
+  const at = done ? 3 : pending ? 2 : 1;
+  const of = 3;
   const [way, setWay] = useState<Way>("relay");
   // The step moves on before the status is read again, so the check never shows the code in between.
   const answer = (yes: boolean) =>
     act.run(() =>
       remote(yes ? "allow" : "deny")
-        .then(() => (yes && pending ? setDone({ phone: pending.device, ask: !status?.relay.on && !status?.tailscale_on }) : close()))
+        .then(() => {
+          if (yes && pending) {
+            const ask = !status?.relay.on && !status?.tailscale_on;
+            setDone({ phone: pending.device, ask, choose: ask });
+          } else {
+            close();
+          }
+        })
         .then(load),
     );
   const words = (title: string, line: string) => (
@@ -90,15 +96,23 @@ export function PairDialog({ open, first, status, glance, standing, done: doneNo
         {done?.choose && status ? (
           <>
             {words(REACH_WORDS.awayAsk, REACH_WORDS.awayWhat(MAC))}
+            {phoneCard(
+              done.phone,
+              <span className="flex items-center gap-1.5 text-xs">
+                <StateDot tone="ready" />
+                {CONNECTION_WORDS.ready}
+              </span>,
+            )}
             <SettingsCard>
               <AwayChoices value={way} onChange={setWay} relay={status.relay} tailscale={status.tailscale} />
             </SettingsCard>
             <ErrorLine error={act.error} />
             <DialogFooter>
-              <Button variant="secondary" onClick={close}>
+              <Button variant="secondary" disabled={act.busy} onClick={close}>
                 {REACH_WORDS.onlyHome}
               </Button>
-              <Button autoFocus onClick={() => act.run(() => goAway(remote, way).then(close).then(load))}>
+              <Button autoFocus disabled={act.busy} aria-busy={act.busy} onClick={() => act.run(() => goAway(remote, way).then(close).then(load))}>
+                {act.busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
                 {REACH_WORDS.awayOn}
               </Button>
             </DialogFooter>
@@ -114,8 +128,8 @@ export function PairDialog({ open, first, status, glance, standing, done: doneNo
               </span>,
             )}
             <DialogFooter>
-              <Button autoFocus onClick={done.ask ? () => setDone({ ...done, choose: true }) : close}>
-                {done.ask ? REACH_WORDS.next : CONNECTION_WORDS.done}
+              <Button autoFocus onClick={close}>
+                {CONNECTION_WORDS.done}
               </Button>
             </DialogFooter>
           </>
@@ -128,10 +142,11 @@ export function PairDialog({ open, first, status, glance, standing, done: doneNo
             </p>
             <ErrorLine error={act.error} />
             <DialogFooter>
-              <Button variant="secondary" onClick={() => answer(false)}>
+              <Button variant="secondary" disabled={act.busy} onClick={() => answer(false)}>
                 Deny
               </Button>
-              <Button autoFocus onClick={() => answer(true)}>
+              <Button autoFocus disabled={act.busy} aria-busy={act.busy} onClick={() => answer(true)}>
+                {act.busy && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
                 Allow
               </Button>
             </DialogFooter>
@@ -236,8 +251,8 @@ function Offer({ first, status, glance, standing, remote, load, error, close }: 
       {!stopped && (
         <div className="flex items-center gap-1 text-xs text-quiet-foreground">
           <span>{offer ? REACH_WORDS.renewsIn(left(offer.expires - REFRESH_MS - Date.now())) : CONNECTION_WORDS.connecting}</span>
-          <Button variant="ghost" size="icon-sm" aria-label={REACH_WORDS.newCode} onClick={renew}>
-            <Reload aria-hidden />
+          <Button variant="ghost" size="icon-sm" aria-label={REACH_WORDS.newCode} disabled={fresh.busy} onClick={renew}>
+            <Reload aria-hidden className={fresh.busy ? "animate-spin motion-reduce:animate-none" : undefined} />
           </Button>
         </div>
       )}

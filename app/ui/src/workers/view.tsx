@@ -5,7 +5,7 @@ import { cx } from "../components/cx";
 import { Section } from "../components/section";
 import { TooltipIconButton } from "../components/icon-button";
 import { ProviderMark } from "../components/composer/model-picker";
-import { ArrowLeft, ChevronRight, InfoCircle, X } from "../icons";
+import { ArrowLeft, ChevronRight, InfoCircle, Spinner, X } from "../icons";
 import { Button } from "../components/button";
 import { STEPS } from "../components/thread/activity-row";
 import { WorkerGlyph } from "../icons/worker-glyphs";
@@ -14,6 +14,7 @@ import { Pictures } from "../components/thread/pictures";
 import { SetupRow } from "../components/thread/setup";
 import type { Item, Setup, Turn, Work } from "../thread/item";
 import { OfferRow } from "../offer/card";
+import { KeptHold } from "../thread/kept";
 import { type Line, lineMaker } from "../thread/lines";
 import { drawnAt, onShow, shownRow, takeShown } from "../thread/place";
 import { Markdown } from "../thread/markdown";
@@ -284,6 +285,9 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
   // A live one follows new output while the view is scrolled to the bottom, as its rows are measured too.
   const scroll = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const hold = () => {
+    pinned.current = false;
+  };
   const follow = () => {
     const element = scroll.current;
     if (element && pinned.current) element.scrollTop = element.scrollHeight;
@@ -319,6 +323,7 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
       }}
     >
       <div ref={content} className="mx-auto max-w-reading min-w-0">
+        <KeptHold value={hold}>
         <Virtualizer ref={list} scrollRef={scroll} data={data} itemSize={54} onResize={follow}>
           {(line, index) =>
             line === HEAD ? (
@@ -355,6 +360,7 @@ export function WorkerThread({ worker, items, turns, setup, footer, reviews = NO
           {(worker.kind === "needsYou" || worker.kind === "limit") && <p data-slot="worker-waits" className="text-sm text-quiet-foreground">{worker.word}</p>}
           {footer}
         </div>
+        </KeptHold>
       </div>
     </div>
   );
@@ -367,7 +373,7 @@ const HEAD = "head" as const;
  * A review in its worker's timeline [option A]: "Review by ‹model› · Reviewing for 1m 2s" and End review while it
  * runs, then how it went; under it, on the thread's step rule, the reviewer's own rows, its findings streaming in.
  */
-export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worker; items: readonly Item[]; turns: readonly Turn[]; onEnd: () => void }) {
+export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worker; items: readonly Item[]; turns: readonly Turn[]; onEnd: () => Promise<unknown> | void }) {
   // Its brief is the review's ask, not its work.
   const work = useMemo(() => reviewWork(items), [items]);
   const { rows, toggle } = useShown(work, turns);
@@ -375,6 +381,12 @@ export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worke
   const word = useLiveLine(reviewer.kind === "working", reviewer, rows);
   const now = useSecond(live);
   const model = reviewerModel(reviewer);
+  const [ending, setEnding] = useState(false);
+  const end = () => {
+    if (ending) return;
+    setEnding(true);
+    void Promise.resolve(onEnd()).finally(() => setEnding(false));
+  };
   return (
     <section data-slot="worker-review" data-state={live ? "running" : reviewer.kind} aria-label={`Review by ${model}`} className="flex min-w-0 flex-col">
       <div className="flex min-h-6 min-w-0 items-center gap-2 text-sm text-row-foreground">
@@ -383,8 +395,8 @@ export function ReviewBlock({ reviewer, items, turns, onEnd }: { reviewer: Worke
         <span aria-hidden className="text-row-object">·</span>
         <span className="min-w-0 flex-1 truncate text-faint-foreground tabular-nums">{reviewTime(reviewer, now)}</span>
         {live && (
-          <Button size="xs" variant="ghost" data-slot="worker-review-end" onClick={onEnd} className="text-row-foreground hover:text-foreground">
-            <X />
+          <Button size="xs" variant="ghost" data-slot="worker-review-end" disabled={ending} aria-busy={ending} onClick={end} className="text-row-foreground hover:text-foreground">
+            {ending ? <Spinner aria-hidden className="size-icon-xs animate-spin motion-reduce:animate-none" /> : <X />}
             End review
           </Button>
         )}

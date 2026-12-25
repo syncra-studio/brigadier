@@ -20,20 +20,23 @@ import { refusal } from "./powers";
 export function useNight(id: string, row: Row | undefined) {
   const now = useOvernight(id, row?.worker ? undefined : row);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   // One act at a time, as its sheet was: a second tap before the Mac answers isn't a second act.
   const going = useRef(false);
   const ask = (act: Act) => {
     if (going.current) return;
     going.current = true;
+    setBusy(true);
     setError(null);
     const op = newId();
     void signed(["overnight", id, act, "--op", op]).then((reply) => {
       going.current = false;
+      setBusy(false);
       if (reply.ok) put(id, { op, act, at: Date.now() });
       else setError(refusal(reply));
     });
   };
-  return { now, ask, error };
+  return { now, ask, busy, error };
 }
 export type Night = ReturnType<typeof useNight>;
 
@@ -55,7 +58,7 @@ export function OvernightStrip({ night, connected }: { night: Night; connected: 
         {now.since ? `${duration(tick - now.since)} in` : N.pill}
         <Text style={st.muted}>{nightStep(now)}</Text>
       </Text>
-      <DialogButton title={N.imBack} variant="soft" size="sm" disabled={!connected} onPress={() => night.ask("off")} />
+      <DialogButton title={N.imBack} variant="soft" size="sm" busy={night.busy} disabled={!connected} onPress={() => night.ask("off")} />
     </View>
   );
 }

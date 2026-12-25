@@ -9,7 +9,7 @@ import { EmptyState } from "../components/empty-state";
 import { Kbd } from "../components/kbd";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { showToast } from "../components/toast";
-import { Key } from "../icons";
+import { Key, Spinner } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
 import { ago } from "../panel/words";
 import { VAULT_LOCK_MS } from "../../../shared/settings";
@@ -118,8 +118,15 @@ export function ApplePasswordsIcon({ className = "size-8" }: { className?: strin
 /** Site grants & fill history: the live site grants to revoke, and what agents filled lately. */
 export function AgentAccessDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { grants, activity } = useVault();
+  const [revoking, setRevoking] = useState<string | null>(null);
   const now = Date.now();
-  const revoke = (args: string[]) => void run(["browser", "-", "credentials", ...args]).then(loadVault, (cause: unknown) => showToast(errorText(cause), { tone: "error" }));
+  const revoke = (key: string, args: string[]) => {
+    if (revoking) return;
+    setRevoking(key);
+    void run(["browser", "-", "credentials", ...args])
+      .then(loadVault, (cause: unknown) => showToast(errorText(cause), { tone: "error" }))
+      .finally(() => setRevoking(null));
+  };
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent frame="max-w-import-dialog gap-5 p-6" showCloseButton={false} {...enterPressesPrimary("vault-access")}>
@@ -136,14 +143,16 @@ export function AgentAccessDialog({ open, onClose }: { open: boolean; onClose: (
           <SettingsCard>
             <div className="flex items-center gap-3 px-4 py-3">
               <RowText title="Site grants" line="Each ends after 30 days unused" />
-              <Button variant="ghost" size="sm" onClick={() => revoke(["revoke-all"])}>
+              <Button variant="ghost" size="sm" disabled={revoking !== null} onClick={() => revoke("all", ["revoke-all"])}>
+                {revoking === "all" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
                 Revoke all
               </Button>
             </div>
             {grants.map((grant) => (
               <div key={grant.id} className="flex items-center gap-3 px-4 py-3">
                 <RowText title={grant.label} line={`On ${grant.site} · used ${ago(grant.lastUsedMs, now)}`} truncate />
-                <Button variant="soft" size="sm" onClick={() => revoke(["revoke", grant.id])}>
+                <Button variant="soft" size="sm" disabled={revoking !== null} onClick={() => revoke(grant.id, ["revoke", grant.id])}>
+                  {revoking === grant.id && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
                   Revoke
                 </Button>
               </div>

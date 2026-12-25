@@ -8,9 +8,10 @@ import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { DrawBoundary } from "../components/thread/error-state";
+import { showToast } from "../components/toast";
 import { useDaemonStatus, useRow } from "../daemon";
-import { ArrowLeft, Copy, DotsHorizontal, PauseCircle, Play, StopCircle } from "../icons";
-import { run as daemonRun } from "../onboarding/api";
+import { ArrowLeft, Copy, DotsHorizontal, PauseCircle, Play, Spinner, StopCircle } from "../icons";
+import { errorText, run as daemonRun } from "../onboarding/api";
 import { ArrivingBubbles, useArriving } from "../peers/live";
 import { ArchivedPage } from "../sessions/archived";
 import { SessionComposer } from "../session/composer";
@@ -35,6 +36,7 @@ export function RunView({ schedule, name, ran, run, unmerged, enter, onBack, onA
   const offline = useDaemonStatus().daemon === null;
   const row = useRow(id);
   const [fade] = useState(enter);
+  const [stopping, setStopping] = useState(false);
   const back = useRef<HTMLButtonElement>(null);
   const thread = useRef<ThreadHandle>(null);
   const side = useMemo(() => sideSource(id), [id]);
@@ -86,8 +88,20 @@ export function RunView({ schedule, name, ran, run, unmerged, enter, onBack, onA
             <RunMarks end={run.end} unmerged={unmerged} />
             <div className="note-capsule">
               {run.end === "working" ? (
-                <TooltipIconButton tooltip="Stop this run" size="icon-md" className="rounded-full" disabled={offline} onClick={() => void daemonRun(["stop", id]).catch(() => {})}>
-                  <StopCircle />
+                <TooltipIconButton
+                  tooltip="Stop this run"
+                  size="icon-md"
+                  className="rounded-full"
+                  disabled={offline || stopping}
+                  onClick={() => {
+                    if (stopping) return;
+                    setStopping(true);
+                    void daemonRun(["stop", id])
+                      .catch((cause) => showToast(errorText(cause), { tone: "error" }))
+                      .finally(() => setStopping(false));
+                  }}
+                >
+                  {stopping ? <Spinner aria-hidden className="size-icon-sm animate-spin motion-reduce:animate-none" /> : <StopCircle />}
                 </TooltipIconButton>
               ) : (
                 <TooltipIconButton tooltip={W.runNow} size="icon-md" className="rounded-full" disabled={busy || offline} onClick={onAgain}>
@@ -101,7 +115,16 @@ export function RunView({ schedule, name, ran, run, unmerged, enter, onBack, onA
                   <DotsHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="note-menu">
-                  <DropdownMenuItem className="note-menu-item" disabled={!answer} onClick={() => void navigator.clipboard.writeText(answer!)}>
+                  <DropdownMenuItem
+                    className="note-menu-item"
+                    disabled={!answer}
+                    onClick={() =>
+                      void navigator.clipboard.writeText(answer!).then(
+                        () => showToast("Copied"),
+                        (cause) => showToast(errorText(cause), { tone: "error" }),
+                      )
+                    }
+                  >
                     <Copy aria-hidden />
                     Copy the answer
                   </DropdownMenuItem>

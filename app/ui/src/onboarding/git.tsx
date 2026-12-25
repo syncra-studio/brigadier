@@ -49,9 +49,10 @@ function LoginMark({ login, pictured }: { login: string; pictured: boolean }) {
 }
 
 /** One forge's card: its mark, its name, how it stands and Connect. */
-function ForgeCard({ forge, starting, signingOut, failed, online, onConnect, onTokenSignIn, onBktSignIn, onSignOut, onCancel }: {
+function ForgeCard({ forge, starting, cancelling, signingOut, failed, online, onConnect, onTokenSignIn, onBktSignIn, onSignOut, onCancel }: {
   forge: Forge;
   starting: boolean;
+  cancelling: boolean;
   signingOut: string | null;
   failed: string | undefined;
   online: boolean;
@@ -116,11 +117,11 @@ function ForgeCard({ forge, starting, signingOut, failed, online, onConnect, onT
           )}
         </div>
         {waiting && (!isToken || forge.setup?.running) ? (
-          <Button variant={null} size={null} aria-label={`Cancel connecting ${forge.label}`} disabled={starting} onClick={onCancel} className={cx(FORGE_BUTTON, "group")}>
+          <Button variant={null} size={null} aria-label={`Cancel connecting ${forge.label}`} disabled={starting || cancelling} onClick={onCancel} className={cx(FORGE_BUTTON, "group")}>
             <span className="grid">
               <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.75 group-enabled:group-hover:invisible">
                 <Spinner className="size-3.25 animate-spin" />
-                Connecting…
+                {cancelling ? "Cancelling…" : "Connecting…"}
               </span>
               <span aria-hidden className="invisible col-start-1 row-start-1 group-enabled:group-hover:visible">
                 Cancel
@@ -246,7 +247,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
   const online = useOnline();
   const [forges, setForges] = useState<Forge[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [starting, setStarting] = useState<string | null>(null);
+  const [starting, setStarting] = useState<{ name: string; cancel?: boolean } | null>(null);
   const [signingOut, setSigningOut] = useState<string | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
   // A sign-in that ended well goes, as an agent's does; one that failed stays to say why.
@@ -272,7 +273,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
 
   const act = async (forge: Forge, what: "sign-in" | "bkt-sign-in" | "close") => {
     setFailed(({ [forge.name]: _, ...rest }) => rest);
-    setStarting(forge.name);
+    setStarting({ name: forge.name, cancel: what === "close" });
     await run(["forges", forge.name, what]).catch((cause) => setFailed((all) => ({ ...all, [forge.name]: errorText(cause) })));
     setStarting(null);
     await read();
@@ -280,7 +281,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
 
   const tokenSignIn = async (forge: Forge, email: string, token: string): Promise<boolean> => {
     setFailed(({ [forge.name]: _, ...rest }) => rest);
-    setStarting(forge.name);
+    setStarting({ name: forge.name });
     let ok = true;
     await run(["forges", forge.name, "sign-in", "--email", email, "--token", token]).catch((cause) => {
       ok = false;
@@ -313,7 +314,8 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
                 key={forge.name}
                 forge={forge}
                 online={Boolean(online)}
-                starting={starting === forge.name}
+                starting={starting?.name === forge.name && !starting.cancel}
+                cancelling={starting?.name === forge.name && Boolean(starting.cancel)}
                 signingOut={signingOut?.startsWith(`${forge.name}:`) ? signingOut.slice(forge.name.length + 1) : null}
                 failed={failed[forge.name]}
                 onConnect={() => void act(forge, "sign-in")}

@@ -79,15 +79,22 @@ function Banner({ capture, owner, onHover, onMenu }: { capture: Capture; owner?:
   const [copied, setCopied] = useState(false);
   // The Desktop copy's path once saved there: Show in Finder shows that one then.
   const [saved, setSaved] = useState<string | null>(null);
-  const ask = (what: "drag" | "reveal" | "menu" | "copy" | "save") =>
-    window.brigadier
+  const [busy, setBusy] = useState<string | null>(null);
+  const ask = (what: "drag" | "reveal" | "menu" | "copy" | "save") => {
+    if (busy && what !== "drag" && what !== "menu") return;
+    if (what !== "drag" && what !== "menu") setBusy(what);
+    return window.brigadier
       ?.capture(what, (what === "reveal" && saved) || capture.url, what === "menu" && Boolean(owner))
       .then((outcome) => {
         if (outcome === "done") setCopied(true);
         else if (typeof outcome === "object") "send" in outcome ? toChat(outcome.send) : setSaved(outcome.saved);
         else if (outcome === "close") leave(capture.id);
       })
-      .catch(() => undefined);
+      .catch((cause: unknown) => {
+        showToast(String(cause instanceof Error ? cause.message : cause), { tone: "error" });
+      })
+      .finally(() => setBusy((cur) => (cur === what ? null : cur)));
+  };
   const videoMime = capture.path.endsWith(".webm") ? "video/webm" : capture.path.endsWith(".mov") ? "video/quicktime" : "video/mp4";
   // Into the chat's composer by its path, as a file dropped there would be.
   const toChat = (path: string) => {
@@ -95,13 +102,14 @@ function Banner({ capture, owner, onHover, onMenu }: { capture: Capture; owner?:
   };
   const subtitle = saved ? W.savedToDesktop : copied ? W.copied : owner && owner !== HOME_DRAFT ? W.inChat : W.temporary;
   const thumb = "size-7 shrink-0 rounded-xs object-cover object-top ring-1 ring-border";
-  const act = (label: string, onClick: () => void, icon: ReactNode) => (
+  const act = (label: string, onClick: () => void, icon: ReactNode, disabled = false) => (
     <button
       type="button"
       title={label}
       aria-label={label}
+      disabled={disabled}
       onClick={onClick}
-      className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-capsule text-foreground outline-none hover:bg-fill-active focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-capsule text-foreground outline-none hover:bg-fill-active focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-disabled"
     >
       {icon}
     </button>
@@ -131,16 +139,17 @@ function Banner({ capture, owner, onHover, onMenu }: { capture: Capture; owner?:
         <span className="truncate text-2xs leading-3.5 text-muted-foreground">{subtitle}</span>
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
-        {act(copied ? W.copied : W.copy, () => void ask("copy"), copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />)}
+        {act(copied ? W.copied : W.copy, () => void ask("copy"), copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />, busy === "copy")}
         {owner && act(W.sendToChat, () => toChat(capture.path), <Chat className="size-3.5" />)}
-        {act(saved ? W.savedToDesktop : W.saveToDesktop, () => void (saved || ask("save")), saved ? <Check className="size-3.5" /> : <Download className="size-3.5" />)}
+        {act(saved ? W.savedToDesktop : W.saveToDesktop, () => void (saved || ask("save")), saved ? <Check className="size-3.5" /> : <Download className="size-3.5" />, busy === "save")}
       </div>
       <button
         type="button"
         title={showIn}
         aria-label={showIn}
+        disabled={busy === "reveal"}
         onClick={() => void ask("reveal")}
-        className="flex size-4.25 shrink-0 cursor-pointer items-center justify-center rounded-capsule bg-fill-active text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex size-4.25 shrink-0 cursor-pointer items-center justify-center rounded-capsule bg-fill-active text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-disabled"
       >
         <ChevronRight className="size-2.5" />
       </button>

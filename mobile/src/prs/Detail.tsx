@@ -143,7 +143,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached, onRead, onWritt
   const primary: { title: string; disabled?: boolean; go: () => void } | null =
     main === "ready" ? { title: "Mark ready", go: () => void act("ready") }
     : main === "merge" ? { title: "Merge", go: merge }
-    : main === "approve" ? { title: pending ? `Approve · ${pending}` : "Approve", go: review }
+    : main === "approve" ? { title: pending ? `Approve · ${pending}` : "Approve", go: () => setReviewing("approve") }
     : main === "update" ? { title: "Update branch", go: update }
     : main === "merge-blocked" ? { title: "Merge", disabled: true, go: merge }
     : main === "reopen" ? { title: "Reopen", go: () => void act("reopen") }

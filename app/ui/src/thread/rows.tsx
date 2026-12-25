@@ -96,7 +96,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
           fork={fork}
           again={
             props.item.kind === "notice" && "plugin" in props.item && props.item.plugin ? (
-              <RaiseAction to={{ feature: "mcp", target: props.item.plugin }} done="Signed in">
+              <RaiseAction to={{ feature: "mcp", target: props.item.plugin, accept: true }} done="Signed in">
                 Sign in
               </RaiseAction>
             ) : (

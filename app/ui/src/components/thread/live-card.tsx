@@ -1,10 +1,10 @@
-import { type ReactNode, useContext, useEffect } from "react";
+import { type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../../accounts/limit";
 import { useBrowserPage } from "../../browser/pages";
 import { useDaemonStatus, useRow, useRowState } from "../../daemon";
 import { toPip, useDeviceList, useViews, whereIs } from "../../device/views";
-import { ArrowUpRight, ChevronRightAlt, Cursor, Globe, Phone } from "../../icons";
+import { ArrowUpRight, ChevronRightAlt, Cursor, Globe, Phone, Spinner } from "../../icons";
 import { PictureInPicture } from "../../icons/note";
 import { usePanelMemory } from "../../panel/memory";
 import { daemonRun } from "../../session/composer";
@@ -14,7 +14,7 @@ import type { Item, Turn } from "../../thread/item";
 import { useKept } from "../../thread/kept";
 import { isLive, running } from "../../thread/lines";
 import { type PendingApproval, WAITING_FOR_YOU } from "../../../../shared/cards";
-import { sendAnswer } from "../../../../shared/cards-state";
+import { answering, sendAnswer } from "../../../../shared/cards-state";
 import { appName, appOf, deviceOf, LIVE_WORDS as WORDS, siteOf, stepTitle, type Surface, type ToolStep, type Used, usedNames } from "../../../../shared/live-work";
 import { liveLine } from "../../../../shared/session/turn";
 import { toolFixTarget, useHeld } from "../../../../shared/thread-rows";
@@ -241,6 +241,8 @@ export const WaitingLine = () => (
 export function AppApproval({ keep, request, denied }: { keep: string; request: PendingApproval; denied: boolean }) {
   const at = useContext(SessionOfThread);
   const [open, setOpen] = useKept(keep);
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const error = useSyncExternalStore(answering.subscribe, () => answering.get().get(at?.id ?? "")?.get(request.id)?.error);
   const app = request.input ? appName(request.input) : null;
   const icon = <AppIcon url={useAppIcon(app, request.input)} />;
   const name = app ?? "the app";
@@ -251,7 +253,11 @@ export function AppApproval({ keep, request, denied }: { keep: string; request: 
       </DoneRow>
     );
   }
-  const answer = (decision: "allow" | "deny") => () => void sendAnswer(daemonRun, at!.id, { request, decision });
+  const answer = (decision: "allow" | "deny") => () => {
+    if (!at || busy) return;
+    setBusy(decision);
+    void sendAnswer(daemonRun, at.id, { request, decision }).finally(() => setBusy(null));
+  };
   return (
     <LiveCard
       icon={icon}
@@ -260,10 +266,12 @@ export function AppApproval({ keep, request, denied }: { keep: string; request: 
       action={
         at && !at.offline && (
           <>
-            <Button variant="ghost" size="xs" onClick={answer("deny")}>
+            <Button variant="ghost" size="xs" disabled={busy !== null} onClick={answer("deny")}>
+              {busy === "deny" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
               Deny
             </Button>
-            <Button size="xs" onClick={answer("allow")}>
+            <Button size="xs" disabled={busy !== null} onClick={answer("allow")}>
+              {busy === "allow" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
               Allow in this chat
             </Button>
           </>
@@ -271,6 +279,7 @@ export function AppApproval({ keep, request, denied }: { keep: string; request: 
       }
     >
       <WaitingLine />
+      {error && <span className="mt-1 text-xs text-destructive">{error}</span>}
     </LiveCard>
   );
 }

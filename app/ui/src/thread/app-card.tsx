@@ -46,7 +46,7 @@ function Page({ item, session, beside, large, onLarge, onlyInline, onOpened, onF
   // The setup card comes up in the chat, which the large view covers.
   const signIn = () => {
     onLarge(false);
-    void raise({ feature: "mcp", target: item.server }, () => setStopped(null));
+    void raise({ feature: "mcp", target: item.server, accept: true }, () => setStopped(null));
   };
   const why = stopped && (
     <Quiet>

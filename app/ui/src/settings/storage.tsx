@@ -9,8 +9,8 @@ import { useDaemon } from "../daemon";
 import { Archive } from "../icons";
 import { archiveRows } from "../sessions/archive";
 import type { SessionRow } from "../sidebar/words";
+import { openBrowserSettings } from "./browser-parts";
 import { SettingsPage, SettingsSection } from "./parts";
-import { openSettings } from "./shell";
 import { type Chat, type Kind, KINDS, SOME, type Storage, gb, useStorage } from "./storage-data";
 import { STORAGE_ROWS } from "../../../shared/storage";
 import { Recount, Size, Stays, TotalBar, titleOf } from "./storage-parts";
@@ -116,7 +116,7 @@ function StorageView({ storage, online = true, rows }: { storage: Storage; onlin
 function Action({ kind, storage }: { kind: Kind; storage: Storage }) {
   if (kind === "browser")
     return (
-      <Button variant="link-blue" size="inline" onClick={() => openSettings("browser")}>
+      <Button variant="link-blue" size="inline" onClick={() => openBrowserSettings("clear")}>
         Clear in Browser
       </Button>
     );

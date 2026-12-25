@@ -301,11 +301,16 @@ function Built({ session, board, frame, design, active, offline }: { session: st
   const live = web && up === true;
   const asleep = web && up === false;
   const [starting, setStarting] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   // Its page tells the canvas nothing, so it has the pointer only from a click in it till the pointer leaves.
   const [inside, setInside] = useState(false);
   const start = () => {
     setStarting(true);
     void act(session, { verb: "wake", frame: frame.id, start: true }).then((yes) => (setStarting(false), yes && setUp(true)));
+  };
+  const retry = () => {
+    setRetrying(true);
+    void act(session, { verb: "build", frame: design.frame }).finally(() => setRetrying(false));
   };
   const shot = frame.shot;
   const failed = frame.state === "failed";
@@ -314,7 +319,7 @@ function Built({ session, board, frame, design, active, offline }: { session: st
       <Head name={design.name} says={!live && !shot ? null : frame.state === "ready" && !frameWork(board, frame) ? <span className="frame-status truncate text-muted-foreground">{asleep ? "Not running" : "Built"}</span> : <Words board={board} frame={frame} />}>
         {asleep && <Button variant="link-blue" size="inline" className="frame-link" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start it again"}</Button>}
         {frame.state === "ready" && !asleep && <Button variant="link-blue" size="inline" className="frame-link" onClick={() => void seeInApp(session, frame)}>See it in your app<ExternalLink className="size-icon-xs" /></Button>}
-        {failed && <Button variant="link-blue" size="inline" className="frame-link" disabled={offline} onClick={() => void act(session, { verb: "build", frame: design.frame })}>Try again</Button>}
+        {failed && <Button variant="link-blue" size="inline" className="frame-link" disabled={offline || retrying} onClick={retry}>{retrying ? "Starting…" : "Try again"}</Button>}
       </Head>
       {live || shot ? (
         <div className="design-box relative overflow-clip rounded-surface" data-height={frame.h || undefined} data-ratio={1.6} onClick={() => setInside(true)}>

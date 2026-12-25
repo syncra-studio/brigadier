@@ -55,9 +55,15 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
     const args = ["host", owner, "create", ...(newName ? ["--branch", newName] : []), ...(commit && changed ? ["--commit"] : []), "--title", title, "--message", message, ...((note || lease) && title.trim() ? ["--as-is"] : []), ...(draft ? ["--draft"] : []), ...(base ? ["--base", base] : []), ...(lease ? ["--force-remote", lease.remote, "--force-branch", lease.branch, "--force-lease", lease.lease] : [])];
     run(args)
       .then((reply) => {
+        // What was written goes back as it is with the force push; confirm it directly without an intermediate button.
+        if (reply.rebased)
+          return (
+            setTitle(String(reply.title ?? "")),
+            setMessage(String(reply.message ?? "")),
+            setRebased({ why: String(reply.why), remote: String(reply.remote), branch: String(reply.branch), lease: String(reply.lease), draft }),
+            setConfirming(true)
+          );
         setConfirming(false);
-        // What was written goes back as it is with the force push.
-        if (reply.rebased) return (setTitle(String(reply.title ?? "")), setMessage(String(reply.message ?? "")), setRebased({ why: String(reply.why), remote: String(reply.remote), branch: String(reply.branch), lease: String(reply.lease), draft }));
         setRebased(null);
         if (reply.existing) return setExists(String(reply.url));
         // The writer failed: git's text to edit, and nothing committed or pushed yet [D1222].
@@ -85,7 +91,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
             destructive
             busy={Boolean(busy)}
             onConfirm={() => create(rebased.draft, rebased)}
-            onCancel={() => setConfirming(false)}
+            onCancel={() => (setConfirming(false), setRebased(null))}
           />
         ) : (
           <DialogHeader>
@@ -196,17 +202,19 @@ export function openPrDialog(ask: Ask): void {
 
 /** Where `openPrDialog` shows its dialog: mounted once. */
 export function PrDialogHost() {
-  const [ask, setAsk] = useState<Ask | null>(null);
+  const [shown, setShown] = useState<{ nonce: number; ask: Ask } | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    showAsk = (next) => (setAsk(next), setOpen(true));
+    let nonce = 0;
+    showAsk = (next) => (setShown({ nonce: ++nonce, ask: next }), setOpen(true));
     return () => {
       showAsk = null;
     };
   }, []);
-  if (!ask) return null;
-  if (ask.kind === "merge") return <MergeDialog key={ask.pr.ref} pr={ask.pr} open={open} onOpenChange={setOpen} onDone={() => {}} />;
-  return ask.kind === "create" ? <CreatePrDialog key={ask.owner} ask={ask} open={open} onOpenChange={setOpen} /> : <AttachPrDialog key={ask.owner} owner={ask.owner} open={open} onOpenChange={setOpen} />;
+  if (!shown) return null;
+  const { nonce, ask } = shown;
+  if (ask.kind === "merge") return <MergeDialog key={`${ask.pr.ref}:${nonce}`} pr={ask.pr} open={open} onOpenChange={setOpen} onDone={() => {}} />;
+  return ask.kind === "create" ? <CreatePrDialog key={`${ask.owner}:${nonce}`} ask={ask} open={open} onOpenChange={setOpen} /> : <AttachPrDialog key={`${ask.owner}:${nonce}`} owner={ask.owner} open={open} onOpenChange={setOpen} />;
 }
 
 /** Merge from a row or ⌘K: a fresh read, then the reason it can't or the PR tab's Merge dialog. */

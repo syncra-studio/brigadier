@@ -143,6 +143,7 @@ const saving = new Map<string, Promise<unknown>>();
 export function useChanges() {
   const [asked, setAsked] = useState<{ key: string; power: Power; onDone?: (reply: Frame) => void } | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
   const took = (key: string, reply: Frame, onDone?: (reply: Frame) => void) =>
     reply.ok ? onDone?.(reply) : setFailed((all) => ({ ...all, [key]: refusal(reply) }));
   const ask = (key: string, power: Power, onDone?: (reply: Frame) => void, now?: () => (ok: boolean) => void) => {
@@ -150,10 +151,15 @@ export function useChanges() {
     if (power.confirm) return setAsked({ key, power, onDone });
     const pk = macNow();
     const settle = now?.();
+    setBusy((all) => ({ ...all, [key]: true }));
     const send = () => signed(power.args, undefined, pk);
     const sent = settle ? (saving.get(pk) ?? Promise.resolve()).then(send) : send();
     if (settle) saving.set(pk, sent);
-    void sent.then((reply) => (settle?.(Boolean(reply.ok)), took(key, reply, onDone)));
+    void sent.then((reply) => {
+      setBusy(({ [key]: _, ...rest }) => rest);
+      settle?.(Boolean(reply.ok));
+      took(key, reply, onDone);
+    });
   };
   const sheet = asked && (
     <Confirm
@@ -164,7 +170,7 @@ export function useChanges() {
       }}
     />
   );
-  return { ask, failed, sheet };
+  return { ask, failed, busy, sheet };
 }
 
 // Changes on their way, by what they change.

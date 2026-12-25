@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 
 import { maskEmails } from "../../../shared/accounts";
 import type { Offer, OfferAct, OfferStep } from "../../../shared/offer";
-import { failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, offerWaits, pastWords, stepAt, stepWords, termsLink, useOffer, useOfferFields, useOfferStates } from "../../../shared/offer-state";
+import { clearAutoOpen, failedWords, isCard, listsSteps, OFFER_WORDS as W, offerLine, offerWaits, pastWords, shouldAutoOpen, stepAt, stepWords, takeAutoOpen, termsLink, useOffer, useOfferFields, useOfferStates } from "../../../shared/offer-state";
 import type { Item } from "../../../shared/thread";
 import { SessionOfThread } from "../accounts/limit";
 import { Button } from "../components/button";
@@ -87,12 +87,20 @@ function OfferCard({ offer, boxed, onHold }: { offer: Offer; boxed: boolean; onH
     hold();
     setDialog(name);
   };
-  // Its accept was the press for its only step's dialog: never a second button for the same thing.
-  const to = state === "running" && !listsSteps(offer) ? stepAt(offer)?.open : undefined;
+  // The user's press already asked to go on: open its waiting dialog or page once, never a second button for the same thing.
+  const at = state === "running" ? stepAt(offer) : undefined;
   useEffect(() => {
-    if (!accepted.current || to?.kind !== "dialog") return;
+    if (state !== "running") {
+      if (!isCard(state)) {
+        accepted.current = false;
+        clearAutoOpen(session, offer.id);
+      }
+      return;
+    }
+    if (!shouldAutoOpen(at)) return;
+    if (!accepted.current && !takeAutoOpen(session, offer.id)) return;
     accepted.current = false;
-    show(openStep(to, session));
+    show(openStep(at!.open!, session));
   });
   const offline = !!thread?.offline;
   const live = isCard(state);
@@ -272,7 +280,7 @@ const Quiet = ({ busy, offline, press, act, words }: Live & { act: OfferAct; wor
 function OpenForm({ onHold, ...live }: Live & { onHold: (on: boolean) => void }) {
   const { session, offer, busy, error, offline, press } = live;
   const fields = useOfferFields(session, offer);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(() => fields.missing);
   const show = (next: boolean) => {
     onHold(next);
     setOpened(next);

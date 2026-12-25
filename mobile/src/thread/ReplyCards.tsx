@@ -21,20 +21,27 @@ import { useThreadSession } from "./session-context";
 function EditInNotes({ text: words, onOpen }: { text: string; onOpen: () => void }) {
   const { id } = useThreadSession();
   const chat = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((row) => row.id === id)?.noteChat);
+  const [busy, setBusy] = useState(false);
   if (!id || chat) return null;
   const edit = async () => {
-    const note = draftNote(id, words);
-    const { run } = forMac();
-    // One never written reads as empty; what's in one that was is never written over.
-    let reply = await run(["note", id, "read", note]);
-    if (reply.ok && !reply.head && !reply.body) reply = await run(["note", id, "write", note, "", words, "--base", String(reply.revision)]);
-    if (reply.ok) {
-      onOpen();
-      sheet.set({ id, kind: "notes", note });
-    } else Alert.alert(failure(reply));
+    if (busy) return;
+    setBusy(true);
+    try {
+      const note = draftNote(id, words);
+      const { run } = forMac();
+      // One never written reads as empty; what's in one that was is never written over.
+      let reply = await run(["note", id, "read", note]);
+      if (reply.ok && !reply.head && !reply.body) reply = await run(["note", id, "write", note, "", words, "--base", String(reply.revision)]);
+      if (reply.ok) {
+        onOpen();
+        sheet.set({ id, kind: "notes", note });
+      } else Alert.alert(failure(reply));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
-    <ToggleIconButton label={NOTE_WORDS.edit} on={false} size="bar" onPress={() => void edit()}>
+    <ToggleIconButton label={NOTE_WORDS.edit} on={false} size="bar" disabled={busy} onPress={() => void edit()}>
       <RowIcon icon={StickyNote} tint={color.chatForeground} />
     </ToggleIconButton>
   );

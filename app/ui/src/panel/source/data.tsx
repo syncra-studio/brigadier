@@ -8,6 +8,7 @@ export type SourceData = {
   source: SourceState | null;
   /** The read failed: shown over the last read, if any, which stays read-only. */
   error?: string | null;
+  retrying?: boolean;
   /** The daemon is out of reach: what was last read shows, read-only. */
   offline?: boolean;
   /** The session's agent is working: the user's own folder can't switch branches [D1021]. */

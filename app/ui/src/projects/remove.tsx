@@ -56,13 +56,8 @@ const watch = (project: Project, on: boolean) => {
   else next.delete(project.id);
   watched.set(next);
 };
-const read = (id: string): Promise<Look> =>
-  run(["projects", "remove", id, "--check"]).then(
-    (reply) => ({ state: "ready", preview: reply as Preview }),
-    (cause) => ({ state: "failed", error: errorText(cause) }),
-  );
-/** Opens Remove project… from the project's menu once the preview is read: it opens whole, never growing after [D171, D212, D463]. */
-export const openRemoveProject = (id: string) => read(id).then((look) => opened.set({ id, look }));
+/** Opens Remove project… right away, then fills in the preview once Rust answers [D171, D212, D463]. */
+export const openRemoveProject = (id: string) => opened.set({ id, look: { state: "looking" } });
 
 /** Removes `project` in the background: gone from the list at once, its outcome one toast [D30]. */
 function removeProject(project: Project, preview: Preview | null): void {
@@ -170,6 +165,12 @@ function RemoveFlow({ project, first, onClose }: { project: Project; first: Look
       onConfirm={confirm}
       onCancel={onClose}
     >
+      {look.state === "looking" && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner aria-hidden className="size-icon-sm animate-spin motion-reduce:animate-none" />
+          Checking what will be removed…
+        </p>
+      )}
       <Collapsible open={look.state !== "looking"} className="scroll-gutter -mx-6 min-h-0 overflow-y-auto ps-6 pe-3.5">
         <CollapsibleContent className="flex flex-col gap-5">
         {look.state === "failed" && (

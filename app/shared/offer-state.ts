@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { cardKey } from "./cards-state";
 import type { Frame } from "./client";
-import type { Offer, OfferAct, OfferField } from "./offer";
+import type { Offer, OfferAct, OfferField, OfferStep } from "./offer";
 import { whenWords } from "./scheduled";
 import type { Item } from "./thread";
 import { failure, type Runner } from "./session/run";
@@ -32,16 +32,42 @@ export const OFFER_WORDS = {
   onComputer: "Finish this step on your computer.",
 };
 
-/** What a button sets up: a feature of Rust's catalog, and which one of its kind. */
-export type Raise = { feature: string; target?: string };
+/** What a button sets up: a feature of Rust's catalog, and which one of its kind. `accept` starts it on that press. */
+export type Raise = { feature: string; target?: string; accept?: boolean };
 
 /** The card a button last put up, till its thread has brought it into view. */
 const raised = store<{ session: string; id: string } | null>(null);
+/** Cards started directly by a raise press, so their first waiting step opens without a second click. */
+const autoOpen = new Set<string>();
+
+export function takeAutoOpen(session: string, id: string): boolean {
+  const key = cardKey(session, id);
+  if (!autoOpen.has(key)) return false;
+  autoOpen.delete(key);
+  return true;
+}
+
+export function clearAutoOpen(session: string, id: string): void {
+  autoOpen.delete(cardKey(session, id));
+}
+
+/** Whether a waiting step should open its dialog or page right away after the user's press. */
+export function shouldAutoOpen(step: OfferStep | undefined): boolean {
+  if (step?.state !== "waiting" || !step.open) return false;
+  if (step.open.kind === "dialog") return true;
+  // Forge CLIs (gh / glab) open their own browser page when a device code is shown; other URL steps wait for us.
+  return step.open.kind === "url" && !(Boolean(step.code) && (step.id === "github" || step.id === "gitlab"));
+}
 
 /** Puts up the setup card for what's missing: Rust answers `ready` when nothing is, or why it can't. */
-export async function raiseOffer(run: Runner, session: string, { feature, target }: Raise) {
-  const reply = await run(["offer", session, "raise", feature, ...(target ? [target] : [])]);
-  if (reply.ok && reply.id) raised.set({ session, id: String(reply.id) });
+export async function raiseOffer(run: Runner, session: string, { feature, target, accept }: Raise) {
+  const args = ["offer", session, "raise", feature, ...(target ? [target] : []), ...(accept ? ["--accept"] : [])];
+  const reply = await run(args);
+  if (reply.ok && reply.id) {
+    const id = String(reply.id);
+    if (accept) autoOpen.add(cardKey(session, id));
+    raised.set({ session, id });
+  }
   return reply;
 }
 
