@@ -261,27 +261,28 @@ export async function importProfile(
     if (options.includeBookmarks !== false && !stopped()) kinds.push(await place("bookmarks"));
     if (signIns && !stopped()) {
       let error = read.error ?? null;
-      // With no sign-in to bring, a replaced profile keeps its own.
-      const bring = !replaced || read.cookies.length > 0;
-      let siteData = bring ? await place("siteData") : cameTo("siteData", 0, [], "sign_ins_kept");
-      if (bring && stopped()) await shell("dropSiteData", { profile: target });
-      else if (bring) {
+      const alone = read.cookies.length === 0;
+      // A replaced profile keeps its own when the sign-ins couldn't be read, or there is nothing to bring.
+      const unread = alone && (error !== null || (read.left ?? []).some(({ why }) => why === "unreadable"));
+      let siteData = replaced && unread ? cameTo("siteData", 0, [], "sign_ins_kept") : await place("siteData");
+      if (stopped() || (replaced && alone && siteData.added === 0)) await shell("dropSiteData", { profile: target });
+      else {
         mustFinish = replaced;
         try {
-          const placed = (await shell("siteData", { profile: target, replaced })) as { siteStorage: Done["siteStorage"]; failed: boolean } | undefined;
+          const placed = (await shell("siteData", { profile: target, replaced, alone })) as { siteStorage: Done["siteStorage"]; failed: boolean } | undefined;
           siteStorage = placed?.siteStorage ?? null;
           if (placed?.failed) siteData = cameTo("siteData", 0, [], "failed");
         } catch (cause) {
           // Its own sign-ins may still be there: the new ones would mix with them.
           console.warn("Could not clear a replaced profile:", cause);
           siteData = cameTo("siteData", 0, [], "failed");
-          error = "failed";
+          if (!alone) error = "failed";
         }
       }
       const total = error === "failed" ? 0 : read.cookies.length;
       tell({ type: "cookies", done: 0, total });
       const { set, left } = await setCookies(target, read.cookies.slice(0, total), stopped, (done) => tell({ type: "cookies", done, total }));
-      if (total > 0) await shell("settled", { profile: target, replaced }).catch((cause) => console.warn("Could not settle imported cookies:", cause));
+      if (total > 0 || siteStorage !== null) await shell("settled", { profile: target, replaced }).catch((cause) => console.warn("Could not settle imported cookies:", cause));
       kinds.push(siteData, cameTo("cookies", set, [...(read.left ?? []), ...left], error));
     }
     // Last, as they go to the vault, which isn't the profile's to take away again.

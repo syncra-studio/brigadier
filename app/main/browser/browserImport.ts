@@ -85,7 +85,7 @@ function refusal(error: unknown): string {
 const openSessions = new Set<string>();
 const icons = new Map<string, string | null>();
 
-type Args = { profile: string; path: string; cookies: ReadCookie[]; replaced: boolean; format?: "csv" | "json" };
+type Args = { profile: string; path: string; cookies: ReadCookie[]; replaced: boolean; alone: boolean; format?: "csv" | "json" };
 
 const OPS: Record<string, (args: Args) => unknown> = {
   icon: async ({ path: file }) => {
@@ -97,13 +97,17 @@ const OPS: Record<string, (args: Args) => unknown> = {
     if (dataUrl) icons.set(file, dataUrl);
     return dataUrl;
   },
-  /** Puts the site storage Rust copied in place, and clears a replaced profile's sign-ins, its own site storage too. */
-  siteData: async ({ profile, replaced }) => {
+  /**
+   * Puts the site storage Rust copied in place, and clears a replaced profile's sign-ins, its own site storage too.
+   * `alone`: no cookie follows, so when it can't be placed the profile keeps its own.
+   */
+  siteData: async ({ profile, replaced, alone }) => {
     let siteStorage: ReturnType<typeof placeCopied> = null;
     let failed = false;
     try {
       siteStorage = placeCopied(profile, openSessions.has(profile), replaced);
     } catch (error) {
+      if (alone) throw error;
       failed = true;
       console.warn("Could not place imported site storage:", profile, error);
     }
