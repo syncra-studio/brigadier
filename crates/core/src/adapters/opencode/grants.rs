@@ -172,19 +172,11 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
     // One `brigadier` agent command's grant covers them all [D2026].
     // and a `brigadier …` pattern covers nothing else (`helper`), but a server's tool its own calls.
     let agent = |v: &Value| crate::agent::call(v.as_str().unwrap_or(""));
-    let ours = |v: &Value| {
-        let text = v.as_str().unwrap_or("");
-        if !cfg!(windows) {
-            return text.split_whitespace().next().is_some_and(is_brigadier_exe);
-        }
-        let tokens =
-            win_words(text).unwrap_or_else(|| text.split_whitespace().map(String::from).collect());
-        let mut it = tokens.iter().map(String::as_str);
-        let first = match it.next() {
-            Some("&" | ".") => it.next(),
-            first => first,
-        };
-        first.is_some_and(|w| is_brigadier_exe(unquote_once(w)))
+    let ours = |v: &Value| ours(v.as_str().unwrap_or(""));
+    // A tool's own pattern is `ours` too, but covers no agent command.
+    let tools = |v: &Value| {
+        let p = v.as_str().unwrap_or("");
+        crate::agent::mcp_prefix(p.strip_suffix(" *").unwrap_or(p)).is_some()
     };
     grants.iter().any(|g| {
         let save = g["save"].as_array().cloned().unwrap_or_default();
@@ -194,13 +186,56 @@ pub(super) fn granted(grants: &[Value], ask: &Value) -> bool {
                 let tool = crate::agent::mcp_prefix(r.as_str().unwrap_or(""));
                 let tool = tool.map(|t| format!("{t} *"));
                 save.iter().any(|p| {
-                    (mine && (agent(p) || ours(p)))
+                    (mine && (agent(p) || ours(p) && !tools(p)))
                         || tool.as_deref().is_some_and(|t| p == t)
                         || !(ours(p) && ours(r))
                             && matches(p.as_str().unwrap_or(""), r.as_str().unwrap_or(""))
                 })
             })
     })
+}
+
+/// Whether a command's or a pattern's program is `brigadier`.
+fn ours(text: &str) -> bool {
+    if !cfg!(windows) {
+        return text.split_whitespace().next().is_some_and(is_brigadier_exe);
+    }
+    let tokens =
+        win_words(text).unwrap_or_else(|| text.split_whitespace().map(String::from).collect());
+    let mut it = tokens.iter().map(String::as_str);
+    let first = match it.next() {
+        Some("&" | ".") => it.next(),
+        first => first,
+    };
+    first.is_some_and(|w| is_brigadier_exe(unquote_once(w)))
+}
+
+/// What a session grant of a shell ask saves. OpenCode suggests `brigadier *` for any `brigadier`
+/// command: an agent command keeps it, a tool server's tool gets its own calls alone, and an ask
+/// with a part neither covers gets no session grant.
+pub(super) fn scoped(resources: &[&str], save: Vec<String>) -> Vec<String> {
+    let (own, others): (Vec<String>, Vec<String>) = save.into_iter().partition(|p| ours(p));
+    let mut kept = others.clone();
+    if own.is_empty() {
+        return kept;
+    }
+    for r in resources {
+        let add = if crate::agent::call(r) {
+            own.clone()
+        } else if let Some(tool) = crate::agent::mcp_prefix(r) {
+            vec![format!("{tool} *")]
+        } else if others.iter().any(|p| matches(p, r)) {
+            continue;
+        } else {
+            return vec![];
+        };
+        for p in add {
+            if !kept.contains(&p) {
+                kept.push(p);
+            }
+        }
+    }
+    kept
 }
 
 /// The folders it reaches without asking besides the project: those it may write.
