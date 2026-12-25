@@ -62,6 +62,8 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
             "Nothing was done: you haven't read {tab} this turn, or not since it stopped for the user. `snapshot` it, then run with the refs that shows."
         ));
     };
+    // The steps' own answers aren't passed on, so what came on screen in them is still new at the end.
+    let had = text::given(me, &tab).unwrap_or_default();
     let began = Instant::now();
     let root = tab.split('/').next().unwrap_or(&tab);
     // A step waits no longer once the user took the tab over: what they do there may change the rest.
@@ -134,7 +136,9 @@ pub(super) fn run(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> boo
     }
     let page = match (whole, read()) {
         (Some(whole), _) => whole,
-        (_, Some((_, after))) if done > 0 || before != after => text::changes(&before, &after),
+        (_, Some((_, after))) if done > 0 || before != after => {
+            text::since(me, &tab, (&before, had), &after, false)
+        }
         _ => String::new(),
     };
     // The page alone is cut: the steps' lines always come whole.

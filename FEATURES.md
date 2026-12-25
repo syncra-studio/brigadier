@@ -197,7 +197,9 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   bookmarks or the tabs of your other sessions, or opens a page in the profile you name. It gets at most 20
   titles and addresses a time, with sign-in codes hidden. In Ask access you're asked first; another profile asks in
   Auto too.
-- Agents read a page as text with every control named, so they rarely need a screenshot.
+- Agents read a page as text with every control named and its state said, so they rarely need a screenshot. Of a long
+  page they get what is on screen, with how much lies above and below, and can read on, read one part, or find a line
+  anywhere on it by its words, role or label.
 - **A whole form in one call.** An agent sends up to 20 steps at once: fields, lists that take several options,
   sliders, colors and files. The run stops where you must answer, when you take over, at a new page or at an error.
 - Agents drag and drop, double-click, right-click, click with Shift or ⌘ held, scroll inside a panel or sideways,

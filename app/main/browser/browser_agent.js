@@ -3,8 +3,9 @@
 // keeping nothing in the page but each control's ref, so a page can't stand in for it between
 // calls.
 //
-// Ops: { kind: "read", max } -> { url, title, text }
-//        (a control with no role reads as "clickable"; `handled`: where the page's own click handlers are, from the shell)
+// Ops: { kind: "read", max } -> { url, title, text, at, scrolled }: the whole page's text, the line at the middle of the
+//        screen, and whether the page or the panel there is scrolled. With `target`, only that control and what it holds, whole.
+//        (a control with no role reads as "clickable", "canvas", "draggable" or "scroll panel"; `handled`: where the page's own click handlers are, from the shell)
 //      { kind: "click", target, declared, approved } -> { done } | { ask, url } | { error }
 //        (`target` may be a place on the picture { kind: "pictured" } went before, "300,200"; `drag`: it is one end of a drag)
 //      { kind: "type", target, text, submit, declared, approved } -> the same (`options`: a list's, all of them, for `text`)
@@ -39,7 +40,7 @@
   const NEXT = "data-brigadier-next-ref";
   const clean = (text) => (text || "").replace(/\s+/g, " ").trim();
   const cut = (text, most = 80) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
-  const quoted = (text) => JSON.stringify(cut(clean(text)));
+  const quoted = (text, most) => JSON.stringify(cut(clean(text), most));
 
   const boxed = (element) => {
     if (element.checkVisibility) return element.checkVisibility({ visibilityProperty: true });
@@ -74,7 +75,8 @@
         return INPUT_ROLES[element.type] || "textbox";
       }
       default:
-        return element.isContentEditable && !element.parentElement?.isContentEditable ? "textbox" : null;
+        // An editor's frame may make its whole page editable, <html> too.
+        return element.isContentEditable && (element === document.body || !element.parentElement?.isContentEditable) ? "textbox" : null;
     }
   };
 
@@ -115,6 +117,22 @@
     return node.innerText || node.textContent || "";
   };
 
+  /** The words beside a field with no name of its own: right before it, or after a checkbox or radio; none past another control. */
+  const nearby = (element) => {
+    if (!["input", "select", "textarea"].includes(element.localName)) return "";
+    const next = ["checkbox", "radio"].includes(element.type) ? "nextSibling" : "previousSibling";
+    const CONTROL = "a[href], button, input, select, textarea, iframe";
+    for (let at = element, up = 0; at && up < 3; at = at.parentElement, up++) {
+      if (at === document.body || at.localName === "form") return "";
+      for (let side = at[next]; side; side = side[next]) {
+        if (side.nodeType === Node.ELEMENT_NODE && (side.matches(CONTROL) || side.querySelector(CONTROL))) return "";
+        const text = side.nodeType === Node.COMMENT_NODE || SKIP.has(side.localName) ? "" : clean(side.textContent);
+        if (text) return text.length > MOST_WORDS ? "" : text;
+      }
+    }
+    return "";
+  };
+
   /** The control's name, as a screen reader would say it. */
   const nameOf = (element) => {
     const candidates = [
@@ -123,7 +141,7 @@
       element.labels?.[0]?.innerText,
       element.localName === "input" && ["button", "submit", "reset"].includes(element.type) ? element.value : "",
       element.localName === "iframe" ? element.title : "",
-      element.localName === "textarea" || element.localName === "input" || element.isContentEditable ? "" : (element.querySelector?.("slot") || element.shadowRoot ? deepText(element) : element.innerText),
+      ["textarea", "input", "select"].includes(element.localName) || element.isContentEditable ? "" : (element.querySelector?.("slot") || element.shadowRoot ? deepText(element) : element.innerText),
       element.getAttribute("placeholder"),
       element.getAttribute("alt"),
       element.querySelector?.("img[alt]")?.getAttribute("alt"),
@@ -133,7 +151,41 @@
       const name = clean(candidate);
       if (name) return name;
     }
-    return "";
+    return nearby(element);
+  };
+
+  /** Which ways a panel with scroll bars of its own has more than it shows. */
+  const moreIn = (element) => {
+    if (element === document.body || element === document.documentElement) return [];
+    const [down, right] = [element.scrollHeight - element.clientHeight, element.scrollWidth - element.clientWidth];
+    // An element drawn in a line of text has no size of its own to scroll.
+    if ((down < 5 && right < 5) || !element.clientHeight) return [];
+    const { scrollTop, scrollLeft } = element;
+    const style = getComputedStyle(element);
+    const scrolls = (overflow) => overflow === "auto" || overflow === "scroll";
+    const ways = [];
+    if (down >= 5 && scrolls(style.overflowY)) ways.push(scrollTop > 1 && "above", scrollTop < down - 1 && "below");
+    // A long line of code scrolls sideways, and is read whole.
+    if (right >= 5 && scrolls(style.overflowX) && element.localName !== "pre") ways.push(scrollLeft > 1 && "left", scrollLeft < right - 1 && "right");
+    return ways.filter(Boolean);
+  };
+
+  /** What a read calls a control: its role, or what else can be done with it. The guards ask `controlOf`, which knows only clicks. */
+  const wordOf = (element) => {
+    if (element.localName === "input" && element.type === "file") return "file input";
+    const role = roleOf(element);
+    if (role) return role;
+    if (element.localName === "canvas") return "canvas";
+    if (isClickable(element)) return "clickable";
+    if (element.getAttribute("draggable") === "true") return "draggable";
+    return moreIn(element).length ? "scroll panel" : null;
+  };
+  /** A control as a read names it. What a panel or canvas holds isn't its name. */
+  const saidOf = (element, most) => {
+    const word = wordOf(element);
+    const name = word === "canvas" || word === "scroll panel"
+      ? element.getAttribute("aria-label") || labelled(element) || element.getAttribute("title") : nameOf(element);
+    return `${word || element.localName} ${quoted(name, most)}`;
   };
 
   /** Fields that were password fields once, in this world: a "show password" toggle changes nothing. */
@@ -147,8 +199,12 @@
     if (!field && !editable) return null;
     if (op.isolated && wasPassword().has(element)) return "credentials";
     const auto = (element.getAttribute("autocomplete") || "").toLowerCase();
-    const hint = [element.name, element.id, element.getAttribute("aria-label"), element.placeholder, element.labels?.[0]?.innerText]
+    const own = [element.name, element.id, element.getAttribute("aria-label"), element.placeholder, element.labels?.[0]?.innerText]
       .join(" ").toLowerCase();
+    // The words beside it count only where they are its name: a heading or an error over a named field isn't about it.
+    const near = ["checkbox", "radio"].includes(element.type) ? "" : nearby(element).toLowerCase();
+    const beside = near && nameOf(element).toLowerCase() === near ? near : "";
+    const hint = `${own} ${beside}`;
     const password = () => {
       if (op.isolated) wasPassword().add(element);
       return "credentials";
@@ -161,7 +217,9 @@
         /card.?number|\bcc.?num|\bcvc\b|\bcvv\b|\bcsc\b|security code|expiry|expiration/.test(hint)) return "card";
     if (/\bone-time-code\b/.test(auto) ||
         /\botp\b|one.?time|verification code|2fa|two.?factor|auth(entication)? code/.test(hint)) return "oneTimeCode";
-    if (["", "text", "search"].includes(element.getAttribute("type") ?? "") && /pass(word|wd|phrase|code)|pwd/.test(hint)) return password();
+    // Beside it, only a label as "Password:": a saved password must never go in the name's box under "Wrong name or password".
+    if (["", "text", "search"].includes(element.getAttribute("type") ?? "") &&
+        (/pass(word|wd|phrase|code)|pwd/.test(own) || /^pass(word|phrase|code)\W*$/.test(beside))) return password();
     return null;
   };
 
@@ -304,39 +362,113 @@
   const SKIP = new Set(["script", "style", "noscript", "template", "head", "meta", "link"]);
   const BLOCK = /^(address|article|aside|blockquote|br|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/;
 
+  /** What an input takes, where its role doesn't say it, in the form typing it takes. */
+  const TYPES = {
+    date: "date YYYY-MM-DD", time: "time HH:MM", "datetime-local": "date and time YYYY-MM-DDTHH:MM", month: "month YYYY-MM",
+    week: "week YYYY-Www", number: "number", email: "email", url: "web address", tel: "phone number", color: "color",
+  };
+
+  /** What state a control is in, each as a read says it. */
+  const statesOf = (element, role) => {
+    const states = [];
+    const aria = (name) => element.getAttribute(`aria-${name}`);
+    if (element.localName === "input" && TYPES[element.type]) states.push(TYPES[element.type]);
+    if (["checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"].includes(role)) {
+      const part = element.indeterminate || aria("checked") === "mixed";
+      states.push(part ? "partly checked" : (element.checked ?? aria("checked") === "true") ? "checked" : "not checked");
+    }
+    if (element.multiple) states.push("multiple");
+    if (element.readOnly || aria("readonly") === "true") states.push("read-only");
+    const open = element.localName === "summary" && element.parentElement?.localName === "details" ? String(element.parentElement.open) : aria("expanded");
+    if (open === "true" || open === "false") states.push(open === "true" ? "expanded" : "collapsed");
+    if (aria("selected") === "true") states.push("selected");
+    if (aria("pressed") === "true") states.push("pressed");
+    if (aria("current") && aria("current") !== "false") states.push("current");
+    if (role !== "draggable" && element.getAttribute("draggable") === "true") states.push("draggable");
+    if (role === "scroll panel") states.push(`more ${moreIn(element).join(", ")}`);
+    if (element.disabled || aria("disabled") === "true") states.push("disabled");
+    return states.map((state) => ` (${state})`).join("");
+  };
+
+  /** A link's address, short: from the site's root on its own site, only the #part on its own page, and without what tracks a click. */
+  const here = URL.parse(document.baseURI);
+  const linkTo = (href) => {
+    const url = URL.parse(href, document.baseURI);
+    if (!url) return shownUrl(href, false);
+    for (const name of [...url.searchParams.keys()]) if (/^(utm_.*|gclid|fbclid)$/.test(name)) url.searchParams.delete(name);
+    const whole = shownUrl(url.href, false);
+    if (url.origin !== here?.origin || !whole.startsWith(`${url.origin}/`)) return whole;
+    if (url.hash && url.pathname === here.pathname && url.search === here.search) return whole.slice(whole.indexOf("#"));
+    return whole.slice(url.origin.length);
+  };
+
+  /** The line of what shows at the middle of the screen, and whether what holds that is scrolled. */
+  const onScreen = (nodes) => {
+    const [x, y] = [innerWidth / 2, innerHeight / 2];
+    const off = (from, to, middle) => Math.max(from - middle, middle - to, 0);
+    let [at, least, scrolled] = [0, Infinity, false];
+    for (let up = deepest(x, y); up; up = around(up)) {
+      scrolled ||= up.scrollTop > 0;
+      if (least < Infinity) continue;
+      nodes.forEach((node, index) => {
+        if (!within(up, node)) return;
+        const rect = node.getBoundingClientRect();
+        const far = off(rect.left, rect.right, x) + off(rect.top, rect.bottom, y);
+        if (far <= least) [at, least] = [index, far];
+      });
+    }
+    return { at, scrolled };
+  };
+
   const read = (most) => {
+    const part = op.target ? target() : null;
+    if (part?.error) return part;
     const lines = [];
+    // The element each line is of.
+    const nodes = [];
     let line = "";
+    let from = null;
+    const push = (text, node) => {
+      lines.push(text);
+      nodes.push(node);
+    };
+    const add = (text, node) => {
+      if (!from && clean(text)) from = node;
+      line += ` ${text}`;
+    };
     const flush = () => {
       const text = clean(line);
-      if (text) lines.push(text);
+      if (text) push(text, from);
       line = "";
+      from = null;
     };
+    /** An editor whose words take more than a value's room: they are read as the page's are. */
+    const isLong = (element) => element.isContentEditable && ["textbox", "searchbox", "combobox"].includes(roleOf(element)) && !fieldKind(element) &&
+      (clean(element.innerText).length > 80 || /\n/.test((element.innerText || "").trim()));
     const describe = (element, role) => {
       const ref = refOf(element);
-      const said = `${role} ${quoted(nameOf(element))}`;
+      const whole = element === part?.element ? Infinity : undefined;
+      const said = saidOf(element);
       if (op.isolated) refs().seen.set(ref, said);
-      let text = `[${ref}] ${said}`;
-      if (role === "textbox" || role === "searchbox" || role === "combobox" || role === "slider" || role === "spinbutton") {
-        const value = element.isContentEditable ? element.innerText
-          : element.localName === "select" ? element.selectedOptions?.[0]?.text : element.value;
+      let text = `[${ref}] ${whole ? saidOf(element, whole) : said}`;
+      if (["textbox", "searchbox", "combobox", "slider", "spinbutton"].includes(role) || (element.localName === "input" && ["color", "file"].includes(element.type))) {
+        const value = isLong(element) ? "" : element.isContentEditable ? element.innerText
+          : element.localName === "select" ? [...element.selectedOptions].map((option) => clean(option.text)).join(", ")
+          : element.type === "file" ? [...element.files].map((file) => file.name).join(", ") : element.value;
         // A card number or code is never read out, only whether it is filled.
         if (fieldKind(element)) text += value ? " (filled)" : "";
-        else if (value) text += ` value=${quoted(value)}`;
+        else if (value) text += ` value=${quoted(value, whole)}`;
         if (element.localName === "select") {
-          const options = [...element.options].slice(0, 12).map((option) => clean(option.text));
+          const options = [...element.options].slice(0, whole ?? 12).map((option) => clean(option.text));
           text += ` options=${JSON.stringify(options)}`;
+          if (element.options.length > options.length) text += ` (+${element.options.length - options.length} more options: snapshot --ref ${ref})`;
         }
-      }
-      if (role === "checkbox" || role === "radio" || role === "switch") {
-        const on = element.checked ?? element.getAttribute("aria-checked") === "true";
-        text += on ? " (checked)" : " (not checked)";
       }
       if (role === "link") {
         const href = element.getAttribute("href") || "";
-        if (href && !href.startsWith("javascript:")) text += ` -> ${cut(shownUrl(URL.parse(href, document.baseURI)?.href ?? href), 100)}`;
+        if (href && !href.startsWith("javascript:")) text += ` -> ${cut(linkTo(href), whole ?? 100)}`;
       }
-      if (element.disabled || element.getAttribute("aria-disabled") === "true") text += " (disabled)";
+      text += statesOf(element, role);
       const kind = fieldKind(element);
       if (kind) text += ` (${{ credentials: "password", card: "card", oneTimeCode: "one-time code" }[kind]} field)`;
       if (op.mark && role === "frame") text += ` ${op.mark}:${frameAt(element)}`;
@@ -347,7 +479,7 @@
     // visible (its elements check their own).
     const visit = (child, labelling, quiet) => {
       if (child.nodeType === Node.TEXT_NODE) {
-        if (!quiet) line += ` ${child.textContent}`;
+        if (!quiet) add(child.textContent, around(child));
         return;
       }
       if (child.nodeType !== Node.ELEMENT_NODE) return;
@@ -358,27 +490,42 @@
         flush();
         // Nothing of a password field but that it is there: no ref to use, no name or value. At Auto and Full
         // (`allowPassword`) it has a ref to type into, and still only (filled), never its value.
-        lines.push(isPassword(child) && !op.allowPassword ? "(A password field, hidden: only the user fills it in.)" : describe(child, role));
+        const hidden = isPassword(child) && !op.allowPassword;
+        push(hidden ? "(A password field, hidden: only the user fills it in.)" : describe(child, role), child);
+        // What an editor holds, and what the one control asked for does, is set in under it.
+        if (!hidden && (isLong(child) || (child === part?.element && !fieldKind(child) && !["select", "textarea", "iframe", "frame"].includes(tag)))) {
+          const first = lines.length;
+          walk(child.shadowRoot ?? child);
+          flush();
+          for (let at = first; at < lines.length; at++) lines[at] = `  ${lines[at]}`;
+        }
         return;
       }
       const block = BLOCK.test(tag);
       if (block) flush();
       // What it holds is read too: a card's own buttons are controls of theirs.
-      if (!labelling && isClickable(child)) {
+      const word = labelling ? null : wordOf(child);
+      if (word) {
         flush();
-        lines.push(describe(child, "clickable"));
+        push(describe(child, word), child);
+        if (tag === "canvas") return;
       }
       const heading = /^h[1-6]$/.test(tag) && !child.querySelector("a, button, input");
       if (heading) {
         const text = clean(child.querySelector("slot") ? deepText(child) : child.innerText);
-        if (text) lines.push(`${"#".repeat(Number(tag[1]))} ${text}`);
+        if (text) push(`${"#".repeat(Number(tag[1]))} ${text}`, child);
         return;
       }
       if (tag === "slot") {
         for (const assigned of child.assignedNodes({ flatten: true })) visit(assigned, labelling, quiet);
         return;
       }
-      if (tag === "img" && child.alt) line += ` [image: ${cut(clean(child.alt))}]`;
+      if (tag === "img" && child.alt) add(`[image: ${cut(clean(child.alt))}]`, child);
+      // One the page defined that draws with nothing to read keeps it in a closed shadow root, most likely.
+      if (tag.includes("-") && !child.shadowRoot && child.matches(":defined") && !clean(child.textContent) && !child.childElementCount && child.offsetWidth >= 100 && child.offsetHeight >= 20) {
+        flush();
+        push(`(<${tag}> shows something that can't be read here: a screenshot shows it.)`, child);
+      }
       if (child.shadowRoot) walk(child.shadowRoot, labelling);
       else walk(child, labelling || (tag === "label" && child.control !== null && child.contains(child.control)));
       if (block) flush();
@@ -388,14 +535,17 @@
         getComputedStyle(node).display === "contents" && getComputedStyle(node).visibility !== "visible");
       for (const child of node.childNodes) visit(child, labelling, quiet);
     };
-    if (document.body) walk(document.body);
+    if (part) visit(part.element);
+    else if (document.body && roleOf(document.body)) visit(document.body);
+    else if (document.body) walk(document.body);
     flush();
+    if (part && !lines.length) return { error: `${op.target} isn't showing now, so there is nothing of it to read.` };
     let text = lines.join("\n");
     if (!op.mark && text.length > most) {
       const rest = text.length - most;
       text = `${text.slice(0, most)}\n(The page goes on: ${rest} more characters not shown.)`;
     }
-    return { url: location.href, title: document.title, text };
+    return { url: location.href, title: document.title, text, ...onScreen(nodes) };
   };
 
   /** What has the focus, through open shadow roots. */
@@ -448,7 +598,7 @@
       return { error: `There is no ${op.target} on the page now: read it again for its controls' refs.` };
     }
     const was = op.isolated && refs().seen.get(op.target);
-    const now = labelOf(element);
+    const now = saidOf(element);
     if (was && was !== now) return { error: `${op.target} is now ${now}, not ${was}, so nothing was done: read it again for its controls' refs.` };
     return { element };
   };
