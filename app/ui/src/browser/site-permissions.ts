@@ -77,6 +77,9 @@ export function setSitePermissions(profile: string, rows: AnswerRow[]): void {
 /** Clear browsing data's part. */
 export const clearSitePermissions = (profile: string): Promise<void> => call(profile, ["clear"]).then(changed);
 
+/** After an import put answers in Rust's list: shown here and in the other windows. */
+export const sitePermissionsImported = (profile: string): Promise<void> => load(profile).then(changed);
+
 /** The profile's sites with their answers, read again each time a list of them opens. */
 export function useSitePermissions(profile: string): Known & { retry: () => void } {
   useEffect(() => void load(profile), [profile]);

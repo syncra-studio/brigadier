@@ -3,6 +3,7 @@ import { ago } from "../panel/words";
 import { closeSettings } from "../settings/shell";
 import { openTab } from "../shell/tab-store";
 import { allProfiles, type BrowserProfile, createProfile, deleteProfile, loadProfiles, nextHue, switchProfile } from "./profiles";
+import { sitePermissionsImported } from "./site-permissions";
 
 /*
  * Browser Data Import (Settings › Browser & Onboarding): cookies, site storage,
@@ -260,7 +261,10 @@ export async function importProfile(
     if (options.includeHistory !== false) kinds.push(await place("history"));
     if (options.includeBookmarks !== false && !stopped()) kinds.push(await place("bookmarks"));
     if (options.includeTabs !== false && !stopped()) kinds.push(await place("tabs"));
-    if (options.includePermissions !== false && !stopped()) kinds.push(await place("permissions"));
+    if (options.includePermissions !== false && !stopped()) {
+      kinds.push(await place("permissions"));
+      void sitePermissionsImported(target);
+    }
     if (signIns && !stopped()) {
       let error = read.error ?? null;
       const alone = read.cookies.length === 0;
