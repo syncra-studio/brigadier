@@ -17,6 +17,8 @@ import { plural } from "../../../../shared/words";
 import { FileTypeIcon } from "../composer/attachments";
 import { copyWithToast } from "../copy-button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../menu";
+import { ReplyImage } from "./image";
+import { ReplyPictures } from "./pictures";
 import { showToast } from "../toast";
 
 type FileResult = Extract<Result, { path: string }>;
@@ -59,27 +61,32 @@ export function ResultLine({ owner, result }: { owner: string; result: Result })
   );
 }
 
-/** Under a finished answer: what its turn made, then its code edits on one line, which opens Review on that turn. */
-export function MadeCard({ owner, made: { results: all, changes } }: { owner: string; made: Made }) {
-  const results = underAnswer(all);
+/** Under a finished answer: the pictures its turn made, drawn as a reply's own, then its other files and its code edits on one line, which opens Review on that turn. */
+export function MadeCard({ owner, keep, made: { results, changes } }: { owner: string; /** Its answer, for its pictures. */ keep: string; made: Made }) {
+  const { pictures, files } = underAnswer(results);
   // Review reads a turn from its checkout: a chat in no project has none, nor one on a folder of repos.
   const project = useRow(owner)?.project;
   const folderChat = useFolderChat(owner);
-  if (!results.length && !changes) return null;
+  const [first, ...more] = pictures;
+  const drawn = first && (more.length ? <ReplyPictures pictures={pictures} owner={owner} keep={keep} /> : <ReplyImage src={first.src} alt={first.alt} owner={owner} keep={keep} />);
+  if (!files.length && !changes) return drawn;
   return (
-    <section aria-label={MADE_WORDS.results} className="mt-1.5 flex max-w-card-narrow min-w-0 flex-col rounded-surface border border-code-card-edge bg-code-card p-1">
-      <Rows items={results} fold={FIRST_RESULTS}>
-        {(result) => <ResultLine key={resultKey(result)} owner={owner} result={result} />}
-      </Rows>
-      {changes && (
-        <Line
-          icon={<Compare className="text-muted-foreground" />}
-          end={<Counts added={changes.added ?? 0} removed={changes.removed ?? 0} />}
-          onClick={project && !folderChat ? () => openReview(owner, undefined, changes.scope) : undefined}
-        >
-          Changed {plural(changes.files, "file")}
-        </Line>
-      )}
-    </section>
+    <>
+      {drawn}
+      <section aria-label={MADE_WORDS.results} className="mt-1.5 flex max-w-card-narrow min-w-0 flex-col rounded-surface border border-code-card-edge bg-code-card p-1">
+        <Rows items={files} fold={FIRST_RESULTS}>
+          {(result) => <ResultLine key={resultKey(result)} owner={owner} result={result} />}
+        </Rows>
+        {changes && (
+          <Line
+            icon={<Compare className="text-muted-foreground" />}
+            end={<Counts added={changes.added ?? 0} removed={changes.removed ?? 0} />}
+            onClick={project && !folderChat ? () => openReview(owner, undefined, changes.scope) : undefined}
+          >
+            Changed {plural(changes.files, "file")}
+          </Line>
+        )}
+      </section>
+    </>
   );
 }
