@@ -309,7 +309,7 @@ export function BrowserImportFlowDialog({
               {!zip && flow.source.profiles.length > 1 && (
                 <div className="flex items-center justify-between gap-4 ps-1 text-xs text-quiet-foreground">
                   {WIN && <span className="min-w-0">Quit {flow.source.name} first if it's open.</span>}
-                  <Button variant="ghost" size="sm" className="ms-auto shrink-0" onClick={() => setFlow({ step: "choose", source: flow.source })}>
+                  <Button variant="ghost" size="sm" className="ms-auto shrink-0" disabled={!kinds.some(picked)} onClick={() => setFlow({ step: "choose", source: flow.source })}>
                     Choose profiles…
                   </Button>
                 </div>
