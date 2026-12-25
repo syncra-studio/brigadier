@@ -481,7 +481,7 @@ pub(super) type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 /// setting or account change asks again about a session still at its limit [D51].
 pub fn switch_settings(data: &Path) -> Value {
     let mut v = load(data);
-    for k in ["limited", "limited_at"] {
+    for k in ["limited", "limited_at", "credits"] {
         v[k] = Value::Null;
     }
     v["routing"] = crate::routing::stamp(data).into();

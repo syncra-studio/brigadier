@@ -1,12 +1,64 @@
 //! Providers' list: every agent with its accounts, each checked in its own home, side by side.
 
-use super::{accounts_of, agents, check, link, load, sign_in_id, usable};
+use super::{STORE, accounts_of, agents, check, link, load, save, sign_in_id, usable};
 use crate::{setup, usage};
 use brigadier_core::Spec;
 use brigadier_core::account::external_home;
 use brigadier_core::adapters::{self, Adapter};
+use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
-use std::{path::Path, thread};
+use std::{collections::BTreeMap, fs, io, path::Path, sync::Mutex, thread, time::SystemTime};
+
+/// Lifts the credits marks `works` picks by agent, account and hit, keeping when, so a chat still
+/// at that hit doesn't mark it again.
+pub(super) fn lift(data: &Path, works: impl Fn(&str, &str, u64) -> bool) -> io::Result<()> {
+    let _one = STORE.lock().unwrap();
+    let mut v = load(data);
+    let keys: Vec<String> = (v["credits"].as_object().into_iter().flatten())
+        .filter(|(k, _)| !v["limited"][k.as_str()].is_null())
+        .filter(|(k, hit)| {
+            (k.split_once('/').zip(hit.as_u64())).is_some_and(|((a, id), hit)| works(a, id, hit))
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+    if keys.is_empty() {
+        return Ok(());
+    }
+    for k in keys {
+        for of in ["limited", "limited_at"] {
+            v[of].as_object_mut().unwrap().remove(&k);
+        }
+        v["credits"][&k] = now_ms().into();
+    }
+    save(data, &v)
+}
+
+/// `accounts.json`'s write and the newest turn end `worked` last looked at: neither moved, no look.
+static WORKED: Mutex<Option<(SystemTime, u64)>> = Mutex::new(None);
+
+/// Lifts an account's credits mark once a turn on its quota ended well after the hit.
+pub(crate) fn worked(data: &Path, rows: &BTreeMap<String, Value>) {
+    let wrote = fs::metadata(data.join("accounts.json")).and_then(|m| m.modified());
+    let newest = rows.values().filter_map(|r| r["finished"].as_u64()).max();
+    let Some(seen) = wrote.ok().zip(newest) else {
+        return;
+    };
+    if WORKED.lock().unwrap().replace(seen) == Some(seen) {
+        return;
+    }
+    let u = usage::load(data);
+    let done = lift(data, |agent, id, hit| {
+        rows.values().any(|r| {
+            r["backend"] == agent
+                && matches!(r["state"].as_str(), Some("idle" | "idle_jobs"))
+                && r["finished"].as_u64().is_some_and(|at| at > hit)
+                && usage::one_quota(&u, agent, id, r["account"].as_str().unwrap_or(""))
+        })
+    });
+    if let Err(e) = done {
+        eprintln!("brigadierd: a credits mark not lifted: {e}");
+    }
+}
 
 /// Every agent with its settings and accounts, each checked in its own home, all side by side;
 /// those `fresh` doesn't take, as last checked.
@@ -44,9 +96,11 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                 // how full it is: then placement goes by the windows for any model too.
                                 let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
                                 // One model's own mark is its window's to show.
-                                let read = windows.iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > marked);
+                                let credits = !v["credits"][&key].is_null();
+                                let read = !credits && windows.iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > marked);
                                 json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&windows),
                                     "limited_until": if read { &Value::Null } else { &v["limited"][&key] },
+                                    "out_of_credits": credits && v["limited"][&key].as_u64().is_some_and(|u| u > now_ms()),
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
                             })
                             .collect();
@@ -56,7 +110,8 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                         let login_key = format!("{}/", a.name());
                         let login_marked = v["limited_at"][&login_key].as_u64().unwrap_or(0);
                         let login_until = login_off.then(|| v["limited"][&login_key].as_u64()).flatten();
-                        let marks: Vec<Option<u64>> = ids
+                        let login_credits = !v["credits"][&login_key].is_null();
+                        let marks: Vec<(Option<u64>, bool)> = ids
                             .iter()
                             .map(|x| {
                                 let from_rows = (0..rows.len())
@@ -64,14 +119,17 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                     .filter_map(|j| rows[j]["limited_until"].as_u64());
                                 let from_login = login_until
                                     .filter(|_| usage::one_quota(&u, a.name(), x, ""))
-                                    .filter(|_| !usage::of(data, a.name(), x).iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > login_marked));
-                                from_rows.chain(from_login).max()
+                                    .filter(|_| login_credits || !usage::of(data, a.name(), x).iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > login_marked));
+                                let credits = (0..rows.len()).any(|j| rows[j]["out_of_credits"] == true && usage::one_quota(&u, a.name(), x, &ids[j]))
+                                    || login_credits && from_login.is_some_and(|u| u > now_ms());
+                                (from_rows.chain(from_login).max(), credits)
                             })
                             .collect();
-                        for ((r, m), id) in rows.iter_mut().zip(marks).zip(&ids) {
+                        for ((r, (m, credits)), id) in rows.iter_mut().zip(marks).zip(&ids) {
                             if let Some(m) = m {
                                 r["limited_until"] = m.into();
                             }
+                            r["out_of_credits"] = credits.into();
                             // Routing's own word on room, for the apps to go by; a login that can't run has none.
                             let (room, room_for) = crate::routing::rooms(data, v, &u, a.name(), id);
                             let runs = usable(&r["check"]);
@@ -104,6 +162,9 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                 .max();
                             if let Some(until) = max_limit {
                                 rows[at]["limited_until"] = until.into();
+                            }
+                            if rows[0]["out_of_credits"] == true {
+                                rows[at]["out_of_credits"] = true.into();
                             }
                             let in_use = picked.is_empty() || rows.iter().all(|r| r["id"] != picked);
                             rows.remove(0);
@@ -140,7 +201,7 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                             .collect();
                         // What the last settle said, for a screen that didn't close it (the phone).
                         let note = &v["notes"][a.name()];
-                        let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
+                        let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > now_ms();
                         json!({"vendor": acc.vendor, "home": acc.home, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
                             "use": if in_use { Some(picked.as_str()) } else { (!none).then_some("") }, "now": now, "now_for": now_for, "login_removed": removed})
                     });

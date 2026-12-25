@@ -12,6 +12,7 @@ use std::{fs, io, path::Path, sync::Mutex};
 
 mod link;
 mod list;
+pub(crate) use list::worked;
 mod login;
 pub(crate) mod reset;
 mod settle;
@@ -26,7 +27,8 @@ pub(crate) static STORE: Mutex<()> = Mutex::new(());
 
 /// `accounts.json`: the extra accounts, whether agents
 /// switch, when each account last hit a limit, for every model or one (`model_key`), and when that
-/// resets (`limited_at`, `limited`), the account each agent's new sessions start on
+/// resets (`limited_at`, `limited`), when one ended its plan or ran out of credits, or that mark was
+/// lifted (`credits`), the account each agent's new sessions start on
 /// (`use`, none: the computer's login), the name given to each agent's computer login [D2082] and
 /// when each removed account went (`removed`, by id) [C40], the last settle's note per agent
 /// (`notes`) [D221], and when each agent's computer login was removed (`logins_off`) [#1056].
@@ -47,7 +49,7 @@ pub(crate) fn load(data: &Path) -> Value {
     json!({"accounts": list("accounts"), "agents": v["agents"] == true,
         // Moving on to another agent took the other accounts first, as it still does [session-design-research D100].
         "move_accounts": v["move_accounts"] == true || v["agents"] == true,
-        "limited": marks("limited"), "limited_at": marks("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes"), "logins_off": map("logins_off")})
+        "limited": marks("limited"), "limited_at": marks("limited_at"), "credits": map("credits"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes"), "logins_off": map("logins_off")})
 }
 
 /// Where the mark of one model's limit on an account (`key`, "agent/id") is kept.
@@ -169,8 +171,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let size = |name: &str| flag(args, name).and_then(|n| n.parse::<u16>().ok());
     match (args[0].as_str(), args.get(1).map(String::as_str)) {
         // `--cached`: each account's last check, at once; `--agent A`: only A's accounts checked
-        // again, the rest as last checked.
+        // again, the rest as last checked. `--again`: the user's Check again, so credits marks lift.
         ("accounts", None) | ("accounts", Some("--cached" | "--agent")) => {
+            if args.iter().any(|a| a == "--again") {
+                list::lift(data, |a, _, _| flag(args, "--agent").is_none_or(|n| n == a))?;
+            }
             let cached = args.iter().any(|a| a == "--cached");
             Ok(list::list(data, |a| {
                 !cached && flag(args, "--agent").is_none_or(|n| n == a.name())
@@ -430,7 +435,7 @@ fn take_away(
         .unwrap()
         .retain(|e| e["id"] != id);
     let key = format!("{}/{id}", a.name());
-    for k in ["limited", "limited_at"] {
+    for k in ["limited", "limited_at", "credits"] {
         (v[k].as_object_mut().unwrap())
             .retain(|k, _| *k != key && !k.starts_with(&model_key(&key, "")));
     }

@@ -131,6 +131,9 @@ export function loadAccounts(agent?: string): Promise<void> {
   return readAccounts().then(() => (base.agents ? each(base.agents.map((one) => one.name)) : ask(["accounts"], "*")));
 }
 
+/** The last checks again, with any mark of an ended plan or spent credits lifted: no check can tell it runs again, the user can. */
+const liftCredits = (agent?: string) => ask(["accounts", "--cached", "--again", ...(agent ? ["--agent", agent] : [])]);
+
 /**
  * Unified provider refresh without double-probing: refreshes the agent card (which also probes and
  * persists the active account's check & usage), then probes only providers that have extra accounts
@@ -142,13 +145,13 @@ export async function refreshProviders(agent?: string): Promise<void> {
     const hasExtra = (existing?.accounts?.list.length ?? 0) > 1;
     await checkOne(agent);
     if (hasExtra) await loadAccounts(agent);
-    else await readAccounts();
+    await liftCredits(agent);
     return;
   }
   await checkAll();
   const extra = (base.agents ?? []).filter((each) => (each.accounts?.list.length ?? 0) > 1).map((each) => each.name);
   if (extra.length) await Promise.all(extra.map((name) => ask(["accounts", "--agent", name], name)));
-  await readAccounts();
+  await liftCredits();
 }
 
 /** Shows `show` at once while `work` goes; done, Rust's word is read again; failed, it goes back and the error is thrown. */

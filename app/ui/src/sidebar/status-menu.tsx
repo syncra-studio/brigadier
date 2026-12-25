@@ -26,6 +26,7 @@ import { useSave } from "../settings/general";
 import { openSettings } from "../settings/shell";
 import { AT_LIMIT_OPTIONS, type AtLimit, type Limit } from "../../../shared/accounts";
 import { KEEP_AWAKE, type Settings, sleptLine } from "../../../shared/settings";
+import { CANT_RUN } from "../../../shared/words";
 import type { AwakeState, FallbackState, UsageAccount, UsageState } from "./foot-menus";
 
 export const ink = (used: number | null) => (used !== null && used >= 80 ? tone(used).text : undefined);
@@ -80,7 +81,7 @@ function LimitMeter({ row, limit, now }: { row: UsageAccount; limit: Limit; now:
 
 const NoLimits = ({ row, now }: { row: UsageAccount; now: number }) =>
   row.limits.length > 0 ? null : row.limited !== null ? (
-    <span className="text-xs text-destructive tabular-nums">At limit · {lower(resetsWords(row.limited, now))}</span>
+    <span className="text-xs text-destructive tabular-nums">{row.cant ?? `At limit · ${lower(resetsWords(row.limited, now))}`}</span>
   ) : (
     <span className="text-xs text-faint-foreground">No usage yet</span>
   );
@@ -90,7 +91,8 @@ function detailsSummary(label: string, row: UsageAccount, limitedWords: string |
   const parts = [label];
   if (routedAway(row)) parts.push(row.away);
   if (showLimited && limitedWords !== null) parts.push(`At limit, ${lower(limitedWords)}`);
-  if (row.limits.length === 0) {
+  if (row.cant) parts.push(row.cant);
+  else if (row.limits.length === 0) {
     parts.push(limitedWords !== null ? `At limit, ${lower(limitedWords)}` : "No usage yet");
   } else {
     for (const limit of row.limits) {
@@ -104,6 +106,7 @@ function detailsSummary(label: string, row: UsageAccount, limitedWords: string |
 
 /** Compact one-line summary of an account's tightest limit and reset, for account picker rows. */
 function accountSubline(row: UsageAccount, now: number) {
+  if (row.cant) return row.cant;
   if (routedAway(row)) return `Using ${row.nowName} for now`;
   const top = tightestOf(row);
   if (!top) return row.limited !== null ? `At limit · ${lower(resetsWords(row.limited, now))}` : "No usage yet";
@@ -176,7 +179,7 @@ export function MinimalSubmenus({ usage, awake, fallback, close }: { usage: Usag
               <span className="shrink-0">{group.label}</span>
               {group.rows.length > 1 ? <span className={cx("min-w-0 flex-1 truncate text-xs", routed ? "text-warning" : "text-muted-foreground")}>{group.inUse.name}</span> : <span className="flex-1" />}
               <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
-                <span className={cx("text-xs", ink(used) ?? "text-muted-foreground")}>{used === null ? "—" : used >= 100 ? "Limit" : `${used}%`}</span>
+                <span className={cx("text-xs", ink(used) ?? "text-muted-foreground")}>{used === null ? "—" : group.inUse.cant ? CANT_RUN.short : used >= 100 ? "Limit" : `${used}%`}</span>
                 <Ring used={used} className="size-3.5" />
               </span>
             </DropdownMenuSubTrigger>

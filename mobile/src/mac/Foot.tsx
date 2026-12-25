@@ -8,6 +8,7 @@ import { Alert, StyleSheet, Text, useWindowDimensions, View } from "react-native
 import { Switch } from "../kit";
 import { countdown, type UsageEntry as Entry, usageEntries } from "../../../app/shared/accounts";
 import { KEEP_AWAKE, type Settings } from "../../../app/shared/settings";
+import { CANT_RUN } from "../../../app/shared/words";
 import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { cached, keep } from "../cache";
@@ -59,7 +60,7 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
   const top = entries[0];
   const used = top?.limit?.used ?? 0;
   const alert = top && !top.limit ? color.warning : used >= 90 ? color.destructive : used >= 80 ? color.warning : undefined;
-  const usage = !top ? "No usage yet" : !top.limit ? "Sign in" : used >= 100 ? "At limit" : `${used}%`;
+  const usage = !top ? "No usage yet" : !top.limit ? (top.status === "limited" && top.error ? CANT_RUN.short : "Sign in") : used >= 100 ? "At limit" : `${used}%`;
   const resets = top?.limit?.resets != null ? countdown(top.limit.resets, Date.now()) : null;
   // A night holds it whatever the setting, as the daemon does.
   const mode = settings?.awake;

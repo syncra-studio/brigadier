@@ -1,6 +1,6 @@
 // Settings › Providers' agents and accounts, as Rust reports them (`agents`, `accounts`), and the words both apps say of
 // them: the desktop's (accounts/, onboarding/) and the phone's (mobile/src/settings) [D51, D2053, D103].
-
+import { CANT_RUN } from "./words";
 /** An agent as `agents` checks it. */
 export type Agent = {
   name: string;
@@ -120,8 +120,8 @@ export type Account = {
   usage?: { name: string; used: number | null; resets: number | null; at?: number; scoped?: boolean }[];
   /** An added account the computer's own login is signed in to as well: one row, saying so. */
   own_login?: boolean;
-  /** Until when an automatic switch skips it: its limit's reset as its CLI said, or 5 hours on [D74]. */
-  limited_until: number | null;
+  /** Until when an automatic switch skips it: its limit's reset as its CLI said, or 5 hours on [D74]; `out_of_credits`: its plan ended or its credits ran out. */
+  limited_until: number | null; out_of_credits?: boolean;
   room?: boolean; room_for?: Record<string, boolean>;
   /** Its sign-in run, read as the setup's own [D29]. */
   sign_in: Run | null;
@@ -162,6 +162,9 @@ export const byModel = (agent: SwitchAgent | undefined) => Object.keys(agent?.ac
 /** Limits reported for an account, preferring live usage readings over the last probe check. */
 export const limitsOf = (account: Account | undefined): Limit[] =>
   (account?.usage ?? account?.check.usage ?? []).filter((limit): limit is Limit => limit.used !== null);
+
+/** What an account whose plan ended or credits ran out says in place of its usage and reset; null while it can run. */
+export const cantRun = (account: Account | undefined, now = Date.now()) => (account?.out_of_credits && account.limited_until !== null && now < account.limited_until ? CANT_RUN.full : null);
 
 /** Whether an account's active quota is completely exhausted (100% on a general window, or under an active limit mark). */
 export const isBurned = (account: Account | undefined, now = Date.now()): boolean => {
@@ -291,9 +294,9 @@ export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly 
     if (signedOut && !signedIn) return [{ ...base, limit: null, status: "signIn" }];
     const raw = inUse ? inUse.check.usage : each.usage;
     const live = activeLimits(raw, now);
-    const limit = primaryLimit(live, now);
+    const cant = cantRun(inUse, now), limit = cant ? null : primaryLimit(live, now);
     if (limit) return [{ ...base, limit, limits: live, status: "ok" }];
-    if (inUse?.limited_until && now < inUse.limited_until) return [{ ...base, limit: null, status: "limited", limitedUntil: inUse.limited_until }];
+    if (inUse?.limited_until && now < inUse.limited_until) return [{ ...base, limit: null, status: "limited", limitedUntil: inUse.limited_until, error: cant ?? undefined }];
     return [];
   });
   const rank = (entry: UsageEntry) => {
@@ -316,7 +319,7 @@ export const DEFAULT = {
 
 /** When a full account has room again, from what Rust keeps of it: its limit mark, else its latest full general window's reset; null while it has room. */
 export function fullUntil(account: Account | undefined, now = Date.now()): number | null {
-  if (account?.limited_until && now < account.limited_until) return account.limited_until;
+  if (account?.limited_until && now < account.limited_until) return cantRun(account, now) ? null : account.limited_until;
   return activeLimits(limitsOf(account), now).reduce<number | null>((last, limit) => (!limit.scoped && limit.used >= 100 && limit.resets !== null && limit.resets > (last ?? 0) ? limit.resets : last), null);
 }
 

@@ -47,7 +47,11 @@ pub(super) fn mark(
     if !f.credits && !off && ran_out().is_none() {
         check(a, data, cur, &spec.cwd);
     }
-    let (until, window) = (until(), ran_out());
+    let (mut until, window) = (until(), ran_out());
+    // No reset lifts it: it's tried again after the fixed wait.
+    if f.credits {
+        until = until.min(since + SKIP_MS);
+    }
     let only = match window {
         _ if f.credits => None,
         Some(w) => w.models,
@@ -63,6 +67,11 @@ pub(super) fn mark(
         |l| l.iter().map(|m| model_key(&key, m)).collect(),
     );
     for k in keys {
+        // Out of credits since, or that lifted since: this older hit says nothing new.
+        let newer = v["credits"][&k].as_u64().is_some_and(|at| at > since);
+        if newer && (f.credits || !v["limited"][&k].is_null()) {
+            continue;
+        }
         // The same limit looked at again keeps its first time, so a reading since still counts.
         let at = v["limited_at"][&k].as_u64().filter(|&at| at > since);
         // This hit is over; a mark made since may be a newer chat's.
@@ -70,6 +79,7 @@ pub(super) fn mark(
             continue;
         }
         v["limited"][&k] = until.into();
+        v["credits"][&k] = f.credits.then_some(since).into();
         v["limited_at"][&k] = at.unwrap_or(now).into();
     }
     save(data, &v)?;
