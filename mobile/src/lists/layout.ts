@@ -1,7 +1,7 @@
 // The sessions list's slides, the desktop's sidebar (app/ui/src/sidebar/slide.tsx) laid out by the same rules
 // (app/shared/sidebar.ts): one slide a space, each computer's spaces in turn. A slide is New chat, its
 // Pull requests and Scheduled, its pinned over a hairline, its folders, then its chats as its view has them (the Inbox view by what needs you,
-// works and is quiet, or the Projects view with Chats and each project a group), Snoozed and Archived at its foot.
+// works and Recents, or the Projects view with Chats and each project a group), Snoozed and Archived at its foot.
 import { unmarked } from "../../../app/shared/find";
 import { attentionOf, isHelper, needsYou } from "../../../app/shared/rows";
 import { rankRuns } from "../../../app/shared/live-folders";

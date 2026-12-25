@@ -6,7 +6,10 @@ import type { Folder, Space } from "./spaces";
 import type { Session } from "./thread";
 
 /** A chat as far as the sidebar's layout goes. */
-export type SideRow = Pick<Row, "id" | "project" | "sent" | "mark" | "schedule"> & Partial<Pick<Row, "placed" | "pinned" | "snoozed" | "within" | "space" | "scheduling">>;
+export type SideRow = Pick<Row, "id" | "project" | "sent" | "mark" | "schedule"> & Partial<Pick<Row, "placed" | "pinned" | "snoozed" | "within" | "space" | "scheduling">> & {
+  /** The mark the open chat's icon shows where it's ahead of its row's (`standsAt`): its section goes by it. */
+  stands?: Mark;
+};
 /** A project as far as the sidebar's layout goes. */
 export type SideProject = Pick<Project, "id" | "name"> & Partial<Pick<Project, "pinned" | "folded" | "space" | "out_of_sidebar">>;
 
@@ -82,7 +85,7 @@ export type Pinned<R, P> = { id: string; key: number } & ({ row: R } | { group: 
 export type Lay<R, P> = { pinned: Pinned<R, P>[]; sections: [string, R[]][]; folders: FolderEntry<R>[]; groups: Laid<R, P>[]; order: R[]; snoozed: R[] };
 
 /** The Inbox view's sections, by where the chats stand. */
-export const SECTIONS = { needs: "Needs you", working: "Working", quiet: "Quiet", snoozed: "Snoozed" } as const;
+export const SECTIONS = { needs: "Needs you", working: "Working", quiet: "Recents", snoozed: "Snoozed" } as const;
 
 /** A folder of a space's slide: one tied to a project out of the sidebar stays out with it. */
 const ownedBy = <R, P extends SideProject>(slide: Slide<R, P>, folder: Folder) =>
@@ -90,7 +93,7 @@ const ownedBy = <R, P extends SideProject>(slide: Slide<R, P>, folder: Folder) =
 
 /**
  * A slide's sorted parts and its keyboard order, top to bottom as drawn: its pinned (chats, whole projects and folders),
- * its folders, then the rest of its chats as its view has them (the Inbox view by what needs you, works and is quiet, or
+ * its folders, then the rest of its chats as its view has them (the Inbox view by what needs you, what works and Recents, or
  * the Projects view with Chats and each project a group), Snoozed at the foot.
  */
 export function lay<R extends SideRow, P extends SideProject>(each: Slide<R, P>, active: string | null, more: readonly string[], seen: Seen<R, P>): Lay<R, P> {
@@ -122,11 +125,11 @@ export function lay<R extends SideRow, P extends SideProject>(each: Slide<R, P>,
     // A project still being added shows what it's doing; the chats of the others go by where they stand.
     groups = groups.filter((laid) => (laid.project as { pending?: unknown } | null)?.pending);
     const listed = outside.filter((row) => !projects.some((laid) => laid.project!.pinned && laid.key === row.project));
-    sections = [
-      [SECTIONS.needs, listed.filter(needsYou)],
-      [SECTIONS.working, listed.filter((row) => row.mark === "working")],
-      [SECTIONS.quiet, listed.filter((row) => !needsYou(row) && row.mark !== "working")],
-    ];
+    const under = (row: R) => {
+      const mark = row.stands === undefined ? row.mark : row.stands;
+      return needsYou({ mark }) ? SECTIONS.needs : mark === "working" ? SECTIONS.working : SECTIONS.quiet;
+    };
+    sections = [SECTIONS.needs, SECTIONS.working, SECTIONS.quiet].map((title): [string, R[]] => [title, listed.filter((row) => under(row) === title)]);
   }
   return { sections, snoozed, pinned, folders, groups, order: [...first, ...visible(folders, active), ...sections.flatMap(([, rows]) => rows), ...groups.flatMap((laid) => laid.shown), ...snoozed] };
 }
@@ -252,12 +255,18 @@ export function effectiveMark(row: Marked, { live, sending, answered, inFront }:
   return row.mark;
 }
 
+/** The open chat's row with the mark its icon shows (`effectiveMark`), where that's ahead of the row's own: only its section goes by it. */
+export function standsAt<R extends Marked>(row: R, live: LiveTurn, sending = false): R {
+  const stands = effectiveMark(row, { live, sending, answered: false, inFront: false });
+  return stands === row.mark ? row : { ...row, stands };
+}
+
 /**
  * A row waiting on a card answered here (`answered`) works on at once, out of Needs you, until Rust's row catches up; a
- * refusal brings it back. One whose worker needs you still does.
+ * refusal brings it back. One whose worker needs you still does. An answer ends its snooze, as Rust does.
  */
-export const answeredRow = <R extends Pick<Row, "id" | "mark" | "state" | "workerNeeds">>(row: R, answered: (row: R) => boolean): R =>
-  row.mark === "needs" && row.state === "waiting_answer" && !row.workerNeeds && answered(row) ? { ...row, mark: "working" } : row;
+export const answeredRow = <R extends Pick<Row, "id" | "mark" | "state" | "workerNeeds"> & Partial<Pick<Row, "snoozed">>>(row: R, answered: (row: R) => boolean): R =>
+  row.mark === "needs" && row.state === "waiting_answer" && !row.workerNeeds && answered(row) ? { ...row, mark: "working", snoozed: null } : row;
 
 /** How often a row waiting on a usage limit redraws its words, while its reset is ahead. */
 export const RESET_POLL_MS = 10_000;

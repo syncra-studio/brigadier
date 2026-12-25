@@ -7,7 +7,7 @@ import { StackActions, useIsFocused, useNavigation } from "@react-navigation/nat
 import { begun, listedIn, needsYou } from "../../../app/shared/rows";
 import { answering } from "../../../app/shared/cards-state";
 import { closed, deleteAsk, laidOver } from "../../../app/shared/session/actions";
-import { answeredRow } from "../../../app/shared/sidebar";
+import { answeredRow, standsAt } from "../../../app/shared/sidebar";
 import { FIRST_SPACE } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, SIDEBAR_WORDS } from "../../../app/shared/words";
@@ -33,7 +33,7 @@ import { Folders } from "./Folders";
 import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Group, type LayoutParams, type Line, lineKey, type Section } from "./layout";
 import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
-import { ArchiveMenu, cardAnswered, ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
+import { ArchiveMenu, cardAnswered, ChatsGroupRow, FoldCell, FolderRow, liveOf, MoreRow, NewChatLine, onLive, openLiveTurn, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
 import { ListActionBar, SpaceDock, SpaceWelcomeCard } from "./SpaceMark";
 import { assignProjectSpace, SpaceSheet } from "./SpaceSheet";
 import { SearchTrouble, useSearch } from "./search";
@@ -111,6 +111,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [connected]);
   useEffect(() => pcs.forEach((each) => (actionsOf(each.pk).caught(all[each.pk]?.rows), pruneGone(each.pk, all[each.pk]?.rows))), [all, connected]);
 
+  const openTurn = useSyncExternalStore(onLive, openLiveTurn);
   const everyRow = useMemo(() => {
     const byMac = new Map<string, Listed[]>();
     for (const row of every.rows) {
@@ -128,11 +129,12 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         if (gone.has(`${pk}:${row.id}`)) continue; // Deleting: gone from the list at once, as Rust's row will be [D35].
         // A chat just started works from its first row, before its message is in Rust's log.
         const start = starts.get().get(row.id);
-        out.push(answeredRow(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row), cardAnswered));
+        // The open chat stands where its icon says, as its thread knows it before its Mac's row does.
+        out.push(standsAt(answeredRow(moving.of(start && !start.error && !begun(row) ? { ...row, mark: "working" } : row), cardAnswered), liveOf(row)));
       }
     }
     return out;
-  }, [every.rows, overlayRev]);
+  }, [every.rows, overlayRev, openTurn]);
   const rows = useMemo(() => (pc === "all" ? everyRow : everyRow.filter((row) => row.mac === pc)), [everyRow, pc]);
   const labelsByMac = useMemo(() => new Map(pcs.map((each) => [each.pk, labelsInUse(each.pk)])), [all, connected]);
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);

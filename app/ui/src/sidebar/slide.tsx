@@ -129,7 +129,7 @@ export const Slide = memo(function Slide({
             <Groups groups={restFolded ? [] : groups} {...level} under={(project) => <AddStrip project={project} />}>
               {sections.map(([title, items]) => items.length > 0 && (
                 <section key={title}>
-                  {title === SECTIONS.quiet ? <SectionHead label="Recents" open={!recentsFolded} count={items.length} onFold={foldRecents} /> : <SectionLabel>{title}</SectionLabel>}
+                  {title === SECTIONS.quiet ? <SectionHead label={title} open={!recentsFolded} count={items.length} onFold={foldRecents} /> : <SectionLabel>{title}</SectionLabel>}
                   {!(title === SECTIONS.quiet && recentsFolded) && (
                     <ul {...drop(title, items, false)} className="sidebar-drop flex flex-col gap-px">
                       {items.map((item) => row(item, true))}
