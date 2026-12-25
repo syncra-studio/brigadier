@@ -215,7 +215,7 @@ final class DrawingView: ExpoView {
     /// Its page goes on to the next place of its design, or ends.
     func leave() {
         guard let inner else { return }
-        if window != nil, inner.opened, seen { freeze() }
+        if window != nil, !share.isEmpty, inner.opened, seen { freeze() }
         self.inner = nil
         Pages.park(inner)
     }
@@ -334,6 +334,16 @@ final class DrawingPage: UIView, WKNavigationDelegate, WKUIDelegate, WKScriptMes
     override func layoutSubviews() {
         super.layoutSubviews()
         web?.frame = bounds
+    }
+
+    /// A height it told in another place isn't told again: said here too, once the page has had time to tell a new one.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.window != nil, let said = self.last["size"] else { return }
+            self.host?.onSaid(["said": said])
+        }
     }
 
     func end() {

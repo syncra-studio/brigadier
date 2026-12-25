@@ -1,7 +1,7 @@
 // A mockup design's live page, as the desktop's mockup/frame.tsx: its file comes from the computer once and stays on
 // the phone, shown sealed by modules/drawing. Its picture is there till the page is, and when it won't start.
 import { type ComponentRef, type RefObject, useContext, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DESIGN_CSP, withHelper } from "../../../app/shared/design-helper";
 import { File } from "expo-file-system";
 import type { BoardDesign, BoardFrame } from "../../../app/shared/mockup";
@@ -95,10 +95,17 @@ function DesignPage({ width, zoom, design, id, shown, page, onSide, onBroken, on
   const onField = ({ top, height }: { top: number; height: number }) =>
     reveal?.({ measureInWindow: (done) => box.current?.measureInWindow((x, y, width) => done(x, y + top * zoom, width, height * zoom)) });
   const picture = pictureOf(design);
+  const image = picture ? <ThreadImage {...picture} still={!!onPull} style={{ width: "100%", aspectRatio: w && h ? w / h : 1.6 }} /> : null;
+  const top = useRef(false);
   return (
     <View ref={box} collapsable={false} style={StyleSheet.absoluteFill}>
-      <View pointerEvents={ready ? "none" : "auto"} accessibilityElementsHidden={ready}>
-        {picture ? <ThreadImage {...picture} style={{ width: "100%", aspectRatio: w && h ? w / h : 1.6 }} /> : null}
+      <View pointerEvents={ready ? "none" : "auto"} accessibilityElementsHidden={ready} style={onPull && StyleSheet.absoluteFill}>
+        {onPull ? (
+          // Scrolls and closes as its page does.
+          <ScrollView contentInsetAdjustmentBehavior="always" onScrollBeginDrag={(e) => void (top.current = e.nativeEvent.contentOffset.y <= 0)} onScrollEndDrag={(e) => void (top.current && e.nativeEvent.contentOffset.y < -80 && onPull())}>
+            {image}
+          </ScrollView>
+        ) : image}
       </View>
       {html !== null ? (
         <DrawingView
