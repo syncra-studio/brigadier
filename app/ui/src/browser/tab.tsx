@@ -14,7 +14,7 @@ import { followLayout } from "./follow";
 import { showPage } from "./hole";
 import { type BrowserKey, browserKey, stepZoom } from "./keys";
 import { type BrowserBounds, focusPage, go, placePage, printPage } from "./layer";
-import { closeBrowserPage, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
+import { closeBrowserPage, isTemporary, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
 import { agentDrive } from "./hands";
 import { agentShields } from "./overlay";
 import { handBack, pageShows, useAgentPause, userUsed } from "./pause";
@@ -166,7 +166,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
 
   // Kept in the tab's own profile, which Rust can't look up for Peek's page.
   const keep = useEffectEvent((...words: string[]) => {
-    if (peek && !tab.profile) return;
+    if ((peek && !tab.profile) || isTemporary(id)) return;
     run(["browser", owner, "history", ...words, ...(tab.profile && peek ? ["--profile", tab.profile] : ["--tab", id])]).catch(() => {});
   });
   useEffect(() => {

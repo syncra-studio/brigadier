@@ -203,7 +203,7 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   every picture.
 - Swipe sideways on the trackpad to go Back and Forward, over frames inside the page too. A PDF opens in its tab.
 - The keys, links and menus of any browser: ⌘R, ⌘P, zoom and DevTools act on the page in front, ⌘-click opens a link
-  behind, find floats over the page, and right-click brings spelling, web search and a picture's own items.
+  behind, find floats over the page, and right-click brings web search and a picture's own items.
 - A tab shows when it plays a sound and can be muted, reloaded, duplicated or reopened from its menu. One put to sleep
   to save memory keeps its Back and Forward.
 - A link that opens another app, such as a meeting or an email, always asks you first.

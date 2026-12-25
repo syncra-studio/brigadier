@@ -64,6 +64,8 @@ const made = new Set<string>();
 const owners = new Map<string, string>();
 /** The partition a page opened on instead of its tab's profile (a sub-profile): kept through a sleep, and its popups'. */
 const partitions = new Map<string, string>();
+/** Whether the tab is on a temporary sub-profile (main's profiles.ts), which leaves nothing in the user's history; Peek's partition is a real profile. */
+export const isTemporary = (id: string): boolean => partitions.get(id)?.startsWith("browser-subprofile-") === true;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
