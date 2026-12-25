@@ -10,6 +10,7 @@ import { devOf } from "./dev";
 import { loaded, settled, shownPage, START_MS, typing, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
+import { endPasskeys } from "./passkeys";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
 import { onProfileChanged } from "./profiles";
 import { canVaultSignIn, goesOn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
@@ -265,6 +266,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     const doing = DOING[op.op] ?? (op.op === "fillSecret" ? "Filling a saved login" : null);
     if (doing) agentDoing(tab.id, doing);
     await agentDrive(tab.id, true);
+    if (op.op !== "ask" && !READ_ONLY.has(op.op)) endPasskeys(tab.id);
   }
   // A tab another works is only read: not scrolled for a picture of a part out of view.
   const result = await act(opened ?? tab.id, users ? { ...op, mayScroll: false } : op, owner, label, driver);

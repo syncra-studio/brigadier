@@ -226,9 +226,6 @@ export function PasskeyPrompt({ tab, anchor }: { tab: string; anchor: RefObject<
   const [visible, setVisible] = useState(false);
   const shown = ask !== undefined && !held;
   useEffect(() => {
-    if (ask?.shown && held) dismissPasskey(ask);
-  }, [ask, held]);
-  useEffect(() => {
     if (!shown) return;
     return followLayout(
       () => [anchor.current],

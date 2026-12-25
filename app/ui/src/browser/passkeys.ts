@@ -5,9 +5,10 @@ import { showToast } from "../components/toast";
 import { errorText, run, store } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { loadVault, type VaultPasskey } from "../settings/vault-modals";
+import { newSession } from "../home/start";
+import { closeSheets } from "../shell/close-sheets";
 import { HOME, selectTab, tabAnywhere } from "../shell/tab-store";
-import { agentShields } from "./overlay";
-import { driverOf, onPauseChanged } from "./pause";
+import { agentShields, onHoldsChanged } from "./overlay";
 
 export type PasskeyWay = "vault" | "qr" | "usb";
 type Failure = { name: string; message: string };
@@ -79,6 +80,22 @@ const tabOfGuest = (from: number): string | undefined =>
     }
   })?.dataset.tab;
 
+/** Brings tab `id` to the front, from wherever the user is: its popup is hidden while its card asks. */
+function reveal(id: string): void {
+  const at = tabAnywhere(id);
+  // Peek's page has no tab, and its card is over it.
+  if (!at) return;
+  closeSheets();
+  if (at.owner === HOME || at.owner.startsWith(`${HOME}:`)) {
+    // Home's tabs are its project's, so that project comes first.
+    newSession(at.owner.slice(HOME.length + 1) || null);
+    selectTab(HOME, id);
+  } else {
+    selectTab(at.owner, id);
+    window.location.hash = `#thread/${encodeURIComponent(at.owner)}`;
+  }
+}
+
 /** Requests that ended while Rust was still looking: their cards never show. */
 const early = new Set<number>();
 
@@ -108,11 +125,13 @@ async function asked(id: number, { from, touchId, popup, ...request }: Request &
   if (WINDOWS && ways.length === 0 && !held) return void (await finish(id, { native: true }));
   const wantsKey = create && options.authenticatorSelection?.authenticatorAttachment === "cross-platform";
   asks.set([...asks.get(), { id, tab, touchId, create, origin, topOrigin, options, ways, way: wantsKey && ways.includes("usb") ? "usb" : ways.find((way) => way === "vault"), why, passkeys }]);
-  // The popup is hidden now, so its tab comes to the front with the card.
-  const at = popup && !held ? tabAnywhere(tab) : null;
-  if (!at) return;
-  selectTab(at.owner, tab);
-  window.location.hash = at.owner.startsWith(HOME) ? "" : `#thread/${encodeURIComponent(at.owner)}`;
+  if (!popup) return;
+  if (!held) return reveal(tab);
+  const off = onHoldsChanged((holds) => {
+    if (isOpen(id) && holds.has(tab)) return;
+    off();
+    if (isOpen(id)) reveal(tab);
+  });
 }
 
 shell?.onGuestPasskey?.((seen) => {
@@ -140,16 +159,20 @@ shell?.onGuestPasskey?.((seen) => {
 export function passkeyShown(ask: PasskeyAsk): void {
   if (ask.shown) return;
   change(ask.id, { shown: true });
-  // Handed back unanswered, the agent goes on: the card the user had ends with their turn, in a tab out of sight too.
-  const off = onPauseChanged(({ paused }, before) => {
-    if (!isOpen(ask.id)) off();
-    else if (ask.tab in before.paused && !(ask.tab in paused) && driverOf(ask.tab)) dismissPasskey(ask);
+  // An agent takes the tab: the card the user had ends with their turn, in a tab out of sight too.
+  const off = onHoldsChanged((holds) => {
+    if (isOpen(ask.id) && !holds.has(ask.tab)) return;
+    off();
+    dismissPasskey(ask);
   });
   if (ask.way && ask.way !== "vault") startDevice(ask, ask.way);
 }
 
 /** The page gets a no, as from the browser's own chooser. */
 export const dismissPasskey = (ask: PasskeyAsk): void => void refuse(ask.id);
+
+/** The agent goes on in tab `tab` without handing it over: what its page asked for before that ends. */
+export const endPasskeys = (tab: string): void => asks.get().filter((ask) => ask.tab === tab).forEach(dismissPasskey);
 
 /** Windows' own window takes over. */
 export const askWindows = (ask: PasskeyAsk): void => void finish(ask.id, { native: true });
