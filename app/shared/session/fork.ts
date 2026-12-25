@@ -20,7 +20,7 @@ export type ForkOffer = {
 };
 
 /** Why Rust's check refused. */
-export const forkRefused = (reply: Record<string, any>, fallback = "Couldn't check this answer") => String(reply.message ?? reply.error ?? fallback);
+export const forkRefused = (reply: Record<string, any>) => String(reply.message ?? reply.error ?? "Couldn't check this answer");
 
 /** Fork `source` at answer `at` into new session `id`; `to`, another agent or model, goes on from there [D1081]. */
 export const forkArgs = (source: string, id: string, at: string, where: string, fingerprint: string, to?: ModelChoice) => [

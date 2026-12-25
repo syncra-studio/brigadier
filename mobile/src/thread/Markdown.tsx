@@ -15,7 +15,7 @@ import { CodeBlock } from "./Code";
 import { Diagram } from "./Diagram";
 import { DisplayFormula, Formula, Words } from "./Formula";
 import { Table } from "./Table";
-import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
+import { Check, Eye, Info, Quote as QuoteMark, Warning } from "../../../app/ui/src/icons";
 import { RowIcon } from "./rows/parts";
 import { CommandIcon, MentionSymbol } from "../compose/KindIcons";
 import { chipTone, type Command } from "../compose/Menus";
@@ -82,6 +82,7 @@ function ChipWord({ chip }: { chip: Named }) {
   if (chip.kind === "element") return <Text style={{ color: chipTone(chip) }}>{chip.label}</Text>;
   // The user's own words: its place stands out, its words read on.
   if (chip.kind === "design") return <Text><Text style={{ color: color.link }}>{designCommentAt(chip)}</Text>{` ${chip.text}`}</Text>;
+  if (chip.kind === "quote") return <Text style={{ color: color.link }}><QuoteMark className="size-icon-sm" color={color.link} />{chip.label.slice(1, -1)}</Text>;
   const command = chip.kind === "command";
   const name = command || ["note", "chat", "tab", "plugin"].includes(chip.type) ? chip.label : chip.label.slice(chip.label.lastIndexOf("/") + 1);
   return (

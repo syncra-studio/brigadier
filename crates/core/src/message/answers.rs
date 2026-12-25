@@ -172,6 +172,7 @@ fn words(dir: &Path, draft: &Value, from: usize) -> io::Result<String> {
             }
             (Some("paste"), Some(path)) => out += &fs::read_to_string(path)?,
             (None, _) => out += part.as_str().unwrap_or(""),
+            (Some("quote"), _) => out += &format!("“{}”", part["text"].as_str().unwrap_or("")),
             _ => out += part["label"].as_str().unwrap_or(""),
         }
     }

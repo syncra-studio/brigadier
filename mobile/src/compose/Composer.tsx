@@ -32,7 +32,7 @@ import { useModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { RailCard, useRail } from "./Rail";
 import { useQuit } from "./Live";
-import { Chips, type ComposerRow, Field, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone } from "./parts";
+import { Chips, type ComposerRow, Field, fieldWords, LostTo, type Named, named, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions, toOf } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, sayProblem, withWords, wordsInto } from "./state";
@@ -83,7 +83,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   const fileTiles = files.tiles.filter(notPicked(panel));
 
   const [initial] = useState(() => drafts.draftOf(id) ?? EMPTY_DRAFT);
-  const [words, setWords] = useState(() => plainText(initial.parts));
+  const [words, setWords] = useState(() => fieldWords(initial.parts));
   const named$ = useRef<Named[]>(initial.parts.filter(named));
   const escaped$ = useRef(isEscaped(initial.parts));
   const words$ = useRef(words);
@@ -109,7 +109,7 @@ export function Composer({ id, onHeight, source = thread, placeholder: hint = W.
   const keep = (parts: Draft["parts"]) => drafts.keepDraft(run, id, { parts, attachmentIds: [...tilesNow()] });
   const setField = (parts: Draft["parts"], save = true) => {
     escaped$.current = isEscaped(parts) || (escaped$.current && parts.includes(""));
-    words$.current = plainText(parts);
+    words$.current = fieldWords(parts);
     named$.current = parts.filter(named);
     cursor.current = words$.current.length;
     setWords(words$.current);
