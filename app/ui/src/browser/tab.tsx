@@ -179,12 +179,12 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     run(["browser", owner, "history", ...words, ...(tab.profile && peek ? ["--profile", tab.profile] : ["--tab", id])]).catch(() => {});
   });
   useEffect(() => {
-    if (!made || loading || !/^https?:/i.test(url) || url.length > URL_MAX) return;
+    if (!made || loading || page?.failed || !/^https?:/i.test(url) || url.length > URL_MAX) return;
     const key = `${url}\0${page?.title ?? ""}`;
     if (key === recorded.current) return;
     recorded.current = key;
     keep("record", url, page?.title ?? "");
-  }, [url, page?.title, loading, made]);
+  }, [url, page?.title, page?.failed, loading, made]);
 
   // The site's icon, kept beside its history for the New tab's tiles and the address field's recents.
   const favicon = page?.favicon;

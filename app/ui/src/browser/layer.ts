@@ -270,17 +270,17 @@ function listen(page: Page): void {
   // A web page that can't load gets its own page (main's browser/guestFailedLoad.ts); any other scheme can't open here.
   on<{ errorCode: number; validatedURL: string; isMainFrame: boolean }>("did-fail-load", ({ errorCode, validatedURL, isMainFrame }) => {
     // -3 is an aborted load, which a newer navigation or the Stop button causes.
-    if (isMainFrame && errorCode !== -3) emit({ type: /^https?:/.test(validatedURL) ? "failed" : "blocked", url: validatedURL });
+    if (!isMainFrame || errorCode === -3) return;
+    const web = /^https?:/.test(validatedURL);
+    if (web) { page.url = validatedURL; loadChanged(); } // Its own address, which no did-navigate tells.
+    emit({ type: web ? "failed" : "blocked", url: validatedURL });
   });
   // The page's own errors: a mockup's frame tells its worker [flow 18]. Electron's level was 3, now "error"; line, lineNumber.
   on<{ level: number | string; message: string; sourceId: string; line?: number; lineNumber?: number }>("console-message", ({ level, message, sourceId, line, lineNumber }) => {
     if (level === 3 || level === "error") emit({ type: "console", message: `${message} (${sourceId}:${line ?? lineNumber})` });
   });
   on("close", () => emit({ type: "closed" }));
-  on("render-process-gone", () => {
-    page.loading = false;
-    emit({ type: "crashed" });
-  });
+  on("render-process-gone", () => { page.loading = false; emit({ type: "crashed" }); });
   on<{ result: { activeMatchOrdinal: number; matches: number; finalUpdate: boolean } }>("found-in-page", ({ result }) => {
     if (result.finalUpdate) answerFind(page, { found: result.matches > 0, current: result.activeMatchOrdinal, total: result.matches });
   });
