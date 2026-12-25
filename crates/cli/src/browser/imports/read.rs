@@ -1,8 +1,10 @@
 //! Import's reading half: one source profile's cookies, read through `brigadier-browser-data` and handed straight
 //! to the page; nothing is held here but a browser's key, for its other profiles.
 
-use super::{Record, change_saved, running, secrets};
-use brigadier_browser_data::{self as reader, ChromiumKeys, Error, Family, Profile, SecretError};
+use super::{Record, place, refused, running, secrets};
+use brigadier_browser_data::{
+    self as reader, ChromiumKeys, Cookies, Error, Family, Profile, SecretError,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
@@ -13,80 +15,67 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// How long a browser's key stays for the rest of its profiles: one question per browser.
 const KEY_KEPT: Duration = Duration::from_secs(300);
 
-/// A browser's key for its other profiles, keyed by Keychain service/account when present so
-/// sibling channels sharing one Safe Storage entry prompt once.
-static KEYS: Mutex<Option<HashMap<String, (ChromiumKeys, Instant)>>> = Mutex::new(None);
+type Asked = (Result<ChromiumKeys, SecretError>, Instant);
 
-pub(super) fn keys_of(browser: &str, profile: &Profile) -> Result<ChromiumKeys, Error> {
-    let cache_key = match (&profile.keychain_service, &profile.keychain_account) {
+/// A browser's key, or why it has none, so one import asks once. Kept by Keychain service/account when
+/// present: sibling channels sharing one Safe Storage entry prompt once.
+static KEYS: Mutex<Option<HashMap<String, Asked>>> = Mutex::new(None);
+
+fn cache_key(browser: &str, profile: &Profile) -> String {
+    match (&profile.keychain_service, &profile.keychain_account) {
         (Some(svc), Some(acc)) => format!("{svc}\0{acc}"),
         (Some(svc), None) => svc.clone(),
         _ => browser.to_owned(),
-    };
+    }
+}
+
+/// Whether the user just refused the browser's key; none when it wasn't asked for.
+pub(super) fn denied(browser: &str, profile: &Profile) -> Option<bool> {
+    let kept = KEYS.lock().unwrap_or_else(|e| e.into_inner());
+    let (keys, _) = kept.as_ref()?.get(&cache_key(browser, profile))?;
+    Some(matches!(keys, Err(SecretError::Denied)))
+}
+
+/// A new import asks again for a key refused or missing before.
+fn ask_again() {
+    if let Some(kept) = KEYS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        kept.retain(|_, (keys, _)| keys.is_ok());
+    }
+}
+
+pub(super) fn keys_of(browser: &str, profile: &Profile) -> Result<ChromiumKeys, Error> {
+    let cache_key = cache_key(browser, profile);
     let mut kept = KEYS.lock().unwrap_or_else(|e| e.into_inner());
     let kept = kept.get_or_insert_default();
     kept.retain(|_, (_, at)| at.elapsed() < KEY_KEPT);
     if let Some((keys, _)) = kept.get(&cache_key) {
-        return Ok(keys.clone());
+        return keys.clone().map_err(Error::Secret);
     }
-    let keys = reader::chromium_keys(profile)?;
+    let keys = match reader::chromium_keys(profile) {
+        Err(Error::Secret(why)) => Err(why),
+        Err(Error::Keychain(why)) => Err(why.into()),
+        other => Ok(other?),
+    };
     kept.insert(cache_key, (keys.clone(), Instant::now()));
-    Ok(keys)
+    keys.map_err(Error::Secret)
 }
 
-pub(super) fn failed(reason: &str, message: String) -> Value {
+fn failed(reason: &str, message: String) -> Value {
     json!({"ok": true, "type": "failed", "reason": reason, "message": message})
 }
 
-/// Why `browser`'s cookies couldn't be read, as the page's reason and in plain words.
-fn cookie_failure(error: &Error, browser: &str) -> Value {
-    let macos = cfg!(target_os = "macos");
-    let (reason, message) = match error {
-        Error::Secret(SecretError::Denied) if macos => (
-            "needsKeychainAccess",
-            format!("macOS didn't let Brigadier use {browser}'s cookie key."),
-        ),
-        Error::Secret(SecretError::NotFound) if macos => (
-            "noKeychainKey",
-            format!("{browser}'s cookie key isn't in your Keychain."),
-        ),
-        Error::Secret(secret) => (
-            "readFailed",
-            match secret {
-                SecretError::Locked => format!(
-                    "Your keyring is locked, so {browser}'s cookies can't be opened. Unlock it and try again."
-                ),
-                SecretError::Denied => format!(
-                    "{browser}'s cookie key belongs to another user, so Brigadier can't open it."
-                ),
-                SecretError::NotFound => format!("{browser} has no cookie key yet."),
-                SecretError::NoStore => {
-                    format!("This machine has no keyring holding {browser}'s cookie key.")
-                }
-                SecretError::Other(_) => format!("{browser}'s cookie key couldn't be read."),
-            },
-        ),
-        Error::PermissionDenied(_) if macos => (
-            "needsFullDiskAccess",
-            format!("Brigadier needs Full Disk Access to read {browser}'s cookies."),
-        ),
-        Error::PermissionDenied(_) => (
-            "readFailed",
-            format!("Your system won't let Brigadier read {browser}'s cookies."),
-        ),
-        Error::Locked(_) => ("running", format!("{browser} is still using its cookies.")),
-        _ => (
-            "readFailed",
-            format!("{browser}'s cookies couldn't be read ({error})."),
-        ),
-    };
-    failed(reason, message)
-}
-
-/// Reads the cookies of profile `id` of browser `key`, with the record `place` keeps. On Windows
-/// a running browser holds its files locked; on macOS and Linux databases are copied to a temp
+/// Starts an import of profile `id` of browser `key`: its cookies, what of them stays behind and why, and
+/// the record `finished` keeps. `same_import`: another profile of the browser the user was just asked about.
+/// On Windows a running browser holds its files locked; on macOS and Linux databases are copied to a temp
 /// folder so the browser can stay open.
-pub(super) fn read(data: &Path, home: &Path, key: &str, id: &str) -> io::Result<Value> {
+pub(super) fn read(
+    data: &Path,
+    home: &Path,
+    key: &str,
+    id: &str,
+    include_cookies: bool,
+    same_import: bool,
+) -> io::Result<Value> {
     let gone = || failed("gone", "That browser or profile is no longer here.".into());
     let Some(source) = reader::sources(home).into_iter().find(|s| s.key == key) else {
         return Ok(gone());
@@ -94,51 +83,42 @@ pub(super) fn read(data: &Path, home: &Path, key: &str, id: &str) -> io::Result<
     let Some(profile) = source.profiles.iter().find(|p| p.id == id) else {
         return Ok(gone());
     };
-    let browser = &source.name;
     if cfg!(windows) && running(&source) {
         return Ok(failed(
             "running",
-            format!("Quit {browser} first, then import again."),
+            format!("Quit {} first, then import again.", source.name),
         ));
     }
-    if reader::key_off_limits(profile) {
-        return Ok(failed(
-            "readFailed",
-            format!("{browser}'s cookies are locked with a key Brigadier can't use."),
-        ));
+    if !same_import {
+        ask_again();
     }
-    // A hidden instance never asks the login keychain [D449, D736]: only cookies stored unsealed come across.
-    let keys = match profile.family {
-        Family::Chromium if !secrets::walled() => keys_of(&source.key, profile),
-        _ => Ok(ChromiumKeys::default()),
-    };
-    let now_unix = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    let read = keys.and_then(|keys| reader::read_cookies_with_keys(profile, &keys, now_unix));
-    let read = match read {
-        Ok(read) => read,
-        // A profile without a cookie file just brings none.
-        Err(Error::NotFound(_)) => Default::default(),
-        Err(error) => {
-            let failure = cookie_failure(&error, browser);
-            if failure["reason"] == "needsKeychainAccess" {
-                change_saved(data, |saved| {
-                    saved.browsers.entry(key.into()).or_default().denied = true
-                })?;
+    let (read, error) = match include_cookies.then(|| cookies(key, profile)) {
+        None | Some(Err(Error::NotFound(_))) => (Cookies::default(), None),
+        Some(Ok(read)) => (read, None),
+        Some(Err(error)) => {
+            let why = place::reason(&error);
+            if why == "needs_keychain_access" {
+                refused(data, key)?;
             }
-            return Ok(failure);
+            // Not one opened, but they were counted.
+            let read = match error {
+                Error::Undecryptable(read) => *read,
+                _ => Cookies::default(),
+            };
+            (read, Some(why))
         }
     };
-    // Partitioned cookies stay behind: Electron 45's cookies.set takes no partition key, and a copy without it would
-    // go where the site never meant. They are embeds' and bot checks' cookies, not sign-ins.
-    let cookies = read.cookies;
-    let skipped_bound = read.skipped_bound;
-    if cookies.is_empty() && skipped_bound == 0 && profile.family == Family::Safari {
-        return Ok(failed(
-            "readFailed",
-            format!("There's nothing to bring from {}.", profile.name),
-        ));
+    let off_limits = include_cookies && reader::key_off_limits(profile);
+    let error = error.or(off_limits.then_some("key_off_limits"));
+    let left = read.left_out();
+    let mut cookies: Vec<Value> = read.cookies.iter().map(|c| json!(c)).collect();
+    for each in &read.partitioned_cookies {
+        let mut cookie = json!(each.cookie);
+        cookie["partition"] = json!({
+            "topLevelSite": each.top_frame_site_key,
+            "hasCrossSiteAncestor": each.has_cross_site_ancestor,
+        });
+        cookies.push(cookie);
     }
     let record = Record {
         profiles: vec![profile.name.clone()],
@@ -148,9 +128,24 @@ pub(super) fn read(data: &Path, home: &Path, key: &str, id: &str) -> io::Result<
         "ok": true,
         "type": "ready",
         "cookies": cookies,
-        "skippedBound": skipped_bound,
-        "unreadableCookies": read.unreadable,
+        "left": left,
+        "error": error,
         "walled": secrets::walled(),
         "record": record,
     }))
+}
+
+fn cookies(key: &str, profile: &Profile) -> Result<Cookies, Error> {
+    if !profile.has_cookies || reader::key_off_limits(profile) {
+        return Ok(Cookies::default());
+    }
+    let keys = match profile.family {
+        // A hidden instance never asks the login keychain [D449, D736]: only cookies stored unsealed come across.
+        Family::Chromium if !secrets::walled() => keys_of(key, profile)?,
+        _ => ChromiumKeys::default(),
+    };
+    let now_unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    reader::read_cookies_with_keys(profile, &keys, now_unix)
 }

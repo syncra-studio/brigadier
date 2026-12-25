@@ -129,9 +129,81 @@ function importedName(browser: string, name: string, taken: readonly string[]): 
 
 const COOKIES_AT_ONCE = 50;
 
+type Left = ImportedKind["left"];
+type Done = Extract<ImportedOutcome, { type: "done" }>;
+
+const sum = (left: Left) => left.reduce((total, { count }) => total + count, 0);
+
+function cameTo(kind: ImportKind, added: number, left: Left, error: string | null): ImportedKind {
+  const merged = left.filter(({ why }, at) => left.findIndex((each) => each.why === why) === at).map(({ why }) => ({ why, count: sum(left.filter((each) => each.why === why)) }));
+  return { kind, found: added + sum(merged), added, already: 0, left: merged, error };
+}
+
+/** Reasons a kind failed that the user can put right, as the failure whose step says how. */
+const FAILURES: Partial<Record<string, ImportFailure>> = {
+  needs_keychain_access: "needsKeychainAccess",
+  no_keychain_key: "noKeychainKey",
+  needs_full_disk_access: "needsFullDiskAccess",
+  browser_running: "running",
+};
+
+/** What `kinds` came to as a whole: a failure once none of them brought a thing and each says why. */
+function outcomeOf(kinds: ImportedKind[], browser: string, rest: Pick<Done, "record" | "siteStorage" | "walled">): ImportedOutcome {
+  if (kinds.length > 0 && kinds.every((each) => each.error !== null && each.added + each.already === 0)) {
+    const reason = kinds.map((each) => FAILURES[each.error ?? ""]).find((each) => each !== undefined) ?? "readFailed";
+    return { type: "failed", reason, message: reasonText(reason, browser) };
+  }
+  const count = (kind: ImportKind) => kinds.find((each) => each.kind === kind)?.added;
+  const cookiesLeft = (why: string) => sum(kinds.find((each) => each.kind === "cookies")?.left.filter((each) => each.why === why) ?? []);
+  return {
+    type: "done",
+    kinds,
+    ...rest,
+    cookieCount: count("cookies"),
+    skippedBound: cookiesLeft("signs_out_source"),
+    unreadableCookies: cookiesLeft("unreadable"),
+    historyCount: count("history"),
+    bookmarksCount: count("bookmarks"),
+    passwordsCount: count("passwords"),
+  };
+}
+
+/** Keeps the record of an import that is over. What landed stays landed when it can't be kept. */
+const finish = (key: string, id: string, record: ImportedRecord, target: string): Promise<ImportedRecord> =>
+  imports(["finished", key, id, JSON.stringify(record), "--profile", target]).then(
+    (reply) => reply.record as ImportedRecord,
+    (error: unknown) => {
+      console.warn("Could not keep an import's record:", error);
+      return { ...record, atMs: Date.now() };
+    },
+  );
+
+/** Deletes the profile an import made for itself, which came to nothing. */
+const deleteMade = (target: string) => deleteProfile(target).catch((error: unknown) => console.warn("Could not delete an import's profile:", error));
+
+/** Sets `cookies` in the profile, a batch at a time; stops where `stopped`. */
+async function setCookies(profile: string, cookies: unknown[], stopped: () => boolean, onDone: (done: number) => void): Promise<{ set: number; left: Left }> {
+  let set = 0;
+  const left: Left = [];
+  for (let at = 0; at < cookies.length && !stopped(); at += COOKIES_AT_ONCE) {
+    const batch = cookies.slice(at, at + COOKIES_AT_ONCE);
+    try {
+      const reply = (await shell("cookies", { profile, cookies: batch })) as { set: number; left: Left } | undefined;
+      set += reply?.set ?? batch.length;
+      left.push(...(reply?.left ?? []));
+    } catch (error) {
+      console.warn("Could not set imported cookies:", error);
+      left.push({ why: "refused", count: batch.length });
+    }
+    onDone(Math.min(at + COOKIES_AT_ONCE, cookies.length));
+  }
+  return { set, left };
+}
+
 /**
- * Imports one profile's sign-ins, history, bookmarks and saved passwords.
- * Supports cancellation via `options.signal`.
+ * Imports one profile's sign-ins, history, bookmarks and saved passwords, each on its own: one that fails says so and
+ * the others go on. `options.signal` cancels it, and a profile made for it goes again. A replaced one can be left only
+ * until its own sign-ins go: past that the import finishes, so it never ends up empty.
  */
 export async function importProfile(
   source: Pick<ListedSource, "key" | "name">,
@@ -140,74 +212,95 @@ export async function importProfile(
   options: ImportOptions = {},
   meta?: { index: number; count: number },
 ): Promise<ProfileImportResult> {
-  const replaced = choice.into !== "new";
   await loadProfiles();
   const profiles = allProfiles();
   const existing = profiles.find((profile) => profile.id === choice.into);
-  const cancelled = (): ProfileImportResult => ({
+  const replaced = existing !== undefined;
+  const failed = (outcome: Extract<ImportedOutcome, { type: "failed" }>): ProfileImportResult => ({
     choice,
     profile: existing ?? { id: "", name: choice.name, hue: nextHue(profiles) },
     replaced,
-    outcome: { type: "failed", reason: "cancelled", message: "Import cancelled." },
+    outcome,
   });
-  if (options.signal?.aborted) return cancelled();
+  const cancelled = () => failed({ type: "failed", reason: "cancelled", message: "Import cancelled." });
+  const aborted = () => options.signal?.aborted === true;
+  const tell = (progress: ImportProgress) => onProgress({ ...progress, profileName: choice.name, ...meta });
+  if (aborted()) return cancelled();
 
-  onProgress({ type: "reading", profileName: choice.name, ...meta });
-  const read = (await imports(["read", source.key, choice.id])) as
-    | { type: "ready"; cookies: unknown[]; skippedBound?: number; unreadableCookies?: number; walled?: boolean; record: ImportedRecord }
+  tell({ type: "reading" });
+  const signIns = options.includeCookies !== false;
+  // The browser's key is asked for once, for all of its profiles.
+  const flags = [...(signIns ? [] : ["--no-cookies"]), ...((meta?.index ?? 0) > 0 ? ["--same-import"] : [])];
+  const read = (await imports(["read", source.key, choice.id, ...flags])) as
+    | { type: "ready"; cookies: unknown[]; left?: Left; error?: string | null; walled?: boolean; record: ImportedRecord }
     | Extract<ImportedOutcome, { type: "failed" }>;
-  if (options.signal?.aborted) return cancelled();
-  if (read.type === "failed") {
-    const profile = existing ?? { id: "", name: choice.name, hue: nextHue(profiles) };
-    return { choice, profile, replaced, outcome: read };
-  }
+  if (aborted()) return cancelled();
+  if (read.type === "failed") return failed(read);
 
   const name = importedName(source.name, choice.name, profiles.map((profile) => profile.name));
-  const createdNew = !existing;
   const target = existing?.id ?? (await createProfile(name, nextHue(profiles)));
-  try {
-    const opened = (await shell("opened", { profile: target })) === true;
-    const placeFlags = [
-      ...(opened ? ["--open"] : []),
-      ...(options.includeHistory === false ? ["--no-history"] : []),
-      ...(options.includeBookmarks === false ? ["--no-bookmarks"] : []),
-      ...(options.includePasswords === false ? ["--no-passwords"] : []),
-    ];
+  const undo = async () => {
+    if (!replaced) await deleteMade(target);
+  };
+  const place = async (kind: ImportKind): Promise<ImportedKind> => {
+    tell({ type: kind });
+    try {
+      return (await imports(["place", source.key, choice.id, kind, "--profile", target])) as ImportedKind;
+    } catch (error) {
+      console.warn("Could not import a kind of browser data:", kind, error);
+      return cameTo(kind, 0, [], "failed");
+    }
+  };
 
-    onProgress({ type: "siteData", profileName: choice.name, ...meta });
-    const placed = (await run([
-      "browser",
-      "-",
-      "imports",
-      "place",
-      source.key,
-      choice.id,
-      JSON.stringify(read.record),
-      ...placeFlags,
-      "--profile",
-      target,
-    ])) as Extract<ImportedOutcome, { type: "done" }>;
-    if (options.signal?.aborted) {
-      if (createdNew) void deleteProfile(target).catch(() => {});
+  const kinds: ImportedKind[] = [];
+  let siteStorage: Done["siteStorage"] = null;
+  let mustFinish = false;
+  const stopped = () => aborted() && !mustFinish;
+  try {
+    if (options.includeHistory !== false) kinds.push(await place("history"));
+    if (options.includeBookmarks !== false && !stopped()) kinds.push(await place("bookmarks"));
+    if (signIns && !stopped()) {
+      let error = read.error ?? null;
+      const alone = read.cookies.length === 0;
+      // A replaced profile keeps its own when the sign-ins couldn't be read, or there is nothing to bring.
+      const unread = alone && (error !== null || (read.left ?? []).some(({ why }) => why === "unreadable"));
+      let siteData = replaced && unread ? cameTo("siteData", 0, [], "sign_ins_kept") : await place("siteData");
+      if (stopped() || (replaced && alone && siteData.added === 0)) await shell("dropSiteData", { profile: target });
+      else {
+        mustFinish = replaced;
+        try {
+          const placed = (await shell("siteData", { profile: target, replaced, alone })) as { siteStorage: Done["siteStorage"]; failed: boolean } | undefined;
+          siteStorage = placed?.siteStorage ?? null;
+          if (placed?.failed) siteData = cameTo("siteData", 0, [], "failed");
+        } catch (cause) {
+          // Its own sign-ins may still be there: the new ones would mix with them.
+          console.warn("Could not clear a replaced profile:", cause);
+          siteData = cameTo("siteData", 0, [], "failed");
+          if (!alone) error = "failed";
+        }
+      }
+      const total = error === "failed" ? 0 : read.cookies.length;
+      tell({ type: "cookies", done: 0, total });
+      const { set, left } = await setCookies(target, read.cookies.slice(0, total), stopped, (done) => tell({ type: "cookies", done, total }));
+      if (total > 0 || siteStorage !== null) await shell("settled", { profile: target, replaced }).catch((cause) => console.warn("Could not settle imported cookies:", cause));
+      kinds.push(siteData, cameTo("cookies", set, [...(read.left ?? []), ...left], error));
+    }
+    // Last, as they go to the vault, which isn't the profile's to take away again.
+    if (options.includePasswords !== false && !aborted()) kinds.push(await place("passwords"));
+    if (stopped()) {
+      await undo();
       return cancelled();
     }
-
-    if (replaced) await shell("clear", { profile: target, storageCopied: placed.siteStorage === "copied" });
-    const total = read.cookies.length;
-    let setTotal = 0;
-    onProgress({ type: "cookies", done: 0, total, profileName: choice.name, ...meta });
-    for (let at = 0; at < total; at += COOKIES_AT_ONCE) {
-      if (options.signal?.aborted) return cancelled();
-      const batch = read.cookies.slice(at, at + COOKIES_AT_ONCE);
-      const reply = (await shell("cookies", { profile: target, cookies: batch })) as { set?: number } | undefined;
-      setTotal += typeof reply?.set === "number" ? reply.set : batch.length;
-      onProgress({ type: "cookies", done: Math.min(at + COOKIES_AT_ONCE, total), total, profileName: choice.name, ...meta });
+    const outcome = outcomeOf(kinds, source.name, { record: read.record, siteStorage, walled: read.walled });
+    if (outcome.type === "failed") {
+      await undo();
+      return failed(outcome);
     }
-    await shell("settled", { profile: target, replaced });
+    const record = await finish(source.key, choice.id, read.record, target);
     const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name, hue: nextHue(profiles) };
-    return { choice, profile, replaced, outcome: { ...placed, kinds: [], cookieCount: setTotal, skippedBound: read.skippedBound ?? 0, unreadableCookies: read.unreadableCookies, walled: read.walled } };
+    return { choice, profile, replaced, outcome: { ...outcome, record } };
   } catch (error) {
-    if (createdNew) void deleteProfile(target).catch(() => {});
+    await undo();
     throw error;
   }
 }
@@ -225,13 +318,23 @@ export async function importSafariZip(
   const existing =
     (options.existingProfileId ? profiles.find((p) => p.id === options.existingProfileId) : undefined) ??
     profiles.find((p) => p.name === "Safari" || p.name === "Safari Export");
-  const createdNew = !existing;
-  const target = existing?.id ?? (await createProfile(importedName("Safari", "Safari", profiles.map((p) => p.name)), nextHue(profiles)));
+  const choice: ImportChoice = { id: "safari/zip", name: "Safari Export", into: existing?.id ?? "new" };
+  const name = importedName("Safari", "Safari", profiles.map((p) => p.name));
+  const failed = (outcome: Extract<ImportedOutcome, { type: "failed" }>): ProfileImportResult => ({
+    choice,
+    profile: existing ?? { id: "", name, hue: nextHue(profiles) },
+    replaced: existing !== undefined,
+    outcome,
+  });
+  const cancelled = () => failed({ type: "failed", reason: "cancelled", message: "Import cancelled." });
+  if (options.signal?.aborted) return cancelled();
+  options.onProgress?.({ type: "reading", profileName: choice.name });
+  const target = existing?.id ?? (await createProfile(name, nextHue(profiles)));
+  const undo = async () => {
+    if (!existing) await deleteMade(target);
+  };
   try {
-    const reply = (await run([
-      "browser",
-      "-",
-      "imports",
+    const reply = (await imports([
       "safari-zip",
       zipPath,
       ...(options.includeHistory === false ? ["--no-history"] : []),
@@ -239,16 +342,22 @@ export async function importSafariZip(
       ...(options.includePasswords === false ? ["--no-passwords"] : []),
       "--profile",
       target,
-    ])) as Extract<ImportedOutcome, { type: "done" }>;
-    const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name: "Safari", hue: nextHue(profiles) };
-    return {
-      choice: { id: "safari/zip", name: "Safari Export", into: existing ? existing.id : "new" },
-      profile,
-      replaced: Boolean(existing),
-      outcome: { ...reply, kinds: [] },
-    };
+    ])) as { kinds: ImportedKind[]; record: ImportedRecord };
+    // Added to a profile that was there, it is done by now, and says so.
+    if (options.signal?.aborted && !existing) {
+      await undo();
+      return cancelled();
+    }
+    const outcome = outcomeOf(reply.kinds, "Safari", { record: reply.record });
+    if (outcome.type === "failed") {
+      await undo();
+      return failed(outcome);
+    }
+    const record = await finish("safari", choice.id, reply.record, target);
+    const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name, hue: nextHue(profiles) };
+    return { choice, profile, replaced: existing !== undefined, outcome: { ...outcome, record } };
   } catch (error) {
-    if (createdNew) void deleteProfile(target).catch(() => {});
+    await undo();
     throw error;
   }
 }
@@ -293,6 +402,8 @@ export function rowView(source: ListedSource): RowView {
       }
       return { status: "Needs Full Disk Access", tone: "attention", details: [], action: "grant", label: "Grant access…" };
     case "noKeychainKey":
+      // Only sign-ins and passwords are locked by that key.
+      if (source.profiles.length > 0) return { status: "No key for sign-ins and passwords", tone: "attention", details: [], action: "import", label: "Import…" };
       return { status: "No encryption key in Keychain", tone: "idle", details: [], action: "recheck", label: "Recheck" };
     case "unavailable":
       return { status: "Unavailable", tone: "idle", details: [], action: "none", label: null };

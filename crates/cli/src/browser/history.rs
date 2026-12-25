@@ -8,9 +8,6 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io;
 
-/// Maximum history entries kept from one browser import.
-pub(crate) const IMPORT_HISTORY_LIMIT: usize = 3_000;
-
 /// The site icons kept per profile, the newest; each a small PNG of at most `ICON_MAX` bytes.
 const ICONS_KEPT: i64 = 500;
 const ICON_MAX: usize = 16 * 1024;
@@ -47,71 +44,106 @@ fn with_icons(store: &Store, items: &mut [Value]) {
     }
 }
 
-/// Inserts imported history entries into `visits`, keeping the newest timestamp per URL.
-pub(crate) fn import_history(store: &Store, entries: &[HistoryEntry]) -> io::Result<usize> {
-    if entries.is_empty() {
-        return Ok(0);
-    }
-    let sql = io::Error::other;
-    let db = &store.db;
-    let tx = db.unchecked_transaction().map_err(sql)?;
-    let mut existing: HashSet<String> = {
-        let mut stmt = tx.prepare("SELECT url FROM visits").map_err(sql)?;
-        let iter = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(sql)?;
-        iter.flatten().collect()
-    };
-    let mut added = 0usize;
-    for entry in entries {
-        if !(entry.url.starts_with("http://") || entry.url.starts_with("https://")) {
-            continue;
-        }
-        if !existing.insert(entry.url.clone()) {
-            let _ = tx.execute(
-                "UPDATE visits SET title = CASE WHEN ?1 != '' THEN ?1 ELSE title END,
-                                   at_ms = MAX(at_ms, ?2)
-                 WHERE url = ?3",
-                rusqlite::params![entry.title, entry.last_visit_ms, entry.url],
-            );
-            continue;
-        }
-        tx.execute(
-            "INSERT INTO visits (url, title, at_ms, agent) VALUES (?1, ?2, ?3, 0)",
-            rusqlite::params![entry.url, entry.title, entry.last_visit_ms],
-        )
-        .map_err(sql)?;
-        added += 1;
-    }
-    tx.commit().map_err(sql)?;
-    Ok(added)
+/// Whether an address is a web page's, the only kind kept here.
+fn on_web(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
 }
 
-/// Inserts imported bookmarks into `bookmarks`, updating title/folder if already present.
-pub(crate) fn import_bookmarks(store: &Store, bookmarks: &[Bookmark]) -> io::Result<usize> {
-    if bookmarks.is_empty() {
-        return Ok(0);
-    }
+/// Adds imported history to `visits`, one row a visit, topped up to how often the source went there, so
+/// importing again adds nothing. The source dates only the last visit, so the others share its date.
+pub(crate) fn import_history(
+    store: &Store,
+    entries: &[HistoryEntry],
+) -> io::Result<super::imports::Tally> {
     let sql = io::Error::other;
-    let db = &store.db;
-    let tx = db.unchecked_transaction().map_err(sql)?;
-    let mut added = 0usize;
+    let tx = store.db.unchecked_transaction().map_err(sql)?;
+    let mut tally = super::imports::Tally::default();
+    let mut seen = HashSet::new();
+    {
+        let mut kept = tx
+            .prepare("SELECT COUNT(*), COALESCE(MAX(at_ms), 0) FROM visits WHERE url = ?1")
+            .map_err(sql)?;
+        let mut rename = tx
+            .prepare("UPDATE visits SET title = ?1 WHERE url = ?2 AND title != ?1")
+            .map_err(sql)?;
+        let mut visit = tx
+            .prepare("INSERT INTO visits (url, title, at_ms, agent) VALUES (?1, ?2, ?3, 0)")
+            .map_err(sql)?;
+        for entry in entries {
+            if !on_web(&entry.url) {
+                tally.left.add("not_web", 1);
+                continue;
+            }
+            let (rows, newest): (i64, i64) = kept
+                .query_row([&entry.url], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(sql)?;
+            // An export can list a page once per visit: it's still one page.
+            if seen.insert(entry.url.as_str()) {
+                if rows == 0 {
+                    tally.added += 1;
+                } else {
+                    tally.already += 1;
+                }
+            }
+            if rows > 0 && !entry.title.is_empty() {
+                rename.execute([&entry.title, &entry.url]).map_err(sql)?;
+            }
+            let missing = i64::from(entry.visit_count.max(1)) - rows;
+            for _ in 0..missing.max(i64::from(entry.last_visit_ms > newest)) {
+                visit
+                    .execute(rusqlite::params![
+                        entry.url,
+                        entry.title,
+                        entry.last_visit_ms
+                    ])
+                    .map_err(sql)?;
+            }
+        }
+    }
+    tx.commit().map_err(sql)?;
+    Ok(tally)
+}
+
+/// Adds imported bookmarks to `bookmarks`, updating the title and folder of one already there.
+pub(crate) fn import_bookmarks(
+    store: &Store,
+    bookmarks: &[Bookmark],
+) -> io::Result<super::imports::Tally> {
+    let sql = io::Error::other;
+    let tx = store.db.unchecked_transaction().map_err(sql)?;
+    let mut tally = super::imports::Tally::default();
+    let mut seen = HashSet::new();
     for b in bookmarks {
-        if !(b.url.starts_with("http://") || b.url.starts_with("https://")) {
+        if !on_web(&b.url) {
+            tally.left.add("not_web", 1);
+            continue;
+        }
+        // An address has one bookmark here: the first of several folders keeps it.
+        if !seen.insert(b.url.as_str()) {
+            tally.left.add("duplicate", 1);
+            continue;
+        }
+        let new = tx
+            .execute(
+                "INSERT OR IGNORE INTO bookmarks (url, title, folder, added_ms) VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![b.url, b.title, b.folder, b.added_ms.unwrap_or(0)],
+            )
+            .map_err(sql)?;
+        if new == 1 {
+            tally.added += 1;
             continue;
         }
         tx.execute(
-            "INSERT INTO bookmarks (url, title, folder, added_ms) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (url) DO UPDATE SET
-               title = CASE WHEN excluded.title != '' THEN excluded.title ELSE bookmarks.title END,
-               folder = CASE WHEN excluded.folder != '' THEN excluded.folder ELSE bookmarks.folder END",
-            rusqlite::params![b.url, b.title, b.folder, b.added_ms.unwrap_or(0)],
+            "UPDATE bookmarks SET title = CASE WHEN ?2 != '' THEN ?2 ELSE title END,
+                                  folder = CASE WHEN ?3 != '' THEN ?3 ELSE folder END
+             WHERE url = ?1",
+            rusqlite::params![b.url, b.title, b.folder],
         )
         .map_err(sql)?;
-        added += 1;
+        tally.already += 1;
     }
     tx.commit().map_err(sql)?;
-    Ok(added)
+    Ok(tally)
 }
 
 /// A page visited: its latest title, and how much it is used, each visit counting for less as it ages.

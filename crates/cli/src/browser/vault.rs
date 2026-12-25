@@ -3,6 +3,7 @@
 //! Secrets stay in Rust and travel only to Electron's main process when filling a page field;
 //! agents see only opaque ids, labels, sites and usernames.
 
+use super::imports::Tally;
 use aes_gcm::aead::Aead;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
@@ -10,7 +11,7 @@ use brigadier_browser_data::SavedLogin;
 use brigadier_core::{self as core, library::secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::net::IpAddr;
@@ -319,45 +320,61 @@ fn all_items(data: &Path) -> io::Result<Vec<CredentialItem>> {
     Ok(load_unlocked(data)?.items)
 }
 
-/// Imports browser/exported logins, deduplicating by `(site, username)`. Returns `(imported, skipped)`.
+/// Adds browser or exported logins. One for the same site, port and username is already here: its password
+/// changes only when the source's is known to be newer, and one that differs otherwise is said.
 pub(crate) fn import_logins(
     data: &Path,
     source_name: &str,
     logins: &[SavedLogin],
-) -> io::Result<(usize, usize)> {
-    if logins.is_empty() || secrets::walled() {
-        return Ok((0, 0));
+) -> io::Result<Tally> {
+    let mut tally = Tally::default();
+    if logins.is_empty() {
+        return Ok(tally);
     }
     mutate(data, |vault| {
-        let mut seen: HashSet<(String, String)> = vault
-            .items
-            .iter()
-            .filter(|i| i.kind == "login")
-            .map(|i| (site_of(&i.origin), i.username.to_ascii_lowercase()))
-            .collect();
+        let key = |at: &str, user: &str| (scheme_port(at), site_of(at), user.to_ascii_lowercase());
+        let mut known: HashMap<_, usize> = HashMap::new();
+        for (at, item) in vault.items.iter().enumerate() {
+            if item.kind == "login" {
+                known.entry(key(&item.origin, &item.username)).or_insert(at);
+            }
+        }
+        let had = vault.items.len();
         let now = now_ms();
-        let mut imported = 0usize;
-        let mut skipped = 0usize;
         for login in logins {
             let site = site_of(&login.origin);
             if site.is_empty() || login.password.is_empty() {
-                skipped += 1;
+                let why = if site.is_empty() {
+                    "no_site"
+                } else {
+                    "no_password"
+                };
+                tally.left.add(why, 1);
                 continue;
             }
-            let key = (site.clone(), login.username.to_ascii_lowercase());
-            if !seen.insert(key) {
-                skipped += 1;
+            let changed = login.changed_ms.unwrap_or(now);
+            let key = key(&login.origin, &login.username);
+            if let Some(&at) = known.get(&key) {
+                let item = &mut vault.items[at];
+                let same = item.secret == login.password;
+                let newer = login.changed_ms.is_some_and(|ms| ms > item.updated_at_ms);
+                if !same && newer {
+                    item.secret = login.password.clone();
+                    item.updated_at_ms = changed;
+                }
+                match (at < had, same || newer) {
+                    (true, true) => tally.already += 1,
+                    (true, false) => tally.left.add("kept_yours", 1),
+                    // The source has it twice.
+                    (false, _) => tally.left.add("duplicate", 1),
+                }
                 continue;
             }
-            let label = if login.username.is_empty() {
-                site.clone()
-            } else {
-                format!("{site} ({})", login.username)
-            };
+            known.insert(key, vault.items.len());
             vault.items.push(CredentialItem {
                 id: format!("cred-{}", &core::adapters::uuid()[..12]),
                 kind: "login".to_owned(),
-                label,
+                label: label_for("", &login.origin, &login.username),
                 origin: login.origin.clone(),
                 username: login.username.clone(),
                 secret: login.password.clone(),
@@ -365,11 +382,12 @@ pub(crate) fn import_logins(
                 otpauth: login.otpauth.clone(),
                 source: source_name.to_owned(),
                 created_at_ms: now,
-                updated_at_ms: now,
+                // When it last changed there, so a newer one from another browser still wins.
+                updated_at_ms: changed.min(now),
             });
-            imported += 1;
+            tally.added += 1;
         }
-        (imported, skipped)
+        tally
     })
 }
 
@@ -436,9 +454,11 @@ fn offer_check(data: &Path, body: &Value) -> io::Result<Value> {
     if site.is_empty() || secret.is_empty() || known || vault.never_save.contains(&site) {
         return Ok(json!({"ok": true, "status": "ignore", "site": site}));
     }
-    // Only the very same host updates: a subdomain's login may be another account with the same name.
+    // Only the very same host and port updates: a subdomain's login may be another account with the same name.
     Ok(
-        match logins.find(|i| site_of(&i.origin) == site && same_user(i)) {
+        match logins
+            .find(|i| site_of(&i.origin) == site && same_site(&i.origin, origin) && same_user(i))
+        {
             Some(i) => json!({"ok": true, "status": "update", "itemId": i.id, "site": site}),
             None => json!({"ok": true, "status": "save", "site": site}),
         },

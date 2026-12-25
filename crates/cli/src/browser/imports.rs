@@ -3,10 +3,11 @@
 //! into a Brigadier profile [D725, D729]. `brigadier-browser-data` reads and never writes a
 //! source's files.
 
+mod place;
 mod read;
 
-use super::history::{self, IMPORT_HISTORY_LIMIT};
-use super::store::Store;
+pub(crate) use place::Tally;
+
 use super::{now, vault};
 use brigadier_browser_data::{self as reader, Error, Family, Source};
 use brigadier_core::{self as core, library::secrets};
@@ -70,6 +71,13 @@ fn change_saved(data: &Path, change: impl FnOnce(&mut Saved)) -> io::Result<()> 
     let mut saved = read_saved(data);
     change(&mut saved);
     core::write_atomic(&saved_file(data), &serde_json::to_vec(&saved)?)
+}
+
+/// Keeps that the user refused browser `key`'s key, even when the import comes to nothing.
+fn refused(data: &Path, key: &str) -> io::Result<()> {
+    change_saved(data, |saved| {
+        saved.browsers.entry(key.into()).or_default().denied = true
+    })
 }
 
 /// Removes import records targeting a deleted Brigadier profile so browser cards stay accurate.
@@ -152,7 +160,8 @@ fn listed(source: Source, saved: &Saved) -> Value {
     };
     let off_limits = source.profiles.iter().any(reader::key_off_limits);
     let (mut profiles, mut empty) = (vec![], vec![]);
-    if state == "ready" || state == "needsKeychainAccess" {
+    // Only cookies and passwords need the key: the rest can come without it.
+    if matches!(state, "ready" | "needsKeychainAccess" | "noKeychainKey") {
         for profile in &source.profiles {
             let cookies = if profile.has_cookies {
                 match reader::count_cookies(profile) {
@@ -184,7 +193,8 @@ fn listed(source: Source, saved: &Saved) -> Value {
                 "hasCookies": profile.has_cookies,
                 "hasHistory": profile.has_history,
                 "hasBookmarks": profile.has_bookmarks,
-                "hasPasswords": profile.has_passwords,
+                // Safari gives its passwords to no other app, only to its export file.
+                "hasPasswords": profile.has_passwords && profile.family != Family::Safari,
             }));
         }
     }
@@ -209,6 +219,8 @@ fn listed(source: Source, saved: &Saved) -> Value {
         "supportsZip": source.family == Family::Safari,
         "keychainService": keychain_service,
         "state": state,
+        // Open, it may not have written its newest sign-ins yet: Chromium does every 30 s, and as it quits.
+        "open": source.family == Family::Chromium && source.profiles.first().is_some_and(reader::running),
         "profiles": profiles,
         "emptyProfiles": empty,
         "signIns": !off_limits,
@@ -218,84 +230,21 @@ fn listed(source: Source, saved: &Saved) -> Value {
     })
 }
 
-struct PlaceFlags {
-    open: bool,
-    include_history: bool,
-    include_bookmarks: bool,
-    include_passwords: bool,
-}
-
-/// After `read`, into Brigadier profile `profile`: copies site storage, imports history and
-/// bookmarks into `browser.sqlite`, and (for Chromium) decrypts `Login Data` directly into
-/// Brigadier's Keychain-backed credential store so secrets never leave Rust.
-fn place(
+/// Keeps the record of an import that is over: what `read` started, brought into `profile`. `denied`: whether the
+/// browser's key was refused, none when it wasn't asked for.
+fn finished(
     data: &Path,
     key: &str,
+    browser: String,
     id: &str,
     profile: &str,
-    flags: PlaceFlags,
+    denied: Option<bool>,
     record: Record,
 ) -> io::Result<Value> {
-    let home = home()?;
-    let source = reader::sources(&home).into_iter().find(|s| s.key == key);
-    let dir = source
-        .as_ref()
-        .and_then(|s| s.profiles.iter().find(|p| p.id == id));
-    let site_storage =
-        match dir.filter(|p| p.family == Family::Chromium && !reader::key_off_limits(p)) {
-            Some(from) => {
-                let place = if flags.open {
-                    "browser-import-staged"
-                } else {
-                    "Partitions"
-                };
-                let into = data
-                    .join("chromium")
-                    .join(place)
-                    .join(format!("browser-profile-{profile}"));
-                reader::copy_site_storage(&from.dir, &into).map_err(io::Error::other)?;
-                Some(if flags.open { "nextStart" } else { "copied" })
-            }
-            None => None,
-        };
-
-    let mut history_count = 0usize;
-    let mut bookmarks_count = 0usize;
-    let mut passwords_count = 0usize;
-
-    if let Some(src_profile) = dir {
-        let folder = data.join("browser").join(profile);
-        fs::create_dir_all(&folder)?;
-        let store = Store::open(&folder.join("browser.sqlite"))?;
-        if flags.include_history
-            && let Ok(entries) = reader::read_history(src_profile, IMPORT_HISTORY_LIMIT)
-        {
-            history_count = history::import_history(&store, &entries).unwrap_or(0);
-        }
-        if flags.include_bookmarks
-            && let Ok(bookmarks) = reader::read_bookmarks(src_profile)
-        {
-            bookmarks_count = history::import_bookmarks(&store, &bookmarks).unwrap_or(0);
-        }
-        if flags.include_passwords
-            && src_profile.family == Family::Chromium
-            && !reader::key_off_limits(src_profile)
-            && !secrets::walled()
-            && let Ok(keys) = read::keys_of(key, src_profile)
-            && let Ok(pw) = reader::read_passwords_with_keys(src_profile, &keys)
-        {
-            let browser_name = source.as_ref().map_or(key, |s| s.name.as_str());
-            passwords_count = vault::import_logins(data, browser_name, &pw.logins)
-                .map(|(n, _)| n)
-                .unwrap_or(0);
-        }
-    }
-
     let record = Record {
         at_ms: now(),
         ..record
     };
-    let browser = source.map_or_else(|| key.to_owned(), |s| s.name);
     change_saved(data, |saved| {
         saved.noticed = true;
         saved.sources.insert(
@@ -307,75 +256,10 @@ fn place(
             },
         );
         let kept = saved.browsers.entry(key.into()).or_default();
-        kept.denied = false;
+        kept.denied = denied.unwrap_or(kept.denied);
         kept.records.insert(id.into(), record.clone());
     })?;
-    Ok(json!({
-        "ok": true,
-        "type": "done",
-        "record": record,
-        "siteStorage": site_storage,
-        "historyCount": history_count,
-        "bookmarksCount": bookmarks_count,
-        "passwordsCount": passwords_count,
-    }))
-}
-
-/// Imports a Safari `Export Browsing Data to File…` ZIP into `profile` without Full Disk Access.
-fn safari_zip(
-    data: &Path,
-    profile: &str,
-    zip_path: &str,
-    include_history: bool,
-    include_bookmarks: bool,
-    include_passwords: bool,
-) -> io::Result<Value> {
-    let archive = reader::read_safari_zip(Path::new(zip_path)).map_err(io::Error::other)?;
-    let folder = data.join("browser").join(profile);
-    fs::create_dir_all(&folder)?;
-    let store = Store::open(&folder.join("browser.sqlite"))?;
-    let history_count = if include_history {
-        history::import_history(&store, &archive.history)?
-    } else {
-        0
-    };
-    let bookmarks_count = if include_bookmarks {
-        history::import_bookmarks(&store, &archive.bookmarks)?
-    } else {
-        0
-    };
-    let passwords_count = if include_passwords {
-        vault::import_logins(data, "Safari", &archive.logins)
-            .map(|(n, _)| n)
-            .unwrap_or(0)
-    } else {
-        0
-    };
-    let record = Record {
-        at_ms: now(),
-        profiles: vec!["Safari Export".to_owned()],
-    };
-    change_saved(data, |saved| {
-        saved.noticed = true;
-        saved.sources.insert(
-            "safari/zip".into(),
-            Place {
-                into: profile.into(),
-                at_ms: record.at_ms,
-                browser: "Safari".to_owned(),
-            },
-        );
-        let kept = saved.browsers.entry("safari".into()).or_default();
-        kept.records.insert("safari/zip".into(), record.clone());
-    })?;
-    Ok(json!({
-        "ok": true,
-        "type": "done",
-        "record": record,
-        "historyCount": history_count,
-        "bookmarksCount": bookmarks_count,
-        "passwordsCount": passwords_count,
-    }))
+    Ok(json!({"ok": true, "record": record}))
 }
 
 /// Imports logins from a password manager's CSV or JSON export file, told apart by its first character.
@@ -387,18 +271,27 @@ fn passwords_file(data: &Path, file_path: &str, source_label: &str) -> io::Resul
     } else {
         reader::parse_passwords_csv(text)
     };
-    let (imported, skipped) = vault::import_logins(data, source_label, &logins)?;
+    let (tally, error) = place::bring(logins, |items| {
+        vault::import_logins(data, source_label, items)
+    })?;
+    if error.is_some() {
+        return Err(io::Error::other("Couldn't read that file."));
+    }
+    let skipped = tally.already + tally.left.total();
     Ok(json!({
         "ok": true,
-        "imported": imported,
+        "imported": tally.added,
         "skipped": skipped,
-        "total": logins.len(),
+        "total": tally.added + skipped,
     }))
 }
 
-/// `imports sources | origins | read <browser> <profile> | place ... | safari-zip <path> | passwords-file <path>`.
+/// `imports sources | origins | read <browser> <profile> [--no-cookies] [--same-import] |
+/// place <browser> <profile> <kind> | finished <browser> <profile> <record> |
+/// safari-zip <path> | passwords-file <path>`.
 pub(super) fn run(data: &Path, profile: &str, args: &[String]) -> io::Result<Value> {
     let get = |i| crate::arg(args, i);
+    let has = |flag: &str| args.iter().any(|a| a == flag);
     match get(0)? {
         "sources" => {
             let saved = read_saved(data);
@@ -426,27 +319,38 @@ pub(super) fn run(data: &Path, profile: &str, args: &[String]) -> io::Result<Val
                 .collect();
             Ok(json!({"ok": true, "origins": origins}))
         }
-        "read" => read::read(data, &home()?, get(1)?, get(2)?),
-        "place" => place(
+        "read" => read::read(
             data,
+            &home()?,
             get(1)?,
             get(2)?,
-            profile,
-            PlaceFlags {
-                open: args.iter().any(|a| a == "--open"),
-                include_history: !args.iter().any(|a| a == "--no-history"),
-                include_bookmarks: !args.iter().any(|a| a == "--no-bookmarks"),
-                include_passwords: !args.iter().any(|a| a == "--no-passwords"),
-            },
-            serde_json::from_str(get(3)?)?,
+            !has("--no-cookies"),
+            has("--same-import"),
         ),
-        "safari-zip" => safari_zip(
+        "place" => {
+            let mut report = place::place(data, get(1)?, get(2)?, profile, get(3)?)?;
+            report["ok"] = json!(true);
+            Ok(report)
+        }
+        "finished" => {
+            let (key, id) = (get(1)?, get(2)?);
+            let source = reader::sources(&home()?).into_iter().find(|s| s.key == key);
+            let denied = source
+                .iter()
+                .flat_map(|s| &s.profiles)
+                .find(|p| p.id == id)
+                .and_then(|p| read::denied(key, p));
+            let browser = source.map_or_else(|| key.to_owned(), |s| s.name);
+            let record = serde_json::from_str(get(3)?)?;
+            finished(data, key, browser, id, profile, denied, record)
+        }
+        "safari-zip" => place::safari_zip(
             data,
             profile,
             get(1)?,
-            !args.iter().any(|a| a == "--no-history"),
-            !args.iter().any(|a| a == "--no-bookmarks"),
-            !args.iter().any(|a| a == "--no-passwords"),
+            !has("--no-history"),
+            !has("--no-bookmarks"),
+            !has("--no-passwords"),
         ),
         "passwords-file" => passwords_file(
             data,
