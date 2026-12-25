@@ -16,6 +16,7 @@ import { checkAll } from "../onboarding/api";
 import { PrDialogHost } from "../panel/create-pr";
 import { RemoveProjectHost } from "../projects/remove";
 import { above } from "./demo-above";
+import { answer } from "./demo-answer";
 import { asks, questions } from "./demo-asks";
 import { confirms } from "./demo-dialogs";
 import { limits, notices, screens } from "./demo-chat";
@@ -28,7 +29,7 @@ import { toasts } from "./demo-toasts";
 import { summary } from "./demo-panel";
 import type { Entry, Group } from "./demo-parts";
 
-const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms, forms, toasts, states, panels];
+const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms, forms, toasts, states, panels, answer];
 
 // A real piece that opens a chat sets the address: the page keeps its own.
 let kept = location.hash;
@@ -46,8 +47,11 @@ const go = (group: string) => void (location.hash = `cards/${group}`);
 export function Cards() {
   useEffect(link, []);
   const { daemon } = useDaemonStatus();
+  // Once linked they stay, also while the link is cut, as an entry can.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!daemon) return;
+    setReady(true);
     void checkAll();
     void refreshProviders();
   }, [daemon]);
@@ -55,7 +59,7 @@ export function Cards() {
   const group = GROUPS.find((each) => hash === `#cards/${each.id}`) ?? GROUPS[0]!;
   const page = useRef<HTMLDivElement>(null);
   // A card takes the keyboard as it shows, which could leave the page part way down.
-  useEffect(() => void page.current?.scrollTo(0, 0), [group, daemon]);
+  useEffect(() => void page.current?.scrollTo(0, 0), [group, ready]);
   return (
     <>
       <main className="fixed inset-0 flex">
@@ -75,7 +79,7 @@ export function Cards() {
           ))}
         </nav>
         <div ref={page} className="min-w-0 flex-1 overflow-y-auto px-6 pb-16">
-          {daemon && group.entries.map((entry, at) => <Framed key={`${group.id} ${entry.name}`} at={at} slug={`${group.id}-${at}`} entry={entry} />)}
+          {ready && group.entries.map((entry, at) => <Framed key={`${group.id} ${entry.name}`} at={at} slug={`${group.id}-${at}`} entry={entry} />)}
         </div>
       </main>
       <Toaster className="top-titlebar pt-2" />

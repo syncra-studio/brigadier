@@ -32,6 +32,7 @@ onRun("models", () => ({
 // A chat with nothing of its own yet: no tabs, files, waiting chips or commands.
 let rev = 0;
 onRun("tabs", () => ({ rev: ++rev, tabs: [], active: "chat", groups: {} }));
+onRun("paths", () => ({ found: {} }));
 onRun("attach", () => ({ files: [] }));
 onRun("chips", () => ({ chips: [], draft: null }));
 onRun("commands", () => ({ commands: [], picks: [] }));

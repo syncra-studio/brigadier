@@ -68,7 +68,7 @@ export const limits: Group = {
 };
 
 /** A row that only shows, one for each state. */
-function rows(name: string, when: string, states: Record<string, [label: string, ...items: object[]]>, turn: object = {}, row?: Entry["row"]): Entry {
+export function rows(name: string, when: string, states: Record<string, [label: string, ...items: object[]]>, turn: object = {}, row?: Entry["row"]): Entry {
   return { name, when, row, states: Object.entries(states).map(([state, [label]]) => [state, label] as const), Show: ({ id, state }) => <Still id={id} items={states[state]!.slice(1) as Partial<Item>[]} turn={turn} /> };
 }
 const notice = (facts: object) => ({ kind: "notice", ...facts });

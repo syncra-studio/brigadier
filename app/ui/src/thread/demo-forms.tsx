@@ -48,7 +48,7 @@ function AttachPr({ id, state }: Shown) {
   useRun(`host ${id} attach`, () => (state === "fails" ? { ok: false, error: "GitHub has no such pull request" } : {}));
   return <Press label="Attach a pull request" go={() => openPrDialog({ kind: "attach", owner: id })} />;
 }
-const PR = {
+export const PR = {
   id: "pr-42", number: 42, title: "Draw the tide chart", url: PULL, repo: "example/tides", ref: "example/tides#42", head: "a1b2c3d", host: "GitHub", state: "open", status: "ready", blockers: null, branch: "tide-chart", base: "main", openedBy: "sam",
   openedAtMs: NOW, checkedAtMs: NOW, problem: null, checks: [], comments: [], events: [], body: "", additions: 120, deletions: 14, files: 3, commitCount: 2, commits: [], reviewers: [],
 } as unknown as PullRequest;
