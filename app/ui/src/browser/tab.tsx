@@ -428,7 +428,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
         <BrowserDeviceBar id={id} />
       </div>
       <PickLayer id={id} owner={owner} area={area} active={active} />
-      {!peek && <PageChat id={id} owner={owner} area={area} active={active} ready={made && ready} />}
       <BrowserDevFrame id={id} active={active}>
         <div ref={area} data-slot="browser-page" className={cx("browser-device flex min-h-0 w-full flex-1", peek && "relative data-width:outline-1000 data-width:outline-popover")}>
           {active && ready && finding && <FindBar id={id} input={findInput} anchor={area} inside={Boolean(peek)} onClose={hideFind} />}
@@ -438,6 +437,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
           {!peek && !made && (children ?? <StartBrowsing />)}
         </div>
       </BrowserDevFrame>
+      {/* After the page area, which it measures as it mounts: its place is on the page by then. */}
+      {!peek && <PageChat id={id} owner={owner} area={area} active={active} ready={made && ready} />}
     </div>
   );
 }

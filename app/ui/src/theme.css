@@ -4909,6 +4909,10 @@
   .minichat-card[data-down] & svg {
     scale: 1 -1;
   }
+  /* A composer menu opens where it stands. */
+  .minichat-card:not([data-open]):has([data-menu-over]) & {
+    visibility: hidden;
+  }
 }
 .minichat-handle {
   display: flex;

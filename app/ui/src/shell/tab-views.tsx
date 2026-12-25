@@ -81,7 +81,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const [holder] = useState(() => Object.assign(document.createElement("div"), { className: "contents" }));
   const homeSlot = useRef<HTMLDivElement | null>(null);
   const floatSlot = useRef<HTMLElement | null>(null);
-  const savedFocus = useRef<{ el: HTMLElement; start: number | null; end: number | null } | null>(null);
+  const savedFocus = useRef<{ el: HTMLElement; start: number | null; end: number | null; caret: [Node, number, Node, number] | null } | null>(null);
   const lastActive = useRef(active);
   if (lastActive.current !== active) {
     lastActive.current = active;
@@ -90,7 +90,10 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && holder.contains(focused)) {
       const box = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused : null;
-      savedFocus.current = { el: focused, start: box?.selectionStart ?? null, end: box?.selectionEnd ?? null };
+      // The composer's own caret is the window's selection, which goes back to its start when it's focused again.
+      const at = box ? null : getSelection();
+      const caret: [Node, number, Node, number] | null = at?.anchorNode && at.focusNode && focused.contains(at.anchorNode) && focused.contains(at.focusNode) ? [at.anchorNode, at.anchorOffset, at.focusNode, at.focusOffset] : null;
+      savedFocus.current = { el: focused, start: box?.selectionStart ?? null, end: box?.selectionEnd ?? null, caret };
     }
   }
   const [hosted, setHosted] = useState(false);
@@ -113,6 +116,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
         if ((restore.el instanceof HTMLInputElement || restore.el instanceof HTMLTextAreaElement) && restore.start !== null && restore.end !== null) {
           restore.el.setSelectionRange(restore.start, restore.end);
         }
+        if (restore.caret) getSelection()?.setBaseAndExtent(...restore.caret);
       }
     },
     [holder],
