@@ -146,7 +146,7 @@ const SidebarBody = memo(function SidebarBody({ rows, projects, active, space, o
     () => rows?.filter((row) => !(row as { worker?: unknown }).worker && !(row as { noteChat?: boolean }).noteChat && !(row.project && leaving.has(row.project))),
     [rows, leaving],
   );
-  const { live: shown } = useArchiveSplit(useShown(sessions));
+  const { live: shown } = useArchiveSplit(useShown(sessions, active));
   const pickedList = usePicked();
   const picks = useMemo<ReadonlySet<string>>(() => (pickedList.length ? new Set(pickedList.map((each) => each.id)) : NO_PICKS), [pickedList]);
   const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);

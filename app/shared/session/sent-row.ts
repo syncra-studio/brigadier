@@ -1,7 +1,7 @@
 import type { Mark } from "../rows";
 import type { Going } from "./uncertain";
 
-type Sent = { id: string; sent: number; updated?: number; mark?: Mark; placed?: number | null; queue?: { paused?: boolean; items: readonly { id: string }[] } | null };
+type Sent = { id: string; sent: number; updated?: number; mark?: Mark; placed?: number | null; snoozed?: number | null; queue?: { paused?: boolean; items: readonly { id: string }[] } | null };
 
 /** A send moves its row and flips it to working at the click, until Rust catches up. One added to the queue moves when delivered. */
 export function sentRows(goingOf: (id: string) => readonly Going[]) {
@@ -35,6 +35,8 @@ export function sentRows(goingOf: (id: string) => readonly Going[]) {
       ...("mark" in row && { mark: "working" as Mark }),
       // As Rust's: a send takes it out of where a drag put it, till a later drag.
       ...(row.placed != null && row.placed === now.placed && { placed: null }),
+      // And ends its snooze.
+      ...(row.snoozed != null && { snoozed: null }),
     };
   }
   return { dropped, of };

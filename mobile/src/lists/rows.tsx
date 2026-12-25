@@ -141,13 +141,18 @@ export function Rolled({ rows }: { rows: Row[] }) {
 }
 
 /** What `row`'s thread shows of its turn where it's the chat open on this phone, its answers on their way already in. */
-function liveOf(row: Listed): LiveTurn {
+export function liveOf(row: Pick<Listed, "id" | "mac">): LiveTurn {
   const open = thread.get();
   return open?.id === row.id && threadMacNow() === row.mac && open.session ? liveTurnOf(overlay(open.session, answering.get().get(row.id))) : "";
 }
-const onLive = (heard: () => void) => {
+export const onLive = (heard: () => void) => {
   const offs = [thread.subscribe(heard), answering.subscribe(heard)];
   return () => offs.forEach((off) => off());
+};
+/** The open chat and what its thread shows of its turn, as one word: a streaming token never redraws the list. */
+export const openLiveTurn = () => {
+  const [id, mac] = [thread.get()?.id, threadMacNow()];
+  return id && mac ? `${mac}:${id}:${liveOf({ id, mac })}` : "";
 };
 /** Whether the card `row` waits on, the one Rust's notice names, is answered here with none left; refused, it isn't. */
 export function cardAnswered(row: Listed) {
