@@ -5,6 +5,7 @@ import type { PendingApproval, PendingQuestion } from "../../../shared/cards";
 import type { Row } from "../../../shared/rows";
 import { useDecisions, SessionApprovals, SessionQuestions, withAnswers } from "../session/decisions";
 import { daemonRun } from "../session/composer";
+import { Button } from "../components/button";
 import { openThread } from "../daemon";
 import { useDaemonStatus } from "../daemon-hooks";
 import { putThread, useRun } from "./demo-daemon";
@@ -144,3 +145,19 @@ export function picture(bars: number, width = 640, height = 400): string {
 
 /** A small column the app keeps this narrow. */
 export const Narrow = ({ children }: { children: ReactNode }) => <div className="w-full max-w-88">{children}</div>;
+
+/** What opens a dialog in the app, as one button: `children` is the real dialog. */
+export function Opens({ label, children }: { label: string; children: (open: boolean, setOpen: (open: boolean) => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Press label={label} go={() => setOpen(true)} />
+      {children(open, setOpen)}
+    </>
+  );
+}
+export const Press = ({ label, go }: { label: string; go: () => void }) => (
+  <Button variant="outline" className="w-fit" onClick={go}>
+    {label}
+  </Button>
+);

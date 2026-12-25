@@ -12,15 +12,18 @@ import { Toaster } from "../components/toast";
 import { useDaemonStatus } from "../daemon-hooks";
 import "./demo-answers";
 import { checkAll } from "../onboarding/api";
+import { PrDialogHost } from "../panel/create-pr";
+import { RemoveProjectHost } from "../projects/remove";
 import { above } from "./demo-above";
 import { asks, questions } from "./demo-asks";
+import { confirms } from "./demo-dialogs";
 import { limits, notices, screens } from "./demo-chat";
 import { link, useRowOf } from "./demo-daemon";
 import { setups, suggestions } from "./demo-offers";
 import { summary } from "./demo-panel";
 import type { Entry, Group } from "./demo-parts";
 
-const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary];
+const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms];
 
 const onHash = (listener: () => void) => (addEventListener("hashchange", listener), () => removeEventListener("hashchange", listener));
 const go = (group: string) => void (location.hash = `cards/${group}`);
@@ -62,6 +65,8 @@ export function Cards() {
       </main>
       <Toaster className="top-titlebar pt-2" />
       <ImageViewerHost />
+      <PrDialogHost />
+      <RemoveProjectHost />
     </>
   );
 }
