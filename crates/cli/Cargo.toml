@@ -17,7 +17,7 @@ getrandom = "=0.4.4"
 libc.workspace = true
 miniz_oxide = "=0.9.1"
 # `sim set route`: GPX and KML files.
-quick-xml = "=0.42.0"
+quick-xml = "=0.43.0"
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 sha1 = "=0.11.0"
