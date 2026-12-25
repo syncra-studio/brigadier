@@ -191,7 +191,8 @@ export function installBrowserPasskeys(): void {
     // The page may have ended it meanwhile; `finish` says whether it was still there to hear.
     if (!request) return op === "verify" ? { ok: false, verified: false } : false;
     if (op === "verify") return verify(request);
-    if (op === "device") return startDevice(request, mode === "usb" || (mode === "apple" && appleAllowed()) ? mode : "qr");
+    // macOS may have turned Apple's window down since the card opened: the addon says so, and the card tells the user.
+    if (op === "device") return startDevice(request, mode === "usb" || mode === "apple" ? mode : "qr");
     if (op === "stop") return stopDevice(request);
     if (op === "pin") return void request.device?.stdin?.write(`${JSON.stringify({ cmd: "pin", pin: String(pin) })}\n`);
     if (op === "finish") return request.end(answer), true;
