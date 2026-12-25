@@ -89,11 +89,14 @@ pub(super) fn unconfirmed(
             .map(|p| p.display().to_string());
         back.images.push(images.collect());
         let text = input["text"].as_str().unwrap_or("");
-        // A drawing's answer goes in the words its agent reads, never its button's alone.
-        back.words.push(match crate::answer::is(&input["parts"]) {
-            true => crate::message::again(spec, text, &input["parts"]).agent,
-            false => text.into(),
-        });
+        // A drawing's answer and a reply's quote go in the words their agent reads, never the thread's alone.
+        let parts = &input["parts"]["parts"];
+        let quotes = (parts.as_array().into_iter().flatten()).any(|p| p["kind"] == "quote");
+        back.words
+            .push(match quotes || crate::answer::is(&input["parts"]) {
+                true => crate::message::again(spec, text, &input["parts"]).agent,
+                false => text.into(),
+            });
         back.ids.push(cid.clone());
     }
     Ok(back)

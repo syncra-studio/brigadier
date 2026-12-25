@@ -1,4 +1,4 @@
-import type { Draft } from "../draft";
+import type { Chip, Draft } from "../draft";
 import { store } from "../store";
 import type { Runner } from "./run";
 
@@ -12,7 +12,7 @@ import type { Runner } from "./run";
 export type Pending = { source: string; id: string; cid: string; text: string; title: string; qid?: string; parts?: string; asking: boolean; unknown?: boolean; landed?: boolean; error?: string };
 /** Words an earlier put back left in the composer, and what takes their place there; gone from it, the text goes in as any. */
 export type Swap = { was: string; now: string };
-type Back = { source: string; text: string; n: number; above: boolean; draft?: Draft | null; swap?: Swap } | null;
+type Back = { source: string; text: string; n: number; above: boolean; draft?: Draft | null; swap?: Swap; chip?: Chip } | null;
 
 /** A new session's id, made here so its row and thread show before Rust has it [D30]. */
 export const sessionId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -81,6 +81,8 @@ export function sideState() {
   // Put back: the text, and the draft it was sent from, go to the composer of the session it came from.
   const back = store<Back>(null);
   const putBack = (source: string, text: string, above = false, draft?: Draft | null, swap?: Swap) => back.set({ source, text, above, draft, swap, n: (back.get()?.n ?? 0) + 1 });
+  /** `chip` goes where the caret last was in `source`'s composer, among what's typed. */
+  const putChip = (source: string, chip: Chip) => back.set({ source, text: "", above: true, chip, n: (back.get()?.n ?? 0) + 1 });
 
   /** Each line whose answer was lost with the link, asked again: on a new connection. */
   const rerun = (run: Runner, entries: readonly Pending[]) => {
@@ -94,5 +96,5 @@ export function sideState() {
     void run(["side", source, session]);
   };
 
-  return { pending, put, sendAsNew, back, putBack, rerun, replay };
+  return { pending, put, sendAsNew, back, putBack, putChip, rerun, replay };
 }
