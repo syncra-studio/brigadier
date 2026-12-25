@@ -185,7 +185,7 @@ pub(super) fn run(
     let control = |v: Value| {
         let mut req = v;
         req["device"] = u.into();
-        answer(crate::sim::control::control(data, &req))
+        answer(crate::sim::control::run(data, &req))
     };
     match w.verb {
         "set" => conditions(d, &control),

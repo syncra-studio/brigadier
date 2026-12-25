@@ -23,6 +23,7 @@ pub fn launch(data: &Path, conn: u64, req: &Value) -> Value {
     let Ok(Some(d)) = found else {
         return json!({"ok": false, "error": "The device went."});
     };
+    crate::sim::warm::theirs(data, &udid);
     if holder::driven(&udid) {
         pause(&udid);
     }

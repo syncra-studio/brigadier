@@ -14,19 +14,19 @@ use std::sync::Mutex;
 
 static WRITE: Mutex<()> = Mutex::new(());
 
-fn dir(data: &Path) -> PathBuf {
+pub(super) fn dir(data: &Path) -> PathBuf {
     data.join("sim-records")
 }
 
 /// Runs `f` under this process's lock and the folder's file lock, so `brigadier quit`, a
 /// standalone delete and the daemon never write over each other's records.
-fn locked<T>(data: &Path, f: impl FnOnce() -> T) -> T {
+pub(super) fn locked<T>(data: &Path, f: impl FnOnce() -> T) -> T {
     let _one = lock(&WRITE);
     let _file = brigadier_core::projects::lock(&dir(data), ".lock");
     f()
 }
 
-fn lines(file: &Path) -> Vec<String> {
+pub(super) fn lines(file: &Path) -> Vec<String> {
     let text = fs::read_to_string(file).unwrap_or_default();
     text.lines()
         .filter(|l| !l.is_empty())
@@ -46,7 +46,7 @@ fn put(file: &Path, lines: &[String]) {
 }
 
 /// Keeps only the lines `keep` passes. Call under `locked`.
-fn strip(file: &Path, keep: &dyn Fn(&str) -> bool) {
+pub(super) fn strip(file: &Path, keep: &dyn Fn(&str) -> bool) {
     let had = lines(file);
     let left: Vec<String> = had.iter().filter(|l| keep(l)).cloned().collect();
     if left.len() != had.len() {
@@ -73,7 +73,7 @@ pub(super) fn sessions(data: &Path, sub: &str) -> Vec<String> {
         .collect()
 }
 
-fn add(data: &Path, file: &Path, line: &str) {
+pub(super) fn add(data: &Path, file: &Path, line: &str) {
     locked(data, || {
         let mut had = lines(file);
         if !had.iter().any(|l| l == line) {

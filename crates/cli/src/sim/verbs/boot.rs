@@ -31,7 +31,8 @@ pub(super) fn boot(
     // is the owner's and stays up.
     let mine = !d.booted && !d.booting;
     if mine {
-        crate::sim::warm::claim(data, &d).inspect_err(|_| undo())?;
+        let who = |other: &str| place::who(data, rows_now, me, chat, other);
+        crate::sim::warm::claim(data, &d, chat, &who).inspect_err(|_| undo())?;
     }
     // Only one coming up shows the boot screen, not one already on.
     let _booting = (!d.booted).then(|| crate::sim::create::Booting::start(&d.udid));

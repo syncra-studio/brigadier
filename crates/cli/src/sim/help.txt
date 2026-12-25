@@ -4,14 +4,14 @@ Quick start:
   1. brigadier sim boot [ios|android] [--device "<name>"]   the device the user named, by name; else this chat's, else a free one, booted and settled
   2. brigadier sim launch /abs/path/App.app            install a build and start it (an .apk on Android, or a bundle id)
   3. brigadier sim run 'tap "Sign in" --expect "Welcome"' 'type "Email" "a@b.co"' 'wait "Inbox"'
-  4. brigadier sim shutdown                            when you're done; archiving or deleting the chat does it too
+  4. brigadier sim shutdown                            what you booted, once you're done; its view closes too
 
 Who runs what: a chat's lead runs the lifecycle, app and read verbs itself and holds nothing by them, so its workers drive at once: list, boot, shutdown, create, delete, erase, install, uninstall, launch, terminate, apps, show, hide, release, snapshot, screenshot, logs. A worker drives the screen and conditions: tap, double-tap, type, credentials, fill, key, swipe, pinch, twist, run, wait, alert, open, set, permission, location, push, appearance, status-bar, clipboard, add-media, record. Parallel workers each name their own device with --device; with two up and no --device, a verb is refused, never guessed.
 
 Devices:
   brigadier sim list                          name, OS, booted|booting|shut down, who has it, UDID or AVD name
   brigadier sim boot [ios|android] [--device <name|udid>]   ios takes an iPad when there's no iPhone
-  brigadier sim shutdown
+  brigadier sim shutdown                      agents run at most three devices at once, over all chats (two on a Mac with 16 GB): shut down what you booted when you're done
   brigadier sim create ios|android [--model "<name>"] [--os "<version>"] [--name "<name>"] [--choices]   only when the owner asks for a new device; --choices lists each OS and its models; by default the newest iPhone or a Pixel 10, named as its model
   brigadier sim delete --device <name|udid>   from disk; refused while another session has it
   brigadier sim erase [--device <name|udid>]  wipe its content and settings; it's left shut down
@@ -56,7 +56,7 @@ Conditions:
       iOS: location clear · route "City Run"|"City Bicycle Ride"|"Freeway Drive"|Apple · biometric enrolled on|off · memory warning · contrast on|off · text-size extra-small…accessibility-extra-extra-extra-large · reduce-motion on|off
       Android's biometric is a touch with finger 1 (nomatch: finger 7): enrol a fingerprint in the emulator's Settings › Security first. Neither has network speed; a simulator has no real battery or thermal state.
 
-Answers: "Done:" means the effect was read back (the element changed state, the text is in the field, the content moved, or --expect's words appeared on an element new or changed since). "Sent:" means sent and not proven: check before you go on. "Not sent:" means refused before any input. An earlier error is never proof: run the command again before you report it. Open, launch, record and every input wake and unlock the device first; a failed open is tried once more after waking it. Every verb takes --device. A device stays attached to this chat across turns until closed, switched, shut down, or the chat is archived or deleted; then any device Brigadier booted or this chat used shuts down once no live session uses it.
+Answers: "Done:" means the effect was read back (the element changed state, the text is in the field, the content moved, or --expect's words appeared on an element new or changed since). "Sent:" means sent and not proven: check before you go on. "Not sent:" means refused before any input. An earlier error is never proof: run the command again before you report it. Open, launch, record and every input wake and unlock the device first; a failed open is tried once more after waking it. Every verb takes --device. A device stays attached to this chat across turns until closed, switched, shut down, or the chat is archived or deleted; then any device Brigadier booted or this chat used shuts down once no live session uses it. One you booted and left up shuts down 5 minutes after your chat's work ends, unless the owner uses it.
 
 Refs last while their element stays where it was; an action on one that left is refused: snapshot again. Words and id:<identifier> are looked up when the action runs, waiting up to 3 s for exactly one enabled element that holds still; IDs are case-sensitive. Actions wait till the device draws no new frame for 200 ms (500 ms after launch or open), then read once; the timeout is 3 s, or 8 s with --expect. The first snapshot of an app takes a few seconds. Android types Unicode via gRPC clipboard paste; the adb fallback takes printable ASCII.
 

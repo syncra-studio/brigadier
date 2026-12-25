@@ -6,7 +6,7 @@ import { px, ResizeHandle } from "../components/resize-handle";
 import { useSidebar } from "../components/sidebar";
 import { useDaemonStatus, useSteadyRow } from "../daemon";
 import { DevicesPanel } from "../device/places";
-import { useViews } from "../device/views";
+import { keepUp, useViews, viewsOf } from "../device/views";
 import { FilesView, useFilesAhead } from "../files/views";
 import { useStart } from "../home/start";
 import { run } from "../onboarding/api";
@@ -77,9 +77,16 @@ export function useSide(owner: string) {
   return { views, device, files, shown: device || files, narrow: over, width: memory.width };
 }
 
+/** The user opens the device's side: the view in front there is theirs. */
+function keepFront(owner: string) {
+  const front = viewsOf(owner).active;
+  if (front) keepUp(front);
+}
+
 /** A capsule click, given what shows now. The device takes the side and gives it back to the files if they were on. */
 export function toggleSide(owner: string, view: PanelView, shown: { device: boolean; files: boolean }) {
   if (view === "device") {
+    if (!shown.device) keepFront(owner);
     setPanelDevice(owner, !shown.device);
     setFloating(owner, !shown.device || panelNow(owner).files);
     return;
@@ -153,6 +160,7 @@ export function Side({ owner, project }: { owner: string; project: boolean }) {
         setFloating(owner, !view);
         // Back as it was left; nothing it can show of that, the files.
         const back = panelNow(owner).device && views.includes("device");
+        if (!view && back) keepFront(owner);
         if (view || back) setPanelOpen(owner, !view);
         else if (views.includes("files")) setPanelSide(owner, { open: true, files: true });
       } else if (matches(event, "show-files") && views.includes("files")) {

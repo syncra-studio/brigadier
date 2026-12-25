@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore
 import type { Listed } from "../../../shared/device";
 import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemonStatus } from "../daemon";
-import { setPanelDevice } from "../panel/memory";
+import { panelNow, setPanelDevice } from "../panel/memory";
 import { own } from "../shell/tab-store";
 
 /*
@@ -75,8 +75,8 @@ function heardWindows(reply: Record<string, any>) {
 export const useEveryWindow = () =>
   useSyncExternalStore((listener) => (everyListeners.add(listener), () => void everyListeners.delete(listener)), () => every);
 
-/** A device window moved (`bounds`) or closed, kept in its own session's layout (`owner`). */
-export function windowHeard(device: string, owner: string, bounds?: Bounds) {
+/** A device window moved (`bounds`, `moved` if by the user) or closed, kept in its own session's layout (`owner`). */
+export function windowHeard(device: string, owner: string, bounds?: Bounds & { moved?: boolean }) {
   if (!every) return;
   if (!bounds && every[owner]) {
     every = { ...every, [owner]: { ...every[owner], windows: every[owner].windows.filter((each) => each.device !== device) } };
@@ -94,6 +94,7 @@ function land(reply: Record<string, any>, opensPanel = false, again = false) {
   heardWindows(reply);
   if (opensPanel && reply.show?.in === "window" && typeof reply.show.device === "string") window.brigadier?.focusDeviceWindow(reply.show.device);
   if (opensPanel && reply.show?.in === "panel" && reply.show.chat) setPanelDevice(reply.show.chat, true);
+  if (opensPanel && reply.show?.in === "closed" && reply.show.chat) setPanelDevice(reply.show.chat, false);
   const owner = typeof reply.session === "string" ? reply.session : session;
   const cur = slotOf(owner);
   if (typeof reply.rev !== "number" || reply.rev < cur.rev || (reply.rev === cur.rev && !again)) return;
@@ -256,7 +257,11 @@ const without = (now: Views, device: string): Views => {
 export const whereIs = (now: Views, device: string): Where | null =>
   now.windows.some((each) => each.device === device) ? "window" : now.pips.some((each) => each.device === device) ? "pip" : now.tabs.includes(device) ? "panel" : null;
 
+/** The user opened or moved `device`'s view: it stays up as theirs, not shut down with an agent's work (Rust's warm.rs). */
+export const keepUp = (device: string) => ask({ op: "sim_views", session, theirs: device });
+
 export function toPanel(device: string) {
+  keepUp(device);
   change((now) => {
     const rest = without(now, device);
     return { ...rest, tabs: [...rest.tabs, device], active: device };
@@ -265,12 +270,18 @@ export function toPanel(device: string) {
 }
 
 /** This chat's view of `device` becomes its one live view; the other chat's says so. */
-export const bringBack = (device: string) => ask({ op: "sim_views", session, claim: device }, (reply) => land(reply, false, true));
+export function bringBack(device: string) {
+  keepUp(device);
+  ask({ op: "sim_views", session, claim: device }, (reply) => land(reply, false, true));
+}
 
 export const closeTab = (device: string) => change((now) => without(now, device));
 export const setExpanded = (expanded: boolean) => change((now) => ({ ...now, expanded }));
 
 export function toPip(device: string, corner: Corner = "tr") {
+  // Out of a shut panel it comes by itself (live-card.tsx), not by the user.
+  const panel = panelNow(session);
+  if (whereIs(slotOf(session).views, device) !== "panel" || (panel.open && panel.device)) keepUp(device);
   change((now) => ({ ...without(now, device), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
 }
 export const placePip = (device: string, corner: Corner, width: number, at: { x: number; y: number }) =>
@@ -291,6 +302,7 @@ export function pipFits(from: Element | null, box?: { w: number; h: number }) {
 }
 
 export function toWindow(device: string, bounds: Bounds) {
+  keepUp(device);
   change((now) => ({ ...without(now, device), windows: [...now.windows.filter((each) => each.device !== device), { device, ...bounds }] }));
 }
 
@@ -415,7 +427,8 @@ export const around = (at: { x: number; y: number }, width = 380, height = 820):
   h: height,
 });
 
-export const swap = (from: string, to: string) =>
+export function swap(from: string, to: string) {
+  keepUp(to);
   change((now) => {
     const rest = without(now, to);
     if (!whereIs(rest, from)) return { ...rest, tabs: [...rest.tabs, to], active: to };
@@ -428,3 +441,4 @@ export const swap = (from: string, to: string) =>
       windows: rest.windows.map((each) => (is(each) ? { ...each, device: to } : each)),
     };
   });
+}
