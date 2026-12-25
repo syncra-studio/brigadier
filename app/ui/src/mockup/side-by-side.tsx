@@ -171,7 +171,13 @@ function SideBySide({ session, feature, active }: Props) {
   const hear = (index: number, message: PageMessage) => {
     if (message.type === "link") setLink(message.url);
     // Played, its page is only used: the canvas keeps still.
-    if (playing) return void (message.type === "key" && message.key === "Escape" && stop());
+    if (playing) {
+      if (message.type !== "key") return;
+      if (message.key === "Escape") return stop();
+      turn(message.key === "ArrowLeft" ? -1 : 1);
+      // The page left behind would keep the keyboard.
+      return root.current?.focus({ preventScroll: true });
+    }
     if (message.type === "pan") {
       // The page tells screen pixels: the app's own zoom makes them fewer here.
       const shrink = innerWidth / (outerWidth || innerWidth);
@@ -388,7 +394,8 @@ function useCanvas(on: boolean, canvas: string, what: string, tool: "hand" | "co
   const fit = (dur?: number) => {
     used.current = false;
     const { offsetWidth: w, offsetHeight: h } = world.current!;
-    fitTo({ x: 0, y: -HEAD, w, h: h + HEAD }, dur);
+    const rounds = pane.current!.parentElement!.querySelector<HTMLElement>("[data-rounds]");
+    fitTo({ x: 0, y: -HEAD, w, h: h + HEAD }, dur, rounds ? rounds.offsetLeft + rounds.offsetWidth : 0);
   };
   const refit = useEffectEvent(() => atHome() && fit(0));
 
