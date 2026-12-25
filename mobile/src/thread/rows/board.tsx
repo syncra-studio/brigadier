@@ -6,7 +6,7 @@ import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDime
 import Svg, { Circle, Defs, Pattern, Rect } from "react-native-svg";
 import { listNames } from "../../../../app/shared/accounts";
 import { boardOrEmpty, buildOf, featureId, features, FRAME_STATE, goneWords, PAST_CARD, statusWords, STOPPED_STAGE, titled } from "../../../../app/shared/board";
-import { askedOf, type Board, type BoardDesign, type BoardScreen, boardStatus, CHANGED, CHANGING, changingStep, drawingOf, drawnAt, toCome, versionOf } from "../../../../app/shared/mockup";
+import { askedOf, type Board, type BoardDesign, type BoardScreen, boardStatus, CHANGED, CHANGING, changingStep, drawingOf, drawnAt, lastRound, roundOfDesign, toCome, versionOf } from "../../../../app/shared/mockup";
 import type { Item } from "../../../../app/shared/thread";
 import { asWorker } from "../../../../app/shared/workers";
 import { duration } from "../../../../app/shared/words";
@@ -35,7 +35,7 @@ export const groupColor = (name: string | undefined) => {
 };
 
 /** Which set of designs one is: its card and the board's sheet show the same design of it. */
-export const setKey = (session: string, feature: number, version = 0) => `${session}:${feature}:${version}`;
+export const setKey = (session: string, feature: number, version: number | string = 0) => `${session}:${feature}:${version}`;
 
 /** A feature of the open thread's board, live as Rust pushes it. */
 function useFeature(id: string, feature: number): Board | undefined {
@@ -150,7 +150,7 @@ function Shot({ picture, design: { w, h }, size }: { picture: Picture; design: B
 }
 
 /** One with no picture yet: its page, only to look at. */
-function Live({ design, feature, screen, size }: { design: BoardDesign; feature: number; screen: BoardScreen; size: Size }) {
+function Live({ design, feature, round, screen, size }: { design: BoardDesign; feature: number; round: number; screen: BoardScreen; size: Size }) {
   const { id, mac } = useThreadSession();
   const page = useRef<Page | null>(null);
   const [again, setAgain] = useState<() => void>();
@@ -159,7 +159,7 @@ function Live({ design, feature, screen, size }: { design: BoardDesign; feature:
     <>
       <View pointerEvents="none" accessibilityElementsHidden style={[s.design, { width: size.width, height: size.height }, again && s.gone]}>
         <View style={{ width, height: size.height / size.zoom, transformOrigin: "top left", transform: [{ scale: size.zoom }] }}>
-          <LiveDesign width={width} zoom={size.zoom} id={designKey(mac, id, feature, design.name)} design={design} shown page={page} onSide={() => undefined} onBroken={(retry) => setAgain(() => retry)} />
+          <LiveDesign width={width} zoom={size.zoom} id={designKey(mac, id, feature, design.name, round)} design={design} shown page={page} onSide={() => undefined} onBroken={(retry) => setAgain(() => retry)} />
         </View>
       </View>
       {again ? <Broken onAgain={again} /> : null}
@@ -167,9 +167,9 @@ function Live({ design, feature, screen, size }: { design: BoardDesign; feature:
   );
 }
 
-type SmallProps = { name: string; design?: BoardDesign; feature: number; screen: BoardScreen; width: number; size: Size; /** What its line says, for VoiceOver. */ state?: string; changed?: boolean; onPress?: () => void; /** What is done to it while it is changed. */ over: ReactNode; coming: boolean; /** The right of its line. */ children?: ReactNode };
+type SmallProps = { name: string; design?: BoardDesign; feature: number; round: number; screen: BoardScreen; width: number; size: Size; /** What its line says, for VoiceOver. */ state?: string; changed?: boolean; onPress?: () => void; /** What is done to it while it is changed. */ over: ReactNode; coming: boolean; /** The right of its line. */ children?: ReactNode };
 /** One design of a row: on its stage, one line under it. The whole card is its button, but for what's pressed on it. */
-function Small({ name, design, feature, screen, width, size, state, changed, onPress, over, coming, children }: SmallProps) {
+function Small({ name, design, feature, round, screen, width, size, state, changed, onPress, over, coming, children }: SmallProps) {
   const [pressed, setPressed] = useState(false);
   const picture = design && pictureOf(design);
   const height = size.height + 2 * PAD;
@@ -179,7 +179,7 @@ function Small({ name, design, feature, screen, width, size, state, changed, onP
         <Dots width={width - 2} height={height - 2} />
       </Pressable>
       <View pointerEvents="box-none" style={[s.on, { height }]}>
-        {picture ? <Shot key={design!.shot} picture={picture} design={design!} size={size} /> : design?.url ? <Live key={design.url} design={design} feature={feature} screen={screen} size={size} /> : null}
+        {picture ? <Shot key={design!.shot} picture={picture} design={design!} size={size} /> : design?.url ? <Live key={design.url} design={design} feature={feature} round={round} screen={screen} size={size} /> : null}
       </View>
       <View pointerEvents="none" style={[s.on, { height }]}><Changing on={coming}>{over}</Changing></View>
       <View pointerEvents="box-none" style={s.under}>
@@ -193,7 +193,7 @@ function Small({ name, design, feature, screen, width, size, state, changed, onP
   );
 }
 
-type RowProps = { board?: Board; feature: number; designs: ReturnType<typeof drawingOf>; screen: BoardScreen; /** Which set it is. */ set: string; /** While it's drawn. */ item?: StageItem; onOpen: () => void };
+type RowProps = { board?: Board; feature: number; designs: ReturnType<typeof drawingOf>; screen: BoardScreen; /** Which set it is. */ set: string; /** While it's drawn. */ item?: StageItem; onOpen: (design: BoardDesign) => void };
 /** Two designs or more, from being drawn to built in one place of one height: small cards, each opening side by side on its own. */
 function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowProps) {
   const { id, mac } = useThreadSession();
@@ -214,10 +214,9 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
     return rowAt.get(set) ?? Math.max(0, Math.min(first * (width + GAP), designs.length * (width + GAP) - GAP - room));
   });
   useEffect(() => void (rowAt.has(set) || rowAt.set(set, start)), [set]);
-  const open = (name: string) => {
+  const open = (design: BoardDesign) => {
     haptic.light();
-    show(setKey(id, feature, versionOf(board)), name);
-    onOpen();
+    onOpen(design);
   };
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={s.row}>
@@ -229,9 +228,9 @@ function DesignRow({ board, feature, designs, screen, set, item, onOpen }: RowPr
           const state = design ? (item ? (coming(each) ? CHANGING : undefined) : (gone ?? says)) : (held ?? FRAME_STATE.drawing);
           const opens = design && gone !== "Taken out";
           return (
-            <Small key={each.name} name={each.name} design={design} feature={feature} screen={screen} width={width} size={size} state={state} changed={design?.changed && !gone} coming={coming(each)} over={index === at && <Step small over says={changingStep(each.name, step)} held={held} since={board?.stage?.at} />} onPress={opens ? () => open(each.name) : undefined}>
+            <Small key={each.name} name={each.name} design={design} feature={feature} round={design ? roundOfDesign(board, design) : 1} screen={screen} width={width} size={size} state={state} changed={design?.changed && !gone} coming={coming(each)} over={index === at && <Step small over says={changingStep(each.name, step)} held={held} since={board?.stage?.at} />} onPress={opens ? () => open(design) : undefined}>
               {design && says ? (
-                <BuildButton small says={says} name={each.name} disabled={!connected} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={() => open(each.name)} />
+                <BuildButton small says={says} name={each.name} disabled={!connected} onBuild={() => act(mac, id, { verb: "build", frame: design.frame })} onBuilt={() => open(design)} />
               ) : state && !(coming(each) && index === at) ? ( // Over it, it says so itself.
                 item ? <Doing says={state} held={!!held} /> : <Text style={s.state} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{state}</Text>
               ) : null}
@@ -264,12 +263,18 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
     // While it's drawn, of the version the set to come will be: it stays as it's left when that takes over.
     const set = setKey(id, feature, drawn ? item.version : versionOf(board));
     const cards = cardsOf(item, kept, step);
-    if (cards.length > 1) return <DesignRow board={kept} feature={feature} designs={cards} screen={item.screen} set={set} item={drawn ? undefined : item} onOpen={onOpen} />;
+    // At its own round: the newest may have another design of that name.
+    const onSide = (design: BoardDesign) => {
+      const round = roundOfDesign(kept, design);
+      show(setKey(id, feature, versionOf(kept, round)), design.name);
+      sheet.set({ id, kind: "board", feature, round: round === lastRound(kept) ? undefined : round });
+    };
+    if (cards.length > 1) return <DesignRow board={kept} feature={feature} designs={cards} screen={item.screen} set={set} item={drawn ? undefined : item} onOpen={onSide} />;
     const only = cards[0];
     if (!kept || !only?.frame) return drawn ? null : <Stage item={item} board={board} />;
     return (
       <>
-        <Designs board={kept} designs={[only]} screen={item.screen} set={set} draft={!drawn} onSide={() => (show(setKey(id, feature, versionOf(kept)), only.name), onOpen())} />
+        <Designs board={kept} designs={[only]} screen={item.screen} set={set} draft={!drawn} onSide={() => onSide(only)} />
         {drawn ? null : <StageLine item={item} board={board} />}
       </>
     );

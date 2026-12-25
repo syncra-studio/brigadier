@@ -3,7 +3,8 @@
 //! does. The chat's own agent draws only where no worker can start.
 
 use super::cmd::{Args, named};
-use super::{comments, drafts, old, pages, setup, talk, words};
+use super::rounds::Take;
+use super::{comments, drafts, old, pages, rounds, setup, talk, words};
 use crate::workers;
 use brigadier_core::board::{self, Board, Frame};
 use brigadier_core::{self as core};
@@ -38,8 +39,7 @@ pub(super) fn draw(
     }
     if let Some(level) = a.value("--level") {
         let b = new(&dir, owner, to, said, level, a)?;
-        let names = named(a).iter().map(|d| d.0.to_string()).collect();
-        return begin(data, owner, b.id, None, names, a);
+        return begin(data, owner, b.id, None, &Take::first(&named(a)), a);
     }
     let design = old.as_ref().and_then(|b| b.find_frame(to).map(|f| (b, f)));
     if let Some((b, f)) = design {
@@ -158,20 +158,26 @@ fn change(
     said: &str,
     a: &Args,
 ) -> Result<String, String> {
-    let b = read(data, owner, id)?;
-    let mut about = named(a);
-    about.retain(|d| !d.0.is_empty());
-    let said = &format!("{said}{}", words::about(&b, &about));
-    if let (Some(f), true) = (on, about.is_empty()) {
-        about.push((&f.name, ""));
-    }
-    let names: Vec<String> = about.iter().map(|d| d.0.to_string()).collect();
-    if b.on("", "designer").is_some_and(|a| a.state == "waiting") {
+    let was = read(data, owner, id)?;
+    if was.on("", "designer").is_some_and(|a| a.state == "waiting") {
         return Err(HELD.into());
     }
+    let asked = a.value("--round");
+    // A draft's id goes with its round's end: its name stays.
+    let draft = |q: &str| was.drafts().find(|d| d.id == q).map(|d| d.name.as_str());
+    let designs = named(a).into_iter();
+    let designs: Vec<_> = designs
+        .map(|(q, why)| (draft(q).unwrap_or(q), why))
+        .collect();
+    let closed = rounds::close(data, owner, &was, asked);
+    let b = read(data, owner, id)?;
+    let now = on.filter(|_| closed.is_some());
+    let on = (now.and_then(|f| b.design(&f.name, f.nth_round()))).or(on);
+    let take = &Take::of(&b, on, &designs, asked)?;
+    let said = &format!("{said}{}{}", closed.as_deref().unwrap_or(""), take.said);
     let working = |w: &str| b.agent(w).is_some_and(|a| a.state == "working");
     let Some(wid) = drawer(data, &b).filter(|w| working(w) || !heavy(data, w)) else {
-        return begin(data, owner, id, Some(said), names, a);
+        return begin(data, owner, id, Some(said), take, a);
     };
     let going = working(&wid);
     let (b, _) = board::update_on(
@@ -187,16 +193,15 @@ fn change(
             Ok(())
         },
     )?;
-    drafts::start(data, owner, id, Some(&wid), names.clone(), going);
-    let on = on.map(|f| f.name.as_str());
+    drafts::start(data, owner, id, Some(&wid), take, going && closed.is_none());
     let dir = core::session_dir(data, owner);
-    let (marked, all) = comments::marked(&dir, &b, on);
+    let (marked, all) = comments::marked(&dir, &b, |f| take.hears(f, on));
     match heard(data, &wid, &format!("{said}{marked}")) {
         true => {
             comments::told(&dir, id, &all);
             Ok(told(&b.title))
         }
-        false => begin(data, owner, id, Some(said), names, a),
+        false => begin(data, owner, id, Some(said), take, a),
     }
 }
 
@@ -228,7 +233,7 @@ fn begin(
     owner: &str,
     id: u32,
     said: Option<&str>,
-    names: Vec<String>,
+    take: &Take,
     a: &Args,
 ) -> Result<String, String> {
     // Designs from before packed pages get their source kept the same way.
@@ -251,20 +256,9 @@ fn begin(
     {
         pages::copy(from, &folder).map_err(|e| format!("Could not bring its source back: {e}"))?;
     }
-    let mut there = String::new();
-    for f in b
-        .frames
-        .iter()
-        .filter(|f| f.kind == "direction" && !f.url.is_empty())
-    {
-        there += &format!("\n- {}", f.name);
-        match &f.path {
-            Some(p) if newest.as_ref().is_some_and(|n| n == Path::new(p)) => {}
-            Some(p) => there += &format!(" (drawn from {p}: read it there)"),
-            None => {}
-        }
-    }
-    let (marked, all) = comments::marked(&core::session_dir(data, owner), &b, None);
+    let mut there = take.there(&b, newest.as_deref());
+    let its = |f: &Frame| take.hears(f, None);
+    let (marked, all) = comments::marked(&core::session_dir(data, owner), &b, its);
     there += &marked;
     comments::told(&core::session_dir(data, owner), id, &all);
     let folder = folder.to_string_lossy();
@@ -289,7 +283,7 @@ fn begin(
     };
     let reply = workers::ours(data, owner, &brief, &flags);
     let Some(wid) = reply["id"].as_str().filter(|_| reply["ok"] == true) else {
-        drafts::start(data, owner, id, None, names, false);
+        drafts::start(data, owner, id, None, take, false);
         let why = reply["error"].as_str().unwrap_or("no reason given");
         return Ok(format!(
             "No worker could start ({why}), so draw it yourself this time:\n\n{brief}"
@@ -316,7 +310,7 @@ fn begin(
     );
     match added {
         Ok((b, ())) => {
-            drafts::start(data, owner, id, Some(wid), names, false);
+            drafts::start(data, owner, id, Some(wid), take, false);
             Ok(told(&b.title))
         }
         Err(e) => {
@@ -458,7 +452,7 @@ pub(crate) fn ended(data: &Path, parent: &str, wid: &str, how: &str, last: Optio
     };
     let last = last.unwrap_or("").trim();
     // What worked before it ended is the user's to keep.
-    let kept = designs && super::pages::settle(data, parent, b.id);
+    let kept = designs && super::pages::settle(data, parent, b.id, false);
     if designs {
         super::note(
             data,

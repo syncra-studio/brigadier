@@ -119,13 +119,13 @@ export function atHome(): boolean {
   const home = shown && homes.get(shown), at = flight?.to ?? cam;
   return !home || (Math.hypot(at.x - home.x, at.y - home.y) < 1 && Math.abs(at.z / home.z - 1) < 0.001);
 }
-/** Flies to `r` unless it's in view, or will be once the flight under way lands. */
+/** Flies to `r`, a tall one's first screen, unless it's in view, or will be once the flight under way lands. */
 export function bring(r: Rect) {
   if (!stage) return;
   const { x, y, z } = flight?.to ?? cam;
   const middle = (r.x + r.w / 2) * z + x;
   if (middle > 0 && middle < stage.clientWidth && r.y * z + y < stage.clientHeight && (r.y + r.h) * z + y > 0) return;
-  animate(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: r.h + 80 }, 60, 0.9), 420);
+  animate(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: Math.min(r.h, 900) + 80 }, 60, 0.9), 420);
 }
 
 // ---------- the loop ----------

@@ -41,8 +41,8 @@ export type PageMessage =
   | { type: "link"; url: string }
   | { type: "key"; key: "Escape" | "ArrowLeft" | "ArrowRight" };
 
-/** What the app says to a page, each `{ mockup: 1, … }`. */
-export type AppMessage = { type: "canvas" } | { type: "pins"; pins: DesignPin[] } | { type: "spot"; x: number; y: number };
+/** What the app says to a page, each `{ mockup: 1, … }`. `canvas`: whether its keys and drags move a canvas around it. */
+export type AppMessage = { type: "canvas"; on: boolean } | { type: "pins"; pins: DesignPin[] } | { type: "spot"; x: number; y: number };
 
 /** A design's address: its page, then in the hash its name and, for a picture, the user's pins. */
 export function designUrl(page: string, name: string, pins?: DesignPin[]): string {

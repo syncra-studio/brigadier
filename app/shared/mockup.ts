@@ -24,19 +24,38 @@ export function shownOf(designs: readonly { name: string; at?: number }[], showi
   return Math.max(0, chosen < 0 ? designs.findIndex((each) => each.at === newest) : chosen);
 }
 
-const designOf = ({ id, name, url, shot, w, h, at }: BoardFrame): BoardDesign => ({ name, frame: id, url, shot: shot ?? "", w, h, at });
+export const designOf = ({ id, name, url, shot, w, h, at }: BoardFrame): BoardDesign => ({ name, frame: id, url, shot: shot ?? "", w, h, at });
+
+/** The round of designs a frame is in, from 1: asked for another take, its set gets a new round and keeps those before. */
+export const roundOf = ({ round }: { round?: number }) => Math.max(1, round ?? 0);
+/** A board's designs, of every round or of one. */
+export const directionsOf = (board: Board | null | undefined, round?: number) => (board?.frames ?? []).filter((frame) => frame.kind === "direction" && (!round || roundOf(frame) === round));
+/** The round being drawn: the last one where its stage doesn't say. */
+const drawnRound = (board: Board | null | undefined) => board?.stage?.round || Math.max(1, ...directionsOf(board).map(roundOf));
+/** A board's rounds in order, with the one being drawn. */
+export const roundsOf = (board: Board | null | undefined) => [...new Set([...directionsOf(board).map(roundOf), ...(board?.stage ? [drawnRound(board)] : [])])].sort((a, b) => a - b);
+/** The newest of them, the one looked at unless the user chose another. */
+export const lastRound = (board: Board | null | undefined) => roundsOf(board).at(-1) ?? 1;
+/** Whether it is being drawn now. */
+export const isDrawn = (board: Board | null | undefined, round: number) => !!board?.stage && round === drawnRound(board);
+/** The round a card's design is in: a name alone can be in several. */
+export function roundOfDesign(board: Board | null | undefined, { frame, name }: { frame: string; name: string }): number {
+  const all = framesOf(board);
+  const own = all.find((each) => each.id === frame);
+  return own ? roundOf(own) : Math.max(1, ...all.filter((each) => each.name.toLowerCase() === name.toLowerCase()).map(roundOf));
+}
 
 /** Every design of the set being drawn, in the order Rust's finished set has (those shown before, then as each first worked): one that works, one this change leaves alone, one being changed (`coming`, as it was), or the bare name of one still to come. `names` are the stage row's, `step` what its worker is at: where nobody named what a change is about, only that says which is being changed. */
 export function drawingOf(board: Board | undefined, names: readonly string[], step?: DrawingStep | null): (BoardDesign & { coming?: true } | { name: string; frame?: undefined })[] {
   const find = <T extends { name: string }>(list: readonly T[], name: string) => list.find((each) => each.name.toLowerCase() === name.toLowerCase());
   const drafts = (board?.stage?.drafts ?? []).map(designOf);
-  const shown = (board?.frames ?? []).filter((frame) => frame.kind === "direction" && frame.url).map(designOf);
+  const shown = directionsOf(board, drawnRound(board)).filter((frame) => frame.url).map(designOf);
   const at = step?.kind === "changing" && step.name && board?.stage ? [step.name] : [];
   // Where none were given, the row's one name is the set's title: no design. A change's row may name the whole set, from before it said which.
   const coming = [...(board?.stage?.names ?? []), ...at, ...(names.length > 1 && !shown.length ? names : [])].map((name) => ({ name }));
   const all: Drawn[] = [...shown, ...drafts, ...coming];
   // A first drawing has all its places from the start: one not named yet goes by its number.
-  if (!shown.length) while (all.length < (board?.count ?? 0)) all.push({ name: `Design ${all.length + 1}` });
+  if (!directionsOf(board).some((frame) => frame.url)) while (all.length < (board?.count ?? 0)) all.push({ name: `Design ${all.length + 1}` });
   return all.filter((each, at) => all.indexOf(find(all, each.name)!) === at).map((each) => {
     const old = find(coming, each.name) && find(shown, each.name);
     return find(drafts, each.name) ?? (old ? { ...old, coming: true as const } : each);
@@ -50,14 +69,15 @@ export const toCome = (each: Drawn) => !each.frame || !!each.coming;
 export const isDraft = (board: Board | null | undefined, frame: string | undefined) => !!board?.stage?.drafts.some((each) => each.id === frame);
 /** Those of them the chat shows: only what this change is about, where that is named, and what else was drawn for it. The Mockups tab has the whole set. */
 export const askedOf = (board: Board | undefined, designs: readonly Drawn[]) => designs.filter((each) => !board?.stage?.names.length || toCome(each) || isDraft(board, each.frame));
-/** The version of a set as it's looked at: while it's drawn, already the one it will be shown as, so the design looked at stays when it is. */
-export function versionOf(board: Board | null | undefined): number {
+/** The version of a set as it's looked at: while it's drawn, already the one it will be shown as, so the design looked at stays when it is. An older round has none: it stays as it was left. */
+export function versionOf(board: Board | null | undefined, round = lastRound(board)): number | string {
+  if (round !== lastRound(board)) return `round ${round}`;
   const { version = 0, stage, frames = [] } = board ?? {};
   // Shown, its stage stays till its card is there.
   return version + (stage && !frames.some((each) => each.kind === "direction" && each.at > stage.at) ? 1 : 0);
 }
-/** A set's frames with its drafts, tried before it's shown. */
-export const framesOf = (board: Board | null | undefined): BoardFrame[] => [...(board?.frames ?? []), ...(board?.stage?.drafts ?? [])];
+/** A set's frames with its drafts, tried before it's shown and of the round being drawn. */
+export const framesOf = (board: Board | null | undefined): BoardFrame[] => [...(board?.frames ?? []), ...(board?.stage?.drafts ?? []).map((each) => ({ ...each, round: drawnRound(board) }))];
 /** The one of them that says how the drawing goes: the one its worker is at, else the first still to come. */
 export function drawnAt(designs: readonly Drawn[], step: DrawingStep | null | undefined): number {
   const named = designs.findIndex((each) => each.name === step?.name);
@@ -167,7 +187,7 @@ export type Board = {
   unseen?: boolean;
   startedAt: number;
   /** While its designs are drawn: since when, and those that work already, tried on the stage before their card comes. */
-  stage?: { at: number; names: string[]; drafts: BoardFrame[] };
+  stage?: { at: number; round?: number; names: string[]; drafts: BoardFrame[] };
   /** The thread row of its card, to go back to it. */
   n?: number;
   more?: Board[];
@@ -209,7 +229,10 @@ export function boardStatus(board: Board): BoardStatus {
     const held = of.find((a) => a?.state === "waiting");
     return held && !of.some((a) => a?.state === "working") ? ({ phase: "waiting", line: held.line } as const) : null;
   };
-  const dirs = board.frames.filter((f) => f.kind === "direction");
+  // The round at work, else the newest: those before it are done.
+  const all = directionsOf(board);
+  const at = all.find((f) => f.state === "drawing");
+  const dirs = directionsOf(board, at ? roundOf(at) : Math.max(1, ...all.map(roundOf)));
   const ready = dirs.filter((f) => f.state === "ready").length;
   const drawing = () => (dirs.some((f) => f.state === "drawing") ? (waits(...board.agents.filter((a) => a.role === "designer")) ?? ({ phase: "drawing", ready, of: dirs.length } as const)) : null);
   if (!board.picked) return drawing() ?? (ready && ready === dirs.length ? { phase: "ready" } : { phase: "stopped", failed: dirs.some((f) => f.state === "failed"), count: readyCount(dirs) });
