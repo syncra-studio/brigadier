@@ -232,11 +232,11 @@ const TEAM: readonly TabKind[] = ["workers", "subagents"];
 const sameKind = (a: TabKind, b: TabKind) => a === b || (TEAM.includes(a) && TEAM.includes(b));
 export const isSame = (tab: Tab, kind: TabKind, target?: string) => sameKind(tab.kind, kind) && (ONE.includes(kind) || (kind === "mockups" && target === undefined && tab.target === undefined) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));
 
-/** Where a tab the user opens goes, as Rust's: beside the one in front, past the rest of its group, so it never splits one [D793]. */
-function beside(now: { tabs: readonly Tab[]; active: string }): number {
+/** Where a tab the user opens goes, as Rust's: beside the one in front, past the rest of its group, so it never splits one [D793]; one `behind` past those it opened too, so links keep their order. */
+function beside(now: { tabs: readonly Tab[]; active: string }, behind = false): number {
   let at = now.tabs.findIndex((tab) => tab.id === now.active) + 1;
   const key = groupOf(now.tabs[at - 1]);
-  while (key && groupOf(now.tabs[at]) === key) at += 1;
+  while ((key && groupOf(now.tabs[at]) === key) || (behind && now.tabs[at]?.opener === now.active)) at += 1;
   return at;
 }
 
@@ -254,7 +254,7 @@ export function openTab(owner: string, kind: TabKind, target?: string, id = `t-$
       const same = now.tabs.find((tab) => isSame(tab, kind, target));
       if (same) return { ...now, tabs: now.tabs.map((tab) => (tab === same ? { ...tab, kind, target } : tab)), active: behind ? now.active : same.id };
       if (has(now, id)) return behind ? now : { ...now, active: id };
-      return { ...now, tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: behind ? now.active : id };
+      return { ...now, tabs: now.tabs.toSpliced(beside(now, behind), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: behind ? now.active : id };
     },
   });
   return id;

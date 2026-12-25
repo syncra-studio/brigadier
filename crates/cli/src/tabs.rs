@@ -253,7 +253,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     let index = if kind == TERMINAL {
                         now.tabs.len()
                     } else {
-                        now.beside()
+                        now.beside(crate::has(args, "--behind"))
                     };
                     let opener = now.active.clone();
                     let id = tab.to_string();
@@ -313,7 +313,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         id
                     }
                     None => {
-                        let index = now.beside();
+                        let index = now.beside(false);
                         now.tabs.insert(index, file);
                         tab.into()
                     }
