@@ -7,11 +7,12 @@ import { BrowserWindow, webContents, type WebContents } from "electron";
 
 import { assertGuestAlive, handleFromApp, mapCrashError, PAGE_CRASHED } from "./appPage";
 import { activityOf, forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
-import { areaInFrame, forgetFrameRefs, hasFrames, intoFocused, intoPage, keyInFrame, letGoFrames, pointAt, quietInFrame, runInFrames, runsInFrames, type Into, type Look } from "./browserAgentFrames";
+import { areaInFrame, filesInto, forgetFrameRefs, hasFrames, intoFocused, intoPage, keyInFrame, letGoFrames, pointAt, quietInFrame, runInFrames, runsInFrames, type Into, type Look } from "./browserAgentFrames";
+import { clickHere, dragTo, keyEvents, mouse, type Press } from "./browserAgentInput";
 import { AGENT_WORLD, captureClipped, EDIT_LISTENERS, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
 import { evalOnPage } from "./browserDevtoolsEval";
 import { fillSecretInPage, type FillSecretCall } from "./browserFillSecret";
-import { answerDialogs, dialogsCount, dialogsSaid, setConfirm, showDialogs, watchDialogs } from "./browserAgentDialogs";
+import { answerDialogs, dialogsCount, dialogsSaid, setAnswers, showDialogs, watchDialogs, type Answers } from "./browserAgentDialogs";
 import { shownTitle, shownUrl } from "./browserShownUrl";
 import { stopOf } from "./browserSignIn";
 import { stopForAddress } from "./browserSignInRules";
@@ -21,6 +22,7 @@ import { phoneInput, screenCall, screenInput, stopWatching, watching } from "./b
 export { watchNetwork };
 
 type AgentEvent = "devtools-opened" | "devtools-closed" | "detached" | "used" | "page-used";
+type Point = { x: number; y: number };
 type Send = (method: string, params: object, session?: string) => Promise<unknown>;
 type Held = {
   /** Calls run in order: a let-go waits for a click under way, so no button stays pressed. */
@@ -168,9 +170,9 @@ export function pagePicture(guest: WebContents, options: { full?: boolean; ref?:
 
 /**
  * Runs `input` in the tab's order; an answer the user's take-over overtook is `paused`. It answers what the page asked
- * in a box meanwhile; `confirm` answers OK to a confirm box, for this input only.
+ * in a box meanwhile; `confirm` answers OK to a confirm box and `answer` a prompt, for this input only.
  */
-async function acting(guest: WebContents, input: (send: Send) => Promise<void>, confirm = false): Promise<unknown> {
+async function acting(guest: WebContents, input: (send: Send) => Promise<void>, { confirm, answer }: Answers = {}): Promise<unknown> {
   if (devToolsOpen(guest)) return { paused: "devtools" };
   await attach(guest);
   const hold = held.get(guest.id);
@@ -179,13 +181,14 @@ async function acting(guest: WebContents, input: (send: Send) => Promise<void>, 
     const stillHeld = () => held.get(guest.id) === hold;
     if (!stillHeld()) return { paused: devToolsOpen(guest) ? "devtools" : "user" };
     keepAwake(guest);
-    if (confirm) await setConfirm(guest, true);
+    const answers = confirm || answer !== undefined;
+    if (answers) await setAnswers(guest, { confirm, answer });
     const sentAt = Date.now();
     try {
       await input((method, params, session) => guest.debugger.sendCommand(method, params, session));
     } finally {
       sending.delete(guest.id);
-      if (confirm) await setConfirm(guest, false);
+      if (answers) await setAnswers(guest, {});
     }
     // A box's words may quote a field's value: password values come out as any page text's do.
     return sweptAndScrubbed(guest, async () => ({ done: true, sentAt, dialogs: await dialogsSaid(guest) }));
@@ -209,33 +212,6 @@ async function mayDebounce(guest: WebContents): Promise<boolean> {
     expression: EDIT_LISTENERS,
   }) as { result?: { value?: boolean } };
   return result?.value !== false;
-}
-
-const mouse = (type: string, x: number, y: number, buttons: number) => ({
-  type, x, y, buttons,
-  button: type === "mouseMoved" ? "none" : "left",
-  clickCount: type === "mouseMoved" ? 0 : 1,
-});
-
-/** The keys an agent's press names (crates/cli/src/browser/hub/asks.rs), as Electron's key codes. */
-const KEY_CODES: Record<string, string> = {
-  Enter: "Return", Escape: "Escape", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", Space: "Space",
-  ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
-};
-const MODIFIERS = new Set(["shift", "control", "alt", "meta"]);
-
-/** A key as widget events: down, its character where it types one, up. Only a named key or one character. */
-function keyEvents(key: string, modifiers: string[]): Electron.KeyboardInputEvent[] {
-  const named = KEY_CODES[key] ?? (/^F([1-9]|1[0-2])$/.test(key) || [...key].length === 1 ? key : null);
-  if (!named || !Array.isArray(modifiers) || !modifiers.every((each) => MODIFIERS.has(each))) throw new Error("Unknown key");
-  const mods = modifiers as Electron.KeyboardInputEvent["modifiers"];
-  const typing = !modifiers.includes("meta") && !modifiers.includes("control") && ([...key].length === 1 || key === "Enter" || key === "Space");
-  const char = key === "Space" ? " " : named;
-  return [
-    { type: "keyDown", keyCode: named, modifiers: mods },
-    ...(typing ? [{ type: "char" as const, keyCode: char, modifiers: mods }] : []),
-    { type: "keyUp", keyCode: named, modifiers: mods },
-  ];
 }
 
 /**
@@ -347,11 +323,13 @@ type Call =
   | { call: "mediaSourceId"; guest: number }
   | { call: "attach"; guest: number }
   | { call: "release"; guest: number }
-  | { call: "click"; guest: number; x: number; y: number; look: Look; confirm?: boolean }
+  | { call: "click"; guest: number; x: number; y: number; look: Look; press?: Press } & Answers
   | { call: "enter"; guest: number; frame?: string }
   | { call: "key"; guest: number; key: string; modifiers: string[]; allowPassword?: boolean; frame?: string }
   | { call: "hover"; guest: number; x: number; y: number; look: Look }
-  | { call: "scroll"; guest: number; x: number; y: number; look: Look; deltaY: number }
+  | { call: "scroll"; guest: number; x: number; y: number; look: Look; deltaX?: number; deltaY?: number }
+  | { call: "drag"; guest: number; from: Look & { at: Point }; to: Look & { at: Point } } & Answers
+  | { call: "upload"; guest: number; target: string; label: string; files: string[] }
   | { call: "wheel"; guest: number; x: number; y: number; deltaX: number; deltaY: number }
   | { call: "dialogs"; guest: number }
   | { call: "dialogsCount"; guest: number }
@@ -427,10 +405,17 @@ async function dispatchAgent(event: Electron.IpcMainInvokeEvent, guest: WebConte
           const into = await intoPage(guest, call, call.look);
           await into.run({ kind: "watchEffect" });
           if (await into.closedRoot()) throw new Error("That control's middle is inside a closed shadow root, which agents can't see into, so nothing was clicked: use another control, or ask the user.");
-          sending.set(guest.id, "mouseDown");
-          await send("Input.dispatchMouseEvent", mouse("mousePressed", into.x, into.y, 1), into.session);
-          await send("Input.dispatchMouseEvent", mouse("mouseReleased", into.x, into.y, 0), into.session);
-        }, call.confirm === true);
+          await clickHere(guest, send, into, call.press ?? {}, () => sending.set(guest.id, "mouseDown"));
+        }, call);
+      case "drag":
+        // As a click: the pointer is at the start already.
+        return acting(guest, async (send) => {
+          const [from, to] = [await intoPage(guest, call.from.at, call.from), await intoPage(guest, call.to.at, call.to)];
+          await from.run({ kind: "watchEffect" });
+          await dragTo(guest, send, from, to, () => sending.set(guest.id, "mouseDown"));
+        }, call);
+      case "upload":
+        return acting(guest, () => filesInto(guest, { target: call.target, label: call.label }, call.files));
       case "enter":
         return acting(guest, async () => {
           const into = await intoFocused(guest, call.frame);
@@ -456,7 +441,7 @@ async function dispatchAgent(event: Electron.IpcMainInvokeEvent, guest: WebConte
         // The agent's scroll: the page's own wheel under the point, as a person's, so it reaches the list there.
         return acting(guest, async (send) => {
           const into = await intoPage(guest, call, call.look);
-          await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: into.x, y: into.y, deltaX: 0, deltaY: call.deltaY }, into.session);
+          await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: into.x, y: into.y, deltaX: call.deltaX ?? 0, deltaY: call.deltaY ?? 0 }, into.session);
           if (guest.isDestroyed() || guest.isLoadingMainFrame()) return;
           // One in a frame may go on to the page around it.
           await Promise.all([waitInPage(guest, "scrolled", 350), call.look.frame && into.run({ kind: "scrolled", most: 350 }).catch(() => {})]);

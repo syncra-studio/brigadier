@@ -3,6 +3,7 @@
 // with section 9.
 import { BrowserWindow, clipboard, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from "electron";
 
+import { agentRightClicked } from "./browserAgentInput";
 import { askWhereToSave } from "./browserDownloads";
 
 type Item = { id: string; label: string; enabled?: boolean; run: () => void };
@@ -56,6 +57,7 @@ function sections(contents: WebContents, params: ContextMenuParams, openAsTab: O
 
 export function installGuestMenu(contents: WebContents, openAsTab: OpenAsTab): void {
   contents.on("context-menu", (_event, params) => {
+    if (agentRightClicked(contents)) return;
     const template: MenuItemConstructorOptions[] = sections(contents, params, openAsTab).flatMap((section, index) => [
       ...(index > 0 ? [{ type: "separator" as const }] : []),
       ...section.map(({ id, label, enabled, run }) => ({ id, label, enabled: enabled ?? true, click: run })),
