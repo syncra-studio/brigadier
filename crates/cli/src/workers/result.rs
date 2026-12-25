@@ -10,6 +10,7 @@ mod images;
 mod into;
 mod measured;
 mod report;
+mod retry;
 pub(crate) mod standing;
 mod take;
 pub(super) mod told;
@@ -26,7 +27,7 @@ pub(crate) use measured::{active, now};
 pub(super) use report::{Of, own, write, write_as};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -87,8 +88,6 @@ pub(super) struct Res {
 
 /// Parents with a result not yet settled; filled from disk at the daemon's first pass.
 static OPEN: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
-/// Each worker's end last looked at, so a pass folds only one that changed.
-static SEEN: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 /// Workers whose results are being written: refcounted across daemon and direct callers.
 static WRITING: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
 
@@ -163,9 +162,7 @@ pub(super) fn open(data: &Path, pid: &str) {
 
 /// Clears the cached end snapshot for `wid` so the next pass re-checks its results and review.
 pub(super) fn recheck(wid: &str) {
-    if let Some(seen) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        seen.remove(wid);
-    }
+    retry::clear(wid);
 }
 
 /// After a pass's rows: a worker whose reported turn ended gets its result written. Only a worker
@@ -188,15 +185,8 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
         row["worker"]["reviewing"],
         row["worker"]["review"],
     ]);
-    {
-        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        if seen
-            .get_or_insert_with(HashMap::new)
-            .insert(wid.into(), at.clone())
-            == Some(at)
-        {
-            return;
-        }
+    if !retry::claim(wid, &at) {
+        return;
     }
     let guard = Writing::enter(wid);
     let (data, wid, cut) = (
@@ -208,13 +198,7 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     std::thread::spawn(move || {
         // A bug in it still frees the worker for its next end.
         let waits = std::panic::catch_unwind(|| write_ended(&data, &wid, cut));
-        // One waiting on background work, or whose check errored, is looked at again on the next pass.
-        if !matches!(waits, Ok(Ok(false))) {
-            SEEN.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_mut()
-                .map(|s| s.remove(&wid));
-        }
+        retry::finish(&wid, at, waits);
         drop(guard);
     });
 }
@@ -236,6 +220,14 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
     let Some(mut l) = link(data, wid) else {
         return Ok(false);
     };
+    // A worker whose parent session is gone has nowhere to write results (`mkdir_in` would fail).
+    if !l.review["of"].is_string()
+        && !core::session_dir(data, &l.parent)
+            .join("session.json")
+            .exists()
+    {
+        return Ok(false);
+    }
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
     if take::handed(data, wid, &l, &f)? {
         l = link(data, wid).unwrap_or(l);

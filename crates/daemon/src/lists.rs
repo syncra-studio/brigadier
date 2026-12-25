@@ -4,14 +4,28 @@ use super::{Shared, State, Sub, git, lock, prs};
 use brigadier_core::{host::accounts, projects, spaces};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs;
 use std::path::Path;
 use std::sync::{LazyLock, mpsc::Sender};
+use std::time::SystemTime;
+
+type FileStamp = Option<(SystemTime, u64)>;
+
+#[derive(Default)]
+pub(super) struct Cache {
+    spaces: Option<FileStamp>,
+    projects: Option<(FileStamp, FileStamp, FileStamp, u64, u64)>,
+    picks: Option<FileStamp>,
+}
+
+fn file_stamp(path: &Path) -> FileStamp {
+    let m = fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
 
 /// Applies one pass's changes, and the projects' (read under the lock, so two readers never send
 /// them out of order) and the lid's (none: as it was), as update N+1 and sends it, in order, to every
 /// subscriber. Requests that came before the first pass get their snapshot now.
-// shortcut: reads `projects.json` every pass, a small file (proposed); stat it first if many
-// projects ever make that show in a profile.
 pub(crate) fn publish(
     state: &Shared,
     data: &Path,
@@ -21,55 +35,75 @@ pub(crate) fn publish(
     indexing: Option<bool>,
 ) {
     let mut s = lock(state);
-    let read = spaces::read(data);
-    // Every row and project says its space; a damaged file keeps the last records read.
-    let saved = read.unwrap_or_else(|e| {
-        eprintln!("brigadierd: spaces: {e}");
+    let spaces_stamp = file_stamp(&data.join("spaces.json"));
+    let saved = if s.ready && s.lists_cache.spaces == Some(spaces_stamp) {
         s.spaces.clone()
-    });
-    let (mut projects, mut projects_gone) = (vec![], vec![]);
-    // One that can't be read: Settings shows no profile to follow till it can.
-    let profiles = projects::Profiles::read(data).ok();
-    match projects::list(data) {
-        Ok(list) => {
-            // `place`: its spot in projects.json, the order dragged, so a move is a change to send.
-            let shown = |(place, p): (usize, projects::Project)| {
-                let mut shown = json!(p);
-                shown["place"] = json!(place);
-                shown["github"] = accounts::known(data, &p);
-                shown["follows"] = projects::follows(data, &p, &saved, profiles.as_ref());
-                // Its folder's icon, looked for off this pass and sent by the one after [D505].
-                shown["logo"] = projects::logo::known(&p);
-                saved.mark_project(&mut shown);
-                (p.id, shown)
-            };
-            let list: BTreeMap<String, Value> = list.into_iter().enumerate().map(shown).collect();
-            // One just added, by the app or a CLI, or whose account was cleared, finds its account [D631].
-            for p in list
-                .values()
-                .filter(|p| s.ready && p["github_found"].is_null())
-            {
-                let old = s.projects.get(p["id"].as_str().unwrap_or(""));
-                let keys = ["folder", "github_account", "github_found"];
-                if old.is_none_or(|o| keys.iter().any(|key| o[key] != p[key])) {
-                    accounts::find_behind(data, p["id"].as_str().unwrap_or(""));
-                }
+    } else {
+        match spaces::read(data) {
+            Ok(saved) => {
+                s.lists_cache.spaces = Some(spaces_stamp);
+                saved
             }
-            projects_gone = s
-                .projects
-                .keys()
-                .filter(|id| !list.contains_key(*id))
-                .cloned()
-                .collect();
-            projects = list
-                .iter()
-                .filter(|(id, p)| s.projects.get(*id) != Some(p))
-                .map(|(_, p)| p.clone())
-                .collect();
-            s.projects = list;
+            // Every row and project says its space; a damaged file keeps the last records read.
+            Err(e) => {
+                eprintln!("brigadierd: spaces: {e}");
+                s.spaces.clone()
+            }
         }
-        // A damaged file keeps the last list it read.
-        Err(e) => eprintln!("brigadierd: projects: {e}"),
+    };
+    let (mut projects, mut projects_gone) = (vec![], vec![]);
+    let proj_stamp = (
+        file_stamp(&data.join("projects.json")),
+        file_stamp(&data.join("browser/browser-profiles.json")),
+        spaces_stamp,
+        projects::logo::stamp(),
+        accounts::stamp(),
+    );
+    if !s.ready || s.lists_cache.projects != Some(proj_stamp) {
+        // One that can't be read: Settings shows no profile to follow till it can.
+        let profiles = projects::Profiles::read(data).ok();
+        match projects::list(data) {
+            Ok(list) => {
+                // `place`: its spot in projects.json, the order dragged, so a move is a change to send.
+                let shown = |(place, p): (usize, projects::Project)| {
+                    let mut shown = json!(p);
+                    shown["place"] = json!(place);
+                    shown["github"] = accounts::known(data, &p);
+                    shown["follows"] = projects::follows(data, &p, &saved, profiles.as_ref());
+                    // Its folder's icon, looked for off this pass and sent by the one after [D505].
+                    shown["logo"] = projects::logo::known(&p);
+                    saved.mark_project(&mut shown);
+                    (p.id, shown)
+                };
+                let list: BTreeMap<String, Value> = list.into_iter().enumerate().map(shown).collect();
+                // One just added, by the app or a CLI, or whose account was cleared, finds its account [D631].
+                for p in list
+                    .values()
+                    .filter(|p| s.ready && p["github_found"].is_null())
+                {
+                    let old = s.projects.get(p["id"].as_str().unwrap_or(""));
+                    let keys = ["folder", "github_account", "github_found"];
+                    if old.is_none_or(|o| keys.iter().any(|key| o[key] != p[key])) {
+                        accounts::find_behind(data, p["id"].as_str().unwrap_or(""));
+                    }
+                }
+                projects_gone = s
+                    .projects
+                    .keys()
+                    .filter(|id| !list.contains_key(*id))
+                    .cloned()
+                    .collect();
+                projects = list
+                    .iter()
+                    .filter(|(id, p)| s.projects.get(*id) != Some(p))
+                    .map(|(_, p)| p.clone())
+                    .collect();
+                s.projects = list;
+                s.lists_cache.projects = Some(proj_stamp);
+            }
+            // A damaged file keeps the last list it read.
+            Err(e) => eprintln!("brigadierd: projects: {e}"),
+        }
     }
     for row in &mut rows {
         saved.mark_row(row);
@@ -119,8 +153,15 @@ pub(crate) fn publish(
     let usage = brigadier::usage::stamp(data);
     let routing = brigadier::routing::stamp(data);
     let pulls = brigadier_core::host::pulls_stamp();
-    let picks = brigadier_core::picks::read(data);
-    let picks_moved = picks != s.picks;
+    let picks_stamp = file_stamp(&data.join("picks.json"));
+    let (picks, picks_moved) = if s.ready && s.lists_cache.picks == Some(picks_stamp) {
+        (None, false)
+    } else {
+        let picks = brigadier_core::picks::read(data);
+        s.lists_cache.picks = Some(picks_stamp);
+        let moved = picks != s.picks;
+        (Some(picks), moved)
+    };
     let flipped = indexing.is_some_and(|i| i != s.indexing);
     s.indexing = indexing.unwrap_or(s.indexing);
     let delta = flipped
@@ -169,7 +210,7 @@ pub(crate) fn publish(
         if pulls_moved {
             update["pull_prefs"] = json!(saved.pull_prefs);
         }
-        if picks_moved {
+        if picks_moved && let Some(ref picks) = picks {
             update["picks"] = json!(picks);
         }
         s.history.push_back(Change {
@@ -182,7 +223,7 @@ pub(crate) fn publish(
         }
         update.to_string()
     });
-    if picks_moved {
+    if picks_moved && let Some(picks) = picks {
         s.picks = picks;
     }
     s.spaces = saved;

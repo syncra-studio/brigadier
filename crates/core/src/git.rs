@@ -134,6 +134,21 @@ pub fn not_repo(e: &io::Error) -> bool {
     e.to_string() == NOT_REPO
 }
 
+type AtCache = std::collections::HashMap<(PathBuf, PathBuf), (String, Checkout)>;
+static AT_CACHE: std::sync::Mutex<Option<AtCache>> = std::sync::Mutex::new(None);
+
+fn dot_git_stamp(folder: &Path) -> Option<String> {
+    let meta = fs::symlink_metadata(folder.join(".git")).ok()?;
+    let kind = if meta.is_dir() {
+        'd'
+    } else if meta.is_file() {
+        'f'
+    } else {
+        'l'
+    };
+    Some(format!("{kind}:{}", crate::os::stamp(&meta)))
+}
+
 /// The checkout in `folder`, as `checkout` finds it.
 pub fn at(data: &Path, folder: &Path) -> io::Result<Checkout> {
     if !folder.is_dir() {
@@ -142,6 +157,17 @@ pub fn at(data: &Path, folder: &Path) -> io::Result<Checkout> {
             io::ErrorKind::NotFound,
             "This checkout's folder isn't there.",
         ));
+    }
+    let dot_git = dot_git_stamp(folder);
+    if let Some(ref stamp) = dot_git {
+        let key = (data.to_path_buf(), folder.to_path_buf());
+        let guard = AT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_stamp, checkout)) = guard.as_ref().and_then(|m| m.get(&key))
+            && cached_stamp == stamp
+            && checkout.git_dir.is_dir()
+        {
+            return Ok(checkout.clone());
+        }
     }
     let never = AtomicBool::new(false);
     let mut command = worktrees::command(folder);
@@ -160,12 +186,21 @@ pub fn at(data: &Path, folder: &Path) -> io::Result<Checkout> {
         [root, git_dir] => {
             let root = brigadier_frames::canonical(root)?;
             let sessions = brigadier_frames::canonical(data.join("sessions")).ok();
-            Ok(Checkout {
+            let checkout = Checkout {
                 // A session's own, or a folder chat's claimed copy in it [D494].
                 worktree: sessions.is_some_and(|s| root.starts_with(s)),
                 root,
                 git_dir: brigadier_frames::canonical(git_dir)?,
-            })
+            };
+            if let Some(stamp) = dot_git {
+                let mut guard = AT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+                let map = guard.get_or_insert_with(std::collections::HashMap::new);
+                if map.len() >= 512 {
+                    map.clear();
+                }
+                map.insert((data.to_path_buf(), folder.to_path_buf()), (stamp, checkout.clone()));
+            }
+            Ok(checkout)
         }
         _ => err(format!("{} isn't a git checkout", folder.display())),
     }

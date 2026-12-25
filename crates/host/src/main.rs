@@ -130,16 +130,24 @@ fn main() -> io::Result<()> {
         let (runner, fd) = (runner.clone(), lock.as_raw_fd());
         thread::spawn(move || {
             let mut born = born;
+            let mut busy = false;
             loop {
-                thread::sleep(Duration::from_secs(1));
+                if busy {
+                    thread::sleep(Duration::from_secs(1));
+                } else {
+                    wait_for_change(&watch_exe);
+                }
                 let now = stamp(&watch_exe);
                 if now.is_none() || now == born {
+                    busy = false;
                     continue;
                 }
                 // Spawns wait on this guard, so nothing can start (or inherit the lock) from here on.
                 let Some(_op) = runner.retire() else {
+                    busy = true;
                     continue;
                 };
+                busy = false;
                 // Nothing runs: an empty list and EOF let the watchdog exit at once, and it's reaped.
                 if let Some(mut d) = dog.lock().unwrap().take() {
                     if let Some(mut pipe) = d.stdin.take() {
@@ -280,6 +288,86 @@ fn current_link(exe: &Path) -> Option<PathBuf> {
     (fs::symlink_metadata(&link).ok()?.file_type().is_symlink())
         .then(|| link.join(name))
         .filter(|p| p.is_file())
+}
+
+/// Waits for `watch_exe` or its containing folders (e.g. `bin/current`) to change via kqueue,
+/// with a 60s safety fallback so idle hosts wake once a minute instead of once a second.
+#[cfg(target_os = "macos")]
+fn wait_for_change(watch_exe: &Path) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    struct Fd(libc::c_int);
+    impl Drop for Fd {
+        fn drop(&mut self) {
+            if self.0 >= 0 {
+                unsafe { libc::close(self.0) };
+            }
+        }
+    }
+
+    let kq = Fd(unsafe { libc::kqueue() });
+    if kq.0 < 0 {
+        thread::sleep(Duration::from_secs(1));
+        return;
+    }
+    unsafe { libc::fcntl(kq.0, libc::F_SETFD, libc::FD_CLOEXEC) };
+    let mut watched = Vec::new();
+    let mut changes = Vec::new();
+    let candidates = [
+        Some(watch_exe),
+        watch_exe.parent(),
+        watch_exe.parent().and_then(Path::parent),
+    ];
+    for path in candidates.into_iter().flatten() {
+        let Ok(cpath) = CString::new(path.as_os_str().as_bytes()) else {
+            continue;
+        };
+        let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_EVTONLY | libc::O_CLOEXEC) };
+        if fd < 0 {
+            continue;
+        }
+        watched.push(Fd(fd));
+        changes.push(libc::kevent {
+            ident: fd as usize,
+            filter: libc::EVFILT_VNODE,
+            flags: libc::EV_ADD | libc::EV_CLEAR | libc::EV_ENABLE,
+            fflags: libc::NOTE_WRITE
+                | libc::NOTE_RENAME
+                | libc::NOTE_DELETE
+                | libc::NOTE_ATTRIB
+                | libc::NOTE_LINK,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        });
+    }
+    if changes.is_empty() {
+        thread::sleep(Duration::from_secs(1));
+        return;
+    }
+    let mut out: libc::kevent = unsafe { std::mem::zeroed() };
+    let timeout = libc::timespec {
+        tv_sec: 60,
+        tv_nsec: 0,
+    };
+    let n = unsafe {
+        libc::kevent(
+            kq.0,
+            changes.as_ptr(),
+            changes.len() as libc::c_int,
+            &mut out,
+            1,
+            &timeout,
+        )
+    };
+    if n < 0 {
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn wait_for_change(_watch_exe: &Path) {
+    thread::sleep(Duration::from_secs(1));
 }
 
 /// The executable file's identity: an update that replaces it changes this.

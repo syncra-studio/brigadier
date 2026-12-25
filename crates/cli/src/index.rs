@@ -76,12 +76,8 @@ struct Entry {
 type Row = (String, &'static str, u64, String, String);
 type Key = (u64, Stamp, Option<SystemTime>, Option<SystemTime>);
 
-/// An archive entry as the index keeps it: reference, sender, time, words, files.
 fn row(e: core::archive::Entry) -> Row {
-    let text = match e.who.is_empty() {
-        true => e.text,
-        false => format!("{} {}", e.who, e.text),
-    };
+    let text = if e.who.is_empty() { e.text } else { format!("{} {}", e.who, e.text) };
     (e.at, e.from, e.ts, text, e.files.join(" "))
 }
 
@@ -173,6 +169,16 @@ impl Index {
         let mut known = None;
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
+            if !full
+                && !projects_changed
+                && !poked.contains(id)
+                && self.entries.get(id).is_some_and(|e| {
+                    e.archived_settled
+                        && e.rest.as_ref().is_some_and(|r| r.1.fast_same(&dir, r.0))
+                })
+            {
+                continue;
+            }
             // Being removed: it goes from the list, never reset to a blank "New chat" row.
             if !dir.join("session.json").exists() {
                 gone.push(id.clone());
@@ -197,8 +203,6 @@ impl Index {
                 started.get_or_insert_with(Instant::now);
             }
             let e = self.entries.entry(id.clone()).or_default();
-            // Settled archived sessions have no live host/processes/PRs: skip even on 5s full passes
-            // until their folder/log/inbox changes or the project list changes.
             if e.rest.as_ref() == Some(&key)
                 && !poked.contains(id)
                 && (!full || (e.archived_settled && !projects_changed))
@@ -212,9 +216,7 @@ impl Index {
                     return Err(self.recover(err));
                 }
             }
-            if len != e.seen_len
-                && let Err(err) = fold_into(&mut self.db, id, &dir, e, len, !self.once)
-            {
+            if len != e.seen_len && let Err(err) = fold_into(&mut self.db, id, &dir, e, len, !self.once) {
                 return Err(self.recover(err));
             }
             let f = e.ahead.as_ref().unwrap_or(&e.done);
@@ -290,9 +292,10 @@ impl Index {
             let project = (e.spec.as_ref())
                 .and_then(|s| projects::of(s, &self.projects.list, &mut self.roots));
             let title = e.marks.title.as_ref().unwrap_or(&e.title);
-            let backend = match f.fold.backend.as_str() {
-                "" => e.spec.as_ref().map_or("", |s| s.backend.as_str()),
-                b => b,
+            let backend = if f.fold.backend.is_empty() {
+                e.spec.as_ref().map_or("", |s| s.backend.as_str())
+            } else {
+                f.fold.backend.as_str()
             };
             let adapter = adapters::get(backend);
             let steer = adapter.is_some_and(|a| a.can().steer);

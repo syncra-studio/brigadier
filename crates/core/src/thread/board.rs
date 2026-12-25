@@ -18,8 +18,16 @@ impl Thread {
             // it too. Else it stays as it was: a later one never changes it.
             Some("set") => {
                 // A design taken out is no work of its own: what is being drawn goes on.
-                let at = (self.items.iter())
-                    .rposition(|r| r["feature"] == *feature && drawing(r))
+                let at = self
+                    .open_boards
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|&at| {
+                        at < self.items.len()
+                            && self.items[at]["feature"] == *feature
+                            && drawing(&self.items[at])
+                    })
                     .filter(|_| item["dropped"] != true);
                 // Never the row it takes: that is this same work, shown before it ended.
                 let last = (0..self.items.len()).rfind(|n| {
@@ -45,7 +53,9 @@ impl Thread {
                 if item["over"] == true {
                     return;
                 }
-                json!({"kind": "board", "card": "stage", "feature": feature, "title": item["title"], "screen": item["screen"], "names": item["names"], "worker": item["worker"]})
+                let at = self.kept_row(json!({"kind": "board", "card": "stage", "feature": feature, "title": item["title"], "screen": item["screen"], "names": item["names"], "worker": item["worker"]}));
+                self.open_boards.push(at);
+                return;
             }
             // A feature's one card, from before sets: come again, its earlier place points down.
             card => {
@@ -65,9 +75,16 @@ impl Thread {
 
     /// The sets still being drawn that `is` holds for aren't any more; `stopped`: by the user, which its place says.
     pub(super) fn stage_over(&mut self, is: impl Fn(&Value) -> bool, stopped: bool) {
-        loop {
-            let at = (self.items.iter()).rposition(|r| drawing(r) && is(r));
-            let Some(at) = at else { return };
+        let len = self.items.len();
+        let mut keep = Vec::with_capacity(self.open_boards.len());
+        for at in std::mem::take(&mut self.open_boards) {
+            if at >= len || !drawing(&self.items[at]) {
+                continue;
+            }
+            if !is(&self.items[at]) {
+                keep.push(at);
+                continue;
+            }
             let r = &mut self.items[at];
             if r["card"] == "stage" {
                 r["over"] = true.into();
@@ -79,6 +96,7 @@ impl Thread {
             }
             self.changed_items.insert(at);
         }
+        self.open_boards = keep;
     }
 }
 

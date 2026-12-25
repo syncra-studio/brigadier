@@ -110,7 +110,13 @@ function caught(target: EventTarget | null): void {
   if (name?.value) ipcRenderer.send("brigadier:guest-login-name", name.value);
 }
 
-window.addEventListener("DOMContentLoaded", () => watch(() => reportTakes()));
+const topSecure = window === window.top && window.isSecureContext;
+window.addEventListener("DOMContentLoaded", () =>
+  watch(() => {
+    reportTakes();
+    if (topSecure) report();
+  }),
+);
 window.addEventListener("focusin", (event) => {
   const field = event.composedPath()[0];
   if (!(field instanceof HTMLInputElement) || !takesLogin(field)) return;
@@ -123,7 +129,7 @@ window.addEventListener("pageshow", () => reportTakes());
 
 // The preload runs in subframes too (browserHost.ts lets the passkey one in), where nothing is caught. Only https and
 // localhost are secure contexts.
-if (window === window.top && window.isSecureContext) {
+if (topSecure) {
   // A submit the page's own script starts is trusted too, so it counts only once the user has touched the page.
   window.addEventListener("submit", (event) => { if (event.isTrusted && navigator.userActivation.hasBeenActive) caught(event.target); }, true);
   window.addEventListener("click", (event) => {
@@ -134,7 +140,6 @@ if (window === window.top && window.isSecureContext) {
   window.addEventListener("keydown", (event) => {
     if (event.isTrusted && event.key === "Enter" && event.target instanceof HTMLInputElement) caught(event.target);
   }, true);
-  window.addEventListener("DOMContentLoaded", () => watch(report));
   window.addEventListener("load", () => {
     setTimeout(() => {
       loaded = true;

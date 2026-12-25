@@ -12,7 +12,7 @@ type FileStamp = Option<(SystemTime, u64)>;
 /// claimed repository's `prs.json`.
 #[derive(Default, Clone, PartialEq, Eq)]
 pub(super) struct Stamp {
-    dir: Option<SystemTime>,
+    pub(super) dir: Option<SystemTime>,
     prs: FileStamp,
     pr_seen: FileStamp,
     claims: Vec<(String, FileStamp)>,
@@ -38,6 +38,12 @@ impl Stamp {
             pr_seen: file_stamp(&dir.join("pr-seen")),
             claims,
         }
+    }
+
+    pub(super) fn fast_same(&self, dir: &Path, rest_len: u64) -> bool {
+        let dir_mtime = fs::metadata(dir).and_then(|m| m.modified()).ok();
+        let log_len = fs::metadata(dir.join("log")).map(|m| m.len()).unwrap_or(0);
+        dir_mtime == self.dir && log_len == rest_len
     }
 
     pub(super) fn touched(&self) -> u64 {
