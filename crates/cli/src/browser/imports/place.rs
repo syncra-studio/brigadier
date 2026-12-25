@@ -3,7 +3,7 @@
 
 use super::super::store::Store;
 use super::super::{history, now, vault};
-use super::{Record, home, read, secrets};
+use super::{Record, home, read, refused, secrets};
 use brigadier_browser_data::{
     self as reader, Error, Family, LeftOut, Profile, Readout, SecretError,
 };
@@ -145,7 +145,12 @@ pub(super) fn place(
     };
     Ok(match came {
         Ok((tally, partly)) => report(kind, tally, partly),
-        Err(why) => report(kind, Tally::default(), Some(why)),
+        Err(why) => {
+            if why == "needs_keychain_access" {
+                refused(data, key)?;
+            }
+            report(kind, Tally::default(), Some(why))
+        }
     })
 }
 

@@ -73,6 +73,13 @@ fn change_saved(data: &Path, change: impl FnOnce(&mut Saved)) -> io::Result<()> 
     core::write_atomic(&saved_file(data), &serde_json::to_vec(&saved)?)
 }
 
+/// Keeps that the user refused browser `key`'s key, even when the import comes to nothing.
+fn refused(data: &Path, key: &str) -> io::Result<()> {
+    change_saved(data, |saved| {
+        saved.browsers.entry(key.into()).or_default().denied = true
+    })
+}
+
 /// Removes import records targeting a deleted Brigadier profile so browser cards stay accurate.
 pub(super) fn forget_profile(data: &Path, profile: &str) {
     let _ = change_saved(data, |saved| {
@@ -223,14 +230,15 @@ fn listed(source: Source, saved: &Saved) -> Value {
     })
 }
 
-/// Keeps the record of an import that is over: what `read` started, brought into `profile`.
+/// Keeps the record of an import that is over: what `read` started, brought into `profile`. `denied`: whether the
+/// browser's key was refused, none when it wasn't asked for.
 fn finished(
     data: &Path,
     key: &str,
     browser: String,
     id: &str,
     profile: &str,
-    denied: bool,
+    denied: Option<bool>,
     record: Record,
 ) -> io::Result<Value> {
     let record = Record {
@@ -248,7 +256,7 @@ fn finished(
             },
         );
         let kept = saved.browsers.entry(key.into()).or_default();
-        kept.denied = denied;
+        kept.denied = denied.unwrap_or(kept.denied);
         kept.records.insert(id.into(), record.clone());
     })?;
     Ok(json!({"ok": true, "record": record}))
@@ -330,7 +338,8 @@ pub(super) fn run(data: &Path, profile: &str, args: &[String]) -> io::Result<Val
             let denied = source
                 .iter()
                 .flat_map(|s| &s.profiles)
-                .any(|p| p.id == id && read::denied(key, p));
+                .find(|p| p.id == id)
+                .and_then(|p| read::denied(key, p));
             let browser = source.map_or_else(|| key.to_owned(), |s| s.name);
             let record = serde_json::from_str(get(3)?)?;
             finished(data, key, browser, id, profile, denied, record)

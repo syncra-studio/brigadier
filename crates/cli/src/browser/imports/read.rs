@@ -1,7 +1,7 @@
 //! Import's reading half: one source profile's cookies, read through `brigadier-browser-data` and handed straight
 //! to the page; nothing is held here but a browser's key, for its other profiles.
 
-use super::{Record, change_saved, place, running, secrets};
+use super::{Record, place, refused, running, secrets};
 use brigadier_browser_data::{
     self as reader, ChromiumKeys, Cookies, Error, Family, Profile, SecretError,
 };
@@ -29,13 +29,11 @@ fn cache_key(browser: &str, profile: &Profile) -> String {
     }
 }
 
-/// Whether the user just refused the browser's key.
-pub(super) fn denied(browser: &str, profile: &Profile) -> bool {
+/// Whether the user just refused the browser's key; none when it wasn't asked for.
+pub(super) fn denied(browser: &str, profile: &Profile) -> Option<bool> {
     let kept = KEYS.lock().unwrap_or_else(|e| e.into_inner());
-    let asked = kept
-        .as_ref()
-        .and_then(|k| k.get(&cache_key(browser, profile)));
-    matches!(asked, Some((Err(SecretError::Denied), _)))
+    let (keys, _) = kept.as_ref()?.get(&cache_key(browser, profile))?;
+    Some(matches!(keys, Err(SecretError::Denied)))
 }
 
 /// A new import asks again for a key refused or missing before.
@@ -100,9 +98,7 @@ pub(super) fn read(
         Some(Err(error)) => {
             let why = place::reason(&error);
             if why == "needs_keychain_access" {
-                change_saved(data, |saved| {
-                    saved.browsers.entry(key.into()).or_default().denied = true
-                })?;
+                refused(data, key)?;
             }
             // Not one opened, but they were counted.
             let read = match error {
