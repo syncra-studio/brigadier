@@ -15,8 +15,8 @@ use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
-pub use marks::touched;
 use marks::{Marks, Stamp};
+pub use marks::{clear_mark, mtime, touch_marks, touched};
 use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
 pub use rollup::{cut_off, end_lost};
 use rusqlite::Connection;
@@ -194,17 +194,16 @@ impl Index {
                 continue;
             }
             // Read before all else, so a change meanwhile shows in the next pass.
-            let at = |p: &str| fs::metadata(dir.join(p)).and_then(|m| m.modified()).ok();
-            let key: Key = (len, Stamp::of(&dir), at("peers/in"), at("results"));
+            let key = marks::key(len, &dir, self.entries.get(id));
             if fresh && new {
                 started.get_or_insert_with(Instant::now);
             }
             let e = self.entries.entry(id.clone()).or_default();
             // Settled archived sessions have no live host/processes/PRs: skip even on 5s full passes
             // until their folder/log/inbox changes or the project list changes.
-            if e.rest.as_ref() == Some(&key)
-                && !poked.contains(id)
+            if !poked.contains(id)
                 && (!full || (e.archived_settled && !projects_changed))
+                && marks::same_rest(e, &key)
             {
                 continue;
             }

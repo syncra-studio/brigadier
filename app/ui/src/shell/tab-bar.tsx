@@ -249,9 +249,13 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
     const list = strip.current;
     if (!list || count === 0) return;
     const still = !settled || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const [from, start] = [list.scrollLeft, performance.now()];
+    let from = 0;
+    let start = 0;
+    let started = false;
     let frame = 0;
     const reveal = (now: number) => {
+      if (list.scrollWidth <= list.clientWidth + 1) return void (frame = 0);
+      if (!started) ([from, start, started] = [list.scrollLeft, now, true]);
       const front = list.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
       if (!front) return;
       // --ease-session-tab, as SLIDE.
@@ -263,7 +267,7 @@ export const TabBar = memo(function TabBar({ owner, row, offline }: { owner: str
       list.scrollLeft = goal + (at - goal) * left;
       frame = left ? requestAnimationFrame(reveal) : 0;
     };
-    reveal(start);
+    frame = requestAnimationFrame(reveal);
     const observer = new ResizeObserver(() => frame || reveal(performance.now()));
     observer.observe(list);
     return () => {

@@ -302,7 +302,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             };
             match args[0].as_str() {
                 "rename" => return rename::run(data, args),
-                "pin" if has(args, "--off") => remove(&dir.join("pinned"))?,
+                "pin" if has(args, "--off") => index::clear_mark(&dir, "pinned")?,
                 "pin" => {
                     let at = flag(args, "--at")
                         .map(key)
@@ -310,9 +310,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         .unwrap_or_else(log::now_ms);
                     core::write_atomic(&dir.join("pinned"), at.to_string().as_bytes())?
                 }
-                "place" if has(args, "--off") => remove(&dir.join("placed"))?,
+                "place" if has(args, "--off") => index::clear_mark(&dir, "placed")?,
                 // Out of the Inbox's way till `until` (ms), or back now [snooze].
-                "snooze" if has(args, "--off") => remove(&dir.join("snoozed"))?,
+                "snooze" if has(args, "--off") => index::clear_mark(&dir, "snoozed")?,
                 "snooze" => core::write_atomic(
                     &dir.join("snoozed"),
                     key(arg(args, 2)?)?.to_string().as_bytes(),

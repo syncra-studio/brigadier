@@ -75,33 +75,41 @@ export function MessageRail({ rows, items, list, scroller, box, away }: { rows: 
     const handle = list.current;
     if (!el || !handle) return;
     let frame = 0;
-    const measure = () => {
+    const column = el.querySelector("[data-footer] > div");
+    const measureGutter = () => {
+      const target = column?.isConnected ? column : el.querySelector("[data-footer] > div");
+      const root = box.current;
+      if (!target || !root) return;
+      const rootRect = root.getBoundingClientRect();
+      if (!rootRect.width) return;
+      setGutter(target.getBoundingClientRect().left - rootRect.left);
+    };
+    const measureInView = () => {
       frame = 0;
       const all = now.current;
       const top = el.scrollTop + IN_VIEW_PX;
       const bottom = el.scrollTop + el.clientHeight - IN_VIEW_PX;
-      const end = (el.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0;
+      const end = el.scrollHeight;
       const shown = all.filter((entry, at) => handle.getItemOffset(entry.index) < bottom && (all[at + 1] ? handle.getItemOffset(all[at + 1]!.index) : end) > top).map((entry) => entry.id);
       const next = shown.length > 0 ? shown : all.slice(-1).map((entry) => entry.id);
       setInView((was) => (was.size === next.length && next.every((id) => was.has(id)) ? was : new Set(next)));
-      const column = el.querySelector("[data-footer] > div");
-      const root = box.current;
-      if (column && root) setGutter(column.getBoundingClientRect().left - root.getBoundingClientRect().left);
     };
-    const soon = () => (frame ||= requestAnimationFrame(measure));
-    measure();
+    const soon = () => (frame ||= requestAnimationFrame(measureInView));
+    measureInView();
+    measureGutter();
     el.addEventListener("scroll", soon, { passive: true });
     const resized = new ResizeObserver(soon);
     resized.observe(el);
-    if (box.current) resized.observe(box.current);
     if (el.firstElementChild) resized.observe(el.firstElementChild);
-    // Chat layout changes the column's width alone.
-    const column = el.querySelector("[data-footer] > div");
-    if (column) resized.observe(column);
+    // Horizontal gutter changes only when the container or chat column resizes, never on scroll.
+    const gutterResized = new ResizeObserver(measureGutter);
+    if (box.current) gutterResized.observe(box.current);
+    if (column) gutterResized.observe(column);
     return () => {
       cancelAnimationFrame(frame);
       el.removeEventListener("scroll", soon);
       resized.disconnect();
+      gutterResized.disconnect();
     };
   }, [scroller, list, box, entries]);
 
@@ -183,7 +191,6 @@ function Rail({ entries, items, inView, gutter, jumpTo }: { entries: readonly En
     const ol = listRef.current;
     if (!ol) return;
     const measure = () => setOverflows(ol.scrollHeight > ol.clientHeight + 1);
-    measure();
     const resized = new ResizeObserver(measure);
     resized.observe(ol);
     const changed = new MutationObserver(measure);
@@ -199,10 +206,13 @@ function Rail({ entries, items, inView, gutter, jumpTo }: { entries: readonly En
   useEffect(() => {
     const ol = listRef.current;
     const marker = ol?.children[firstInView];
-    if (!ol || hover || !(marker instanceof HTMLElement)) return;
-    const top = marker.offsetTop;
-    if (top < ol.scrollTop || top + marker.offsetHeight > ol.scrollTop + ol.clientHeight) ol.scrollTop = top - ol.clientHeight / 2;
-  }, [firstInView, hover]);
+    if (!overflows || !ol || hover || !(marker instanceof HTMLElement)) return;
+    const frame = requestAnimationFrame(() => {
+      const top = marker.offsetTop;
+      if (top < ol.scrollTop || top + marker.offsetHeight > ol.scrollTop + ol.clientHeight) ol.scrollTop = top - ol.clientHeight / 2;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [firstInView, hover, overflows]);
 
   /** The marker nearest the pointer's height, while scrubbing. */
   const markerAt = (y: number): string | null => {
