@@ -262,7 +262,7 @@ export function putList(frame: Record<string, any>, first: boolean): void {
     routing: frame.routing,
     pulls: frame.pulls,
     ...(frame.picks && { picks: reuse(view.picks, (rustPicks = frame.picks)) }),
-    ...((frame.spaces || frame.inbox || frame.folders || frame.pull_prefs) && applySpacesFrame(frame, { spaces: view.spaces ?? [], inbox: view.inbox, folders: view.folders ?? [], pullPrefs: view.pullPrefs })),
+    ...((frame.spaces || frame.folders || frame.pull_prefs) && applySpacesFrame(frame, { spaces: view.spaces ?? [], folders: view.folders ?? [], pullPrefs: view.pullPrefs })),
   });
 }
 
@@ -279,7 +279,7 @@ export const useOnline = (): Daemon | null => useKey(fields, "daemon", () => vie
 /** The connection alone: a new `daemon` on each reconnect. */
 export const useDaemonStatus = (): Pick<View, "daemon" | "refused" | "stuck"> => ({ daemon: useField("daemon"), refused: useField("refused"), stuck: useField("stuck") });
 export const useDaemonProjects = (): View["projects"] => useField("projects");
-export const useDaemonSpaces = (): Partial<SpacesHeld> => ({ spaces: useField("spaces"), inbox: useField("inbox"), folders: useField("folders"), pullPrefs: useField("pullPrefs") });
+export const useDaemonSpaces = (): Partial<SpacesHeld> => ({ spaces: useField("spaces"), folders: useField("folders"), pullPrefs: useField("pullPrefs") });
 export const useDaemonUsage = (): View["usage"] => useField("usage");
 /** Each new chat's last model and effort, by project id ("" no project's). */
 export const usePicks = (): View["picks"] => useField("picks");

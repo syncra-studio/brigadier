@@ -8,7 +8,6 @@ import { begun, listedIn, needsYou } from "../../../app/shared/rows";
 import { answering } from "../../../app/shared/cards-state";
 import { closed, deleteAsk, laidOver } from "../../../app/shared/session/actions";
 import { answeredRow } from "../../../app/shared/sidebar";
-import { ALL_SPACES } from "../../../app/shared/spaces";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat } from "../../../app/ui/src/icons";
@@ -30,7 +29,7 @@ import { color, opacity, space, touch } from "../theme";
 import { actionsOf, archived, archiveFilter, archiveRows, askDelete, deleteRows, deleting, goneNow, labelsInUse, projectChoices, pruneGone, restoreRows } from "./actions";
 import { useBegin } from "./begin";
 import { Folders } from "./Folders";
-import { activeSpace, SpaceGroundPager, useAllSpaces } from "./ground";
+import { activeSpace, SpaceGroundPager } from "./ground";
 import { buildSlides, buildSlideSections, type Group, type LayoutParams, type Line, lineKey, type Section } from "./layout";
 import { LiveEnd, liveIcon, PullRow, pullsChoices, QuietRow, useLiveReads } from "./LiveFolders";
 import { ArchiveMenu, cardAnswered, ChatsGroupRow, FoldCell, FolderRow, MoreRow, NewChatLine, ProjectRow, SectionHeader, SessionRow, SpaceDivider, st } from "./rows";
@@ -69,7 +68,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const all = useSyncExternalStore(computers.subscribe, computers.get);
   const { projects, spaces, folders: spaceFolders, pullPrefs, ready, pcs, rows: saved } = useSessions(pc, all);
   const every = useSessions("all", all);
-  const allSpaces = useAllSpaces();
   const line = useStanding();
   const { trying, down } = standingOf(paired, pc);
   const standing = down ? (
@@ -203,9 +201,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   }, [navigation, bare]);
 
   const layoutParams: LayoutParams = useMemo(() => ({
-    pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, everyProjects: every.projects, spaces, all: allSpaces, folders: spaceFolders,
+    pc, activeKey: spaceKey, everyRows: everyRow, rows, projects, everyProjects: every.projects, spaces, folders: spaceFolders,
     connectedSet, openLive: liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready,
-  }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, allSpaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready]);
+  }), [pc, spaceKey, everyRow, rows, projects, every.projects, spaces, spaceFolders, connectedSet, liveOpen, expandedGroups, dockOpen, archive, needle, hits, ready]);
 
   const meta = useMemo(() => buildSlides(layoutParams), [layoutParams]);
   const { projectOf, onTwo, slides, activeIndex, currentKey, selectedSpace, spaceList } = meta;
@@ -287,7 +285,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     pagerRef.current?.scrollTo({ x: idx * width, animated: true });
   }, [slides, width, lastCrossed, targetSlide]);
 
-  const { homeOf, startNewInSpace, startChatIn, addProjectTo } = useBegin({ meta, rows, pcs, connectedSet, onNew, onChat, onAddProject: setAddProjectSpace });
+  const { startNewInSpace, startChatIn, addProjectTo } = useBegin({ meta, rows, pcs, connectedSet, onNew, onChat, onAddProject: setAddProjectSpace });
 
   const countsForSpace = useCallback((sp: ListedSpace) => {
     const key = `${sp.mac}:${sp.id}`;
@@ -402,11 +400,11 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   };
 
   const dockSpaces = useMemo(() => slides.map((s) => ({ key: s.key, space: s.space, attention: s.attention })), [slides]);
-  const primaryMac = (selectedSpace && homeOf(selectedSpace).mac) ?? pcs[0]?.pk ?? paired?.macs[0]?.pk;
+  const primaryMac = selectedSpace?.mac ?? pcs[0]?.pk ?? paired?.macs[0]?.pk;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.ground }}>
-      <SpaceGroundPager slides={slides.map((s) => (s.space.id === ALL_SPACES ? null : s.space))} progress={progress} />
+      <SpaceGroundPager slides={spaceList} progress={progress} />
       {needle ? (
         renderSlideList(currentKey, selectedSpace)
       ) : (
@@ -480,7 +478,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       ) : null}
       <SpaceSheet
         req={spaceReq}
-        all={allSpaces}
         spaces={spaceList}
         projects={projects}
         counts={countsForSpace}

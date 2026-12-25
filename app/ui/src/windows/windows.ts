@@ -17,7 +17,7 @@ export const newWindow = query.has("space");
 if (newWindow && query.get("space") && sessionStorage.getItem(SPACE) === null) sessionStorage.setItem(SPACE, JSON.stringify(query.get("space")));
 
 /** This window's space as the shell shows it, read when asked: imported here, the space would be read before the seed above. */
-const withSpace = (then: (space: string) => void) => void import("../sidebar/active").then(({ shownSpace }) => then(shownSpace()));
+const withSpace = (then: (space: string) => void) => void import("../sidebar/active").then(({ activeSpace }) => then(activeSpace()));
 const chatOf = (hash: string) => (hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : null);
 
 let elsewhere = new Set<string>();

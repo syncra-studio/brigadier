@@ -22,17 +22,16 @@ import { ProjectBadge, TAGS } from "../sidebar/row";
 import { IconField, LookDot, lookName, ThemePanel } from "../sidebar/space-look";
 import { SpaceMark, spaceTint } from "../sidebar/space-mark";
 import { deleting } from "../sidebar/space-menu";
-import { createSpace, draftPicks, draftSpace, putProject, removingAll, saveSpace, useSpaces } from "../sidebar/spaces";
+import { createSpace, draftPicks, draftSpace, putProject, saveSpace, useSpaces } from "../sidebar/spaces";
 import { useTileDrag } from "../sidebar/tile-drag";
 import { loginOf } from "../../../shared/projects";
-import { ALL_SPACES, type Space } from "../../../shared/spaces";
-import { plural } from "../../../shared/words";
+import type { Space } from "../../../shared/spaces";
 import { CARD, Failed, LINE, loginOn, Login, NameField, PRESS, Profile, Row, Title, useFolders, useSave } from "./parts";
 import { attempt, openProject, openSpace, stepBack } from "./store";
 
 /*
  * A space's page of the settings panel: its icon and name, its theme and view, its projects, and what its projects
- * use; All spaces has the spaces it shows instead. New space is the same page before the space is made.
+ * use. New space is the same page before the space is made.
  */
 
 type Change = (part: Partial<Space>, field: string) => void;
@@ -233,35 +232,13 @@ function Projects({ projects }: { projects: Shown[] }) {
   );
 }
 
-/** The spaces All spaces shows together. */
-function Spaces({ projects }: { projects: Shown[] }) {
-  const { list, ofProject } = useSpaces();
-  return (
-    <section>
-      <Title>Shows everything in</Title>
-      <div className={CARD}>
-        {list.map((each) => (
-          <button key={each.id} type="button" className={cx(LINE, PRESS)} onClick={() => openSpace(each.id)}>
-            <SpaceMark space={each} />
-            <span className="min-w-0 flex-1 truncate">{each.name}</span>
-            <span className="shrink-0 text-xs text-faint-foreground">{plural(projects.filter((of) => ofProject(of) === each.id).length, "project")}</span>
-            <ChevronRight className="size-icon-sm shrink-0 text-faint-foreground" />
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 export function SpacePage({ space }: { space: Space }) {
   const save = useSave();
   const { list, ofProject } = useSpaces();
-  const listed = (useProjects() ?? []).filter((each) => !each.out_of_sidebar);
-  const mine = listed.filter((each) => ofProject(each) === space.id);
+  const mine = (useProjects() ?? []).filter((each) => !each.out_of_sidebar && ofProject(each) === space.id);
   // The name as typed, till the field is left; then the one kept, so an empty one goes back.
   const [typed, setTyped] = useState<string | null>(null);
-  const all = space.id === ALL_SPACES;
-  const only = !all && list.length === 1;
+  const only = list.length === 1;
   const change: Change = (part, field) => save(field, () => saveSpace(space.id, part));
   return (
     <>
@@ -274,24 +251,18 @@ export function SpacePage({ space }: { space: Space }) {
       <Failed field="icon" className="px-1" />
       <Theme look={space} onChange={change} />
       <ViewCard space={space} onChange={change} />
-      {all ? (
-        <Spaces projects={listed} />
-      ) : (
-        <>
-          <section data-field="projects">
-            <Title>Projects</Title>
-            <div className={CARD}>
-              <Projects projects={mine} />
-              <AddProject space={space} />
-            </div>
-          </section>
-          <Accounts space={space} projects={mine} onChange={change} />
-        </>
-      )}
+      <section data-field="projects">
+        <Title>Projects</Title>
+        <div className={CARD}>
+          <Projects projects={mine} />
+          <AddProject space={space} />
+        </div>
+      </section>
+      <Accounts space={space} projects={mine} onChange={change} />
       <div className="flex items-center gap-2 pt-1">
-        <Button variant={only ? "soft" : "soft-destructive"} size="sm" disabled={only} onClick={() => (all ? removingAll.set(true) : deleting.set(space.id))}>
+        <Button variant={only ? "soft" : "soft-destructive"} size="sm" disabled={only} onClick={() => deleting.set(space.id)}>
           <Trash />
-          {all ? "Remove All spaces…" : "Delete space…"}
+          Delete space…
         </Button>
         {only && <span className="text-xs text-faint-foreground">Your only space stays</span>}
       </div>

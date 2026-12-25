@@ -3,11 +3,11 @@ import { useMemo } from "react";
 import { showToast } from "../components/toast";
 import { type Project, type Row, useDaemonProjects, useDaemonSpaces } from "../daemon";
 import { run, store } from "../onboarding/api";
-import { goSpace, setSpaceHere, spaceHere } from "./here";
+import { setSpaceHere, spaceHere } from "./here";
 import { deleteTarget, nextProjectTint, placing } from "../../../shared/sidebar";
 import { type LivePull, PULL_PREFS } from "../../../shared/live-folders";
 import { pullCommands } from "../../../shared/live-pulls";
-import { ALL_SPACES, type AllSpaces, type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
+import { type Folder, type FolderSpot, type Live, newFolderId, newSpaceId, pendingSpaces, type PullFolderPrefs, type Space, type SpaceChange, type SpaceCommand, spaceCommands } from "../../../shared/spaces";
 
 /*
  * The user's spaces and folders as Rust sends them (shared/spaces.ts), with this window's unanswered changes on top so
@@ -45,8 +45,6 @@ type Placed = Pick<Row, "id" | "project" | "space" | "within">;
 export type Spaces = {
   /** The user's own, in order. */
   list: Space[];
-  /** All spaces, while it's on: first wherever spaces are listed, never in `list`. */
-  all: Space | undefined;
   folders: Folder[];
   /** The pull requests folders' filters and dismissed ones (shared/spaces.ts). */
   pullPrefs: Record<string, PullFolderPrefs>;
@@ -58,16 +56,15 @@ export type Spaces = {
 };
 
 export function useSpaces(): Spaces {
-  const { spaces, inbox, folders, pullPrefs = NO_PREFS } = useDaemonSpaces();
+  const { spaces, folders, pullPrefs = NO_PREFS } = useDaemonSpaces();
   const projects = useDaemonProjects();
   const pending = changes.use();
   const opened = openLive.use();
   return useMemo(() => {
-    const { spaces: list, inbox: all, folders: held, pullPrefs: pulls = NO_PREFS, at, moved, folded, within } = pendingSpaces({ spaces: spaces?.length ? spaces : ONE, inbox, folders: folders ?? NONE, pullPrefs }, pending);
+    const { spaces: list, folders: held, pullPrefs: pulls = NO_PREFS, at, moved, folded, within } = pendingSpaces({ spaces: spaces?.length ? spaces : ONE, folders: folders ?? NONE, pullPrefs }, pending);
     const { ofProject, ofRow } = placing(list, projects, at, moved);
     return {
       list,
-      all: all?.off ? undefined : all,
       folders: held.map((each) => (each.live ? { ...each, open: opened.includes(each.id) } : each)),
       pullPrefs: pulls,
       ofProject,
@@ -75,7 +72,7 @@ export function useSpaces(): Spaces {
       folded: (project) => folded[project.id] ?? Boolean(project.folded),
       within: (row) => (row.id in within ? within[row.id]! : (row.within ?? null)),
     };
-  }, [spaces, inbox, folders, pullPrefs, projects, pending, opened]);
+  }, [spaces, folders, pullPrefs, projects, pending, opened]);
 }
 
 /** A new space in the settings panel, before it's made: Create adds it with the projects picked; leaving it, it goes. */
@@ -112,17 +109,7 @@ export function createSpace(): Promise<boolean> {
   return change(...spaceCommands.add(draft, picks), "Couldn't make the space");
 }
 
-export const editSpace = (id: string, part: Partial<AllSpaces>) => change(...spaceCommands.edit(id, part), "Couldn't change the space");
-
-/** All spaces brought back, in every window, and shown in this one. */
-export function addAllSpaces() {
-  void editSpace(ALL_SPACES, { off: false });
-  goSpace(ALL_SPACES);
-}
-/** All spaces taken away in every window: nothing in it goes, and each window on it shows its last space. */
-export const removeAllSpaces = () => void editSpace(ALL_SPACES, { off: true });
-/** Remove All spaces asks first. */
-export const removingAll = store(false);
+export const editSpace = (id: string, part: Partial<Space>) => change(...spaceCommands.edit(id, part), "Couldn't change the space");
 
 /** Hides a live folder that shows by itself in `space`, or shows it again, open. */
 export function hideLive(space: Space, kind: Live["kind"], hidden: boolean) {

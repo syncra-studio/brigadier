@@ -214,7 +214,7 @@ export const keepLogos = () => {
       picks.set(key, pick);
     }
     // Only an image needs asking for; a new one has a new name, so none is kept under it yet.
-    for (const space of [...(list.spaces ?? []), ...(list.inbox ? [list.inbox] : [])]) if (space.icon?.startsWith("image:")) void ensureProjectLogo(pk, { id: space.id, icon: space.icon }, false, "space");
+    for (const space of list.spaces ?? []) if (space.icon?.startsWith("image:")) void ensureProjectLogo(pk, { id: space.id, icon: space.icon }, false, "space");
   }
   });
 };

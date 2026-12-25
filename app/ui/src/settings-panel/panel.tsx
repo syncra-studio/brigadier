@@ -9,7 +9,7 @@ import { useActiveSpace } from "../sidebar/active";
 import { ProjectBadge } from "../sidebar/row";
 import { SpaceMark } from "../sidebar/space-mark";
 import { draftSpace, newSpace, useSpaces } from "../sidebar/spaces";
-import { ALL_SPACES, type Space } from "../../../shared/spaces";
+import type { Space } from "../../../shared/spaces";
 import { Owner } from "./parts";
 import { ProjectPage } from "./project";
 import { NewSpace, SpacePage } from "./space";
@@ -19,8 +19,8 @@ const Badge = ({ project }: { project: Project }) => <ProjectBadge id={project.i
 
 /** The title is the way to any other space or project without closing. */
 function Switcher({ mark, name, current, home }: { mark: ReactNode; name: string; current: string; home: Space | undefined }) {
-  const { all, list, ofProject } = useSpaces();
-  const mine = (useProjects() ?? []).filter((each) => !each.pending && !each.out_of_sidebar && (home?.id === ALL_SPACES || ofProject(each) === home?.id));
+  const { list, ofProject } = useSpaces();
+  const mine = (useProjects() ?? []).filter((each) => !each.pending && !each.out_of_sidebar && ofProject(each) === home?.id);
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger aria-label={`${name}, switch settings`} className="group flex h-7.5 min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 text-sm font-semibold hover:bg-fill focus-visible:focus-ring aria-expanded:bg-fill">
@@ -39,7 +39,7 @@ function Switcher({ mark, name, current, home }: { mark: ReactNode; name: string
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuLabel variant="heading">Spaces</DropdownMenuLabel>
-        {[...(all ? [all] : []), ...list].map((each) => (
+        {list.map((each) => (
           <DropdownMenuItem key={each.id} onClick={() => openSpace(each.id)}>
             <SpaceMark space={each} />
             <span className="min-w-0 flex-1 truncate">{each.name}</span>
@@ -64,7 +64,7 @@ export function SettingsPanel() {
   const { views, back, field } = panel.use();
   const draft = draftSpace.use();
   const { space: here } = useActiveSpace();
-  const { all, list, ofProject } = useSpaces();
+  const { list, ofProject } = useSpaces();
   const projects = useProjects();
   const box = useRef<HTMLDivElement>(null);
   const open = draft !== null || views.length > 0;
@@ -78,10 +78,9 @@ export function SettingsPanel() {
   }, [open, draft, view]);
   const now = open ? { draft, view } : kept;
 
-  const every = [...(all ? [all] : []), ...list];
   const project = now?.view?.kind === "project" ? projects?.find((each) => each.id === now.view!.id) : undefined;
-  const space = now?.view?.kind === "space" ? every.find((each) => each.id === now.view!.id) : undefined;
-  const home = project && (here === ALL_SPACES ? all : list.find((each) => each.id === ofProject(project)));
+  const space = now?.view?.kind === "space" ? list.find((each) => each.id === now.view!.id) : undefined;
+  const home = project && list.find((each) => each.id === ofProject(project));
   const shown = now?.draft ?? project ?? space;
   const key = now?.draft ? "new" : now?.view ? `${now.view.kind}:${now.view.id}` : "";
 
