@@ -146,6 +146,11 @@ impl Adapter for Antigravity {
         server::run(args)
     }
 
+    /// It starts every tool server with each session and keeps it.
+    fn tool_stand_ins(&self) -> bool {
+        true
+    }
+
     fn can(&self) -> Can {
         Can {
             steer: true,

@@ -63,6 +63,7 @@ mod storage;
 mod suggest;
 mod switching;
 mod tabs;
+pub mod tool_server;
 pub mod usage;
 pub mod voice;
 pub mod workers;
