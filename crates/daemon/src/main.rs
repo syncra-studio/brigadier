@@ -117,6 +117,8 @@ struct State {
     pulls: u64,
     /// Each new chat's model and effort as last sent, by project id, "" for no project's.
     picks: brigadier_core::picks::Picks,
+    /// The files the above were last read from, as they were then.
+    read: lists::Read,
     subs: HashMap<u64, Sub>,
 }
 

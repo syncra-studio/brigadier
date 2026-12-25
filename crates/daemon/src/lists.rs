@@ -5,14 +5,27 @@ use super::{Shared, State, Sub, git, lock, prs};
 use brigadier_core::{host::accounts, projects, spaces};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, mpsc::Sender};
+
+/// Each file's stamp when it was last read well: one that hasn't moved isn't read again.
+#[derive(Default)]
+pub(super) struct Read {
+    spaces: String,
+    picks: String,
+    /// `projects.json`, the browser profiles, every listed project's `github.json` and the logos
+    /// found: all a project is built from but the spaces, which are compared by value.
+    projects: Option<(String, String, Vec<String>, u64)>,
+}
+
+fn stamp(path: &Path) -> String {
+    fs::metadata(path).map_or_else(|_| "-".into(), |m| brigadier_core::os::stamp(&m))
+}
 
 /// Applies one pass's changes, and the projects' (read under the lock, so two readers never send
 /// them out of order) and the lid's (none: as it was), as update N+1 and sends it, in order, to every
 /// subscriber. Requests that came before the first pass get their snapshot now.
-// shortcut: reads `projects.json` every pass, a small file (proposed); stat it first if many
-// projects ever make that show in a profile.
 pub(crate) fn publish(
     state: &Shared,
     data: &Path,
@@ -22,17 +35,39 @@ pub(crate) fn publish(
     indexing: Option<bool>,
 ) {
     let mut s = lock(state);
-    let read = spaces::read(data);
-    // Every row and project says its space; a damaged file keeps the last records read.
-    let saved = read.unwrap_or_else(|e| {
-        eprintln!("brigadierd: spaces: {e}");
-        s.spaces.clone()
-    });
+    // Every stamp is taken before its read, so a write meanwhile is read on the next pass.
+    let now = stamp(&data.join("spaces.json"));
+    let saved = match s.read.spaces == now {
+        true => s.spaces.clone(),
+        false => match spaces::read(data) {
+            Ok(saved) => {
+                s.read.spaces = now;
+                saved
+            }
+            // Every row and project says its space; a damaged file keeps the last records read.
+            Err(e) => {
+                eprintln!("brigadierd: spaces: {e}");
+                s.spaces.clone()
+            }
+        },
+    };
     let (mut projects, mut projects_gone) = (vec![], vec![]);
+    let now = Some((
+        stamp(&data.join("projects.json")),
+        stamp(&data.join("browser/browser-profiles.json")),
+        (s.projects.keys())
+            .map(|id| accounts::stamp(data, id))
+            .collect(),
+        projects::logo::stamp(),
+    ));
+    let same = s.read.projects == now && saved == s.spaces;
     // One that can't be read: Settings shows no profile to follow till it can.
-    let profiles = projects::Profiles::read(data).ok();
-    match projects::list(data) {
-        Ok(list) => {
+    let profiles = (!same)
+        .then(|| projects::Profiles::read(data).ok())
+        .flatten();
+    match (!same).then(|| projects::list(data)).transpose() {
+        Ok(None) => {}
+        Ok(Some(list)) => {
             // `place`: its spot in projects.json, the order dragged, so a move is a change to send.
             let shown = |(place, p): (usize, projects::Project)| {
                 let mut shown = json!(p);
@@ -68,6 +103,7 @@ pub(crate) fn publish(
                 .map(|(_, p)| p.clone())
                 .collect();
             s.projects = list;
+            s.read.projects = now.filter(|_| profiles.is_some());
         }
         // A damaged file keeps the last list it read.
         Err(e) => eprintln!("brigadierd: projects: {e}"),
@@ -120,8 +156,14 @@ pub(crate) fn publish(
     let usage = brigadier::usage::stamp(data);
     let routing = brigadier::routing::stamp(data);
     let pulls = brigadier_core::host::pulls_stamp();
-    let picks = brigadier_core::picks::read(data);
-    let picks_moved = picks != s.picks;
+    let now = stamp(&data.join("picks.json"));
+    let picks = (s.read.picks != now).then(|| brigadier_core::picks::read(data));
+    // None is also what a failed read gives: read again on the next pass.
+    if picks.as_ref().is_some_and(|picks| !picks.is_empty()) {
+        s.read.picks = now;
+    }
+    let picks = picks.filter(|picks| *picks != s.picks);
+    let picks_moved = picks.is_some();
     let flipped = indexing.is_some_and(|i| i != s.indexing);
     s.indexing = indexing.unwrap_or(s.indexing);
     let delta = flipped
@@ -183,7 +225,7 @@ pub(crate) fn publish(
         }
         update.to_string()
     });
-    if picks_moved {
+    if let Some(picks) = picks {
         s.picks = picks;
     }
     s.spaces = saved;

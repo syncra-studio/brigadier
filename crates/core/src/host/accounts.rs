@@ -218,8 +218,8 @@ fn sees(repos: &[&Repo], logins: &[String]) -> Vec<Option<bool>> {
         .collect()
 }
 
-/// GitHub facts for Project settings, also saved so they show at once after a restart.
-static SEEN: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
+/// GitHub facts for Project settings, as saved in each project's `github.json`, with its stamp.
+static SEEN: Mutex<BTreeMap<String, (String, Value)>> = Mutex::new(BTreeMap::new());
 static PROBING: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
 static PROBED: Condvar = Condvar::new();
 
@@ -227,14 +227,25 @@ fn kept_path(data: &Path, id: &str) -> PathBuf {
     crate::projects::dir(data, id).join("github.json")
 }
 
-/// `p`'s last GitHub facts, or null before any read of its folder. Publication only uses this cache.
+/// Project `id`'s `github.json` as it is now: another process may write it too.
+pub fn stamp(data: &Path, id: &str) -> String {
+    fs::metadata(kept_path(data, id)).map_or_else(|_| "-".into(), |m| crate::os::stamp(&m))
+}
+
+/// `p`'s last GitHub facts, or null before any read of its folder. A damaged file keeps the last read.
 pub fn known(data: &Path, p: &Project) -> Value {
+    let mut now = stamp(data, &p.id);
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    let facts = seen.entry(p.id.clone()).or_insert_with(|| {
-        let kept = fs::read(kept_path(data, &p.id)).ok();
-        kept.and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
-    });
+    let (was, facts) = seen.entry(p.id.clone()).or_default();
+    if *was != now {
+        match fs::read(kept_path(data, &p.id)) {
+            Ok(b) => *facts = serde_json::from_slice(&b).unwrap_or_else(|_| facts.take()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => *facts = Value::Null,
+            // Read again on the next call.
+            Err(_) => now = was.clone(),
+        }
+        *was = now;
+    }
     match facts["folder"] == p.folder {
         true => facts.clone(),
         false => Value::Null,
@@ -252,11 +263,7 @@ fn keep(data: &Path, p: &Project, facts: &Value) -> io::Result<()> {
     }
     let path = kept_path(data, &p.id);
     fs::create_dir_all(crate::projects::dir(data, &p.id))?;
-    crate::write_atomic(&path, facts.to_string().as_bytes())?;
-    SEEN.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(p.id.clone(), facts.clone());
-    Ok(())
+    crate::write_atomic(&path, facts.to_string().as_bytes())
 }
 
 /// `p`'s repositories its GitHub account is for, and its facts with each account's last answer:
