@@ -165,7 +165,7 @@ the console and the network requests, in tabs of their own behind yours that nev
 you browse in, while you watch, stop them, take over, or drive their tabs from your phone. [Browser and Vault](https://brigadier.sh/docs/browser)
 
 - **Live browser import without quitting.** Safely import cookies, Google sign-ins included, history,
-  bookmarks and saved passwords from Chrome, Arc, Dia, Comet, Brave, Edge, Vivaldi, Opera and other Chromium
+  bookmarks and saved passwords from Chrome, Arc, Comet, Brave, Edge, Vivaldi, Opera and other Chromium
   browsers, and from Firefox, Zen and LibreWolf, while they stay open. Safari and Orion bring their cookies,
   history and bookmarks, and Safari's ZIP export adds its passwords. DuckDuckGo keeps its history and passwords
   locked to itself. Each profile stays its own profile, and the import says what stayed behind and why.
