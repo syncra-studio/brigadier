@@ -22,6 +22,8 @@ type Answer = { response?: unknown; error?: Failure; native?: true };
 type Options = { rp?: object; rpId?: string };
 type Request = { create: boolean; origin: string; topOrigin?: string; options: Options };
 type Asking = Request & {
+  /** Whose page asked: the tab's, or a popup's. */
+  asker: WebContents;
   tab: WebContents;
   tell: (details: object) => void;
   /** Answers the page, once. `message` says why to the user, for an ending they didn't choose. */
@@ -31,6 +33,9 @@ type Asking = Request & {
 
 const asking = new Map<number, Asking>();
 let nextRequest = 1;
+
+/** Whether `contents` waits for its passkey: a popup that does stays hidden behind its tab's card. */
+export const asksPasskey = (contents: WebContents): boolean => [...asking.values()].some((each) => each.asker === contents);
 
 const refusal = (name: string, message: string): Answer => ({ error: { name, message } });
 /** Chromium's own words for a no: they don't tell the page whether there was a passkey. */
@@ -71,6 +76,7 @@ export function installGuestPasskeys(contents: WebContents, tab: WebContents): v
     const requestId = nextRequest++;
     // shortcut: a popup steps aside while its tab's card asks, give popups a card of their own if that confuses.
     let popup = contents === tab ? null : BrowserWindow.fromWebContents(contents);
+    const seen = popup?.isVisible() === true;
     popup?.hide();
     return new Promise((resolve) => {
       const tell = (details: object) => {
@@ -93,13 +99,13 @@ export function installGuestPasskeys(contents: WebContents, tab: WebContents): v
         popup = null;
         closed();
       };
-      const made: Asking = { ...request, tab, tell, end };
+      const made: Asking = { ...request, asker: contents, tab, tell, end };
       const timer = setTimeout(closed, ASK_MS);
       asking.set(requestId, made);
       pending = { id, frame, stop: closed };
       contents.once("destroyed", gone);
       if (contents !== tab) tab.once("destroyed", closed);
-      tell({ from: tab.id, ...request, touchId: touchId() });
+      tell({ from: tab.id, ...request, touchId: touchId(), popup: seen });
     });
   });
   contents.ipc.on("brigadier:guest-passkey-cancel", (event, id: number) => {

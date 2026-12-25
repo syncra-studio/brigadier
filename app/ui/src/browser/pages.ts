@@ -6,6 +6,7 @@ import { changeDev, forgetDev } from "./dev";
 import { closeFind, findState, forgetFind } from "./find";
 import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage, openPage as openInLayer, suspendablePages, zoom } from "./layer";
 import { agentShields } from "./overlay";
+import { asksPasskey } from "./passkeys";
 import { devToolsOpen, isPaused } from "./pause";
 import { togglePick } from "./pick";
 import { pinTab } from "./profiles";
@@ -266,7 +267,7 @@ const IDLE_SUSPEND_MS = 3 * 60_000;
 
 function canSuspend(id: string): boolean {
   const page = pages.get(id);
-  if (!page || !made.has(id) || page.asking) return false;
+  if (!page || !made.has(id) || page.asking || asksPasskey(id)) return false;
   // Allow idle agent-owned tabs to suspend once the agent is NOT actively holding them (agentShields).
   if (isPaused(id) || devToolsOpen(id) || agentShields(id) || isScreenWatched(id)) return false;
   return true;
