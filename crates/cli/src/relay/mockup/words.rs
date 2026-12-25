@@ -28,11 +28,12 @@ One worker draws a set and makes each later change to it. You never draw, and ne
      Name each design it touches or adds, --design \"<name>\" each: only those are touched, the chat shows only those, and
      the Mockups tab its whole round. Give one it adds, a mix or a new idea, a short name of its own.
    - Say each time which it is. Every earlier round stays as it was.
-     --round new: they ask for a round, more options, another or a bolder take, a redo built on their feedback, a mix of
-     designs, or anything after which they may want the old one back.
-     --round same: a small fix, a comment, a correction such as \"that's not what I meant\", a color or a word. It changes
+     --round new: they ask for a round, more options, another or a bolder take, the set redone on their feedback, or a mix
+     of designs.
+     --round same: a small fix, a comment, a correction such as \"that's not what I meant\", one color or one word. It changes
      the design in place, and its old look is gone.
-     Unclear: ask on one question card before you draw, \"New round\" or \"Replace in place\".
+     Unclear: a design is to look or feel different, and they don't say whether the old one stays. Never pick for them:
+     ask on one question card before you draw, \"New round\" or \"Replace in place\".
      The same while a set is being drawn. --round new then ends the round being drawn: its designs stay as the user sees
      them. --round same joins it. Before any of its designs can be seen, leave --round out: it joins.
      A name means the newest design called so. One of an earlier round goes by its id, as list and a comment on it say.
@@ -55,7 +56,7 @@ pub(super) const ASK: &str = "This would be a new set. Ask the user first, on on
 /// A draw on set `b`, which is there, that doesn't say which round it is for.
 pub(super) fn which(b: &brigadier_core::board::Board) -> String {
     format!(
-        "\"{}\" has designs already, in round {}: say which this is, and run it again. --round new, beside them: the user asks for a round, more options, another or a bolder take, a redo built on their feedback, a mix of designs, or anything after which they may want the old one back. --round same, in place: a small fix, a comment, a correction such as \"that's not what I meant\", a color or a word. Name with --design only the designs they talk about. Unclear: ask them first, on one question card, \"New round\" or \"Replace in place\".",
+        "\"{}\" has designs already, in round {}: say which this is, and run it again. --round new, beside them: the user asks for a round, more options, another or a bolder take, the set redone on their feedback, or a mix of designs. --round same, in place: a small fix, a comment, a correction such as \"that's not what I meant\", one color or one word. Name with --design only the designs they talk about. Unclear, when a design is to look or feel different and they don't say whether the old one stays: never pick for them, ask first, on one question card, \"New round\" or \"Replace in place\".",
         b.title,
         b.last_round()
             .max(b.stage.as_ref().map_or(0, |_| b.round()))
