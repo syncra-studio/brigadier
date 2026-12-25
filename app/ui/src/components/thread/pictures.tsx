@@ -1,5 +1,4 @@
 import { Fragment, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 
 import { SessionOfThread } from "../../accounts/limit";
 import { daemonRun } from "../../session/composer";
@@ -65,8 +64,8 @@ function useColumns() {
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
-    // After layout and before paint, so a narrow one is never painted at four.
-    const measure = () => flushSync(() => setColumns(box.clientWidth < NARROW ? 3 : 4));
+    const measure = () => setColumns(box.clientWidth < NARROW ? 3 : 4);
+    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     return () => observer.disconnect();

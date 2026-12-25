@@ -1,5 +1,4 @@
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 
 import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
 import { barBox, columnsAt, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
@@ -125,33 +124,23 @@ export function UserBubble({
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    if (more) {
-      if (element.dataset.cut !== undefined) delete element.dataset.cut;
-      setClipped(false);
-      return;
-    }
     // The cut is 20 lines down, or the end of a code block crossing it, so no block is cut through. Its edge lies under
     // the fade's solid foot, so a line it crosses never shows [D121].
     const measure = () => {
-      if (element.dataset.cut !== undefined) delete element.dataset.cut;
+      delete element.dataset.cut;
+      if (more) return setClipped(false);
       const cut = element.clientHeight;
-      const scroll = element.scrollHeight;
-      if (scroll <= cut + 1) return flushSync(() => setClipped(false));
-      const blocks = element.querySelectorAll("[data-look]");
+      const top = element.getBoundingClientRect().top;
       let end = cut;
-      if (blocks.length > 0) {
-        const top = element.getBoundingClientRect().top;
-        for (const block of blocks) {
-          const edge = block.getBoundingClientRect();
-          if (edge.top - top < cut && edge.bottom - top > cut) end = Math.max(end, Math.ceil(edge.bottom - top));
-        }
+      for (const block of element.querySelectorAll("[data-look]")) {
+        const edge = block.getBoundingClientRect();
+        if (edge.top - top < cut && edge.bottom - top > cut) end = Math.max(end, Math.ceil(edge.bottom - top));
       }
       if (end > cut) element.dataset.cut = String(end);
-      flushSync(() => setClipped(scroll > end + 1));
+      setClipped(element.scrollHeight > end + 1);
     };
+    measure();
     // Its content grows under a fixed cut (a code block laid out late): watched as well.
-    // ResizeObserver delivers an initial observation after layout without forcing a sync reflow on scroll mount;
-    // flushed, so it's right in the frame it's first painted in.
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
