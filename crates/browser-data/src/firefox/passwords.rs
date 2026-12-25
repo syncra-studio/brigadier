@@ -135,8 +135,8 @@ fn web_login(
 
 fn sealed_in_json(path: &Path, left: &mut LeftOut) -> Result<Vec<Sealed>, Error> {
     let data = std::fs::read(path).map_err(|err| io_error(path, err))?;
-    let store: Value =
-        serde_json::from_slice(&data).map_err(|err| Error::Format(format!("logins.json: {err}")))?;
+    let store: Value = serde_json::from_slice(&data)
+        .map_err(|err| Error::Format(format!("logins.json: {err}")))?;
     let logins = store
         .get("logins")
         .and_then(Value::as_array)
@@ -368,7 +368,10 @@ fn pbes2(password: &[u8], mut params: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
 
 /// The key and IV of a value sealed by an older Firefox, by NSS's own reading of PKCS #12.
 fn sha1_triple_des(password: &[u8], salt: &[u8], rounds: u32) -> Option<(Vec<u8>, Vec<u8>)> {
-    let mut hashed = Sha1::new().chain_update(password).chain_update(salt).finalize();
+    let mut hashed = Sha1::new()
+        .chain_update(password)
+        .chain_update(salt)
+        .finalize();
     for _ in 1..rounds {
         hashed = Sha1::digest(hashed);
     }
