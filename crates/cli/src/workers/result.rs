@@ -92,13 +92,23 @@ static OPEN: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
 static WRITING: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
 
 /// Keeps `wid` marked as writing in `WRITING` until dropped, even on panic.
-pub(super) struct Writing(String);
+pub(super) struct Writing {
+    wid: String,
+    wake: bool,
+}
 
 impl Writing {
     pub(super) fn enter(wid: &str) -> Self {
         let mut writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
         *writing.entry(wid.into()).or_insert(0) += 1;
-        Self(wid.into())
+        Self {
+            wid: wid.into(),
+            wake: true,
+        }
+    }
+
+    pub(super) fn quiet(&mut self) {
+        self.wake = false;
     }
 }
 
@@ -106,22 +116,27 @@ impl Drop for Writing {
     fn drop(&mut self) {
         let done = {
             let mut writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-            match writing.get_mut(&self.0) {
+            match writing.get_mut(&self.wid) {
                 Some(n) if *n > 1 => {
                     *n -= 1;
                     false
                 }
                 Some(_) => {
-                    writing.remove(&self.0);
+                    writing.remove(&self.wid);
                     true
                 }
                 None => false,
             }
         };
-        if done {
+        if done && self.wake {
             crate::queue::wake::now();
         }
     }
+}
+
+/// Whether `pid` still has a live session folder on disk (the same check `core::mkdir_in` makes).
+pub(in crate::workers) fn parent_exists(data: &Path, pid: &str) -> bool {
+    core::session_dir(data, pid).join("session.json").exists()
 }
 
 pub(super) fn dir_of(data: &Path, pid: &str) -> PathBuf {
@@ -162,7 +177,7 @@ pub(super) fn open(data: &Path, pid: &str) {
 
 /// Clears the cached end snapshot for `wid` so the next pass re-checks its results and review.
 pub(super) fn recheck(wid: &str) {
-    retry::clear(wid);
+    retry::recheck(wid);
 }
 
 /// After a pass's rows: a worker whose reported turn ended gets its result written. Only a worker
@@ -188,7 +203,7 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     if !retry::claim(wid, &at) {
         return;
     }
-    let guard = Writing::enter(wid);
+    let mut guard = Writing::enter(wid);
     let (data, wid, cut) = (
         data.to_path_buf(),
         wid.to_string(),
@@ -198,7 +213,10 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     std::thread::spawn(move || {
         // A bug in it still frees the worker for its next end.
         let waits = std::panic::catch_unwind(|| write_ended(&data, &wid, cut));
-        retry::finish(&wid, at, waits);
+        // One waiting on background work, or whose check errored, backs off without self-waking.
+        if !retry::finish(&wid, at, waits) {
+            guard.quiet();
+        }
         drop(guard);
     });
 }
@@ -220,12 +238,8 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
     let Some(mut l) = link(data, wid) else {
         return Ok(false);
     };
-    // A worker whose parent session is gone has nowhere to write results (`mkdir_in` would fail).
-    if !l.review["of"].is_string()
-        && !core::session_dir(data, &l.parent)
-            .join("session.json")
-            .exists()
-    {
+    // An orphaned worker whose parent session was deleted has nowhere to write its result.
+    if !l.review["of"].is_string() && !parent_exists(data, &l.parent) {
         return Ok(false);
     }
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
@@ -344,6 +358,9 @@ pub(crate) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             let Some(how) = how else { break };
             if late && !direct && how == "finished" {
                 review::ran(data, &l, wid, turn, of.end);
+            }
+            if !parent_exists(data, &l.parent) {
+                continue;
             }
             report::write_as(data, &l, wid, turn, how, None, of)?;
         }

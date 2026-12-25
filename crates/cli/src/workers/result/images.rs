@@ -19,6 +19,9 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         return;
     };
     let to = core::session_dir(data, &parent);
+    if !to.join("session.json").exists() {
+        return;
+    }
     let mut sent = SENT.lock().unwrap_or_else(|e| e.into_inner());
     let sent = sent.get_or_insert_with(HashMap::new);
     for image in list {

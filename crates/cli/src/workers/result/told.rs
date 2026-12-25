@@ -40,6 +40,9 @@ pub(super) fn scan(data: &Path, wid: &str, row: &Value) {
     let Some(l) = link(data, wid).filter(|l| l.asked["board"] != "designer") else {
         return;
     };
+    if !super::parent_exists(data, &l.parent) {
+        return;
+    }
     let Ok(f) = core::fold(&core::session_dir(data, wid), true) else {
         return;
     };

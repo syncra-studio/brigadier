@@ -88,7 +88,7 @@ fn lived(f: &core::fold::Fold) -> String {
 /// One line of coaching where a worker on a job that isn't the one that drives apps drove them
 /// (`calls` computer calls, its browser and simulator ones counted here) and changed nothing: that
 /// job, as its routing names it now.
-fn drove(dir: &Path, spans: &[(u64, u64)], calls: usize) -> String {
+fn drove(dir: &Path, spans: &[(u64, u64)], turns: &HashSet<String>, calls: usize) -> String {
     let link: Option<Value> = crate::workers::read_json(&dir.join("worker.json"));
     let words = ["computer", "simulator", "browser"];
     let job = (dir.parent().and_then(Path::parent))
@@ -97,22 +97,76 @@ fn drove(dir: &Path, spans: &[(u64, u64)], calls: usize) -> String {
     let Some(job) = job else {
         return String::new();
     };
-    let (mut ran, mut changed) = (HashSet::new(), false);
-    let _ = core::rewind::read_active(dir, |i| {
-        let at = i["ts"].as_u64().unwrap_or(0);
-        if i["kind"] != "tool" || !spans.iter().any(|s| (s.0..=s.1).contains(&at)) {
-            return;
+    let (mut ran, mut changed, mut from_saved) = (HashSet::new(), false, false);
+    if dir.join("thread/state.json").exists()
+        && let Ok(thread) = crate::answers::read(dir)
+    {
+        let ranges: Vec<_> = (thread.starts.iter().enumerate())
+            .filter(|(_, s)| turns.contains(&s.0))
+            .map(|(at, s)| {
+                let to = thread.starts[at + 1..]
+                    .iter()
+                    .find(|n| !n.3)
+                    .map_or(thread.items.len(), |n| n.2);
+                s.2..to
+            })
+            .collect();
+        let covered = !ranges.is_empty()
+            && turns
+                .iter()
+                .all(|t| thread.starts.iter().any(|s| s.0 == *t));
+        if covered {
+            for r in ranges {
+                thread.items.warm(r.clone());
+                for idx in r {
+                    let i = &thread.items[idx];
+                    match i["kind"].as_str() {
+                        Some("fileChange") => changed = true,
+                        Some("tool") => {
+                            let run = (i["step"] == "run")
+                                .then(|| i["input"].as_str())
+                                .flatten()
+                                .unwrap_or("");
+                            if ["brigadier browser ", "brigadier sim "]
+                                .iter()
+                                .any(|c| run.contains(c))
+                            {
+                                ran.insert(i["id"].to_string());
+                            }
+                            changed |= i["step"] == "edit" || run.contains("git commit");
+                        }
+                        _ => {}
+                    }
+                    if changed {
+                        break;
+                    }
+                }
+                if changed {
+                    break;
+                }
+            }
+            from_saved = !thread.items.broken();
         }
-        let run = (i["step"] == "run").then(|| i["input"].as_str()).flatten();
-        let run = run.unwrap_or("");
-        if ["brigadier browser ", "brigadier sim "]
-            .iter()
-            .any(|c| run.contains(c))
-        {
-            ran.insert(i["id"].to_string());
-        }
-        changed |= i["step"] == "edit" || run.contains("git commit");
-    });
+    }
+    if !from_saved {
+        ran.clear();
+        changed = false;
+        let _ = core::rewind::read_active(dir, |i| {
+            let at = i["ts"].as_u64().unwrap_or(0);
+            if i["kind"] != "tool" || !spans.iter().any(|s| (s.0..=s.1).contains(&at)) {
+                return;
+            }
+            let run = (i["step"] == "run").then(|| i["input"].as_str()).flatten();
+            let run = run.unwrap_or("");
+            if ["brigadier browser ", "brigadier sim "]
+                .iter()
+                .any(|c| run.contains(c))
+            {
+                ran.insert(i["id"].to_string());
+            }
+            changed |= i["step"] == "edit" || run.contains("git commit");
+        });
+    }
     let n = calls + ran.len();
     match !changed && n >= 3 {
         true => {
@@ -307,7 +361,7 @@ pub(super) fn measured_in(
     said += &format!(
         ". Its whole life so far: {}.{}",
         lived(f),
-        drove(dir, &spans, verbs.len())
+        drove(dir, &spans, &seen, verbs.len())
     );
     // Its last test or build, as the fold saw it [B-3], in this turn or one it carried on: none from
     // a later turn, when a `wait` writes this one while the next runs, nor an earlier one's.

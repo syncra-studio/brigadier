@@ -179,6 +179,35 @@ pub(super) fn rejected(list: &Value) -> String {
     }
 }
 
+/// Loads a saved thread checkpoint read-only when present, avoiding a full log replay.
+fn saved_thread(dir: &Path) -> Option<core::thread::Thread> {
+    dir.join("thread/state.json")
+        .exists()
+        .then(|| crate::answers::read(dir).ok())
+        .flatten()
+}
+
+/// True when `f` has no turn, output, or end after `until`, so the saved thread matches a replay
+/// capped at `until`.
+fn within(f: &Fold, until: u64) -> bool {
+    until == u64::MAX
+        || (f.turn.is_none()
+            && f.finished <= until
+            && f.last_out <= until
+            && (f.last.as_ref().and_then(|l| l["ts"].as_u64())).is_none_or(|ts| ts <= until)
+            && (f.ends.values().flatten()).all(|e| e.at <= until && e.began <= until))
+}
+
+fn thread_until(dir: &Path, until: u64) -> core::thread::Thread {
+    let mut thread = core::thread::Thread::default();
+    let _ = core::rewind::read_active(dir, |i| {
+        if i["ts"].as_u64().is_none_or(|ts| ts <= until) {
+            thread.push(i);
+        }
+    });
+    thread
+}
+
 /// A turn's own last message, by the turn's stable id: its own rows, a wake's or a rebirth's
 /// carry-on of it included, over the whole thread [D88, D118].
 pub(crate) fn last_of_turn(data: &Path, id: &str, turn: &str) -> Option<String> {
@@ -187,19 +216,17 @@ pub(crate) fn last_of_turn(data: &Path, id: &str, turn: &str) -> Option<String> 
 
 /// The same, as it was at `until` (ms).
 pub(crate) fn last_by(data: &Path, id: &str, turn: &str, until: u64) -> Option<String> {
-    let mut thread = core::thread::Thread::default();
-    let _ = core::rewind::read_active(&core::session_dir(data, id), |i| {
-        if i["ts"].as_u64().is_none_or(|ts| ts <= until) {
-            thread.push(i);
+    let dir = core::session_dir(data, id);
+    if let Some(thread) = saved_thread(&dir).filter(|t| within(t.status_fold(), until)) {
+        let got = thread.last_said(turn);
+        if !thread.items.broken() {
+            return got;
         }
-    });
-    thread.last_said(turn)
+    }
+    thread_until(&dir, until).last_said(turn)
 }
 
-/// All `id` said across `turns` (a fix turn and its carry-ons), oldest first [D76].
-pub(crate) fn said_in(data: &Path, id: &str, turns: &[String]) -> Option<String> {
-    let mut thread = core::thread::Thread::default();
-    let _ = core::rewind::read_active(&core::session_dir(data, id), |i| thread.push(i));
+fn collect_said(thread: &core::thread::Thread, turns: &[String]) -> Option<String> {
     let mut seen = std::collections::BTreeSet::new();
     for turn in turns {
         let Some(at) = thread.starts.iter().position(|s| s.0 == turn.as_str()) else {
@@ -208,6 +235,7 @@ pub(crate) fn said_in(data: &Path, id: &str, turns: &[String]) -> Option<String>
         let (_, block, from, _) = &thread.starts[at];
         let next = thread.starts[at + 1..].iter().find(|s| !s.3);
         let to = next.map_or(thread.items.len(), |s| s.2);
+        thread.items.warm(*from..to);
         for idx in *from..to {
             let i = &thread.items[idx];
             if i["kind"] == "message"
@@ -223,6 +251,18 @@ pub(crate) fn said_in(data: &Path, id: &str, turns: &[String]) -> Option<String>
         .filter_map(|idx| thread.items[idx]["text"].as_str())
         .collect();
     (!said.is_empty()).then(|| said.join("\n"))
+}
+
+/// All `id` said across `turns` (a fix turn and its carry-ons), oldest first [D76].
+pub(crate) fn said_in(data: &Path, id: &str, turns: &[String]) -> Option<String> {
+    let dir = core::session_dir(data, id);
+    if let Some(thread) = saved_thread(&dir) {
+        let got = collect_said(&thread, turns);
+        if !thread.items.broken() {
+            return got;
+        }
+    }
+    collect_said(&thread_until(&dir, u64::MAX), turns)
 }
 
 /// The job turn a review held, when `turn` is its fix turn (or a carry-on of it) and the review is done.
@@ -263,8 +303,25 @@ pub(in crate::workers) fn said(
             && x.turn != turn
             && x.at > end
     });
-    let job = last_of_turn(data, wid, job).filter(|_| !stale);
-    match (job, last_of_turn(data, wid, turn)) {
+    let dir = core::session_dir(data, wid);
+    let pair = |t: &core::thread::Thread| {
+        (
+            (!stale).then(|| t.last_said(job)).flatten(),
+            t.last_said(turn),
+        )
+    };
+    let (job, fix) = match saved_thread(&dir) {
+        Some(t) => {
+            let got = pair(&t);
+            if !t.items.broken() {
+                got
+            } else {
+                pair(&thread_until(&dir, u64::MAX))
+            }
+        }
+        None => pair(&thread_until(&dir, u64::MAX)),
+    };
+    match (job, fix) {
         (Some(job), Some(fix)) => Some(format!("{job}\n\nAfter its review's fix turn:\n{fix}")),
         (job, fix) => job.or(fix),
     }
