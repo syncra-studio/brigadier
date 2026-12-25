@@ -36,8 +36,10 @@ let watch: { re: number; id: string; n: number } | undefined;
 const wire = client((frame) => port?.postMessage(frame), heard);
 
 function heard(frame: Frame): void {
-  const reply = (fields: Frame, ms = 0) => later(() => wire.send({ id: undefined, re: frame.id, ok: true, ...fields }), ms);
-  if (frame.op === "subscribe") return reply({ n, rows: [...rows.values()], gone: [], ...lists });
+  const send = (fields: Frame) => void wire.send({ id: undefined, re: frame.id, ok: true, ...fields });
+  const reply = (fields: Frame, ms = 0) => later(() => send(fields), ms);
+  // At once: a row put meanwhile would reach the page before the older list, and be lost.
+  if (frame.op === "subscribe") return send({ n, rows: [...rows.values()], gone: [], ...lists });
   if (frame.op === "thread") {
     watch = { re: frame.id, id: frame.session, n: 0 };
     const session = threads.get(frame.session);

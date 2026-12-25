@@ -205,6 +205,9 @@ function Offers({ kinds, state, go, id }: Shown & { kinds: Kind[] }) {
   return <Rows source={store} />;
 }
 
+/** The setup card a notice's button puts up. */
+export const Raised = ({ id, feature, title }: { id: string; feature: string; title?: string }) => <Offers id={id} kinds={[SETUP.find((each) => each.feature === feature && (!title || each.title.includes(title)))!]} state="open" go={() => {}} />;
+
 const GOES = "Folds to one line once done or turned down.";
 function entryOf(kind: Kind): Entry {
   const states = (Object.keys(label) as State[]).filter(

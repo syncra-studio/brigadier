@@ -1,8 +1,11 @@
 // The Cards page: what a chat says of itself: limits and switches, notices, failures, and the agent's work on screen.
+import { useState } from "react";
+
 import { useDaemonStatus } from "../daemon-hooks";
 import { openThread } from "../daemon";
 import { onRun, putRow, putThread, useRun } from "./demo-daemon";
 import { changed, type Entry, type Group, NOW, picture, Rows, type Shown, Still, type Store, turned, useChat, useStart } from "./demo-parts";
+import { Raised } from "./demo-offers";
 import type { Item } from "./item";
 
 type Switch = Extract<Item, { kind: "switch" }>;
@@ -94,6 +97,24 @@ function FailedTurn({ id, state }: Shown) {
   return <Rows source={store} />;
 }
 
+const BETTER: Record<string, [label: string, facts: object, title?: string]> = {
+  browser: ["Your own browser", { reason: "other-browser", feature: "browser" }],
+  signins: ["Without your sign-ins", { reason: "other-browser", feature: "browser-import" }],
+  ios: ["Another iPhone simulator", { reason: "other-sim", target: "ios" }, "iPhone"],
+  android: ["Another Android emulator", { reason: "other-sim", target: "android" }, "Android"],
+};
+function Better({ id, state }: Shown) {
+  const [, facts, title] = BETTER[state]!;
+  const [up, setUp] = useState<string>();
+  useRun(`offer ${id} raise`, (args) => (setUp(args[3]), { id: `offer-${id}-0` }));
+  return (
+    <div className="flex flex-col gap-4">
+      <Still id={id} items={[notice(facts) as Partial<Item>]} />
+      {up && <Raised id={id} feature={up} title={title} />}
+    </div>
+  );
+}
+
 export const notices: Group = {
   id: "notices",
   name: "Notices and errors",
@@ -111,12 +132,7 @@ export const notices: Group = {
       agent: ["The agent", notice({ reason: "sign-in", text: "Not signed in" })],
       plugin: ["A server", notice({ reason: "sign-in", text: "Tickets needs you to sign in again", plugin: "server:tickets" })],
     }),
-    rows("A better place for this", "The first time an agent uses your own browser, or a simulator outside Brigadier. Its button puts up the setup card.", {
-      browser: ["Your own browser", notice({ reason: "other-browser", feature: "browser" })],
-      signins: ["Without your sign-ins", notice({ reason: "other-browser", feature: "browser-import" })],
-      ios: ["Another iPhone simulator", notice({ reason: "other-sim", target: "ios" })],
-      android: ["Another Android emulator", notice({ reason: "other-sim", target: "android" })],
-    }),
+    { name: "A better place for this", when: "The first time an agent uses your own browser, or a simulator outside Brigadier. Its button puts up the setup card, or opens the import.", states: Object.entries(BETTER).map(([state, [label]]) => [state, label] as const), Show: Better },
     rows("Plain notices", "What the agent’s own tool, or Brigadier, says between steps. They stay.", {
       info: ["For your information", notice({ level: "info", text: "Resumed from the saved conversation." })],
       warning: ["Careful", notice({ level: "warning", text: "The working tree has uncommitted changes." })],
