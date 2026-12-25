@@ -7,11 +7,12 @@ drawing for its own question: the kit gives you parts and behaviours, never a fi
 
 Draw when seeing or trying it beats reading it:
 - how something works, a plan over days, a timeline, a map of parts, a chart
-- more than three pictures to browse, compare or choose from
+- two or more pictures to choose from: always a form (--ask), and a new form for each new set, also after a skipped one
+- more than three pictures to browse or compare
 - numbers to play with, a comparison, or a form: several answers, or one from a few choices
 
 Don't draw a short answer, prose, a list or a small plain table: write it in the reply. One open question: just ask it.
-One to three pictures only to look at: ![name](/full/path.png) in the reply.
+One to three pictures only to look at: ![name](/full/path.png) in the reply, never to choose from.
 One drawing answers one question: leave out the rest.
 
 2. THE STEPS

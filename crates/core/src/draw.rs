@@ -123,9 +123,7 @@ pub fn words(row: &Value, submitted: &Value) -> String {
     let text = |v: &Value| line(v.as_str().unwrap_or(""), MOST_VALUE);
     let name = format!("\"{}\" ({})", text(&row["title"]), text(&row["drawing"]));
     if submitted["skip"] == true {
-        return format!(
-            "The user skipped the drawing {name}. If it asked them to confirm or allow something, that is a no: don't do it. For anything else, carry on with your own defaults. Don't ask again."
-        );
+        return format!("Your drawing {name}: {}", crate::adapters::SKIPPED);
     }
     let mut out = format!(
         "The user answered the drawing {name}, which now shows their answer.\nPressed: {}",

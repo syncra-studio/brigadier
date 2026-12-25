@@ -333,6 +333,9 @@ pub fn sha1(data: &[u8]) -> String {
     h.iter().map(|x| format!("{x:08x}")).collect()
 }
 
+/// What a skipped question or drawing form tells the agent: no choice was made, its own neither.
+pub const SKIPPED: &str = "The user skipped this without choosing. That is no yes to any option, nor to the one you recommended: apply none of them, and if it asked to confirm or allow something, that is a no. Do what doesn't depend on it, then say in your reply that it's still open and what you need to know. Don't ask the same again; with other options to choose from, ask anew the same way.";
+
 /// What a deny tells the agent: who denied it, the user or the session that started this worker
 /// (`by: parent`), or Brigadier in a night, with their reason when they gave one [D192, D131].
 pub fn denied(msg: &Value) -> String {

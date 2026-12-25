@@ -322,7 +322,7 @@ fn asked(r: &Value, msg: &Value) -> String {
     (r["items"].as_array().into_iter().flatten().enumerate())
         .map(|(i, q)| {
             let a = given.get(i).and_then(Value::as_str);
-            let a = a.unwrap_or("Skipped: use your own judgment.");
+            let a = a.unwrap_or(crate::adapters::SKIPPED);
             format!("{}\n{a}", s(q, &["text"]))
         })
         .collect::<Vec<_>>()

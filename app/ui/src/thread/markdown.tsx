@@ -20,6 +20,7 @@ import { ReplyPictures } from "../components/thread/pictures";
 import { picturesMeet, pictureRows, rowPictures } from "../../../shared/picture-rows";
 import { RefWord } from "./refs";
 import { Table } from "./table";
+import { titledBlocks, titledPictures } from "./titled-pictures";
 import { PrHoverCard } from "../pull-requests/hover-card";
 import { pastedRef } from "../pull-requests/route";
 
@@ -38,7 +39,7 @@ export function Markdown({ text: written, keep, chip, plain = !!chip, streaming 
   const text = useMemo(() => nestUnderItems(plain ? written : mathInText(written, streaming)), [written, plain, streaming]);
   const chunks = useChunks(text);
   const tokens = useTokens(text);
-  const blocks = useMemo(() => pictureBlocks(tokens), [tokens]);
+  const blocks = useMemo(() => titledBlocks(pictureBlocks(tokens)), [tokens]);
   const tail = streaming ? (blocks.findLast((token) => token.type !== "space")?.n ?? -1) : -1;
   let start = 0;
   // A block alone can't see link definitions in the others (nested ones too), so a block gets the ones it names,
@@ -88,7 +89,7 @@ export function Markdown({ text: written, keep, chip, plain = !!chip, streaming 
           // A fence still being written is left as it is: closing marks inside it would show as its text.
           const open = n === tail && openFence(token.raw);
           const raw = n === tail && !open ? settle(token.raw) : token.raw;
-          return <Block key={n} text={token.type === "code" ? token.raw : withDefinitions(raw, definitions)} keep={`${keep}:${n}`} chip={chip} open={open} tail={n === tail} chunks={mine} />;
+          return <Block key={n} text={token.type === "code" ? token.raw : withDefinitions(raw, definitions)} keep={`${keep}:${n}`} chip={chip} open={open} tail={n === tail} titled={token.titled} chunks={mine} />;
         })}
       </div>
     </Streaming>
@@ -300,11 +301,11 @@ function Fade({ at, children }: { at: number; children: ReactNode }) {
   );
 }
 
-const Block = memo(function Block({ text, keep, chip, open, tail, chunks }: { text: string; keep: string; chip?: (n: number) => ReactNode; open: boolean; /** The text's end, still being written. */ tail: boolean; chunks: Chunk[] }) {
+const Block = memo(function Block({ text, keep, chip, open, tail, titled, chunks }: { text: string; keep: string; chip?: (n: number) => ReactNode; open: boolean; /** The text's end, still being written. */ tail: boolean; /** Pictures, each under its title. */ titled?: boolean; chunks: Chunk[] }) {
   // A file's own pictures, and those outside a session, stay where they are written.
   const files = useContext(FileLinks);
   const owner = useContext(SessionOfThread)?.id;
-  const rows = !files && owner ? [callouts, pictureRows(tail)] : [callouts];
+  const rows = !files && owner ? [callouts, pictureRows(tail), ...(titled ? [titledPictures] : [])] : [callouts];
   // Where a fence still being written ends: stored in a ref so `components` keeps stable function identities while streaming.
   const endRef = useRef(-1);
   endRef.current = open ? text.replace(/[\s>]+$/, "").length : -1;
