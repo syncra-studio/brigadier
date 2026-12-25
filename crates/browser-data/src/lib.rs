@@ -312,6 +312,11 @@ fn app_path(app_dirs: &[&Path], bundles: &[&str]) -> Option<PathBuf> {
     Some(layout::join_rel(dir, bundle))
 }
 
+/// Whether the app bundle at `app` is a copy of Brigadier: the release or a development one.
+fn is_brigadier(app: &Path) -> bool {
+    default_browser::app_bundle_id(app).is_some_and(|id| id.starts_with("sh.brigadier."))
+}
+
 /// Whether the app bundle at `app` says it opens web links (`http`/`https` among its
 /// `CFBundleURLSchemes`), as every browser does and apps built on Chromium (Electron) don't.
 fn opens_web_links(app: &Path) -> bool {

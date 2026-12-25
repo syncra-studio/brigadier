@@ -1,7 +1,8 @@
 import { onboarding } from "../onboarding/api";
 import { getSettings } from "../settings/api";
 import { settingsOpen } from "../settings/shell";
-import { HOME, openTab } from "../shell/tab-store";
+import { closeSheets } from "../shell/close-sheets";
+import { currentOwner, HOME, openTab } from "../shell/tab-store";
 
 /**
  * Where a web link opens: in a Browser tab of the chat it's in, in Peek when it's in none, or in the user's default
@@ -56,6 +57,25 @@ export function openLink(url: string, { swap = false, session, among, inApp = fa
   if (target !== "brigadier" || !owner) return void window.brigadier?.openLink(url);
   if (!session && owner === HOME) onHome(() => openTab(owner, "browser", url));
   else openTab(owner, "browser", url);
+}
+
+let taking = false;
+/** Opens the links other apps send while Brigadier is the default browser, once a tab can show: each a tab of the chat in
+ *  front, else Home's, over nothing. Never Peek, where the next link would take the page's place. */
+export function takeLinks(): void {
+  if (taking) return;
+  taking = true;
+  window.brigadier?.onMenu((command, urls = []) => {
+    if (command !== "open-links") return;
+    // Onboarding has no tab to show: the browser before Brigadier opens it.
+    if (onboarding()) return urls.forEach((url) => window.brigadier?.openLink(url));
+    const owner = currentOwner();
+    const show = () => urls.forEach((url) => openTab(owner, "browser", url));
+    if (owner === HOME) onHome(show);
+    else show();
+    closeSheets();
+  });
+  window.brigadier?.takesLinks();
 }
 
 /** What is over the app or beside it, not in the chat in front: the sidebar and dialogs. A page's own sheet and a chat's popovers aren't. */

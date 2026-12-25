@@ -15,6 +15,7 @@ import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
 import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
+import { openLink, serveDefaultBrowser } from "./default-browser";
 import { connect } from "./connect";
 import { captureFile, captureResponse, ranged, serveCaptures } from "./captures";
 import { openedFile, serveFiles } from "./files";
@@ -28,7 +29,7 @@ import { askQuit, keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
 import { addMain, bringForward, firstPlace, frontMain, isMain, keepPlace, mainCount, mainWindows, nextTo, onMains, serveWindows } from "./windows";
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, systemPreferences } from "electron";
 
 const APP_NAME = "Brigadier";
 const APP_ID = "sh.brigadier.app";
@@ -203,7 +204,7 @@ function openWindow(route = "", replay = false, near: BrowserWindow | null = nul
   });
   // A web link (a sign-in's code page) opens in the browser; nothing opens in the app.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    openLink(url);
+    void openLink(url);
     return { action: "deny" };
   });
   // Only a reload of the page itself, the launch screen's Try again.
@@ -306,10 +307,7 @@ ipcMain.on("ignore-menu-keys", (event, on: boolean | "device") => {
 });
 // A web link opens in the browser: from window.open, or from the page once a click's wait is over (a push, then its PR page),
 // and a Browser tab's page, which may be a local server's (http:), as the old app's Open in external browser.
-function openLink(url: string): void {
-  if (/^https?:/.test(url)) void shell.openExternal(url);
-}
-ipcMain.on("open-link", (_event, url: string) => openLink(url));
+ipcMain.on("open-link", (_event, url: string) => void openLink(url));
 // Saves a copy of a sent file where the user picks, starting in Downloads, as the old image viewer's Download [D2098].
 ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
   const file = (await attachmentFile(dataDir, at)) ?? (await noteImage(dataDir, at)) ?? captureFile(at);
@@ -496,5 +494,6 @@ void app.whenReady().then(async () => {
   serveUi();
   serveMockupPages(dataDir, uiDist, theme);
   installBrowserHost(ORIGIN);
+  serveDefaultBrowser(dataDir, () => openWindow());
   openWindow();
 });

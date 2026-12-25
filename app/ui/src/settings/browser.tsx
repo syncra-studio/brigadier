@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import { Button } from "../components/button";
 import { Select } from "../components/select";
 import { ClearBrowsingDataDialog } from "./browser-clear";
@@ -10,9 +12,13 @@ import { SettingsRow } from "../components/settings-row";
 import { type Settings, setSetting, useSettings } from "./api";
 import { useSave } from "./general";
 import { SettingsPage, SettingsSection } from "./parts";
-import { AGENT_TAB_CLEANUP, BROWSER_ROWS, LINK_TARGETS as TARGETS } from "../../../shared/settings";
+import { AGENT_TAB_CLEANUP, BROWSER_ROWS as ROWS, LINK_TARGETS as TARGETS } from "../../../shared/settings";
 
-export { BROWSER_ROWS };
+const MAC = window.brigadier?.platform === "darwin";
+const RECHECK_MS = 2000;
+const DEFAULT_ROW = { label: "Default browser", description: "Links you click in other apps open in Brigadier", section: "General" };
+/** The page's rows, for the page and for Settings search. */
+export const BROWSER_ROWS = { ...ROWS, ...(MAC && { defaultBrowser: DEFAULT_ROW }) };
 
 const PAGE_DESCRIPTION = "The built-in browser, where links open, and what it keeps.";
 
@@ -23,6 +29,32 @@ function LinkRow({ setting, row }: { setting: "web_links_in" | "local_links_in" 
   return (
     <SettingsRow label={row.label} description={row.description} error={save.error}>
       {value && <Select<Settings[typeof setting]> label={row.label} value={value} options={TARGETS} onChange={(next) => save.run(() => setSetting(setting, next))} />}
+    </SettingsRow>
+  );
+}
+
+/** Whether Brigadier is the Mac's default browser, and the button that asks macOS for it. macOS asks the user and says nothing
+ *  back, and System Settings can change it too, so it's read again while the page is open. */
+function DefaultBrowserRow() {
+  const [isDefault, setDefault] = useState<boolean | null>(null);
+  const save = useSave();
+  useEffect(() => {
+    const load = () => void window.brigadier?.defaultBrowser().then(setDefault, (cause: unknown) => console.error(cause));
+    load();
+    const timer = window.setInterval(load, RECHECK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  const make = () =>
+    save.run(async () => {
+      if (!(await window.brigadier?.makeDefaultBrowser())) throw new Error("macOS didn't change it. Pick Brigadier in System Settings › Desktop & Dock › Default web browser");
+    });
+  return (
+    <SettingsRow label={DEFAULT_ROW.label} description={isDefault ? "Brigadier is your default browser" : DEFAULT_ROW.description} error={isDefault ? null : save.error}>
+      {isDefault === false && (
+        <Button variant="soft" size="sm" disabled={save.busy} onClick={make}>
+          Make default
+        </Button>
+      )}
     </SettingsRow>
   );
 }
@@ -54,6 +86,7 @@ export function BrowserPage({ detail = "" }: { detail?: string }) {
       <ProfilesSection />
       <SettingsSection title="General">
         <SettingsCard>
+          {MAC && <DefaultBrowserRow />}
           <LinkRow setting="web_links_in" row={BROWSER_ROWS.webLinks} />
           <LinkRow setting="local_links_in" row={BROWSER_ROWS.localLinks} />
           <LinkRow setting="agent_browser" row={BROWSER_ROWS.agentBrowser} />

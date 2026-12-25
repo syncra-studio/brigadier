@@ -368,6 +368,8 @@ await build({
         NSBluetoothAlwaysUsageDescription: "Brigadier uses Bluetooth to connect to your phone or tablet when you sign in with a passkey QR code.",
         // Finder's Open With on a folder [D165, D2004].
         CFBundleDocumentTypes: [{ CFBundleTypeName: "Folder", CFBundleTypeRole: "Viewer", LSHandlerRank: "Alternate", LSItemContentTypes: ["public.folder"] }],
+        // macOS lists it as a web browser; only the user makes it the default (app/main/default-browser.ts).
+        CFBundleURLTypes: [{ CFBundleURLName: "Web address", CFBundleTypeRole: "Viewer", CFBundleURLSchemes: ["http", "https"] }],
       },
     },
     // A Developer ID build signs its dmgs too [D235].

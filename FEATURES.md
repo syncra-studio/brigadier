@@ -203,6 +203,7 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - **Peek.** Shift+Click any link to look at it in a floating page over the app. Close it, or open it as a tab.
 - A new tab lists your pinned sites, what's running on this computer and where you were last.
 - Agents can browse in your default browser instead: **Agents browse in**, in **Settings › Browser**.
+- On a Mac, make Brigadier your default browser in **Settings › Browser**: a link you click in any app opens in a tab.
 - Optional idle agent-tab cleanup, DevTools, and device sizes from iPhone SE to desktop.
 - Agents start your dev server on a free port and show you the page with `brigadier show`.
 
