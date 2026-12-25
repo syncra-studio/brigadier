@@ -48,7 +48,7 @@ impl OpenCode {
         let style = spec.dir.join("commit-style.md");
         if std::fs::write(
             &style,
-            crate::agent::standing(spec, &control::rule_files(spec)),
+            crate::agent::standing(spec, &control::rule_files(spec)) + SERVERS,
         )
         .is_ok()
         {
@@ -80,6 +80,9 @@ impl OpenCode {
         }
     }
 }
+
+/// Its local tool servers aren't in its own catalog, which it searches first (`control::config`).
+const SERVERS: &str = "\n\nAn MCP server missing from your own tool catalog is in `brigadier mcp list`: go there first, don't search the catalog for it.";
 
 impl Adapter for OpenCode {
     fn name(&self) -> &'static str {

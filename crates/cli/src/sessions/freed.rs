@@ -259,9 +259,7 @@ pub fn sweep(data: &Path) {
         let Ok(Some(_live)) = super::removal::live(data, &project.id) else {
             continue;
         };
-        let done = core::projects::sessions(data, &project.id)
-            .and_then(|ids| super::removal::removal(data, &project, &ids));
-        match done {
+        match super::removal::removal(data, &project) {
             Ok(reply) if reply["ok"] == true => {}
             Ok(reply) => eprintln!("brigadierd: remove of {}: {}", project.id, reply["left"]),
             Err(e) => eprintln!("brigadierd: remove of {}: {e}", project.id),

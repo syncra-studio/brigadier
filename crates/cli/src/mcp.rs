@@ -8,6 +8,7 @@ pub(crate) mod app;
 pub(crate) mod connectors;
 mod http;
 mod list;
+mod picture;
 mod reach;
 pub(crate) mod through;
 use list::{list, missing, tools};
@@ -255,6 +256,7 @@ fn call(data: &Path, me: &str, server: &Value, cwd: &Path, tool: &str, args: Val
     let parts: Vec<String> = (r["content"].as_array().into_iter().flatten())
         .map(|c| match str(&c["type"]) {
             "text" => str(&c["text"]).to_string(),
+            "image" if let Some(line) = picture::saved(data, me, c) => line,
             "image" | "audio" => format!(
                 "[{} {}, {} bytes as base64]",
                 str(&c["type"]),

@@ -1,6 +1,7 @@
 //! Following one session's thread: its snapshot, then what changed, until the client moves on.
 
 use super::lock;
+use super::pace::Window;
 use super::store::Store;
 use brigadier_core::fold;
 use brigadier_core::thread::{Saved, Thread};
@@ -14,10 +15,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often an open thread checks its log for new frames.
 const FOLLOW: Duration = Duration::from_millis(100);
+/// The same in a hidden window, and how often a thread is checked for a turn its host left unended.
+const HIDDEN: Duration = Duration::from_secs(1);
 
 type Watch = (String, Arc<Mutex<Saved>>, Option<Held>);
 pub(super) type Shown = Arc<Mutex<Option<Watch>>>;
@@ -49,6 +52,7 @@ pub(super) fn watch(
     watching: &AtomicU64,
     shown: &Shown,
     store: &Store,
+    window: &Window,
 ) {
     let dir = session_dir(data, id);
     if check_id(id).is_err() || !dir.join("session.json").exists() {
@@ -151,9 +155,11 @@ pub(super) fn watch(
         frame.to_string()
     };
     let (mut n, mut changed) = (0u64, 0);
+    let mut checked = Instant::now();
     for tick in 1u64.. {
         // A queue change can be a message steered in: shown as it leaves the queue [D30].
-        changed = brigadier::queue::wake::changed(changed, FOLLOW);
+        changed =
+            brigadier::queue::wake::changed(changed, if window.hidden() { HIDDEN } else { FOLLOW });
         if watching.load(Ordering::SeqCst) != mine {
             return;
         }
@@ -186,7 +192,8 @@ pub(super) fn watch(
             return;
         }
         let thread = &mut saved.thread;
-        if tick % 10 == 0 {
+        if checked.elapsed() >= HIDDEN {
+            checked = Instant::now();
             interrupted(thread);
         }
         // Sent only when the board's file changed, never on a timer.

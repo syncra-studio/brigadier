@@ -335,7 +335,7 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
 /// Windows has no openat: `dir` is held open without delete sharing, so it can't be renamed or
 /// swapped for a junction meanwhile, and the new file's own final path must be in it.
 #[cfg(windows)]
-fn create(dir: &Path, name: &str) -> std::io::Result<std::fs::File> {
+pub(crate) fn create(dir: &Path, name: &str) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -383,7 +383,7 @@ fn create(dir: &Path, name: &str) -> std::io::Result<std::fs::File> {
 }
 
 #[cfg(unix)]
-fn create(dir: &Path, name: &str) -> std::io::Result<std::fs::File> {
+pub(crate) fn create(dir: &Path, name: &str) -> std::io::Result<std::fs::File> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
     let c = |b: &[u8]| std::ffi::CString::new(b).map_err(std::io::Error::other);

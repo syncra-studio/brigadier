@@ -128,6 +128,11 @@ pub(crate) fn ours(
                 "This session is being deleted, so it starts no workers.",
             ));
         }
+        if projects::removing(data, &parent) {
+            return Err(refuse(
+                "This project is being removed, so it starts no workers.",
+            ));
+        }
         if core::session::retired(&parent.dir).is_some() {
             return Err(refuse("This session is archived, so it starts no workers."));
         }
@@ -318,6 +323,9 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     let parent = core::load(data, pid)?;
     if closing(data, pid) {
         return Err(io::Error::other("Its family is being deleted."));
+    }
+    if projects::removing(data, &parent) {
+        return Err(io::Error::other("Its project is being removed."));
     }
     let dir = core::session_dir(data, &r.wid);
     let cwd = match &r.project {

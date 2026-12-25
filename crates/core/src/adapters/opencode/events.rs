@@ -251,9 +251,12 @@ fn approval(d: &Value) -> Event {
     let resources: Vec<&str> = (d["resources"].as_array().into_iter().flatten())
         .filter_map(Value::as_str)
         .collect();
-    let save: Vec<&str> = (d["save"].as_array().into_iter().flatten())
-        .filter_map(Value::as_str)
+    let mut save: Vec<String> = (d["save"].as_array().into_iter().flatten())
+        .filter_map(|p| p.as_str().map(String::from))
         .collect();
+    if action == "shell" {
+        save = super::grants::scoped(&resources, save);
+    }
     let mut a = json!({"id": d["id"], "action": "other", "reason": d["message"],
                        "cli": {"session": d["sessionID"], "action": action, "save": save}});
     if let Some(call) = d["parent"].as_str() {

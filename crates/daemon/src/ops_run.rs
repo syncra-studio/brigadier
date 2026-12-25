@@ -8,49 +8,86 @@ use super::store::Store;
 use super::{Shared, lock};
 use brigadier_core::{check_id, host, session_dir};
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread;
+use std::time::Duration;
 
 type Job = Box<dyn FnOnce() + Send>;
+const WORKER_IDLE: Duration = Duration::from_secs(60);
 
 /// A job, given the request's `re` and where its reply goes.
 pub(super) trait Reply: FnOnce(Value, &Sender<String>) + Send + 'static {}
 impl<T: FnOnce(Value, &Sender<String>) + Send + 'static> Reply for T {}
 
-/// Bounded worker threads, so bursts never spawn hundreds of OS threads. A job sends its own reply;
-/// one that panics is answered for, and its thread takes the next.
-struct Pool(Sender<Job>);
+/// Worker threads started as jobs need them, at most `max`, so bursts never spawn hundreds of OS
+/// threads; one with no job for `WORKER_IDLE` ends. A job sends its own reply; one that panics is
+/// answered for, and its thread takes the next.
+struct Pool(Arc<(Mutex<Workers>, Condvar)>);
+
+#[derive(Default)]
+struct Workers {
+    jobs: VecDeque<Job>,
+    total: usize,
+    idle: usize,
+    max: usize,
+}
 
 impl Pool {
-    fn new(threads: usize) -> Self {
-        let (tx, rx) = mpsc::channel::<Job>();
-        let rx = Arc::new(Mutex::new(rx));
-        for _ in 0..threads {
-            let rx = rx.clone();
-            thread::spawn(move || {
-                loop {
-                    let job = lock(&rx).recv();
-                    match job {
-                        Ok(job) => job(),
-                        Err(_) => break,
-                    }
-                }
-            });
-        }
-        Self(tx)
+    fn new(max: usize) -> Self {
+        let workers = Workers {
+            max,
+            ..Default::default()
+        };
+        Self(Arc::new((Mutex::new(workers), Condvar::new())))
     }
 
     fn run(&self, re: Value, out: &Sender<String>, job: impl Reply) {
         let out = out.clone();
-        let _ = self.0.send(Box::new(move || {
+        let task: Job = Box::new(move || {
             if catch_unwind(AssertUnwindSafe(|| job(re.clone(), &out))).is_err() {
                 let failed = json!({"re": re, "ok": false, "error": "internal error"});
                 let _ = out.send(failed.to_string());
             }
-        }));
+        });
+        let mut workers = lock(&self.0.0);
+        workers.jobs.push_back(task);
+        // An idle one counts till it has taken its job, so each waiting job has one of its own.
+        if workers.jobs.len() <= workers.idle {
+            self.0.1.notify_one();
+        } else if workers.total < workers.max {
+            workers.total += 1;
+            let shared = self.0.clone();
+            let started = thread::Builder::new().spawn(move || work(&shared.0, &shared.1));
+            // No thread to be had: the job waits for the next one free.
+            if started.is_err() {
+                workers.total -= 1;
+            }
+        }
+    }
+}
+
+fn work(workers: &Mutex<Workers>, more: &Condvar) {
+    let mut held = lock(workers);
+    loop {
+        if let Some(job) = held.jobs.pop_front() {
+            drop(held);
+            job();
+            held = lock(workers);
+            continue;
+        }
+        held.idle += 1;
+        let (back, wait) =
+            (more.wait_timeout(held, WORKER_IDLE)).unwrap_or_else(|e| e.into_inner());
+        held = back;
+        held.idle -= 1;
+        if wait.timed_out() && held.jobs.is_empty() {
+            held.total -= 1;
+            return;
+        }
     }
 }
 

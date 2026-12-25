@@ -365,7 +365,7 @@ pub fn status(checkout: &Checkout, stop: &AtomicBool) -> io::Result<Status> {
     }
     .into();
     head["remote"] = match (head["branch"].as_str(), head["upstream"].as_str()) {
-        (Some(branch), None) => push::remote(checkout, branch).ok().into(),
+        (Some(branch), None) => push::shown(checkout, branch).ok().into(),
         // shortcut: a remote whose name has a `/` shows cut; only a name, never acted on.
         (_, Some(upstream)) => upstream.split('/').next().into(),
         _ => Value::Null,

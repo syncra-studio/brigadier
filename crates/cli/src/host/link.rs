@@ -62,8 +62,8 @@ fn own(data: &Path, id: &str) -> Option<Repo> {
     };
     let checkout = git::checkout(data, &target).ok()?;
     let branch = git::sync::branch(&checkout).unwrap_or_default();
-    let remote = push::remote(&checkout, &branch).ok()?;
-    host::repo(&push::url(&checkout, &remote).ok()?)
+    let (_, url) = push::destination(&checkout, &branch).ok()?;
+    host::repo(&url)
 }
 
 /// The host name and connected account for a PR link `url` as `id` (a session, project or `@`)

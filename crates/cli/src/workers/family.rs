@@ -50,6 +50,15 @@ pub fn below_ids(data: &Path, id: &str) -> Vec<String> {
     below(data, id).into_iter().map(|r| r.wid).collect()
 }
 
+/// Waits, 30 s at most, for the workers being made under `ids` to be in or refused.
+pub(crate) fn settle_starts(data: &Path, ids: &[String]) {
+    let since = Instant::now();
+    let starts = || -> Vec<String> { (ids.iter()).flat_map(|id| below_ids(data, id)).collect() };
+    while make::making(&starts()) && since.elapsed() < Duration::from_secs(30) {
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// What a worker reads and searches: its own session tree, the session the user started and every
 /// worker under it. None for that session itself, which reaches every session [D65 Q6].
 pub fn tree(data: &Path, me: &str) -> Option<Vec<String>> {
