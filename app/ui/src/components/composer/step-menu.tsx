@@ -53,15 +53,13 @@ function useSlow(waiting: boolean): boolean {
 }
 
 /**
- * The column around the composer card the field is in, once it's in the page: Lexical's menu anchor goes there, beside
- * the card, not in it: a card of glass would keep its menu's glass from blurring what's behind.
+ * The column around the composer card the field is in, once it's in the page: the menu goes there, beside the card, not
+ * in it: a card of glass would keep its menu's glass from blurring what's behind.
  */
 function useColumn(): HTMLElement | null {
   const [editor] = useLexicalComposerContext();
   const [column, setColumn] = useState<HTMLElement | null>(null);
   useEffect(() => editor.registerRootListener((root) => setColumn(root?.closest("[data-slot=composer-card]")?.closest<HTMLElement>("[data-slot=composer]") ?? null)), [editor]);
-  // Lexical mounts its menu's empty role=listbox at once and adds it back on open: left in, it reads as an open menu to everything that yields to one (Esc Esc, a card's keys).
-  useLayoutEffect(() => column?.querySelectorAll(":scope > [role=listbox]:empty").forEach((anchor) => anchor.remove()), [column]);
   return column;
 }
 
@@ -130,11 +128,8 @@ const Hint = ({ keys, children, end }: { keys: string[]; children: ReactNode; en
   </span>
 );
 
-/**
- * The menu's rows, in Lexical's anchor (the listbox its aria-controls names). The anchor is `display: contents` in the
- * card's column, so the panel sits by the card, not at the caret Lexical places it.
- */
-function Steps({ anchor, column, drawn, options, menu, selected, onStep, onBack }: { anchor: HTMLElement; column: HTMLElement; drawn: Drawn; options: Option[]; menu: Parameters<MenuRenderFn<Option>>[1]; selected: RefObject<number | null>; onStep: (row: Step) => void; onBack: () => void }) {
+/** The menu's panel and rows, by the card. */
+function Steps({ column, drawn, options, menu, selected, onStep, onBack }: { column: HTMLElement; drawn: Drawn; options: Option[]; menu: Parameters<MenuRenderFn<Option>>[1]; selected: RefObject<number | null>; onStep: (row: Step) => void; onBack: () => void }) {
   const { view, query, at } = drawn;
   const { selectedIndex, setHighlightedIndex } = menu;
   const list = useRef<HTMLDivElement>(null);
@@ -160,7 +155,7 @@ function Steps({ anchor, column, drawn, options, menu, selected, onStep, onBack 
 
   let index = 0;
   const rows = options.map((option) => option.row);
-  return createPortal(
+  return (
     <ComposerMenu
       column={column}
       steps
@@ -212,8 +207,7 @@ function Steps({ anchor, column, drawn, options, menu, selected, onStep, onBack 
           })}
         </div>
       ))}
-    </ComposerMenu>,
-    anchor,
+    </ComposerMenu>
   );
 }
 
@@ -321,11 +315,12 @@ export function StepMenu({ char, commands, mentions }: { char: "/" | "@"; comman
     mentions?.onQuery(next);
   };
   const column = useColumn();
+  // Lexical takes its anchor out of its parent and puts it back on every edit, so it gets one off the page: with the menu in it, the list lost its scroll and the glass flickered.
+  const [offPage] = useState(() => document.createElement("div"));
   if (!column) return null;
   return (
     <LexicalTypeaheadMenuPlugin<Option>
-      parent={column}
-      anchorClassName="contents!"
+      parent={offPage}
       triggerFn={TRIGGERS[char]}
       commandPriority={COMMAND_PRIORITY_HIGH}
       options={options}
@@ -347,7 +342,15 @@ export function StepMenu({ char, commands, mentions }: { char: "/" | "@"; comman
         if (steps(option.row)) step(option.row);
         else if (pick(option.row, replacing)) close();
       }}
-      menuRenderFn={(anchor, menu) => anchor.current && drawn && <Steps anchor={anchor.current} column={column} drawn={drawn} options={options} menu={menu} selected={selected} onStep={step} onBack={back} />}
+      menuRenderFn={(_, menu) =>
+        createPortal(
+          // In the anchor's place: the listbox Lexical's aria-controls names by this id.
+          <div id="typeahead-menu" role="listbox" aria-label="Typeahead menu" className="contents">
+            {drawn && <Steps column={column} drawn={drawn} options={options} menu={menu} selected={selected} onStep={step} onBack={back} />}
+          </div>,
+          column,
+        )
+      }
     />
   );
 }
