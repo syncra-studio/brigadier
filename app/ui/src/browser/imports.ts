@@ -12,10 +12,19 @@ import { allProfiles, type BrowserProfile, createProfile, deleteProfile, loadPro
 
 export type ImportState = "ready" | "running" | "needsFullDiskAccess" | "needsKeychainAccess" | "noKeychainKey" | "unavailable";
 export type ImportFailure = "running" | "needsFullDiskAccess" | "needsKeychainAccess" | "noKeychainKey" | "gone" | "readFailed" | "cancelled";
-export type ImportProgress =
-  | { type: "reading"; profileName?: string; index?: number; count?: number }
-  | { type: "cookies"; done: number; total: number; profileName?: string; index?: number; count?: number }
-  | { type: "extras"; profileName?: string; index?: number; count?: number };
+export type ImportKind = "cookies" | "siteData" | "history" | "bookmarks" | "passwords";
+/** What one kind of data came to: found = added + already + every `left`. A kind the user left out isn't listed. */
+export type ImportedKind = {
+  kind: ImportKind;
+  found: number;
+  added: number;
+  already: number;
+  left: { why: string; count: number }[];
+  /** Why the whole kind failed; null when it didn't. */
+  error: string | null;
+};
+/** Sent as each kind starts; cookies count up. */
+export type ImportProgress = { type: "reading" | ImportKind; done?: number; total?: number; profileName?: string; index?: number; count?: number };
 
 export type ImportedRecord = { atMs: number; profiles: string[] };
 
@@ -50,6 +59,8 @@ export type ListedSource = {
 };
 
 type ImportOptions = {
+  /** Sign-ins: cookies and site data. Without them a replaced profile keeps its own. */
+  includeCookies?: boolean;
   includeHistory?: boolean;
   includeBookmarks?: boolean;
   includePasswords?: boolean;
@@ -81,6 +92,7 @@ export type ImportedOutcome =
   | {
       type: "done";
       record: ImportedRecord;
+      kinds: ImportedKind[];
       siteStorage?: "copied" | "nextStart" | null;
       cookieCount?: number;
       skippedBound?: number;
@@ -160,7 +172,7 @@ export async function importProfile(
       ...(options.includePasswords === false ? ["--no-passwords"] : []),
     ];
 
-    onProgress({ type: "extras", profileName: choice.name, ...meta });
+    onProgress({ type: "siteData", profileName: choice.name, ...meta });
     const placed = (await run([
       "browser",
       "-",
@@ -191,7 +203,7 @@ export async function importProfile(
     }
     await shell("settled", { profile: target, replaced });
     const profile = allProfiles().find((each) => each.id === target) ?? { id: target, name, hue: nextHue(profiles) };
-    return { choice, profile, replaced, outcome: { ...placed, cookieCount: setTotal, skippedBound: read.skippedBound ?? 0, unreadableCookies: read.unreadableCookies, walled: read.walled } };
+    return { choice, profile, replaced, outcome: { ...placed, kinds: [], cookieCount: setTotal, skippedBound: read.skippedBound ?? 0, unreadableCookies: read.unreadableCookies, walled: read.walled } };
   } catch (error) {
     if (createdNew) void deleteProfile(target).catch(() => {});
     throw error;
@@ -204,7 +216,7 @@ export const pickSafariZip = (): Promise<string | null> => shell("pickZip") as P
 /** Imports history, bookmarks and saved passwords from a Safari export ZIP without Full Disk Access. */
 export async function importSafariZip(
   zipPath: string,
-  options: { includeHistory?: boolean; includeBookmarks?: boolean; includePasswords?: boolean; existingProfileId?: string } = {},
+  options: ImportOptions & { existingProfileId?: string; onProgress?: (progress: ImportProgress) => void } = {},
 ): Promise<ProfileImportResult> {
   await loadProfiles();
   const profiles = allProfiles();
@@ -231,7 +243,7 @@ export async function importSafariZip(
       choice: { id: "safari/zip", name: "Safari Export", into: existing ? existing.id : "new" },
       profile,
       replaced: Boolean(existing),
-      outcome: reply,
+      outcome: { ...reply, kinds: [] },
     };
   } catch (error) {
     if (createdNew) void deleteProfile(target).catch(() => {});
@@ -321,16 +333,4 @@ export function reasonText(reason: ImportFailure, name: string): string {
     case "readFailed":
       return `${name}'s data couldn't be read.`;
   }
-}
-
-export function progressText(progress: ImportProgress | null): string {
-  const prefix =
-    progress?.profileName && progress.count && progress.count > 1
-      ? `${progress.profileName} (${(progress.index ?? 0) + 1} of ${progress.count}) · `
-      : progress?.profileName
-        ? `${progress.profileName} · `
-        : "";
-  if (!progress || progress.type === "reading") return `${prefix}Reading and decrypting browser data…`;
-  if (progress.type === "extras") return `${prefix}Importing passwords, history and bookmarks…`;
-  return `${prefix}Adding cookies… ${number.format(progress.done)} of ${number.format(progress.total)}`;
 }
