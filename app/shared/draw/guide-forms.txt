@@ -9,7 +9,8 @@ The questions go straight in a <form>. The kit puts them two side by side over t
 narrow; a <div>, a heading, choices with a line about each and a question alone take a whole line. Pair short ones.
 
 Fields
-  <label>Day<input type="date" name="day"></label>    words above, two to a line: the usual
+  <label>Day<input type="date" name="day"></label>    words above, two to a line: the usual;
+    type="time" for a time, never a text box or a list of times
   <label class="field"><span>Breakfast <small>From seven</small></span><input type="checkbox" role="switch" name="breakfast"></label>
     words left, the control at the line's end: for a switch or a .segmented
 
@@ -35,7 +36,7 @@ One to learn from
 
 <form>
   <label>Day<input type="date" name="day" value="2026-03-14" required></label>
-  <label>Time<select name="time"><option>18:00</option><option selected>19:30</option><option>21:00</option></select></label>
+  <label>Time<input type="time" name="time" value="19:30" required></label>
   <fieldset class="field"><legend>People</legend><div class="segmented">
     <label><input type="radio" name="people" value="1">1</label><label><input type="radio" name="people" value="2" checked>2</label>
     <label><input type="radio" name="people" value="3">3</label><label><input type="radio" name="people" value="4">4</label>
