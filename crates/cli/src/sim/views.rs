@@ -17,7 +17,7 @@ mod front;
 mod one;
 mod place;
 pub(super) use front::front;
-pub(super) use place::{Spot, place};
+pub(super) use place::{Spot, in_panel, place};
 
 /// Each session's layout; an older project-keyed file reads as empty.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -154,7 +154,8 @@ pub(super) fn tell_looking(device: &str) {
 
 /// `{"op": "sim_views", "session", "main"?, "shows"?}` answers the session's layout and tells this
 /// page every later change; `set` replaces it if `base` matches `rev`; `window` updates bounds or
-/// returns a closed window to that session's panel if it shows none.
+/// returns a closed window to that session's panel if it shows none; `theirs` names a device whose
+/// view the user opened or moved.
 pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) {
     let _one = lock(&FILE);
     let mut reply = answer(data, conn, req, out);
@@ -167,6 +168,10 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     let mut all = read(data);
     let mut views = all.sessions.remove(session).unwrap_or_default();
     one::told(data, &all, session, &mut views);
+    if let Some(device) = req["theirs"].as_str() {
+        super::warm::theirs(data, device);
+        return state(&views, session);
+    }
     if let Some(device) = req["claim"].as_str() {
         all.live.insert(device.into(), session.into());
         super::holder::try_lease(data, session, device);
@@ -181,6 +186,10 @@ fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
         let n = |k: &str| b[k].as_i64().unwrap_or_default();
         if b.is_object() {
             let w = &mut views.windows[at];
+            // Its size alone is its page's fit.
+            if (w.x, w.y) != (n("x") as i32, n("y") as i32) {
+                super::warm::theirs(data, device);
+            }
             (w.x, w.y, w.w, w.h) = (n("x") as i32, n("y") as i32, n("w") as u32, n("h") as u32);
         } else {
             // Closed, it comes back to an empty panel; else it stays running, in the picker.
@@ -378,8 +387,37 @@ pub fn remove_project_home(data: &Path, project: &str) {
     super::settle(data, devices);
 }
 
-/// Removes a deleted simulator/emulator from every session's saved views.
-pub(super) fn remove_device(data: &Path, device: &str) {
+/// `device` shut down with its work done: its view closes wherever it is, and each Devices panel an
+/// agent opened closes once empty.
+pub(super) fn close(data: &Path, device: &str) {
+    for session in remove_device(data, device) {
+        close_empty(data, &session);
+    }
+}
+
+/// `session`'s Devices panel closes if it's empty and an agent opened it, and its pages hear so.
+fn close_empty(data: &Path, session: &str) {
+    let empty = || {
+        let views = read(data).sessions.remove(session).unwrap_or_default();
+        views.tabs.is_empty().then_some(views)
+    };
+    // Never holding `FILE`: the panel's write takes the session's lock.
+    if empty().is_none() || !crate::panel::close_agents(data, session) {
+        return;
+    }
+    let _one = lock(&FILE);
+    if let Some(mut views) = empty() {
+        one::told(data, &read(data), session, &mut views);
+        broadcast(
+            &views,
+            session,
+            Some(json!({"in": "closed", "chat": session})),
+        );
+    }
+}
+
+/// Removes a deleted simulator/emulator from every session's saved views: those that had it.
+pub(super) fn remove_device(data: &Path, device: &str) -> Vec<String> {
     let _one = lock(&FILE);
     let mut all = read(data);
     all.live.remove(device);
@@ -391,15 +429,19 @@ pub(super) fn remove_device(data: &Path, device: &str) {
         }
     }
     if changed.is_empty() {
-        return;
+        return vec![];
     }
     let bytes = serde_json::to_vec(&all).unwrap_or_default();
-    if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
-        for (session, mut views) in changed {
+    if core::write_atomic(&data.join("sim-views.json"), &bytes).is_err() {
+        return vec![];
+    }
+    (changed.into_iter())
+        .map(|(session, mut views)| {
             one::told(data, &all, &session, &mut views);
             broadcast(&views, &session, None);
-        }
-    }
+            session
+        })
+        .collect()
 }
 
 /// The connection went: a chat it alone showed is out of sight, so a device's live view may move.

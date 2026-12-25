@@ -24,7 +24,7 @@ pub(in crate::sim) fn record(
             ));
             // Started for `me` and its turn now: the recording's own record says whose it is.
             let turn = crate::sim::asks::turn(data, me);
-            let v = control::control(
+            let v = control::run(
                 data,
                 &json!({"device": d.udid, "control": "record", "value": true, "into": file,
                     "by": me, "turn": turn}),

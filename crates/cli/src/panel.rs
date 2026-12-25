@@ -23,6 +23,8 @@ struct Chat {
     /// `summary`, `plan` and `files`, in that order.
     cards: Option<Vec<String>>,
     device: bool,
+    /// An agent opened it on the device, and it hasn't closed since: it closes with its last device.
+    agent: bool,
 }
 
 const CARDS: [&str; 3] = ["summary", "plan", "files"];
@@ -157,7 +159,11 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     return Err(io::Error::other(USAGE));
                 }
             }
-            "view" if word == "device" => (chat.device, chat.open) = (true, true),
+            // An agent's: the app says `device on`.
+            "view" if word == "device" => {
+                chat.agent |= !(chat.open && chat.device);
+                (chat.device, chat.open) = (true, true);
+            }
             "view" if CARDS.contains(&word) => {
                 cards.push(word.into());
                 (chat.device, chat.open) = (false, true);
@@ -165,6 +171,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             _ => return Err(io::Error::other(USAGE)),
         }
     }
+    chat.agent &= chat.open && chat.device;
     chat.cards = Some(
         CARDS
             .iter()
@@ -185,6 +192,18 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     reply["ok"] = true.into();
     reply["owner"] = owner.into();
     Ok(reply)
+}
+
+/// Session `owner`'s Devices panel, if an agent opened it, closes, back to the files if they were
+/// on, as the app's own close does. Whether it did.
+pub(crate) fn close_agents(data: &Path, owner: &str) -> bool {
+    let chat: Chat = read(&chat_file(data, owner));
+    let files = match chat.cards().iter().any(|c| c == "files") {
+        true => "on",
+        false => "off",
+    };
+    let args = ["panel", owner, "device", "off", "open", files].map(String::from);
+    chat.agent && run(data, &args).is_ok()
 }
 
 /// A session made from Home opens as its draft was. Never stops the start.

@@ -3,22 +3,24 @@ use super::{
     LAST, NATIVE, SIZING, WATCHES, helper, holder, lag, lock, looks, push, reshared, resized,
     shared, side,
 };
+use crate::sim::warm;
 use serde_json::{Value, json};
 
 /// `{"op": "sim_input", "watch", "press" | "key" | "text" | "button" | "paused" | "keyframe"}`; `paused: true` is Take over, from this connection's view.
 pub fn input(conn: u64, req: &Value) -> Value {
     let id = req["watch"].as_str().unwrap_or("");
-    let (udid, target, stream, full, looking) = match lock(&WATCHES).get_or_insert_default().get(id)
-    {
-        Some(w) if w.conn == conn => (
-            w.udid.clone(),
-            w.target.clone(),
-            w.stream.clone(),
-            w.full.clone(),
-            looks(w),
-        ),
-        _ => return json!({"ok": false, "error": "not_watching"}),
-    };
+    let (data, udid, target, stream, full, looking) =
+        match lock(&WATCHES).get_or_insert_default().get(id) {
+            Some(w) if w.conn == conn => (
+                w.data.clone(),
+                w.udid.clone(),
+                w.target.clone(),
+                w.stream.clone(),
+                w.full.clone(),
+                looks(w),
+            ),
+            _ => return json!({"ok": false, "error": "not_watching"}),
+        };
     // A chat looking on while another chat's agent works: only its own view's size, sight and frames.
     if looking
         && ["wanted", "side", "keyframe"]
@@ -28,6 +30,9 @@ pub fn input(conn: u64, req: &Value) -> Value {
         return json!({"ok": false, "looking": true, "error": holder::LOOKING});
     }
     if let Some(paused) = req["paused"].as_bool() {
+        if paused {
+            warm::theirs(&data, &udid);
+        }
         set_paused(&udid, paused);
         return json!({"ok": true});
     }
@@ -74,6 +79,9 @@ pub fn input(conn: u64, req: &Value) -> Value {
     let two = (req["touches"].as_array().into_iter().flatten()).any(|p| p["down"] == true);
     let owners =
         req["press"]["phase"] == "down" || key || two || (b.is_object() && b["phase"] != "up");
+    if owners {
+        warm::theirs(&data, &udid);
+    }
     if owners && holder::driven(&udid) {
         pause(&udid);
     } else if req["keyframe"] != true {

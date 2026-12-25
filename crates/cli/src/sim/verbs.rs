@@ -285,6 +285,7 @@ fn verb(
         forget();
         records::unbooted(data, &d.udid);
         holder::put_down(me, &d.udid);
+        super::views::close(data, &d.udid);
         return Ok(format!("Done: {} is shut down.", d.name));
     }
     if d.android() {
@@ -309,7 +310,10 @@ fn verb(
     match (&done, w.verb) {
         (Err(_), "shutdown") => {}
         (Err(_), _) => undo(),
-        (Ok(_), "shutdown") => records::unbooted(data, &d.udid),
+        (Ok(_), "shutdown") => {
+            records::unbooted(data, &d.udid);
+            super::views::close(data, &d.udid);
+        }
         // The chat's, so its archive or delete stops what its workers used; not a read's.
         (Ok(_), v) if acts(v) => records::used(data, &chat, &d.udid),
         _ => {}
