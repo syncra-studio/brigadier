@@ -60,8 +60,9 @@ function Floating({ owner, area, active, onClose }: Props & { onClose: () => voi
     });
   }, [active, area]);
 
-  // The session's one chat moves in over its page while that's in front.
-  useLayoutEffect(() => (active && host && chat.current ? host(chat.current) : undefined), [active, host]);
+  // The session's one chat moves in over its page while that's in front, and again once it shows: a place not drawn yet
+  // can't take the keyboard the chat had.
+  useLayoutEffect(() => (active && host && chat.current ? host(chat.current) : undefined), [active, shows, host]);
 
   useEffect(() => {
     if (!wants || !shows) return;

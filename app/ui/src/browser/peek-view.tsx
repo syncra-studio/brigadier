@@ -13,6 +13,7 @@ import { HOME, driveTab, selectTab, setTabProfile, userTab } from "../shell/tab-
 import { keysOf, matches } from "../shortcuts";
 import { devOf } from "./dev";
 import { closeFind, findState } from "./find";
+import { openPageChat } from "./give";
 import { type BrowserKey, browserKey } from "./keys";
 import { type BrowserBounds, focusPage, guestOf, setPageAwake } from "./layer";
 import { onHome } from "./links";
@@ -158,6 +159,7 @@ window.addEventListener("keydown", (event) => {
   event.stopImmediatePropagation();
   if (matches(event, "peek-close")) void (event.key === "Escape" ? escape(id) : close());
   else if (matches(event, "peek-tab")) toTab();
+  else if (matches(event, "ask-page")) (toTab(), openPageChat(now.owner));
   else if (matches(event, "peek-copy")) root.querySelector<HTMLElement>("[data-peek-copy]")?.click();
   else if (matches(event, "peek-next")) step(1);
   else if (matches(event, "peek-previous")) step(-1);

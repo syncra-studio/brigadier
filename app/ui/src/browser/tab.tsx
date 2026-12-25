@@ -5,7 +5,7 @@ import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
 import { canTabBack, canTabForward, stepTabHistory, useHistory } from "../shell/history";
 import { Path, PathBar } from "../shell/path-bar";
-import { HOME, selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
+import { selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
 import { browserAddress, shownAddress } from "./address";
 import { closeFind, findInPage, findState, openFind, useBrowserFind } from "./find";
 import { followLayout } from "./follow";
@@ -482,7 +482,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
         <BrowserDeviceBar id={id} />
       </div>
       <PickLayer id={id} owner={owner} area={area} active={active} />
-      {!peek && !owner.startsWith(HOME) && <PageChat id={id} owner={owner} area={area} active={active} ready={made && ready} />}
+      {!peek && <PageChat id={id} owner={owner} area={area} active={active} ready={made && ready} />}
       <BrowserDevFrame id={id} active={active}>
         <div ref={area} data-slot="browser-page" className={cx("browser-device flex min-h-0 w-full flex-1", peek && "relative data-width:outline-1000 data-width:outline-popover")}>
           {active && made && <SavePrompt tab={id} anchor={area} />}

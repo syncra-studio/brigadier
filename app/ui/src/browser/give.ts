@@ -54,7 +54,13 @@ function tabChip(id: string, url: string): Chip {
 export const pageChats = store<ReadonlySet<string>>(new Set());
 export const pageChatFocus = store<string | null>(null);
 
+/** Home has no chat over its pages: its own comes forward, with the cursor in it. */
 export function openPageChat(session: string): void {
+  if (session.startsWith(HOME)) {
+    selectTab(HOME, CHAT);
+    // Once drawn. Home's field is the page's first, before any in its tabs.
+    return void requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-slot=tabbed-main] [data-slot=composer-field] [contenteditable]")?.focus());
+  }
   unfoldMinichat();
   pageChatFocus.set(session);
   pageChats.set(new Set(pageChats.get()).add(session));

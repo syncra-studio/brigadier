@@ -202,7 +202,7 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   for the agent to make it so in the code.
 - **Ask about the page.** ⌘E (Ctrl+E) opens the chat over the page you're on. Select words there and pick **Ask Brigadier**
   from the right-click menu to put them in your message. The agent knows which page and tab you mean, and still does when you
-  go to the Chat tab.
+  go to the Chat tab. On Home, both take you to its composer instead.
 - **Peek.** Shift+Click any link to look at it in a floating page over the app. Close it, or open it as a tab.
 - A new tab lists your pinned sites, what's running on this computer and where you were last.
 - Agents can browse in your default browser instead: **Agents browse in**, in **Settings › Browser**.
