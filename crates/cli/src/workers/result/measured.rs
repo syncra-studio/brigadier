@@ -85,6 +85,26 @@ fn lived(f: &core::fold::Fold) -> String {
     )
 }
 
+fn note_step(s: &Value, ran: &mut HashSet<String>, changed: &mut bool) {
+    match s["kind"].as_str() {
+        Some("fileChange") => *changed = true,
+        Some("tool") => {
+            let run = (s["step"] == "run")
+                .then(|| s["input"].as_str())
+                .flatten()
+                .unwrap_or("");
+            if ["brigadier browser ", "brigadier sim "]
+                .iter()
+                .any(|c| run.contains(c))
+            {
+                ran.insert(s["id"].to_string());
+            }
+            *changed |= s["step"] == "edit" || run.contains("git commit");
+        }
+        _ => {}
+    }
+}
+
 /// One line of coaching where a worker on a job that isn't the one that drives apps drove them
 /// (`calls` computer calls, its browser and simulator ones counted here) and changed nothing: that
 /// job, as its routing names it now.
@@ -120,22 +140,11 @@ fn drove(dir: &Path, spans: &[(u64, u64)], turns: &HashSet<String>, calls: usize
                 thread.items.warm(r.clone());
                 for idx in r {
                     let i = &thread.items[idx];
-                    match i["kind"].as_str() {
-                        Some("fileChange") => changed = true,
-                        Some("tool") => {
-                            let run = (i["step"] == "run")
-                                .then(|| i["input"].as_str())
-                                .flatten()
-                                .unwrap_or("");
-                            if ["brigadier browser ", "brigadier sim "]
-                                .iter()
-                                .any(|c| run.contains(c))
-                            {
-                                ran.insert(i["id"].to_string());
-                            }
-                            changed |= i["step"] == "edit" || run.contains("git commit");
+                    for s in std::iter::once(i).chain(i["log"].as_array().into_iter().flatten()) {
+                        note_step(s, &mut ran, &mut changed);
+                        if changed {
+                            break;
                         }
-                        _ => {}
                     }
                     if changed {
                         break;
@@ -153,18 +162,9 @@ fn drove(dir: &Path, spans: &[(u64, u64)], turns: &HashSet<String>, calls: usize
         changed = false;
         let _ = core::rewind::read_active(dir, |i| {
             let at = i["ts"].as_u64().unwrap_or(0);
-            if i["kind"] != "tool" || !spans.iter().any(|s| (s.0..=s.1).contains(&at)) {
-                return;
+            if i["kind"] == "tool" && spans.iter().any(|s| (s.0..=s.1).contains(&at)) {
+                note_step(i, &mut ran, &mut changed);
             }
-            let run = (i["step"] == "run").then(|| i["input"].as_str()).flatten();
-            let run = run.unwrap_or("");
-            if ["brigadier browser ", "brigadier sim "]
-                .iter()
-                .any(|c| run.contains(c))
-            {
-                ran.insert(i["id"].to_string());
-            }
-            changed |= i["step"] == "edit" || run.contains("git commit");
         });
     }
     let n = calls + ran.len();
