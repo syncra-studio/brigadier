@@ -22,11 +22,13 @@ import { limits, notices, screens } from "./demo-chat";
 import { forms } from "./demo-forms";
 import { link, useRowOf } from "./demo-daemon";
 import { setups, suggestions } from "./demo-offers";
+import { panels } from "./demo-panels";
+import { states } from "./demo-states";
 import { toasts } from "./demo-toasts";
 import { summary } from "./demo-panel";
 import type { Entry, Group } from "./demo-parts";
 
-const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms, forms, toasts];
+const GROUPS: Group[] = [asks, questions, setups, suggestions, limits, notices, screens, above, summary, confirms, forms, toasts, states, panels];
 
 // A real piece that opens a chat sets the address: the page keeps its own.
 let kept = location.hash;

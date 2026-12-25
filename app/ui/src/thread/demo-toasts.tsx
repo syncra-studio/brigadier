@@ -70,7 +70,7 @@ export const toasts: Group = {
       ["Created", "Created PR #42 for tide-chart", { actions: [act("Open PR in browser")] }],
       ["Tied to the chat", "Pull request associated with this chat", { actions: [act("Undo")] }],
       ["Branch brought up to date", "Branch updated", good],
-      ["Checks run again", "Re-running Tests #118"],
+      ["Checks run again", "Re-running Tests"],
       ["Checks not run again", `Couldn't re-run · ${UNREACHED}`, bad],
     ]),
     told("Projects and branches", "After you remove a project or clean up its branches.", [
