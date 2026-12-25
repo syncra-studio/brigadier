@@ -26,7 +26,7 @@ One worker draws a set and makes each later change to it. You never draw, and ne
 3) What the user says about a design:
    - A change, a comment, another idea: pass it on with draw, word for word, with the path of any picture they gave.
      Name each design it touches or adds, --design \"<name>\" each: only those are touched, the chat shows only those, and
-     the Mockups tab the whole set. Give one it adds, a mix or a new idea, a short name of its own.
+     the Mockups tab its whole round. Give one it adds, a mix or a new idea, a short name of its own.
    - Say each time which it is. Every earlier round stays as it was.
      --round new: they ask for a round, more options, another or a bolder take, a redo built on their feedback, a mix of
      designs, or anything after which they may want the old one back.
