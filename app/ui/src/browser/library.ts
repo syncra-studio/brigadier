@@ -14,6 +14,8 @@ let written = 0;
 const settled = store(0);
 export const libraryChanged = () => settled.set(settled.get() + 1);
 
+/** The user's own words, never read as a flag: Rust trims them. */
+const text = (words: string) => ` ${words}`;
 const ask = (profile: string, words: string[]) => run(["browser", "-", "history", ...words, "--profile", profile]);
 
 function write(profile: string, words: string[]): void {
@@ -67,7 +69,7 @@ export async function bookmarkPage(profile: string, url: string, title: string):
 
 export function renameBookmark(profile: string, url: string, title: string): void {
   mark(profile, url, { url, title: title || url });
-  write(profile, ["bookmark", url, title]);
+  write(profile, ["bookmark", url, text(title)]);
 }
 
 export function removeBookmark(profile: string, url: string): void {
@@ -90,7 +92,7 @@ export function useLibrary(profile: string, list: LibraryList, query: string) {
     let live = true;
     const later = setTimeout(
       () =>
-        read(profile, [list === "history" ? "pages" : "bookmarks", query]).then(
+        read(profile, [list === "history" ? "pages" : "bookmarks", text(query)]).then(
           (reply) => {
             if (!live) return;
             setGot({ key, list, rows: reply.items as LibraryRow[], more: reply.more === true });

@@ -136,7 +136,7 @@ export function LibraryPopover({ profile, open, onOpenChange, onClosed, anchor, 
           } else onOpenChange(next);
         }}
       >
-        <PopoverContent anchor={anchor} align="end" aria-label="Bookmarks and history" padded={false} initialFocus={search} finalFocus={() => (onClosed(), false)} data-slot="browser-library" className="flex max-h-select-room w-select flex-col">
+        <PopoverContent anchor={anchor} align="end" aria-label="Bookmarks and history" padded={false} initialFocus={search} finalFocus={() => (onClosed(), false)} className="flex max-h-select-room w-select flex-col">
           <Library
             profile={profile}
             search={search}

@@ -38,7 +38,7 @@ export function DownloadsButton({ profile, open, onOpenChange, onClosed }: Shelf
       >
         <Download />
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Downloads" padded={false} finalFocus={() => (onClosed(), false)} data-slot="browser-downloads" className="flex max-h-select-room w-select flex-col">
+      <PopoverContent align="end" aria-label="Downloads" padded={false} finalFocus={() => (onClosed(), false)} className="flex max-h-select-room w-select flex-col">
         <DownloadList profile={profile} live={live} rows={rows} error={error} />
       </PopoverContent>
     </Popover>

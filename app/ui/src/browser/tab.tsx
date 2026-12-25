@@ -48,6 +48,8 @@ const MAC = window.brigadier?.platform === "darwin";
 const URL_MAX = 8192;
 /** What isn't a dialog over the page: the toolbar's popovers and Peek's own card. */
 const OVER_PAGE = "[data-slot=popover-content], [data-above-page]";
+/** The same without Peek's card, which has its own keys. */
+const BESIDE_PAGE = "[data-slot=popover-content], [data-above-page]:not([aria-modal])";
 
 function boundsOf(element: HTMLElement): BrowserBounds {
   const rect = element.getBoundingClientRect();
@@ -330,7 +332,9 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     // Ahead of the app's own ⌘D, which pins the chat, and of a field's Ctrl+H.
     const onShelfKey = (event: KeyboardEvent) => {
       const key = browserKey(event, MAC);
-      if ((key !== "bookmark" && key !== "library") || blocked("[data-slot=popover-content]") || !onBrowserKey(key)) return;
+      if (key !== "bookmark" && key !== "library") return;
+      // The address field's own suggestions are no dialog: they close as the keyboard leaves it.
+      if ((event.target !== field.current && blocked(BESIDE_PAGE)) || !onBrowserKey(key)) return;
       event.preventDefault();
       event.stopPropagation();
     };
