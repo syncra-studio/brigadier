@@ -2,7 +2,7 @@ import { render } from "pele";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Modal, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Modal, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -128,7 +128,7 @@ function Picture({ ast, width, height, onDrawn }: { ast: JsxAST; width: number; 
   const size = { width: Math.ceil(width * fit), height: Math.ceil(height * fit) };
   const [x, y, w, h] = String(ast.props.viewBox ?? `0 0 ${width} ${height}`).split(/[\s,]+/);
   return (
-    <View style={st.unseen} pointerEvents="none" accessibilityElementsHidden onLayout={() => svg.current?.toDataURL(onDrawn, size)}>
+    <View style={st.unseen} pointerEvents="none" onLayout={() => svg.current?.toDataURL(onDrawn, size)}>
       <Svg ref={svg} {...ast.props} style={undefined} {...size}>
         <Rect x={x} y={y} width={w} height={h} fill={color.codeCard} />
         {ast.children}
@@ -159,7 +159,6 @@ function Enlarged({ ast, width, height, code, onClose }: { ast: JsxAST | null; w
     clearTimeout(timer.current);
     haptic.success();
     setCopied(true);
-    AccessibilityInfo.announceForAccessibility(copyWords(true));
     timer.current = setTimeout(() => setCopied(false), 3000);
   };
   const scale = useSharedValue(1);

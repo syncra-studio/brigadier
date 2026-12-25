@@ -84,7 +84,7 @@ export function Shimmer({ style, children, label }: { style?: StyleProp<TextStyl
     <View style={sh.box} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <Text numberOfLines={1} accessibilityLabel={label} style={style}>{children}</Text>
       {sweeps ? (
-        <MaskedView pointerEvents="none" accessibilityElementsHidden style={StyleSheet.absoluteFill} maskElement={<Text numberOfLines={1} style={style}><Text style={sh.mask}>{children}</Text></Text>}>
+        <MaskedView pointerEvents="none" style={StyleSheet.absoluteFill} maskElement={<Text numberOfLines={1} style={style}><Text style={sh.mask}>{children}</Text></Text>}>
           <Reanimated.View style={[sh.band, band]} />
         </MaskedView>
       ) : null}

@@ -6,7 +6,7 @@ import { color, fontWeight, space } from "../../theme";
 import { Live, s } from "./parts";
 
 export function AppRow({ item }: { item: AppCard }) {
-  if (item.failed) return <Text accessibilityLiveRegion="polite" style={s.row}>{A.failed(item.title)}</Text>;
+  if (item.failed) return <Text style={s.row}>{A.failed(item.title)}</Text>;
   if (!item.shown) return <Live>{A.opening(item.title)}</Live>;
   return (
     <View style={a.box}>

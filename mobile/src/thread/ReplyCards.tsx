@@ -4,7 +4,6 @@ import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, type TextStyle, View } from "react-native";
 import { type Message, peek, wroteWords } from "../../../app/shared/markdown";
 import { copyWords } from "../../../app/shared/code";
-import { DRAW_WORDS as D } from "../../../app/shared/draw";
 import { draftNote, NOTE_WORDS } from "../../../app/shared/notes";
 import { failure } from "../../../app/shared/session/run";
 import { CopyButton, ToggleIconButton } from "../Button";
@@ -45,7 +44,7 @@ export function Draft({ icon, title, text: words, live = false, children }: { ic
   const [open, setOpen] = useState(false);
   return (
     <View style={st.frame}>
-      <Pressable accessibilityRole="button" accessibilityHint={D.large} onPress={() => setOpen(true)} style={st.row}>
+      <Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={st.row}>
         {icon}
         <Text style={st.title} numberOfLines={1}>{title}</Text>
         <Text style={st.peek} numberOfLines={1}>{peek(words)}</Text>

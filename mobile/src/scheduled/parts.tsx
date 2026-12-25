@@ -55,7 +55,7 @@ export const Failed = ({ error, action, onAction }: { error: string; action: str
   </View>
 );
 
-/** A row with its own button beside it, each its own to VoiceOver. */
+/** A row with its own button beside it. */
 export const Beside = ({ children, end }: { children: ReactNode; end: ReactNode }) => (
   <View style={s.beside}>
     <View style={{ flex: 1 }}>{children}</View>

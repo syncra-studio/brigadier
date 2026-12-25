@@ -79,7 +79,7 @@ function RecorderWave({ recorder, active, onLimit }: { recorder: AudioRecorder; 
     if (state.durationMillis >= VOICE_LIMIT_MS) limitRef.current();
   }, [active, state.durationMillis]);
   return (
-    <View style={st.wave} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View style={st.wave}>
       {levels.map((level, i) => (
         <View key={i} style={[st.bar, { height: 2 + Math.round(level * 18), opacity: Math.min(1, 0.3 + (i / levels.length) * 2) }]} />
       ))}
@@ -103,7 +103,7 @@ function NativeSpeechView() {
     );
   }
   return (
-    <View style={st.wave} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View style={st.wave}>
       {levels.map((lv, i) => (
         <View key={i} style={[st.bar, { height: 2 + Math.round(lv * 18), opacity: Math.min(1, 0.3 + (i / levels.length) * 2) }]} />
       ))}
