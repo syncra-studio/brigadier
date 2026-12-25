@@ -173,6 +173,11 @@ pub(crate) fn answered(
                 )
             }
         }
+        // A lookup in the user's browser, or a profile of theirs (user_data.rs).
+        true if card.tab.is_empty() => format!(
+            "[decision] {who} said yes: {} Make the same browser call again now; the yes holds for this session.",
+            card.question
+        ),
         true => format!(
             "[decision] {who} said yes: {} Make the same browser call on {} again now; the yes holds on that page, for {}.",
             card.question,

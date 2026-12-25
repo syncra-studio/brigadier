@@ -1,7 +1,7 @@
 import { setBrowserHandler } from "../daemon";
 import { run } from "../onboarding/api";
 import { newId } from "../session/store";
-import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, userTab } from "../shell/tab-store";
+import { closeTab, driveTab, selectTab, setTabProfile, setTabUrl, type Tab, tabsOf, tabsRead, userTab } from "../shell/tab-store";
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
@@ -191,14 +191,17 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     if (op.named) return perform({ op: { ...op, op: "navigate", tab: op.tab }, owner, driver, label });
     const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id)) : undefined;
     if (pausedMine) return { result: "paused", tab: pausedMine.id };
+    // `profile` (hub/user_data.rs), the user's yes behind it: only a tab already on that profile is gone on in.
+    const onIt = (tab: Tab) => typeof op.profile !== "string" || tab.profile === op.profile;
     // `anew` (hub.rs): only its own tab, loaded again, or a new one. A worker never takes another worker's tab; the lead may.
-    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && (tab.driver === driver || driver === owner) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
-    const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
+    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && (tab.driver === driver || driver === owner) && sameAddress(tab.target, op.url) && !isPaused(tab.id) && onIt(tab));
+    const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id) && onIt(tab));
     const current = there || op.new || wantSub ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? mine.at(-1);
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
     const tab = there?.id ?? `t-${newId()}`, fresh = !there || !browserPage(tab);
     cancelTabCleanup(tab);
     driveTab(owner, tab, op.url, driver);
+    if (!there && typeof op.profile === "string") setTabProfile(owner, tab, op.profile);
     agentDoing(tab, DOING.open);
     try {
       const partition = typeof op.subprofile === "string" ? op.subprofile : undefined;

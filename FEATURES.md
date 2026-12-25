@@ -188,6 +188,10 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - **Seamless user ↔ agent handoffs.** One-click **Give to Brigadier**, **Take over** whenever you like
   and **Done, hand it back** (with an optional note), a browser activity rail above the composer, and
   silent in-place handoff lines in the thread.
+- **Agents find what you had open.** Ask for "that article I read yesterday" and an agent looks it up in your history,
+  bookmarks or the tabs of your other sessions, or opens a page in the profile you name. It gets at most 20
+  titles and addresses a time, with sign-in codes hidden. In Ask access you're asked first; another profile asks in
+  Auto too.
 - Agents read a page as text with every control named, so they rarely need a screenshot.
 - Fast: each action waits for the page's own activity to settle, not a fixed time. A click that loads
   nothing takes about a quarter of a second; one that loads a page or starts requests waits for them.

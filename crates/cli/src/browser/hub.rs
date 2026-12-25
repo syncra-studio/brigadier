@@ -14,7 +14,9 @@ mod handoff;
 mod keys;
 mod parse;
 mod secrets;
+mod shown;
 mod text;
+mod user_data;
 
 use crate::agent::refuse;
 use brigadier_core as core;
@@ -262,8 +264,9 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     };
     let owner = owner(data, me);
     let level = spec.level.as_deref().unwrap_or("ask");
-    if let Some(reply) =
-        secrets::handle(data, me, level, &w, here).or_else(|| audit::handle(data, me, &w, here))
+    if let Some(reply) = (secrets::handle(data, me, level, &w, here))
+        .or_else(|| audit::handle(data, me, &w, here))
+        .or_else(|| user_data::handle(data, me, &owner, level, &w, here))
     {
         lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
         return reply;
@@ -274,15 +277,10 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     };
     // The app's renderer gates sign-ins and secrets by the driver's level.
     op["level"] = level.into();
-    if w.action == "open"
-        && let Some(sp) = w.values.get("--subprofile").copied()
-    {
-        match secrets::subprofile_partition(sp) {
-            Ok(partition) => op["subprofile"] = partition.into(),
-            Err(e) => return e,
-        }
-    }
     if w.action == "open" {
+        if let Err(no) = user_data::open(data, me, &owner, level, &w, &mut op, here) {
+            return no;
+        }
         // The agent that tries a night's result never goes on in a page another left open.
         op["anew"] = crate::overnight::tries(data, me).into();
     }

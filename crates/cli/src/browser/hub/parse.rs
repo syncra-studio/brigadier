@@ -12,7 +12,7 @@ pub(super) struct Words<'a> {
     pub(super) flags: HashSet<&'a str>,
 }
 
-const VALUES: [&str; 19] = [
+const VALUES: [&str; 20] = [
     "--tab",
     "--go",
     "--since",
@@ -29,13 +29,14 @@ const VALUES: [&str; 19] = [
     "--origin",
     "--label",
     "--subprofile",
+    "--profile",
     "--viewports",
     "--settle",
     "--timeout",
 ];
 
 // Every tab stays after the turn now; --keep is still taken, as briefs and scripts pass it [D901].
-const FLAGS: [&str; 8] = [
+const FLAGS: [&str; 9] = [
     "--keep",
     "--new",
     "--dev-url",
@@ -44,6 +45,7 @@ const FLAGS: [&str; 8] = [
     "--help",
     "--confirm",
     "--full",
+    "--all",
 ];
 
 pub(super) fn words(args: &[String]) -> Result<Words<'_>, Value> {
