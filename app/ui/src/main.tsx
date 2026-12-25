@@ -276,7 +276,8 @@ function Shell({ hash, active, children }: { hash: string; active: string | null
         // All spaces has it already: it stays in its own.
         if (!project || shownSpace() === ALL_SPACES) return;
         const at = activeSpace();
-        if (landing.get()?.id === id) void keepDraft().then((kept) => kept && putProject(project, at));
+        // One still being added is put there by its add, once Rust has it.
+        if (landing.get()?.id === id) void (project.pending || keepDraft().then((kept) => kept && putProject(project, at)));
         else setSpaceHere(seen.ofProject(project));
       }),
     [projects, seen],

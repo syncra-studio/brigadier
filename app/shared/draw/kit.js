@@ -79,10 +79,10 @@
   };
 
   const text = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
-  /** An element's own words, without the control, hint and error in it. */
+  /** An element's own words, without the control, hint, tag and error in it. */
   const words = (node) => {
     const copy = node?.cloneNode(true);
-    copy?.querySelectorAll("input, select, textarea, output, button, small, .error").forEach((each) => each.remove());
+    copy?.querySelectorAll("input, select, textarea, output, button, small, .tag, .error").forEach((each) => each.remove());
     return (text(copy) || text(node)).replace(/\s*(\*|:)$/, "");
   };
   /** The label around or for a control. Around an output too, the browser may give it to that instead. */
