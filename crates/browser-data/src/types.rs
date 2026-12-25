@@ -388,6 +388,9 @@ pub enum Error {
     /// other app can open (Windows `v20`).
     #[error("none of its cookies could be decrypted")]
     Undecryptable(Box<Cookies>),
+    /// Firefox's saved passwords are locked with a primary password the user set.
+    #[error("the saved passwords are locked with a primary password")]
+    PrimaryPassword,
     /// The file is not in the shape this crate understands.
     #[error("unexpected format: {0}")]
     Format(String),
