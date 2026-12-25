@@ -1,5 +1,5 @@
 // What shows over a tab an agent drives: its cursor named by what it does, the take-over shield and its glow, and the
-// slot at the page's top for the pill that says who works here, with Stop and Take over (toolbar-parts.tsx's
+// slot at the page's bottom, clear of a site's own header and menus, for the pill that says who works here, with Stop and Take over (toolbar-parts.tsx's
 // AgentPill), as Claude in Chrome's [D894 D902]. Drawn in the app, never in the page: the page
 // can't see it, and a picture of the page doesn't have it.
 //
@@ -54,7 +54,7 @@ export const useAgentHoldsAny = (ids: readonly string[]): boolean => useSyncExte
 export const agentShields = (id: string): boolean => overlays.get(id)?.shielded === true;
 /** How many times the user's click or key on tab `id`'s page asked for Take over: each one focuses it. */
 export const useAgentLit = (id: string): number => useSyncExternalStore(subscribe, () => lit.get(id) ?? 0);
-/** Where tab `id`'s pill goes while an agent holds it: a slot at its page's top, in the app; null when no one holds it. */
+/** Where tab `id`'s pill goes while an agent holds it: a slot at its page's bottom, in the app; null when no one holds it. */
 export const useAgentPillSlot = (id: string): HTMLDivElement | null => useSyncExternalStore(subscribe, () => overlays.get(id)?.pill ?? null);
 /** What the agent does in tab `id` now ("Clicking"), while it holds it; null once it rests between its steps. */
 export const useAgentDoing = (id: string): string | null => useSyncExternalStore(subscribe, () => (held.has(id) ? (doings.get(id) ?? null) : null));
@@ -74,7 +74,7 @@ export function agentDoing(id: string, action: string | null): void {
   const overlay = overlays.get(id);
   if (overlay) {
     const cursor = cursorOf(id, overlay, action);
-    if (!overlay.at && overlay.placed) at(cursor, (overlay.at = { x: 24, y: overlay.placed.height - 48 }));
+    if (!overlay.at && overlay.placed) moveTo(overlay, cursor, { x: 24, y: overlay.placed.height - 48 });
   }
   if (!same) changed();
 }
@@ -104,6 +104,17 @@ export function installAgentOverlays(): void {
 function at(element: HTMLElement, { x, y }: { x: number; y: number }): void {
   element.dataset.x = String(x);
   element.dataset.y = String(y);
+}
+
+/** Room the cursor's longest name takes to its right, and the name below it (theme.css's .brigadier-agent-name). */
+const NAME_ROOM = { width: 200, height: 36 };
+
+/** The cursor stands at `to`, its name on the side of it the page has room for. */
+function moveTo(overlay: Overlay, cursor: HTMLElement, to: { x: number; y: number }): void {
+  overlay.at = to;
+  at(cursor, to);
+  cursor.toggleAttribute("data-flip", overlay.placed !== null && to.x > overlay.placed.width - NAME_ROOM.width && to.x > overlay.placed.width / 2);
+  cursor.toggleAttribute("data-up", overlay.placed !== null && to.y > overlay.placed.height - NAME_ROOM.height);
 }
 
 const setData = (el: HTMLElement, key: string, value: string) => {
@@ -146,9 +157,9 @@ export function raiseShield(id: string, page: HTMLElement, bounds: BrowserBounds
     overlay = { frame, pill, cursor: null, name: null, at: null, placed: bounds, shielded: false, onUsed, onWheel, onStop };
     overlays.set(id, overlay);
     const own = overlay;
-    // The user's click or key on the page doesn't reach it: pulses and focuses the pill's Take over button.
+    // The user's click or key on the page doesn't reach it: pulses and focuses the pill's Take over button. A shortcut is the app's.
     const take = (event: Event) => {
-      if (!own.shielded || pill.contains(event.target as Node)) return;
+      if (!own.shielded || pill.contains(event.target as Node) || (event instanceof KeyboardEvent && (event.metaKey || event.ctrlKey))) return;
       event.preventDefault();
       event.stopPropagation();
       lit.set(id, (lit.get(id) ?? 0) + 1);
@@ -241,11 +252,11 @@ export async function glideTo(id: string, label: string, to: { x: number; y: num
   if (!overlay) return;
   const cursor = cursorOf(id, overlay, doings.get(id) ?? label);
   const from = overlay.at ?? { x: (overlay.placed?.width ?? 0) / 2, y: (overlay.placed?.height ?? 0) * 0.15 };
-  overlay.at = to;
-  at(cursor, to);
-  if (!overlay.placed || document.hidden || stillMotion()) return;
+  const still = !overlay.placed || document.hidden || stillMotion();
   // Keeping the guest awake can also keep its host's document visible while the window is hidden.
-  const visible = await window.brigadierShell.agent({ call: "windowVisible" }).catch(() => false);
+  const visible = !still && await window.brigadierShell.agent({ call: "windowVisible" }).catch(() => false);
+  // Moved only as the glide begins, or it shows at its end for a frame first.
+  moveTo(overlay, cursor, to);
   if (!visible || !overlay.placed || !cursor.isConnected) return;
   // The same feel as the archive's agent_cursor: quick for a near control, unhurried across the page.
   const ms = Math.min(300, 120 + Math.hypot(to.x - from.x, to.y - from.y) * 0.3);

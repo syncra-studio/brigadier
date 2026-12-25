@@ -7,7 +7,8 @@ import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
 import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, installAgentTabCleanup, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
 import { devOf } from "./dev";
-import { loaded, settled, shownPage, START_MS, typing, wait } from "./agent-load";
+import { loaded, settled, shownPage, START_MS, wait } from "./agent-load";
+import { typing, writing } from "./focus-guard";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { endPasskeys } from "./passkeys";
@@ -232,10 +233,11 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const opened = isWindow(op.tab) ? op.tab as string : null;
   if (opened && !windowOf(opened)) return failed(`The window ${opened} closed. Its tab is ${tab.id}.`);
   if (opened && TABS_ONLY.has(op.op)) return failed(`\`${op.op}\` works on a tab, not on a window its page opened: ${opened} is one, of ${tab.id}.`);
-  // Showing never moves the window or the session: only which tab the session has in front.
+  // Showing never moves the window or the session: only which tab the session has in front, once the user isn't typing.
   if (op.op === "show") {
-    selectTab(owner, tab.id);
-    return { result: "shown", tab: tab.id };
+    const behind = writing() && tabsOf(owner).active !== tab.id;
+    if (!behind) selectTab(owner, tab.id);
+    return { result: "shown", tab: tab.id, behind };
   }
   if (op.op === "close") {
     const stop = askedOf(tab.id);
@@ -433,7 +435,8 @@ async function page(tab: string, owner: string, driver: string): Promise<Result>
   // A tab no one has on screen follows its page here, so it opens there again after a restart (8192: tabs.rs's URL_MAX).
   if (/^https?:/i.test(read.url) && read.url.length <= 8192 && browserTabs(owner).some((each) => each.id === tab && each.target !== read.url)) setTabUrl(owner, tab, read.url);
   const shown = shownPage(tab);
-  const note = vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
+  const taken = driverOf(tabOf(tab))?.driver === driver && isPaused(tabOf(tab));
+  const note = taken ? "The user took this tab over: what you asked is done, and your next call on it waits until they hand it back." : vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
   return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text }, user: false };
 }
 

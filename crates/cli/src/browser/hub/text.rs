@@ -271,6 +271,9 @@ pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, result: Value)
             }
             text
         }
+        "shown" if result["behind"] == true => {
+            format!("{tab} stays behind: the user is typing. It's in their tabs.")
+        }
         "shown" => format!("{tab} is in front now."),
         "asked" => format!(
             "Asked: {tab} is in front of the user with your words, and theirs until they press Done, hand it back. End your turn or go on with something else: your next call on {tab} waits for Done, and if none waits, Done comes to you as a message. Don't ask anyone to tell you they're done: Done is that, and after it go on in {tab}, as the user left it."

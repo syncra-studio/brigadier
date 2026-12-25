@@ -22,6 +22,8 @@ export type PendingApproval = {
   input?: string;
   /** Prose: a plan, a message to another session, a browser step's details, an action's details. */
   body?: string;
+  /** The browser tab, or a window of it, a browser step is on. */
+  tab?: string;
   /** A message's target session. */
   to?: string;
   /** What "Allow for this session" covers: a command prefix, a folder, a host. */

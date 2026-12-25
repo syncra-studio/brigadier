@@ -4355,7 +4355,9 @@
 /* Floating glass control pill while an agent drives the tab: matches the redesign's unified glass material and group accent. */
 .brigadier-agent-pill {
   position: absolute;
-  top: 10px;
+  /* Over the cursor and its press. */
+  z-index: 1;
+  bottom: 16px;
   left: 50%;
   translate: -50% 0;
   max-width: calc(100% - 24px);
@@ -4431,6 +4433,7 @@
 }
 /* A menu of the app is open or a drag crosses the page: the click is the app's, as it is over a page. */
 #brigadier-tab-layer[data-locked] ~ #brigadier-agent-layer .brigadier-agent-frame,
+#brigadier-tab-layer[data-locked] ~ #brigadier-agent-layer .brigadier-agent-pill,
 #brigadier-tab-layer[data-locked] ~ #brigadier-agent-layer [data-slot="browser-pick-layer"] {
   pointer-events: none;
 }
@@ -4449,6 +4452,17 @@
     stroke: #fff;
     stroke-width: 1.4;
     stroke-linejoin: round;
+  }
+  /* Near the page's right edge its name goes to its left, the arrow (20px) staying on its point; near the bottom, beside it. */
+  &[data-flip] {
+    translate: calc(20px - 100%) 0;
+    flex-direction: row-reverse;
+    & .brigadier-agent-name {
+      margin-inline: 0 -3px;
+    }
+  }
+  &[data-up] .brigadier-agent-name {
+    margin-top: -14px;
   }
 }
 /* A device's driver in its chat's project hue (sidebar/row.tsx TAGS, in order): its cursor's name. */
@@ -4610,10 +4624,13 @@
   width: var(--spacing-icon-sm);
   height: var(--spacing-icon-sm);
 }
-/* An agent holds the tab: its orange cursor stands for the favicon, as Claude in Chrome's [D894]. */
-.browser-tab-icon[data-agent] svg {
-  width: 100%;
-  height: 100%;
+/* An agent holds the tab: its small orange cursor on the icon's corner, the site's own icon staying. */
+.browser-tab-agent {
+  position: absolute;
+  inset: 50% 50% -2px -2px;
+  stroke: var(--color-background);
+  stroke-width: 2;
+  paint-order: stroke;
   /* In its group's colour, the agent's own [mockup-rebuild D17]. */
   fill: var(--group, var(--color-group-orange));
 }

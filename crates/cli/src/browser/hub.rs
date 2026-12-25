@@ -10,7 +10,7 @@ mod audit;
 mod cards;
 pub(crate) mod context;
 mod flight;
-mod handoff;
+pub(crate) mod handoff;
 mod keys;
 mod parse;
 mod secrets;

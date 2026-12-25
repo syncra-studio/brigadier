@@ -431,7 +431,7 @@ pub(super) fn ask(
     }
     let id = format!("browser-{}", &core::adapters::uuid()[..8]);
     let grant = site.map(|s| json!({"scope": "site", "pattern": s}));
-    let request = json!({"id": id, "action": "browser", "outlives": true, "reason": question, "body": details(op, sensitive, what, url), "grant": grant});
+    let request = json!({"id": id, "action": "browser", "outlives": true, "reason": question, "body": details(op, sensitive, what, url), "grant": grant, "tab": asked["tab"]});
     let (to, answer) = mpsc::channel();
     lock(&CARDS).insert(
         id.clone(),
