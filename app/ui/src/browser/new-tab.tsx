@@ -9,7 +9,7 @@ import { StateDot } from "../components/state-dot";
 import { showToast } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useRow } from "../daemon";
-import { ArrowUpRight, Globe, Pin, Plus, Unpin } from "../icons";
+import { ArrowUpRight, Globe, Plus, Unpin } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { HOME, type Tab } from "../shell/tab-store";
 import { webAddress } from "./address";
@@ -21,9 +21,9 @@ import { SiteIcon } from "./site-icon";
 export type PinnedSite = { url: string; title: string; icon?: string };
 export type RecentSite = { url: string; title: string; at: number; icon?: string };
 export type BookmarkSite = { url: string; title: string; folder: string };
-export type TopData = { pins: PinnedSite[]; frequent: PinnedSite[]; recent: RecentSite[]; bookmarks: BookmarkSite[] };
+export type TopData = { pins: PinnedSite[]; recent: RecentSite[]; bookmarks: BookmarkSite[] };
 
-const EMPTY_TOP: TopData = { pins: [], frequent: [], recent: [], bookmarks: [] };
+const EMPTY_TOP: TopData = { pins: [], recent: [], bookmarks: [] };
 /** Instant first-paint cache per profile so opening a new tab never flashes empty. */
 const topCache = new Map<string, TopData>();
 /** Pinned sites whose own icon was already asked for this run, per profile and host, so one with none isn't asked again. */
@@ -82,7 +82,6 @@ export function useBrowserNewTab(owner: string, tab: Tab, active: boolean) {
           if (!live || !reply?.ok) return;
           const next: TopData = {
             pins: Array.isArray(reply.pins) ? (reply.pins as PinnedSite[]) : [],
-            frequent: Array.isArray(reply.frequent) ? (reply.frequent as PinnedSite[]) : [],
             recent: Array.isArray(reply.recent) ? (reply.recent as RecentSite[]) : [],
             bookmarks: Array.isArray(reply.bookmarks) ? (reply.bookmarks as BookmarkSite[]) : [],
           };
@@ -221,24 +220,22 @@ export function LocalServers({ owner, active, onOpen }: { owner: string; active:
   );
 }
 
-/** One site's shortcut: its mark with its name under it, its address in the tip, pinned or unpinned from its menu. */
+/** One pinned site's shortcut: its mark with its name under it, its address in the tip, unpinned from its menu. */
 function SiteSquare({
   site,
   onOpen,
-  onPin,
   onUnpin,
 }: {
   site: PinnedSite;
   onOpen: (url: string) => void;
-  onPin?: (url: string, title: string) => void;
-  onUnpin?: (url: string) => void;
+  onUnpin: (url: string) => void;
 }) {
   const host = hostOf(site.url);
   const label = shortLabel(site.title, host);
   const { letter, bg } = monogramOf(host, label);
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<div data-slot="new-tab-pin" data-pinned={onUnpin ? "" : undefined} />}>
+      <ContextMenuTrigger render={<div data-slot="new-tab-pin" data-pinned />}>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -269,18 +266,10 @@ function SiteSquare({
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={() => onOpen(site.url)}>Open</ContextMenuItem>
-        {onPin && (
-          <ContextMenuItem onClick={() => onPin(site.url, label)}>
-            <Pin aria-hidden />
-            Pin site
-          </ContextMenuItem>
-        )}
-        {onUnpin && (
-          <ContextMenuItem onClick={() => onUnpin(site.url)}>
-            <Unpin aria-hidden />
-            Unpin site
-          </ContextMenuItem>
-        )}
+        <ContextMenuItem onClick={() => onUnpin(site.url)}>
+          <Unpin aria-hidden />
+          Unpin site
+        </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -430,46 +419,5 @@ export function BrowserPins({
       )}
       <AddPinTile suggestions={suggestions} pinnedUrls={pinnedUrls} onPin={onPin} />
     </section>
-  );
-}
-
-/** Under the pins: the sites used most that aren't pinned, then the pages last opened. */
-export function BrowserVisited({ data, onOpen, onPin }: { data: TopData; onOpen: (url: string) => void; onPin: (url: string, title: string) => void }) {
-  // One pinned just now goes from here at once.
-  const pinned = new Set(data.pins.map((pin) => siteOf(pin.url)));
-  const frequent = data.frequent.filter((site) => !pinned.has(siteOf(site.url)));
-  return (
-    <>
-      {frequent.length > 0 && (
-        <section aria-label="Most visited" className="flex flex-col gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">Most visited</h2>
-          <div className="flex flex-wrap justify-center gap-2">
-            {frequent.map((site) => (
-              <SiteSquare key={site.url} site={site} onOpen={onOpen} onPin={onPin} />
-            ))}
-          </div>
-        </section>
-      )}
-      {data.recent.length > 0 && (
-        <section aria-label="Recent" className="flex flex-col gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">Recent</h2>
-          <div className="grid grid-cols-1 gap-x-2 @new-tab:grid-cols-2">
-            {data.recent.map((page) => (
-              <button
-                key={page.url}
-                type="button"
-                title={page.url}
-                onClick={() => onOpen(page.url)}
-                className="flex h-browser-menu-item min-w-0 cursor-pointer items-center gap-2 rounded-menu-item px-2 text-start text-foreground transition-colors hover:bg-fill focus-visible:focus-ring"
-              >
-                <SiteIcon src={page.icon} className="size-icon-md" fallback={<Globe aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />} />
-                <span className="min-w-0 truncate">{page.title || hostOf(page.url)}</span>
-                {page.title && <span className="max-w-1/2 shrink-0 truncate text-xs text-muted-foreground">{hostOf(page.url)}</span>}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-    </>
   );
 }

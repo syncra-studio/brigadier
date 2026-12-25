@@ -76,11 +76,11 @@ export type PeekParts = {
   onLeave: () => void;
 };
 
-type BrowserTabProps = { owner: string; tab: Tab; active: boolean; children?: ReactNode | ((address: ReactNode) => ReactNode); onNavigate?: (url: string) => void; peek?: PeekParts };
+type BrowserTabProps = { owner: string; tab: Tab; active: boolean; children?: ReactNode; onNavigate?: (url: string) => void; peek?: PeekParts };
 
 /**
  * `children` show until a page is made, and in Peek over its area; `onNavigate` takes the first address instead (the New
- * tab, which becomes a page). As a function, `children` place the address field themselves, and the toolbar has none.
+ * tab, which becomes a page).
  */
 export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: BrowserTabProps) {
   const id = tab.id;
@@ -377,8 +377,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     // An address already open keeps its tab as it is.
     if (tabsOf(owner).tabs.some((each) => each.id === opened)) setTabProfile(owner, opened, shelfProfile!);
   };
-  const addressField = <AddressField owner={owner} tab={tab} url={url} coming={coming} active={active} field={field} open={openField} onGo={goTo} onNewTab={Boolean(onNavigate)} peek={peek} />;
-  const placed = typeof children === "function";
   return (
     <div data-pane="browser" data-page={made || undefined} data-active={active || undefined} className="flex min-h-0 flex-1 flex-col">
       {/* In Peek nothing lies behind these but its blurred backdrop, and clicks go through where nothing takes them. */}
@@ -421,7 +419,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
             </>
           }
         >
-          {!placed && addressField}
+          <AddressField owner={owner} tab={tab} url={url} coming={coming} active={active} field={field} open={openField} onGo={goTo} onNewTab={Boolean(onNavigate)} peek={peek} />
         </PathBar>
         {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
         {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}
@@ -438,8 +436,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
           {active && ready && finding && <FindBar id={id} input={findInput} anchor={area} inside={Boolean(peek)} onClose={hideFind} />}
           {active && made && <SavePrompt tab={id} anchor={area} />}
           {active && made && <PasskeyPrompt tab={id} anchor={area} />}
-          {peek && !placed && children}
-          {!peek && !made && (placed ? children(addressField) : (children ?? <StartBrowsing />))}
+          {peek && children}
+          {!peek && !made && (children ?? <StartBrowsing />)}
         </div>
       </BrowserDevFrame>
     </div>

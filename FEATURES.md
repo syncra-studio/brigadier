@@ -229,7 +229,7 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - **Peek.** Shift+Click any link to look at it in a floating page over the app. Close it, or open it as a tab.
 - **Two letters and Enter.** The address box completes the sites you know as you type, finds pins, bookmarks, history and
   open tabs by any words in their name or address, and can put what you typed in the chat instead.
-- A new tab has the address box, your pinned sites, what's running on this computer, and the sites you visit most and last.
+- A new tab lists your pinned sites and what's running on this computer.
 - **Downloads.** A button in the toolbar shows what is downloading and what came down. Cancel one, open it, show it in Finder
   or take it off the list.
 - **Bookmarks and history.** ⌘D (Ctrl+D) or the star saves the page, and names or removes its bookmark. ⌘Y (Ctrl+H) searches

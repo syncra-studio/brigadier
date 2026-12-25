@@ -334,29 +334,16 @@ fn read_pins(store: &Store) -> io::Result<Vec<Value>> {
     Ok(pins)
 }
 
-/// Pinned sites, the most used other sites, the recent pages and the newest bookmarks, for the New tab page.
+/// Pinned sites, the recent pages and the newest bookmarks, for the New tab page.
 fn top(store: &Store) -> io::Result<Value> {
     let pins = read_pins(store)?;
-    let pinned: HashSet<String> = pins
-        .iter()
-        .filter_map(|pin| pin["url"].as_str().map(host_of))
-        .collect();
     let mut pages = pages(store)?;
-    let mut frequent: Vec<Value> = sites(&pages)
-        .iter()
-        .filter(|site| !pinned.contains(&host_of(&site.url)))
-        .take(8)
-        .map(page_json)
-        .collect();
-    with_icons(store, &mut frequent);
     pages.sort_by_key(|page| std::cmp::Reverse(page.at));
     let mut recent: Vec<Value> = pages.iter().take(10).map(page_json).collect();
     with_icons(store, &mut recent);
     let mut bookmarks = read_bookmarks(store)?;
     bookmarks.truncate(12);
-    Ok(
-        json!({"ok": true, "pins": pins, "frequent": frequent, "recent": recent, "bookmarks": bookmarks}),
-    )
+    Ok(json!({"ok": true, "pins": pins, "recent": recent, "bookmarks": bookmarks}))
 }
 
 /// `history suggest <query> | sites | top | pin <url> [title] | unpin <url> | record <url> [title] | icon <url> <png data: URL> | stats | clear`,

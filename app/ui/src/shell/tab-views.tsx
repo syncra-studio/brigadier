@@ -12,7 +12,7 @@ import { BoardSession } from "../mockup/board";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
 import { useSteadyRow } from "../daemon";
-import { BrowserPins, BrowserVisited, LocalServers, useBrowserNewTab } from "../browser/new-tab";
+import { BrowserPins, LocalServers, useBrowserNewTab } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
@@ -32,19 +32,17 @@ import { CHAT, HOME, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "
 for (const key of Object.keys(localStorage)) if (key.startsWith("pullRequests.account.")) localStorage.removeItem(key);
 
 /**
- * The New tab, under the browser's toolbar: one calm centred column with the address field, which has the keyboard, the
- * pinned sites' shortcuts, the session's live local servers, then the sites used most and last [D361, D388, D508].
+ * The New tab, under the browser's toolbar, whose address field has the keyboard and suggests the recent sites: one calm
+ * centred column with the pinned sites' shortcuts, then the session's live local servers [D361, D388, D508].
  */
-function NewTab({ owner, tab, active, address }: { owner: string; tab: Tab; active: boolean; address: ReactNode }) {
+function NewTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const openUrl = (url: string) => replaceTab(owner, tab.id, "browser", url);
   const { data, pinSite, unpinSite } = useBrowserNewTab(owner, tab, active);
   return (
     <div data-slot="new-tab-page" className="@container w-full min-w-0 overflow-y-auto px-5 text-label text-foreground">
       <div className="mx-auto flex w-full max-w-reading flex-col gap-8 pt-12 pb-10 @new-tab:pt-20">
-        <div className="flex justify-center">{address}</div>
         <BrowserPins data={data} onOpen={openUrl} onPin={pinSite} onUnpin={unpinSite} />
         <LocalServers owner={owner} active={active} onOpen={openUrl} />
-        <BrowserVisited data={data} onOpen={openUrl} onPin={pinSite} />
       </div>
     </div>
   );
@@ -201,7 +199,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
                 ) : (
                   // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                   <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>
-                    {(address) => <NewTab owner={owner} tab={tab} active={tab.id === active} address={address} />}
+                    <NewTab owner={owner} tab={tab} active={tab.id === active} />
                   </BrowserTab>
                 )}
                 </Suspense>
