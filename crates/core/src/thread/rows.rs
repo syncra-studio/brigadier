@@ -476,6 +476,7 @@ impl Thread {
         let from = Thread::settled(items);
         let base = self.items.len();
         self.agents.extend(from.agents.iter().map(|&at| base + at));
+        self.boards.extend(from.boards.iter().map(|&at| base + at));
         for mut row in from.items.iter().cloned() {
             row["inherited"] = true.into();
             super::offer::inherited(&mut row);

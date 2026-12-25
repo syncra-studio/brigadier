@@ -18,13 +18,11 @@ impl Thread {
             // it too. Else it stays as it was: a later one never changes it.
             Some("set") => {
                 // A design taken out is no work of its own: what is being drawn goes on.
-                let at = (self.items.iter())
-                    .rposition(|r| r["feature"] == *feature && drawing(r))
+                let at = (self.last_board(|r| r["feature"] == *feature && drawing(r)))
                     .filter(|_| item["dropped"] != true);
                 // Never the row it takes: that is this same work, shown before it ended.
-                let last: Vec<&Value> = (0..self.items.len())
-                    .rev()
-                    .map(|n| (n, &self.items[n]))
+                let last: Vec<&Value> = (self.boards.iter().rev())
+                    .map(|&n| (n, &self.items[n]))
                     .filter(|(n, r)| {
                         Some(*n) != at && r["card"] == "set" && r["feature"] == *feature
                     })
@@ -55,10 +53,7 @@ impl Thread {
             }
             // A feature's one card, from before sets: come again, its earlier place points down.
             card => {
-                let live = |r: &Value| {
-                    r["kind"] == "board" && r["card"] == "live" && r["feature"] == *feature
-                };
-                let at = self.items.iter().rposition(live);
+                let at = self.last_board(|r| r["card"] == "live" && r["feature"] == *feature);
                 if let Some(at) = at {
                     self.items[at]["card"] = "past".into();
                     self.changed_items.insert(at);
@@ -69,10 +64,15 @@ impl Thread {
         self.kept_row(row);
     }
 
+    /// The latest mockup card that `is` holds for, without reading the chat's other rows back.
+    fn last_board(&self, is: impl Fn(&Value) -> bool) -> Option<usize> {
+        (self.boards.iter().rev().copied()).find(|&at| is(&self.items[at]))
+    }
+
     /// The sets still being drawn that `is` holds for aren't any more; `stopped`: by the user, which its place says.
     pub(super) fn stage_over(&mut self, is: impl Fn(&Value) -> bool, stopped: bool) {
         loop {
-            let at = (self.items.iter()).rposition(|r| drawing(r) && is(r));
+            let at = self.last_board(|r| drawing(r) && is(r));
             let Some(at) = at else { return };
             let r = &mut self.items[at];
             if r["card"] == "stage" {
@@ -116,6 +116,5 @@ fn joined(before: &Value, designs: Value) -> Value {
 
 /// Whether row `r` is where a set is being drawn: its stage, or its card while that work goes on.
 fn drawing(r: &Value) -> bool {
-    r["kind"] == "board"
-        && (r["card"] == "stage" && r["over"] != true || r["card"] == "set" && r["open"] == true)
+    r["card"] == "stage" && r["over"] != true || r["card"] == "set" && r["open"] == true
 }
