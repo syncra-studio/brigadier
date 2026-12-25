@@ -20,6 +20,7 @@ const VALUES: [&str; 24] = [
     "--types",
     "--asks",
     "--ref",
+    "--role",
     "--text",
     "--gone",
     "--ms",

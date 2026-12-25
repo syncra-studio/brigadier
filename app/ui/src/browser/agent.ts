@@ -325,7 +325,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return stayed ? failed("The page asked to stay (unsaved changes); nothing was done.") : page(tab, owner, driver);
     }
     case "read":
-      return page(tab, owner, driver);
+      return page(tab, owner, driver, op.target);
     case "wait":
       return waited(tab, op, (id) => page(id, owner, driver));
     case "hover":
@@ -448,21 +448,21 @@ function approvedHere(tab: string, approved: { generation: number; url: string; 
 const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(tab)?.url): Result | null =>
   op.asks && (approvedHere(tab, op.approved)?.url ?? null) !== url ? { result: "needsApproval", tab, url: url ?? "", generation: agentPage(tab).generation, sensitive, what: "" } : null;
 
-/** The tab's page, read for the agent. */
-async function page(tab: string, owner: string, driver: string): Promise<Result> {
+/** The tab's page, read for the agent, or only its part `target`. */
+async function page(tab: string, owner: string, driver: string, target?: string): Promise<Result> {
   const { stopped, vaultSite } = await stoppedAt(tab, driver);
   if (stopped) return stopped;
-  const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", max: READ_MOST, allowPassword: level === "auto" || level === "full" });
+  const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", ...(target ? { target } : {}), max: READ_MOST, allowPassword: level === "auto" || level === "full" });
   if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
   const error = errorOf(answer);
   if (error) return failed(error);
-  const read = answer as { url: string; title: string; text: string };
+  const read = answer as { url: string; title: string; text: string; at?: number; scrolled?: boolean };
   // A tab no one has on screen follows its page here, so it opens there again after a restart (8192: tabs.rs's URL_MAX).
   if (/^https?:/i.test(read.url) && read.url.length <= 8192 && browserTabs(owner).some((each) => each.id === tab && each.target !== read.url)) setTabUrl(owner, tab, read.url);
   const shown = shownPage(tab);
   const taken = driverOf(tabOf(tab))?.driver === driver && isPaused(tabOf(tab));
   const note = taken ? "The user took this tab over: what you asked is done, and your next call on it waits until they hand it back." : vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
-  return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text }, user: false };
+  return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text, at: read.at, scrolled: read.scrolled }, user: false };
 }
 
 /**
