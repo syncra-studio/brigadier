@@ -84,6 +84,8 @@ export type Page = {
   ready?: boolean;
   /** One that threw as it started says it's ready all the same, with nothing in it. */
   threw?: boolean;
+  /** Out of sight or parked. */
+  paused?: boolean;
   /** How tall it said it is while it was played, at another size; 0: only what that size makes it. */
   said?: number;
   /** How much taller than its frame it last said it is, in its own place. */
@@ -91,6 +93,13 @@ export type Page = {
 };
 const pages = new Set<Page>();
 export const post = (el: HTMLIFrameElement, message: AppMessage) => el.contentWindow?.postMessage({ mockup: 1, ...message }, "*");
+
+/** Its animations stand still while nobody sees it. */
+export function pausePage(page: Page, on: boolean): void {
+  if (!!page.paused === on) return;
+  page.paused = on;
+  if (page.ready) post(page.el, { type: "pause", on });
+}
 
 /** The message, once it's small enough and well formed; the page may send anything. */
 function read(data: unknown): PageMessage | null {
@@ -113,7 +122,10 @@ addEventListener("message", (event) => {
     if (message.type === "state") keep(page.key, (page.state = message.state));
     if (page.threw) return;
     if (message.type === "error" && !page.ready) page.threw = true;
-    if (message.type === "ready") page.ready = true;
+    if (message.type === "ready") {
+      page.ready = true;
+      if (page.paused) post(page.el, { type: "pause", on: true });
+    }
     // One that starts in a hidden pane says 1: that isn't its height.
     if ((message.type === "ready" || message.type === "size") && message.h > 1) {
       const playing = !!page.el.closest("[data-playing]"), over = message.h - page.el.offsetHeight;
@@ -197,8 +209,7 @@ export function leavePage(page: Page): void {
   if (!page.ready || page.state !== stateOf(page.key)) return end(page);
   el.blur();
   el.inert = false;
-  // As large as it was: another size would lay it out anew. In a hidden pane it has none.
-  if (el.offsetWidth) Object.assign(el.dataset, { w: el.offsetWidth, h: el.offsetHeight });
+  pausePage(page, true);
   try {
     parking.moveBefore(el, null);
   } catch {

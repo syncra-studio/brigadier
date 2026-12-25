@@ -114,8 +114,9 @@ export const ThreadImage = memo(function ThreadImage({
   style,
   whole,
   fit,
+  still = false,
   ...picture
-}: Picture & { style: StyleProp<ImageStyle>; whole?: boolean; fit?: boolean; set?: readonly Picture[] }) {
+}: Picture & { style: StyleProp<ImageStyle>; whole?: boolean; fit?: boolean; /** Already full screen: a press does nothing. */ still?: boolean; set?: readonly Picture[] }) {
   const { uri, from, failed, retry, ready } = usePicture(picture);
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -143,10 +144,10 @@ export const ThreadImage = memo(function ThreadImage({
   return (
     <>
       <Pressable
-        accessibilityRole="imagebutton"
+        accessibilityRole={still ? "image" : "imagebutton"}
         accessibilityLabel={picture.label}
-        accessibilityHint="Opens full screen; hold for Copy, Save and Share"
-        onPress={() => setOpen(true)}
+        accessibilityHint={still ? "Hold for Copy, Save and Share" : "Opens full screen; hold for Copy, Save and Share"}
+        onPress={still ? undefined : () => setOpen(true)}
         onLongPress={() => offer(uri)}
         style={[sized as object, { overflow: "hidden" }]}
       >

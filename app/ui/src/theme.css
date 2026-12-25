@@ -5135,19 +5135,34 @@
     display: none;
   }
 }
+/* Play stays the longest: the smaller a design, the more it's needed. */
 @container (width < 210px) {
-  .frame-row > :is(.frame-play, .frame-link) {
+  .frame-row > .frame-link {
     display: none;
+  }
+  .frame-row > .frame-play {
+    margin-inline: -6px;
+  }
+  .frame-row > .frame-name {
+    min-width: 2.25rem;
   }
 }
 @container (width < 160px) {
   .frame-row > .frame-build {
     display: none;
   }
+  .frame-row > .frame-play {
+    margin-inline-end: 0;
+  }
 }
 @container (width < 120px) {
   .frame-row > .frame-name {
     min-width: 0;
+  }
+}
+@container (width < 64px) {
+  .frame-row > .frame-play {
+    display: none;
   }
 }
 .frame-name {

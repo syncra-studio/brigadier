@@ -18,7 +18,7 @@ import { addChip, dropChips, useChips } from "../panel/chips";
 import { openTab } from "../shell/tab-store";
 import { useSecond } from "../thread/words";
 import { designKey, touch, under } from "./bridge";
-import { BuildButton, ControlRow, isNewest } from "./controls";
+import { BuildButton, ControlRow, isNewest, PlayDesign } from "./controls";
 import { LiveDesign } from "./frame";
 
 /** A spot on a design, as parts of its width and height. */
@@ -224,10 +224,10 @@ function Changing({ on, children }: { on: boolean; children: ReactNode }) {
 
 const OpenSide = ({ name, onSide }: { name: string; onSide: () => void }) => <button type="button" aria-label={`Open ${name} side by side`} onClick={onSide} className="absolute -inset-px z-10 cursor-pointer rounded-thread border border-transparent transition-colors hover:border-resize-line focus-visible:focus-ring" />;
 
-type DesignRowProps = { session: string; feature: number; board?: Board; title: string; screen: BoardScreen; /** Each design, or only the name of one still to come. */ designs: ReturnType<typeof drawingOf>; offline?: boolean; onSide: (design: BoardDesign) => void; /** While the set is drawn. */ doing?: StageProps };
+type DesignRowProps = { session: string; feature: number; board?: Board; title: string; screen: BoardScreen; /** Each design, or only the name of one still to come. */ designs: ReturnType<typeof drawingOf>; offline?: boolean; onSide: (design: BoardDesign) => void; onPlay: (design: BoardDesign) => void; /** While the set is drawn. */ doing?: StageProps };
 
 /** Two designs or more: small cards side by side, each opening side by side on its own. They're used and commented on there. */
-export function DesignRow({ session, feature, board, title, screen, designs, offline = false, onSide, doing }: DesignRowProps) {
+export function DesignRow({ session, feature, board, title, screen, designs, offline = false, onSide, onPlay, doing }: DesignRowProps) {
   const { step, still } = useDrawer(doing ?? {});
   const at = drawnAt(designs, step);
   return (
@@ -259,6 +259,7 @@ export function DesignRow({ session, feature, board, title, screen, designs, off
                   <span title={each.name} className="truncate font-medium">{each.name}</span>
                   {design?.changed && !gone && <span className="shrink-0 text-muted-foreground">{CHANGED}</span>}
                 </span>
+                {design && (design.url || design.shot) && gone !== "Taken out" && <PlayDesign onClick={() => onPlay(design)} />}
                 {!doing ? (
                   gone ? <span className="shrink-0 text-muted-foreground">{gone}</span> : <BuildButton session={session} board={board ?? null} design={design!} disabled={off} />
                 ) : (

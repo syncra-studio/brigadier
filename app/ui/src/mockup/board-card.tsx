@@ -95,13 +95,13 @@ export function BoardRow({ item }: { item: Extract<Item, { kind: "board" }> }) {
       show(setKey(session, fid, versionOf(kept, round)), design.name);
       openBoard(session, fid);
     };
-    const both = { session, title: item.title, screen: item.screen, offline: thread?.offline, onSide: (design: BoardDesign) => open(design, false) };
+    const both = { session, title: item.title, screen: item.screen, offline: thread?.offline, onSide: (design: BoardDesign) => open(design, false), onPlay: (design: BoardDesign) => open(design, true) };
     // What the chat shows: after a change only the designs it was about, as Rust's card has them; the Mockups tab has the
     // whole set. Two or more are a row of small cards, the same from the first moment till they're built; one is a large card.
     const designs = drawn ? item.designs : askedOf(board, drawingOf(board, item.names, step));
     if (designs.length > 1) return !drawn || kept ? <DesignRow {...both} feature={fid} board={kept} designs={designs} doing={doing} /> : null;
     const only = designs[0];
-    if (kept && only?.frame) return <DesignCard {...both} onPlay={(design) => open(design, true)} row={item.id} board={kept} design={only} doing={doing} />;
+    if (kept && only?.frame) return <DesignCard {...both} row={item.id} board={kept} design={only} doing={doing} />;
     return doing ? <Stage screen={item.screen} {...doing} /> : null;
   }
   if (!board) return null;

@@ -98,19 +98,19 @@ function animate(to: Cam, dur = 220) {
   setCam({});
 }
 /** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for headers and the chat. */
-function camFor(r: Rect, pad: number, maxZ: number): Cam {
+function camFor(r: Rect, pad: number, maxZ: number, top = 20): Cam {
   const width = stage!.clientWidth, height = stage!.clientHeight;
-  const top = 20;
   const bottom = Math.min(164, height * 0.45);
   const w = width - pad * 2;
   const h = height - top - bottom - pad * 2;
   const z = Math.min(maxZ, Math.max(0.02, Math.min(w / r.w, h / r.h)));
   return { z, x: pad + (w - r.w * z) / 2 - r.x * z, y: top + pad + (h - r.h * z) / 2 - r.y * z };
 }
-/** All of `r` in view, where the canvas stays until the user moves it. */
-export function fitTo(r: Rect, dur?: number) {
+/** All of `r` in view, where the canvas stays until the user moves it. `corner`: how far in the top start is taken. */
+export function fitTo(r: Rect, dur?: number, corner = 0) {
   if (!stage?.clientWidth || !stage.clientHeight || !r.w) return;
-  const home = camFor(r, 40, 1);
+  let home = camFor(r, 40, 1);
+  if (home.x < corner) home = camFor(r, 40, 1, 48);
   homes.set(shown!, home);
   animate(home, dur);
 }

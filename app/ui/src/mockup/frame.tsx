@@ -7,7 +7,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { daemonRun } from "../session/composer";
 import { KeptHold } from "../thread/kept";
-import { heightOf, leavePage, openPage, type Page, post, pressed, settle, stateOf } from "./bridge";
+import { heightOf, leavePage, openPage, type Page, pausePage, post, pressed, settle, stateOf } from "./bridge";
 
 type LiveDesignProps = {
   session: string;
@@ -62,7 +62,11 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     void daemonRun(["mockup", session, "failed", JSON.stringify({ frame, url, error })]);
   });
   // Used in its other place since (the chat's card, side by side): it starts again from there as it comes in view.
-  const seen = useEffectEvent((entries: IntersectionObserverEntry[]) => entries.at(-1)!.isIntersecting && stateOf(id) !== page.current?.state && onAgain());
+  const seen = useEffectEvent((entries: IntersectionObserverEntry[]) => {
+    const { isIntersecting } = entries.at(-1)!;
+    if (page.current) pausePage(page.current, !isIntersecting);
+    if (isIntersecting && stateOf(id) !== page.current?.state) onAgain();
+  });
   const hear = useEffectEvent((message: PageMessage) => {
     const { el } = page.current!;
     if (message.type === "ready") {
@@ -90,7 +94,13 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     const late = here.ready ? undefined : setTimeout(() => fail("The page never started."), START_MS);
     const view = new IntersectionObserver((entries) => seen(entries));
     view.observe(here.el);
-    return () => (clearTimeout(late), view.disconnect(), (page.current = null), leavePage(here));
+    // Parked, it stays as large as it was: another size would lay it out anew. In a hidden pane it has none.
+    const size = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect;
+      if (width) Object.assign(here.el.dataset, { w: width, h: height });
+    });
+    size.observe(here.el);
+    return () => (clearTimeout(late), view.disconnect(), size.disconnect(), (page.current = null), leavePage(here));
   }, [id, address, offline]);
   // Played, its keys are its own.
   useEffect(() => {
