@@ -84,8 +84,10 @@ export type Page = {
   ready?: boolean;
   /** One that threw as it started says it's ready all the same, with nothing in it. */
   threw?: boolean;
-  /** How tall it said it is while it was played, at another size. */
+  /** How tall it said it is while it was played, at another size; 0: only what that size makes it. */
   said?: number;
+  /** How much taller than its frame it last said it is, in its own place. */
+  over?: number;
 };
 const pages = new Set<Page>();
 const post = (el: HTMLIFrameElement, message: AppMessage) => el.contentWindow?.postMessage({ mockup: 1, ...message }, "*");
@@ -114,8 +116,14 @@ addEventListener("message", (event) => {
     if (message.type === "ready") page.ready = true;
     // One that starts in a hidden pane says 1: that isn't its height.
     if ((message.type === "ready" || message.type === "size") && message.h > 1) {
-      page.said = page.el.closest("[data-playing]") ? message.h : undefined;
-      if (!page.said) heights.set(page.address, message.h);
+      const playing = !!page.el.closest("[data-playing]"), over = message.h - page.el.offsetHeight;
+      // One sized by its window is as much taller than any frame: played, and just back, that is no new height.
+      if ((playing || page.said !== undefined) && Math.abs(over - (page.over ?? 0)) <= 1) page.said = 0;
+      else if (playing) page.said = message.h;
+      else {
+        Object.assign(page, { said: undefined, over });
+        heights.set(page.address, message.h);
+      }
     }
     return page.hear(message);
   }

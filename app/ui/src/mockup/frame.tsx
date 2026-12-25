@@ -72,9 +72,10 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     }
     if (message.type === "error") fail(message.message);
     if (!playing && (message.type === "ready" || message.type === "size")) {
+      const now = heightOf(address);
       // Grown by a click in it: the thread stays where it is.
-      if (message.h !== height && document.activeElement === el) hold();
-      setHeight(message.h);
+      if (now !== height && document.activeElement === el) hold();
+      setHeight(now);
     }
     // The browser scrolls the thread itself; this tells the thread it was the user.
     if (message.type === "wheel") el.dispatchEvent(new WheelEvent("wheel", { ...spotOf(el, message), deltaX: message.dx, deltaY: message.dy, ctrlKey: message.ctrl, metaKey: message.meta, bubbles: true }));
@@ -95,7 +96,7 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
   // Its page has its own size again: time for it to say so.
   useEffect(() => {
     if (playing) return;
-    const late = setTimeout(() => page.current?.said && setHeight(settle(page.current)), 300);
+    const late = setTimeout(() => page.current && setHeight(settle(page.current)), 300);
     return () => clearTimeout(late);
   }, [playing]);
   useLayoutEffect(() => {
