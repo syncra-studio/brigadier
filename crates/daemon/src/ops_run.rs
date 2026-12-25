@@ -59,7 +59,7 @@ impl Pool {
         let (mu, cv) = &*self.0;
         let mut inner = lock(mu);
         inner.jobs.push_back(task);
-        if inner.idle > 0 {
+        if inner.jobs.len() <= inner.idle {
             cv.notify_one();
             return;
         }

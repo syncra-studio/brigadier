@@ -12,18 +12,11 @@ import { app, BrowserWindow, ipcMain, screen } from "electron";
 /** Current intro version (matches crates/cli/src/setup/profile.rs INTRO_VERSION). */
 export const INTRO_VERSION = 2;
 
-const seenDirs = new Set<string>();
-
 /** True once this intro version has been seen (profile.json, kept by the CLI): read only to hold the window. */
 export function introSeen(dataDir: string): boolean {
-  if (seenDirs.has(dataDir)) return true;
   try {
     const stored = JSON.parse(readFileSync(path.join(dataDir, "profile.json"), "utf8")).intro_version;
-    if (typeof stored === "number" && stored >= INTRO_VERSION) {
-      seenDirs.add(dataDir);
-      return true;
-    }
-    return false;
+    return typeof stored === "number" && stored >= INTRO_VERSION;
   } catch {
     return false;
   }
