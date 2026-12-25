@@ -32,10 +32,11 @@ const WINDOWS_SHELLS: [&str; 3] = ["powershell", "pwsh", "cmd"];
 /// Words that run the next word as the program, each with its options that take a value.
 // Long options too: GNU's take their value as the next word as well as after `=`.
 #[rustfmt::skip]
-const BEFORE: [(&str, &[&str]); 19] = [
+const BEFORE: [(&str, &[&str]); 20] = [
     ("env", &["-u", "-C", "-P", "-S", "--unset", "--chdir", "--split-string"]),
     ("exec", &["-a"]),
     ("nohup", &[]),
+    ("setsid", &[]),
     ("time", &["-f", "-o", "--format", "--output"]),
     ("sudo", &["-u", "-g", "-C", "-D", "-h", "-p", "-R", "-T", "-U", "-r", "-t", "--user", "--group",
         "--close-from", "--chdir", "--host", "--prompt", "--chroot", "--command-timeout", "--other-user",
@@ -194,6 +195,8 @@ pub(crate) fn scan(
     depth: u8,
     windows_paths: bool,
 ) -> Option<String> {
+    let unwrapped = windows_paths.then(|| line::one_quote(command));
+    let command = unwrapped.as_deref().unwrap_or(command);
     parts(command, windows_paths).into_iter().find_map(|words| {
         if let Some(why) = writes.and_then(|w| w("", words.clone().into_iter())) {
             return Some(why);
@@ -225,15 +228,7 @@ pub(crate) fn scan(
                 words = more.into_iter();
                 continue;
             }
-            let file = word.rsplit('/').next().unwrap_or(&word).to_string();
-            // On Windows `C:\…\PowerShell.exe` is `powershell`: names are any case, `.exe` optional.
-            let file = match windows_paths {
-                true => {
-                    let f = file.rsplit('\\').next().unwrap_or_default().to_lowercase();
-                    f.strip_suffix(".exe").map(String::from).unwrap_or(f)
-                }
-                false => file,
-            };
+            let file = line::program(&word, windows_paths);
             let assigns = word.find('=').is_some_and(|at| !word[..at].contains('/'));
             let length = word
                 .trim_end_matches(['s', 'm', 'h', 'd'])
@@ -408,6 +403,16 @@ fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
             {
                 words.push(std::mem::take(&mut word));
                 word.push(ch);
+            }
+            // PowerShell's `$r = brigadier …`, spaced or not, runs it; `$r = "…"` only keeps the text.
+            (None, '=')
+                if windows_paths
+                    && words.len() + usize::from(!word.is_empty()) == 1
+                    && words.first().unwrap_or(&word).starts_with('$')
+                    && !matches!(c[i..].iter().find(|n| **n != ' '), Some('"' | '\'')) =>
+            {
+                words.clear();
+                word.clear();
             }
             // `>&2`, `2<&0`: a redirection's, not a separator.
             (None, '&') if word.ends_with(['<', '>']) => word.push(ch),
