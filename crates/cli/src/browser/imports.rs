@@ -263,12 +263,18 @@ fn passwords_file(data: &Path, file_path: &str, source_label: &str) -> io::Resul
     } else {
         reader::parse_passwords_csv(text)
     };
-    let tally = vault::import_logins(data, source_label, &logins)?;
+    let (tally, error) = place::bring(logins, |items| {
+        vault::import_logins(data, source_label, items)
+    })?;
+    if error.is_some() {
+        return Err(io::Error::other("Couldn't read that file."));
+    }
+    let skipped = tally.already + tally.left.total();
     Ok(json!({
         "ok": true,
         "imported": tally.added,
-        "skipped": tally.already + tally.left.total(),
-        "total": logins.len(),
+        "skipped": skipped,
+        "total": tally.added + skipped,
     }))
 }
 

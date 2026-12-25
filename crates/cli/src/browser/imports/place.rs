@@ -4,7 +4,9 @@
 use super::super::store::Store;
 use super::super::{history, now, vault};
 use super::{Record, home, read, secrets};
-use brigadier_browser_data::{self as reader, Error, Family, LeftOut, Profile, SecretError};
+use brigadier_browser_data::{
+    self as reader, Error, Family, LeftOut, Profile, Readout, SecretError,
+};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{self, Write};
@@ -67,6 +69,18 @@ fn failed(error: io::Error) -> String {
     "failed".to_owned()
 }
 
+/// Puts what was `read` in with `import`, and counts what the reader left out with it. Beside it, why part of the
+/// source couldn't be read.
+pub(super) fn bring<T>(
+    read: impl Into<Readout<T>>,
+    import: impl FnOnce(&[T]) -> io::Result<Tally>,
+) -> io::Result<(Tally, Option<String>)> {
+    let read = read.into();
+    let mut tally = import(&read)?;
+    tally.left.merge(&read.left);
+    Ok((tally, read.error))
+}
+
 /// Brings one `kind` of data of profile `id` of browser `key` into Brigadier's `profile`; site storage only
 /// up to where main takes it from.
 pub(super) fn place(
@@ -84,31 +98,24 @@ pub(super) fn place(
         return Ok(report(kind, Tally::default(), Some("unreadable".into())));
     };
     let store = || Store::open(&data.join("browser").join(profile).join("browser.sqlite"));
-    let mut partly = None;
     let came = match kind {
         // No cap: SQLite's own largest.
         "history" => or_reason(reader::read_history(from, i64::MAX as usize)).and_then(|read| {
-            let mut tally = store()
-                .and_then(|store| history::import_history(&store, &read))
-                .map_err(failed)?;
-            tally.left.merge(&read.left);
-            partly = read.error;
-            Ok(tally)
+            bring(read, |items| history::import_history(&store()?, items)).map_err(failed)
         }),
         "bookmarks" => or_reason(reader::read_bookmarks(from)).and_then(|read| {
-            let mut tally = store()
-                .and_then(|store| history::import_bookmarks(&store, &read))
-                .map_err(failed)?;
-            tally.left.merge(&read.left);
-            partly = read.error;
-            Ok(tally)
+            bring(read, |items| history::import_bookmarks(&store()?, items)).map_err(failed)
         }),
         "passwords" => passwords(key, from).and_then(|read| {
-            let mut tally =
-                vault::import_logins(data, &source.name, &read.logins).map_err(failed)?;
-            tally.left.merge(&read.left);
-            partly = read.error;
-            Ok(tally)
+            let logins = Readout {
+                items: read.logins,
+                left: read.left,
+                error: read.error,
+            };
+            bring(logins, |items| {
+                vault::import_logins(data, &source.name, items)
+            })
+            .map_err(failed)
         }),
         "siteData" if from.family == Family::Chromium => {
             // Main puts it in place, or has it wait for the next start when the profile is open.
@@ -122,11 +129,14 @@ pub(super) fn place(
             }
             // It counts what it can't read: only a disk that takes no more fails it.
             match reader::copy_site_storage(&from.dir, &into) {
-                Ok(copied) => Ok(Tally {
-                    added: copied.copied,
-                    already: 0,
-                    left: copied.left,
-                }),
+                Ok(copied) => Ok((
+                    Tally {
+                        added: copied.copied,
+                        already: 0,
+                        left: copied.left,
+                    },
+                    None,
+                )),
                 Err(e) => Err(failed(io::Error::other(e))),
             }
         }
@@ -134,7 +144,7 @@ pub(super) fn place(
         _ => return Err(io::Error::other(format!("Unknown kind of data {kind}"))),
     };
     Ok(match came {
-        Ok(tally) => report(kind, tally, partly),
+        Ok((tally, partly)) => report(kind, tally, partly),
         Err(why) => report(kind, Tally::default(), Some(why)),
     })
 }
@@ -169,25 +179,29 @@ pub(super) fn safari_zip(
     let archive = reader::read_safari_zip(Path::new(zip_path)).map_err(io::Error::other)?;
     let store = || Store::open(&data.join("browser").join(profile).join("browser.sqlite"));
     let mut kinds = vec![];
-    let mut add = |kind, came: io::Result<Tally>| {
+    let mut add = |kind, came: io::Result<(Tally, Option<String>)>| {
         kinds.push(match came {
-            Ok(tally) => report(kind, tally, None),
+            Ok((tally, partly)) => report(kind, tally, partly),
             Err(e) => report(kind, Tally::default(), Some(failed(e))),
         });
     };
     if include_history {
-        let came = store().and_then(|store| history::import_history(&store, &archive.history));
+        let came = bring(archive.history, |items| {
+            history::import_history(&store()?, items)
+        });
         add("history", came);
     }
     if include_bookmarks {
-        let came = store().and_then(|store| history::import_bookmarks(&store, &archive.bookmarks));
+        let came = bring(archive.bookmarks, |items| {
+            history::import_bookmarks(&store()?, items)
+        });
         add("bookmarks", came);
     }
     if include_passwords {
-        add(
-            "passwords",
-            vault::import_logins(data, "Safari", &archive.logins),
-        );
+        let came = bring(archive.logins, |items| {
+            vault::import_logins(data, "Safari", items)
+        });
+        add("passwords", came);
     }
     Ok(json!({
         "ok": true,
