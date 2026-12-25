@@ -5236,22 +5236,13 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-/* A design while it is changed: the old one dimmed and a little soft under the words. The new one brightens in its place
-   as they fade. */
-.design-old, .design-changing {
+/* The words over a design while it is changed: they fade in and out. */
+.design-changing {
   transition: 600ms ease-in-out;
-  transition-property: filter, opacity;
+  transition-property: opacity;
   @media (prefers-reduced-motion: reduce) {
     transition-duration: 1ms;
   }
-}
-.design-old[data-changing] {
-  filter: brightness(0.5) saturate(0.85) blur(0.8px);
-  & .design-box > p {
-    display: none;
-  }
-}
-.design-changing {
   --color-live-text: color-mix(in oklab, var(--color-foreground) 72%, transparent);
   --color-live-text-highlight: var(--color-foreground);
   &:not([data-on]) {

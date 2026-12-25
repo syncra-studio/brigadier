@@ -17,17 +17,23 @@ export type DraftProject = { id: string; name: string; trusted?: boolean | null;
 export type { WorkIn };
 
 
+/** Each folder's last count, so Home shows it at once while it's read again. */
+const repoCounts = new Map<string, number | undefined>();
 /** A folder of repos' count, in place of where a session works and on what branch: each chat claims its own [D494]. */
 export function RepoCount({ folder }: { folder: string }) {
-  const [count, setCount] = useState<number | null>(null);
+  const [, setRead] = useState(0);
   useEffect(() => {
     let live = true;
-    run(["projects", "inspect", folder]).then((reply) => live && setCount(reply.check?.repos?.length ?? null), () => undefined);
+    run(["projects", "inspect", folder]).then((reply) => {
+      repoCounts.set(folder, reply.check?.repos?.length);
+      if (live) setRead((n) => n + 1);
+    }, () => undefined);
     return () => {
       live = false;
     };
   }, [folder]);
-  return count !== null && <span className="shrink-0 text-sm text-muted-foreground">{count} repos</span>;
+  const count = repoCounts.get(folder);
+  return count !== undefined && <span className="shrink-0 text-sm text-muted-foreground">{count} repos</span>;
 }
 
 /** A picker's search field. */
