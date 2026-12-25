@@ -54,6 +54,7 @@ function Paused({ id, state }: Shown) {
   const paused = tab in useAgentPause().paused;
   const driven = useTabs(id).tabs.some((each) => each.id === tab);
   const stop = () => (state === "used" ? userUsed(tab) : pausedFor(tab, { kind: state === "window" ? "signIn" : (state as "ask"), window: state === "window", site: "example.com", key: "k", what: "which of the two calendars is yours?" }));
+  useRun(`tabs ${id}`, () => ({ rev: 1, tabs: [{ id: tab, kind: "browser", opener: "chat", target: "https://example.com/tides", driver: "Tide tables" }], active: "chat", groups: {} }));
   useStart(() => driveTab(id, tab, "https://example.com/tides", "Tide tables"));
   useStart(() => (driven ? stop() : undefined), String(driven));
   return <Page>{paused ? <PausedBanner owner={id} id={tab} driver="Tide tables" /> : <div className="p-3"><Press label="The agent stops here again" go={stop} /></div>}</Page>;

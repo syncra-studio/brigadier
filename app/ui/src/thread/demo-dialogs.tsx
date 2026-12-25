@@ -17,7 +17,7 @@ import type { Held, Ran } from "../scheduled/state";
 import { daemonRun } from "../session/composer";
 import { RewindProvider } from "../session/rewind";
 import { DeleteForm } from "../sessions/archived";
-import { AgentAccessDialog, type VaultItem, type VaultPasskey } from "../settings/vault-modals";
+import { AgentAccessDialog, loadVault, type VaultItem, type VaultPasskey } from "../settings/vault-modals";
 import { VaultExplorerDialog } from "../settings/vault-explorer";
 import { type Remote } from "../settings/connections";
 import { type Device, DeviceRow } from "../settings/connections-device";
@@ -210,8 +210,10 @@ function DeleteNote() {
 }
 
 const secret = (id: string, kind: VaultItem["kind"], label: string, username = ""): VaultItem => ({ id, kind, label, origin: `https://${id}.example.com`, site: `${id}.example.com`, username, hasTotp: false, source: "Brigadier", updatedAtMs: NOW - DAY });
-let vault = { items: [secret("harbour", "login", "Harbour office", "sam@example.com"), secret("weather", "secret", "Weather key")], passkeys: [{ id: "pk-1", rpId: "tides.example", rpName: "Tides", origin: "https://tides.example", userName: "sam@example.com", userDisplayName: "Sam", createdAtMs: NOW - 9 * DAY, lastUsedMs: NOW - DAY }] as VaultPasskey[] };
-let grants = [{ id: "g-1", itemId: "harbour", label: "Harbour office", site: "harbour.example.com", lastUsedMs: NOW - DAY }];
+const VAULT = { items: [secret("harbour", "login", "Harbour office", "sam@example.com"), secret("weather", "secret", "Weather key")], passkeys: [{ id: "pk-1", rpId: "tides.example", rpName: "Tides", origin: "https://tides.example", userName: "sam@example.com", userDisplayName: "Sam", createdAtMs: NOW - 9 * DAY, lastUsedMs: NOW - DAY }] as VaultPasskey[] };
+const GRANTS = [{ id: "g-1", itemId: "harbour", label: "Harbour office", site: "harbour.example.com", lastUsedMs: NOW - DAY }];
+// Changed by their entries, and put back as each shows again.
+let [vault, grants] = [VAULT, GRANTS];
 const activity = [{ atMs: NOW - DAY, agent: "Agent A", label: "Harbour office", site: "harbour.example.com", outcome: "filled" }];
 onRun("browser - credentials", (args) => {
   const [what, one] = args.slice(3);
@@ -220,16 +222,24 @@ onRun("browser - credentials", (args) => {
   if (what?.startsWith("revoke")) grants = [];
   return { ...vault, grants, activity, username: "sam@example.com", password: "example-password", notes: "", value: "example-key" };
 });
-const Vault = () => <Opens label="Open the vault">{(open, setOpen) => <VaultExplorerDialog open={open} onClose={() => setOpen(false)} />}</Opens>;
-const Grants = () => <Opens label="Site grants and history">{(open, setOpen) => <AgentAccessDialog open={open} onClose={() => setOpen(false)} />}</Opens>;
+function Vault() {
+  useStart(() => ((vault = VAULT), void loadVault()));
+  return <Opens label="Open the vault">{(open, setOpen) => <VaultExplorerDialog open={open} onClose={() => setOpen(false)} />}</Opens>;
+}
+function Grants() {
+  useStart(() => ((grants = GRANTS), void loadVault()));
+  return <Opens label="Site grants and history">{(open, setOpen) => <AgentAccessDialog open={open} onClose={() => setOpen(false)} />}</Opens>;
+}
 
-let sims = [{ id: "sim-1", name: "iPhone 17", os: "iOS 26", platform: "ios", booted: true, holder: null }, { id: "sim-2", name: "Pixel 9", os: "Android 16", platform: "android", booted: false, holder: null }];
-let helper: object = { kind: "ready", line: "" };
+const SIMS = [{ id: "sim-1", name: "iPhone 17", os: "iOS 26", platform: "ios", booted: true, holder: null }, { id: "sim-2", name: "Pixel 9", os: "Android 16", platform: "android", booted: false, holder: null }];
+const HELPER: object = { kind: "ready", line: "" };
+let [sims, helper] = [SIMS, HELPER];
 function Simulators() {
+  useStart(() => void ([sims, helper] = [SIMS, HELPER]));
   useRun("sim_devices", () => ({ devices: sims }));
-  useRun("sim_delete", () => ((sims = sims.slice(1)), {}));
+  useRun("sim_delete", (_, { device }) => ((sims = sims.filter((each) => each.id !== device)), {}));
   useRun("sim remove", () => ((helper = { kind: "absent" }), {}));
-  useRun("sim download", () => ((helper = { kind: "ready", line: "" }), {}));
+  useRun("sim download", () => ((helper = HELPER), {}));
   useRun("sim licence", () => ({ text: "The licence’s own words, as its maker wrote them.\n\n1. What you may do with it.\n\n2. What you may not." }));
   useRun("sim status", () => ({ helper, size: 48e6, removable: false, ios: true, xcode: { kind: "ready", line: "Installed" }, runtime: { kind: "ready", line: "iOS 26" }, android: { kind: "absent" }, jdk: { kind: "absent" }, jdk_home: null, openh264: null, codec_on: true, openh264_owned: false, kept: [] }));
   return <SimulatorsPage embedded />;
@@ -237,12 +247,18 @@ function Simulators() {
 
 const uses = (agent: string, model: string) => ({ agent, model, effort: null });
 const job = (id: string, name: string, what: string, own = false) => ({ id, name, for: what, instructions: "", entries: [uses("agent-a", "model-a"), uses("agent-b", "model-b")], mode: own ? "yours" : "auto", own: own ? [uses("agent-a", "model-a")] : null, on: "coding" });
-let routing: object = { jobs: [job("code", "Code", "Writing and changing code"), job("job-1", "Charts", "Drawing and checking charts", true), job("review", "Review", "Checking finished code")], rules: [], review: true, news: { moved: [], offers: [] }, notes: { review: "" } };
+const ROUTING: object = { jobs: [job("code", "Code", "Writing and changing code"), job("job-1", "Charts", "Drawing and checking charts", true), job("review", "Review", "Checking finished code")], rules: [], review: true, news: { moved: [], offers: [] }, notes: { review: "" } };
+let routing = ROUTING;
 onRun("routing", (args) => {
   const next = args.slice(1).find((each) => each.startsWith("{"));
   if (next) routing = { ...routing, ...JSON.parse(next) };
   return routing as Record<string, unknown>;
 });
+
+function Jobs() {
+  useStart(() => void (routing = ROUTING));
+  return <RoutingSettings />;
+}
 
 function Voice() {
   useRun("voice status", () => ({ installed: true, on: true }));
@@ -278,7 +294,7 @@ export const confirms: Group = {
     { name: "Passwords and passkeys", when: "In Settings, when you open the vault. Delete asks first.", Show: Vault },
     { name: "What agents may fill in", when: "In Settings, from the vault’s section.", Show: Grants },
     { name: "Simulators", when: "In Settings. Remove, Delete and the Android licence each ask first.", wide: true, Show: Simulators },
-    { name: "Delete a job", when: "In Settings, Routing: open a job of your own, then Edit, then Delete.", wide: true, Show: () => <RoutingSettings /> },
+    { name: "Delete a job", when: "In Settings, Routing: open a job of your own, then Edit, then Delete.", wide: true, Show: Jobs },
     { name: "Voice", when: "The microphone in the message field, once voice is set up in Settings.", Show: Voice },
   ] satisfies Entry[],
 };

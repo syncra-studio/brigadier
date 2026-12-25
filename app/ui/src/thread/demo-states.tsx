@@ -24,6 +24,7 @@ import type { Agent } from "../../../shared/accounts";
 import { STARTING_CONVERSATION } from "../../../shared/session/turn";
 import { DEVICE_WORDS } from "../../../shared/device";
 import { FILE_WORDS, FILES_WORDS } from "../../../shared/files";
+import { NotLoaded } from "./demo-above";
 import { cut, link, PROJECTS, putLists, useRun } from "./demo-daemon";
 import { type Entry, type Group, Narrow, Press, type Shown, useStart } from "./demo-parts";
 import { Loading } from "./loading";
@@ -47,7 +48,7 @@ const CHATS = ["Tide tables", "Harbour map", "Sign-in page"].map((title, at) => 
 function Archive({ state }: Shown) {
   const [rows, setRows] = useState(CHATS);
   useRun("restore", ([, id]) => (setRows((was) => was.filter((each) => each.id !== id)), {}));
-  useRun("delete", ([, id, check]) => (check === "--check" ? { sessions: [{ id }] } : (setRows((was) => was.filter((each) => each.id !== id)), {})));
+  useRun("delete", (args) => (args.includes("--check") ? { running: [] } : (setRows((was) => was.filter((each) => each.id !== args[1])), {})));
   useRun("archived", (args) => {
     if (state === "failed") return { ok: false, error: "the list couldn’t be read" };
     if (state === "loading") return { takes: 3_600_000 };
@@ -174,6 +175,7 @@ export const states: Group = {
     { name: "No notes yet", when: "On the Notes page before your first note. It goes when you pick one, which opens the new note.", Show: Starters },
     { name: "A new browser tab", when: "In an empty browser tab. It goes when you type an address.", Show: () => <div className="relative h-60"><StartBrowsing /></div> },
     { name: "A chat is loading", when: "When a chat takes a moment to open. It goes when its messages arrive.", Show: Loading },
+    { name: "A chat couldn’t load", when: "Above the message field, when a chat’s messages can’t be read. It goes once Retry works, or with ✕.", Show: NotLoaded },
     {
       name: "A line that says it’s working",
       when: "Under your message while something runs. It goes when the work ends.",

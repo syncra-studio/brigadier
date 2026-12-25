@@ -198,7 +198,6 @@ const NOTICES: Record<string, [label: string]> = {
   sending: ["Couldn’t send"],
   disk: ["Disk full"],
   setup: ["Setup failed"],
-  load: ["Couldn’t load"],
   quit: ["Stopped by quitting"],
   git: ["Git failed"],
   retiring: ["Model going away"],
@@ -206,13 +205,13 @@ const NOTICES: Record<string, [label: string]> = {
 };
 const SETUP = { steps: [{ kind: "worktree", state: "done" }, { kind: "setupScript", state: "failed", error: "pnpm: command not found" }] } as unknown as Session["setup"];
 function Said({ id, state }: Shown) {
-  if (state === "load") return <NotLoaded id={id} />;
   if (state === "sending" || state === "disk") return <Refused id={id} text={state === "disk" ? "Your disk is full, so Brigadier couldn’t save this. Free some space and try again." : "The agent didn’t start: command not found"} />;
   if (state === "git") return <GitSaid id={id} />;
   if (state === "quit") return <Quit id={id} />;
   return <Composer id={id} offline={state === "offline"} facts={state === "retiring" ? ({ ...MODEL, model: "model-old" } as Facts) : MODEL} more={state === "setup" ? { setup: SETUP } : undefined} />;
 }
-const NotLoaded = ({ id }: { id: string }) => (useOpened(id, null), (<Composer id={id} facts={MODEL} />));
+/** In a group of its own: the app has one open chat, and the helpers above need it. */
+export const NotLoaded = ({ id }: { id: string }) => (useOpened(id, null), (<Composer id={id} facts={MODEL} />));
 function Refused({ id, text }: { id: string; text: string }) {
   useRefusal(id, "send", text, () => {});
   return <Composer id={id} facts={MODEL} />;

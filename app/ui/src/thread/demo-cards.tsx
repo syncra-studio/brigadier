@@ -9,7 +9,7 @@ import { NavList, NavRow, NavSection } from "../components/nav";
 import { Segmented } from "../components/segmented";
 import { DrawBoundary } from "../components/thread/error-state";
 import { Toaster } from "../components/toast";
-import { useDaemonStatus } from "../daemon-hooks";
+import { useDaemonStatus, useHasRows } from "../daemon-hooks";
 import "./demo-answers";
 import { FeedbackBar } from "../feedback/bar";
 import { checkAll } from "../onboarding/api";
@@ -47,14 +47,16 @@ const go = (group: string) => void (location.hash = `cards/${group}`);
 export function Cards() {
   useEffect(link, []);
   const { daemon } = useDaemonStatus();
+  // The first list drops the tabs of any chat it doesn't name, so the entries wait for it.
+  const listed = useHasRows();
   // Once linked they stay, also while the link is cut, as an entry can.
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!daemon) return;
+    if (!daemon || !listed) return;
     setReady(true);
     void checkAll();
     void refreshProviders();
-  }, [daemon]);
+  }, [daemon, listed]);
   const hash = useSyncExternalStore(onHash, () => kept);
   const group = GROUPS.find((each) => hash === `#cards/${each.id}`) ?? GROUPS[0]!;
   const page = useRef<HTMLDivElement>(null);

@@ -2,13 +2,15 @@
 import { useRef } from "react";
 
 import type { Offer, OfferField, OfferStep } from "../../../shared/offer";
-import { useRun } from "./demo-daemon";
+import { onAnswered, useRun } from "./demo-daemon";
 import { changed, type Entry, type Group, Rows, type Shown, useChat, useStart } from "./demo-parts";
 import type { Item } from "./item";
 
 const STEP_MS = 1_400;
 /** How long the user is away at the other page, before the card sees it done. */
 const AWAY_MS = 6_000;
+/** The command that ends what each of the app's own dialogs is open for. */
+const ENDS: Record<string, string> = { "browser-import": "browser - imports place", phone: "remote allow" };
 
 type Wait = Pick<OfferStep, "detail" | "code" | "open">;
 type Step = { label: string; wait?: Wait; loads?: boolean };
@@ -184,10 +186,18 @@ function Offers({ kinds, state, go, id }: Shown & { kinds: Kind[] }) {
     after(at, now?.loads ? STEP_MS * 2 : STEP_MS, () => {
       if (!now?.wait) return now ? work(at, n + 1) : put(at, "done");
       put(at, "waiting", n);
-      // One of the app's own dialogs is open over it: only the user ends that.
+      // One of the app's own dialogs is open over it: only the user ends that (ENDS).
       if (now.wait.open?.kind !== "dialog") after(at, AWAY_MS, () => work(at, n + 1));
     });
   };
+  useStart(() =>
+    onAnswered((command) =>
+      store.get().items.forEach((item, at) => {
+        const n = item.kind === "offer" ? item.offer.steps.findIndex(({ state, open }) => state === "waiting" && open?.kind === "dialog" && command.startsWith(ENDS[open.target]!)) : -1;
+        if (n >= 0) work(at, n + 1);
+      }),
+    ),
+  );
   useRun(`offer ${id}`, ([, , card, act]) => {
     if (card === "raise") {
       const at = up.current.push(SETUP.find((each) => each.feature === act)!) - 1;

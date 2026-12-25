@@ -10,7 +10,7 @@ export const DELAY_MS = 500;
 export const later = (run: () => void, ms = DELAY_MS) => void setTimeout(run, ms);
 
 /** What a command answers: a frame's fields, `ok` unless it says else. `takes`: how long it takes, in ms. */
-type Answer = (args: string[]) => Frame;
+type Answer = (args: string[], frame: Frame) => Frame;
 const answers = new Map<string, Answer>();
 /** `words`: the command's first words, joined with spaces; the longest that fits answers. Returns what puts back the answer from before. */
 export function onRun(words: string, answer: Answer): () => void {
@@ -22,6 +22,9 @@ export function onRun(words: string, answer: Answer): () => void {
     else answers.delete(words);
   };
 }
+const answered = new Set<(command: string) => void>();
+/** Hears each command once it's answered, its words joined with spaces. */
+export const onAnswered = (listener: (command: string) => void) => (answered.add(listener), () => void answered.delete(listener));
 /** An answer while its entry shows; there before the entry's own effects, which may ask. */
 export function useRun(words: string, answer: Answer): void {
   useLayoutEffect(() => onRun(words, answer));
@@ -50,8 +53,9 @@ function heard(frame: Frame): void {
   for (let count = args.length; count > 0; count--) {
     const answer = answers.get(args.slice(0, count).join(" "));
     if (!answer) continue;
-    const { takes = DELAY_MS, ...fields } = answer(args);
-    return reply(fields, takes);
+    const { takes = DELAY_MS, ...fields } = answer(args, frame);
+    reply(fields, takes);
+    return later(() => answered.forEach((listen) => listen(args.join(" "))), takes);
   }
   console.info("stand-in: plain yes to", args.join(" ").slice(0, 200));
   reply({}, DELAY_MS);
