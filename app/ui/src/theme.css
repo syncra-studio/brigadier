@@ -5035,7 +5035,8 @@
   position: relative;
   --fw: attr(data-width px);
   width: var(--fw);
-  /* What opens beside the chosen one's comments is over the next design. */
+  /* What opens beside the chosen one's comments is over the next design, whose own layers stay in it. */
+  isolation: isolate;
   &[aria-current] {
     z-index: 1;
   }
