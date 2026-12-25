@@ -40,8 +40,18 @@ export type ScrollAddon = {
 let addon: ScrollAddon = {};
 let wired = false;
 const windows = new Set<BrowserWindow>();
+const windowNumbers = new WeakMap<BrowserWindow, number>();
 const fingerListeners = new Set<{ begin(): void; lift(): void }>();
 let fingers = false;
+
+function windowNumberOf(win: BrowserWindow): number | undefined {
+  let num = windowNumbers.get(win);
+  if (num === undefined) {
+    num = addon.windowNumber?.(win.getNativeWindowHandle());
+    if (num && num > 0) windowNumbers.set(win, num);
+  }
+  return num;
+}
 
 export function useScrollAddon(loaded: ScrollAddon): void {
   addon = loaded;
@@ -57,9 +67,10 @@ export function useScrollAddon(loaded: ScrollAddon): void {
     for (const win of windows) {
       if (win.isDestroyed()) {
         windows.delete(win);
+        windowNumbers.delete(win);
         continue;
       }
-      if (addon.windowNumber?.(win.getNativeWindowHandle()) === windowNumber) {
+      if (windowNumberOf(win) === windowNumber) {
         const sample: ScrollWheelSample = { phase, momentumPhase, dx, dy, precise, timestamp, x, y, pages: (phase & 1) !== 0 && swipesPages() };
         win.webContents.send("scroll-wheel", sample);
         break;
@@ -71,7 +82,10 @@ export function useScrollAddon(loaded: ScrollAddon): void {
 /** Forward native NSEvent scroll-wheel samples targeting `window` to its renderer on `"scroll-wheel"`. */
 export function forwardScrollWheel(window: BrowserWindow): void {
   windows.add(window);
-  window.once("closed", () => windows.delete(window));
+  window.once("closed", () => {
+    windows.delete(window);
+    windowNumbers.delete(window);
+  });
 }
 
 /** `begin` as fingers start to scroll, over `contents` or not, `lift` as they lift (before any momentum), `end` as a scroll

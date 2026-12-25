@@ -93,11 +93,11 @@ fn stuck(data: &Path, sid: &str, all: &[procs::Proc]) -> Option<&'static str> {
         true => f.last_out,
         false => turn.asked_at,
     };
-    let silent = row["reason"]["silent_ms"].as_u64().unwrap_or(SILENT_MS);
+    let silent = row["reason"]["silent_since"].as_u64().map(waited);
     match row["state"].as_str()? {
         "waiting_answer" if waited(asked) >= SILENT_MS => Some("unanswered"),
-        "stalled" if silent >= SILENT_MS => Some("overnight"),
-        "no_turn_started" if row["reason"].as_u64()? >= BEGIN_MS => Some("overnight"),
+        "stalled" if silent.is_none_or(|ms| ms >= SILENT_MS) => Some("overnight"),
+        "no_turn_started" if silent? >= BEGIN_MS => Some("overnight"),
         _ => None,
     }
 }

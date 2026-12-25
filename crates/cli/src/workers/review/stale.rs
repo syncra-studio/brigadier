@@ -270,7 +270,8 @@ pub(crate) fn pass(data: &Path, rows: &BTreeMap<String, Value>, wid: &str, row: 
     if row["running"] == true || result::writing(wid) {
         return;
     }
-    let Some(l) = link(data, wid).filter(|l| !l.paused) else {
+    let Some(l) = link(data, wid).filter(|l| !l.paused && result::parent_exists(data, &l.parent))
+    else {
         return;
     };
     let state = l.review["state"].as_str().unwrap_or("");

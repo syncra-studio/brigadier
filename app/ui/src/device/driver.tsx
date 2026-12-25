@@ -90,7 +90,7 @@ export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop,
     return shell(
       <>
         {chat}
-        {driving.working && <Spinner className="size-icon-xs shrink-0 text-muted-foreground motion-safe:animate-spin" />}
+        {driving.working && <span className="inline-flex shrink-0 motion-safe:animate-row-spin"><Spinner className="size-icon-xs text-muted-foreground" /></span>}
       </>,
       <>
         {driving.title}
@@ -111,7 +111,7 @@ export function StatusPill({ driving, recording, onTakeOver, onContinue, onStop,
     return shell(
       <>
         {chat}
-        {driving.working && <Spinner className="size-icon-xs shrink-0 text-muted-foreground motion-safe:animate-spin" />}
+        {driving.working && <span className="inline-flex shrink-0 motion-safe:animate-row-spin"><Spinner className="size-icon-xs text-muted-foreground" /></span>}
       </>,
       doing,
       (stop || onTakeOver) && (

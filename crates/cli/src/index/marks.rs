@@ -47,6 +47,19 @@ impl Stamp {
     }
 }
 
+/// Whether archived session `e`, at rest, hasn't moved since its row was worked out, by four reads
+/// in place of them all: asked between full passes, which alone see a claimed repository's PRs.
+pub(super) fn still(e: &super::Entry, dir: &Path) -> bool {
+    let time = |p: &str| fs::metadata(dir.join(p)).and_then(|m| m.modified()).ok();
+    let Some((len, stamp, peers, results)) = e.rest.as_ref().filter(|_| e.archived_settled) else {
+        return false;
+    };
+    time("") == stamp.dir
+        && fs::metadata(dir.join("log")).map_or(0, |m| m.len()) == *len
+        && time("peers/in") == *peers
+        && time("results") == *results
+}
+
 /// Marks published by creating or renaming entries in the session folder.
 #[derive(Default)]
 pub(super) struct Marks {

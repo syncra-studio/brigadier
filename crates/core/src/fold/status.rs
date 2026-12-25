@@ -391,7 +391,8 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         // A live host still starts the agent, or writes to one that reads only once it's up, however
         // long that takes (its servers, a loaded Mac): one that acks settles it itself, not a clock.
         let up = hosted && live.child.as_ref().is_some_and(|c| !c.stopped);
-        let waited = live.now.saturating_sub(turn.ts.max(woke_ms()));
+        let since = turn.ts.max(woke_ms());
+        let waited = live.now.saturating_sub(since);
         let due = match live.owner {
             Owner::Dead => host_died(fold),
             _ => reconnect(fold, false),
@@ -399,9 +400,9 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         return match () {
             _ if hosted && waited < wait => ("logged", Value::Null),
             _ if (up || hosted && turn.spawning) && waited <= timing.no_start_ms => {
-                ("starting", waited.into())
+                ("starting", json!({"silent_since": since}))
             }
-            _ if up && acks => ("no_turn_started", waited.into()),
+            _ if up && acks => ("no_turn_started", json!({"silent_since": since})),
             // A crash nobody chose: it goes again by itself, once [D54].
             _ if due.is_some() => ("reconnecting", due.unwrap_or_default()),
             // Written to an agent gone without its reply: it may have taken it [D82, D222].
@@ -466,12 +467,14 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
     if turn.checking {
         return ("checking", Value::Null);
     }
-    let silence = (live.now).saturating_sub(fold.last_out.max(delivered).max(woke_ms()));
+    // The reason says since when, not how long: a row only time moved on would be sent again every pass.
+    let since = fold.last_out.max(delivered).max(woke_ms());
+    let silence = live.now.saturating_sub(since);
     if !turn.began {
         return if silence > timing.no_start_ms {
-            ("no_turn_started", silence.into())
+            ("no_turn_started", json!({"silent_since": since}))
         } else {
-            ("starting", silence.into())
+            ("starting", json!({"silent_since": since}))
         };
     }
     if silence < timing.silent_ms || turn.thinks(silence) {
@@ -483,12 +486,12 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
     {
         return (
             "working",
-            json!({"tool_running": true, "silent_ms": silence}),
+            json!({"tool_running": true, "silent_since": since}),
         );
     }
     if silence < timing.stall_ms {
-        ("silent", silence.into())
+        ("silent", json!({"silent_since": since}))
     } else {
-        ("stalled", json!({"silent_ms": silence}))
+        ("stalled", json!({"silent_since": since}))
     }
 }
