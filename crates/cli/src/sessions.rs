@@ -71,6 +71,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         // A worker's is its chat's: it went with that, and comes back with it.
         "restore" => {
+            let dir = core::session_dir(data, id);
+            let was_closed = session::lifecycle(&dir).0.is_some() || session::archiving(&dir);
             let root = freed::lead(data, id).map(|(_, root)| core::load(data, &root));
             let root = root.transpose()?.unwrap_or(spec);
             let failed = freed::restore(data, &root)?;
@@ -79,6 +81,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 return Err(io::Error::other(format!(
                     "restored, but not all that went with it: {failed}"
                 )));
+            }
+            if was_closed {
+                index::touch_marks(&dir)?;
             }
         }
         // `jobs <id> history`: everything that ran in the background, its workers' too, each with

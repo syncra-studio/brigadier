@@ -2,15 +2,15 @@
 
 use brigadier_core as core;
 use serde_json::{Value, json};
-use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, io};
 
 type FileStamp = Option<(SystemTime, u64)>;
 
 /// Files in the session folder whose change updates `Marks`, `row.touched`, or wakes a session at
 /// rest. Writing `draft` or `focus.json` bumps the folder's mtime without changing any of these.
-const MARK_FILES: [&str; 19] = [
+const MARK_FILES: [&str; 20] = [
     "title",
     "pinned",
     "placed",
@@ -30,6 +30,7 @@ const MARK_FILES: [&str; 19] = [
     "session.json",
     "owner.json",
     "background",
+    "marks",
 ];
 const PRS_INDEX: usize = 11;
 const PR_SEEN_INDEX: usize = 12;
@@ -89,7 +90,13 @@ impl Stamp {
     }
 
     pub(super) fn touched(&self) -> u64 {
-        self.dir
+        self.files
+            .iter()
+            .flatten()
+            .map(|(t, _)| *t)
+            .chain(self.peers_out)
+            .chain(self.claims.iter().filter_map(|(_, s)| s.map(|(t, _)| t)))
+            .max()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as u64)
     }
@@ -193,11 +200,31 @@ impl Marks {
     }
 }
 
-/// When a folder last changed (ms), or 0.
+/// When a session's mark files last changed (ms), or 0. Uses the same mark-only stamp as
+/// `row.touched`, ignoring `draft` and other non-mark files in the folder.
 pub fn touched(dir: &Path) -> u64 {
-    fs::metadata(dir)
+    Stamp::of(dir, None).touched()
+}
+
+/// When a single path last changed (ms), or 0.
+pub fn mtime(path: &Path) -> u64 {
+    fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Bumps the session's mark timestamp after removing a mark file so `touched` still advances.
+pub fn touch_marks(dir: &Path) -> io::Result<()> {
+    core::write_atomic(&dir.join("marks"), &[])
+}
+
+/// Removes a mark file from `dir`, bumping `marks` only when the file was actually present.
+pub fn clear_mark(dir: &Path, name: &str) -> io::Result<()> {
+    match fs::remove_file(dir.join(name)) {
+        Ok(()) => touch_marks(dir),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
