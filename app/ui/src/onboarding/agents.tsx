@@ -277,7 +277,7 @@ export function AgentsStep({
       <StepHeader title="Choose your AI" description={description} />
       <div className="scroll-gutter-both mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-2">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-3">
-          {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
+          {!online && <p className="text-sm text-muted-foreground">Brigadier isn't answering · reconnecting…</p>}
           {error && (
             <div className="flex items-center gap-3 text-sm">
               <ErrorLine size="sm" error={error} />

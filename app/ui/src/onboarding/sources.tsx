@@ -345,7 +345,7 @@ export function useProjectSources({ source, offline, initialPath = "", onExistin
           />
         )}
         {inits.length > 0 && who && <AskIdentity who={who} onChange={setWho} busy={adding} />}
-        {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
+        {!online && <p className="text-sm text-muted-foreground">Brigadier isn't answering · reconnecting…</p>}
         <ErrorLine error={error} />
       </div>
     </div>

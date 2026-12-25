@@ -4,7 +4,7 @@ import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
 import { Segmented } from "../components/segmented";
-import { MERGE_METHODS } from "../../../shared/prs";
+import { MERGE_METHODS, MERGE_NOTE } from "../../../shared/prs";
 import { prAct } from "./pr-act";
 import type { PullRequest } from "./pull-requests";
 
@@ -34,7 +34,7 @@ export function MergeDialog({ pr, open, onOpenChange, onDone }: { pr: PullReques
           <DialogDescription>Choose a merge method and confirm.</DialogDescription>
         </DialogHeader>
         <Segmented label="Merge method" fill value={method} options={METHODS} onChange={setMethod} disabled={busy} />
-        <p className="text-xs text-muted-foreground">{pr.host || "The host"} will merge only if the displayed head commit still matches.</p>
+        <p className="text-xs text-muted-foreground">{MERGE_NOTE}</p>
         <ErrorLine error={error} />
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>

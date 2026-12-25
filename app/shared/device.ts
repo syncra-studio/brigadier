@@ -154,10 +154,9 @@ export const DEVICE_WORDS = {
   goneLine: "It was deleted outside Brigadier.",
   agent: "An agent",
   off: "Not running",
-  offLine: "Boot it to use it here. Agents can use it too.",
-  boot: "Boot",
+  offLine: "Start it to use it here. Agents can use it too.",
   booting: (seconds: number, step?: "creating" | "setup") =>
-    step === "creating" ? "Creating…" : step === "setup" ? `Booting · first-time setup · ${seconds} s` : `Booting · ${seconds} s`,
+    step === "creating" ? "Creating…" : step === "setup" ? `Starting · first-time setup · ${seconds} s` : `Starting · ${seconds} s`,
   /** A device's tab before any list named it: never its id. */
   unnamed: "Device",
   starting: "Starting up",
@@ -170,7 +169,7 @@ export const DEVICE_WORDS = {
   openChat: "Open chat",
   waitsForYou: "waits for you",
   waits: "waits",
-  bootTimedOut: "Boot timed out",
+  bootTimedOut: "It took too long to start",
   helperFailed: "The device stopped responding",
   reconnecting: "Reconnecting…",
   inputFailed: "Touches aren't reaching the device",
@@ -184,7 +183,7 @@ export const DEVICE_WORDS = {
   tryAgain: "Try again",
   missing: {
     xcode: { title: "Xcode isn't installed", line: "iOS Simulators need Xcode, from the App Store.", install: "Install Xcode" },
-    runtime: { title: "No iOS runtime is installed", line: "Xcode downloads it from Apple.", install: "Install" },
+    runtime: { title: "iOS for simulators isn't installed", line: "Xcode downloads it from Apple.", install: "Install" },
     androidSdk: { title: "The Android SDK isn't installed", line: "The emulator and one system image, shared with Android Studio.", install: "Install · about 7 GB" },
   } satisfies Record<Missing, { title: string; line: string; install: string }>,
   inUseBy: (session: string) => `In use · ${session}`,
@@ -194,8 +193,7 @@ export const DEVICE_WORDS = {
   ipad: "iPad",
   // S.6 (D51): the card, its menus, the picker, the pill, picture in picture and windows.
   devices: "Devices",
-  booted: "Booted",
-  available: "Available (will boot)",
+  available: "Available (will start)",
   // Add's chooser: what to make, then Create.
   newSimulator: "New simulator",
   newEmulator: "New emulator",
@@ -208,7 +206,7 @@ export const DEVICE_WORDS = {
   deleteDeviceTitle: (name: string) => `Delete ${name}?`,
   deleteDeviceBody: "This stops the device if running and deletes it from disk.",
   readingChoices: "Reading what can be made…",
-  bootingNow: "Booting",
+  bootingNow: "Starting",
   shutDown: (name: string) => `Shut down ${name}`,
   edit: "Edit",
   deviceMenu: "Device",
@@ -326,7 +324,7 @@ export const DEVICE_WORDS = {
   anotherChat: "another chat",
   shutDownTitle: "Shut down",
   noDevices: "No devices here yet",
-  noDevicesLine: "Add one in Settings, or ask an agent to boot one.",
+  noDevicesLine: "Add one in Settings, or ask an agent to start one.",
   // The one bar, its Controls, the status pill under the phone, and the panel while the device is away ("Bare phone, v3").
   controls: "Controls",
   more: "More",
@@ -372,7 +370,7 @@ export const SIMULATOR_WORDS = {
   description: "iOS Simulators and Android emulators in a chat's Device tab, for you and its agents.",
   gets: "What you get",
   getsRows: [
-    ["iPhone and iPad simulators", "Boot one and watch it in the chat's Device tab"],
+    ["iPhone and iPad simulators", "Start one and watch it in the chat's Device tab"],
     ["Android emulators", "Add the Android SDK here once it's installed"],
     ["Agents can drive them", "Tap, type, change conditions and read logs"],
   ] as const,
@@ -391,10 +389,10 @@ export const SIMULATOR_WORDS = {
   removeTitle: "Remove Brigadier Simulator?",
   removeBody: (kept: string, mac: boolean) =>
     mac
-      ? `Its devices stop, and the download and Brigadier's Android tool and JDK are deleted. Xcode, its iOS runtimes and the Android SDK stay: they're your tools, ${kept}.`
+      ? `Its devices stop, and the download and Brigadier's Android tool and JDK are deleted. Xcode, its iOS versions and the Android SDK stay: they're your tools, ${kept}.`
       : `Its devices stop, and Brigadier's Android tool and JDK are deleted. The Android SDK and its emulators stay: they're your tools, ${kept}.`,
   xcode: "Xcode",
-  runtime: "iOS runtime",
+  runtime: "iOS for simulators",
   androidSdk: "Android SDK",
   openh264: "OpenH264",
   openh264Absent: "Use your system's OpenH264, or download Cisco's codec (about 620 KB). Without it, live views use PNG.",

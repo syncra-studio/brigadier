@@ -189,7 +189,7 @@ export function PageBanners({ id, onReload }: { id: string; onReload: () => void
       {signInRejected && (
         <Banner
           slot="browser-signin-rejected"
-          text={<><span className="font-medium">Google refused this sign-in.</span> It decides which browsers it allows and has decided against this one. Your account and password are fine, but trying again here will probably get the same answer. Use your usual browser for this site if you need it now.</>}
+          text={<><span className="font-medium">Google refused this sign-in.</span> It doesn't allow this browser. Your account is fine: use your usual browser for this site.</>}
           onDismiss={() => dismissSignInRejected(id)}
         >
           {outside("https://accounts.google.com/")}

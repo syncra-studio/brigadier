@@ -72,7 +72,7 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
         setTitle("");
         setMessage("");
         setNote(null);
-        showToast(`Created PR #${reply.number} for ${newName || branch}`, { actions: [{ label: "Open PR in browser", run: () => openLink(String(reply.url), { session: owner, inApp: true }) }] });
+        showToast(`Created PR #${reply.number} for ${newName || branch}`, { tone: "success", actions: [{ label: "Open PR in browser", run: () => openLink(String(reply.url), { session: owner, inApp: true }) }] });
       })
       .catch((cause) => (setError(errorText(cause)), setConfirming(false), lease && setRebased(null)))
       .finally(() => setBusy(null));

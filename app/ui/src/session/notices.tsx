@@ -226,7 +226,7 @@ export function SessionNotices({ id, offline, source, run, onResume }: { id: str
   if (git.notice) notices.push(git.notice);
   // Long unanswered, said here, quietly, and never as the whole window [D2].
   const stuck = useDaemonStatus().stuck;
-  if (offline) notices.push({ id: "offline", level: stuck ? "warning" : "info", text: stuck ? "Daemon not reachable · reconnecting…" : "Reconnecting to Brigadier…" });
+  if (offline) notices.push({ id: "offline", level: stuck ? "warning" : "info", text: stuck ? "Brigadier isn't answering · reconnecting…" : "Reconnecting to Brigadier…" });
   return (
     <>
       <Notices notices={notices.filter((notice) => !gone.has(notice.id))} onDismiss={(key) => (key === "retry" ? keepRetry(id, null) : git.dismiss(key) || (refusals.get().get(String(key))?.clear(), refuse(String(key), null)) || setGone(new Set(gone).add(key)))} />

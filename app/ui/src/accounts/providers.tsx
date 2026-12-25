@@ -119,7 +119,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
           description="The coding agents Brigadier runs, the accounts you use with them, and which models do what."
           actions={<CheckAgainButton busy={checking.has("*") || accounts.loading || rechecking} label="Check the agents and accounts again" onClick={() => void checkAgain()} />}
         >
-          {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
+          {!online && <p className="text-sm text-muted-foreground">Brigadier isn't answering · reconnecting…</p>}
           <ErrorLine error={failed.check ?? checkError ?? accounts.error} />
           <Overview list={list} online={online} atLimit={fallbackMode} failed={failed} act={act} onAtLimit={atLimitTo} setup={setup} />
         </SettingsPage>

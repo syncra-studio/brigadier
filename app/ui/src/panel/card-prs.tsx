@@ -98,7 +98,7 @@ function PrRow({ owner, pr, nowMs }: { owner: string; pr: Pr; nowMs: number }) {
 
 /**
  * The session's pull requests, a section [D143]: Rust's order, open first, 3 then Show N more; merged ones
- * behind "Merged PRs", which shows and hides them. Failed checks surface in the header open or folded; a watch read
+ * behind "Merged PRs", which shows and hides them, unless they are all there is. Failed checks surface in the header open or folded; a watch read
  * that failed keeps the last PRs with why [D1009].
  */
 export function PrsCard({ owner, prs, kept, nowMs, offline = false }: { owner: string; prs: readonly Pr[]; kept?: KeptPrs | null; nowMs: number; offline?: boolean }) {
@@ -106,6 +106,7 @@ export function PrsCard({ owner, prs, kept, nowMs, offline = false }: { owner: s
   if (prs.length === 0 && !kept?.error) return null;
   const row = (pr: Pr) => <PrRow key={`${pr.repo ?? ""}#${pr.number}`} owner={owner} pr={pr} nowMs={nowMs} />;
   const done = prs.filter((pr) => pr.state === "merged");
+  const onlyMerged = done.length === prs.length;
   const openCount = prs.filter((pr) => pr.state === "open").length;
   const failedPrs = prs.filter((pr) => pr.state === "open" && pr.health === "failed");
   const attention = failedPrs.length === 0 ? undefined : failedPrs.length === 1 ? "Check failed" : `${failedPrs.length} failing`;
@@ -127,14 +128,16 @@ export function PrsCard({ owner, prs, kept, nowMs, offline = false }: { owner: s
         <Rows items={prs.filter((pr) => pr.state !== "merged")} fold={3}>{row}</Rows>
         {done.length > 0 && (
           <>
-            {showMerged && done.map(row)}
-            <Line
-              icon={<ChevronDown className={showMerged ? "rotate-180" : "-rotate-90"} />}
-              onClick={() => setShowMerged(!showMerged)}
-              className="text-muted-foreground"
-            >
-              {showMerged ? PR_WORDS.hideMerged : PR_WORDS.merged}
-            </Line>
+            {(showMerged || onlyMerged) && done.map(row)}
+            {!onlyMerged && (
+              <Line
+                icon={<ChevronDown className={showMerged ? "rotate-180" : "-rotate-90"} />}
+                onClick={() => setShowMerged(!showMerged)}
+                className="text-muted-foreground"
+              >
+                {showMerged ? PR_WORDS.hideMerged : PR_WORDS.merged}
+              </Line>
+            )}
           </>
         )}
         {kept?.error && <WarnLine text={["Couldn't check", kept.okAt && ago(kept.okAt, nowMs), kept.error.split("\n")[0]].filter(Boolean).join(" · ")} />}

@@ -13,7 +13,11 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
   const online = useOnline();
   const { list, checking, error } = useAgents();
   const { starting, closing, failed, begin, close } = useAgentSetup(list, online);
-  const agent = list?.find((each) => each.name === name);
+  // The last one asked for, so the card stays as it was while the dialog closes.
+  const last = useRef(name);
+  if (name) last.current = name;
+  const who = last.current;
+  const agent = list?.find((each) => each.name === who);
   const [checked, setChecked] = useState<string | null>(null);
   const [chained, setChained] = useState<string | null>(null);
   const autoStarted = useRef<string | null>(null);
@@ -66,23 +70,23 @@ export function SetUpAgentDialog({ name, onClose }: { name: string | null; onClo
   useEffect(() => {
     if (ready) onClose();
   }, [ready]);
-  const shown = agent && online && checked !== name && !error && st !== "running" ? { ...agent, path: undefined } : agent;
+  const shown = agent && name && online && checked !== name && !error && st !== "running" ? { ...agent, path: undefined } : agent;
   const handingOff = Boolean(name && agent && chained === name && !failed[name] && !runFailure(agent.setup, agent.label));
   return (
     <Dialog open={name !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Set up {agent?.label ?? name}</DialogTitle>
+          <DialogTitle>Set up {agent?.label ?? who}</DialogTitle>
         </DialogHeader>
         <ul className="flex min-w-0 flex-col">
           <AgentCard
             agent={shown}
             online={Boolean(online)}
-            starting={Boolean(name && starting[name])}
-            closing={Boolean(name && closing[name])}
+            starting={Boolean(who && starting[who])}
+            closing={Boolean(who && closing[who])}
             settingUp={handingOff}
-            retrying={Boolean(name && checking.has(name))}
-            failed={name ? failed[name] : undefined}
+            retrying={Boolean(who && checking.has(who))}
+            failed={who ? failed[who] : undefined}
             onAction={(action) => {
               if (!agent) return;
               if (action === "install") setChained(agent.name);

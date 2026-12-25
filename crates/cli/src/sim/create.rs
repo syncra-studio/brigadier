@@ -143,7 +143,7 @@ fn ios_choices() -> Result<Value, String> {
                 runtimes.first()?["kinds"][0]["id"].clone(),
             ))
         })
-        .ok_or("No iOS runtime: install one in Xcode › Settings › Components.")?;
+        .ok_or("iOS for simulators isn't installed: add it in Xcode › Settings › Components.")?;
     Ok(json!({"runtimes": runtimes, "runtime": runtime, "kind": kind}))
 }
 
@@ -154,7 +154,7 @@ fn new_simulator(
     named: Option<&str>,
 ) -> Result<(String, String), String> {
     if !runtime.starts_with("com.apple.CoreSimulator.SimRuntime.iOS-") {
-        return Err("Pick an iOS runtime.".into());
+        return Err("Pick an iOS version.".into());
     }
     let list: Value = serde_json::from_str(&simctl::run(&["list", "devicetypes", "-j"], 30)?)
         .map_err(|e| format!("simctl's list didn't read: {e}"))?;

@@ -306,7 +306,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
       <StepHeader title="Connect GitHub, GitLab, or Bitbucket" description={GIT_LINE} />
       <div className="mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-6">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-3">
-          {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
+          {!online && <p className="text-sm text-muted-foreground">Brigadier isn't answering · reconnecting…</p>}
           {error && <p className="text-sm text-destructive">{error}</p>}
           <ul className="flex flex-col gap-2.5">
             {forges?.map((forge) => (
