@@ -1,15 +1,15 @@
 //! Safari export ZIP (`File › Export Browsing Data to File…`) and Apple Passwords CSV /
 //! Credential Exchange JSON parsing.
 
+mod archive;
+mod browsing;
+
 use std::path::Path;
 
 use serde_json::Value;
 
 use crate::sqlite::io_error;
-use crate::{Bookmark, Error, HistoryEntry, SafariArchive, SavedLogin};
-
-/// Cap decompressed ZIP entries to prevent zip bombs (64 MB per file).
-const MAX_ENTRY_BYTES: usize = 64 * 1024 * 1024;
+use crate::{Error, Readout, SafariArchive, SavedLogin};
 
 /// Parses a Safari `Export Browsing Data to File…` ZIP archive from disk.
 pub fn read_safari_zip(path: &Path) -> Result<SafariArchive, Error> {
@@ -17,52 +17,66 @@ pub fn read_safari_zip(path: &Path) -> Result<SafariArchive, Error> {
     parse_safari_zip_bytes(&data)
 }
 
-/// Parses a Safari export ZIP archive in memory.
+/// Parses a Safari export ZIP archive in memory. File names follow the Mac's language and each
+/// profile adds a history file of its own, so files are told apart by type and content.
 pub fn parse_safari_zip_bytes(data: &[u8]) -> Result<SafariArchive, Error> {
-    let entries = extract_zip(data)?;
-    let mut archive = SafariArchive::default();
-    for (name, content) in entries {
+    let mut out = SafariArchive::default();
+    for (name, content) in archive::entries(data)? {
         let lower = name.to_ascii_lowercase();
         if lower.contains("__macosx/") {
             continue;
         }
-        if lower.ends_with("history.json") {
-            if let Ok(text) = std::str::from_utf8(&content) {
-                archive
-                    .history
-                    .items
-                    .extend(parse_safari_history_json(text));
+        let text = content.and_then(|content| String::from_utf8(content).ok());
+        if lower.ends_with(".html") {
+            join(&mut out.bookmarks, text.map(|t| browsing::bookmarks(&t)));
+        } else if lower.ends_with(".csv") {
+            join(&mut out.logins, text.map(|t| parse_passwords_csv(&t)));
+        } else if lower.ends_with(".json") {
+            let json = text.and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            let Some(json) = json else {
+                join(&mut out.history, None);
+                continue;
+            };
+            if let Some(list) = json.get("history").and_then(Value::as_array) {
+                join(&mut out.history, Some(browsing::history(list)));
+            } else if LOGIN_LISTS.iter().any(|key| json.get(key).is_some()) {
+                join(&mut out.logins, Some(json_logins(&json)));
             }
-        } else if lower.ends_with("bookmarks.html") {
-            if let Ok(text) = std::str::from_utf8(&content) {
-                archive.bookmarks.items.extend(parse_bookmarks_html(text));
-            }
-        } else if lower.ends_with(".csv") && lower.contains("password") {
-            if let Ok(text) = std::str::from_utf8(&content) {
-                archive.logins.items.extend(parse_passwords_csv(text));
-            }
-        } else if lower.ends_with(".json")
-            && lower.contains("password")
-            && let Ok(text) = std::str::from_utf8(&content)
-        {
-            archive
-                .logins
-                .items
-                .extend(parse_credential_exchange_json(text));
         }
     }
-    Ok(archive)
+    Ok(out)
 }
 
-/// One login from an export row; `None` without a web address or a password. Bitwarden lists
-/// several addresses in one field, and other schemes (`android://`) aren't web logins.
+/// Adds what one file holds; `None` for a file that can't be read.
+fn join<T>(all: &mut Readout<T>, file: Option<Readout<T>>) {
+    let file = file.unwrap_or_else(unreadable);
+    all.items.extend(file.items);
+    all.left.merge(&file.left);
+    all.error = all.error.take().or(file.error);
+}
+
+fn unreadable<T>() -> Readout<T> {
+    Readout {
+        error: Some("unreadable".to_owned()),
+        ..Readout::default()
+    }
+}
+
+/// Adds one login from an export row, or counts why not: it has no password, as notes and cards
+/// don't, or no web address. Bitwarden lists several addresses in one field, and other schemes
+/// (`android://`) aren't web logins.
 fn login(
+    out: &mut Readout<SavedLogin>,
     origin: &str,
     username: &str,
     password: &str,
     notes: &str,
     otpauth: &str,
-) -> Option<SavedLogin> {
+) {
+    if password.is_empty() {
+        out.left.add("no_password", 1);
+        return;
+    }
     let origin = origin
         .split(',')
         .map(str::trim)
@@ -76,19 +90,15 @@ fn login(
                 }
         })
         .unwrap_or("");
-    if origin.is_empty() || password.is_empty() {
-        return None;
+    if origin.is_empty() {
+        out.left.add("not_web", 1);
+        return;
     }
     let origin = match origin.split_once("://") {
-        Some((scheme, rest))
-            if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") =>
-        {
-            format!("{}://{rest}", scheme.to_ascii_lowercase())
-        }
-        Some(_) => return None,
+        Some((scheme, rest)) => format!("{}://{rest}", scheme.to_ascii_lowercase()),
         None => format!("https://{origin}"),
     };
-    Some(SavedLogin {
+    out.items.push(SavedLogin {
         origin,
         action_url: String::new(),
         username: username.trim().to_owned(),
@@ -96,16 +106,16 @@ fn login(
         notes: notes.trim().to_owned(),
         otpauth: otpauth.trim().to_owned(),
         changed_ms: None,
-    })
+    });
 }
 
 /// Parses a password manager's CSV export by its header: Apple Passwords and Safari
 /// (`Title,URL,Username,Password,Notes,OTPAuth`), 1Password, Bitwarden (`login_uri`, `login_totp`),
 /// Proton Pass, NordPass, Dashlane (`otpSecret`), LastPass (`extra`, `totp`), Chromium and Firefox.
-pub fn parse_passwords_csv(text: &str) -> Vec<SavedLogin> {
+pub fn parse_passwords_csv(text: &str) -> Readout<SavedLogin> {
     let rows = parse_csv(text);
     let Some(header) = rows.first() else {
-        return Vec::new();
+        return unreadable();
     };
     let clean: Vec<String> = header
         .iter()
@@ -138,26 +148,30 @@ pub fn parse_passwords_csv(text: &str) -> Vec<SavedLogin> {
         "otp_secret",
     ]);
     if url.is_empty() || pass.is_empty() {
-        return Vec::new();
+        return unreadable();
     }
-    rows.iter()
-        .skip(1)
-        .filter_map(|row| {
-            let pick = |idx: &[usize]| {
-                idx.iter()
-                    .filter_map(|&i| row.get(i))
-                    .find(|v| !v.trim().is_empty())
-                    .map_or("", String::as_str)
-            };
-            login(
-                pick(&url),
-                pick(&user),
-                pick(&pass),
-                pick(&notes),
-                pick(&otp),
-            )
-        })
-        .collect()
+    let mut out = Readout::default();
+    for row in &rows[1..] {
+        // A blank line.
+        if row.iter().all(String::is_empty) {
+            continue;
+        }
+        let pick = |idx: &[usize]| {
+            idx.iter()
+                .filter_map(|&i| row.get(i))
+                .find(|v| !v.trim().is_empty())
+                .map_or("", String::as_str)
+        };
+        login(
+            &mut out,
+            pick(&url),
+            pick(&user),
+            pick(&pass),
+            pick(&notes),
+            pick(&otp),
+        );
+    }
+    out
 }
 
 fn list(v: Option<&Value>) -> impl Iterator<Item = &Value> + Clone {
@@ -171,11 +185,15 @@ fn text(v: Option<&Value>) -> &str {
 
 /// Parses a JSON password export: FIDO Credential Exchange (Apple Passwords), Bitwarden
 /// (`items[].login`) and Proton Pass (`vaults.*.items[].data`).
-pub fn parse_credential_exchange_json(text_in: &str) -> Vec<SavedLogin> {
-    let Ok(val) = serde_json::from_str::<Value>(text_in) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
+pub fn parse_credential_exchange_json(text_in: &str) -> Readout<SavedLogin> {
+    serde_json::from_str::<Value>(text_in).map_or_else(|_| unreadable(), |json| json_logins(&json))
+}
+
+/// What a JSON password export keeps its logins under.
+const LOGIN_LISTS: [&str; 3] = ["accounts", "items", "vaults"];
+
+fn json_logins(val: &Value) -> Readout<SavedLogin> {
+    let mut out = Readout::default();
     let vaults = val.get("vaults").and_then(Value::as_object);
     for item in vaults
         .into_iter()
@@ -190,13 +208,14 @@ pub fn parse_credential_exchange_json(text_in: &str) -> Vec<SavedLogin> {
             .unwrap_or("");
         let url = text(list(content.get("urls")).next());
         let note = text(data.pointer("/metadata/note"));
-        out.extend(login(
+        login(
+            &mut out,
             url,
             user,
             text(content.get("password")),
             note,
             text(content.get("totpUri")),
-        ));
+        );
     }
     let items = list(val.get("accounts"))
         .flat_map(|a| list(a.get("items")))
@@ -208,25 +227,27 @@ pub fn parse_credential_exchange_json(text_in: &str) -> Vec<SavedLogin> {
                 .find(|u| !u.is_empty() && !u.starts_with("android://") && !u.starts_with("ios://"))
                 .unwrap_or("");
             let (user, pass) = (text(l.get("username")), text(l.get("password")));
-            out.extend(login(
+            login(
+                &mut out,
                 url,
                 user,
                 pass,
                 text(item.get("notes")),
                 text(l.get("totp")),
-            ));
+            );
             continue;
         }
         // Brigadier Vault's own JSON export format (`url`, `username`, `password`, `notes`, `otpauth`).
         if item.get("credentials").is_none() && item.get("password").is_some() {
             let url = text(item.get("url"));
-            out.extend(login(
+            login(
+                &mut out,
                 url,
                 text(item.get("username")),
                 text(item.get("password")),
                 text(item.get("notes")),
                 text(item.get("otpauth")),
-            ));
+            );
             continue;
         }
         let creds = list(item.get("credentials"));
@@ -251,6 +272,10 @@ pub fn parse_credential_exchange_json(text_in: &str) -> Vec<SavedLogin> {
             ))
         });
         let url = text(item.pointer("/scope/urls/0"));
+        // A passkey, note or card.
+        if of("basic-auth").is_none() {
+            out.left.add("no_password", 1);
+        }
         for cred in creds
             .clone()
             .filter(|c| c.get("type").and_then(Value::as_str) == Some("basic-auth"))
@@ -260,112 +285,17 @@ pub fn parse_credential_exchange_json(text_in: &str) -> Vec<SavedLogin> {
                 .find(|o| !o.is_empty())
                 .unwrap_or("");
             let (user, pass) = (text(cred.get("username")), text(cred.get("password")));
-            out.extend(login(
+            login(
+                &mut out,
                 origin,
                 user,
                 pass,
                 note,
                 otp.as_deref().unwrap_or(""),
-            ));
+            );
         }
     }
     out
-}
-
-fn parse_safari_history_json(text: &str) -> Vec<HistoryEntry> {
-    let Ok(val) = serde_json::from_str::<Value>(text) else {
-        return Vec::new();
-    };
-    let Some(list) = val.get("history").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for item in list {
-        let Some(url) = item
-            .get("url")
-            .and_then(Value::as_str)
-            .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
-        else {
-            continue;
-        };
-        let title = item
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let visits = item.get("visit_count").and_then(Value::as_u64).unwrap_or(1) as u32;
-        let last_visit_ms = item
-            .get("time_usec")
-            .and_then(Value::as_i64)
-            .map(|u| u / 1_000)
-            .unwrap_or(0);
-        out.push(HistoryEntry {
-            url: url.to_owned(),
-            title,
-            visit_count: visits.max(1),
-            typed_count: 0,
-            last_visit_ms,
-        });
-    }
-    out
-}
-
-/// Minimal Netscape Bookmarks HTML parser (`<H3>Folder</H3>`, `<A HREF="..." ADD_DATE="...">Title</A>`).
-fn parse_bookmarks_html(html: &str) -> Vec<Bookmark> {
-    let mut out = Vec::new();
-    let mut folders: Vec<String> = Vec::new();
-    for line in html.lines() {
-        let trimmed = line.trim();
-        let upper = trimmed.to_ascii_uppercase();
-        if upper.contains("</DL>") {
-            folders.pop();
-        }
-        if let Some(h3) = upper.find("<H3")
-            && let Some(gt) = trimmed[h3..].find('>')
-            && let Some(end) = upper[h3 + gt + 1..].find("</H3>")
-        {
-            folders.push(decode_html(&trimmed[h3 + gt + 1..h3 + gt + 1 + end]));
-        }
-        if let Some(a) = upper.find("<A ")
-            && let Some(gt) = trimmed[a..].find('>')
-            && let Some(end) = upper[a + gt + 1..].find("</A>")
-        {
-            let attrs = &trimmed[a..a + gt];
-            let Some(href) = extract_attr(attrs, "HREF") else {
-                continue;
-            };
-            if !(href.starts_with("http://") || href.starts_with("https://")) {
-                continue;
-            }
-            let title = decode_html(&trimmed[a + gt + 1..a + gt + 1 + end]);
-            let added_ms = extract_attr(attrs, "ADD_DATE")
-                .and_then(|s| s.parse::<i64>().ok())
-                .map(|secs| secs * 1_000);
-            out.push(Bookmark {
-                title,
-                url: href,
-                folder: folders.last().cloned().unwrap_or_default(),
-                added_ms,
-            });
-        }
-    }
-    out
-}
-
-fn extract_attr(attrs: &str, name: &str) -> Option<String> {
-    let upper = attrs.to_ascii_uppercase();
-    let needle = format!("{name}=\"");
-    let start = upper.find(&needle)? + needle.len();
-    let end = attrs[start..].find('"')?;
-    Some(decode_html(&attrs[start..start + end]))
-}
-
-fn decode_html(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
 }
 
 /// RFC 4180 CSV parser supporting quoted fields and escaped `""`.
@@ -413,67 +343,4 @@ fn parse_csv(text: &str) -> Vec<Vec<String>> {
         rows.push(row);
     }
     rows
-}
-
-/// Minimal PKZIP reader (Store=0 and Deflate=8) reading via the Central Directory.
-fn extract_zip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
-    let bad = |msg: &str| Error::Format(format!("Safari ZIP: {msg}"));
-    // Find End of Central Directory (signature 0x06054b50) within last 64 KiB + 22 bytes.
-    let search_start = data.len().saturating_sub(65_557);
-    let eocd = (search_start..=data.len().saturating_sub(22))
-        .rev()
-        .find(|&i| data.get(i..i + 4) == Some(b"PK\x05\x06"))
-        .ok_or_else(|| bad("not a ZIP archive"))?;
-    let u16_le = |at: usize| -> Option<u16> {
-        Some(u16::from_le_bytes(data.get(at..at + 2)?.try_into().ok()?))
-    };
-    let u32_le = |at: usize| -> Option<u32> {
-        Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
-    };
-    let count = usize::from(u16_le(eocd + 10).ok_or_else(|| bad("truncated header"))?);
-    let cd_offset = usize::try_from(u32_le(eocd + 16).ok_or_else(|| bad("truncated offset"))?)
-        .map_err(|_| bad("offset overflow"))?;
-    let mut pos = cd_offset;
-    let mut out = Vec::new();
-    for _ in 0..count {
-        if data.get(pos..pos + 4) != Some(b"PK\x01\x02") {
-            return Err(bad("invalid central directory entry"));
-        }
-        let method = u16_le(pos + 10).ok_or_else(|| bad("method"))?;
-        let comp_size = usize::try_from(u32_le(pos + 20).ok_or_else(|| bad("comp size"))?)
-            .map_err(|_| bad("size"))?;
-        let uncomp_size = usize::try_from(u32_le(pos + 24).ok_or_else(|| bad("uncomp size"))?)
-            .map_err(|_| bad("size"))?;
-        let name_len = usize::from(u16_le(pos + 28).ok_or_else(|| bad("name len"))?);
-        let extra_len = usize::from(u16_le(pos + 30).ok_or_else(|| bad("extra len"))?);
-        let comment_len = usize::from(u16_le(pos + 32).ok_or_else(|| bad("comment len"))?);
-        let local_offset = usize::try_from(u32_le(pos + 42).ok_or_else(|| bad("local offset"))?)
-            .map_err(|_| bad("offset"))?;
-        let name_bytes = data
-            .get(pos + 46..pos + 46 + name_len)
-            .ok_or_else(|| bad("name bounds"))?;
-        let name = String::from_utf8_lossy(name_bytes).into_owned();
-        pos += 46 + name_len + extra_len + comment_len;
-
-        if name.ends_with('/') || uncomp_size > MAX_ENTRY_BYTES {
-            continue;
-        }
-        if data.get(local_offset..local_offset + 4) != Some(b"PK\x03\x04") {
-            continue;
-        }
-        let l_name_len = usize::from(u16_le(local_offset + 26).ok_or_else(|| bad("local name"))?);
-        let l_extra_len = usize::from(u16_le(local_offset + 28).ok_or_else(|| bad("local extra"))?);
-        let payload_start = local_offset + 30 + l_name_len + l_extra_len;
-        let payload = data
-            .get(payload_start..payload_start.saturating_add(comp_size))
-            .ok_or_else(|| bad("entry payload bounds"))?;
-        let content = match method {
-            0 => payload.to_vec(),
-            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(payload, MAX_ENTRY_BYTES)
-                .map_err(|_| bad("corrupt deflate stream"))?,
-            _ => continue,
-        };
-        out.push((name, content));
-    }
-    Ok(out)
 }
