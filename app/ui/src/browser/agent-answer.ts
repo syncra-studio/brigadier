@@ -19,6 +19,8 @@ export const DOING: Record<string, string> = {
   wait: "Waiting for the page",
   screenshot: "Looking at the page",
   eval: "Running a script",
+  request: "Looking at a request",
+  pdf: "Saving the page as a PDF",
   resize: "Resizing the page",
 };
 

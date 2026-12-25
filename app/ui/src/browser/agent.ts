@@ -2,11 +2,12 @@ import { setBrowserHandler } from "../daemon";
 import { run } from "../onboarding/api";
 import { newId } from "../session/store";
 import { closeTab, driveTab, selectTab, setTabProfile, setTabUrl, type Tab, tabsOf, tabsRead, userTab } from "../shell/tab-store";
-import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
+import { agentCapture, agentDrive, agentEvents, agentLoad, agentPdf, agentRequest, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
 import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, installAgentTabCleanup, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
 import { devOf } from "./dev";
+import { downloadsOf, installDownloads } from "./downloads";
 import { loaded, settled, shownPage, START_MS, wait } from "./agent-load";
 import { typing, writing } from "./focus-guard";
 import { agentDoing } from "./overlay";
@@ -71,6 +72,7 @@ export function installBrowserAgent(): void {
   });
   onProfileChanged(({ tabId, reason }) => profileChanged(tabId, reason));
   installAgentTabCleanup();
+  installDownloads();
 }
 
 /**
@@ -281,16 +283,28 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
 }
 
 /** The calls that only look, which work on any tab of the session. */
-const READ_ONLY = new Set(["read", "screenshot", "events", "wait"]);
+const READ_ONLY = new Set(["read", "screenshot", "events", "wait", "downloads"]);
 /** The calls a window a page opened doesn't take. */
 const TABS_ONLY = new Set(["navigate", "go", "eval", "ask", "show", "close", "resize"]);
 
 async function act(tab: string, op: Op, owner: string, label: string, driver: string): Promise<Result> {
   switch (op.op) {
     case "events": {
-      const { lines, next, dropped } = await agentEvents(tab, Number(op.since), op.kinds) as Record<string, unknown>;
-      return { result: "events", tab, lines, next, dropped };
+      const { lines, next, dropped, hidden } = await agentEvents(tab, Number(op.since), op.kinds, op.types) as Record<string, unknown>;
+      return { result: "events", tab, lines, next, dropped, hidden };
     }
+    case "request": {
+      const answer = await agentRequest(tab, Number(op.id)), error = errorOf(answer);
+      return error ? failed(error) : { result: "request", tab, text: String((answer as { text?: unknown }).text ?? "") };
+    }
+    case "pdf": {
+      const answer = await agentPdf(tab), error = errorOf(answer);
+      if (error) return failed(error);
+      const { pdf, url } = answer as { pdf: string; url: string };
+      return { result: "pdf", tab, url: (await agentShown(tab, url)).url, pdf };
+    }
+    case "downloads":
+      return { result: "downloads", tab, going: await downloadsOf(driver) };
     case "navigate":
     case "go": {
       // A page's beforeunload may keep it (main's browserAgentActivity.ts tells so among its navigations).

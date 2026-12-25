@@ -1,9 +1,13 @@
-// A profile's downloads save straight to the Downloads folder, with no list or prompt [D725, D732].
+// A profile's downloads save straight to the Downloads folder, with no list or prompt [D725, D732]. The app's page hears
+// of each (its browser/downloads.ts), for the agent whose tab it came from and the profile's record.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 import { app, type Session } from "electron";
+
+import { shownUrl } from "./browserShownUrl";
+import { openerTab } from "./guestPopups";
 
 /** Addresses "Save Image As…" asked for: those ask where to save. */
 const askFor = new Set<string>();
@@ -31,15 +35,34 @@ function quarantine(target: string): void {
   });
 }
 
+let count = 0;
+
 export function watchDownloads(session: Session): void {
-  session.on("will-download", (_event, item) => {
+  session.on("will-download", (_event, item, contents) => {
     const target = freePath(app.getPath("downloads"), path.basename(item.getFilename()) || "download");
     const chain = item.getURLChain();
     const matched = chain.find((u) => askFor.delete(u)) ?? (askFor.delete(item.getURL()) ? item.getURL() : null);
     if (matched) item.setSaveDialogOptions({ defaultPath: target });
     else item.setSavePath(target);
+    const id = ++count;
+    // The page it came from may be gone by the end: a window that only opened to download closes.
+    const tab = contents && (openerTab(contents) ?? contents);
+    const from = tab?.id, host = tab?.hostWebContents;
+    const url = item.getURL().startsWith("data:") ? "data:" : shownUrl(item.getURL());
+    const tell = (state: string, size: number) => {
+      if (host && !host.isDestroyed()) host.send("brigadier:guest-download", { id, from, url, path: item.getSavePath(), size, state });
+    };
+    tell("downloading", item.getTotalBytes());
     // Electron holds an interrupted item open to resume, and "done" never comes; nothing resumes one, so it ends.
-    item.on("updated", (_updated, state) => state === "interrupted" && item.cancel());
-    item.once("done", (_done, state) => state === "completed" && quarantine(item.getSavePath()));
+    let broke = false;
+    item.on("updated", (_updated, state) => {
+      if (state !== "interrupted") return;
+      broke = true;
+      item.cancel();
+    });
+    item.once("done", (_done, state) => {
+      if (state === "completed") quarantine(item.getSavePath());
+      tell(broke ? "interrupted" : state, item.getReceivedBytes());
+    });
   });
 }

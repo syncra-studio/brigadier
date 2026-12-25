@@ -1,6 +1,7 @@
 //! The old browser store, with versioned SQLite migrations, one file per profile.
 
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
 
@@ -76,7 +77,31 @@ const SCHEMA: &[&str] = &[
         ('https://github.com/', 'GitHub', 0),
         ('https://brigadier.sh/', 'Brigadier', 1);
 ",
+    // `agent`: whose tab it came from, '' the user's; `told`: that agent has heard of it.
+    r"
+    ALTER TABLE downloads ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE downloads ADD COLUMN agent TEXT NOT NULL DEFAULT '';
+    ALTER TABLE downloads ADD COLUMN told INTEGER NOT NULL DEFAULT 0;
+",
 ];
+
+/// A download that ended, as the app tells it (app/ui/src/browser/downloads.ts).
+#[derive(Deserialize, Serialize)]
+pub(super) struct Download {
+    pub url: String,
+    pub path: String,
+    pub size: i64,
+    /// `completed`, `cancelled` or `interrupted`.
+    pub state: String,
+    #[serde(skip_serializing)]
+    pub agent: String,
+    #[serde(default)]
+    pub at_ms: i64,
+    #[serde(skip)]
+    pub id: i64,
+    #[serde(skip)]
+    pub told: bool,
+}
 
 pub struct Store {
     pub(super) db: Connection,
@@ -106,5 +131,56 @@ impl Store {
         }
         transaction.commit().map_err(io::Error::other)?;
         Ok(Self { db })
+    }
+
+    pub(super) fn record_download(&self, json: &str) -> io::Result<()> {
+        let d: Download = serde_json::from_str(json)?;
+        if !["completed", "cancelled", "interrupted"].contains(&d.state.as_str()) {
+            return Err(io::Error::other("Unknown download state"));
+        }
+        self.db
+            .execute(
+                "INSERT INTO downloads (url, path, at_ms, state, size, agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![d.url, d.path, super::now(), d.state, d.size, d.agent],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    /// The last 20 downloads from agent `me`'s tabs, newest first.
+    pub(super) fn downloads(&self, me: &str) -> io::Result<Vec<Download>> {
+        self.db
+            .prepare(
+                "SELECT url, path, size, state, agent, at_ms, id, told FROM downloads
+                 WHERE agent = ?1 ORDER BY id DESC LIMIT 20",
+            )
+            .and_then(|mut found| {
+                found
+                    .query_map([me], |row| {
+                        Ok(Download {
+                            url: row.get(0)?,
+                            path: row.get(1)?,
+                            size: row.get(2)?,
+                            state: row.get(3)?,
+                            agent: row.get(4)?,
+                            at_ms: row.get(5)?,
+                            id: row.get(6)?,
+                            told: row.get(7)?,
+                        })
+                    })
+                    .and_then(Iterator::collect)
+            })
+            .map_err(io::Error::other)
+    }
+
+    /// Agent `me` has heard of its downloads up to `id`.
+    pub(super) fn told_downloads(&self, me: &str, id: i64) -> io::Result<()> {
+        self.db
+            .execute(
+                "UPDATE downloads SET told = 1 WHERE agent = ?1 AND id <= ?2",
+                rusqlite::params![me, id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
     }
 }

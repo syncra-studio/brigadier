@@ -1,15 +1,16 @@
 // What an agent's verbs do to a guest (crates/cli/src/browser.rs, app/ui/src/browser/agent.ts). Agents only ever have
 // verbs: nothing here takes protocol methods, so the app's page can ask for a click, never for a CDP call. Only the
-// eval verb takes code, which main runs as the page's own script (browserDevtoolsEval.ts). Pages, network and console come from Electron's own events, with no debugger on the tab;
-// webContents.debugger is attached only while an agent acts, for trusted input, and goes as soon as the user takes
-// the tab. It is in-process, so no port and no automation switch.
+// eval verb takes code, which main runs as the page's own script (browserDevtoolsEval.ts). webContents.debugger is
+// attached only while an agent acts, for trusted input and what its requests answered (browserAgentRequests.ts), and
+// goes as soon as the user takes the tab. It is in-process, so no port and no automation switch.
 import { BrowserWindow, webContents, type WebContents } from "electron";
 
 import { assertGuestAlive, handleFromApp, mapCrashError, PAGE_CRASHED } from "./appPage";
-import { activityOf, forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
+import { forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
 import { areaInFrame, filesInto, forgetFrameRefs, hasFrames, intoFocused, intoPage, keyInFrame, letGoFrames, pointAt, quietInFrame, runInFrames, runsInFrames, type Into, type Look } from "./browserAgentFrames";
 import { clickHere, dragTo, keyEvents, mouse, type Press } from "./browserAgentInput";
 import { AGENT_WORLD, captureClipped, EDIT_LISTENERS, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
+import { forgetRequests, hearRequests, look, type LookCall } from "./browserAgentRequests";
 import { evalOnPage } from "./browserDevtoolsEval";
 import { fillSecretInPage, type FillSecretCall } from "./browserFillSecret";
 import { answerDialogs, dialogsCount, dialogsSaid, setAnswers, showDialogs, watchDialogs, type Answers } from "./browserAgentDialogs";
@@ -66,7 +67,7 @@ async function attach(guest: WebContents): Promise<void> {
   await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
   // Enabling the Overlay domain without drawing anything also makes Chromium deliver mouse moves without waiting for a frame.
   await guest.debugger.sendCommand("DOM.enable").then(() => guest.debugger.sendCommand("Overlay.enable")).catch(() => {});
-  await answerDialogs(guest);
+  await Promise.all([answerDialogs(guest), hearRequests(guest)]);
 }
 
 /** Lets go of the tab, after what is under way. Ending the session clears any input state and the emulation. */
@@ -84,7 +85,7 @@ function release(guest: WebContents): Promise<void> {
     await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
     if (!watching(guest.id)) guest.debugger.detach();
     else {
-      await letGoFrames(guest);
+      await Promise.all([letGoFrames(guest), forgetRequests(guest)]);
       await guest.debugger.sendCommand("Overlay.disable").catch(() => {});
       await guest.debugger.sendCommand("DOM.disable").catch(() => {});
     }
@@ -333,7 +334,7 @@ type Call =
   | { call: "wheel"; guest: number; x: number; y: number; deltaX: number; deltaY: number }
   | { call: "dialogs"; guest: number }
   | { call: "dialogsCount"; guest: number }
-  | { call: "events"; guest: number; since: number; kinds: string[] }
+  | LookCall
   | { call: "quiet"; guest: number; most: number; startUntil: number }
   | { call: "requests"; guest: number; since: number; until: number; startUntil: number }
   | { call: "capture"; guest: number; full?: boolean; ref?: string; mayScroll?: boolean }
@@ -455,8 +456,8 @@ async function dispatchAgent(event: Electron.IpcMainInvokeEvent, guest: WebConte
         return sweptAndScrubbed(guest, () => dialogsSaid(guest));
       case "dialogsCount":
         return dialogsCount(guest);
-      case "events":
-        return sweptAndScrubbed(guest, () => activityOf(guest.id, call.since, call.kinds));
+      case "events": case "request": case "pdf":
+        return look(guest, call);
       case "quiet": {
         keepAwake(guest);
         const most = Math.min(call.most, 1000), startUntil = Math.min(call.startUntil, Date.now() + 350);

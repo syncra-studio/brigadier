@@ -418,27 +418,14 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
             let since = crate::flag(args, "--since")
                 .and_then(|v| v.parse::<i64>().ok())
                 .filter(|&v| v > 0);
-            if let Some(ms) = since {
-                store
-                    .db
-                    .execute(
-                        "DELETE FROM visits WHERE at_ms >= ?1",
-                        rusqlite::params![ms],
-                    )
-                    .map_err(sql)?;
-                store
-                    .db
-                    .execute(
-                        "DELETE FROM site_icons WHERE at_ms >= ?1",
-                        rusqlite::params![ms],
-                    )
-                    .map_err(sql)?;
-            } else {
-                store.db.execute("DELETE FROM visits", []).map_err(sql)?;
-                store
-                    .db
-                    .execute("DELETE FROM site_icons", [])
-                    .map_err(sql)?;
+            for table in ["visits", "site_icons", "downloads"] {
+                match since {
+                    Some(ms) => store
+                        .db
+                        .execute(&format!("DELETE FROM {table} WHERE at_ms >= ?1"), [ms]),
+                    None => store.db.execute(&format!("DELETE FROM {table}"), []),
+                }
+                .map_err(sql)?;
             }
             if args.iter().any(|a| a == "--bookmarks") {
                 store.db.execute("DELETE FROM bookmarks", []).map_err(sql)?;

@@ -1,7 +1,6 @@
-//! Agents in the browser, `brigadier browser …` [D2026, D503, D516, D518]: the old app's browser
-//! tool (crates/core/src/manager/browser_tool.rs), ported. The daemon pushes each call to the app's
-//! page, which runs it on the tab's page and answers it back (app/ui/src/browser/agent.ts). A tab
-//! the user took over holds its calls; an action that asks the user first waits on its card.
+//! Agents in the browser, `brigadier browser …` [D2026, D503, D516, D518]. The daemon pushes each
+//! call to the app's page, which runs it on the tab's page and answers it (app/ui/src/browser/agent.ts).
+//! A tab the user took over holds its calls; an action that asks the user waits on its card.
 
 mod screen;
 pub use screen::screen;
@@ -10,6 +9,7 @@ mod audit;
 mod batch;
 mod cards;
 pub(crate) mod context;
+mod devtools;
 mod flight;
 pub(crate) mod handoff;
 mod keys;
@@ -31,6 +31,7 @@ use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 pub(crate) use cards::{answered, ours};
+pub use devtools::kept_pdf;
 use flight::Flying;
 pub use flight::unless_acting;
 pub(crate) use text::HELP;
@@ -268,6 +269,7 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     if let Some(reply) = (secrets::handle(data, me, level, &w, here))
         .or_else(|| audit::handle(data, me, &w, here))
         .or_else(|| user_data::handle(data, me, &owner, level, &w, here))
+        .or_else(|| devtools::handle(data, me, &w, here))
     {
         lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
         return reply;

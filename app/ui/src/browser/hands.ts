@@ -399,9 +399,15 @@ export function agentLoad(id: string, url: string): void {
   loadPage(id, url);
 }
 
-export function agentEvents(id: string, since: number, kinds: readonly string[]): Promise<unknown> {
-  return agent({ call: "events", guest: agentPage(id).guest, since, kinds });
+export function agentEvents(id: string, since: number, kinds: readonly string[], types?: readonly string[]): Promise<unknown> {
+  return agent({ call: "events", guest: agentPage(id).guest, since, kinds, types });
 }
+
+/** A request's headers and body, masked in main. */
+export const agentRequest = (id: string, request: number): Promise<unknown> => agent({ call: "request", guest: agentPage(id).guest, id: request });
+
+/** The page as a PDF, as base64. */
+export const agentPdf = (id: string): Promise<unknown> => agent({ call: "pdf", guest: agentPage(id).guest });
 
 export function agentRequests(id: string, since: number, until: number, startUntil = 0): Promise<boolean> {
   const page = maybePage(id);
