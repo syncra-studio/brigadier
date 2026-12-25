@@ -139,6 +139,9 @@ export function useMinichatPlace(open: boolean, active: boolean) {
   const wasOpen = useRef(open);
   useLayoutEffect(() => {
     latest.current();
+    // Its thread fades in as it's opened here, not each time its tab comes back.
+    if (!open || !active) delete card.current?.dataset.opening;
+    else if (!wasOpen.current && card.current) card.current.dataset.opening = "";
     // Closed again, it may stand where the other side has more room.
     if (active && wasOpen.current && !open && place.card && card.current) put({ card: spotAt(inTab(card.current)) });
     wasOpen.current = open;

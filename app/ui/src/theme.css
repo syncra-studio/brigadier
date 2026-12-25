@@ -4854,9 +4854,10 @@
     border-radius: var(--radius-composer);
     background: var(--color-card);
     box-shadow: var(--shadow-mockup-control);
-    animation: var(--animate-fade-in);
-    @media (prefers-reduced-motion: reduce) {
-      animation: none;
+    @media (prefers-reduced-motion: no-preference) {
+      .minichat-card[data-opening] & {
+        animation: var(--animate-fade-in);
+      }
     }
     /* With no messages yet, a short card just over the composer: what's behind stays readable. */
     &:is([data-slot="thread-empty"], :has(> [data-slot="thread-empty"])) {
@@ -4877,7 +4878,8 @@
   width: min(100%, var(--container-card-one-row) + var(--spacing) * 8 + var(--spacing-scrollbar) * 2);
   min-height: 0;
   max-height: 100%;
-  padding-top: calc(var(--spacing) * 3);
+  /* The grip stands clear of the words under it. */
+  padding-top: calc(var(--spacing) * 6);
   &[data-open]:not(:has([data-slot="thread-empty"])) {
     flex: 1 1 0;
     height: attr(data-tall px, auto);
@@ -4907,7 +4909,7 @@
     }
   }
 }
-/* On the card's top edge, there once the chat is hovered, dragged or reached by keyboard. */
+/* On the card's top edge: where it's dragged by, and Expand or Collapse. */
 .minichat-grip {
   position: absolute;
   z-index: 30;
@@ -4923,10 +4925,9 @@
   background: var(--color-card);
   box-shadow: var(--shadow-mockup-control);
   pointer-events: auto;
-  opacity: 0;
-  transition: opacity 150ms;
-  .minichat-card:is(:hover, [data-dragging], :has(:focus-visible:not([contenteditable]))) & {
-    opacity: 1;
+  /* Its thread opens under it there. */
+  .minichat-card[data-down] & svg {
+    scale: 1 -1;
   }
 }
 .minichat-handle {
