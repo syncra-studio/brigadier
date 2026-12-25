@@ -102,7 +102,8 @@ addEventListener("message", (event) => {
     if (page.threw) return;
     if (message.type === "error" && !page.ready) page.threw = true;
     if (message.type === "ready") page.ready = true;
-    if (message.type === "ready" || message.type === "size") heights.set(page.address, message.h);
+    // One that starts in a hidden pane says 1: that isn't its height.
+    if ((message.type === "ready" || message.type === "size") && message.h > 1) heights.set(page.address, message.h);
     return page.hear(message);
   }
 });
