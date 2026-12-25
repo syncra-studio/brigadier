@@ -170,6 +170,9 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   history and bookmarks, and Safari's ZIP export adds its passwords. DuckDuckGo keeps its history and passwords
   locked to itself. Each profile stays its own profile, and the import says what stayed behind and why.
   (Current Chrome on Windows locks its cookies to itself, so an import from it brings few or none.)
+- **Open tabs and pins come along too.** Pinned tabs, favourites and speed dials become pinned sites on the New
+  tab page, after your own. Open tabs become bookmarks in a folder of their own, sorted by window, tab group
+  and workspace, from Chromium browsers, Arc, Firefox, Zen, LibreWolf and Safari.
 - From Chromium browsers the import also brings the tokens single-page apps keep outside cookies (Local
   Storage and IndexedDB), so sign-ins that renew from them hold.
 - **Brigadier Vault (encrypted local credential vault).** AES-256-GCM local vault (`vault.enc`) sealed by

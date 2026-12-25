@@ -164,6 +164,19 @@ pub struct Bookmark {
     pub added_ms: Option<i64>,
 }
 
+/// One tab a browser has open, or a site pinned in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenTab {
+    /// Empty where the browser didn't keep one.
+    pub title: String,
+    pub url: String,
+    /// Its window, workspace, group and folders by name, joined like a bookmark's; empty when none
+    /// has one.
+    pub folder: String,
+    /// A pinned tab, a favourite or a speed dial.
+    pub pinned: bool,
+}
+
 /// One saved website login decrypted from a browser or parsed from an export.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
