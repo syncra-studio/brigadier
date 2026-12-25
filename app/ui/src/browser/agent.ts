@@ -275,7 +275,9 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     const doing = DOING[op.op] ?? (op.op === "fillSecret" ? "Filling a saved login" : null);
     if (doing) agentDoing(tab.id, doing);
     await agentDrive(tab.id, true);
-    if (op.op !== "ask" && !READ_ONLY.has(op.op)) endPasskeys(tab.id);
+    // The user may take it over as the debugger comes on.
+    if (isPaused(tab.id)) return { result: "paused", tab: opened ?? tab.id };
+    if (!["ask", "request", "pdf"].includes(op.op) && !READ_ONLY.has(op.op)) endPasskeys(tab.id);
   }
   // A tab another works is only read: not scrolled for a picture of a part out of view.
   const result = await act(opened ?? tab.id, users ? { ...op, mayScroll: false } : op, owner, label, driver);
