@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { BrowserWindow, net, protocol, session, webContents } from "electron";
 
 import { handleFromApp } from "./appPage";
+import { pngOf } from "./png";
 
 // Shared with the phone, so outside this folder's build: package.json's `build` puts it in dist.
 const { DESIGN_CSP, withHelper } = require("../design-helper.js") as { DESIGN_CSP: string; withHelper: (html: string, pin: string) => string };
@@ -311,7 +312,7 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
     if (answers) await within(contents.executeJavaScript(STILL));
     const picture = design && !answers ? null : await within(contents.capturePage());
     if (!design) answers = !!picture;
-    const png = !picture || picture.isEmpty() ? null : picture.toPNG().toString("base64");
+    const png = !picture || picture.isEmpty() ? null : (await pngOf(picture)).toString("base64");
     if (!png) fatal.push("No picture of the page could be taken.");
     return { checked: { ok: fatal.length === 0, blank: !png, fatal, errors, png, ...(h !== undefined && { h }) }, names };
   } finally {
@@ -340,7 +341,7 @@ export function installMockupCheck(): void {
         : await event.sender.capturePage({ x: Math.max(0, Math.round(Number(rect?.x) || 0)), y: Math.max(0, Math.round(Number(rect?.y) || 0)), width, height });
       if (shot.isEmpty()) return null;
       const image = rect?.jpeg && shot.getSize().width > width ? shot.resize({ width, quality: "good" }) : shot;
-      return (rect?.jpeg ? image.toJPEG(80) : image.toPNG()).toString("base64");
+      return (rect?.jpeg ? image.toJPEG(80) : await pngOf(image)).toString("base64");
     },
   );
 }

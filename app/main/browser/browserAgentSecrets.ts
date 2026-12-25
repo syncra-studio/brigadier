@@ -9,6 +9,7 @@ import path from "node:path";
 import { nativeImage, type NativeImage, type WebContents, type WebFrameMain } from "electron";
 
 import { shownUrl } from "./browserShownUrl";
+import { pngOf } from "./png";
 
 /** The script beside this file's source (main is built with tsc, which has no `?raw`); scripts/package ships it. */
 const agentScript = readFileSync(path.join(__dirname, "../../browser/browser_agent.js"), "utf8");
@@ -223,11 +224,11 @@ export async function sweptAndScrubbed<T>(guest: WebContents, answer: () => T | 
   return scrubbed(guest.id, await answer());
 }
 
-function paint(image: NativeImage, rects: readonly Rect[], pageWidth: number, keepRetina = false): Buffer {
+async function paint(image: NativeImage, rects: readonly Rect[], pageWidth: number, keepRetina = false): Promise<Buffer> {
   if (image.isEmpty()) throw new Error("The page drew nothing to take a picture of.");
   const scaleFactor = image.getScaleFactors()[0] ?? 1;
   const { width, height } = image.getSize(scaleFactor);
-  if (rects.length === 0 && (keepRetina || (width === pageWidth && scaleFactor === 1))) return image.toPNG();
+  if (rects.length === 0 && (keepRetina || (width === pageWidth && scaleFactor === 1))) return pngOf(image);
   const bitmap = image.toBitmap({ scaleFactor });
   const scale = width / pageWidth;
   for (const rect of rects) {
@@ -247,9 +248,9 @@ function paint(image: NativeImage, rects: readonly Rect[], pageWidth: number, ke
     }
   }
   const painted = nativeImage.createFromBitmap(bitmap, { width, height });
-  if (keepRetina) return painted.toPNG();
+  if (keepRetina) return pngOf(painted);
   // In CSS pixels for agent models: a Retina picture is four times the bytes and no more use to a model.
-  return (width === pageWidth ? painted : painted.resize({ width: pageWidth, quality: "good" })).toPNG();
+  return pngOf(width === pageWidth ? painted : painted.resize({ width: pageWidth, quality: "good" }));
 }
 
 /** How long a page gets to draw its first frame, and how often it's asked. */
@@ -372,9 +373,10 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
       const look = await sweep(guest);
       fields.push(...look.rects.map((rect) => ({ ...rect, x: rect.x + look.x, y: rect.y + look.y })));
     }
+    // For speed: Chromium packs it on the main thread too, and it is unpacked at once.
     // A page that draws no frame, as behind another tab, never answers: given up on, so the captures after it go on.
     const taken = guest.debugger.sendCommand("Page.captureScreenshot", {
-      format: "png", clip: { x: region.x * zoom, y: region.y * zoom, width: region.width * zoom, height: region.height * zoom, scale: region.scale },
+      format: "png", optimizeForSpeed: true, clip: { x: region.x * zoom, y: region.y * zoom, width: region.width * zoom, height: region.height * zoom, scale: region.scale },
     }) as Promise<{ data: string }>;
     const answer = await Promise.race([taken, new Promise<null>((resolve) => setTimeout(() => resolve(null), DRAW_MS))]);
     if (!answer) throw new Error("The page drew nothing to take a picture of, as when its tab is behind another. Bring it to the front, or try again.");
@@ -476,7 +478,7 @@ export async function pictureForAgent(guest: WebContents, take: (width: number) 
         : [before, after].flatMap(({ rects, x, y }) =>
             origin ? rects.map((rect) => ({ ...rect, x: rect.x + x - origin.x, y: rect.y + y - origin.y })) : rects)
             .concat(origin ? (shot.fields ?? []).map((rect) => ({ ...rect, x: rect.x - origin.x, y: rect.y - origin.y })) : []);
-      return { png: paint(shot.image, rects, shot.width, shot.keepRetina === true), url };
+      return { png: await paint(shot.image, rects, shot.width, shot.keepRetina === true), url };
     }
     throw new Error("The page changed while its picture was taken, so none was kept. Try again in a moment.");
   } finally {
