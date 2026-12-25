@@ -4,10 +4,10 @@
 import { type ContextType, type ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Keyboard, ScrollView, StyleSheet, Text, View } from "react-native";
 import { agentState, featureId, features, FRAME_STATE, frameName, frameTag, frameWork, frameWords, pinState, statusWords } from "../../../app/shared/board";
-import { boardStatus, type Board, type BoardDesign, type BoardFrame, drawingOf, hasPage, versionOf } from "../../../app/shared/mockup";
+import { boardStatus, type Board, type BoardFrame, designOf, directionsOf, drawingOf, hasPage, isDrawn, lastRound, roundsOf, versionOf } from "../../../app/shared/mockup";
 import { TAB_NAMES } from "../../../app/shared/tabs";
 import { Check } from "../../../app/ui/src/icons";
-import { Reveal } from "../kit";
+import { Reveal, Segmented, Select } from "../kit";
 import { Spinning } from "../Loader";
 import { thread } from "../mac/mac";
 import { color, fontWeight, radius, space, text } from "../theme";
@@ -15,7 +15,7 @@ import { type Picture, ThreadImage } from "../thread/Image";
 import { act, useConnected } from "../thread/design";
 import { Designs } from "../thread/DesignCard";
 import { pictureOf } from "../thread/LiveDesign";
-import { groupColor, setKey } from "../thread/rows/board";
+import { groupColor, setKey, useDrawer } from "../thread/rows/board";
 import { useThreadSession } from "../thread/session-context";
 import { Card, group } from "./group";
 import { Line, Sheet, SheetScroll, st } from "./Sheet";
@@ -69,14 +69,19 @@ function Revealing({ children }: { children: ReactNode }) {
   return <Reveal value={reveal}>{children}</Reveal>;
 }
 
-/** The board's sheet, at `feature` or the one being worked on, with a list to switch between several; it says when the board is loading, gone, failed to load or out of reach. */
-export function BoardSheet({ id, feature, onClose }: { id: string; feature?: number; onClose: () => void }) {
+/** The board's sheet, at `feature` or the one being worked on, and at `round` or the newest, with a list to switch between several; it says when the board is loading, gone, failed to load or out of reach. */
+export function BoardSheet({ id, feature, round: at, onClose }: { id: string; feature?: number; round?: number; onClose: () => void }) {
   const open = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get() : null));
   const { mac } = useThreadSession();
   const connected = useConnected();
   const [shown, setShown] = useState(feature);
+  // An older round the user chose, else the newest.
+  const [older, setOlder] = useState(at);
   const all = features(open?.session?.board);
   const board = all.find((each) => featureId(each) === shown) ?? open?.session?.board ?? null;
+  // Held or paused, its designer draws nothing now.
+  const drawer = board?.agents.find((each) => each.role === "designer" && (each.state === "working" || each.state === "waiting"));
+  const { held } = useDrawer(drawer && { worker: drawer.id }, board ?? undefined);
   // Its work ended since it was last looked at: now it has been.
   const unseen = board?.unseen && connected ? featureId(board) : null;
   useEffect(() => void (unseen !== null && act(mac, id, { verb: "seen", feature: unseen })), [mac, id, unseen]);
@@ -92,12 +97,18 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
     );
   }
 
-  const drawn = board.frames.filter((f) => f.kind === "direction" && hasPage(f));
-  const rest = board.frames.filter((f) => !drawn.includes(f));
+  const rounds = roundsOf(board), last = lastRound(board);
+  const round = older && rounds.includes(older) ? older : last;
+  const drawing = held ? undefined : rounds.find((each) => isDrawn(board, each));
+  const pick = { label: "Round", value: String(round), options: rounds.map((each) => ({ value: String(each), label: `Round ${each}`, busy: each === drawing ? "Being drawn" : undefined })), onChange: (next: string) => setOlder(Number(next) === last ? undefined : Number(next)) };
+  const going = isDrawn(board, round);
+  const those = directionsOf(board, round);
+  const drawn = those.filter(hasPage);
+  const rest = board.frames.filter((f) => (f.kind !== "direction" || those.includes(f)) && !drawn.includes(f));
   const built = rest.some((f) => f.kind === "built");
   // While they're drawn, those that work already are in it too, to use and comment on.
-  const designs = board.stage ? drawingOf(board, []).filter((each) => each.frame !== undefined) : drawn.map(({ id: frame, name, url, shot, w, h, at }): BoardDesign => ({ name, frame, url, shot: shot ?? "", w, h, at }));
-  const others = rest.length > 0 && <Frames key={`${featureId(board)}-frames`} board={board} frames={rest} />;
+  const designs = going ? drawingOf(board, []).filter((each) => each.frame !== undefined) : drawn.map(designOf);
+  const others = rest.length > 0 && <Frames key={`${featureId(board)}-${round}-frames`} board={board} frames={rest} />;
 
   const agents = (
     <Card>
@@ -136,16 +147,18 @@ export function BoardSheet({ id, feature, onClose }: { id: string; feature?: num
       {all.length > 1 && (
         <Card>
           {all.map((each) => (
-            <Line key={featureId(each)} label={each.title} onPress={() => setShown(featureId(each))} icon={each === board && <Check width={16} height={16} color={color.foreground} />} end={<Text style={st.note}>{statusWords(boardStatus(each))}</Text>}>
+            <Line key={featureId(each)} label={each.title} onPress={() => (setShown(featureId(each)), each !== board && setOlder(undefined))} icon={each === board && <Check width={16} height={16} color={color.foreground} />} end={<Text style={st.note}>{statusWords(boardStatus(each))}</Text>}>
               <Text style={st.lineText} numberOfLines={1}>{each.title}</Text>
             </Line>
           ))}
         </Card>
       )}
+      {rounds.length > 4 ? <Select {...pick} /> : rounds.length > 1 ? <Segmented {...pick} /> : null}
       {built && others}
+      {rounds.length > 1 && going && !designs.length && <Spinning words={`Drawing round ${round}`} />}
       {designs.length > 0 && (
-        <Revealing key={featureId(board)}>
-          <Designs board={board} designs={designs} screen={board.screen ?? "desktop"} set={setKey(id, featureId(board), versionOf(board))} swipe />
+        <Revealing key={`${featureId(board)}:${round}`}>
+          <Designs board={board} designs={designs} screen={board.screen ?? "desktop"} set={setKey(id, featureId(board), versionOf(board, round))} swipe />
         </Revealing>
       )}
       {!built && others}

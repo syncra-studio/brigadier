@@ -14,7 +14,7 @@ pub use copy::in_copy;
 use copy::{copy_of, data_env};
 use history::note_jobs;
 pub use history::{HISTORY, evict as evict_history, history, note_stop};
-use own::{call_label, console, mcp_lines, runs, server};
+use own::{call_label, console, mcp_lines, runs, server, stand_ins};
 
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Child {
@@ -186,8 +186,9 @@ fn left_running(
         let name = argv.first().map(|a| procs::program_name(a));
         name.is_some_and(|n| helpers.contains(&n)) || adapter.is_some_and(|a| a.owns(&argv))
     };
-    let server = child.map(|c| server(all, c)).unwrap_or_default();
-    // The CLI itself, which starts its MCP servers on its own pipes to them.
+    let mut server = child.map(|c| server(all, c)).unwrap_or_default();
+    server.extend(child.map_or(vec![], |c| stand_ins(all, c, &server)));
+    // The CLI itself and its stand-ins, which start its MCP servers on their own pipes to them.
     let cli: BTreeSet<i32> = child.into_iter().chain(server.iter().copied()).collect();
     let backend = fold.child.as_ref().map_or("", |c| c.backend.as_str());
     let lines = std::cell::OnceCell::new();

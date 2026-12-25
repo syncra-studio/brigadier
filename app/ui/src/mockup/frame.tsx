@@ -1,5 +1,5 @@
 // A design on its own: its live page, or its picture where there is no page to run.
-import { type ReactNode, type Ref, useContext, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useContext, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 
 import { designUrl, type PageMessage } from "../../../shared/design";
 import type { BoardDesign, BoardScreen } from "../../../shared/mockup";
@@ -7,7 +7,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { daemonRun } from "../session/composer";
 import { KeptHold } from "../thread/kept";
-import { heightOf, leavePage, openPage, type Page, pressed, stateOf } from "./bridge";
+import { heightOf, leavePage, openPage, type Page, pausePage, post, pressed, settle, stateOf } from "./bridge";
 
 type LiveDesignProps = {
   session: string;
@@ -17,6 +17,8 @@ type LiveDesignProps = {
   screen: BoardScreen;
   /** The Mac it's on is away: its picture. */
   offline?: boolean;
+  /** It fills the Mockups tab, whatever height its page says. */
+  playing?: boolean;
   /** What its page says, once the frame has done its own part. */
   onMessage?: (message: PageMessage) => void;
   /** Its live frame, for `under`. */
@@ -40,7 +42,7 @@ function spotOf(el: HTMLIFrameElement, { x, y }: { x: number; y: number }) {
 
 /** How long a page has to say it's ready. */
 const START_MS = 10_000;
-function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen, offline = false, onMessage, ref, children, onAgain }: LiveDesignProps & { onAgain: () => void }) {
+function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen, offline = false, playing = false, onMessage, ref, children, onAgain }: LiveDesignProps & { onAgain: () => void }) {
   const address = designUrl(url, name);
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -60,19 +62,23 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     void daemonRun(["mockup", session, "failed", JSON.stringify({ frame, url, error })]);
   });
   // Used in its other place since (the chat's card, side by side): it starts again from there as it comes in view.
-  const seen = useEffectEvent((entries: IntersectionObserverEntry[]) => entries.at(-1)!.isIntersecting && stateOf(id) !== page.current?.state && onAgain());
+  const seen = useEffectEvent((entries: IntersectionObserverEntry[]) => {
+    const { isIntersecting } = entries.at(-1)!;
+    if (page.current) pausePage(page.current, !isIntersecting);
+    if (isIntersecting && stateOf(id) !== page.current?.state) onAgain();
+  });
   const hear = useEffectEvent((message: PageMessage) => {
-    const { el, canvas } = page.current!;
+    const { el } = page.current!;
     if (message.type === "ready") {
-      if (canvas) el.contentWindow?.postMessage({ mockup: 1, type: "canvas" }, "*");
       setReady(true);
       setBroken(false);
     }
     if (message.type === "error") fail(message.message);
-    if (message.type === "ready" || message.type === "size") {
+    if (!playing && (message.type === "ready" || message.type === "size")) {
+      const now = heightOf(address);
       // Grown by a click in it: the thread stays where it is.
-      if (message.h !== height && document.activeElement === el) hold();
-      setHeight(message.h);
+      if (now !== height && document.activeElement === el) hold();
+      setHeight(now);
     }
     // The browser scrolls the thread itself; this tells the thread it was the user.
     if (message.type === "wheel") el.dispatchEvent(new WheelEvent("wheel", { ...spotOf(el, message), deltaX: message.dx, deltaY: message.dy, ctrlKey: message.ctrl, metaKey: message.meta, bubbles: true }));
@@ -88,8 +94,24 @@ function DesignPage({ session, id, design: { name, frame, url, shot, h }, screen
     const late = here.ready ? undefined : setTimeout(() => fail("The page never started."), START_MS);
     const view = new IntersectionObserver((entries) => seen(entries));
     view.observe(here.el);
-    return () => (clearTimeout(late), view.disconnect(), (page.current = null), leavePage(here));
+    // Parked, it stays as large as it was: another size would lay it out anew. In a hidden pane it has none.
+    const size = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect;
+      if (width) Object.assign(here.el.dataset, { w: width, h: height });
+    });
+    size.observe(here.el);
+    return () => (clearTimeout(late), view.disconnect(), size.disconnect(), (page.current = null), leavePage(here));
   }, [id, address, offline]);
+  // Played, its keys are its own.
+  useEffect(() => {
+    if (ready && page.current?.canvas) post(page.current.el, { type: "canvas", on: !playing });
+  }, [ready, playing, id, address, offline]);
+  // Its page has its own size again: time for it to say so.
+  useEffect(() => {
+    if (playing) return;
+    const late = setTimeout(() => page.current && setHeight(settle(page.current)), 300);
+    return () => clearTimeout(late);
+  }, [playing]);
   useLayoutEffect(() => {
     if (!page.current) return;
     // The page's own `ready`: one taken back is as it was from the first.

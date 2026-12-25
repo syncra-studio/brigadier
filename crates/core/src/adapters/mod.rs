@@ -287,6 +287,10 @@ pub trait Adapter: Sync {
     fn helper(&self, _args: &[String]) -> Result<(), String> {
         Err("This agent has no helper.".into())
     }
+    /// Whether it's given `brigadier tool-server` in place of the library's local tool servers.
+    fn tool_stand_ins(&self) -> bool {
+        false
+    }
     /// Removes only Brigadier's own provider files when the app is uninstalled.
     fn uninstall(&self, _data: &Path) -> std::io::Result<()> {
         Ok(())

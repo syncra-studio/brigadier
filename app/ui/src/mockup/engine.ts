@@ -98,19 +98,19 @@ function animate(to: Cam, dur = 220) {
   setCam({});
 }
 /** The camera that shows `r` (world) inside the stage, `pad` screen px around, leaving room for headers and the chat. */
-function camFor(r: Rect, pad: number, maxZ: number): Cam {
+function camFor(r: Rect, pad: number, maxZ: number, top = 20): Cam {
   const width = stage!.clientWidth, height = stage!.clientHeight;
-  const top = 20;
   const bottom = Math.min(164, height * 0.45);
   const w = width - pad * 2;
   const h = height - top - bottom - pad * 2;
   const z = Math.min(maxZ, Math.max(0.02, Math.min(w / r.w, h / r.h)));
   return { z, x: pad + (w - r.w * z) / 2 - r.x * z, y: top + pad + (h - r.h * z) / 2 - r.y * z };
 }
-/** All of `r` in view, where the canvas stays until the user moves it. */
-export function fitTo(r: Rect, dur?: number) {
+/** All of `r` in view, where the canvas stays until the user moves it. `corner`: how far in the top start is taken. */
+export function fitTo(r: Rect, dur?: number, corner = 0) {
   if (!stage?.clientWidth || !stage.clientHeight || !r.w) return;
-  const home = camFor(r, 40, 1);
+  let home = camFor(r, 40, 1);
+  if (home.x < corner) home = camFor(r, 40, 1, 48);
   homes.set(shown!, home);
   animate(home, dur);
 }
@@ -119,13 +119,13 @@ export function atHome(): boolean {
   const home = shown && homes.get(shown), at = flight?.to ?? cam;
   return !home || (Math.hypot(at.x - home.x, at.y - home.y) < 1 && Math.abs(at.z / home.z - 1) < 0.001);
 }
-/** Flies to `r` unless it's in view, or will be once the flight under way lands. */
+/** Flies to `r`, a tall one's first screen, unless it's in view, or will be once the flight under way lands. */
 export function bring(r: Rect) {
   if (!stage) return;
   const { x, y, z } = flight?.to ?? cam;
   const middle = (r.x + r.w / 2) * z + x;
   if (middle > 0 && middle < stage.clientWidth && r.y * z + y < stage.clientHeight && (r.y + r.h) * z + y > 0) return;
-  animate(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: r.h + 80 }, 60, 0.9), 420);
+  animate(camFor({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: Math.min(r.h, 900) + 80 }, 60, 0.9), 420);
 }
 
 // ---------- the loop ----------

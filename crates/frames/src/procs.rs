@@ -283,7 +283,14 @@ pub fn descendants(procs: &[Proc], pid: i32) -> Vec<Proc> {
     // Each once: a reused pid can name a process's own descendant as its parent.
     let mut seen: std::collections::HashSet<i32> = frontier.iter().copied().collect();
     while let Some(parent) = frontier.pop() {
-        for p in procs.iter().filter(|p| p.ppid == parent) {
+        #[cfg(unix)]
+        let since = 0;
+        // As in `children`: what started before its parent is an earlier, dead owner's of that pid.
+        #[cfg(windows)]
+        let since = (procs.iter().find(|p| p.pid == parent).map(|p| p.start_us))
+            .or_else(|| os::started(parent))
+            .unwrap_or(0);
+        for p in (procs.iter()).filter(|p| p.ppid == parent && p.start_us >= since) {
             if seen.insert(p.pid) {
                 found.push(*p);
                 frontier.push(p.pid);

@@ -252,6 +252,17 @@ pub fn with_secrets(data: &Path, all: &mut [Value]) {
     }
 }
 
+/// Where `brigadier tool-server` keeps what a local server lists: by its command, arguments and
+/// the names of its env, never their values, and its project, as a server may list by its folder.
+pub fn lists_file(spec: &Spec, server: &Value) -> PathBuf {
+    let env: Vec<&String> = (server["env"].as_object().into_iter().flatten())
+        .map(|(k, _)| k)
+        .collect();
+    let what = json!([server["command"], server["args"], env, scope(spec)]).to_string();
+    let name = crate::adapters::sha1(what.as_bytes());
+    (dir(&crate::data_of(spec)).join("lists")).join(format!("{name}.json"))
+}
+
 fn plain_str(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }

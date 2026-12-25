@@ -49,19 +49,23 @@ pub(crate) fn pin(dir: &Path, to: Option<&str>, parts: &Value, cid: &str) {
     }
 }
 
-/// The comments still to be dealt with on set `b`'s designs and drafts, or on `only` the one of that name, as its
+/// The comments still to be dealt with on those of set `b`'s designs and drafts that `its` holds for, as its
 /// worker reads them: each design's in one picture, marked by number, or one for each width they were made at.
 /// And their numbers, for `told` once it has them.
-pub(super) fn marked(dir: &Path, b: &Board, only: Option<&str>) -> (String, Vec<u32>) {
+pub(super) fn marked(dir: &Path, b: &Board, its: impl Fn(&Frame) -> bool) -> (String, Vec<u32>) {
     let (mut out, mut all) = (String::new(), Vec::new());
-    for f in drafts::all(b).filter(|f| only.is_none_or(|o| drafts::alike(o, &f.name))) {
+    for f in drafts::all(b).filter(|f| its(f)) {
         let wide = |p: &Pin| p.w.unwrap_or(f.w).round();
         let mut widths: BTreeMap<u32, Vec<&Pin>> = BTreeMap::new();
         for p in (b.pins.iter()).filter(|p| p.frame == f.id && p.state != "done") {
             widths.entry(wide(p) as u32).or_default().push(p);
         }
         for (width, pins) in widths {
-            out += &format!("\n\nOpen comments on {}, {width} wide", f.name);
+            out += &format!("\n\nOpen comments on {}", f.name);
+            if b.last_round().max(b.round()) > 1 {
+                out += &format!(" of round {}", f.nth_round());
+            }
+            out += &format!(", {width} wide");
             out += &match picture(dir, f, width, &pins) {
                 (Some(p), true) => format!(", marked by number in {}:", p.display()),
                 (Some(p), false) => format!(", its picture without them in {}:", p.display()),

@@ -1,10 +1,10 @@
 // The Mockups tab: an app area's newest designs on an endless canvas, live, its build beside the one it came from, with
 // the chat's composer and the canvas's tools over them.
-import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type PointerEvent as ReactPointerEvent, type ReactNode, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { featureId, frameWork, frameWords } from "../../../shared/board";
 import type { CanvasKey, PageMessage } from "../../../shared/design";
-import { type Board, type BoardDesign, type BoardFrame, doingTo, drawingOf, drawnAt, isDraft, shownOf, versionOf } from "../../../shared/mockup";
+import { type Board, type BoardDesign, type BoardFrame, designOf, directionsOf, doingTo, drawingOf, drawnAt, isDraft, isDrawn, lastRound, roundOf, roundsOf, shownOf, versionOf } from "../../../shared/mockup";
 import { Button } from "../components/button";
 import { inField } from "../components/composer/decision-parts";
 import { cx } from "../components/cx";
@@ -17,11 +17,12 @@ import { ChatHost } from "../shell/tab-views";
 import { pressOf } from "../shortcuts";
 import { act, answers, seeInApp } from "./acts";
 import { setView, useBoardOf, useViewOf } from "./board";
-import { designKey, setKey, show, useShowing } from "./bridge";
+import { designKey, look, type Played, setKey, show, useLook, useShowing } from "./bridge";
 import { AskLink, Pins, Stage, useDrawer } from "./card";
-import { BuildButton, CopyDesign } from "./controls";
+import { BuildButton, CopyDesign, PlayDesign } from "./controls";
 import { atHome, attach, bring, cam, detach, dragBy, fitTo, hold, letGo, onCam, panBy, zoomBy, zoomTo100 } from "./engine";
 import { LiveDesign } from "./frame";
+import { keepFocus, PlayBar, RoundPicker } from "./over";
 
 type Props = { session: string; feature?: number; active: boolean };
 
@@ -31,10 +32,10 @@ export const MockupsTab = (props: Props) => (
   </DrawBoundary>
 );
 
-const designOf = (frame: BoardFrame): BoardDesign => ({ name: frame.name, frame: frame.id, url: frame.url, shot: frame.shot ?? "", w: frame.w, h: frame.h, at: frame.at });
-
 /** Drawn before a design had a page of its own: its address was a server's, long gone. */
 const old = (design: { url: string }) => /^https?:/i.test(design.url);
+/** Whether there's anything to see of it: its page, or its picture. */
+const canSee = (each: ReturnType<typeof drawingOf>[number]) => !!each.frame && ((!!each.url && !old(each)) || !!each.shot);
 
 function SideBySide({ session, feature, active }: Props) {
   const board = useBoardOf(session, (each) => each, feature);
@@ -50,31 +51,44 @@ function SideBySide({ session, feature, active }: Props) {
   const [link, setLink] = useState<string | null>(null);
 
   const fid = board ? featureId(board) : (feature ?? 0);
-  const set = setKey(session, fid, versionOf(board));
+  // The newest round, unless the user chose an older one or plays a design of it.
+  const looked = useLook(session, fid);
+  const played = looked?.play;
+  const rounds = roundsOf(board), last = lastRound(board);
+  const round = [played?.round, looked?.round].find((each) => each && rounds.includes(each)) ?? last;
+  const lookAt = (next: number, play?: Played) => look(session, fid, { round: next === last ? undefined : next, play });
+  const set = setKey(session, fid, versionOf(board, round));
   const showing = useShowing(set);
-  const drawn = board?.frames.filter((frame) => frame.kind === "direction") ?? [];
+  const all = directionsOf(board);
+  const drawn = directionsOf(board, round);
   const drawer = board?.agents.find((agent) => agent.role === "designer" && (agent.state === "working" || agent.state === "waiting"));
   const limit = drawer?.state === "waiting" ? drawer.line : undefined;
   const { step, still } = useDrawer({ worker: drawer?.id, held: limit });
   // While the set is drawn, those that work already are in it, to use and comment on; the rest have their places.
-  const going = !!board?.stage;
-  const designs: ReturnType<typeof drawingOf> = going ? drawingOf(board, [], step) : drawn.map(designOf);
+  const going = isDrawn(board, round);
+  const designs: ReturnType<typeof drawingOf> = board && going ? drawingOf(board, [], step) : drawn.map(designOf);
   const doing = going ? drawnAt(designs, step) : -1;
   const at = shownOf(designs, showing, going);
   const design = designs[at];
   // Its build stays beside it while it's drawn again.
-  const picked = drawn.find((frame) => frame.id === board?.picked);
+  const picked = all.find((frame) => frame.id === board?.picked);
   const built = picked ? board?.frames.findLast((frame) => frame.kind === "built") : undefined;
+  const beside = built && picked && roundOf(picked) === round ? designs.findIndex((each) => each.name === picked.name) : -1;
   // Nothing to see yet: the place they come to, as in the chat.
-  const stage = (!!drawer || going) && !designs.some((each) => each.frame && (each.url || each.shot));
+  const stage = ((!!drawer && round === last) || going) && !designs.some((each) => each.frame && (each.url || each.shot));
   const some = !!design && !stage;
-  const { pane, world, fit, used, setSpace, held, dragging, ...drag } = useCanvas(active && some, `${session}:${fid}`, `${set}:${designs.length}:${built?.id}`, tool);
+  // One played has the whole tab, in its place on the canvas, so its page goes on as it is. By name, a draft just shown.
+  const byFrame = played ? designs.findIndex((each) => each.frame === played.frame) : -1;
+  const asked = !played || !some || played.round !== round ? -1 : byFrame < 0 ? designs.findIndex((each) => each.name === played.name) : byFrame;
+  const play = asked >= 0 && canSee(designs[asked]!) ? asked : -1;
+  const playing = play >= 0;
+  const { pane, world, fit, used, setSpace, held, dragging, ...drag } = useCanvas(active && some && !playing, `${session}:${fid}${round > 1 ? `:${round}` : ""}`, `${set}:${designs.length}:${beside >= 0 && built?.id}`, tool);
 
   // Each old design gets its page as its set is opened, one at a time; its picture shows till then, and if it can't have one.
   const renew = useEffectEvent(async (over: () => boolean) => {
-    for (const frame of drawn.filter(old)) if (!over()) await answers(session, frame);
+    for (const frame of all.filter(old)) if (!over()) await answers(session, frame);
   });
-  const reach = active && !offline && drawn.some(old);
+  const reach = active && !offline && all.some(old);
   useEffect(() => {
     if (!reach) return;
     let over = false;
@@ -86,19 +100,36 @@ function SideBySide({ session, feature, active }: Props) {
   useLayoutEffect(() => (active && host && chat.current ? host(chat.current) : undefined), [active, host]);
 
   // One chosen with the pointer is under it already; from the keys, the menu or the chat's card it may be out of view.
-  const seenAt = useRef(at);
+  const spotOf = (index: number) => `${round}:${index}`;
+  const spot = spotOf(at);
+  /** Null as the user turns to another round: that one is as they left it. */
+  const seenAt = useRef<string | null>(spot);
   const go = (next: number) => designs.length && show(set, designs[(next + designs.length) % designs.length]!.name);
   const point = (next: number) => {
     if (designs[next]?.name === showing) return;
-    seenAt.current = next;
+    seenAt.current = spotOf(next);
     go(next);
   };
   useEffect(() => {
-    if (!active || seenAt.current === at) return;
-    seenAt.current = at;
-    const el = world.current?.querySelector<HTMLElement>("[aria-current]");
+    if (!active || playing || seenAt.current === spot) return;
+    const turned = seenAt.current === null;
+    seenAt.current = spot;
+    const el = turned ? null : world.current?.querySelector<HTMLElement>("[aria-current]");
     if (el) bring({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
-  }, [at, active, world]);
+  }, [spot, active, playing, world]);
+
+  const start = (each: BoardDesign) => (show(set, each.name), lookAt(round, { round, frame: each.frame, name: each.name }));
+  const others = designs.flatMap((each, index) => (canSee(each) ? [index] : []));
+  const turn = (by: number) => start(designs[others[(others.indexOf(play) + by + others.length) % others.length]!] as BoardDesign);
+  const stop = () => {
+    show(set, designs[play]!.name);
+    lookAt(round);
+    root.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => void (playing && active && (setTool(null), root.current?.focus({ preventScroll: true }))), [playing, active]);
+  // Its design is gone.
+  const lost = !!board && !!played && !playing;
+  useEffect(() => void (lost && lookAt(round)), [lost]);
 
   const toggle = (next: "hand" | "comment") => setTool(tool === next ? null : next);
   /** The canvas's own keys, from the tab or from a design's page. */
@@ -119,12 +150,14 @@ function SideBySide({ session, feature, active }: Props) {
     const page = root.current?.closest("[role=tabpanel]");
     if (!page || page.closest("[inert]") || event.defaultPrevented || event.altKey) return;
     const cmd = event.metaKey || event.ctrlKey;
+    const arrow = !cmd && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight");
+    if (playing && !arrow) return;
     if (!cmd && ((target !== document.body && !page.contains(target)) || inField(target) || target.closest("[role=menu], [role=dialog], [data-minichat]"))) return;
     if (!cmd && event.code === "Space") {
       // A button the keyboard is on takes it.
       if (target.closest("button:focus-visible")) return;
       setSpace(true);
-    } else if (!cmd && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) go(at + (event.key === "ArrowLeft" ? -1 : 1));
+    } else if (arrow) playing ? turn(event.key === "ArrowLeft" ? -1 : 1) : go(at + (event.key === "ArrowLeft" ? -1 : 1));
     else if (!press({ key: event.key, code: event.code, cmd, shift: event.shiftKey })) return;
     event.preventDefault();
   });
@@ -136,6 +169,15 @@ function SideBySide({ session, feature, active }: Props) {
   }, [active, some]);
 
   const hear = (index: number, message: PageMessage) => {
+    if (message.type === "link") setLink(message.url);
+    // Played, its page is only used: the canvas keeps still.
+    if (playing) {
+      if (message.type !== "key") return;
+      if (message.key === "Escape") return stop();
+      turn(message.key === "ArrowLeft" ? -1 : 1);
+      // The page left behind would keep the keyboard.
+      return root.current?.focus({ preventScroll: true });
+    }
     if (message.type === "pan") {
       // The page tells screen pixels: the app's own zoom makes them fewer here.
       const shrink = innerWidth / (outerWidth || innerWidth);
@@ -147,7 +189,6 @@ function SideBySide({ session, feature, active }: Props) {
       used.current = true;
       point(index);
     }
-    if (message.type === "link") setLink(message.url);
     if (message.type === "press") press(message);
     if (message.type === "hand") setSpace(message.down);
     // The next key, or Space let go, is the tab's.
@@ -159,47 +200,52 @@ function SideBySide({ session, feature, active }: Props) {
 
   return (
     <div ref={root} data-room="" tabIndex={-1} data-slot="design-side" data-feature={fid} data-title={board?.title ?? ""} data-frame={design?.frame ?? ""} data-name={design?.name ?? ""} className="absolute inset-0 overflow-clip bg-mockup-stage outline-none">
-      {board && some ? (
-        <div ref={pane} {...drag} className={cx("board-stage absolute inset-0 select-none", dragging ? "cursor-grabbing" : held && "cursor-grab")}>
-          <div ref={world} className={cx("board-world", (held || dragging) && "pointer-events-none")}>
-            {designs.map((each, index) => {
+      {/* Its build runs on while a round with nothing to see yet is looked at. */}
+      {board && (some || built) && (
+        <div ref={pane} {...drag} className={cx("board-stage absolute inset-x-0 bottom-0 select-none", playing ? "top-11 z-30 bg-mockup-stage" : "top-0", !some && "invisible", dragging ? "cursor-grabbing" : held && "cursor-grab")}>
+          <div ref={world} data-play={playing || undefined} className={cx("board-world", (held || dragging) && "pointer-events-none")}>
+            {some && designs.map((each, index) => {
               const frame = drawn.find(({ id }) => id === each.frame);
               const page = each.frame ? each : undefined;
               const on = index === at;
               const live = !!page?.url && !old(page);
-              const seen = live || !!page?.shot;
+              const seen = canSee(each);
               // Its name, which a draft keeps as it's shown, so its page isn't loaded again. An old set can have one twice.
               const key = designs.findIndex(({ name }) => name === each.name) === index || !each.frame ? each.name : each.frame;
               const does = going && doingTo(each, index === doing, step);
               const says = does ? <Says words={still ?? does} works={!still} /> : frame && <Words board={board} frame={frame} />;
+              // In a list of its own: a page is loaded again where React moves it.
               return [
-                <section key={key} aria-label={each.name} aria-current={on || undefined} data-width={widthOf(board, page ?? {})} className="design-place" onPointerDownCapture={() => point(index)}>
+                <section key={`${round}:${key}`} aria-label={each.name} aria-current={on || undefined} data-order={index} data-playing={index === play ? (board.screen ?? "desktop") : undefined} data-width={widthOf(board, page ?? {})} className="design-place" onPointerDownCapture={() => point(index)}>
                   <Head name={each.name} says={seen ? says : null} on={on} onClick={() => point(index)}>
                     {page && <span className="frame-copy"><CopyDesign shot={page.shot} /></span>}
+                    {page && <span className="frame-play"><PlayDesign disabled={!seen} onClick={() => start(page)} /></span>}
                     {page && <span className="frame-build"><BuildButton session={session} board={board} design={page} disabled={offline || !seen || isDraft(board, page.frame)} /></span>}
                   </Head>
                   {page && seen ? (
                     <LiveDesign
                       ref={(el) => void (el ? frames.current.set(key, el) : frames.current.delete(key))}
                       session={session}
-                      id={designKey(session, fid, each.name)}
+                      id={designKey(session, fid, each.name, round)}
                       design={page}
                       screen={board.screen ?? "desktop"}
                       offline={offline || !live}
+                      playing={index === play}
                       onMessage={(message) => hear(index, message)}
                     >
-                      <Pins session={session} board={board} design={page} live={() => frames.current.get(key) ?? null} commenting={commenting} active={on} onDone={() => setTool(null)} />
+                      {!playing && <Pins session={session} board={board} design={page} live={() => frames.current.get(key) ?? null} commenting={commenting} active={on} onDone={() => setTool(null)} />}
                     </LiveDesign>
                   ) : (
                     <Empty board={board} frame={frame}>{says}</Empty>
                   )}
                 </section>,
-                built && picked?.name === each.name && <Built key={built.id} session={session} board={board} frame={built} design={designOf(picked)} active={active} offline={offline} />,
               ];
             })}
+            {built && picked && <Built key={built.id} at={beside} session={session} board={board} frame={built} design={designOf(picked)} active={active} offline={offline} />}
           </div>
         </div>
-      ) : (
+      )}
+      {!(board && some) && (
         <div className="absolute inset-0 flex items-center justify-center px-7 pb-32">
           {stage ? (
             <div className="w-full max-w-reading"><Stage screen={board?.screen ?? "desktop"} names={board?.stage?.names ?? designs.map((each) => each.name)} worker={drawer?.id} board={board ?? undefined} held={limit} /></div>
@@ -212,22 +258,26 @@ function SideBySide({ session, feature, active }: Props) {
           )}
         </div>
       )}
-      {some && <ZoomPill onFit={fit} />}
-      <MiniChat
-        session={session}
-        active={active}
-        open={open}
-        onOpenChange={(next) => setView(session, { chat: next })}
-        bodyRef={chat}
-        onEscapeBefore={() => tool !== null && (setTool(null), true)}
-        onFoldReply={() => setView(session, { reading: null })}
-        tools={some && (
-          <>
-            <Tool label="Hand" press="H" on={tool === "hand"} onClick={() => toggle("hand")}><HandRaised /></Tool>
-            <Tool label="Comment" press="C" on={commenting} disabled={offline} onClick={() => toggle("comment")}><Comment /></Tool>
-          </>
-        )}
-      />
+      {some && !playing && <ZoomPill onFit={fit} />}
+      {rounds.length > 1 && !playing && <RoundPicker rounds={rounds} round={round} drawing={still ? undefined : rounds.find((each) => isDrawn(board, each))} onChange={(next) => next !== round && ((seenAt.current = null), lookAt(next))} />}
+      {playing && <PlayBar name={designs[play]!.name} round={rounds.length > 1 ? round : undefined} onStep={others.length > 1 ? turn : undefined} onClose={stop} />}
+      <div className="contents" inert={playing}>
+        <MiniChat
+          session={session}
+          active={active}
+          open={open}
+          onOpenChange={(next) => setView(session, { chat: next })}
+          bodyRef={chat}
+          onEscapeBefore={() => (playing ? (stop(), true) : tool !== null && (setTool(null), true))}
+          onFoldReply={() => setView(session, { reading: null })}
+          tools={some && (
+            <>
+              <Tool label="Hand" press="H" on={tool === "hand"} onClick={() => toggle("hand")}><HandRaised /></Tool>
+              <Tool label="Comment" press="C" on={commenting} disabled={offline} onClick={() => toggle("comment")}><Comment /></Tool>
+            </>
+          )}
+        />
+      </div>
       <AskLink session={session} link={link} onDone={() => setLink(null)} />
     </div>
   );
@@ -258,9 +308,6 @@ const Head = ({ name, says, on = false, onClick, children }: { name: string; say
   </div>
 );
 
-/** A click leaves the keyboard where it was, or Space would press the button again. */
-const keepFocus = (event: ReactMouseEvent) => event.preventDefault();
-
 const Tool = ({ label, press, on, disabled, onClick, children }: { label: string; press: string; on: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) => (
   <button type="button" aria-label={label} aria-pressed={on} title={`${label}  ${press}`} disabled={disabled} onMouseDown={keepFocus} onClick={onClick} className={cx("tool-btn cursor-pointer focus-visible:focus-ring disabled:opacity-disabled", on && "tool-on")}>{children}</button>
 );
@@ -285,8 +332,8 @@ const Empty = ({ board, frame, children }: { board: Board; frame?: BoardFrame; c
   </div>
 );
 
-/** The app as built from a design, beside it: live at its own address, its picture till that's up and once its server stops. */
-function Built({ session, board, frame, design, active, offline }: { session: string; board: Board; frame: BoardFrame; design: BoardDesign; active: boolean; offline: boolean }) {
+/** The app as built from a design, beside it, the one `at` on the canvas, or out of sight where that isn't there: live at its own address, its picture till that's up and once its server stops. */
+function Built({ at, session, board, frame, design, active, offline }: { at: number; session: string; board: Board; frame: BoardFrame; design: BoardDesign; active: boolean; offline: boolean }) {
   const [loaded, setLoaded] = useState("");
   const web = !offline && frame.state === "ready" && /^https?:/i.test(frame.url);
   // Asked again each time its page loads: one that reloads after its server went is the browser's own error page.
@@ -315,7 +362,7 @@ function Built({ session, board, frame, design, active, offline }: { session: st
   const shot = frame.shot;
   const failed = frame.state === "failed";
   return (
-    <section aria-label={`${design.name}, built`} data-width={widthOf(board, frame)} className="design-place animate-fade-in" onPointerLeave={() => setInside(false)}>
+    <section aria-label={`${design.name}, built`} data-order={at} data-away={at < 0 || undefined} data-width={widthOf(board, frame)} className="design-place animate-fade-in" onPointerLeave={() => setInside(false)}>
       <Head name={design.name} says={!live && !shot ? null : frame.state === "ready" && !frameWork(board, frame) ? <span className="frame-status truncate text-muted-foreground">{asleep ? "Not running" : "Built"}</span> : <Words board={board} frame={frame} />}>
         {asleep && <Button variant="link-blue" size="inline" className="frame-link" disabled={starting} onClick={start}>{starting ? "Starting…" : "Start it again"}</Button>}
         {frame.state === "ready" && !asleep && <Button variant="link-blue" size="inline" className="frame-link" onClick={() => void seeInApp(session, frame)}>See it in your app<ExternalLink className="size-icon-xs" /></Button>}
@@ -352,7 +399,8 @@ function useCanvas(on: boolean, canvas: string, what: string, tool: "hand" | "co
   const fit = (dur?: number) => {
     used.current = false;
     const { offsetWidth: w, offsetHeight: h } = world.current!;
-    fitTo({ x: 0, y: -HEAD, w, h: h + HEAD }, dur);
+    const rounds = pane.current!.parentElement!.querySelector<HTMLElement>("[data-rounds]");
+    fitTo({ x: 0, y: -HEAD, w, h: h + HEAD }, dur, rounds ? rounds.offsetLeft + rounds.offsetWidth : 0);
   };
   const refit = useEffectEvent(() => atHome() && fit(0));
 

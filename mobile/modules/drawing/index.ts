@@ -16,12 +16,18 @@ export const DrawingView = requireNativeViewManager("Drawing") as ComponentType<
     design?: string;
     /** False for one that waits out of sight beside the one shown: those shown stay alive first. */
     shown?: boolean;
-    /** What the page said, as JSON, not checked. */
-    onSaid: (event: { nativeEvent: { said: string } }) => void;
+    /** The places of one design have the same: they share its page, which stays alive for the next for a while. */
+    share?: string;
+    /** Played: it has the whole screen, and scrolls in itself. */
+    whole?: boolean;
+    /** What the page said, as JSON, not checked. `back`: said before it came to this place. */
+    onSaid: (event: { nativeEvent: { said: string; back?: boolean } }) => void;
     /** The user is in a field `top` down the page. */
     onField: (event: { nativeEvent: { top: number; height: number } }) => void;
     /** A `design` wider than the view: how wide, and how far it's scrolled sideways. Both 0 once it fits. */
     onSide?: (event: { nativeEvent: { x: number; width: number } }) => void;
+    /** A `whole` one was pulled down from its top. */
+    onPull?: () => void;
     /** It never started, or iOS keeps ending it. */
     onSilent: () => void;
   }

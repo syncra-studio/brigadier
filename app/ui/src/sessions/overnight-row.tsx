@@ -45,6 +45,8 @@ function Part({ mark, title, children }: { mark: ReactNode; title: string; child
   );
 }
 
+const noopSubscribe = () => () => {};
+
 /**
  * The morning, as any answer: does it work, with what was seen; what is left; Try it and Review changes; and one line
  * opening to the parts done and the choices made, each of which can be changed.
@@ -55,8 +57,13 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
   const put = (words: string) => session && putBack(session, words, true);
   const take = (words: string) => session && putBack(session, "", true, null, { was: words, now: "" });
   // What's changed is what the composer holds now: edited, sent or cleared, it's no longer.
-  const draft = useSyncExternalStore(onDraft, () => (session ? draftOf(session) : undefined));
-  const typed = draft ? plainText(draft.parts) : "";
+  const watchDraft = open && Boolean(session) && item.decided.length > 0;
+  const changedMask = useSyncExternalStore(watchDraft ? onDraft : noopSubscribe, () => {
+    if (!watchDraft || !session) return "";
+    const draft = draftOf(session);
+    const typed = draft ? plainText(draft.parts) : "";
+    return item.decided.map((each) => (typed.includes(changeWords(each)) ? "1" : "0")).join("");
+  });
   const left = leftWords(item);
   const tally = morningTally(item);
   return (
@@ -98,7 +105,7 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
                   ))}
                   {item.decided.map((each, at) => {
                     const words = changeWords(each);
-                    const changed = typed.includes(words);
+                    const changed = changedMask[at] === "1";
                     return (
                       <Part key={`decided:${at}`} mark={<Shuffle className="mt-0.5 size-icon-md shrink-0 text-muted-foreground" />} title={each.title}>
                         {each.why}

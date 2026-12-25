@@ -18,8 +18,8 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
-/** A design by its name in its set, so one drawn again keeps what the user did in it. */
-export const designKey = (session: string, feature: number, name: string) => `${session}:${feature}:${name}`;
+/** A design by its name in its round, so one drawn again keeps what the user did in it. */
+export const designKey = (session: string, feature: number, name: string, round: number) => `${session}:${feature}:${name}${round > 1 ? `\n${round}` : ""}`;
 
 const unsaved = new Set<string>();
 let saving: ReturnType<typeof setTimeout> | undefined;
@@ -48,13 +48,21 @@ function keep(key: string, state: string): void {
 /** What a new frame of the design starts from: the page reads its name as it starts. */
 export const stateOf = (key: string) => states.get(key) ?? localStorage.getItem(PLACE + key) ?? "";
 /** A set of designs, by the version of the card that brought it. */
-export const setKey = (session: string, feature: number, version = 0) => `${session}:${feature}:${version}`;
+export const setKey = (session: string, feature: number, version: number | string = 0) => `${session}:${feature}:${version}`;
 export const heightOf = (address: string) => heights.get(address);
 
 /** The design a card or tab shows, by the set's own key, so both agree. */
 export const useShowing = (set: string): string | undefined => useSyncExternalStore(subscribe, () => showing.get(set));
 export const show = (set: string, name: string) => (showing.set(set, name), notify());
 export const onShowing = subscribe;
+
+/** A design played: seen alone over the whole tab. */
+export type Played = { round: number; frame: string; name: string };
+/** What the Mockups tab looks at in an app area: the older round the user chose, else the newest, and the design played. */
+type Look = { round?: number; play?: Played };
+const looks = new Map<string, Look>();
+export const useLook = (session: string, feature: number) => useSyncExternalStore(subscribe, () => looks.get(`${session}:${feature}`));
+export const look = (session: string, feature: number, at: Look) => (looks.set(`${session}:${feature}`, at), notify());
 
 /** Thread rows whose design the user has used: they stay drawn when scrolled away, so what was clicked in them stays. */
 export const useTouched = () => useSyncExternalStore(subscribe, () => touched);
@@ -76,9 +84,22 @@ export type Page = {
   ready?: boolean;
   /** One that threw as it started says it's ready all the same, with nothing in it. */
   threw?: boolean;
+  /** Out of sight or parked. */
+  paused?: boolean;
+  /** How tall it said it is while it was played, at another size; 0: only what that size makes it. */
+  said?: number;
+  /** How much taller than its frame it last said it is, in its own place. */
+  over?: number;
 };
 const pages = new Set<Page>();
-const post = (el: HTMLIFrameElement, message: AppMessage) => el.contentWindow?.postMessage({ mockup: 1, ...message }, "*");
+export const post = (el: HTMLIFrameElement, message: AppMessage) => el.contentWindow?.postMessage({ mockup: 1, ...message }, "*");
+
+/** Its animations stand still while nobody sees it. */
+export function pausePage(page: Page, on: boolean): void {
+  if (!!page.paused === on) return;
+  page.paused = on;
+  if (page.ready) post(page.el, { type: "pause", on });
+}
 
 /** The message, once it's small enough and well formed; the page may send anything. */
 function read(data: unknown): PageMessage | null {
@@ -101,12 +122,30 @@ addEventListener("message", (event) => {
     if (message.type === "state") keep(page.key, (page.state = message.state));
     if (page.threw) return;
     if (message.type === "error" && !page.ready) page.threw = true;
-    if (message.type === "ready") page.ready = true;
+    if (message.type === "ready") {
+      page.ready = true;
+      if (page.paused) post(page.el, { type: "pause", on: true });
+    }
     // One that starts in a hidden pane says 1: that isn't its height.
-    if ((message.type === "ready" || message.type === "size") && message.h > 1) heights.set(page.address, message.h);
+    if ((message.type === "ready" || message.type === "size") && message.h > 1) {
+      const playing = !!page.el.closest("[data-playing]"), over = message.h - page.el.offsetHeight;
+      // One sized by its window is as much taller than any frame: played, and just back, that is no new height.
+      if ((playing || page.said !== undefined) && Math.abs(over - (page.over ?? 0)) <= 1) page.said = 0;
+      else if (playing) page.said = message.h;
+      else {
+        Object.assign(page, { said: undefined, over });
+        heights.set(page.address, message.h);
+      }
+    }
     return page.hear(message);
   }
 });
+/** A page back from being played: it says a height only when it's a new one, so its last word counts if it said no more. */
+export function settle(page: Page): number | undefined {
+  if (page.said) heights.set(page.address, page.said);
+  page.said = undefined;
+  return heights.get(page.address);
+}
 
 /** The user's real presses as last counted: what a page can't make up. */
 let presses = 0;
@@ -170,8 +209,7 @@ export function leavePage(page: Page): void {
   if (!page.ready || page.state !== stateOf(page.key)) return end(page);
   el.blur();
   el.inert = false;
-  // As large as it was: another size would lay it out anew. In a hidden pane it has none.
-  if (el.offsetWidth) Object.assign(el.dataset, { w: el.offsetWidth, h: el.offsetHeight });
+  pausePage(page, true);
   try {
     parking.moveBefore(el, null);
   } catch {

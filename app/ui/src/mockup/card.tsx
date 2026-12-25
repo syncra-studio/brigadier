@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { listNames } from "../../../shared/accounts";
 import { goneWords } from "../../../shared/board";
 import { COMMENT_WORDS, type DesignComment, type DesignPin, designPins } from "../../../shared/chips";
-import { type Board, type BoardDesign, type BoardScreen, CHANGED, changingStep, doingTo, type drawingOf, drawnAt } from "../../../shared/mockup";
+import { type Board, type BoardDesign, type BoardScreen, CHANGED, changingStep, doingTo, type drawingOf, drawnAt, roundOfDesign } from "../../../shared/mockup";
 import type { PageMessage } from "../../../shared/design";
 import { asWorker } from "../../../shared/workers";
 import { duration } from "../../../shared/words";
@@ -18,7 +18,7 @@ import { addChip, dropChips, useChips } from "../panel/chips";
 import { openTab } from "../shell/tab-store";
 import { useSecond } from "../thread/words";
 import { designKey, touch, under } from "./bridge";
-import { BuildButton, ControlRow, isNewest } from "./controls";
+import { BuildButton, ControlRow, isNewest, PlayDesign } from "./controls";
 import { LiveDesign } from "./frame";
 
 /** A spot on a design, as parts of its width and height. */
@@ -44,7 +44,7 @@ const typed = new Map<string, { draft: Draft; words: string }>();
 /** A design's comments: numbered pins at their spots, each opening its words, and the box for a new one, which waits in the composer. */
 export function Pins({ session, board, design, live, commenting, active = true, onDone }: PinsProps) {
   const { pins, next } = designPins(board, design, useChips(session));
-  const key = designKey(session, board.id ?? 0, design.name);
+  const key = designKey(session, board.id ?? 0, design.name, roundOfDesign(board, design));
   const [draft, setDraft] = useState(() => typed.get(key)?.draft ?? null);
   const [words, setWords] = useState(() => typed.get(key)?.words ?? "");
   const [open, setOpen] = useState<string | number | null>(null);
@@ -126,10 +126,10 @@ const FRAME = "relative rounded-thread border border-code-card-edge bg-code-card
 /** `words`: they fade out behind the words in the middle. */
 const Dots = ({ words }: { words?: boolean }) => <div aria-hidden data-words={words || undefined} className="design-dots pointer-events-none absolute inset-0" />;
 
-type DesignCardProps = { row: string; session: string; board: Board; title: string; screen: BoardScreen; design: BoardDesign; offline?: boolean; /** Opens it side by side. */ onSide?: (name: string) => void; /** While it is drawn. */ doing?: StageProps };
+type DesignCardProps = { row: string; session: string; board: Board; title: string; screen: BoardScreen; design: BoardDesign; offline?: boolean; /** Opens it side by side. */ onSide?: (design: BoardDesign) => void; /** Opens it over the whole Mockups tab. */ onPlay?: (design: BoardDesign) => void; /** While it is drawn. */ doing?: StageProps };
 
 /** One design alone: live, to use and comment on in its place. */
-export function DesignCard({ row, session, board, title, screen, design, offline = false, onSide, doing }: DesignCardProps) {
+export function DesignCard({ row, session, board, title, screen, design, offline = false, onSide, onPlay, doing }: DesignCardProps) {
   const feature = board.id ?? 0;
   const [commenting, setCommenting] = useState(false);
   const [link, setLink] = useState<string | null>(null);
@@ -163,7 +163,7 @@ export function DesignCard({ row, session, board, title, screen, design, offline
         <Dots />
         <div className="design-stack relative">
           <div className="flex w-full justify-center">
-            <LiveDesign ref={live} session={session} id={designKey(session, feature, design.name)} design={design} screen={screen} offline={offline} onMessage={hear}>
+            <LiveDesign ref={live} session={session} id={designKey(session, feature, design.name, roundOfDesign(board, design))} design={design} screen={screen} offline={offline} onMessage={hear}>
               <Pins session={session} board={board} design={design} live={() => live.current} commenting={commenting && newest} onDone={() => setCommenting(false)} />
             </LiveDesign>
           </div>
@@ -176,7 +176,8 @@ export function DesignCard({ row, session, board, title, screen, design, offline
         commenting={commenting && newest}
         onCommenting={setCommenting}
         offline={offline}
-        side={onSide && { tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design.name) }}
+        side={onSide && { tooltip: "Open side by side", icon: <Grid />, onClick: () => onSide(design) }}
+        onPlay={onPlay && (() => onPlay(design))}
       >
         {doing && <StageLine {...doing} className="*:truncate" />}
       </ControlRow>
@@ -221,12 +222,12 @@ function Changing({ on, children }: { on: boolean; children: ReactNode }) {
   return last && <div data-on={on || undefined} onTransitionEnd={(event) => event.target === event.currentTarget && !on && setLast(null)} className="design-changing pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-5"><div className="min-w-0 rounded-capsule border border-border bg-card py-1 shadow-mockup-control">{last}</div></div>;
 }
 
-const OpenSide = ({ name, onSide }: { name: string; onSide: (name: string) => void }) => <button type="button" aria-label={`Open ${name} side by side`} onClick={() => onSide(name)} className="absolute -inset-px z-10 cursor-pointer rounded-thread border border-transparent transition-colors hover:border-resize-line focus-visible:focus-ring" />;
+const OpenSide = ({ name, onSide }: { name: string; onSide: () => void }) => <button type="button" aria-label={`Open ${name} side by side`} onClick={onSide} className="absolute -inset-px z-10 cursor-pointer rounded-thread border border-transparent transition-colors hover:border-resize-line focus-visible:focus-ring" />;
 
-type DesignRowProps = { session: string; feature: number; board?: Board; title: string; screen: BoardScreen; /** Each design, or only the name of one still to come. */ designs: ReturnType<typeof drawingOf>; offline?: boolean; onSide: (name: string) => void; /** While the set is drawn. */ doing?: StageProps };
+type DesignRowProps = { session: string; feature: number; board?: Board; title: string; screen: BoardScreen; /** Each design, or only the name of one still to come. */ designs: ReturnType<typeof drawingOf>; offline?: boolean; onSide: (design: BoardDesign) => void; onPlay: (design: BoardDesign) => void; /** While the set is drawn. */ doing?: StageProps };
 
 /** Two designs or more: small cards side by side, each opening side by side on its own. They're used and commented on there. */
-export function DesignRow({ session, feature, board, title, screen, designs, offline = false, onSide, doing }: DesignRowProps) {
+export function DesignRow({ session, feature, board, title, screen, designs, offline = false, onSide, onPlay, doing }: DesignRowProps) {
   const { step, still } = useDrawer(doing ?? {});
   const at = drawnAt(designs, step);
   return (
@@ -247,17 +248,18 @@ export function DesignRow({ session, feature, board, title, screen, designs, off
                 <div className="p-3.5">
                   <div className="design-stage relative mx-auto" data-width={screen === "phone" ? 393 : undefined}>
                     {/* Its page is only looked at here: the card's button is over it, and the keyboard passes it by. */}
-                    {design && <LiveDesign ref={(el) => void (el && (el.inert = true))} session={session} id={designKey(session, feature, design.name)} design={design} screen={screen} offline={offline} />}
+                    {design && <LiveDesign ref={(el) => void (el && (el.inert = true))} session={session} id={designKey(session, feature, design.name, roundOfDesign(board, design))} design={design} screen={screen} offline={offline} />}
                   </div>
                 </div>
                 <Changing on={coming}>{index === at && <Step says={changingStep(each.name, step)} still={still} since={since} />}</Changing>
-                {design && gone !== "Taken out" && <OpenSide name={design.name} onSide={onSide} />}
+                {design && gone !== "Taken out" && <OpenSide name={design.name} onSide={() => onSide(design)} />}
               </div>
               <div className="mt-2 flex h-7 items-center gap-2 px-1 text-sm">
                 <span className="flex min-w-0 flex-1 gap-2">
                   <span title={each.name} className="truncate font-medium">{each.name}</span>
                   {design?.changed && !gone && <span className="shrink-0 text-muted-foreground">{CHANGED}</span>}
                 </span>
+                {design && (design.url || design.shot) && gone !== "Taken out" && <PlayDesign onClick={() => onPlay(design)} />}
                 {!doing ? (
                   gone ? <span className="shrink-0 text-muted-foreground">{gone}</span> : <BuildButton session={session} board={board ?? null} design={design!} disabled={off} />
                 ) : (

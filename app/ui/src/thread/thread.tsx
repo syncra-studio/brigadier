@@ -148,6 +148,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   }, [rows, all, frozen, above, shift, letGo]);
   const hasFooter = footer !== undefined && footer !== null && footer !== false;
   const data = rows;
+  const keepMounted = useMemo(() => (touched.size === 0 ? undefined : data.flatMap((line, at) => (touched.has(line.id) ? [at] : []))), [data, touched]);
   const drawnData = useRef(data);
   // The heights Virtua has measured, by the drawn rows' ids.
   const measured = (): Heights | undefined => {
@@ -413,7 +414,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             // A row not yet measured is guessed at the shortest a row is drawn (a one-line row with its gap), never at
             // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
             itemSize={54}
-            keepMounted={data.flatMap((line, at) => (touched.has(line.id) ? [at] : []))}
+            keepMounted={keepMounted}
             onScrollEnd={letGo}
             // After Virtua drew the rows for the scroll: a row being brought back, drawn now, is put in place.
             onScroll={follow.drawn}

@@ -23,23 +23,24 @@ export const rowAt = new Map<string, number>();
 /** What a page keeps for itself, given back as its window's name, while the app runs. */
 const states = new Map<string, string>();
 
-/** A design by its name in its set, so one drawn again keeps what was filled in. */
-export const designKey = (mac: string, session: string, feature: number, name: string) => [mac, session, feature, name].join("\n");
+/** A design by its name in its round, so one drawn again keeps what was filled in. */
+export const designKey = (mac: string, session: string, feature: number, name: string, round: number) => [mac, session, feature, name, round].join("\n");
 export const stateOf = (key: string) => states.get(key) ?? "";
+export const heightKnown = (address: string) => heights.get().has(address);
 export const useHeights = () => useSyncExternalStore(heights.subscribe, heights.get);
 export const useShowing = (set: string) => useSyncExternalStore(showing.subscribe, () => showing.get().get(set));
 export const show = (set: string, name: string) => showing.set(new Map(showing.get()).set(set, name));
 
-/** One live page of a design; `at` waits for what lies under a spot. */
+/** One live page of a design, with no `address` while it's played, where its height is the screen's; `at` waits for what lies under a spot. */
 export type Page = { key: string; address: string; view: () => DrawingHandle | null; second: number; count: number; at?: (under: string) => void };
 
-/** What a page said, once it's small enough, well formed and not too often; its state and height are kept here. */
-export function hear(page: Page, said: string): PageMessage | null {
+/** What a page said, once it's small enough, well formed and not too often; its state and height are kept here. `back`: said at its last place, maybe of another width. */
+export function hear(page: Page, said: string, back = false): PageMessage | null {
   const second = Math.floor(Date.now() / 1000);
   if (page.second !== second) Object.assign(page, { second, count: 0 });
   if (++page.count > LIMITS.perSecond || said.length > LIMITS.message) return null;
   const message = pageMessage(JSON.parse(said));
-  if (message?.type === "ready" || message?.type === "size") heights.set(new Map(heights.get()).set(page.address, message.h - 1));
+  if ((message?.type === "ready" || message?.type === "size") && page.address && !(back && heightKnown(page.address))) heights.set(new Map(heights.get()).set(page.address, message.h - 1));
   if (message?.type === "state") states.set(page.key, message.state);
   if (message?.type === "at") page.at?.(message.under);
   return message;

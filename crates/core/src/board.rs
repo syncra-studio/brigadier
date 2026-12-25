@@ -244,7 +244,7 @@ impl Board {
     }
 
     /// The designs tried on the stage before they are shown.
-    fn drafts(&self) -> impl Iterator<Item = &Frame> {
+    pub fn drafts(&self) -> impl Iterator<Item = &Frame> {
         self.stage.iter().flat_map(|s| &s.drafts)
     }
 
@@ -260,7 +260,7 @@ impl Board {
         (self.all().find_map(|b| b.frame(query))).or_else(|| {
             (self
                 .all()
-                .flat_map(|b| b.drafts().chain(b.frames.iter().rev())))
+                .flat_map(|b| (b.drafts().chain(b.design(&name, 0))).chain(b.frames.iter().rev())))
             .find(|f| f.name.to_lowercase() == name)
         })
     }
@@ -308,10 +308,12 @@ impl Board {
                 continue;
             };
             let has = |b: &Board| b.pins.iter().any(|p| p.id.as_deref() == Some(id));
-            // A draft goes when a newer look or the shown design takes its place: that has its name.
+            // A draft goes when a newer look or the shown design takes its place: the last one of its
+            // name to change, in whichever round.
             let on = self.all().find_map(|b| b.frame(frame)).or_else(|| {
                 let name = p["name"].as_str().filter(|_| frame.starts_with('d'))?;
-                self.find_frame(name)
+                let all = self.all().flat_map(|b| b.drafts().chain(b.designs()));
+                (all.filter(|f| f.name.to_lowercase() == name.to_lowercase())).max_by_key(|f| f.at)
             });
             let Some(frame) = on.map(|f| f.id.clone()).filter(|_| !self.all().any(has)) else {
                 continue;
@@ -349,10 +351,9 @@ impl Board {
         if self.screen == "phone" { PHONE } else { WIDE }
     }
 
-    /// A new design's empty frame, last in the set; `reflow` gives it its place.
+    /// A new design's empty frame, last in its round; `reflow` gives it its place.
     pub fn add_design(&mut self, name: &str, why: Option<String>) -> String {
-        let id = self.next_frame();
-        let last = self.frames.iter().map(|f| f.round).max().unwrap_or(0);
+        let (id, round) = (self.next_frame(), self.round());
         self.frames.push(Frame {
             id: id.clone(),
             name: name.into(),
@@ -360,7 +361,7 @@ impl Board {
             why,
             y: f64::MAX,
             level: self.level,
-            round: last,
+            round,
             ..Frame::default()
         });
         id
@@ -471,7 +472,8 @@ impl Board {
             let picked = if picked { " · picked to build" } else { "" };
             let draft = self.drafts().any(|d| d.id == f.id);
             let state = if draft { "not shown yet" } else { &f.state };
-            out += &format!("\n{} · {} ({}) · {state}{picked}", f.id, f.name, f.kind);
+            let (id, name, kind, round) = (&f.id, &f.name, &f.kind, f.nth_round());
+            out += &format!("\n{id} · {name} ({kind}) · round {round} · {state}{picked}");
             let of = [("source", &f.path), ("error", &f.error)];
             for (what, is) in of.iter().filter_map(|(w, v)| Some((w, v.as_ref()?))) {
                 out += &format!("\n  {what}: {is}");
