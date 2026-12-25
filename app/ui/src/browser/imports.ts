@@ -50,6 +50,8 @@ export type ListedSource = {
   supportsZip?: boolean;
   keychainService?: string | null;
   state: ImportState;
+  /** Running now, so its newest sign-ins may not be on disk yet: quitting it first brings them. Never blocks. */
+  open?: boolean;
   profiles: ListedSourceProfile[];
   emptyProfiles: string[];
   signIns: boolean;
