@@ -1,6 +1,6 @@
 // Reusable floating minichat overlay (Mockups tab and Note tab): composer at the bottom centre till it's dragged elsewhere
 // or folded into a ball (minichat-place.ts), the latest reply over it while closed, the whole thread over it when opened,
-// Escape stepping back, and one Show chat / Hide chat pill.
+// Escape stepping back. Its bar hides and shows all of it; Expand and Collapse on its top edge, the thread.
 import { createContext, type MouseEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { tidy } from "../../../shared/markdown";
@@ -14,7 +14,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { LiveLine, WorkingMark } from "../components/thread/message";
 import { WorkingLine } from "../components/thread/work";
 import { useRow } from "../daemon";
-import { Minus, X } from "../icons";
+import { X } from "../icons";
 import { Chat, ChevronUp } from "../icons/thread";
 import { Markdown } from "../thread/markdown";
 import { AnswerRefs } from "../thread/refs";
@@ -44,8 +44,9 @@ function onStrip({ target }: MouseEvent) {
 }
 
 /**
- * Floating minichat shell: `.minichat` body above a bottom pill bar with optional `tools` and a single
- * Show chat / Hide chat pill. Handles Escape step-back while `active`. Its body stays mounted, folded or moved.
+ * Floating minichat shell: `.minichat` body above a bottom pill bar with optional `tools` and Hide chat / Show chat, which
+ * folds all of it into its ball and back. Its own Expand / Collapse opens the thread or leaves the composer. Handles
+ * Escape step-back while `active`. Its body stays mounted, folded or moved.
  */
 export function MiniChat({
   session,
@@ -120,9 +121,9 @@ export function MiniChat({
       {tools}
       {tools && shown && <span className="mx-0.5 h-4 w-px bg-divider" />}
       {shown && (
-        <ComposerPill aria-pressed={open && !away} onClick={() => (away && unfold(), (away && open) || toggle())} className="h-8 px-3">
+        <ComposerPill aria-pressed={!away} onClick={(event) => (away ? unfold() : fold(attached && event.detail === 0))} className="h-8 px-3">
           <Chat />
-          {open && !away ? "Hide chat" : "Show chat"}
+          {away ? "Show chat" : "Hide chat"}
         </ComposerPill>
       )}
     </div>
@@ -144,9 +145,10 @@ export function MiniChat({
           {/* A press here leaves the keyboard where it is. */}
           <div className="minichat-grip" onMouseDown={(event) => event.preventDefault()}>
             <div title="Drag to move" className="minichat-handle" onPointerDown={(event: PointerEvent<HTMLElement>) => dragCard(event)} onDoubleClick={home} />
-            <TooltipIconButton tooltip="Fold chat" size="icon-round-xs" side="top" className="text-muted-foreground" onClick={(event) => fold(event.detail === 0)}>
-              <Minus />
-            </TooltipIconButton>
+            <button type="button" aria-expanded={open} onClick={toggle} className="flex h-5 cursor-pointer items-center gap-1 rounded-capsule ps-1.5 pe-2 text-xs text-muted-foreground hover:bg-fill hover:text-foreground focus-visible:focus-ring svg:size-3">
+              <ChevronUp className={cx(open && "rotate-180")} />
+              {open ? "Collapse" : "Expand"}
+            </button>
           </div>
           <div ref={bodyRef} data-open={open ? "" : undefined} className={cx("minichat home-composer", attached ? "contents" : "flex min-h-0 w-full flex-auto flex-col")}>
             {children}

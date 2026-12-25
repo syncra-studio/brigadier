@@ -160,7 +160,7 @@ export const PLAN_FINISHED = 10;
 const SAID: Record<string, string> = { completed: "Done: ", in_progress: "Under way: ", cancelled: "Cancelled: ", failed: "Failed: " };
 /** A step's status, before its words, for a screen reader. */
 export const planSaid = (status: string) => SAID[status] ?? "To do: ";
-/** The step a live plan of several is at, as both apps' pill says it: the one under way, else the next; null once over. */
+/** The step a live plan of several is at, as the phone's Tabs says it: the one under way, else the next; null once over. */
 export function planStep(plan: readonly { text: string; status: string }[]) {
   const steps = plan.filter((step) => step.status !== "cancelled");
   const now = steps.find((step) => step.status === "in_progress") ?? steps.find((step) => !PLAN_ENDED.has(step.status));
