@@ -464,7 +464,7 @@ export function BrowserVisited({ data, onOpen, onPin }: { data: TopData; onOpen:
               >
                 <SiteIcon src={page.icon} className="size-icon-md" fallback={<Globe aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />} />
                 <span className="min-w-0 truncate">{page.title || hostOf(page.url)}</span>
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{hostOf(page.url)}</span>
+                {page.title && <span className="max-w-1/2 shrink-0 truncate text-xs text-muted-foreground">{hostOf(page.url)}</span>}
               </button>
             ))}
           </div>
