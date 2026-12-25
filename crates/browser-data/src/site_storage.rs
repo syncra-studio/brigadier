@@ -133,9 +133,11 @@ fn copy_database(
     }
 }
 
-/// What a LevelDB folder holds: which manifest is current, and its data files with their sizes.
-/// `LOCK` belongs to whoever has it open, and `LOG` is only messages.
-fn database_state(dir: &Path) -> Result<(Vec<u8>, Vec<(OsString, u64)>), Error> {
+/// Which manifest is current in a LevelDB folder, and its data files with their sizes.
+type DatabaseState = (Vec<u8>, Vec<(OsString, u64)>);
+
+/// What a LevelDB folder holds. `LOCK` belongs to whoever has it open, and `LOG` is only messages.
+fn database_state(dir: &Path) -> Result<DatabaseState, Error> {
     let current = dir.join("CURRENT");
     let manifest = std::fs::read(&current).map_err(|err| io_error(&current, err))?;
     let mut files = Vec::new();
