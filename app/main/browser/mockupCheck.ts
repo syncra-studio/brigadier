@@ -34,6 +34,9 @@ const SIZES: Record<"desktop" | "mobile", { width: number; height: number }> = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 393, height: 852 },
 };
+/** A drawing with the chat's ground around it (`data-looked` in app/shared/draw/kit.css): in the chat, on a phone, in the full view. */
+const DRAWN = { desktop: 800, mobile: 360, full: 1112 };
+const MOST_DRAWN = 4000;
 /** The most a picture can be tall (app/shared/design.ts's LIMITS). */
 const TALLEST = 20_000;
 /** Past any real page of designs: a broken one mustn't open windows for ever. */
@@ -242,7 +245,9 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
   made ??= checkSession();
   const design = /^mockup:\/\/[^/]+\/p\d+\//i.test(url);
   const screen = viewport === "mobile" || (design && viewport === SIZES.mobile.width) ? SIZES.mobile : SIZES.desktop;
-  const size = typeof viewport === "number" ? { ...screen, width: Math.min(Math.max(Math.round(viewport), 200), 4096) } : screen;
+  const drawing = /^mockup:\/\/[^/]+\/d\d+\//i.test(url);
+  const drawn = viewport === "mobile" ? DRAWN.mobile : url.endsWith("#full") ? DRAWN.full : DRAWN.desktop;
+  const size = drawing ? { ...screen, width: drawn } : typeof viewport === "number" ? { ...screen, width: Math.min(Math.max(Math.round(viewport), 200), 4096) } : screen;
   const page = new BrowserWindow({
     show: false,
     width: size.width,
@@ -250,7 +255,8 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
     useContentSize: true,
     enableLargerThanScreen: true,
     webPreferences: {
-      offscreen: true,
+      // A drawing's small words are judged by its picture, so it is sharp on any screen.
+      offscreen: drawing ? { deviceScaleFactor: 2 } : true,
       sandbox: true,
       partition: PARTITION,
       contextIsolation: true,
@@ -269,6 +275,14 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
     if (level === "error") errors.push(`${message} (${sourceId}:${lineNumber})`);
   });
   let answers = false;
+  /** The window as high as what is on its page. */
+  const cut = async (high: number) => {
+    page.setContentSize(size.width, high);
+    await within(contents.executeJavaScript(`new Promise((done) => {
+      const grown = () => (innerHeight === ${high} ? requestAnimationFrame(() => requestAnimationFrame(done)) : setTimeout(grown, 20));
+      grown();
+    })`));
+  };
   try {
     const loaded = await new Promise<string | null>((done) => {
       const timer = setTimeout(() => done(`did not load in ${LOAD_MS / 1000} s`), LOAD_MS);
@@ -299,14 +313,12 @@ async function look(url: string, viewport: Viewport, steps: Step[] = []): Promis
       if (!answers) fatal.push("The page stopped answering: its script is stuck.");
       else if (asked !== null && !names!.some((name) => name.toLowerCase() === asked.trim().toLowerCase())) fatal.push(`The page has no design named ${JSON.stringify(asked)}.`);
       if (said?.error) fatal.push(String(said.error));
-      if (asked !== null && Number.isFinite(said?.h)) {
-        h = Math.min(Math.max(Math.round(said.h), 1), TALLEST);
-        page.setContentSize(size.width, h);
-        await within(contents.executeJavaScript(`new Promise((done) => {
-          const grown = () => (innerHeight === ${h} ? requestAnimationFrame(() => requestAnimationFrame(done)) : setTimeout(grown, 20));
-          grown();
-        })`));
-      }
+      if (asked !== null && Number.isFinite(said?.h)) await cut((h = Math.min(Math.max(Math.round(said.h), 1), TALLEST)));
+    }
+    if (drawing) {
+      // The kit looks a page over once it loaded, and tells what it found in the console.
+      const high = await within(contents.executeJavaScript("new Promise((done) => setTimeout(() => done(Math.ceil(document.documentElement.getBoundingClientRect().height)), 300))"));
+      if (Number.isFinite(high)) await cut(Math.min(Math.max(high, 1), MOST_DRAWN));
     }
     if (answers) await within(contents.executeJavaScript(STILL));
     const picture = design && !answers ? null : await within(contents.capturePage());

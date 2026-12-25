@@ -8,6 +8,8 @@
   const SKIPPED = ["hidden", "submit", "button", "reset", "image", "file", "password"];
   /** As high as a page may be before its agent is told, in the chat and on a phone: the full view has room for more. */
   const MOST_HIGH = [360, 520];
+  /** A form's questions stand one under another on a phone, its picture choices too. */
+  const MOST_FORM = 800;
   /** An empty side this high and wide is told too: a part of the page's width. */
   const EMPTY_HIGH = 110;
   const EMPTY_WIDE = 0.36;
@@ -172,6 +174,18 @@
     const kept = pressed.splice(0);
     for (const on of ["true", "false"]) kept.forEach((was, at) => was === on && presses()[at]?.ariaPressed !== on && presses()[at]?.click());
     hideTip();
+  };
+
+  /** Puts a table's rows in the order of the column `th` heads, the other way at a second press. */
+  const sort = (th) => {
+    const [body] = th.closest("table").tBodies;
+    const way = th.ariaSort === "ascending" ? -1 : 1;
+    const words = (row) => row.cells[th.cellIndex].textContent.trim();
+    const number = (row) => Number(words(row).replace(/[^\d.-]/g, ""));
+    const order = (a, b) => (th.matches(".num") ? number(a) - number(b) : words(a).localeCompare(words(b)));
+    body.append(...[...body.rows].sort((a, b) => way * order(a, b)));
+    th.parentElement.querySelector("[aria-sort]")?.removeAttribute("aria-sort");
+    th.ariaSort = way > 0 ? "ascending" : "descending";
   };
 
   /** Marks the pictures a press opens. */
@@ -375,6 +389,17 @@
     return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
   };
   const escaped = (value) => Object.assign(document.createElement("p"), { textContent: value }).innerHTML;
+  let fades = 0;
+  /** One area alone fades out towards its foot; several, one on the other, stay even. */
+  const fade = (svg) => {
+    const [area, ...more] = svg.querySelectorAll(".area-1, .area-2, .area-3, .area-4");
+    if (!area || more.length) return;
+    const id = `brigadier-fade-${(fades += 1)}`;
+    const colour = getComputedStyle(area).fill;
+    svg.insertAdjacentHTML("afterbegin", `<defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${colour}" stop-opacity="0.32"/><stop offset="1" stop-color="${colour}" stop-opacity="0"/></linearGradient></defs>`);
+    area.attributeStyleMap.set("fill", `url(#${id})`);
+    area.attributeStyleMap.set("fill-opacity", 1);
+  };
   /** A chart's scales, axes, size and tip; what is drawn between them is the page's own (guide-charts.txt). */
   const charts = [];
   const chart = (where, { x, y, height, left, right = 12, words = (value) => value.toLocaleString(), draw, tip: told, label }) => {
@@ -427,6 +452,8 @@
           const turn = Math.abs(round);
           return `M${x0},${y0}V${y1 + round}q0,${-round} ${turn},${-round}H${x0 + wide - turn}q${turn},0 ${turn},${round}V${y0}Z`;
         },
+        /** The point of one value, in a line's colour. */
+        dot: (i, value, colour = 1) => `<circle class="dot fill-${colour}" cx="${xOf(i)}" cy="${yOf(value)}" r="4.5"/>`,
         /** Heights moved apart, so the names at them don't touch. */
         spread(list, gap = 16) {
           const out = [...list];
@@ -449,6 +476,7 @@
         rows.map((row) => `<path class="${row === zero ? "axis" : "rule"}" d="M${from},${yOf(row)}H${to}"/><text x="${from - 10}" y="${yOf(row) + 4}" text-anchor="end">${escaped(words(row))}</text>`).join("") +
         pointed + marks +
         under.map(([place, name]) => `<text x="${place}" y="${high - 6}" text-anchor="middle">${escaped(name)}</text>`).join("");
+      fade(svg);
     };
     const point = (i) => {
       const next = i === null ? null : clamp(0, i, (typeof x === "function" ? x() : x).length - 1);
@@ -520,7 +548,7 @@
     for (const el of document.querySelectorAll(".grid, .columns, fieldset:has(> .choice)")) {
       const count = [...el.children].filter((each) => each.localName !== "legend" && !each.matches(".error") && each.checkVisibility()).length;
       const { columnGap, width } = getComputedStyle(el);
-      const [least, gap] = [(el.matches(".columns") ? 55 : el.matches(".grid") ? 28 : 38) * 4, parseFloat(columnGap) || 0];
+      const [least, gap] = [(el.matches(".columns") ? 55 : el.matches(".grid:has(> .stat)") ? 34 : el.matches(".grid") ? 28 : 38) * 4, parseFloat(columnGap) || 0];
       const fit = Math.min(8, count, Math.floor((parseFloat(width) + gap) / (least + gap)));
       if (!(fit > 0)) continue;
       const hole = (columns) => (columns - (count % columns)) % columns;
@@ -582,7 +610,8 @@
   };
   /** The page's size and room, where they are not what a chat has room for. */
   const measure = (edge) => {
-    const most = MOST_HIGH[innerWidth < NARROW ? 1 : 0];
+    const narrow = innerWidth < NARROW;
+    const most = narrow && document.querySelector("form") ? MOST_FORM : MOST_HIGH[narrow ? 1 : 0];
     const high = Math.ceil(edge.height);
     if (high > most) console.error(`The page is ${high} px high and may be ${most} at the most. Put more side by side, make it denser, move more of the same behind tabs or into a sideways row, and give what is extra class="in-full"`);
     for (const el of document.body.querySelectorAll("*:not(textarea, select)")) {
@@ -667,9 +696,21 @@
     tell("height", { px: Math.ceil(document.body.getBoundingClientRect().height) + Math.max(0, innerHeight - root.clientHeight) });
   };
 
+  /** Colours each slider's track up to its thumb. */
+  const tracks = new WeakMap();
+  const track = (el) => {
+    const [least, most] = [Number(el.min || 0), Number(el.max || 100)];
+    const at = clamp(0, (el.value - least) / (most - least || 1), 1);
+    if (tracks.get(el) === at) return;
+    tracks.set(el, at);
+    // The thumb's middle goes from half of it inside the one end to half of it inside the other.
+    el.attributeStyleMap.set("--at", `${at * 100}%`);
+    el.attributeStyleMap.set("--inset", `${0.5 - at}`);
+  };
   const sync = () => {
     waiting = 0;
     wire();
+    document.querySelectorAll("input[type=range]").forEach(track);
     // A page the app has put out of view has nothing visible to read.
     if (!document.body.checkVisibility()) return;
     arrange();
@@ -727,6 +768,7 @@
   };
   const paint = (next) => {
     if (!next) return;
+    root.toggleAttribute("data-light", next.scheme === "light");
     theme.replaceSync(`:root{color-scheme:${next.scheme};${Object.entries(next.vars).map(([name, value]) => `${name}:${value};`).join("")}}`);
   };
 
@@ -761,12 +803,14 @@
   // Nothing in the page may leave it: Enter in a field is no Send.
   addEventListener("submit", (event) => event.preventDefault());
   addEventListener("input", ({ isTrusted, target }) => isTrusted && delete fields[target.name || target.id]);
+  addEventListener("input", ({ target }) => target.type === "range" && track(target));
   addEventListener("click", view);
   addEventListener("keydown", (event) => (event.key === "Enter" || event.key === " ") && view(event));
   for (const type of ["input", "change", "click", "keyup"]) addEventListener(type, later);
   addEventListener("click", ({ target }) => {
     const tab = target.closest?.("[role=tab]");
     if (listOf(tab)) choose(tab);
+    if (target.closest?.("table[data-sort] thead button")) sort(target.closest("th"));
     // A finger has no hover: a press shows the tip, the next one elsewhere takes it away.
     if (coarse.matches && !target.closest?.("svg.chart")) tipFor(target);
   });

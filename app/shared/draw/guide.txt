@@ -1,226 +1,191 @@
 DRAWING IN THE CHAT
 
-You write a small piece of HTML and it appears in your reply. Plain HTML already gets the app's look. Compose each
-drawing for its own question: the kit gives you parts and behaviours, never a finished layout.
+You write a small piece of HTML and it appears in your reply. The person who sees it knows the best products there are, and
+decides in two seconds whether this is one of them. A safe, plain drawing fails. So does a decorated one.
 
-1. WHEN TO DRAW
+First think, briefly. What is the one thing they want to see or decide? What shape does it have by itself: time runs across,
+a sum is cut in parts, choices stand side by side, two ways lie on one scale? What would anyone draw here, and what shows it
+better? Draw that.
+
+What makes it good
+- One thing leads: a number, a picture, a line, the choice to take. It is clearly the largest or the brightest, and all else
+  steps back.
+- It works for them from the start: their own numbers or the likeliest are in it, the likely answer is chosen, the first look
+  already answers. A change takes one move, and what it changes moves with it.
+- Contrast makes it look designed: a clear step in size and weight between what leads and what follows, three sizes at the
+  most. Blue on the one thing that matters, grey for what it is measured against.
+- It is one composition over the whole width. All lines up on a few shared edges, equal parts are equally wide and high.
+  Tight inside a group, open between groups. No part adrift, no empty side, no row stretched thin, no box in a box.
+- Rich comes from the content: real names, dates and amounts, a bar beside its number, a reason in four words under a choice.
+  Not from badges, taglines, icons for looks, or saying a thing twice.
+- Every part earns its place. One question for each drawing: leave the rest out, or put it in the full view.
+
+WHEN TO DRAW
 
 Draw when seeing or trying it beats reading it:
 - how something works, a plan over days, a timeline, a map of parts, a chart
 - two or more pictures to choose from: always a form (--ask), and a new form for each new set, also after a skipped one
 - more than three pictures to browse or compare
 - numbers to play with, a comparison, or a form: several answers, or one from a few choices
-
 Don't draw a short answer, prose, a list or a small plain table: write it in the reply. One open question: just ask it.
 One to three pictures only to look at: ![name](/full/path.png) in the reply, never to choose from.
-One drawing answers one question: leave out the rest.
 
-2. THE STEPS
+THE STEPS
 
 1) Start:   brigadier draw start "Loan calculator"
    A form:  brigadier draw start "Book a room" --ask "Book it"
-   Only once you have your facts and will draw: one started and never shown stays in the chat as failed.
-   It prints an id, such as d1, and the file to write. With --ask, the app puts a button with those words, and Skip,
-   under your page. The answers come as the user's message.
-2) Read the part your drawing needs, only that one:
-   brigadier draw help forms      questions the user answers, with --ask
-   brigadier draw help pictures   photos, screenshots, options to look at
-   brigadier draw help charts     scales, axes and tips for numbers
-   brigadier draw help screens    a mockup or preview of a product's screen
+   Only once you have your facts: one started and never shown stays in the chat as failed. It prints an id, such as d1, and the
+   file to write. With --ask, the app puts a button with those words, and Skip, under your page. The answers come as the
+   user's message.
+2) Read the one part your drawing needs: brigadier draw help forms, pictures, charts (also for timelines, and for
+   a tool with a chart in it) or screens (a mockup of a product).
 3) Write your HTML to the file.
 4) Show:    brigadier draw show d1 --text "Monthly cost of a car loan, 489 for 25,000 over 5 years"
-   --text says in one or two sentences what it shows, for places that can't draw. Show measures the page at both widths and tells
-   what is wrong with it: errors, too high, an empty side, what sticks out. It also gives a picture of each. Look at them,
-   fix what is weak in the same file and show again. An answered form can't change.
+   --text says in one or two sentences what it shows, for places that can't draw.
+   The first show is only for you: the user sees nothing yet. You get pictures of it as it will stand in the chat, on a
+   phone and in the full view, and what is wrong with it. Look at them as a demanding designer would, and redraw what is weakest.
+5) Show it again, the same command. Now it is in the chat. Never end your turn before that.
+   An answered form can't change. Anything else you can fix and show again.
 
-3. COMPOSE IT
+THE ROOM IT HAS
 
-It is a small part of the reply, not a page of its own: as wide as the reply (736 px), about 250 px high there, and about 400
-on a phone (320 px). Show tells you past 360 and 520.
+- As wide as the reply (736 px; a form 702), about 200 to 300 px high there, and up to 500 on a phone (320 px).
+- The app shows the title, a Full view button, and a form's Send and Skip. Don't draw any of them, nor say the title again.
+- Full view opens the same page up to 1050 px wide and as high as it needs. What is extra gets class="in-full" and shows only
+  there: a year by year table, a second chart. Never what the answer needs, nor a form's question.
+- Too much for that height? Leave some out, or put it side by side, in a sideways row (data-snap), behind tabs or in the
+  full view. Never smaller words, never a box that scrolls down.
+- The reply beside it is one or two sentences: what you conclude or assumed.
 
-The app puts a Full view button beside the title. It opens the same page large, up to 1050 px wide and as high as it needs. So
-the chat gets the overview: the answer, its key numbers, one picture or chart. What is extra gets class="in-full" and shows
-only there: a year by year table, a second chart, the long words to each part. :root[data-full] in your CSS is the page there.
-Never put there what the answer needs, nor a question a form sends.
+RULES
 
-- Decide the one thing the user should see first, and give it the most room. The rest is smaller and quieter around it.
-- Use the whole width: controls beside each other, words beside their picture, two to four short parts in a row, folding when
-  narrow. Nothing alone on a line that needs half of it, no empty side, and equal parts are equally high.
-- Too much for that height? Leave out what the question doesn't need. Then put more of the same sideways (data-snap), other
-  views of it behind tabs, and the rest in the full view. Never smaller words, never a box that scrolls down.
-- One line for each thing compared, with its number and its bar on that line. A table of the same numbers under a chart says
-  them twice: pick one.
-- Quiet, like the words around it: weight and grey make the order, one number is a little bigger if it is the answer. No box
-  around the whole or in another, no icon or badge for looks, nothing large: words, bars and controls as the kit has them. Colour only for what it means: one thing blue, all else grey.
-- Put names on the thing itself: at the end of a line, on a part of a diagram. A legend is the second choice.
-- Few controls, one to three, each changing the answer. Start them on the user's own numbers or the likeliest ones, so the
-  first look already answers. A number to play with is a slider; a field is for one the user knows exactly.
-- How something works is a picture: its parts, each in one place, and what happens drawn between them, in order, with two to
-  six words on each step. It runs across when wide, and more about a step comes at a press. Numbered sentences are prose:
-  they go in the reply.
-
-4. RULES
-
-- Write a fragment only: no html, head or body tag. Your own <style> and <script> are fine. At most 4 MB.
-- Write real HTML, not text with \n or \" in it.
-- No network: no remote script, style, font or picture, no links, no fetch. A picture must be a data: address in the
-  file. Draw with SVG or HTML, not canvas.
-- Colours only by the classes below or the theme's variables, never your own (#fff, red, rgb), so dark and light both
-  work. The one exception is inside a .screen. Set no font and no page background. Add no shadow or gradient.
-- The app shows the title: don't write it in the page. The reply beside it is one or two sentences with only what the drawing
-  doesn't say: what you conclude, what you assumed. Not its numbers or steps, nor what to press.
-- No Send, Submit, Skip or Full view button: the app has them.
-- It must fit any width from 320 to 1050 px, nothing cut off: no fixed width above 280 px, no vh, no position: fixed.
+- A fragment only: no html, head or body tag. Your own <style> and <script> are fine. At most 4 MB.
+- No network: no remote script, style, font or picture, no links, no fetch. A picture is a data: address. SVG or HTML, no canvas.
+- Colours only by the classes below or the theme's variables, never your own (#fff, red, rgb), so dark and light both work.
+  The one exception is inside a .screen. Set no font and no page background.
+- It fits any width from 320 to 1050 px: no fixed width above 280 px, no vh, no position: fixed.
 - Every control has a <label>, every button words or an aria-label, every SVG role="img" and an aria-label. Real <button> and
-  <input>, no clickable div, so all of it works by keyboard.
-- A finger presses it too: at least 44 by 44 px when narrow, 8 px to the next. The kit's controls are, if you leave them
-  their height and the room between them. A thin bar or a dot is no button: its whole line is.
-- A script that moves things by itself checks matchMedia("(prefers-reduced-motion: reduce)").matches and jumps to the end.
-- Never name a script's variable top, location, document or window: the script won't run.
-- Real content from the start. Short plain words. No emoji.
+  <input>, no clickable div. For a finger, 44 by 44 px when narrow and 8 px to the next: the kit's are, if you leave them so.
+- Names on the thing itself, a legend only where they don't fit. How something works is a picture of its parts. A number to
+  play with is a slider, one the user knows exactly a field. One to three controls.
+- What moves by itself checks matchMedia("(prefers-reduced-motion: reduce)").matches first.
+- Never name a script's variable top, location, document or window: the script won't run. No emoji.
 
-5. WHAT THE KIT GIVES YOU
+WHAT THE KIT GIVES YOU
 
-Parts one after another get even room between them. In your own div, class="stack" does the same.
+Plain HTML already has the app's look, its states and its motion. Parts one after another get even room between them.
 
-Words
-  h2 h3 p ul ol b code hr   as usual; most need no heading
-  small, .note              small grey words
-  .muted .good .bad         grey, green, red words
-  .num                      digits of one width, for numbers that change
-
+Words      h2 h3 p ul ol b code hr small .note .muted .good .bad; .num for numbers that change; .tag, a small blue "My pick"
 Layout
-  .row      side by side, wraps when narrow; .end pushes a part in it to the right
-  .columns  two or three equal parts side by side, one above the other when narrow
-  .grid     more and smaller ones, two or more to a line also when narrow. Both choose how many, so no line is left half empty
-  .box      a quiet box around a part
-  .scroll   around a big table, to scroll it sideways
-  .wide     hidden when narrow; :root[data-narrow] in your CSS is the page under 480 px
-  .in-full  shown only in the full view
-
-Behaviours, for any element
-  data-snap="3.3"   a row that scrolls sideways and rests on its parts, with arrows, a fading edge and the next part
-                    peeking in. The number is how many show at once: 1.2 for big ones, 3.3 or 5.4 for small ones; half as
-                    many when narrow. A child with a width of its own keeps it. Give the row an aria-label. With
-                    data-rows="2" or "3" it is that many lines high, for many small ones; the full view shows them all.
-  Tabs              <div class="segmented" role="tablist" aria-label="View"><button role="tab" aria-controls="cost">Cost</button>…</div>
-                    <section id="cost">…</section>. The kit shows the picked part, hides the others, works by keyboard and
-                    keeps the pick. aria-selected="true" starts on another than the first. Parts inside a data-snap row
-                    are scrolled to instead. The tab hears "change" when the user picks it. Without .segmented the
-                    buttons are plain, for tabs that hold a picture.
-  data-tip="…"      a few words over it on hover, focus or a press. On anything, also a part of an SVG. An extra, never the only
-                    place of what matters.
-  data-ease         a new width, height, place, colour or opacity glides there; a number in its words counts up or down
-  brigadier.glide(draw, to)   calls draw with numbers on their way from the last ones to `to` (a number or a list), for
-                    your own SVG
-
-Buttons
-  <button>Add</button>       <button class="quiet">Back</button>
-  Two to four short choices: <div class="segmented" role="group" aria-label="Pay"><button aria-pressed="true">Monthly</button>…</div>
-
-Fields
-  <label>Name<input name="name"></label>    words above
-  <label><input type="checkbox" name="tax">With tax</label>    a tick
+  .row       side by side, wraps when narrow; .end pushes a part in it to the right
+  .columns   two or three equal parts, one above the other when narrow; .grid: more and smaller ones, a .stat in it is a tile
+  .stack     one under another with even room, inside a part of yours
+  .box       a surface for what belongs together, such as a result beside its controls; never around the whole
+  .scroll    around a big table; .wide  hidden when narrow; :root[data-narrow] in your CSS is the page under 480 px
+  .in-full   only in the full view; :root[data-full] in your CSS is the page there
+Buttons    <button>, <button class="quiet">; two to four short choices, or tabs, in a .segmented:
+  <div class="segmented" role="group" aria-label="Pay"><button aria-pressed="true">Monthly</button>…</div>
+  A choice with a line about it is a tile: <button class="choice" aria-pressed="true"><span><b>Name</b><small>Why</small></span></button>
+Fields     <label>Name<input name="name"></label>; every type but file and password; <select>, <textarea>
+  <label><input type="checkbox" name="tax">With tax</label>    a tick; role="switch" makes it a switch
   <label class="slider"><span>Amount</span><input type="range" name="amount" min="1" max="9"><output></output></label>
-  <select> and every input type work, but not file or password. Put the <output> after the input: the kit writes the
-  number there. Other words (25,000 or 5 years) you write yourself, also after your script moves the slider.
-
-Figures and diagrams
-  <div class="stat">Interest <b>4,349</b></div>    class="stat big" for the one that is the answer
+  The kit writes the number in the <output>. Other words (25,000 or 5 years) you write yourself, on "input".
+Figures    <div class="stat">Interest <b>$4,349</b></div>; class="stat big" for the one that is the answer
+  <div class="bar"><i class="bg-1" style="width: 64%"></i></div>    a bar on its track, with two or more <i> for parts
   <progress value="3" max="10" aria-label="Done"></progress>
-  Colours: 1 blue, 2 grey, 3 pink, 4 orange, "rest" a quiet grey. Colour the point, all else "rest".
-  .fill-1 to .fill-4, .fill-rest   SVG shapes; .line-1 and so on, SVG lines; .area-1 to .area-4, a pale fill
-  .bg-1 to .bg-4, .bg-rest         HTML parts, such as bars; class="on-color" for words on blue
-  .link   an SVG line that joins two things
-  SVG <text> is small and grey, class="strong" for a name. A viewBox shrinks the words too: at 320 px they must still be
-  readable, so lay a wide diagram out anew when narrow, or build it of HTML parts with SVG only for its lines.
+Colours    1 blue, 2 grey, 3 pink, 4 orange, "rest" a quiet grey. The point is 1, all else "rest".
+  .bg-bad  red, only for what is late, broken or lost
+  .bg-1 and so on for HTML; .fill-1 .line-1 .area-1 for SVG; .on-color for words on any but "rest"; .link an SVG line joining two
+  things; <svg class="icon" viewBox="0 0 24 24"> a small line drawing
+  --color-chat-foreground words, --color-muted-foreground grey words, --color-background, --color-fill a surface,
+  --color-divider lines, --color-toggle-on blue, --color-success, --color-destructive
+  A viewBox shrinks the words in it too: lay a wide diagram out anew when narrow, or build it of HTML, only its lines SVG.
+Tables     <table>, <thead>, <tbody>, <th scope="row">; class="num" for numbers; class="best" on the th and tds of the column to
+  take, or on its tr. Three columns fit at 320 px: the others get class="wide".
+  Three choices that all matter: a row for each instead, so a phone hides a fact, not a choice. To sort: data-sort on the
+  <table> and a <button> in each th.
+Steps      aria-current="step" marks where it is now; those before it show as done
+  <ol class="steps across"><li><b>Book the van</b><small>Mon 9 March</small></li>…</ol>    three to five across, down when narrow;
+  without "across" always down; a <ul> has dots, for dates, in place of numbers
+  <ol class="flow"> with the same li: two to four boxes joined by arrows. To press one: a <button> with all its words in the li
+Behaviours, on any element
+  data-ease        a new width, height, place, colour or opacity glides; a number in its words counts there
+  data-tip="…"     a few extra words on hover, focus or a press
+  data-snap="3.3"  a row that scrolls sideways, that many at once: 1.2 for big ones, 3.3 or 5.4 for small ones; half as many
+                   when narrow. Give it an aria-label. data-rows="2" makes it two lines high
+  Tabs             <div class="segmented" role="tablist" aria-label="View"><button role="tab" aria-controls="cost">Cost</button>…</div>
+                   <section id="cost">…</section>: the kit shows the picked one and hides the others. In a data-snap row it
+                   scrolls to it. The tab hears "change"
+  brigadier.glide(draw, to)   calls draw with numbers on their way to `to` (a number or a list), for your own SVG
+  brigadier.ask("Why is this slow?")   sends that to the chat as the user's, only from a button that says so
+  brigadier.save(state), brigadier.saved   small JSON kept for when the user comes back, or null
+  Controls with a name are kept by themselves: put back after your script ran, with an input event. Draw on that event.
 
-Tables
-  Plain <table> with <thead>, <tbody> and <th scope="row"> for each row's name. Numbers: class="num" on th and td.
-  Three columns fit at 320 px: give the other th and td class="wide". To sort, put a <button> in each th and add this
-  script. The kit draws the arrow.
-  const table = document.querySelector("table"), body = table.tBodies[0];
-  table.tHead.onclick = ({ target }) => {
-    if (!target.closest("button")) return;
-    const th = target.closest("th"), way = th.ariaSort === "ascending" ? -1 : 1;
-    const words = (row) => row.cells[th.cellIndex].textContent, number = (row) => words(row).replace(/[^\d.-]/g, "");
-    const order = (a, b) => th.matches(".num") ? number(a) - number(b) : words(a).localeCompare(words(b));
-    body.append(...[...body.rows].sort((a, b) => way * order(a, b)));
-    table.querySelector("[aria-sort]")?.removeAttribute("aria-sort");
-    th.setAttribute("aria-sort", way > 0 ? "ascending" : "descending");
-  };
+THREE TO LEARN FROM, NOT TO REFILL
 
-Steps
-  <ol class="flow"><li><b>Browser</b><small>Asks for the page</small></li> …</ol>
-    two to four boxes joined by arrows; downwards when narrow, so a few words in each. To press one: a <button> with all
-    its words straight in the li, aria-pressed on the picked one
-  <ol class="steps"> with the same li: a list down the page, a dot for each, for five to eight short ones
-  aria-current="step" marks where you are.
+"Can we afford this car?" One number leads, what it is made of lies under it, and three sliders move it.
 
-Theme variables, for your own CSS
-  --color-chat-foreground words, --color-muted-foreground grey words, --color-background the page, --color-fill a quiet
-  surface, --color-divider lines, --color-toggle-on blue, --color-success green, --color-destructive red
-
-6. TALKING TO THE CHAT
-
-  brigadier.ask("Why is this slow?")   sends a question to the chat as the user's; only when they press a button that
-  says so ("Ask about this step")
-  brigadier.save(state)                keeps small JSON for when the user comes back
-  brigadier.saved                      what was kept, or null; read it as your script starts
-Controls with a name or an id are kept without save. They are put back after your script has run, and their input event
-comes again: draw on that event.
-
-7. TWO SHORT ONES, EACH COMPOSED FOR ITS QUESTION
-
-"Can we afford this car?" One number leads, what it is made of lies under it, two sliders move it.
-
-<div class="row"><div class="stat big">A month <b id="month" data-ease></b></div><div class="stat end">Interest in all <b id="extra" data-ease></b></div></div>
-<div style="display: flex; gap: 2px"><i class="bg-1" id="own" data-ease></i><i class="bg-rest" data-ease style="flex: 1"></i></div>
-<div class="row note"><span>The car</span><span class="end">Interest</span></div>
 <div class="columns">
-  <label class="slider"><span>Price</span><input type="range" name="price" min="5000" max="60000" step="500" value="25000"><output></output></label>
-  <label class="slider"><span>Years</span><input type="range" name="years" min="1" max="8" value="5"><output></output></label>
+  <div class="box stack">
+    <div class="stat big">A month <b id="month" data-ease></b></div>
+    <div class="bar"><i class="bg-1" id="own" data-ease></i><i class="bg-rest" style="flex: 1"></i></div>
+    <div class="row"><div class="stat">The car <b id="car"></b></div><div class="stat end">Interest <b id="extra" data-ease></b></div></div>
+  </div>
+  <div class="stack" style="justify-content: space-between">
+    <label class="slider"><span>Price</span><input type="range" name="price" min="5000" max="60000" step="500" value="25000"><output></output></label>
+    <label class="slider"><span>Years to pay</span><input type="range" name="years" min="1" max="8" value="5"><output></output></label>
+    <label class="slider"><span>Interest rate</span><input type="range" name="rate" min="1" max="15" step="0.5" value="6.5"><output></output></label>
+  </div>
 </div>
 <script>
-  const el = (id) => document.getElementById(id), [price, years] = document.querySelectorAll("input"), rate = 0.065 / 12;
+  const el = (id) => document.getElementById(id), [price, years, rate] = document.querySelectorAll("input");
   const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
   const count = () => {
-    const each = (price.value * rate) / (1 - (1 + rate) ** (-12 * years.value)), all = each * 12 * years.value;
+    const part = rate.value / 1200, each = (price.value * part) / (1 - (1 + part) ** (-12 * years.value)), all = each * 12 * years.value;
     el("month").textContent = money(each);
+    el("car").textContent = price.nextElementSibling.textContent = money(price.value);
     el("extra").textContent = money(all - price.value);
     el("own").style.width = (price.value / all) * 100 + "%";
-    price.nextElementSibling.textContent = money(price.value);
     years.nextElementSibling.textContent = years.value + (years.value === "1" ? " year" : " years");
+    rate.nextElementSibling.textContent = rate.value + "%";
   };
   addEventListener("input", count);
   count();
 </script>
 
-"How does a cache make the site faster?" The two ways lie on one scale, so the eye sees the answer; a press tells why.
+"Which host should we take?" The price is what they weigh first, so it is large in each head. The pick is one tinted column.
+
+<table>
+  <thead><tr><td></td>
+    <th><b>Own server</b><span class="stat"><b>$12</b></span>a month</th>
+    <th class="best"><b>Managed host <span class="tag">My pick</span></b><span class="stat"><b>$29</b></span>a month</th>
+    <th class="wide"><b>Serverless</b><span class="stat"><b>$4 to $60</b></span>a month</th></tr></thead>
+  <tbody>
+    <tr><th scope="row" class="muted">To set up</th><td>A day</td><td class="best">An hour</td><td class="wide">An hour</td></tr>
+    <tr><th scope="row" class="muted">Your work a month</th><td>3 hours</td><td class="best">None</td><td class="wide">None</td></tr>
+    <tr><th scope="row" class="muted">On a busy day</th><td>May stop</td><td class="best">Grows by itself</td><td class="wide">Grows, and so does the bill</td></tr>
+  </tbody>
+</table>
+
+"How does a cache make the site faster?" Two visits on one scale, so the eye has the answer; a press tells why.
 
 <style>
-  .way { display: grid; grid-template-columns: 5.5em 1fr 3.5em; align-items: center }
-  .way span { display: flex; gap: 2px }
+  .way { display: grid; grid-template: "name bar time" / 9.5em 1fr 5.5em; gap: 8px 16px; align-items: center }
+  .way > span:first-child { grid-area: name } .way .stat { grid-area: time; text-align: end } .way .bar { grid-area: bar }
+  .way .bar i { height: 32px; padding: 6px 12px; white-space: nowrap }
+  :root[data-narrow] .way { grid-template: "name time" "bar bar" / 1fr auto }
 </style>
-<div class="columns">
-  <button class="choice way" aria-pressed="true" data-why="The server reads the database and builds the page. That is nearly all of the wait."><b>First visit</b>
-    <span><i class="bg-rest" style="flex: 40"></i><i class="bg-1" style="flex: 310"></i></span><small>350 ms</small></button>
-  <button class="choice way" aria-pressed="false" data-why="The built page was kept, so it is only read: 12 ms, and 40 to ask."><b>Next visits</b>
-    <span><i class="bg-rest" style="flex: 40"></i><i class="bg-1" style="flex: 12"></i><i style="flex: 298"></i></span><small>52 ms</small></button>
+<div class="stack" style="gap: 10px">
+  <button class="choice way" aria-pressed="true" data-why="Every visitor waits while the server builds the page anew."><span><b>First visit</b><small>The page is built</small></span>
+    <span class="stat"><b>350 ms</b></span><span class="bar"><i class="bg-rest" style="width: 11%"></i><i class="bg-1 on-color" style="width: 89%">Builds the page</i></span></button>
+  <button class="choice way" aria-pressed="false" data-why="The built page was kept, so nearly all that is left is the way there."><span><b>Every visit after</b><small>The kept page is read</small></span>
+    <span class="stat"><b>52 ms</b></span><span class="bar"><i class="bg-rest" style="width: 11%"></i><i class="bg-1" style="width: 3.5%; padding: 0"></i></span></button>
 </div>
-<div class="row note"><span>Asking the server, grey</span><span>Making the page, blue</span></div>
-<p class="muted" id="why" aria-live="polite">The server reads the database and builds the page. That is nearly all of the wait.</p>
+<div class="row" style="align-items: start"><p class="muted" style="flex: 1 1 300px" id="why" aria-live="polite"></p>
+<ul class="legend"><li><i class="bg-rest"></i>The way there</li><li><i class="bg-1"></i>The server</li></ul></div>
 <script>
-  addEventListener("click", ({ target }) => {
-    const on = target.closest(".way");
-    if (!on) return;
-    for (const each of document.querySelectorAll(".way")) each.ariaPressed = each === on;
-    why.textContent = on.dataset.why;
-  });
+  const ways = document.querySelectorAll(".way");
+  const pick = (on) => { for (const each of ways) each.ariaPressed = each === on; why.textContent = on.dataset.why; };
+  for (const each of ways) each.onclick = () => pick(each);
+  pick(ways[0]);
 </script>
-
-8. BEFORE YOU REPLY
-
-- Does the first look answer the question, before anyone presses anything?
-- Did you look at each picture? Is anything cut off, crowded, stretched, empty or longer than it must be?
-- Are the numbers right? Work one out by hand. Does each example fit the min and max of its slider?

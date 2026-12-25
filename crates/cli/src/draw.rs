@@ -155,13 +155,16 @@ fn start(data: &Path, id: &str, title: &str, ask: Option<&str>) -> io::Result<Va
         return Err(e);
     }
     let file = draw::page(&spec.dir, &drawing);
-    // Whole with the chat's first only: it's long, and each one would fill the agent's context.
-    let guide = match drawing.as_str() {
-        "d1" => GUIDE,
-        _ => "The guide is the one your first drawing gave; `brigadier draw help` has it again.",
+    // Whole with the chat's first only: it's long, and each one would fill the agent's context. The
+    // others give what makes one good, its first part.
+    let guide = match (drawing.as_str(), GUIDE.split_once("WHEN TO DRAW")) {
+        ("d1", _) | (_, None) => GUIDE.into(),
+        (_, Some((good, _))) => format!(
+            "{good}The rules, the kit and examples are in `brigadier draw help`, and in `brigadier draw help forms`, `pictures`, `charts` or `screens`: read them again if they are no longer above."
+        ),
     };
     let text = format!(
-        "Drawing {drawing}. Write its HTML to this file:\n{}\nThen show it: brigadier draw show {drawing} --text \"<what it shows>\"\n\n{guide}",
+        "Drawing {drawing}. Write its HTML to this file:\n{}\nThen show it: brigadier draw show {drawing} --text \"<what it shows>\"\nThe first show is only for you, with pictures of it; the second puts it in the chat.\n\n{guide}",
         file.display()
     );
     Ok(json!({"ok": true, "id": drawing, "file": file.to_string_lossy(), "text": text}))
@@ -234,23 +237,25 @@ fn show(data: &Path, id: &str, drawing: &str, text: Option<&str>) -> io::Result<
             Err(e) => return Err(e),
         }
     };
-    // The first page with a fault goes back to its agent before the user sees it; the next is shown as it is.
-    let first = rev == 1;
+    // The first page goes back to its agent, to judge it before the user sees it; the next is shown as
+    // it is. With nothing to judge by, as while the app is closed, the first is shown too.
+    let mut held = rev == 1;
     let mut look = Look::default();
     let logged = copy.write_all(page.as_bytes()).and_then(|()| {
         look = look_over(
             &spec,
             drawing,
             rev,
-            page.contains("in-full") || page.contains("data-full"),
+            page.contains("in-full")
+                || page.contains("data-full")
+                || page.contains("<img") && page.contains("choice"),
         );
-        if first && !look.found.is_empty() {
-            return Ok(false);
-        }
+        held &= !look.found.is_empty() || !look.pictures.is_empty();
+        let phase = if held { "held" } else { "show" };
         note(data, &spec, "draw", |thread| {
             let row = open(thread)?;
             let mut note =
-                json!({"phase": "show", "turn": turn(thread)?, "id": drawing, "rev": rev});
+                json!({"phase": phase, "turn": turn(thread)?, "id": drawing, "rev": rev});
             if let Some(text) = &text {
                 note["text"] = text.as_str().into();
             }
@@ -264,10 +269,19 @@ fn show(data: &Path, id: &str, drawing: &str, text: Option<&str>) -> io::Result<
         let _ = fs::remove_file(&path);
         return Err(e);
     }
-    let held = first && !look.found.is_empty();
     let text = look.text(drawing, held);
     Ok(json!({"ok": true, "id": drawing, "rev": rev, "shown": !held, "text": text}))
 }
+
+/// What an agent asks itself about its first page, as who designs the best products would.
+const JUDGE: &str = "
+Judge it as a demanding designer who sees it for the first time:
+- Is the answer clear in two seconds, before a press? Does one thing lead?
+- Is the space composed, or only left over: a side empty, a part adrift, a row stretched thin, a line of words broken badly?
+- Do sizes and edges have a clear order, or is all the same grey text?
+- Is anything cut off, crowded, said twice, or there only for looks? Are the numbers right?
+- Would it pass for a part of the best app they know?
+Name what is weakest and redraw that in its file, not only its colours. Then show it once more: that puts it in the chat.";
 
 /// What a look at a page found, and where its pictures are.
 #[derive(Default)]
@@ -319,7 +333,9 @@ fn look_over(spec: &Spec, drawing: &str, rev: u64, full: bool) -> Look {
 impl Look {
     fn text(&self, drawing: &str, held: bool) -> String {
         let mut text = match held {
-            true => format!("Drawing {drawing} is NOT shown yet: the user sees nothing of it."),
+            true => format!(
+                "Drawing {drawing} is NOT in the chat yet: this look is only yours. The user sees nothing until you run `brigadier draw show {drawing}` once more, so don't end your turn before that."
+            ),
             false => format!("Drawing {drawing} is shown."),
         };
         if !self.found.is_empty() {
@@ -330,14 +346,16 @@ impl Look {
         }
         if !self.pictures.is_empty() {
             text += &format!(
-                "\nHow it looks, wide, narrow and, if it has more there, in the full view. Look at each before you reply, and fix what is weak:\n{}",
+                "\nHow it looks in the chat, on a phone and, if it has more there, in the full view. Look at each:\n{}",
                 self.pictures.join("\n")
             );
         }
-        if !held {
-            text += "\nThe user sees it, so reply in one or two sentences: what you conclude or assumed. Not what it shows, nor what to press.";
+        text + match held {
+            true => JUDGE,
+            false => {
+                "\nThe user sees it, so reply in one or two sentences: what you conclude or assumed. Not what it shows, nor what to press."
+            }
         }
-        text
     }
 }
 

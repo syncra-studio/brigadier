@@ -37,11 +37,16 @@ impl Thread {
                 let at = self.kept_row(row);
                 self.named.insert(draw::named(id), at);
             }
+            // Its agent looks at it first; the user still sees it being drawn.
+            (Some("held"), Some(at)) if self.showing(item) => {
+                self.items[at]["held"] = json!({"rev": item["rev"], "text": item["text"]});
+            }
             (Some("show"), Some(at)) if self.showing(item) => {
                 let Some(row) = self.items[at].as_object_mut() else {
                     return;
                 };
                 row.remove("failed");
+                row.remove("held");
                 row.insert("rev".into(), item["rev"].clone());
                 match item["text"].is_string() {
                     true => row.insert("text".into(), item["text"].clone()),
@@ -57,14 +62,23 @@ impl Thread {
         }
     }
 
-    /// A turn ended: what it, or one it carried on, started to draw and never showed has failed;
-    /// so has a tool's page.
+    /// A turn ended: what it, or one it carried on, started to draw and never showed has failed, or
+    /// shows as its agent last looked at it; a tool's page has failed.
     pub(super) fn undrawn(&mut self) {
         let ours = |name: &str| name.starts_with("draw:") || name.starts_with("app:");
         let rows = (self.named.iter()).filter(|(name, _)| ours(name));
         let rows: Vec<usize> = rows.map(|(_, at)| *at).collect();
         for at in rows {
             let row = &self.items[at];
+            if row["rev"] == 0 && row["held"].is_object() {
+                let held = self.items[at]["held"].take();
+                self.items[at]["rev"] = held["rev"].clone();
+                if held["text"].is_string() {
+                    self.items[at]["text"] = held["text"].clone();
+                }
+                self.changed_items.insert(at);
+                continue;
+            }
             let undone = row["rev"] == 0 || row["kind"] == "app" && row["shown"] != true;
             if undone && row["failed"].is_null() {
                 self.items[at]["failed"] = "Its agent stopped before it was done.".into();
