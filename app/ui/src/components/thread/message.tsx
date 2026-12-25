@@ -1,4 +1,5 @@
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
 import { barBox, columnsAt, REST, SPECTRUM_STOPS, spinStep } from "../../../../shared/brand-mark";
@@ -135,7 +136,7 @@ export function UserBubble({
       if (element.dataset.cut !== undefined) delete element.dataset.cut;
       const cut = element.clientHeight;
       const scroll = element.scrollHeight;
-      if (scroll <= cut + 1) return setClipped(false);
+      if (scroll <= cut + 1) return flushSync(() => setClipped(false));
       const blocks = element.querySelectorAll("[data-look]");
       let end = cut;
       if (blocks.length > 0) {
@@ -146,10 +147,11 @@ export function UserBubble({
         }
       }
       if (end > cut) element.dataset.cut = String(end);
-      setClipped(scroll > end + 1);
+      flushSync(() => setClipped(scroll > end + 1));
     };
     // Its content grows under a fixed cut (a code block laid out late): watched as well.
-    // ResizeObserver delivers an initial observation after layout without forcing a sync reflow on scroll mount.
+    // ResizeObserver delivers an initial observation after layout without forcing a sync reflow on scroll mount;
+    // flushed, so it's right in the frame it's first painted in.
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);

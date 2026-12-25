@@ -81,7 +81,7 @@ export function MiniChat({
   onToggle?: () => void;
   children?: ReactNode;
 }) {
-  const { tab, card, ball, folded, home, dragCard, dragBall, fold, unfold, dragged } = useMinichatPlace(open, active);
+  const { tab, card, ball, folded, home, dragCard, dragBall, fold, unfold, dragged } = useMinichatPlace(open, active, shown, Boolean(tools) || shown);
   const away = folded !== null;
   const latest = useRef({ open, away, onOpenChange, ignoreOutsideField, onEscapeBefore, onEscapeAfter, onFoldReply });
   latest.current = { open, away, onOpenChange, ignoreOutsideField, onEscapeBefore, onEscapeAfter, onFoldReply };
