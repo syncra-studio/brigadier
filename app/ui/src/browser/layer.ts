@@ -31,7 +31,7 @@ declare global {
       onGuestPermission(listener: (details: { from: number; request: number; origin: string; camera: boolean; microphone: boolean; location: boolean }) => void): void;
       onGuestPermissionRefused(listener: (details: { from: number; origin: string; refused: string[]; why?: string }) => void): void;
       onGuestEscape(listener: (details: { from: number }) => void): void;
-      onGuestAction?(listener: (details: { from: number; action: "inspect" | "pick" }) => void): void;
+      onGuestAction?(listener: (details: { from: number; action: "inspect" | "pick" | "ask"; text?: string }) => void): void;
       onGuestKey(listener: () => void): void;
       /** A swipe over a tab's page so far, 0 once it's off or back where it began, and at its end (main's browser/guestSwipe.ts) [D3110]. */
       onPageSwipe(listener: (details: { from: number; dx: number; events: number; end: boolean }) => void): () => void;
@@ -72,7 +72,7 @@ type BrowserEvent =
   | { type: "blocked"; url: string }
   | { type: "failed"; url: string }
   | { type: "crashed" }
-  | { type: "action"; action: "inspect" | "pick" }
+  | { type: "action"; action: "inspect" | "pick" | "ask"; text?: string }
   | { type: "console"; message: string }
   | { type: "escape" }
   | { type: "popup"; id: string; url: string }
@@ -168,7 +168,7 @@ export function installTabLayer(): void {
   window.brigadierShell.onGuestPermission(({ from, ...question }) => pageOf(from)?.emit({ type: "permission", ...question }));
   window.brigadierShell.onGuestPermissionRefused(({ from, origin, refused, why }) => pageOf(from)?.emit({ type: "permissionRefused", origin, refused, why }));
   window.brigadierShell.onGuestEscape(({ from }) => pageOf(from)?.emit({ type: "escape" }));
-  window.brigadierShell.onGuestAction?.(({ from, action }) => pageOf(from)?.emit({ type: "action", action }));
+  window.brigadierShell.onGuestAction?.(({ from, ...picked }) => pageOf(from)?.emit({ type: "action", ...picked }));
   window.brigadierShell.onGuestShortcut(pressGuestKey);
   window.brigadierShell.onBrowserDates(recordDates);
   window.brigadierShell.onLocalCert(trustLocalCert);

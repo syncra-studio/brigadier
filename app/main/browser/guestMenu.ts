@@ -31,7 +31,10 @@ function sections(contents: WebContents, params: ContextMenuParams, openAsTab: O
       { id: "paste", label: "Paste", enabled: editFlags.canPaste, run: () => contents.paste() },
     ]);
   } else if (selectionText.trim()) {
-    found.push([{ id: "copy", label: "Copy", run: () => contents.copy() }]);
+    found.push([
+      { id: "copy", label: "Copy", run: () => contents.copy() },
+      ...(contents.hostWebContents ? [{ id: "ask", label: "Ask Brigadier", run: () => contents.hostWebContents?.send("brigadier:guest-action", { from: contents.id, action: "ask", text: selectionText }) }] : []),
+    ]);
   }
   // A Mac right-click selects the word under it, so text alone mustn't take these away.
   if (!linkURL && !isEditable && !(mediaType === "image" && srcURL)) {

@@ -85,6 +85,8 @@ export function ComposerChip({ chip, onRemove }: { chip: Chip; onRemove?: () => 
     <>
       <MentionKindIcon type={chip.type} id={chip.id} label={chip.label} className="mr-0.5 inline-block size-icon-sm align-icon" />
       {chip.type === "note" ? noteName(chip.label).name : chip.type === "chat" || chip.type === "tab" || chip.type === "plugin" ? chip.label : chip.label.slice(chip.label.lastIndexOf("/") + 1)}
+      {/* In the field, before it goes: sending it hands the tab over [D775]. */}
+      {chip.type === "tab" && onRemove && <span className="text-muted-foreground"> · Brigadier gets this tab</span>}
     </>
   );
   const tone = command ? COMMAND_TONES[chip.type] : chip.type === "note" ? NOTE_TONE : (chip.type === "file" && fileTone(chip.label)) || "text-link";

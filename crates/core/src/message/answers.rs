@@ -172,6 +172,10 @@ fn words(dir: &Path, draft: &Value, from: usize) -> io::Result<String> {
             }
             (Some("paste"), Some(path)) => out += &fs::read_to_string(path)?,
             (None, _) => out += part.as_str().unwrap_or(""),
+            (Some("quote"), _) if part["url"].is_string() => {
+                let of = |k: &str| part[k].as_str().unwrap_or("");
+                out += &format!("[from the web page {}: “{}”]", of("from"), of("text"));
+            }
             (Some("quote"), _) => out += &format!("“{}”", part["text"].as_str().unwrap_or("")),
             _ => out += part["label"].as_str().unwrap_or(""),
         }

@@ -206,6 +206,9 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   agents down.
 - **Design mode.** Pick an element on a page and change its size, color, spacing or corners right there, then add a note
   for the agent to make it so in the code.
+- **Ask about the page.** ⌘E (Ctrl+E) opens the chat over the page you're on. Select words there and pick **Ask Brigadier**
+  from the right-click menu to put them in your message. The agent knows which page and tab you mean, and still does when you
+  go to the Chat tab. On Home, both take you to its composer instead.
 - **Peek.** Shift+Click any link to look at it in a floating page over the app. Close it, or open it as a tab.
 - **Two letters and Enter.** The address box completes the sites you know as you type, finds pins, bookmarks, history and
   open tabs by any words in their name or address, and can put what you typed in the chat instead.
@@ -428,8 +431,8 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   Codex and OpenCode), else with your next message.
 - **Dictate.** Press the mic and talk. The optional **Voice** extension runs an offline Parakeet speech
   model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)
-- **@mentions and attachments.** Files, folders, sessions, workers, tabs, notes and plugins; images,
-  files and long pastes.
+- **@mentions and attachments.** Files, folders, sessions, workers, tabs (by title or address), notes and
+  plugins; images, files and long pastes.
 - **The / menu and !** Commands, skills, MCP prompts and tools, your likely picks first, then a section for each; start a message with ! to run it in the
   shell.
 - **Diagrams.** Mermaid blocks draw as diagrams, on the computer and the phone.
