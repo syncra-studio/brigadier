@@ -195,6 +195,9 @@ pub struct Thread {
     failed: Option<String>,
     /// Rows of the requests still waiting on the user, oldest first, and whether that changed.
     pending: Vec<usize>,
+    /// Board rows still being drawn (`stage` or open `set`), so `stage_over` never scans history.
+    #[serde(default)]
+    open_boards: Vec<usize>,
     #[serde(skip)]
     pending_changed: bool,
     /// Pictures looked at since the last advance, to keep a copy of: its id, the file.

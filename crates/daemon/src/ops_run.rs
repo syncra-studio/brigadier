@@ -8,49 +8,96 @@ use super::store::Store;
 use super::{Shared, lock};
 use brigadier_core::{check_id, host, session_dir};
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread;
+use std::time::Duration;
 
 type Job = Box<dyn FnOnce() + Send>;
+const WORKER_IDLE: Duration = Duration::from_secs(60);
 
 /// A job, given the request's `re` and where its reply goes.
 pub(super) trait Reply: FnOnce(Value, &Sender<String>) + Send + 'static {}
 impl<T: FnOnce(Value, &Sender<String>) + Send + 'static> Reply for T {}
 
-/// Bounded worker threads, so bursts never spawn hundreds of OS threads. A job sends its own reply;
-/// one that panics is answered for, and its thread takes the next.
-struct Pool(Sender<Job>);
+struct PoolInner {
+    jobs: VecDeque<Job>,
+    total: usize,
+    idle: usize,
+    max: usize,
+}
+
+/// Bounded worker threads that spawn on demand up to `max` and exit after `WORKER_IDLE` so an idle
+/// daemon holds no dormant pool threads. A job sends its own reply; one that panics is answered
+/// for, and its thread takes the next.
+struct Pool(Arc<(Mutex<PoolInner>, Condvar)>);
 
 impl Pool {
-    fn new(threads: usize) -> Self {
-        let (tx, rx) = mpsc::channel::<Job>();
-        let rx = Arc::new(Mutex::new(rx));
-        for _ in 0..threads {
-            let rx = rx.clone();
-            thread::spawn(move || {
-                loop {
-                    let job = lock(&rx).recv();
-                    match job {
-                        Ok(job) => job(),
-                        Err(_) => break,
-                    }
-                }
-            });
-        }
-        Self(tx)
+    fn new(max: usize) -> Self {
+        Self(Arc::new((
+            Mutex::new(PoolInner {
+                jobs: VecDeque::new(),
+                total: 0,
+                idle: 0,
+                max,
+            }),
+            Condvar::new(),
+        )))
     }
 
     fn run(&self, re: Value, out: &Sender<String>, job: impl Reply) {
         let out = out.clone();
-        let _ = self.0.send(Box::new(move || {
+        let task: Job = Box::new(move || {
             if catch_unwind(AssertUnwindSafe(|| job(re.clone(), &out))).is_err() {
                 let failed = json!({"re": re, "ok": false, "error": "internal error"});
                 let _ = out.send(failed.to_string());
             }
-        }));
+        });
+        let (mu, cv) = &*self.0;
+        let mut inner = lock(mu);
+        inner.jobs.push_back(task);
+        if inner.jobs.len() <= inner.idle {
+            cv.notify_one();
+            return;
+        }
+        if inner.total < inner.max {
+            inner.total += 1;
+            let shared = self.0.clone();
+            drop(inner);
+            thread::spawn(move || {
+                let (mu, cv) = &*shared;
+                loop {
+                    let job = {
+                        let mut inner = lock(mu);
+                        loop {
+                            if let Some(job) = inner.jobs.pop_front() {
+                                break Some(job);
+                            }
+                            inner.idle += 1;
+                            let (guard, wait) = cv
+                                .wait_timeout(inner, WORKER_IDLE)
+                                .unwrap_or_else(|e| e.into_inner());
+                            inner = guard;
+                            inner.idle -= 1;
+                            if let Some(job) = inner.jobs.pop_front() {
+                                break Some(job);
+                            }
+                            if wait.timed_out() {
+                                inner.total -= 1;
+                                break None;
+                            }
+                        }
+                    };
+                    match job {
+                        Some(job) => job(),
+                        None => break,
+                    }
+                }
+            });
+        }
     }
 }
 

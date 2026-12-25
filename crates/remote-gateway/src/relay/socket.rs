@@ -1,4 +1,4 @@
-use super::{DEADLINE, POLL};
+use super::DEADLINE;
 use std::error::Error;
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -7,19 +7,82 @@ use std::thread;
 use std::time::Duration;
 use tungstenite::WebSocket;
 
-/// The TCP socket under it, whose own handle the poll timeout must be set on: on Windows a
-/// `try_clone`'s timeout isn't the original's, so a read would wait out the 10 s handshake one.
-pub(super) trait Io: Read + Write + Send {
-    fn tcp(&self) -> &TcpStream;
+/// Blocking during the TLS/WebSocket handshakes and one-shot pushes, then upgraded inside the
+/// relay's Tokio runtime so `carry` sleeps on socket readiness instead of polling.
+pub(super) enum RelayTcp {
+    Blocking(TcpStream),
+    Async(tokio::net::TcpStream),
+    Closed,
 }
-impl Io for TcpStream {
-    fn tcp(&self) -> &TcpStream {
-        self
+
+impl RelayTcp {
+    fn upgrade_async(&mut self) -> io::Result<()> {
+        let tcp = match std::mem::replace(self, Self::Closed) {
+            Self::Blocking(tcp) => tcp,
+            other => {
+                *self = other;
+                return Ok(());
+            }
+        };
+        tcp.set_nonblocking(true)?;
+        *self = Self::Async(tokio::net::TcpStream::from_std(tcp)?);
+        Ok(())
+    }
+
+    fn async_tcp(&self) -> Option<&tokio::net::TcpStream> {
+        match self {
+            Self::Async(tcp) => Some(tcp),
+            _ => None,
+        }
     }
 }
-impl Io for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
-    fn tcp(&self) -> &TcpStream {
-        &self.sock
+
+impl Read for RelayTcp {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Blocking(tcp) => tcp.read(buf),
+            Self::Async(tcp) => tcp.try_read(buf),
+            Self::Closed => Err(io::Error::new(io::ErrorKind::NotConnected, "closed")),
+        }
+    }
+}
+
+impl Write for RelayTcp {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Blocking(tcp) => tcp.write(buf),
+            Self::Async(tcp) => tcp.try_write(buf),
+            Self::Closed => Err(io::Error::new(io::ErrorKind::NotConnected, "closed")),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Blocking(tcp) => tcp.flush(),
+            Self::Async(_) => Ok(()),
+            Self::Closed => Err(io::Error::new(io::ErrorKind::NotConnected, "closed")),
+        }
+    }
+}
+
+pub(super) trait Io: Read + Write + Send {
+    fn upgrade_async(&mut self) -> io::Result<()>;
+    fn async_tcp(&self) -> Option<&tokio::net::TcpStream>;
+}
+impl Io for RelayTcp {
+    fn upgrade_async(&mut self) -> io::Result<()> {
+        RelayTcp::upgrade_async(self)
+    }
+    fn async_tcp(&self) -> Option<&tokio::net::TcpStream> {
+        RelayTcp::async_tcp(self)
+    }
+}
+impl Io for rustls::StreamOwned<rustls::ClientConnection, RelayTcp> {
+    fn upgrade_async(&mut self) -> io::Result<()> {
+        self.sock.upgrade_async()
+    }
+    fn async_tcp(&self) -> Option<&tokio::net::TcpStream> {
+        self.sock.async_tcp()
     }
 }
 
@@ -47,6 +110,7 @@ pub(super) fn connect(
     if !keep(tcp.try_clone()?) {
         return Ok(None);
     }
+    let tcp = RelayTcp::Blocking(tcp);
     let io: Box<dyn Io> = if tls {
         let roots = rustls::RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
@@ -68,7 +132,6 @@ pub(super) fn connect(
         .headers_mut()
         .insert("User-Agent", "brigadier".parse()?);
     let (ws, _) = tungstenite::client::client(request, io).map_err(|e| e.to_string())?;
-    ws.get_ref().tcp().set_read_timeout(Some(POLL))?;
     Ok(Some(ws))
 }
 

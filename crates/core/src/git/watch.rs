@@ -32,6 +32,7 @@ enum Msg {
     Fs(notify::Result<notify::Event>),
     Poke,
     Base(String),
+    Stop,
 }
 
 /// A watched checkout. Dropping it stops the watch and waits for its thread, at most about one
@@ -75,11 +76,9 @@ impl Watch {
                 }
                 let until = Instant::now() + backoff;
                 while !stopped.load(Ordering::SeqCst) && Instant::now() < until {
-                    match rx
-                        .recv_timeout(until.saturating_duration_since(Instant::now()).min(SETTLE))
-                    {
+                    match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
                         Ok(Msg::Poke) => break,
-                        Err(RecvTimeoutError::Disconnected) => return,
+                        Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                         _ => {}
                     }
                 }
@@ -107,6 +106,7 @@ impl Watch {
 impl Drop for Watch {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        let _ = self.tx.send(Msg::Stop);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -193,9 +193,10 @@ fn run(
         }
         let wait = match pending {
             true => SETTLE.saturating_sub(read_at.elapsed()),
-            false => due.saturating_duration_since(Instant::now()).min(SETTLE),
+            false => due.saturating_duration_since(Instant::now()),
         };
         let first = match rx.recv_timeout(wait) {
+            Ok(Msg::Stop) => return false,
             Ok(msg) => msg,
             Err(RecvTimeoutError::Timeout) => {
                 if Instant::now() >= due {
@@ -212,12 +213,14 @@ fn run(
         let until = Instant::now() + GATHER;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
             match rx.recv_timeout(left) {
+                Ok(Msg::Stop) => return false,
                 Ok(msg) => batch.push(msg),
                 Err(_) => break,
             }
         }
         for msg in batch {
             match msg {
+                Msg::Stop => return false,
                 Msg::Poke => (pending, refs_dirty) = (true, true),
                 Msg::Base(b) if filter.base.as_deref() != Some(b.as_str()) => {
                     filter.base = Some(b);

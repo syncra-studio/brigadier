@@ -2,19 +2,20 @@
 //! its turns, settled by the parent's log [D3006, D54, D82, D48].
 
 use super::take::{back, carry, said, went, went_with};
-use super::{OPEN, Res, all, fresh, into, known, open_dir, told, unsent};
+use super::{OPEN, Res, all, dir_of, fresh, into, known, open_dir, told, unsent};
 use crate::workers::{closing, read_json, write_json};
 use crate::{owner, queue};
 use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 /// The states a parent takes a result in: between turns, as the queue's.
 const TAKES: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
@@ -35,9 +36,18 @@ fn gathers<'a>(data: &Path, pid: &str, due: impl Iterator<Item = &'a Res>) -> bo
 
 /// Parents a delivery runs for now.
 static SENDING: Mutex<Option<BTreeSet<String>>> = Mutex::new(None);
+/// Parents whose last `settle` returned with nothing deliverable right now: skipped until their
+/// inputs change, a wake marker arrives, or the short recheck window expires.
+type SkipMap = HashMap<String, (Value, Option<SystemTime>, Instant)>;
+static SKIP: Mutex<Option<SkipMap>> = Mutex::new(None);
+
+fn dir_mtime(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).ok().and_then(|m| m.modified().ok())
+}
 
 /// The daemon's pass: each parent with an open result gets it, off the loop and one at a time.
 pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
+    let mut woken = BTreeSet::new();
     let parents: Vec<String> = {
         let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
         let open = open.get_or_insert_with(|| known(data));
@@ -47,6 +57,7 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
         for entry in fs::read_dir(open_dir(data)).into_iter().flatten().flatten() {
             if let Some(pid) = entry.file_name().to_str() {
                 open.insert(pid.to_string());
+                woken.insert(pid.to_string());
                 if sending.as_ref().is_some_and(|s| s.contains(pid)) {
                     continue;
                 }
@@ -56,10 +67,36 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
         open.retain(|p| rows.contains_key(p));
         open.iter().cloned().collect()
     };
+    if !woken.is_empty()
+        && let Some(skip) = SKIP.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+    {
+        for pid in &woken {
+            skip.remove(pid);
+        }
+    }
     for pid in parents {
         let row = &rows[&pid];
         let archived = !matches!(row["archived"], Value::Null | Value::Bool(false));
         if archived {
+            continue;
+        }
+        let stamp = json!([
+            row["state"],
+            row["finished"],
+            row["items"],
+            row["compacting"],
+            row["rebirth"],
+            row["queue"],
+        ]);
+        let mtime = dir_mtime(&dir_of(data, &pid));
+        if !woken.contains(&pid)
+            && SKIP
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|s| s.get(&pid))
+                .is_some_and(|(s, m, until)| *s == stamp && *m == mtime && Instant::now() < *until)
+        {
             continue;
         }
         {
@@ -80,8 +117,22 @@ pub fn deliver(data: &Path, rows: &BTreeMap<String, Value>) {
             // A bug in it still frees the parent for its next pass.
             let state = state.as_str().unwrap_or("");
             let done = std::panic::catch_unwind(|| settle(&data, &pid, state, finished, defer));
-            if let Ok(Err(e)) = done {
-                eprintln!("brigadierd: worker result for {pid}: {e}");
+            let wait = match done {
+                Ok(Ok(wait)) => wait,
+                Ok(Err(e)) => {
+                    eprintln!("brigadierd: worker result for {pid}: {e}");
+                    Duration::from_secs(5)
+                }
+                Err(_) => Duration::from_secs(5),
+            };
+            {
+                let mut skip = SKIP.lock().unwrap_or_else(|e| e.into_inner());
+                let map = skip.get_or_insert_with(HashMap::new);
+                if wait.is_zero() {
+                    map.remove(&pid);
+                } else {
+                    map.insert(pid.clone(), (stamp, mtime, Instant::now() + wait));
+                }
             }
             SENDING
                 .lock()
@@ -124,7 +175,14 @@ pub(crate) use brigadier_core::handoff::settled;
 
 /// Moves a parent's results on: a sent one settles by the parent's log, then the written ones are
 /// sent as one message, under the oldest's id. A parent with none left open leaves the set.
-fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io::Result<()> {
+/// Returns how long `deliver` may skip re-checking while inputs stay unchanged (zero if work moved).
+fn settle(
+    data: &Path,
+    pid: &str,
+    state: &str,
+    finished: u64,
+    defer: bool,
+) -> io::Result<Duration> {
     let mut results = all(data, pid);
     // A stopped worker's result goes once a turn of the parent's ends after it [D314].
     let due = |r: &Res| r.state == "held" && !r.ended && r.at < finished;
@@ -140,7 +198,7 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     let marked = |r: &Res| matches!(r.state.as_str(), "written" | "held") && !r.going.is_empty();
     let went_on = results.iter().any(|(_, r)| marked(r));
     if held && !went_on && !any("written") && !any("sent") && !any("sending") && !to_say(&results) {
-        return Ok(());
+        return Ok(Duration::from_secs(5));
     }
     let dir = core::session_dir(data, pid);
     if closing(data, pid) {
@@ -148,7 +206,7 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
             r.state = "dropped".into();
             write_json(&path, &r)?;
         }
-        return Ok(());
+        return Ok(Duration::from_secs(1));
     }
     let f = core::fold(&dir, true)?.fold;
     let going = |r: &Res| matches!(r.state.as_str(), "sent" | "sending");
@@ -249,39 +307,47 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
             && let Some(o) = open.as_mut()
         {
             o.remove(pid);
+            return Ok(Duration::ZERO);
         }
-        return Ok(());
+        return Ok(Duration::from_secs(1));
     };
     // A busy lead takes it into the turn it runs [D48].
     if !TAKES.contains(&state) {
-        return into::give(data, pid);
+        into::give(data, pid)?;
+        return Ok(Duration::from_secs(1));
     }
     if defer || gathers(data, pid, due.iter().map(|(_, r)| r)) {
-        return Ok(());
+        return Ok(Duration::from_secs(1));
     }
     // Under the parent's queue lock: the user's queued messages go first, but one that can't go now
     // (paused, refused, being edited) keeps no result back [D521].
     let _lock = queue::hold(&dir)?;
-    let ended = core::fold(&dir, true)?.fold.dealt;
+    let locked_fold = core::fold(&dir, true)?.fold;
+    let ended = locked_fold.dealt;
     let held = crate::workers::holding(data, pid).then_some(ended);
     // A wait may have taken it since it was read.
     if queue::takes(&dir, held) || read_json::<Res>(&path).is_none_or(|now| now.state != "written")
     {
-        return Ok(());
+        return Ok(Duration::from_secs(1));
     }
-    if core::fold(&dir, true)?.fold.cids.contains_key(&r.id) {
+    if locked_fold.cids.contains_key(&r.id) {
         r.state = "sent".into();
-        return write_json(&path, &r);
+        write_json(&path, &r)?;
+        return Ok(Duration::ZERO);
+    }
+    // A parent the user stopped (or paused) isn't woken: skip host ping and process scan.
+    if fold::resumable(&locked_fold, state) {
+        return Ok(Duration::from_secs(5));
     }
     let spec = core::load(data, pid)?;
-    if unsent::waits(&spec, &core::fold(&dir, true)?.fold, &r) {
-        return Ok(());
+    if unsent::waits(&spec, &locked_fold, &r) {
+        return Ok(Duration::from_secs(5));
     }
     crate::rewind::settle_held(data, &spec)?;
     owner::ensure(data, &spec)?;
     let ping = owner::call(data, pid, json!({"op": "ping"}))?;
     let Some(len) = ping["len"].as_u64() else {
-        return Ok(());
+        return Ok(Duration::from_secs(1));
     };
     let f = core::fold(&dir, true)?;
     let live = fold::live(&f.fold, owner::state(data, pid), &dir, &procs::all());
@@ -290,7 +356,7 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     // A parent the user stopped (or paused) isn't woken: its results go after the next message
     // or Resume [D95].
     if live.owner != Owner::Alive || !TAKES.contains(&state) || fold::resumable(&f.fold, state) {
-        return Ok(());
+        return Ok(Duration::from_secs(5));
     }
     let child = ping["child"]
         .as_i64()
@@ -320,5 +386,5 @@ fn settle(data: &Path, pid: &str, state: &str, finished: u64, defer: bool) -> io
     if core::fold(&dir, true)?.fold.cids.contains_key(&id) {
         went_with(data, pid, rest.into_iter().map(|(path, _)| path).collect());
     }
-    Ok(())
+    Ok(Duration::ZERO)
 }

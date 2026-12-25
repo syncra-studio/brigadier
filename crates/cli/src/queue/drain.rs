@@ -69,6 +69,9 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
     to::pass(data, rows);
     for (id, row) in rows {
         let q = &row["queue"];
+        if q.is_null() {
+            continue;
+        }
         let state = row["state"].as_str().unwrap_or("");
         let cut = state == "interrupted";
         let Ok(q) = serde_json::from_value::<Queue>(q.clone()) else {

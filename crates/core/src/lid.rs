@@ -147,11 +147,49 @@ impl Battery {
 
 /// Whether keeping awake should hold with the lid closed too: Settings' `awake_lid`, off by default.
 pub fn wanted(data: &Path) -> bool {
-    let saved: Value = fs::read(data.join("settings.json"))
+    type Stamp = Option<(std::time::SystemTime, u64)>;
+    static CACHE: std::sync::Mutex<Option<(PathBuf, Stamp, bool)>> = std::sync::Mutex::new(None);
+    let path = data.join("settings.json");
+    let stamp = fs::metadata(&path)
+        .ok()
+        .and_then(|m| Some((m.modified().ok()?, m.len())));
+    if let Some((p, s, val)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && *p == path
+        && *s == stamp
+    {
+        return *val;
+    }
+    let saved: Value = fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    saved["awake_lid"] == "true"
+    let val = saved["awake_lid"] == "true";
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, stamp, val));
+    val
+}
+
+/// Stat-cached read of `data/awake`, avoiding per-tick file reads while the daemon is idle.
+pub fn awake_mode(data: &Path) -> &'static str {
+    type Stamp = Option<(std::time::SystemTime, u64)>;
+    static CACHE: std::sync::Mutex<Option<(PathBuf, Stamp, &'static str)>> =
+        std::sync::Mutex::new(None);
+    let path = data.join("awake");
+    let stamp = fs::metadata(&path)
+        .ok()
+        .and_then(|m| Some((m.modified().ok()?, m.len())));
+    if let Some((p, s, val)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && *p == path
+        && *s == stamp
+    {
+        return val;
+    }
+    let set = fs::read_to_string(&path).unwrap_or_default();
+    let val = crate::AWAKE_MODES
+        .into_iter()
+        .find(|m| *m == set.trim())
+        .unwrap_or("work");
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, stamp, val));
+    val
 }
 
 /// A starting daemon restores the sleep a crash or reboot left disabled; only its own, by the marker.
