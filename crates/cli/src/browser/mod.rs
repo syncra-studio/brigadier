@@ -24,7 +24,7 @@ pub use hub::{
 };
 pub(crate) use imports::imported;
 
-const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|top|pin|unpin|record|icon|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
+const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|sites|top|pin|unpin|record|icon|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
 
 /// Opens `url` in a quick look over chat `session` in the app's window; false with none open.
 pub(crate) fn peek(url: &str, session: &str) -> bool {

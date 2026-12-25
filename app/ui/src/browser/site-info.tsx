@@ -28,8 +28,8 @@ const SECURITY = {
 } as const;
 
 /**
- * The address field's start: a lock for https (shown while the pointer is over the field), "Not
- * secure" for http, nothing on the New tab page. It opens what is known of the connection.
+ * The address field's start: a lock for https, "Not secure" for http, nothing on the New tab page.
+ * It opens what is known of the connection.
  */
 export function SiteInfo({ url }: { url: string }) {
   const security = siteSecurity(url);
@@ -52,9 +52,7 @@ export function SiteInfo({ url }: { url: string }) {
             data-security={security}
             className={cx(
               "shrink-0 rounded-capsule",
-              security === "insecure"
-                ? "w-auto gap-1 px-2 text-xs text-destructive"
-                : "opacity-0 transition-opacity group-hover/address:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100",
+              security === "insecure" && "w-auto gap-1 px-2 text-xs text-destructive",
             )}
           />
         }

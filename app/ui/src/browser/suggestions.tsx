@@ -2,73 +2,85 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { Popover, PopoverContent } from "../components/popover";
-import { Globe, Link, Search } from "../icons";
+import { Chat, Globe, Link, Search } from "../icons";
 import { run } from "../onboarding/api";
 import { useTabs } from "../shell/tab-store";
-import { browserAddress, webAddress } from "./address";
+import { browserAddress, shownAddress, webAddress } from "./address";
 import { browserPage } from "./pages";
+import { SiteIcon } from "./site-icon";
 
 /**
- * What the Browser tab's address field suggests while it is typed in: going to the address or
- * searching the web first, then matching open Browser tabs, imported/saved bookmarks, and
- * browsing history from this profile's `browser.sqlite`.
+ * What the Browser tab's address field suggests while it is typed in: the site it completes to, going to the address or
+ * searching the web, then the open Browser tabs, pinned sites, bookmarks and history (this profile's `browser.sqlite`)
+ * that have every word typed, and asking the chat.
  */
 export type Suggestion =
-  | { kind: "go"; url: string; search: boolean; text: string }
-  | { kind: "tab"; id: string; url: string; title: string }
-  | { kind: "bookmark"; url: string; title: string; folder?: string }
-  | { kind: "history"; url: string; title: string; icon?: string };
+  | { kind: "go"; url: string; search: boolean; text: string; icon?: string }
+  | { kind: "tab"; id: string; url: string; title: string; icon?: string }
+  | { kind: "pin" | "bookmark" | "history"; url: string; title: string; folder?: string; icon?: string }
+  | { kind: "ask"; text: string };
 
 /** A Browser tab of the session, as the address field may switch to it. */
-type OpenTab = { id: string; url: string; title: string };
+type OpenTab = { id: string; url: string; title: string; icon?: string };
 type StoredEntry = { url: string; title: string; folder?: string; icon?: string };
-type StoredSuggestions = { bookmarks: StoredEntry[]; history: StoredEntry[] };
+type StoredSuggestions = { pins: StoredEntry[]; bookmarks: StoredEntry[]; history: StoredEntry[] };
 /** What Rust gave, and for which text: the recent sites (for "") never stand in for matches, nor matches for them. */
 type Stored = StoredSuggestions & { query: string | null };
+/** What the field fills in after what is typed, and the page Enter then opens. */
+export type Completion = { rest: string; url: string };
 
-const TABS = 3;
-const BOOKMARKS = 3;
-const HISTORY = 4;
+/** The most of each kind, and of them all. */
+const MOST = { tab: 3, pin: 3, bookmark: 3, history: 5 };
+const MATCHES = 8;
 const DEBOUNCE_MS = 80;
 
 const web = (url: string) => /^https?:\/\//i.test(url);
+/** An address as it's compared: no scheme, `www.` or bare slash. */
+const bare = (url: string) => shownAddress(url, true);
+const START = /^(https?:\/\/)?(www\.)?/i;
 
-/**
- * The suggestions for `typed`, from open tabs plus stored bookmarks and history.
- */
-function addressSuggestions(typed: string, tabs: readonly OpenTab[], self: string, stored: StoredSuggestions): Suggestion[] {
-  const text = typed.trim();
+/** The known site that starts with `typed`; once some of a path is typed, the known page that does. */
+function completionOf(typed: string, sites: readonly string[], rows: readonly { url: string }[]): Completion | null {
+  const start = typed.replace(START, "").toLowerCase();
+  if (!start || /\s/.test(typed)) return null;
+  const url = (/\/./.test(start) ? rows.map((row) => row.url) : sites).find((each) => bare(each).toLowerCase().startsWith(start));
+  return url ? { rest: bare(url).slice(start.length), url } : null;
+}
+
+/** The rows for `text`, the completed site or page first: it is what Enter opens. */
+function addressSuggestions(text: string, completion: Completion | null, tabs: readonly OpenTab[], stored: StoredSuggestions, ask: boolean): Suggestion[] {
   const to = browserAddress(text);
   if (!to) return [];
-  const words = text.toLowerCase();
-  const matches = (url: string, title: string) => url.toLowerCase().includes(words) || title.toLowerCase().includes(words);
-  const found: Suggestion[] = [{ kind: "go", url: to, search: webAddress(text) === null, text }];
-  const seenUrls = new Set<string>();
-  let tabCount = 0;
-  for (const tab of tabs) {
-    if (tabCount >= TABS) break;
-    if (tab.id === self || !web(tab.url) || !matches(tab.url, tab.title)) continue;
-    found.push({ kind: "tab", id: tab.id, url: tab.url, title: tab.title });
-    seenUrls.add(tab.url);
-    tabCount += 1;
+  const search = webAddress(text) === null;
+  const words = text.replace(START, "").toLowerCase().split(/\s+/);
+  const kept = [...stored.pins, ...stored.bookmarks, ...stored.history];
+  const found: Suggestion[] = [];
+  const seen = new Set<string>();
+  if (completion) {
+    const at = bare(completion.url);
+    const site = shownAddress(completion.url, false);
+    found.push({ kind: "go", url: completion.url, search: false, text: at, icon: kept.find((each) => each.icon && shownAddress(each.url, false) === site)?.icon });
+    seen.add(at);
   }
-  let bookmarkCount = 0;
-  for (const b of stored.bookmarks) {
-    if (bookmarkCount >= BOOKMARKS) break;
-    if (!web(b.url) || seenUrls.has(b.url)) continue;
-    found.push({ kind: "bookmark", url: b.url, title: b.title, folder: b.folder });
-    seenUrls.add(b.url);
-    bookmarkCount += 1;
-  }
-  let historyCount = 0;
-  for (const h of stored.history) {
-    if (historyCount >= HISTORY) break;
-    if (!web(h.url) || seenUrls.has(h.url)) continue;
-    found.push({ kind: "history", url: h.url, title: h.title, icon: h.icon });
-    seenUrls.add(h.url);
-    historyCount += 1;
-  }
-  return found;
+  if (!completion || completion.rest) found.push({ kind: "go", url: to, search, text });
+  const matches: Suggestion[] = [];
+  const add = (kind: "tab" | "pin" | "bookmark" | "history", entries: readonly (StoredEntry & { id?: string })[]) => {
+    let left = MOST[kind];
+    for (const { id, ...entry } of entries) {
+      const at = bare(entry.url);
+      const text = `${at} ${entry.title}`.toLowerCase();
+      // An open tab is offered even for the page completed: going there opens it again.
+      if (left === 0 || !web(entry.url) || (kind !== "tab" && seen.has(at)) || !words.every((word) => text.includes(word))) continue;
+      matches.push(kind === "tab" ? { kind, id: id!, ...entry } : { kind, ...entry });
+      seen.add(at);
+      left -= 1;
+    }
+  };
+  add("tab", tabs);
+  add("pin", stored.pins);
+  add("bookmark", stored.bookmarks);
+  add("history", stored.history);
+  return [...found, ...matches.slice(0, MATCHES), ...(ask && search ? [{ kind: "ask" as const, text }] : [])];
 }
 
 /** The row `step` (1 down, -1 up) from row `at` of `count`; -1 is the field itself. */
@@ -80,20 +92,43 @@ export function stepSuggestion(at: number, step: 1 | -1, count: number): number 
   return next;
 }
 
-const EMPTY_STORED: Stored = { bookmarks: [], history: [], query: null };
+const EMPTY_STORED: Stored = { pins: [], bookmarks: [], history: [], query: null };
+const entries = (value: unknown) => (Array.isArray(value) ? (value as StoredEntry[]) : []);
 
 /**
- * What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing); with `recents`, the
- * recent sites while nothing is typed, as the browsers' own field does on a new tab. Peek's page is no tab, so it gives
- * its own `profile`, null until it is known.
- * Only subscribes to `useBrowserPages()` while actually typing so idle/inactive tabs don't re-render on every tab event.
+ * What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing), and what it completes
+ * it to while `completing`; with `recents`, the recent sites while nothing is typed, as the browsers' own field does on
+ * a new tab. `ask` offers the chat. Peek's page is no tab, so it gives its own `profile`, null until it is known.
  */
-export function useAddressSuggestions(owner: string, self: string, typed: string | null, recents = false, profile?: string | null) {
+export function useAddressSuggestions({ owner, self, typed, focused, completing, recents, ask, profile }: {
+  owner: string;
+  self: string;
+  typed: string | null;
+  focused: boolean;
+  completing: boolean;
+  recents: boolean;
+  ask: boolean;
+  profile?: string | null;
+}): { rows: Suggestion[]; completion: Completion | null } {
   const { tabs: all } = useTabs(owner);
   const [stored, setStored] = useState<Stored>(EMPTY_STORED);
+  const [sites, setSites] = useState<string[]>([]);
   const seq = useRef(0);
   const query = typed?.trim() ?? "";
   const asking = query.length > 0 || (recents && typed !== null);
+
+  // Every known site, read as the field takes the keyboard: the first letters complete at once, with no wait for Rust.
+  useEffect(() => {
+    if (!focused || profile === null) return;
+    let live = true;
+    void run(["browser", owner, "history", "sites", ...(profile ? ["--profile", profile] : ["--tab", self])]).then(
+      (reply) => live && Array.isArray(reply?.sites) && setSites(reply.sites as string[]),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [owner, self, focused, profile]);
 
   useEffect(() => {
     if (!asking || profile === null) {
@@ -105,11 +140,7 @@ export function useAddressSuggestions(owner: string, self: string, typed: string
       void run(["browser", owner, "history", "suggest", query, ...(profile ? ["--profile", profile] : ["--tab", self])]).then(
         (reply) => {
           if (seq.current !== mine || !reply?.ok) return;
-          setStored({
-            bookmarks: Array.isArray(reply.bookmarks) ? (reply.bookmarks as StoredEntry[]) : [],
-            history: Array.isArray(reply.history) ? (reply.history as StoredEntry[]) : [],
-            query,
-          });
+          setStored({ pins: entries(reply.pins), bookmarks: entries(reply.bookmarks), history: entries(reply.history), query });
         },
         () => {},
       );
@@ -117,17 +148,29 @@ export function useAddressSuggestions(owner: string, self: string, typed: string
     return () => clearTimeout(timer);
   }, [owner, self, query, asking, profile]);
 
-  if (!asking) return [];
+  if (!asking) return { rows: [], completion: null };
   const known = (stored.query === "") === (query === "") ? stored : EMPTY_STORED;
-  if (query.length < 1) return known.history.filter((h) => web(h.url)).map((h): Suggestion => ({ kind: "history", url: h.url, title: h.title, icon: h.icon }));
-  const tabs = all.flatMap((tab) => (tab.kind === "browser" ? [{ id: tab.id, url: browserPage(tab.id)?.url || tab.target || "", title: browserPage(tab.id)?.title ?? "" }] : []));
-  return addressSuggestions(query, tabs, self, known);
+  if (!query) return { rows: known.history.filter((each) => web(each.url)).map((each) => ({ kind: "history", ...each })), completion: null };
+  const tabs = all.flatMap((tab): OpenTab[] => {
+    if (tab.kind !== "browser" || tab.id === self) return [];
+    const page = browserPage(tab.id);
+    return [{ id: tab.id, url: page?.url || tab.target || "", title: page?.title ?? "", icon: page?.favicon ?? undefined }];
+  });
+  const near = completionOf(typed ?? "", sites, [...tabs, ...known.pins, ...known.bookmarks, ...known.history]);
+  // Typed whole, a known site opens as it is kept, so one with only http does; with its scheme typed, as typed.
+  const completion = near && (near.rest ? completing : !/^https?:/i.test(query)) ? near : null;
+  return { rows: addressSuggestions(query, completion, tabs, known, ask), completion };
 }
 
-const label = (row: Suggestion) => (row.kind === "go" ? (row.search ? `Search the web for “${row.text}”` : row.url) : row.title || row.url);
+const label = (row: Suggestion) => {
+  if (row.kind === "ask") return `Ask in the chat “${row.text}”`;
+  if (row.kind === "go") return row.search ? `Search the web for “${row.text}”` : row.text;
+  return row.title || bare(row.url);
+};
 
 const badgeText = (row: Suggestion) => {
   if (row.kind === "tab") return "Switch to tab";
+  if (row.kind === "pin") return "Pinned";
   if (row.kind === "bookmark") return row.folder || "Bookmark";
   if (row.kind === "history") return "History";
   return null;
@@ -165,11 +208,11 @@ export function AddressSuggestions({
       <PopoverContent anchor={anchor} align="start" data-slot="browser-suggestions" initialFocus={false} finalFocus={false} className="w-anchor rounded-menu p-1">
         <div id="browser-suggestions" role="listbox" aria-label="Suggestions">
           {rows.map((row, index) => {
-            const Icon = row.kind === "go" && row.search ? Search : row.kind === "bookmark" ? Link : Globe;
+            const Icon = row.kind === "ask" ? Chat : row.kind === "go" && row.search ? Search : row.kind === "bookmark" ? Link : Globe;
             const hint = badgeText(row);
             return (
               <div
-                key={row.kind === "tab" ? `tab-${row.id}` : row.kind === "go" ? "go" : `${row.kind}-${row.url}`}
+                key={row.kind === "tab" ? `tab-${row.id}` : row.kind === "ask" ? "ask" : `${row.kind}-${row.url}`}
                 id={`browser-suggestion-${index}`}
                 role="option"
                 tabIndex={-1}
@@ -182,14 +225,10 @@ export function AddressSuggestions({
                 onKeyDown={(event) => event.key === "Enter" && onPick(row)}
                 className={cx("group/suggestion flex h-browser-menu-item cursor-pointer items-center gap-2 rounded-menu-item px-2 text-label", index === highlight && "bg-fill")}
               >
-                {row.kind === "history" && row.icon ? (
-                  <img src={row.icon} alt="" aria-hidden className="size-icon-md shrink-0 rounded-sm" />
-                ) : (
-                  <Icon aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />
-                )}
+                <SiteIcon src={row.kind === "ask" ? null : row.icon} className="size-icon-md" fallback={<Icon aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />} />
                 <span className="min-w-0 flex-1 truncate">
                   {label(row)}
-                  {row.kind !== "go" && row.title && <span className="text-muted-foreground"> · {row.url.replace(/^https?:\/\/(www\.)?/, "")}</span>}
+                  {row.kind !== "go" && row.kind !== "ask" && row.title && <span className="text-muted-foreground"> · {bare(row.url)}</span>}
                 </span>
                 {hint && <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>}
               </div>
