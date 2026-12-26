@@ -35,7 +35,7 @@ const TABS = [
 const KINDS = [
   { value: "login", label: "Website login" },
   { value: "secret", label: "API key or secret" },
-  { value: "card", label: "Payment card (asks, except in Full access)" },
+  { value: "card", label: "Payment card (always asks)" },
   { value: "address", label: "Address (asks, except in Full access)" },
 ] as const;
 

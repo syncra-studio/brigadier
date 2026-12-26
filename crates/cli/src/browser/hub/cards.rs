@@ -3,7 +3,9 @@
 //! for that call on that page: asked again, it's refused at once, with no card.
 
 use super::asks::{born, site_key};
-use super::{HUB, lock};
+use super::{HUB, held, lock, who};
+use crate::agent::refuse;
+use crate::browser::vault;
 use crate::owner;
 use brigadier_core as core;
 use serde_json::{Value, json};
@@ -35,6 +37,33 @@ static NOS: LazyLock<Mutex<HashMap<Key, (Value, String)>>> = LazyLock::new(Mutex
 /// The page a call is on, by its address and load: a card's and a no's hold there only.
 pub(super) fn page(v: &Value) -> Value {
     json!([v["url"], v["generation"]])
+}
+
+/// The site of the page in `tab`, and that page, for what is saved for no site. A card needs a
+/// secure page.
+pub(super) fn page_site(
+    data: &Path,
+    me: &str,
+    tab: &str,
+    kind: &str,
+    here: &dyn Fn() -> bool,
+) -> Result<(String, Value), Value> {
+    let read = json!({"op": "wait", "tab": tab, "ms": 0});
+    let on = held(&super::owner(data, me), me, &who(data, me), &read, here);
+    let url = on["page"]["url"].as_str().unwrap_or("");
+    let site = vault::site_of(url);
+    if site.is_empty() {
+        let why = on["message"].as_str();
+        return Err(refuse(why.unwrap_or(
+            "The tab shows no web page to fill now. Read it again.",
+        )));
+    }
+    if kind == "card" && !url.starts_with("https://") && !core::agent::local_address(url) {
+        return Err(refuse(
+            "This page isn't secure (https), so Brigadier fills no card in it.",
+        ));
+    }
+    Ok((site, on["page"].clone()))
 }
 
 /// What the agent hears of the user's no.
@@ -152,7 +181,7 @@ pub(crate) fn answered(
     if let Some(s) = site {
         if let Some(cred_id) = card.approved["credId"].as_str() {
             let label = card.approved["label"].as_str().unwrap_or(cred_id);
-            let _ = crate::browser::vault::add_site_grant(data, cred_id, label, s);
+            let _ = vault::add_site_grant(data, cred_id, label, s);
         } else {
             lock(&HUB.grants).insert(site_key(id, s), born(data, id));
         }

@@ -332,7 +332,7 @@ export const VAULT_AUTO_LOCK: readonly { value: Settings["vault_auto_lock"]; lab
 export const VAULT_LOCK_MS: Record<Settings["vault_auto_lock"], number> = { "15m": 900_000, "1h": 3_600_000, "1d": 86_400_000, "1w": 604_800_000, never: Infinity };
 
 export const VAULT_AGENT_ACCESS: readonly { value: Settings["vault_agent_access"]; label: string; hint: string }[] = [
-  { value: "grants", label: "Sign in automatically", hint: "Uses everything saved automatically in Full access, and saved logins in Auto. Otherwise logins after one 30-day approval per site, and payment cards and other secrets ask each time." },
+  { value: "grants", label: "Sign in automatically", hint: "Payment cards always ask. Everything else saved is used automatically in Full access, and saved logins in Auto. Otherwise logins need one 30-day approval per site, and addresses and other secrets ask each time." },
   { value: "always-ask", label: "Ask every time", hint: "Shows an approval card before filling any saved login." },
   { value: "off", label: "Pause for me", hint: "Always stops at login pages so you sign in yourself (for example, with another password manager or passkeys)." },
 ];

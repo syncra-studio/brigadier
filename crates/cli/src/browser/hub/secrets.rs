@@ -2,7 +2,7 @@
 //! sub-profiles (`subprofile`) for `brigadier browser`. Secrets stay inside Rust and travel only
 //! to Electron's main process on an approved fill; agents receive only opaque ids and receipts.
 
-use super::cards::{CARDS, Card};
+use super::cards::{CARDS, Card, page, page_site};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
@@ -219,32 +219,6 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
     )
 }
 
-/// The site of the page in `tab`, for what is saved for no site. A card needs a secure page.
-fn page_site(
-    data: &Path,
-    me: &str,
-    tab: &str,
-    kind: &str,
-    here: &dyn Fn() -> bool,
-) -> Result<String, Value> {
-    let read = json!({"op": "wait", "tab": tab, "ms": 0});
-    let on = held(&owner(data, me), me, &who(data, me), &read, here);
-    let url = on["page"]["url"].as_str().unwrap_or("");
-    let site = vault::site_of(url);
-    if site.is_empty() {
-        let why = on["message"].as_str();
-        return Err(refuse(why.unwrap_or(
-            "The tab shows no web page to fill now. Read it again.",
-        )));
-    }
-    if kind == "card" && !url.starts_with("https://") && !core::agent::local_address(url) {
-        return Err(refuse(
-            "This page isn't secure (https), so Brigadier fills no card in it.",
-        ));
-    }
-    Ok(site)
-}
-
 fn fill_credential(
     data: &Path,
     me: &str,
@@ -276,27 +250,31 @@ fn fill_credential(
     if policy == "off" {
         return refuse(VAULT_OFF);
     }
-    let site = if wallet {
+    let (site, on) = if wallet {
         match page_site(data, me, &tab, &item.kind, here) {
-            Ok(site) => site,
+            Ok(found) => found,
             Err(e) => return e,
         }
     } else {
-        vault::site_of(&item.origin)
+        (vault::site_of(&item.origin), Value::Null)
     };
     let agent_name = who(data, me);
-    // Full access fills every item without asking, so a run nobody watches never waits; Auto fills
-    // logins; below that, logins fill with a 30-day site grant and cards and standalone secrets
-    // always ask. "Always ask" asks at every level. One-shot late approval consumes its key.
+    // A payment card asks every time, at every level, and its yes holds on the page it was given on.
+    // Full access fills all else without asking, so a run nobody watches never waits; Auto fills
+    // logins; below that, logins fill with a 30-day site grant and addresses and standalone secrets
+    // ask each time. "Always ask" asks at every level. One-shot late approval consumes its key.
+    let card = item.kind == "card";
     let fill_key = (
         me.to_string(),
         tab.clone(),
         format!("fill\u{1f}{cred_id}\u{1f}{site}"),
     );
-    let one_shot = lock(&HUB.grants).remove(&fill_key).is_some();
+    let one_shot =
+        (lock(&HUB.grants).remove(&fill_key)).is_some_and(|yes| !card || page(&yes) == page(&on));
     let grants = policy == "grants" && item.kind == "login";
     let allowed = one_shot
         || (policy == "grants"
+            && !card
             && (level == "full"
                 || (grants && (level == "auto" || vault::has_site_grant(data, &item.id, &site)))));
     if !allowed {
@@ -324,7 +302,7 @@ fn fill_credential(
                 session: me.into(),
                 key: Some(fill_key.clone()),
                 site: (grants && !site.is_empty()).then(|| site.clone()),
-                approved: json!({"credId": item.id, "label": item.label, "site": site}),
+                approved: json!({"credId": item.id, "label": item.label, "site": site, "url": on["url"], "generation": on["generation"]}),
                 question: question.clone(),
                 tab: tab.clone(),
                 waiter: Some(to),
@@ -367,6 +345,13 @@ fn fill_credential(
                 card.waiter = None;
             }
             return crate::cards::waiting(&question, "call fill again once approved.");
+        }
+        if card {
+            match page_site(data, me, &tab, &item.kind, here) {
+                Ok((_, now)) if page(&now) == page(&on) => {}
+                Ok(_) => return refuse("The page changed before the fill was approved."),
+                Err(e) => return e,
+            }
         }
     }
     let owner_session = owner(data, me);
