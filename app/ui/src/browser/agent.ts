@@ -337,7 +337,8 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       const error = errorOf(answer);
       if (error) return withDialogs(failed(error), answer);
       const left = await settled(tab, started);
-      return withDialogs(await page(left, owner, driver), answer);
+      // What a panel scrolled to is at its own middle, not the screen's.
+      return withDialogs(await page(left, owner, driver, undefined, (answer as { look?: unknown } | null)?.look), answer);
     }
     case "click":
     case "type":
@@ -448,8 +449,8 @@ function approvedHere(tab: string, approved: { generation: number; url: string; 
 const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(tab)?.url): Result | null =>
   op.asks && (approvedHere(tab, op.approved)?.url ?? null) !== url ? { result: "needsApproval", tab, url: url ?? "", generation: agentPage(tab).generation, sensitive, what: "" } : null;
 
-/** The tab's page, read for the agent, or only its part `target`. */
-async function page(tab: string, owner: string, driver: string, target?: string): Promise<Result> {
+/** The tab's page, read for the agent, or only its part `target`; `look` is the point it hears what shows at, else the screen's middle. */
+async function page(tab: string, owner: string, driver: string, target?: string, look?: unknown): Promise<Result> {
   const { stopped, vaultSite } = await stoppedAt(tab, driver);
   if (stopped) return stopped;
   const taken = () => driverOf(tabOf(tab))?.driver === driver && isPaused(tabOf(tab));
@@ -458,7 +459,7 @@ async function page(tab: string, owner: string, driver: string, target?: string)
   const loading = taken() ? shownPage(tab) : undefined;
   if (loading?.loading && !devToolsOpen(tabOf(tab)))
     return { result: "page", tab, note: TAKEN, page: { ...(await agentShown(tab, loading.url, loading.title)), generation: agentPage(tab).generation, loading: true, text: "" }, user: false };
-  const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", ...(target ? { target } : {}), max: READ_MOST, allowPassword: level === "auto" || level === "full" });
+  const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", ...(target ? { target } : {}), ...(look ? { look } : {}), max: READ_MOST, allowPassword: level === "auto" || level === "full" });
   if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
   const error = errorOf(answer);
   if (error) return failed(error);
