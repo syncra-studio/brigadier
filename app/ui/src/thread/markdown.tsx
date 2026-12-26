@@ -1,4 +1,4 @@
-import { createContext, Fragment, memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, createContext, Fragment, memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -7,6 +7,7 @@ import { marked, type TokensList } from "marked";
 import { calloutLabel, callouts, calloutWarns, codeWord, fenceMeta, fenceOf, nestUnderItems, type Node, openFence, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../shared/markdown";
 import { mathInText, mathOf, writtenMath } from "../../../shared/math";
 import { SessionOfThread } from "../accounts/limit";
+import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { drawable, ImageWords, InLink, ReplyImage, ReplyVideo, Streaming } from "../components/thread/image";
 import { Check, Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
@@ -329,6 +330,29 @@ function CodeRef({ word, plain }: { word: string; plain: ReactNode }) {
   return useContext(InLink) ? plain : <RefWord word={word} plain={plain} />;
 }
 
+/** Inline code, its words copied by a click. A `code`, not a `button`: it wraps with its line, and part of it can be selected. */
+function InlineCode({ text, children, ...rest }: ComponentProps<"code"> & { text: string }) {
+  if (useContext(InLink)) return <code {...rest}>{children}</code>;
+  const copy = () => copyWithToast(text, "code");
+  return (
+    <code
+      {...rest}
+      role="button"
+      tabIndex={0}
+      aria-label={`Copy ${text}`}
+      // A drag that selected part of it ends in a click too.
+      onClick={() => getSelection()?.isCollapsed !== false && copy()}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        if (!event.repeat) copy();
+      }}
+    >
+      {children}
+    </code>
+  );
+}
+
 /** A check list item's box, only to read: quiet, with a white tick once done. */
 function TaskBox({ checked }: { checked?: boolean }) {
   return (
@@ -363,7 +387,7 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
   code: ({ node, children, ...rest }) => {
     const said = textOf(node as Node | undefined);
     const math = mathOf(said);
-    return math ? <Formula {...math} /> : <CodeRef word={codeWord(said)} plain={<code {...rest}>{children}</code>} />;
+    return math ? <Formula {...math} /> : <CodeRef word={codeWord(said)} plain={<InlineCode {...rest} text={said}>{children}</InlineCode>} />;
   },
   table: ({ node, children }) => {
     const { start, end } = (node as Node | undefined)?.position ?? {};
@@ -375,11 +399,11 @@ const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, open
   ...(chip && {
     // A chip typed between backticks still shows as itself, as the old app lifted it out of the code.
     // shortcut: one inside a fenced block shows its placeholder, until a user's code block draws chips.
-    code: ({ node: _, children, ...rest }) =>
+    code: ({ node, children, ...rest }) =>
       typeof children === "string" ? (
-        children.split(/\[@\]\(chip:(\d+)\)/).map((piece, at) => (at % 2 ? <Fragment key={at}>{chip(Number(piece))}</Fragment> : piece && <code key={at} {...rest}>{piece}</code>))
+        children.split(/\[@\]\(chip:(\d+)\)/).map((piece, at) => (at % 2 ? <Fragment key={at}>{chip(Number(piece))}</Fragment> : piece && <InlineCode key={at} {...rest} text={piece}>{piece}</InlineCode>))
       ) : (
-        <code {...rest}>{children}</code>
+        <InlineCode {...rest} text={textOf(node as Node)}>{children}</InlineCode>
       ),
   }),
   pre: ({ node, children }) => {

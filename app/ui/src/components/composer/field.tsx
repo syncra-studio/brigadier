@@ -23,6 +23,7 @@ import { type AttachFn, copyChips, NAMESPACE, pasteAttachments, pasteChips } fro
 import { type Attachment, AttachmentsContext, ChipNumbers } from "./attachments";
 import { $insertChip, $insertWords, $isChipNode, ChipContext, ChipNode, type OpenKind } from "./chip";
 import { type Chip, type Draft, EMPTY_DRAFT, isEmpty, plainText } from "./draft";
+import { CodeBoxes, CodeNode } from "./code-box";
 import { CommandChips } from "./command-chips";
 import { asShell, asWords, bare, isShell } from "../../../../shared/shell";
 import { registerArrowKeys } from "./arrow-keys";
@@ -245,7 +246,7 @@ export function ComposerField({
     <LexicalComposer
       initialConfig={{
         namespace: NAMESPACE,
-        nodes: [ChipNode, UrlNode, ListNode, ListItemNode],
+        nodes: [ChipNode, UrlNode, CodeNode, ListNode, ListItemNode],
         theme: THEME,
         editorState: () => $write(mode.current ? bare(initial.parts) : initial.parts, false),
         onError: (error) => console.error("[composer]", error),
@@ -275,6 +276,7 @@ export function ComposerField({
       </div>
       <HistoryPlugin />
       {size === "line" ? <OneLine /> : !bang && <MarkdownKeys />}
+      <CodeBoxes plain={size === "line" || bang} />
       <Keys {...props} size={size} onChange={onChange} mode={mode} setMode={setMode} />
       {mentions && !bang && <StepMenu char="@" mentions={mentions} commands={commands} />}
       {commands && !bang && <StepMenu char="/" commands={commands} />}

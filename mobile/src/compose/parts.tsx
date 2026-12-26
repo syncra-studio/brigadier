@@ -116,7 +116,8 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
   useEffect(() => {
     if (!shownText && scrolled) setScrolled(false);
   }, [shownText, scrolled]);
-  const hasStyledChips = !shell && chips.length > 0;
+  const runs = shell ? [] : fieldRuns(words, chips);
+  const styled = !shell && (chips.length > 0 || runs.some((run) => run.code));
   // A `!` typed fast can reach here before the field drops it for shell mode: don't add a second one.
   const strip = useRef(false);
   useEffect(() => {
@@ -137,7 +138,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
         multiline
         placeholder={placeholder}
         placeholderTextColor={color.placeholder}
-        value={hasStyledChips ? undefined : shownText}
+        value={styled ? undefined : shownText}
         onChangeText={(next) => {
           if (!shell) {
             if (next.startsWith("!")) strip.current = true;
@@ -153,7 +154,7 @@ export function Field({ words, chips, shell, placeholder, compact, dim, caret, o
         onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
         accessibilityLabel={shell ? "Shell command input" : "Message"}
       >
-        {hasStyledChips ? segments(words, chips).map(([part, chip], at) => <Text key={at} style={chip && { color: chipTone(chip) }}>{part}</Text>) : null}
+        {styled ? runs.map(({ part, chip, code }, at) => <Text key={at} style={chip ? { color: chipTone(chip) } : code && st.code}>{part}</Text>) : null}
       </TextInput>
       {scrolled ? <View pointerEvents="none" style={[st.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${color.composer}, transparent)` }]} /> : null}
     </View>
@@ -178,6 +179,35 @@ export function segments(words: string, chips: readonly Named[]): [string, Named
   return partsOf(words, chips).map((part) => (typeof part === "string" ? [part, null] : [(part as Named).label, part as Named]));
 }
 
+/** A fence, open or closed, else a code in single backticks on one line. */
+const CODE = /`{3,}[\s\S]*?(?:`{3,}|$)|(?<![`\\])`([^`\n]+)`(?!`)/g;
+/** The field's words cut at each chip and each inline code. The backticks stay outside the code's box: iOS types on in
+ * the style of the letter before the caret, so words typed after a code start plain. */
+function fieldRuns(words: string, chips: readonly Named[]) {
+  const cut = segments(words, chips);
+  // A chip's own backticks open no code.
+  const bare = cut.map(([part, chip]) => (chip ? " ".repeat(part.length) : part)).join("");
+  const codes = [...bare.matchAll(CODE)].flatMap((found) => (found[1] ? [[found.index + 1, found.index + 1 + found[1].length] as const] : []));
+  const runs: { part: string; chip?: Named; code?: boolean }[] = [];
+  let at = 0;
+  for (const [part, chip] of cut) {
+    const end = at + part.length;
+    if (chip) runs.push({ part, chip });
+    else {
+      let from = at;
+      for (const [start, stop] of codes) {
+        if (stop <= at || start >= end) continue;
+        const [open, close] = [Math.max(start, at), Math.min(stop, end)];
+        if (open > from) runs.push({ part: words.slice(from, open) });
+        runs.push({ part: words.slice(open, close), code: true });
+        from = close;
+      }
+      if (from < end) runs.push({ part: words.slice(from, end) });
+    }
+    at = end;
+  }
+  return runs;
+}
 
 /**
  * A tile's ✕: a dark dot inside its corner. Its reach grows out to the corner, and on a card down and in too; on an
@@ -340,6 +370,8 @@ export const st = StyleSheet.create({
   shell: { boxShadow: `${shadow.composer}, 0 0 0 1px ${color.link}` },
   input: { fontSize: 17, lineHeight: LINE, color: color.foreground, minHeight: spacing.composer, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
   mono: { fontFamily: mono, paddingLeft: 36 },
+  // The user bubble's code box (thread/Markdown.tsx), which this text becomes.
+  code: { fontFamily: mono, fontSize: 15, backgroundColor: color.fillHover },
   terminal: { position: "absolute", left: 8, top: 14, zIndex: 1 },
   fade: { position: "absolute", left: 0, right: 0, top: 0, height: 16 },
   // + and the model 6 apart, as the mic and Send [D81].

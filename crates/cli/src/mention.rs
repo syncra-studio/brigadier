@@ -45,7 +45,7 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
     let mut chats: Vec<&Value> = (rows.values())
         .filter(|r| r["id"] != owner && matches!(r["archived"], Value::Null | Value::Bool(false)))
         // No worker is a chat: its own are under Workers, others' none, as the old app's workers weren't conversations.
-        .filter(|r| r["worker"].is_null())
+        .filter(|r| r["worker"].is_null() && in_sidebar(r))
         .collect();
     chats.sort_by_key(|r| std::cmp::Reverse(r["touched"].as_u64().unwrap_or(0)));
     // The owner's own workers, oldest first, a reviewer under the one it reviews; the ones still on hand can take a message directly.
@@ -150,6 +150,17 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
             .collect()
     };
     json!({"ok": true, "query": q, "groups": groups})
+}
+
+/// Whether the sidebar shows it, as `listedIn` (rows.ts) says for a space: a note's chat is in its note, and a
+/// schedule's run is its schedule's unless it's pinned, in a folder or waiting in its project.
+fn in_sidebar(r: &Value) -> bool {
+    r["noteChat"] != true
+        && (!r["pinned"].is_null()
+            || (r["scheduling"] != true
+                && (r["schedule"].is_null()
+                    || !r["within"].is_null()
+                    || (!r["project"].is_null() && r["mark"] == "needs"))))
 }
 
 fn chat(r: &Value) -> Value {

@@ -8,7 +8,6 @@ import { ChevronDown, Folder } from "../icons";
 import { store } from "../onboarding/api";
 import { useActiveSpace } from "../sidebar/active";
 import { ProjectBadge } from "../sidebar/row";
-import { SpaceMark } from "../sidebar/space-mark";
 import { BranchList, branchLabel, type RepoState } from "./branch";
 import { WORK_IN_WORDS } from "../../../shared/projects";
 import { HOME_WORDS } from "../../../shared/words";
@@ -56,10 +55,9 @@ export function WherePicker(props: {
   onCarry?: (on: boolean) => void;
 }) {
   const open = opened.use() === props.place;
-  // The space showing's projects in its sidebar only, titled with it; the bar names the space too.
+  // The space showing's projects in its sidebar only, titled with it.
   const { of: space, projects: here } = useActiveSpace();
   const ofSpace = (each: DraftProject) => Boolean(here?.some((one) => one.id === each.id));
-  const bar = props.place === "bar" && space?.name;
   const setOpen = (next: boolean) => opened.set(next ? props.place : null);
   // Gone, not drawn again (the bar closed): its sheet is shut.
   useEffect(() => {
@@ -93,14 +91,7 @@ export function WherePicker(props: {
         if (next && inRepo) repo.refresh();
       }}
     >
-      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[bar, name, mode, branch].filter(Boolean).join(", ")}`} title="Where this chat works: its space, project, worktree and branch" shrinks className="max-w-96" />}>
-        {bar && (
-          <>
-            <SpaceMark space={space!} />
-            <span className="shrink-0 text-muted-foreground">{bar}</span>
-            <span aria-hidden className="shrink-0 text-faint-foreground">/</span>
-          </>
-        )}
+      <PopoverTrigger render={<ComposerPill aria-label={`Where: ${[name, mode, branch].filter(Boolean).join(", ")}`} title="Where this chat works: its project, worktree and branch" shrinks className="max-w-96" />}>
         {project ? <ProjectBadge id={project.id} name={project.name} icon={project.icon} colour={project.colour} /> : <Folder />}
         <span className="truncate text-foreground">{name}</span>
         {branch && (

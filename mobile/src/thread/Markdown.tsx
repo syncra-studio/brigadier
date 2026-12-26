@@ -1,15 +1,19 @@
 // A reply's markdown through the desktop's own pipeline (thread/markdown.tsx: react-markdown, remark-gfm, remark-breaks,
 // its refs and callouts), each element drawn as thread/markdown.css draws it, each fence as the card it is [D98, D102].
 import { Children, createContext, Fragment, memo, type ReactNode, useContext, useMemo } from "react";
-import { StyleSheet, Text, type TextStyle, View } from "react-native";
+import { Pressable, StyleSheet, Text, type TextStyle, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { calloutLabel, callouts, calloutWarns, codeWord, definitionsOf, fenceMeta, fenceOf, linkPath, nestUnderItems, type Node, openFence, pathOf, remarkRefs, settle, textOf, VIDEO_FILE, withDefinitions } from "../../../app/shared/markdown";
 import { mathInText, mathOf, writtenMath } from "../../../app/shared/math";
 import { designCommentAt } from "../../../app/shared/chips";
+import { copyWords } from "../../../app/shared/code";
 import { unmarked } from "../../../app/shared/find";
 import { holdLink, openLink } from "../browser/links";
+import { haptic } from "../haptics";
+import { say } from "../lists/actions";
 import { color, fontWeight, leading, mono, radius, space, spacing, text as type } from "../theme";
 import { CodeBlock } from "./Code";
 import { Diagram } from "./Diagram";
@@ -47,17 +51,20 @@ const InLink = createContext(false);
  * background only as a square box, so the box is views in the text, one for each piece the line may break after (a
  * space, a `/`, or every 12 characters of an unbroken run, as markdown.css's wrap-break-word breaks one a line can't
  * hold; a piece wider than its line would wrap inside its own box): the first rounded at its start, the last at its
- * end, as a span the browser cuts over two lines. Not a tap of its own: as the desktop's, only a ref (RefWord) opens.
+ * end, as a span the browser cuts over two lines. A tap on any piece copies `copies`, all of the code; in a link it's the link's.
  * Inline views drop from a text's long-press Copy.
  */
-function Code({ text, hits }: { text: string; hits?: Hit[] }) {
+function Code({ text, copies = text, hits }: { text: string; copies?: string; hits?: Hit[] }) {
+  const inLink = useContext(InLink);
   const { bubble, base } = useContext(Look);
   const pieces = text.match(/[^\s/]{1,12}[\s/]*|[\s/]+/g) ?? [text];
+  const copy = () => void Clipboard.setStringAsync(copies).then(() => (haptic.success(), say(copyWords(true))), () => {});
   let from = 0;
   return pieces.map((piece, at) => (
-    <View key={at} style={[st.codeBox, bubble && st.bubbleCode, at === 0 && st.codeStart, at === pieces.length - 1 && st.codeEnd]}>
+    // A long press is the words' own Copy: taken here, so letting go of it copies nothing.
+    <Pressable key={at} accessible={false} disabled={inLink} onPress={copy} onLongPress={() => {}} style={[st.codeBox, bubble && st.bubbleCode, at === 0 && st.codeStart, at === pieces.length - 1 && st.codeEnd]}>
       <Text style={[st.inlineCode, { color: base.color }]}>{washHits(piece, hits, (from += piece.length) - piece.length)}</Text>
-    </View>
+    </Pressable>
   ));
 }
 
@@ -66,9 +73,10 @@ function InlineCode({ text, hits }: { text: string; hits?: Hit[] }) {
   const { chips } = useContext(Look);
   const inLink = useContext(InLink);
   if (chips && /\[@\]\(chip:\d+\)/.test(text)) {
+    const whole = text.replace(/\[@\]\(chip:(\d+)\)/g, (_, at) => chips[Number(at)]?.label ?? "");
     return text.split(/\[@\]\(chip:(\d+)\)/).map((piece, at) => {
       const chip = at % 2 ? chips[Number(piece)] : undefined;
-      return chip ? <ChipWord key={at} chip={chip} /> : at % 2 || !piece ? null : <Fragment key={at}><Code text={piece} /></Fragment>;
+      return chip ? <ChipWord key={at} chip={chip} /> : at % 2 || !piece ? null : <Fragment key={at}><Code text={piece} copies={whole} /></Fragment>;
     });
   }
   const math = mathOf(text);

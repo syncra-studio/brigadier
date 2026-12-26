@@ -878,6 +878,15 @@
   }
 }
 
+/* Inline code in the composer: the sent box's fill, its backticks there but unpainted, as the box's own padding. The caret keeps its colour. */
+@utility composer-code {
+  background-image:
+    linear-gradient(to right, transparent 1ch, currentcolor 1ch calc(100% - 1ch), transparent 0),
+    linear-gradient(var(--color-fill-hover), var(--color-fill-hover));
+  background-clip: text, border-box;
+  -webkit-text-fill-color: transparent;
+}
+
 /* The live line changing in place: the old words fade out in 130ms as the new ones fade in, or the next
    file's come in from their start under the shimmer's band. At once with less motion. */
 @utility swap-out {
