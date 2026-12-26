@@ -25,7 +25,18 @@ fn root_fast(dir: &Path) -> Option<Option<PathBuf>> {
     let Some(top) = start.ancestors().find(|d| d.join(".git").exists()) else {
         return Some(None);
     };
-    let (_, common) = crate::worktrees::branch::git_dirs(top)?;
+    if start.starts_with(top.join(".git"))
+        || start
+            .ancestors()
+            .take_while(|d| *d != top)
+            .any(|d| d.join("HEAD").is_file() && d.join("objects").is_dir())
+    {
+        return None;
+    }
+    let (git_dir, common) = crate::worktrees::branch::git_dirs(top)?;
+    if git_dir.join("config.worktree").exists() {
+        return None;
+    }
     let common = brigadier_frames::canonical(&common).ok()?;
     if common.file_name() != Some(std::ffi::OsStr::new(".git")) {
         return None;
@@ -34,13 +45,19 @@ fn root_fast(dir: &Path) -> Option<Option<PathBuf>> {
     if !main.is_dir() {
         return None;
     }
-    if let Ok(cfg) = fs::read_to_string(common.join("config")) {
-        for line in cfg.lines() {
-            let t = line.trim();
-            if t.eq_ignore_ascii_case("bare = true")
-                || t.eq_ignore_ascii_case("bare=true")
-                || t.len() >= 9 && t[..9].eq_ignore_ascii_case("worktree ")
-                || t.len() >= 9 && t[..9].eq_ignore_ascii_case("worktree=")
+    let cfg = fs::read_to_string(common.join("config")).ok()?;
+    for line in cfg.lines() {
+        let t = line.trim();
+        if t.get(..8)
+            .is_some_and(|k| k.eq_ignore_ascii_case("[include"))
+            || t.eq_ignore_ascii_case("bare")
+        {
+            return None;
+        }
+        if let Some((k, v)) = t.split_once('=') {
+            let (k, v) = (k.trim(), v.trim());
+            if k.eq_ignore_ascii_case("worktree")
+                || (k.eq_ignore_ascii_case("bare") && !v.eq_ignore_ascii_case("false") && v != "0")
             {
                 return None;
             }

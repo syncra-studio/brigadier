@@ -1,43 +1,41 @@
-//! Stamp-validated in-memory cache for the routing table.
+//! Content-validated in-memory cache for the routing table.
 
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-type Stamp = ([u64; 5], Vec<(String, u64)>);
+type Digest = Option<(u64, u64)>;
+type Stamp = (u64, [Digest; 5], Vec<(String, Digest)>);
 static CACHE: Mutex<Option<(PathBuf, Stamp, Value)>> = Mutex::new(None);
 
-fn meta(path: &Path) -> u64 {
-    let Ok(m) = fs::metadata(path) else {
-        return 0;
-    };
-    let t = m
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos() as u64);
-    t ^ m.len().rotate_left(17)
+fn digest(path: &Path) -> Digest {
+    let bytes = fs::read(path).ok()?;
+    let hash = bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| {
+        (h ^ b as u64).wrapping_mul(0x100000001b3)
+    });
+    Some((bytes.len() as u64, hash))
 }
 
 pub(super) fn get_or_build(data: &Path, build: impl FnOnce() -> Value) -> Value {
-    let mut agents: Vec<(String, u64)> = fs::read_dir(data.join("agents"))
+    let mut agents: Vec<(String, Digest)> = fs::read_dir(data.join("agents"))
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_str()?.to_string();
-            name.ends_with(".json").then(|| (name, meta(&e.path())))
+            name.ends_with(".json").then(|| (name, digest(&e.path())))
         })
         .collect();
     agents.sort();
     let stamp: Stamp = (
+        brigadier_frames::log::now_ms() / 60_000,
         [
-            meta(&data.join(super::FILE)),
-            super::jobs::scores::stamp(data),
-            meta(&data.join("settings.json")),
-            meta(&data.join("accounts.json")),
-            meta(&data.join("usage.json")),
+            digest(&data.join(super::FILE)),
+            digest(&data.join("benchmarks.json")),
+            digest(&data.join("settings.json")),
+            digest(&data.join("accounts.json")),
+            digest(&data.join("usage.json")),
         ],
         agents,
     );

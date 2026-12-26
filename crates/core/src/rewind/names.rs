@@ -156,18 +156,8 @@ impl Store {
             });
             let h5 = fast_index.map(|idx| {
                 s.spawn(move || {
-                    let args: &[&str] = if cfg!(windows) {
-                        &[
-                            "-c",
-                            "core.ignorecase=false",
-                            "ls-files",
-                            "-m",
-                            "-d",
-                            "-o",
-                            "--exclude-standard",
-                            "-z",
-                        ]
-                    } else {
+                    self.run(
+                        idx,
                         &[
                             "-c",
                             "core.ignorecase=false",
@@ -178,9 +168,8 @@ impl Store {
                             "--directory",
                             "--exclude-standard",
                             "-z",
-                        ]
-                    };
-                    self.run(idx, args)
+                        ],
+                    )
                 })
             });
             (
@@ -223,14 +212,10 @@ impl Store {
                 }
             });
             let h3 = s.spawn(|| {
-                if cfg!(windows) {
-                    Ok(vec![])
-                } else {
-                    self.run(
-                        index,
-                        &["ls-files", "-z", "-o", "--directory", "--exclude-standard"],
-                    )
-                }
+                self.run(
+                    index,
+                    &["ls-files", "-z", "-o", "--directory", "--exclude-standard"],
+                )
             });
             let h4 = s.spawn(|| self.run(index, &["write-tree"]));
             (

@@ -175,27 +175,42 @@ pub(super) fn track(track: &str) -> (u64, u64) {
     (count("ahead"), count("behind"))
 }
 
+/// Parses a clean `[<kind> "<subname>"]` section header, returning `None` on anything else.
+fn section_sub<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
+    let inner = line.strip_prefix('[')?.strip_suffix(']')?.trim();
+    let (head, rest) = inner.split_once(char::is_whitespace)?;
+    if !head.eq_ignore_ascii_case(kind) {
+        return None;
+    }
+    rest.trim().strip_prefix('"')?.strip_suffix('"')
+}
+
 /// Fast check of whether `refs/heads/<name>` definitely needs no fast-forward (no upstream
 /// configured, or upstream OID equals local OID), avoiding a `git for-each-ref` spawn.
-/// Returns `false` whenever config uses includes, custom fetch refspecs, or non-standard refs so
-/// `fresh` falls back to `git for-each-ref`.
+/// Returns `false` whenever config uses includes, worktree config, reftable, custom fetch
+/// refspecs, or non-standard refs so `fresh` falls back to `git for-each-ref`.
 fn up_to_date(repo: &Path, name: &str) -> bool {
     let Some((git_dir, common)) = super::branch::git_dirs(repo) else {
         return false;
     };
+    if super::branch::is_reftable(&common) || git_dir.join("config.worktree").exists() {
+        return false;
+    }
     let Ok(cfg) = std::fs::read_to_string(common.join("config")) else {
         return false;
     };
     let (mut in_branch, mut remote, mut merge) = (false, None::<String>, None::<String>);
-    let target = format!("[branch \"{name}\"]");
     for line in cfg.lines() {
         let t = line.trim();
         if t.starts_with('[') {
-            let low = t.to_ascii_lowercase();
-            if low.starts_with("[include") {
+            if t.get(..8)
+                .is_some_and(|k| k.eq_ignore_ascii_case("[include"))
+                || !t.ends_with(']')
+                || t.contains('\\')
+            {
                 return false;
             }
-            in_branch = t == target;
+            in_branch = section_sub(t, "branch") == Some(name);
             continue;
         }
         if !in_branch {
@@ -203,6 +218,9 @@ fn up_to_date(repo: &Path, name: &str) -> bool {
         }
         if let Some((k, v)) = t.split_once('=') {
             let (k, v) = (k.trim(), v.trim());
+            if v.contains(['#', ';', '"']) {
+                return false;
+            }
             if k.eq_ignore_ascii_case("remote") {
                 remote = Some(v.to_string());
             } else if k.eq_ignore_ascii_case("merge") {
@@ -217,9 +235,37 @@ fn up_to_date(repo: &Path, name: &str) -> bool {
     let Some(short) = merge.strip_prefix("refs/heads/") else {
         return false;
     };
+    if remote != "." {
+        let glob = format!("refs/heads/*:refs/remotes/{remote}/*");
+        let exact = format!("refs/heads/{short}:refs/remotes/{remote}/{short}");
+        let (mut in_remote, mut matched) = (false, false);
+        for line in cfg.lines() {
+            let t = line.trim();
+            if t.starts_with('[') {
+                in_remote = section_sub(t, "remote") == Some(remote.as_str());
+                continue;
+            }
+            if !in_remote {
+                continue;
+            }
+            if let Some((k, v)) = t.split_once('=')
+                && k.trim().eq_ignore_ascii_case("fetch")
+            {
+                let spec = v.trim().strip_prefix('+').unwrap_or(v.trim());
+                if spec == glob || spec == exact {
+                    matched = true;
+                } else {
+                    return false;
+                }
+            }
+        }
+        if !matched {
+            return false;
+        }
+    }
     let local_oid = super::branch::ref_commit(&git_dir, &common, &format!("refs/heads/{name}"));
     let remote_ref = if remote == "." {
-        merge.clone()
+        merge
     } else {
         format!("refs/remotes/{remote}/{short}")
     };

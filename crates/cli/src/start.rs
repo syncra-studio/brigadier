@@ -324,6 +324,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     }
     let own = Path::new(&spec.cwd) == core::worktrees::path(data, id);
     if let Some(project) = project.filter(|_| worktree && own && !warm) {
+        let had_host = brigadier_frames::lock_held(&spec.dir.join("owner.lock"));
         // Start the session host alongside worktree creation: it touches only `spec.dir`, never
         // the worktree folder, so both finish together instead of serially.
         let (made, hosted) = std::thread::scope(|s| {
@@ -352,10 +353,16 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         // keeps its log and first message [D35]. Home's book undoes its own, its chat's draft
         // taken first [C80].
         let undone = fresh && !warmed && !has(args, "--home");
-        if made.is_err() && undone && !spec.dir.join(core::worktrees::RECORD).exists() {
-            let _ = owner::release(data, id);
-            attach::back(data, &spec, &parts, has(args, "--carry-tabs"))?;
-            fs::remove_dir_all(&spec.dir)?;
+        if made.is_err() {
+            let released = if !had_host || undone {
+                owner::release(data, id)
+            } else {
+                Ok(())
+            };
+            if undone && released.is_ok() && !spec.dir.join(core::worktrees::RECORD).exists() {
+                attach::back(data, &spec, &parts, has(args, "--carry-tabs"))?;
+                fs::remove_dir_all(&spec.dir)?;
+            }
         }
         made?;
         hosted?;
