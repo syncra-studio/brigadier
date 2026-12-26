@@ -285,6 +285,12 @@ export function IntroMark({
       if (blocked() || raf) return;
       raf = requestAnimationFrame(step);
     };
+    const wake = (ms: number) => {
+      wakeTimer = setTimeout(() => {
+        wakeTimer = undefined;
+        schedule();
+      }, ms);
+    };
     const step = () => {
       raf = 0;
       if (blocked()) {
@@ -301,10 +307,7 @@ export function IntroMark({
         const turn = t % LOOP_S;
         if (turn >= LOOP_REST_S) {
           rest();
-          wakeTimer = setTimeout(() => {
-            wakeTimer = undefined;
-            schedule();
-          }, Math.max(16, Math.ceil((LOOP_S - turn) * 1000)));
+          wake(Math.max(16, Math.ceil((LOOP_S - turn) * 1000)));
           return;
         }
       }
@@ -349,7 +352,9 @@ export function IntroMark({
           }
         });
       }
-      raf = requestAnimationFrame(step);
+      // Home's runs all day, so it draws at the working mark's pace (message.tsx), not at every refresh of a fast screen.
+      if (loop && !keepRunning) wake(document.hasFocus() ? 34 - (performance.now() % (100 / 3)) : 100);
+      else raf = requestAnimationFrame(step);
     };
     const onState = () => {
       if (blocked()) {
