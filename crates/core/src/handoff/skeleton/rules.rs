@@ -46,37 +46,82 @@ fn tokens(s: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Pins `only` when it acts as a standing constraint or imperative rule (modal/directive + `only`,
-/// clause-initial imperative `only <verb/scope>`, or `<constraint verb> ... only <scope>`), rather
-/// than descriptive reports, quantifiers, or one-shot display/formatting instructions.
+/// Pins `only` by default and skips only general non-rule uses: quantifiers ("the only", "not
+/// only", "if only", "only 3 failed"), descriptive observations ("I only changed", "there is
+/// only"), and one-shot reply/context formats ("reply with only ...", "for context only", or a
+/// question opening with "answer"/"reply"/"respond").
 fn only_rule(t: &str) -> bool {
-    const MODALS: &str = "must should may can shall will please";
-    const VERBS: &str = "use allow accept keep run deploy push touch edit modify change write commit merge build test send route expose enable install publish apply connect store save serve bind listen work read fetch pull call hit talk target ship release log";
-    const SCOPE: &str = "if when after before from via through under in on to into inside within";
-    const DESC: &str =
-        "i we he she they it this that there was were is are has have had did does why how";
-    let has = |list: &str, w: &str| list.split(' ').any(|x| x == w);
-    for clause in t.split(['.', '!', '?', '\n', ';']) {
+    let mut rest = t;
+    while !rest.is_empty() {
+        let (clause, sep, next) = match rest.find(['.', '!', '?', '\n', ';']) {
+            Some(i) => {
+                let ch = rest[i..].chars().next().unwrap();
+                (&rest[..i], Some(ch), &rest[i + ch.len_utf8()..])
+            }
+            None => (rest, None, ""),
+        };
+        rest = next;
         let ws = tokens(clause);
-        let descriptive = ws.first().is_some_and(|w| has(DESC, w));
         for (i, &w) in ws.iter().enumerate() {
             if w != "only" {
                 continue;
             }
+            let p2 = i.checked_sub(2).map(|j| ws[j]);
             let p1 = i.checked_sub(1).map(|j| ws[j]);
             let n1 = ws.get(i + 1).copied();
-            if p1.is_some_and(|p| has(MODALS, p) || has(VERBS, p)) {
-                return true;
-            }
-            if (i == 0 || matches!(p1, Some("and" | "but")))
-                && n1.is_some_and(|n| has(VERBS, n) || has(SCOPE, n))
-            {
-                return true;
-            }
-            if !descriptive
-                && n1.is_some_and(|n| has(SCOPE, n))
-                && ws[..i].iter().any(|x| has(MODALS, x) || has(VERBS, x))
-            {
+            let quantifier = matches!(p1, Some("the" | "not" | "if"))
+                || (n1.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+                    && !matches!(p1, Some("use" | "keep" | "allow" | "run" | "max")));
+            let descriptive = (p2 == Some("there")
+                && matches!(p1, Some("is" | "are" | "was" | "were")))
+                || (matches!(
+                    p1,
+                    Some(
+                        "i" | "he"
+                            | "she"
+                            | "they"
+                            | "it"
+                            | "this"
+                            | "that"
+                            | "was"
+                            | "were"
+                            | "has"
+                            | "have"
+                            | "had"
+                            | "did"
+                            | "does"
+                    )
+                ) && !matches!(
+                    n1,
+                    Some(
+                        "allow"
+                            | "allowed"
+                            | "accept"
+                            | "accepted"
+                            | "permit"
+                            | "permitted"
+                            | "use"
+                            | "uses"
+                            | "run"
+                            | "runs"
+                            | "want"
+                            | "for"
+                            | "in"
+                            | "on"
+                            | "to"
+                    )
+                ));
+            let one_shot = (matches!(p2, Some("reply" | "respond" | "answer"))
+                && p1 == Some("with"))
+                || (matches!(p1, Some("reply" | "respond" | "answer")) && n1 == Some("with"))
+                || (p2 == Some("for")
+                    && matches!(
+                        p1,
+                        Some("context" | "reference" | "info" | "information" | "now")
+                    ))
+                || (sep == Some('?')
+                    && matches!(ws.first().copied(), Some("reply" | "respond" | "answer")));
+            if !quantifier && !descriptive && !one_shot {
                 return true;
             }
         }

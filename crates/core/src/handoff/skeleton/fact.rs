@@ -109,12 +109,14 @@ pub(super) enum FactOpen {
 }
 
 /// Render options for a `Fact` line: separate ceilings for user words, worker/peer turns, and
-/// assistant replies so the user's own words stay whole longest in any language.
+/// their replies so the user's own words stay whole longest in any language while worker and peer
+/// turns always keep readable content and replies.
 #[derive(Clone, Copy)]
 pub(super) struct Style {
     pub(super) u_max: usize,
     pub(super) other_max: usize,
-    pub(super) a_max: usize,
+    pub(super) u_a: usize,
+    pub(super) other_a: usize,
     pub(super) reasoning: bool,
     pub(super) files: bool,
     pub(super) compact: bool,
@@ -153,36 +155,29 @@ impl Fact {
         Some((*user, text.as_str(), reply, self.files.as_str()))
     }
 
-    /// Renders this turn's fact line under `st`; `repeats` is `Some((count, last_turn, last_at))`
-    /// when identical turns were folded into this one.
-    pub(super) fn render(
-        &self,
-        id: &str,
-        st: Style,
-        repeats: Option<(usize, usize, &str)>,
-    ) -> String {
-        let ref_at = repeats
-            .map(|(_, _, at)| at)
+    /// Renders this turn's fact line under `st`; `repeats` is `Some((count, first_turn))` when
+    /// identical earlier turns were folded into this last occurrence.
+    pub(super) fn render(&self, id: &str, st: Style, repeats: Option<(usize, usize)>) -> String {
+        let ref_at = self
+            .reply
+            .as_ref()
+            .map(|(_, at)| at.as_str())
             .filter(|a| !a.is_empty())
-            .or_else(|| self.reply.as_ref().map(|(_, at)| at.as_str()))
             .unwrap_or_else(|| self.at());
         let tag = match (st.compact, repeats) {
-            (true, Some((n, last, _))) => format!("T{}×{n}..T{last}#{ref_at}", self.turn),
+            (true, Some((n, first))) if !ref_at.is_empty() => {
+                format!("T{first}×{n}..T{}#{ref_at}", self.turn)
+            }
+            (true, Some((n, first))) => format!("T{first}×{n}..T{}", self.turn),
             (true, None) if !ref_at.is_empty() => format!("T{}#{ref_at}", self.turn),
             (true, None) => format!("T{}", self.turn),
-            (false, Some((n, last, _))) => format!("T{} ×{n}, last T{last}", self.turn),
+            (false, Some((n, first))) => format!("T{} ×{n}, first T{first}", self.turn),
             (false, None) => format!("T{}", self.turn),
         };
         let opened = self.open.as_ref().map(|o| match o {
             FactOpen::Prompt { text, user, .. } => {
                 let lim = if *user { st.u_max } else { st.other_max };
-                let body = if lim == 0 {
-                    text.split_once(']')
-                        .filter(|(h, _)| h.starts_with("[from "))
-                        .map_or_else(|| "[peer]".into(), |(h, _)| format!("{h}]"))
-                } else {
-                    ends_inline(text, lim)
-                };
+                let body = ends_inline(text, lim);
                 if st.compact {
                     body
                 } else {
@@ -190,13 +185,6 @@ impl Fact {
                 }
             }
             FactOpen::Worker { items, who, at } => {
-                if st.other_max == 0 {
-                    return if st.compact {
-                        format!("Worker {who} (`brigadier read {who}`)")
-                    } else {
-                        format!("Worker report: [ref: {id}#{at}; `brigadier read {who}`]")
-                    };
-                }
                 // Divide `other_max` across batched worker results so no worker pushes another out.
                 let share = match items.len() {
                     0 | 1 => st.other_max,
@@ -228,10 +216,11 @@ impl Fact {
             .then_some(self.reasoning.as_deref())
             .flatten()
             .map(|r| format!("Reasoning: {r}"));
+        let a_lim = if self.is_user() { st.u_a } else { st.other_a };
         let eff_a = if opened.is_some() {
-            st.a_max
+            a_lim
         } else {
-            st.a_max.max(80)
+            a_lim.max(80)
         };
         let a = (eff_a > 0)
             .then_some(self.reply.as_ref())
@@ -241,10 +230,6 @@ impl Fact {
                 if st.compact {
                     text
                 } else {
-                    let at = repeats
-                        .map(|(_, _, a)| a)
-                        .filter(|a| !a.is_empty())
-                        .unwrap_or(at);
                     format!("A: {text} [ref: {id}#{at}]")
                 }
             });

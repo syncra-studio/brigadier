@@ -13,24 +13,47 @@ const A_FLOOR: usize = 140;
 const Q_FLOOR: usize = 120;
 const A_MIN: usize = 80;
 
-/// Folds exact repeated `(user/peer, Q, A, files)` turns into one entry at the first occurrence,
-/// keeping the repeat count, last turn number, and latest record pointer losslessly.
+struct Seen<'a> {
+    cnt: usize,
+    first_turn: usize,
+    first_at: &'a str,
+    last_idx: usize,
+}
+
+/// Folds exact repeated `(user/peer, Q, A, files)` turns into one entry at the last occurrence so
+/// chronological order and overflow eviction follow the newest time it was said.
+/// Returns `(last_fact, count, first_turn, first_at)`.
 fn dedup_facts<'a>(items: &[&'a Fact]) -> Vec<(&'a Fact, usize, usize, &'a str)> {
-    let mut out: Vec<(&'a Fact, usize, usize, &'a str)> = Vec::with_capacity(items.len());
-    let mut seen: HashMap<(bool, &'a str, &'a str, &'a str), usize> = HashMap::new();
-    for &f in items {
+    let mut meta = HashMap::new();
+    for (i, &f) in items.iter().enumerate() {
         if let Some(k) = f.dedup_key() {
-            if let Some(&idx) = seen.get(&k) {
-                out[idx].1 += 1;
-                out[idx].2 = f.turn;
-                if !f.at().is_empty() {
-                    out[idx].3 = f.at();
-                }
+            meta.entry(k)
+                .and_modify(|e: &mut Seen<'a>| {
+                    e.cnt += 1;
+                    if e.first_at.is_empty() && !f.at().is_empty() {
+                        e.first_at = f.at();
+                    }
+                    e.last_idx = i;
+                })
+                .or_insert(Seen {
+                    cnt: 1,
+                    first_turn: f.turn,
+                    first_at: f.at(),
+                    last_idx: i,
+                });
+        }
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for (i, &f) in items.iter().enumerate() {
+        if let Some(k) = f.dedup_key() {
+            let s = &meta[&k];
+            if i != s.last_idx {
                 continue;
             }
-            seen.insert(k, out.len());
+            out.push((f, s.cnt, s.first_turn, s.first_at));
+        } else {
+            out.push((f, 1, f.turn, f.at()));
         }
-        out.push((f, 1, f.turn, f.at()));
     }
     out
 }
@@ -40,7 +63,8 @@ type Step = (usize, usize, fn(usize) -> Style);
 fn style(
     u_max: usize,
     other_max: usize,
-    a_max: usize,
+    u_a: usize,
+    other_a: usize,
     reasoning: bool,
     files: bool,
     compact: bool,
@@ -48,7 +72,8 @@ fn style(
     Style {
         u_max,
         other_max,
-        a_max,
+        u_a,
+        other_a,
         reasoning,
         files,
         compact,
@@ -79,19 +104,43 @@ pub(super) fn fact_bank(
     let render = |st: Style| -> Vec<String> {
         items
             .iter()
-            .map(|&(f, cnt, last, at)| f.render(id, st, (cnt > 1).then_some((cnt, last, at))))
+            .map(|&(f, cnt, first, _)| f.render(id, st, (cnt > 1).then_some((cnt, first))))
             .collect()
     };
     let size = |st: Style| -> usize {
         items
             .iter()
-            .map(|&(f, cnt, last, at)| f.render(id, st, (cnt > 1).then_some((cnt, last, at))).len())
+            .map(|&(f, cnt, first, _)| f.render(id, st, (cnt > 1).then_some((cnt, first))).len())
             .sum()
     };
     for st in [
-        style(usize::MAX, usize::MAX, usize::MAX, true, true, false),
-        style(usize::MAX, usize::MAX, usize::MAX, true, false, false),
-        style(usize::MAX, usize::MAX, usize::MAX, false, false, false),
+        style(
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            true,
+            true,
+            false,
+        ),
+        style(
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            true,
+            false,
+            false,
+        ),
+        style(
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            usize::MAX,
+            false,
+            false,
+            false,
+        ),
     ] {
         let lines = render(st);
         if lines.iter().map(String::len).sum::<usize>() <= cap {
@@ -100,30 +149,45 @@ pub(super) fn fact_bank(
     }
     let steps: &[Step] = &[
         (A_FLOOR, REPLY, |a| {
-            style(usize::MAX, usize::MAX, a, false, false, false)
+            style(usize::MAX, usize::MAX, a, a, false, false, false)
         }),
         (W_FLOOR, LONG_FACT, |w| {
-            style(usize::MAX, w, A_FLOOR, false, false, false)
+            style(usize::MAX, w, A_FLOOR, A_FLOOR, false, false, false)
         }),
         (A_MIN, A_FLOOR, |a| {
-            style(usize::MAX, W_FLOOR, a, false, false, false)
+            style(usize::MAX, W_FLOOR, a, a, false, false, false)
         }),
-        (A_FLOOR, W_FLOOR, |w| {
-            style(usize::MAX, w, A_MIN, false, false, false)
+        (Q_FLOOR, W_FLOOR, |w| {
+            style(usize::MAX, w, A_MIN, A_MIN, false, false, false)
         }),
         (W_FLOOR, LONG_FACT, |u| {
-            style(u, A_FLOOR, A_MIN, false, false, false)
+            style(u, Q_FLOOR, A_MIN, A_MIN, false, false, false)
         }),
-        (0, A_MIN, |a| style(W_FLOOR, A_FLOOR, a, false, false, true)),
-        (0, A_FLOOR, |w| style(W_FLOOR, w, 0, false, false, true)),
-        (Q_FLOOR, W_FLOOR, |u| style(u, 0, 0, false, false, true)),
+        (Q_FLOOR, W_FLOOR, |u| {
+            style(u, Q_FLOOR, A_MIN, A_MIN, false, false, true)
+        }),
+        (0, A_MIN, |a| {
+            style(Q_FLOOR, Q_FLOOR, a, A_MIN, false, false, true)
+        }),
     ];
     for &(lo, hi, make) in steps {
         if let Some(v) = fit_ceiling(lo, hi, cap, |v| size(make(v))) {
             return out + &render(make(v)).concat();
         }
     }
-    let rendered = render(style(Q_FLOOR, 0, 0, false, false, true));
+    // Keep replies on user turns too unless user turns alone exceed `cap`; worker and peer turns
+    // always keep a readable floor (`Q_FLOOR` body + `A_MIN` reply) and drop oldest first.
+    let floor_st = style(Q_FLOOR, Q_FLOOR, A_MIN, A_MIN, false, false, true);
+    let user_floor: usize = items
+        .iter()
+        .filter(|(f, ..)| f.is_user())
+        .map(|&(f, cnt, first, _)| {
+            f.render(id, floor_st, (cnt > 1).then_some((cnt, first)))
+                .len()
+        })
+        .sum();
+    let u_a = if user_floor <= cap { A_MIN } else { 0 };
+    let rendered = render(style(Q_FLOOR, Q_FLOOR, u_a, A_MIN, false, false, true));
     let total_turns: usize = items.iter().map(|(_, cnt, _, _)| *cnt).sum();
     let marker = |n: usize, first: &str, last: &str| {
         let read = if !first.is_empty() && !last.is_empty() {
@@ -152,12 +216,12 @@ pub(super) fn fact_bank(
     }
     let mut omitted = 0usize;
     let (mut first_at, mut last_at) = ("", "");
-    for (i, &(f, cnt, _, end_at)) in items.iter().enumerate() {
+    for (i, &(f, cnt, _, start_at)) in items.iter().enumerate() {
         if keep[i] {
             continue;
         }
         omitted += cnt;
-        for at in [f.at(), end_at] {
+        for at in [start_at, f.at()] {
             if at.is_empty() {
                 continue;
             }
