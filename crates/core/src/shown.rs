@@ -1,6 +1,7 @@
 //! An address and a title of the user's browser as an agent sees them, with no sign-in's secrets.
 
 use regex::RegexSet;
+use serde_json::Value;
 use std::sync::LazyLock;
 
 /// The most of one address and of one title, in characters.
@@ -100,7 +101,7 @@ fn cut(s: String, most: usize) -> String {
 }
 
 /// An address as an agent sees it: no name or password, nor a sign-in's secrets.
-pub(super) fn address(url: &str) -> String {
+pub fn address(url: &str) -> String {
     let (page, tail) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
     let page = match page.split_once("://") {
         Some((scheme, rest)) => {
@@ -114,16 +115,32 @@ pub(super) fn address(url: &str) -> String {
 
 /// A page's title as an agent sees it, on one line: a page with none is titled by its address,
 /// which is told apart, and an address in one is as `address` gives it.
-pub(super) fn title(title: &str, url: &str) -> String {
+pub fn title(title: &str, url: &str) -> String {
     let untitled = (title.split_once("://").map_or(title, |(_, rest)| rest))
         .strip_prefix(host(url))
         .is_some_and(|rest| rest.starts_with(['/', '?', '#']));
     if untitled {
         return String::new();
     }
-    let words = title.split_whitespace().map(|w| match w.contains("://") {
+    cut(words(title), TITLE)
+}
+
+/// Words on one line, each address among them as `address` gives it.
+pub fn words(text: &str) -> String {
+    let words = text.split_whitespace().map(|w| match w.contains("://") {
         true => address(w),
         false => w.to_string(),
     });
-    cut(words.collect::<Vec<_>>().join(" "), TITLE)
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// A page's address at `at` and its title, in the app's own record, as an agent sees them.
+pub fn page(record: &mut Value, at: &str) {
+    let Some(url) = record[at].as_str().map(String::from) else {
+        return;
+    };
+    if let Some(t) = record["title"].as_str() {
+        record["title"] = title(t, &url).into();
+    }
+    record[at] = address(&url).into();
 }

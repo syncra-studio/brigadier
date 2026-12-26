@@ -1,7 +1,7 @@
 //! `brigadier browser context` and `keep`: the page the user looks at in one call, and a tab the
 //! agent opened kept open for the user, past its turn's tidy-up (agent-extras.ts).
 
-use super::{HUB, lock, shown};
+use super::{HUB, lock};
 use crate::agent::refuse;
 use brigadier_core as core;
 use serde_json::{Value, json};
@@ -120,7 +120,7 @@ fn context(
     }
     let mut page = focus["browser"].clone();
     if let (Some(title), Some(url)) = (page["title"].as_str(), page["url"].as_str()) {
-        let (title, url) = (shown::title(title, url), shown::address(url));
+        let (title, url) = (core::shown::title(title, url), core::shown::address(url));
         (page["title"], page["url"]) = (title.into(), url.into());
     }
     let head = match page["tabId"].as_str() == Some(tab.as_str()) {

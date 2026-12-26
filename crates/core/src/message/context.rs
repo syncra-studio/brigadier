@@ -3,7 +3,7 @@
 //! ambient UI state the app keeps in `focus.json`. A compaction or a fresh conversation tells it
 //! again.
 
-use crate::{Spec, fold::Fold, write_atomic};
+use crate::{Spec, fold::Fold, shown, write_atomic};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
@@ -33,10 +33,18 @@ pub fn focus(dir: &Path) -> Value {
         .unwrap_or_default()
 }
 
-/// The app's word on what the user sees in this session now, its long texts capped.
+/// The app's word on what the user sees in this session now, its long texts capped and no page's
+/// secrets kept.
 pub fn set(dir: &Path, mut focus: Value) -> io::Result<()> {
     if !focus.is_object() {
         return Err(io::Error::other("focus must be an object"));
+    }
+    shown::page(&mut focus["browser"], "url");
+    if focus["tab"]["kind"] == "browser" {
+        shown::page(&mut focus["tab"], "target");
+    }
+    if let Some(e) = focus["browser"]["error"].as_str() {
+        focus["browser"]["error"] = shown::words(e).into();
     }
     cap(&mut focus["file"]["selectedText"], SELECTION);
     cap(&mut focus["browser"]["error"], CONSOLE);

@@ -264,7 +264,12 @@ fn panel(data: &Path, me: &str, what: &str, behind: bool) -> Option<std::io::Res
 /// `show` alone: this session's tabs, read only, the one in front marked; never another
 /// session's [D23, D31].
 fn tabs(data: &Path, me: &str) -> std::io::Result<Value> {
-    let state = run(data, &["tabs".into(), me.into()])?;
+    let mut state = run(data, &["tabs".into(), me.into()])?;
+    for t in state["tabs"].as_array_mut().into_iter().flatten() {
+        if t["kind"] == "browser" {
+            brigadier_core::shown::page(t, "target");
+        }
+    }
     let active = state["active"].as_str().unwrap_or("");
     let s = |t: &Value, k: &str| t[k].as_str().unwrap_or("").to_string();
     let mut lines: Vec<String> = (state["tabs"].as_array().into_iter().flatten())

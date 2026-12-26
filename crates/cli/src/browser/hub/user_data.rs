@@ -5,13 +5,13 @@
 
 use super::cards::{self, CARDS, Card};
 use super::parse::Words;
-use super::shown::{address, title};
 use super::{HUB, asks, lock, secrets, who};
 use crate::agent::{ago, cap, refuse};
 use crate::browser::profiles::Places;
 use crate::browser::store::Store;
 use crate::schedules::agent::MONTHS;
 use brigadier_core as core;
+use brigadier_core::shown::{address, title};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
