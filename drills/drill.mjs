@@ -79,6 +79,21 @@ const cliAsync = (args, env = {}) => new Promise((res) => {
 })
 
 const status = (ids) => Object.fromEntries(cli(['status', ...ids]).all.map((s) => [s.id, s]))
+// Worker `wid`'s results in its lead's log, each its own { origin, text }. Results ready together go as one message:
+// its origin names the first, a note after it each other, and its text holds a part per worker.
+function resultsOf(items, wid) {
+  const is = (i) => i.kind === 'input' && String(i.origin ?? '').startsWith('result:')
+  return items.flatMap((m, at) => {
+    if (!is(m)) return []
+    const next = items.findIndex((i, n) => n > at && is(i))
+    const notes = items.slice(at + 1, next < 0 ? undefined : next).filter((i) => i.event === 'worker' && i.phase === 'result')
+    const named = [m.origin, ...notes.map((i) => `result:${i.result}`)], origin = named.find((o) => o.split(':')[2] === wid)
+    const lines = (m.text ?? '').split('\n'), heads = named.map((o) => lines.findIndex((l) => l.startsWith('Worker ') && l.includes(` (${o.split(':')[2]})`)))
+    const from = heads[named.indexOf(origin)]
+    // Named and in the text, both: else it's missing.
+    return origin && from >= 0 ? [{ origin, text: lines.slice(from, Math.min(...heads.filter((h) => h > from), lines.length)).join('\n') }] : []
+  })
+}
 const statusAll = () => Object.fromEntries(cli(['status', '--all']).all.map((s) => [s.id, s]))
 
 // Windows' command lines as the matches below expect them: / for \\, no quotes, no .exe.
@@ -4165,7 +4180,7 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   const run = (k) => `brigadier:check+"sh+${dir}/${k}.sh"`
   const briefs = { w1: `${run('w1')} test:0 say:1`, w2: `${run('w2')} test:0 say:1`, w3: `test:1 answer:${dir}/w3.txt`, w4: `${run('w4a')} test:0 ${run('w4b')} say:1`, w5: 'exit:1', w6: `${run('w6')} test:0 say:1`, w7: 'say:1', w8: `${run('w8')} say:1`, w9: 'tool_sleep:7200' }
   const wids = {}
-  const result = (w) => items().find((i) => i.kind === 'input' && String(i.origin ?? '').startsWith('result:') && String(i.origin).split(':')[2] === wids[w])
+  const result = (w) => resultsOf(items(), wids[w])[0]
   const start = async (ws, wait = true) => {
     for (const w of ws) {
       const before = new Set(Object.keys(statusAll()))
@@ -5223,6 +5238,7 @@ async function l2Drill() {
   const turn = async (id, text, ms = 30000) => { const w = text.split(' ')[0]; send(id, text); await waitFor(() => l2Of(id).recv.some((x) => x.b === w), ms, 100); return idle(id, ms) }
   const start = (id, cwd, extra = []) => cli(['start', id, '--backend', 'fake', '--cwd', cwd, ...fakeOpts(), ...extra]).out
   const items = (id) => cli(['read', id]).all
+  const finishedOf = (id, wid) => resultsOf(items(id), wid).filter((i) => i.origin.startsWith('result:finished:'))
   // A lead's workers by the first word of their brief, as their fake read it.
   const workerOf = (word) => { const x = l2Ledger().find((y) => y.kind === 'recv' && y.b === word); return x && fs.readdirSync(`${DATA}/sessions`).find((id) => l2Sids(id).includes(x.a)) }
   const lead = async (id, cwd) => { start(id, cwd); await idle(id); cli(['models', '--session', id, '--fresh'], {}, 180000) }
@@ -5300,7 +5316,7 @@ async function l2Drill() {
     }
     r.t19_starts = starts
     // F23: the Checks line a lead gets.
-    const checksOf = (wid) => items('k1').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${wid}`))?.text?.split('\n').find((l) => l.startsWith('Checks:')) ?? null
+    const checksOf = (wid) => finishedOf('k1', wid)[0]?.text.split('\n').find((l) => l.startsWith('Checks:')) ?? null
     // Started by the lead's own `brigadier start`, run here: a brief's `+` would be a space in the lead's directive.
     // Its output ignored: the worker's host holds a pipe of it open.
     const grant = fs.readFileSync(`${DATA}/sessions/k1/grant`, 'utf8').trim().split(' ')[1]
@@ -5499,7 +5515,7 @@ async function l2Drill() {
     fs.writeFileSync(`${dir}/r2.md`, 'Checks: none\nFindings: 0')
     asLead('q1', `brigadier:help>/dev/null;sh+${dir}/job.sh write:${other}/lib.js reviewed:${dir}/r1.md`)
     asLead('q2', `brigadier:help>/dev/null;sh+${dir}/job.sh reviewed:${dir}/r2.md`)
-    const resultOf = (w) => items('v1').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    const resultOf = (w) => finishedOf('v1', w)[0]?.text ?? null
     await waitFor(() => ['q1w', 'q2w'].every((n) => workerOf(n) && resultOf(workerOf(n))), 120000, 500)
     const [w1, w2] = [workerOf('q1w'), workerOf('q2w')]
     // What the author was sent: its fix turn's message, as its fake read it.
@@ -5547,7 +5563,7 @@ async function l2Drill() {
     await waitFor(() => !fs.existsSync(`${dir}/r4.md`), 60000, 300)
     await sleep(1000)
     fs.writeFileSync(`${dir}/r4.md`, 'Checks: none\nFindings: 0')
-    const results = (w) => items('v1').filter((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`)).map((i) => i.text ?? '')
+    const results = (w) => finishedOf('v1', w).map((i) => i.text)
     await waitFor(() => results(w3).length, 120000, 500)
     await sleep(3000)
     const reviewersOf = (w) => fs.readdirSync(`${DATA}/sessions`).filter((id) => { try { return JSON.parse(fs.readFileSync(`${DATA}/sessions/${id}/worker.json`, 'utf8')).review?.of === w } catch { return false } })
@@ -5625,9 +5641,9 @@ async function l2Drill() {
     fs.writeFileSync(`${dir}/wake.sh`, `printf '{"name":"wake"}\\n' > package.json && git add . && git commit -qm wake\n`)
     fs.writeFileSync(`${dir}/r8.md`, 'Checks: none\nFindings: 0')
     asLead('q8', `brigadier:help>/dev/null;sh+${dir}/wake.sh reviewed:${dir}/r8.md bgagent:3 fail`)
-    await waitFor(() => workerOf('q8w') && ended(workerOf('q8w')).length && items('v1').some((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${workerOf('q8w')}`)), 90000, 500)
+    await waitFor(() => workerOf('q8w') && ended(workerOf('q8w')).length && finishedOf('v1', workerOf('q8w')).length, 90000, 500)
     await sleep(4000)
-    const w8 = workerOf('q8w'), all8 = items('v1').filter((i) => i.kind === 'input' && new RegExp(`^result:[a-z]+:${w8}`).test(i.origin ?? ''))
+    const w8 = workerOf('q8w'), all8 = resultsOf(items('v1'), w8)
     r.reviews.wake = { results: all8.map((i) => i.origin + ' | ' + (i.text ?? '').split('\n').filter((l) => /Worker|Review/.test(l)).join(' | ')), reviewers: reviewersOf(w8 ?? '').length }
     checks.d76_late_finish_reviewed = r.reviews.wake.reviewers === 1 && all8.filter((i) => /Reviewed by/.test(i.text ?? '')).length === 1
     // the author answers in its fix turn, then says more in a wake of it: its answer still counts.
@@ -5673,7 +5689,7 @@ async function l2Drill() {
     asLead('o1', `brigadier:check+"sh+${dir}/long.sh" reviewed:${dir}/bad.md answer:${dir}/words.md`)
     asLead('o2', `brigadier:check+"sh+${dir}/one.sh" say:1`)
     asLead('o3', 'say:1')
-    const resultOf = (w) => items('o5').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    const resultOf = (w) => finishedOf('o5', w)[0]?.text ?? null
     await waitFor(() => ['o1w', 'o2w', 'o3w'].every((n) => workerOf(n) && resultOf(workerOf(n))), 180000, 500)
     const [t1, t2, t3] = ['o1w', 'o2w', 'o3w'].map((n) => resultOf(workerOf(n)) ?? '')
     const at = (t, re) => t.split('\n').findIndex((l) => re.test(l))
@@ -5802,7 +5818,7 @@ async function l2Drill() {
     for (const [k, s] of Object.entries(scripts)) fs.writeFileSync(`${dir}/${k}.sh`, `set -e\n${s}\n`)
     const env = (lead) => ({ ...process.env, CARGO_TARGET_DIR: '', BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${lead}`, BRIGADIER_GRANT: leads[lead].grant })
     const args = (n, run) => ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w brigadier:check+"sh+${dir}/${run.replaceAll(' ', '+')}" say:1`]
-    const resultOf = (lead, w) => items(lead).find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    const resultOf = (lead, w) => finishedOf(lead, w)[0]?.text ?? null
     const wt = (w) => wtPath(w)
     const ino = (w) => { try { return fs.statSync(wt(w)).ino } catch { return null } }
     const firstStep = (n) => l2Ledger().find((x) => x.kind === 'recv' && x.b === `${n}w`)?.ts
