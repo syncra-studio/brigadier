@@ -5,10 +5,12 @@
 //! workboard). `BRIGADIER_LEGACY_NOTE=1` restores the old summary-based note for drills.
 
 mod blocks;
+mod fact;
 mod live;
 mod rules;
 
-use self::blocks::{Fact, LONG_FACT, REPLY, TurnBlock, blocks};
+use self::blocks::{TurnBlock, blocks};
+use self::fact::{Fact, LONG_FACT, REPLY};
 use self::live::live;
 pub(super) use self::live::todo;
 use self::rules::{rules, user_range};
@@ -70,8 +72,9 @@ pub(super) fn fit_ceiling(
 }
 
 /// Section 2: deterministic depth-1 archive of turns spilled from Section 3. Renders full lines
-/// when they fit, then drops file lists and smoothly water-fills assistant replies before user
-/// prompts so turns shorten gently before any oldest turn is dropped.
+/// (with pre-step reasoning, up to 2,000-char replies, and touched files) when they fit, then
+/// sheds file lists, pre-step reasoning, and water-fills assistant replies before user prompts so
+/// turns shorten gently before any oldest turn is dropped.
 /// `skip`: a turn shown verbatim elsewhere.
 fn fact_bank(
     id: &str,
@@ -88,37 +91,38 @@ fn fact_bank(
     if items.is_empty() {
         return out + "Empty.\n";
     }
-    let render = |q_max: usize, a_max: usize, with_files: bool| -> Vec<String> {
+    let render = |q_max: usize, a_max: usize, r: bool, files: bool| -> Vec<String> {
         items
             .iter()
-            .map(|f| f.render(id, q_max, a_max, with_files))
+            .map(|f| f.render(id, q_max, a_max, r, files))
             .collect()
     };
-    let size = |q_max: usize, a_max: usize, with_files: bool| -> usize {
+    let size = |q_max: usize, a_max: usize, r: bool, files: bool| -> usize {
         items
             .iter()
-            .map(|f| f.render(id, q_max, a_max, with_files).len())
+            .map(|f| f.render(id, q_max, a_max, r, files).len())
             .sum()
     };
-    for &(q_max, a_max, with_files) in &[
-        (usize::MAX, usize::MAX, true),
-        (usize::MAX, usize::MAX, false),
+    for &(q_max, a_max, r, files) in &[
+        (usize::MAX, usize::MAX, true, true),
+        (usize::MAX, usize::MAX, true, false),
+        (usize::MAX, usize::MAX, false, false),
     ] {
-        let lines = render(q_max, a_max, with_files);
+        let lines = render(q_max, a_max, r, files);
         if lines.iter().map(String::len).sum::<usize>() <= cap {
             return out + &lines.concat();
         }
     }
-    if let Some(a) = fit_ceiling(A_FLOOR, REPLY, cap, |a| size(usize::MAX, a, false)) {
-        return out + &render(usize::MAX, a, false).concat();
+    if let Some(a) = fit_ceiling(A_FLOOR, REPLY, cap, |a| size(usize::MAX, a, false, false)) {
+        return out + &render(usize::MAX, a, false, false).concat();
     }
-    if let Some(q) = fit_ceiling(Q_FLOOR, LONG_FACT, cap, |q| size(q, A_FLOOR, false)) {
-        return out + &render(q, A_FLOOR, false).concat();
+    if let Some(q) = fit_ceiling(Q_FLOOR, LONG_FACT, cap, |q| size(q, A_FLOOR, false, false)) {
+        return out + &render(q, A_FLOOR, false, false).concat();
     }
-    if let Some(a) = fit_ceiling(A_MIN, A_FLOOR, cap, |a| size(Q_FLOOR, a, false)) {
-        return out + &render(Q_FLOOR, a, false).concat();
+    if let Some(a) = fit_ceiling(A_MIN, A_FLOOR, cap, |a| size(Q_FLOOR, a, false, false)) {
+        return out + &render(Q_FLOOR, a, false, false).concat();
     }
-    let rendered = render(Q_FLOOR, A_MIN, false);
+    let rendered = render(Q_FLOOR, A_MIN, false, false);
     let marker = |n: usize| format!("({n} older turns omitted: `{range}`)\n");
     let mut left = cap.saturating_sub(marker(rendered.len()).len());
     let mut kept: Vec<&str> = rendered
@@ -291,20 +295,35 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
 /// proportion to their caps, then live state, and standing rules last of all down to their floor;
 /// none only when even the floors don't fit.
 fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
-    for _ in 0..32 {
+    let (mut prev, mut step) = (usize::MAX, 1usize);
+    loop {
         let out = draw(caps);
         let used = super::estimate::tokens(&out);
         if used <= room {
             return Some(out);
         }
+        // When spilling turns from history into the bank barely drops tokens (e.g. short non-Latin
+        // turns), widen the step so fitting converges without stalling.
+        step = if used + 64 >= prev {
+            (step * 2).min(16)
+        } else {
+            1
+        };
+        prev = used;
         // A cap above what its section holds frees nothing: each gives way from what it drew. The
-        // fact bank keeps its cap while history can still spill turns into it.
+        // fact bank keeps room only for what it holds plus what history can still spill into it.
         let drawn = lens(&out);
         let shown: Caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
         let spills = shown[2] > FLOORS[2];
-        caps = std::array::from_fn(|i| if i == 1 && spills { caps[i] } else { shown[i] });
+        caps = std::array::from_fn(|i| {
+            if i == 1 && spills {
+                caps[i].min(shown[1] + shown[2])
+            } else {
+                shown[i]
+            }
+        });
         // About three characters a token, and a margin so it settles in a few passes.
-        let over = (used - room) * 3 + 256;
+        let over = ((used - room) * 3 + 256).saturating_mul(step);
         let spare: [usize; 4] = std::array::from_fn(|i| shown[i].saturating_sub(FLOORS[i]));
         let group = [&[1usize, 2][..], &[3][..], &[0][..]]
             .into_iter()
@@ -314,7 +333,6 @@ fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<Str
             caps[i] -= (over * spare[i]).div_ceil(all).min(spare[i]);
         }
     }
-    None
 }
 
 /// Each numbered section's length in `out`, by its `=== n.` header.

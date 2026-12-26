@@ -7,8 +7,28 @@ use super::super::{Past, note, records};
 use super::blocks::{clip, words};
 use crate::Spec;
 
-/// Minimum body length (in characters) Section 1 water-fills pinned rules down to before dropping.
+/// Minimum body length (in characters) Section 1 water-fills pinned rules down to before dropping,
+/// and how many newest rules/answers stay whole while older lines shrink.
 const PIN_FLOOR: usize = 72;
+const RECENT_WHOLE: usize = 4;
+const ASKED_MAX: usize = 600;
+const PIN_MAX: usize = 1_000;
+
+struct Pin {
+    prefix: String,
+    asked: String,
+    body: String,
+}
+
+impl Pin {
+    fn render(&self, q_max: usize, b_max: usize) -> String {
+        let asked = match (self.asked.is_empty(), q_max) {
+            (true, _) | (_, 0) => String::new(),
+            (false, q) => format!(" ({})", head(&self.asked, q)),
+        };
+        format!("{}{asked} {}\n", self.prefix, head(&self.body, b_max))
+    }
+}
 
 pub(super) fn user_range(id: &str, p: &Past) -> String {
     match (p.entries.first(), p.entries.last()) {
@@ -17,43 +37,29 @@ pub(super) fn user_range(id: &str, p: &Past) -> String {
     }
 }
 
-/// Whether `only` in `words` expresses a standing constraint (e.g. "only commit to branch X",
-/// "use only pnpm") rather than a one-shot reply format ("reply with only the count") or a
-/// descriptive quantifier ("the only", "not only", "only 3 failed").
+/// Pins `only` by default and skips only known non-rule idioms: quantifiers ("the only", "not
+/// only", "if only", "only 3 failed") and one-shot reply/context formats ("reply with only ...",
+/// "from memory only", "for context only").
 fn only_rule(words: &[&str]) -> bool {
-    const BEFORE: &[&str] = &[
-        "should", "can", "may", "shall", "use", "uses", "using", "keep", "keeps", "allow",
-        "allows", "accept", "accepts", "permit", "permits", "install", "commit", "push", "merge",
-        "deploy", "edit", "touch", "change", "modify", "target", "support", "supports", "run",
-        "build", "test", "ship", "publish", "release", "stick", "work", "write",
-    ];
-    const AFTER: &[&str] = &[
-        "commit", "use", "uses", "edit", "touch", "change", "modify", "push", "merge", "deploy",
-        "run", "write", "update", "install", "build", "test", "allow", "accept", "permit", "keep",
-        "target", "delete", "remove", "create", "add", "call", "import", "send", "apply", "patch",
-        "check", "format", "lint", "publish", "release", "ship", "work", "operate", "connect",
-        "bind", "listen", "serve", "store", "save", "load", "fetch", "pull", "checkout", "rebase",
-        "squash", "tag",
-    ];
-    const NON_DIRECTIVE_PREV: &[&str] = &[
-        "i", "it", "this", "that", "they", "he", "she", "not", "the", "if", "is", "was", "were",
-        "has", "had", "have", "a", "an", "my",
-    ];
     for (i, &w) in words.iter().enumerate() {
         if w != "only" {
             continue;
         }
-        let prev = i.checked_sub(1).map(|j| words[j]);
-        let next = words.get(i + 1).copied();
-        if matches!(prev, Some("not" | "the" | "if")) {
-            continue;
-        }
-        if prev.is_some_and(|p| BEFORE.contains(&p)) {
-            return true;
-        }
-        if next.is_some_and(|n| AFTER.contains(&n))
-            && !prev.is_some_and(|p| NON_DIRECTIVE_PREV.contains(&p))
-        {
+        let p2 = i.checked_sub(2).map(|j| words[j]);
+        let p1 = i.checked_sub(1).map(|j| words[j]);
+        let n1 = words.get(i + 1).copied();
+        let quantifier = matches!(p1, Some("the" | "not" | "if"))
+            || (n1.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+                && !matches!(p1, Some("use" | "keep" | "allow" | "run" | "max")));
+        let reply_fmt = (matches!(p2, Some("reply" | "respond" | "answer")) && p1 == Some("with"))
+            || (matches!(p1, Some("reply" | "respond")) && n1 == Some("with"))
+            || (p2 == Some("from") && p1 == Some("memory"))
+            || (p2 == Some("for")
+                && matches!(
+                    p1,
+                    Some("context" | "reference" | "info" | "information" | "now")
+                ));
+        if !quantifier && !reply_fmt {
             return true;
         }
     }
@@ -77,7 +83,9 @@ fn ruling(text: &str) -> bool {
     {
         return true;
     }
-    let words: Vec<&str> = (t.split(|c: char| !c.is_alphanumeric() && c != '\''))
+    // Keep interior hyphens so compounds like "read-only" don't count as the word "only".
+    let words: Vec<&str> = (t.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '-'))
+        .map(|w| w.trim_matches('-'))
         .filter(|w| !w.is_empty())
         .collect();
     let single = "always never nevermind don't dont must stop instead correction actually renamed override ignore forget anymore forbid forbidden prohibit disallow strictly exclusively";
@@ -97,13 +105,16 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     let id = spec.id.as_str();
     let mut users = p.entries.iter().filter(|e| e.from == "user");
     let first = users.next();
-    let mut pinned: Vec<(_, String, String)> = (users.filter(|e| ruling(&e.text)))
+    let mut pinned: Vec<(_, Pin)> = (users.filter(|e| ruling(&e.text)))
         .map(|e| {
-            let said = clip(id, e, &words(&spec.dir, e), 1_000).replace('\n', " ");
+            let said = clip(id, e, &words(&spec.dir, e), PIN_MAX).replace('\n', " ");
             (
                 records::key(&e.at),
-                format!("- [{id}#{} user] ", e.at),
-                said,
+                Pin {
+                    prefix: format!("- [{id}#{} user]", e.at),
+                    asked: String::new(),
+                    body: said,
+                },
             )
         })
         .collect();
@@ -117,15 +128,24 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
             .get(at)
             .map(|a| a.split_whitespace().collect::<Vec<_>>())
         {
-            Some(a) if !a.is_empty() => format!(" ({})", head(&a.join(" "), 600)),
+            Some(a) if !a.is_empty() => head(&a.join(" "), ASKED_MAX),
             _ => String::new(),
         };
-        let body = head(text.trim(), 1_000);
-        pinned.push((*ord, format!("- [{id}#{at} answer{who}]{asked} "), body));
+        pinned.push((
+            *ord,
+            Pin {
+                prefix: format!("- [{id}#{at} answer{who}]"),
+                asked,
+                body: head(text.trim(), PIN_MAX),
+            },
+        ));
     }
-    pinned.sort_by_key(|(ord, _, _)| *ord);
-    let pinned: Vec<(String, String)> = pinned.into_iter().map(|(_, p, b)| (p, b)).collect();
-    let pinned_full: usize = pinned.iter().map(|(p, b)| p.len() + b.len() + 1).sum();
+    pinned.sort_by_key(|(ord, _)| *ord);
+    let pinned: Vec<Pin> = pinned.into_iter().map(|(_, pin)| pin).collect();
+    let pinned_full: usize = pinned
+        .iter()
+        .map(|pin| pin.render(ASKED_MAX, PIN_MAX).len())
+        .sum();
     // Rulings and card answers keep at least half of Section 1 so kept lines never crowd them out.
     let room = pinned_full.min(cap / 2);
     let base = cap.saturating_sub(room);
@@ -183,57 +203,67 @@ pub(super) fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
     out
 }
 
-fn fmt_pin(prefix: &str, body: &str, max: usize) -> String {
-    if body.chars().count() <= max {
-        format!("{prefix}{body}\n")
-    } else {
-        format!("{prefix}{}\n", head(body, max))
-    }
-}
-
-/// Renders `pinned` within `left` bytes: full verbatim when it fits, else smoothly water-fills the
-/// body ceiling down to `PIN_FLOOR` so every rule stays present before any is dropped. On extreme
-/// overflow, preserves both the oldest standing rules and the newest corrections/answers, omitting
-/// only the middle.
-fn put_pinned(out: &mut String, pinned: &[(String, String)], left: usize, id: &str, p: &Past) {
+/// Renders `pinned` within `left` bytes: full verbatim when it fits, then trims card questions
+/// before touching any answer or rule body, then keeps the newest few rules/answers whole while
+/// water-filling older bodies down to `PIN_FLOOR`. On extreme overflow, preserves both the oldest
+/// standing rules and the newest rules/answers (whole when they fit), omitting only the middle.
+fn put_pinned(out: &mut String, pinned: &[Pin], left: usize, id: &str, p: &Past) {
     if pinned.is_empty() {
         return;
     }
-    let render = |max: usize| -> Vec<String> {
+    let split = pinned.len().saturating_sub(RECENT_WHOLE);
+    let render_all = |q_max: usize, old_b: usize, new_b: usize| -> Vec<String> {
         pinned
             .iter()
-            .map(|(pre, body)| fmt_pin(pre, body, max))
+            .enumerate()
+            .map(|(i, pin)| pin.render(q_max, if i < split { old_b } else { new_b }))
             .collect()
     };
-    let size = |max: usize| -> usize {
+    let size_all = |q_max: usize, old_b: usize, new_b: usize| -> usize {
         pinned
             .iter()
-            .map(|(pre, body)| fmt_pin(pre, body, max).len())
+            .enumerate()
+            .map(|(i, pin)| {
+                pin.render(q_max, if i < split { old_b } else { new_b })
+                    .len()
+            })
             .sum()
     };
-    if size(1_000) <= left {
-        for l in render(1_000) {
+    if size_all(ASKED_MAX, PIN_MAX, PIN_MAX) <= left {
+        for l in render_all(ASKED_MAX, PIN_MAX, PIN_MAX) {
             *out += &l;
         }
         return;
     }
-    if let Some(max) = super::fit_ceiling(PIN_FLOOR, 1_000, left, size) {
-        for l in render(max) {
+    if let Some(q) = super::fit_ceiling(0, ASKED_MAX, left, |q| size_all(q, PIN_MAX, PIN_MAX)) {
+        for l in render_all(q, PIN_MAX, PIN_MAX) {
             *out += &l;
         }
         return;
     }
-    let rendered = render(PIN_FLOOR);
+    if let Some(b) = super::fit_ceiling(PIN_FLOOR, PIN_MAX, left, |b| size_all(0, b, PIN_MAX)) {
+        for l in render_all(0, b, PIN_MAX) {
+            *out += &l;
+        }
+        return;
+    }
+    if let Some(b) = super::fit_ceiling(PIN_FLOOR, PIN_MAX, left, |b| size_all(0, b, b)) {
+        for l in render_all(0, b, b) {
+            *out += &l;
+        }
+        return;
+    }
+    let compact = render_all(0, PIN_FLOOR, PIN_FLOOR);
     let marker = |n: usize| {
         format!(
             "({n} middle pinned lines omitted: `{}` reads every user word)\n",
             user_range(id, p)
         )
     };
-    let avail = left.saturating_sub(marker(rendered.len()).len());
+    let avail = left.saturating_sub(marker(compact.len()).len());
     let mut head_n = 0;
     let mut head_used = 0;
-    for l in &rendered {
+    for l in &compact {
         if head_used + l.len() > avail / 2 && head_n > 0 {
             break;
         }
@@ -243,25 +273,30 @@ fn put_pinned(out: &mut String, pinned: &[(String, String)], left: usize, id: &s
         head_used += l.len();
         head_n += 1;
     }
-    let mut tail: Vec<&str> = vec![];
+    let mut tail: Vec<String> = vec![];
     let mut rem = avail.saturating_sub(head_used);
-    for l in rendered[head_n..].iter().rev() {
-        if l.len() > rem {
+    for i in (head_n..pinned.len()).rev() {
+        let whole = (i >= split).then(|| pinned[i].render(0, PIN_MAX));
+        let line = match whole {
+            Some(w) if w.len() <= rem => w,
+            _ => compact[i].clone(),
+        };
+        if line.len() > rem {
             break;
         }
-        rem -= l.len();
-        tail.push(l.as_str());
+        rem -= line.len();
+        tail.push(line);
     }
     tail.reverse();
-    let dropped = rendered.len() - head_n - tail.len();
-    for l in &rendered[..head_n] {
+    let dropped = pinned.len() - head_n - tail.len();
+    for l in &compact[..head_n] {
         *out += l;
     }
     if dropped > 0 {
         *out += &marker(dropped);
     }
     for l in tail {
-        *out += l;
+        *out += &l;
     }
 }
 
