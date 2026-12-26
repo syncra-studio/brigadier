@@ -3,6 +3,7 @@ import { run, store } from "../onboarding/api";
 import { closeSettings } from "../settings/shell";
 import { openTab } from "../shell/tab-store";
 import { allProfiles, type BrowserProfile, createProfile, deleteProfile, loadProfiles, nextHue, switchProfile } from "./profiles";
+import { searchEnginesImported } from "./search-engines";
 import { sitePermissionsImported } from "./site-permissions";
 
 /*
@@ -13,7 +14,7 @@ import { sitePermissionsImported } from "./site-permissions";
 
 export type ImportState = "ready" | "running" | "needsFullDiskAccess" | "needsKeychainAccess" | "noKeychainKey" | "unavailable";
 export type ImportFailure = "running" | "needsFullDiskAccess" | "needsKeychainAccess" | "noKeychainKey" | "gone" | "readFailed" | "cancelled";
-export type ImportKind = "cookies" | "siteData" | "history" | "bookmarks" | "tabs" | "permissions" | "passwords" | "addresses" | "cards";
+export type ImportKind = "cookies" | "siteData" | "history" | "bookmarks" | "tabs" | "permissions" | "searchEngines" | "passwords" | "addresses" | "cards";
 /** What one kind of data came to: found = added + already + every `left`. A kind the user left out isn't listed. */
 export type ImportedKind = {
   kind: ImportKind;
@@ -70,6 +71,7 @@ type ImportOptions = {
   includeBookmarks?: boolean;
   includeTabs?: boolean;
   includePermissions?: boolean;
+  includeSearchEngines?: boolean;
   includePasswords?: boolean;
   includeAddresses?: boolean;
   includeCards?: boolean;
@@ -273,6 +275,10 @@ export async function importProfile(
     if (options.includePermissions !== false && !stopped()) {
       kinds.push(await place("permissions"));
       void sitePermissionsImported(target);
+    }
+    if (options.includeSearchEngines !== false && !stopped()) {
+      kinds.push(await place("searchEngines"));
+      void searchEnginesImported(target);
     }
     if (signIns && !stopped()) {
       let error = read.error ?? null;

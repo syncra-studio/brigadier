@@ -178,7 +178,8 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
     // A scroll is the page's own wheel under its middle, as a person's: it reaches the list there, not only the window.
     if (op.kind === "hover") return await agent({ call: "hover", guest, ...at, look: point });
     show(id, op, null, point);
-    return agent({ call: "scroll", guest, ...at, look: point, [(answer as { sideways?: unknown }).sideways ? "deltaX" : "deltaY"]: scrolled });
+    const done = await agent({ call: "scroll", guest, ...at, look: point, [(answer as { sideways?: unknown }).sideways ? "deltaX" : "deltaY"]: scrolled });
+    return { ...(done as Answer | null), look: { x: point.x, y: point.y } };
   }
   if (op.kind !== "click" && op.kind !== "type") return show(id, op, await script(guest, op));
   const answer = await ready(id, op, wait, refused);

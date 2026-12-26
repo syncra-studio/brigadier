@@ -2,7 +2,7 @@
 //! the others, and says what it came to. Passwords go straight to Brigadier's vault, so they never leave Rust.
 
 use super::super::store::Store;
-use super::super::{history, now, permissions, vault};
+use super::super::{history, now, permissions, search_engines, vault};
 use super::{Record, home, read, refused, secrets};
 use brigadier_browser_data::{
     self as reader, Error, Family, LeftOut, OpenTab, Profile, Readout, SecretError, SiteDevice,
@@ -137,6 +137,10 @@ pub(super) fn place(
         "permissions" => or_reason(reader::read_permissions(from, now() / 1000)).and_then(|read| {
             let folder = data.join("browser").join(profile);
             bring(read, |items| import_permissions(&folder, items)).map_err(failed)
+        }),
+        "searchEngines" => or_reason(reader::read_search_engines(from)).and_then(|read| {
+            let folder = data.join("browser").join(profile);
+            bring(read, |items| search_engines::import(&folder, items)).map_err(failed)
         }),
         "passwords" => passwords(key, from).and_then(|read| {
             let logins = Readout {

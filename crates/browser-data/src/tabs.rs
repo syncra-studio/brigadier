@@ -6,6 +6,8 @@ mod chromium;
 mod firefox;
 mod safari;
 
+pub(crate) use firefox::read_mozlz4;
+
 use crate::{Error, Family, OpenTab, Profile, Readout, is_web, webkit};
 
 pub(crate) fn read(profile: &Profile) -> Result<Readout<OpenTab>, Error> {

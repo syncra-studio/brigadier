@@ -228,6 +228,7 @@ export const BROWSER_ROWS = {
   agentBrowser: { label: "Agents browse in", description: "Where agents open, check and screenshot pages. Brigadier's browser leaves your own browsers alone", section: "General" },
   data: { label: "Browsing data", description: "Clear the built-in browser's cookies, site data and cache", section: "General" },
   agentTabCleanup: { label: "Clean up agent-opened tabs", description: "Close idle tabs opened by agents after a delay, sooner once a worker finishes; dragging a tab out keeps it", section: "General" },
+  searchEngine: { label: "Search engine", description: "What the address bar searches with. A shortcut and a space first, such as @bing, searches with that one instead" },
   profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new chats start on" },
   sitePermissions: { label: "Site permissions", description: "Sites you let use your camera, microphone or location, and sites you didn't" },
 } as const;

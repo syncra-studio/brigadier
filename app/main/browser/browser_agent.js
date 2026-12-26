@@ -405,9 +405,9 @@
     return whole.slice(url.origin.length);
   };
 
-  /** The line of what shows at the middle of the screen, and whether what holds that is scrolled. */
+  /** The line of what shows at the middle of the screen, or of the panel just scrolled, and whether what holds that is scrolled. */
   const onScreen = (nodes) => {
-    const [x, y] = [innerWidth / 2, innerHeight / 2];
+    const { x, y } = op.look ?? { x: innerWidth / 2, y: innerHeight / 2 };
     const off = (from, to, middle) => Math.max(from - middle, middle - to, 0);
     let [at, least, scrolled] = [0, Infinity, false];
     for (let up = deepest(x, y); up; up = around(up)) {

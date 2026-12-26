@@ -5,7 +5,8 @@ import { Popover, PopoverContent } from "../components/popover";
 import { Chat, Globe, Link, Search } from "../icons";
 import { run } from "../onboarding/api";
 import { useTabs } from "../shell/tab-store";
-import { browserAddress, shownAddress, webAddress } from "./address";
+import type { SearchEngines } from "../../../shared/browser";
+import { browserAddress, searchOf, shownAddress } from "./address";
 import { browserPage } from "./pages";
 import { SiteIcon } from "./site-icon";
 
@@ -15,7 +16,7 @@ import { SiteIcon } from "./site-icon";
  * that have every word typed, and asking the chat.
  */
 export type Suggestion =
-  | { kind: "go"; url: string; search: boolean; text: string; icon?: string }
+  | { kind: "go"; url: string; /** The name of the engine it searches with. */ search?: string; text: string; icon?: string }
   | { kind: "tab"; id: string; url: string; title: string; icon?: string }
   | { kind: "pin" | "bookmark" | "history"; url: string; title: string; folder?: string; icon?: string }
   | { kind: "ask"; text: string };
@@ -47,11 +48,12 @@ function completionOf(typed: string, sites: readonly string[], rows: readonly { 
   return url ? { rest: bare(url).slice(start.length), url } : null;
 }
 
-/** The rows for `text`, the completed site or page first: it is what Enter opens. */
-function addressSuggestions(text: string, completion: Completion | null, tabs: readonly OpenTab[], stored: StoredSuggestions, ask: boolean): Suggestion[] {
-  const to = browserAddress(text);
+/** The rows for what is typed, the completed site or page first: it is what Enter opens. */
+function addressSuggestions(typed: string, completion: Completion | null, tabs: readonly OpenTab[], stored: StoredSuggestions, ask: boolean, engines: SearchEngines): Suggestion[] {
+  const to = browserAddress(typed, engines);
   if (!to) return [];
-  const search = webAddress(text) === null;
+  const text = typed.trim();
+  const search = searchOf(typed, engines);
   const words = text.replace(START, "").toLowerCase().split(/\s+/);
   const kept = [...stored.pins, ...stored.bookmarks, ...stored.history];
   const found: Suggestion[] = [];
@@ -59,10 +61,10 @@ function addressSuggestions(text: string, completion: Completion | null, tabs: r
   if (completion) {
     const at = bare(completion.url);
     const site = shownAddress(completion.url, false);
-    found.push({ kind: "go", url: completion.url, search: false, text: at, icon: kept.find((each) => each.icon && shownAddress(each.url, false) === site)?.icon });
+    found.push({ kind: "go", url: completion.url, text: at, icon: kept.find((each) => each.icon && shownAddress(each.url, false) === site)?.icon });
     seen.add(at);
   }
-  if (!completion || completion.rest) found.push({ kind: "go", url: to, search, text });
+  if (!completion || completion.rest) found.push({ kind: "go", url: to, search: search?.engine.name, text: search?.text ?? text });
   const matches: Suggestion[] = [];
   const add = (kind: "tab" | "pin" | "bookmark" | "history", entries: readonly (StoredEntry & { id?: string })[]) => {
     let left = MOST[kind];
@@ -80,7 +82,7 @@ function addressSuggestions(text: string, completion: Completion | null, tabs: r
   add("pin", stored.pins);
   add("bookmark", stored.bookmarks);
   add("history", stored.history);
-  return [...found, ...matches.slice(0, MATCHES), ...(ask && search ? [{ kind: "ask" as const, text }] : [])];
+  return [...found, ...matches.slice(0, MATCHES), ...(ask && search && !search.shortcut ? [{ kind: "ask" as const, text }] : [])];
 }
 
 /** The row `step` (1 down, -1 up) from row `at` of `count`; -1 is the field itself. */
@@ -98,9 +100,9 @@ const entries = (value: unknown) => (Array.isArray(value) ? (value as StoredEntr
 /**
  * What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing), and what it completes
  * it to while `completing`; with `recents`, the recent sites while nothing is typed, as the browsers' own field does on
- * a new tab. `ask` offers the chat. Peek's page is no tab, so it gives its own `profile`, null until it is known.
+ * a new tab. `ask` offers the chat; `engines` are the tab's. Peek's page is no tab, so it gives its own `profile`, null until it is known.
  */
-export function useAddressSuggestions({ owner, self, typed, focused, completing, recents, ask, profile }: {
+export function useAddressSuggestions({ owner, self, typed, focused, completing, recents, ask, engines, profile }: {
   owner: string;
   self: string;
   typed: string | null;
@@ -108,6 +110,7 @@ export function useAddressSuggestions({ owner, self, typed, focused, completing,
   completing: boolean;
   recents: boolean;
   ask: boolean;
+  engines: SearchEngines;
   profile?: string | null;
 }): { rows: Suggestion[]; completion: Completion | null } {
   const { tabs: all } = useTabs(owner);
@@ -159,12 +162,12 @@ export function useAddressSuggestions({ owner, self, typed, focused, completing,
   const near = completionOf(typed ?? "", sites, [...tabs, ...known.pins, ...known.bookmarks, ...known.history]);
   // Typed whole, a known site opens as it is kept, so one with only http does; with its scheme typed, as typed.
   const completion = near && (near.rest ? completing : !/^https?:/i.test(query)) ? near : null;
-  return { rows: addressSuggestions(query, completion, tabs, known, ask), completion };
+  return { rows: addressSuggestions(typed ?? "", completion, tabs, known, ask, engines), completion };
 }
 
 const label = (row: Suggestion) => {
   if (row.kind === "ask") return `Ask in the chat “${row.text}”`;
-  if (row.kind === "go") return row.search ? `Search the web for “${row.text}”` : row.text;
+  if (row.kind === "go") return row.search ? `Search ${row.search}${row.text && ` for “${row.text}”`}` : row.text;
   return row.title || bare(row.url);
 };
 

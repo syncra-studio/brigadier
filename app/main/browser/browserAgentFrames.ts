@@ -209,7 +209,8 @@ async function readAll(guest: WebContents, frames: Frame[], { target, ...op }: O
   if (!first) return { error: `There is no ${target} on the page now: read it again for its controls' refs.` };
   const mark = randomUUID();
   const readOf = async (frame: Frame): Promise<Answer> => {
-    const asked = { ...op, mark, ...(frame === first ? { target } : {}) };
+    // Where to look is a point of the tab's page, not of a frame's.
+    const asked = { ...op, mark, ...(frame === first ? { target } : {}), ...(frame.parent ? { look: undefined } : {}) };
     const answer = await (frame.parent ? soon(handledSoon(guest, frame).then((handled) => runIn(guest, frame, { ...asked, handled })), 2 * FRAME_WAIT_MS) : onPage(asked)) as Answer;
     if (typeof answer?.text !== "string") return answer;
     const inside = await Promise.all(frames.filter((each) => each.parent === frame).map(async (each) => {

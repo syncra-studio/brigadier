@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import type { ImportKind, ImportProgress, ListedSource } from "../browser/imports";
 import { CheckboxRow } from "../components/checkbox-row";
-import { Globe, Key, Link } from "../icons";
+import { Globe, Key, Link, Search } from "../icons";
 import { Camera, CreditCard, MapPin } from "../icons/browser";
 import { History } from "../icons/note";
 import { Pin } from "../icons/sidebar";
@@ -18,6 +18,7 @@ export const KINDS: Record<ImportKind, { label: string; one: string; many: strin
   bookmarks: { label: "Bookmarks", one: "bookmark", many: "bookmarks", todo: (browser) => `Still in ${browser} if you need them.` },
   tabs: { label: "Open tabs & pins", one: "tab", many: "tabs", todo: (browser) => `Still in ${browser} if you need them.` },
   permissions: { label: "Site permissions", one: "site permission", many: "site permissions", todo: () => "The site asks again here." },
+  searchEngines: { label: "Search engines", one: "search engine", many: "search engines", todo: (browser) => `Still in ${browser} if you need them.` },
   history: { label: "Browsing history", one: "page", many: "pages", todo: (browser) => `Still in ${browser} if you need them.` },
 };
 
@@ -31,9 +32,10 @@ export const PICKS: { kind: Pick; icon: ReactNode }[] = [
   { kind: "bookmarks", icon: <Link className="size-4" /> },
   { kind: "tabs", icon: <Pin className="size-4" /> },
   { kind: "permissions", icon: <Camera className="size-4" /> },
+  { kind: "searchEngines", icon: <Search className="size-4" /> },
   { kind: "history", icon: <History className="size-4" /> },
 ];
-export const ALL: Record<Pick, boolean> = { cookies: true, passwords: true, addresses: true, cards: true, bookmarks: true, tabs: true, permissions: true, history: true };
+export const ALL: Record<Pick, boolean> = { cookies: true, passwords: true, addresses: true, cards: true, bookmarks: true, tabs: true, permissions: true, searchEngines: true, history: true };
 
 /** Its sign-ins, passwords and cards are locked with a key Brigadier can't have. */
 export const keyless = (source: ListedSource) => source.family === "chromium" && (!source.signIns || source.state === "noKeychainKey");
@@ -42,7 +44,7 @@ export const keyless = (source: ListedSource) => source.family === "chromium" &&
 export function offered(source: ListedSource, zip: boolean): Pick[] {
   if (zip) return ["passwords", "cards", "bookmarks", "history"];
   const some = (has: (profile: ListedSource["profiles"][number]) => boolean) => source.profiles.some(has);
-  // Orion and DuckDuckGo keep their tabs and permissions in a form Brigadier doesn't read.
+  // Orion and DuckDuckGo keep their tabs, permissions and search engines in a form Brigadier doesn't read.
   const readable = source.key !== "orion" && source.key !== "duckduckgo";
   const kinds: Record<Pick, boolean> = {
     cookies: !keyless(source) && source.signIns && some((each) => each.hasCookies !== false && each.cookies !== 0),
@@ -52,6 +54,7 @@ export function offered(source: ListedSource, zip: boolean): Pick[] {
     bookmarks: some((each) => each.hasBookmarks === true),
     tabs: readable && some(() => true),
     permissions: readable && some(() => true),
+    searchEngines: readable && some(() => true),
     history: some((each) => each.hasHistory === true),
   };
   return PICKS.map(({ kind }) => kind).filter((kind) => kinds[kind]);
@@ -84,7 +87,7 @@ export function progressLine({ type, done, total, profileName, index = 0, count 
 export const needsAccess = (source: ListedSource, zip: boolean) => !zip && source.state === "needsFullDiskAccess";
 
 /** The order importProfile brings the kinds in. */
-export const STEPS: ImportProgress["type"][] = ["reading", "history", "bookmarks", "tabs", "permissions", "siteData", "cookies", "passwords", "addresses", "cards"];
+export const STEPS: ImportProgress["type"][] = ["reading", "history", "bookmarks", "tabs", "permissions", "searchEngines", "siteData", "cookies", "passwords", "addresses", "cards"];
 
 /** How far along the bar is, over every profile. */
 export function importShare({ type, done = 0, total = 0, index = 0, count = 1 }: ImportProgress): number {

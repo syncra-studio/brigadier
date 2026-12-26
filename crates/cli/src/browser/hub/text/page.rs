@@ -350,7 +350,11 @@ pub(in super::super) fn since(
         return changes(&old, &new);
     };
     let (on, mid) = (told.on.clone(), told.mid);
-    let mut text = changes(&old, &new);
+    // A scroll that only moved what shows is no failed one.
+    let mut text = match scrolled && old == new {
+        true => "The page's text is the same.".into(),
+        false => changes(&old, &new),
+    };
     if text.len() > HALF {
         told.given = on.clone();
         let now = shown(&new, &on, false);
@@ -391,7 +395,7 @@ pub(in super::super) fn since(
         let seen = mid.saturating_sub(2)..(mid + 3).min(new.len());
         let seen: Vec<String> = new[seen].iter().map(|l| around(l, "")).collect();
         text += &format!(
-            "\n\nAt the middle of the screen now, given to you before:\n{}",
+            "\n\nAt the middle of what you scrolled now, given to you before:\n{}",
             seen.join("\n")
         );
     }
