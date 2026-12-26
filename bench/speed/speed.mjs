@@ -43,7 +43,7 @@ export function model() {
       const say = (type, o) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`)
       say('message_start', { message: { id, type: 'message', role: 'assistant', model: q.model, content: [], stop_reason: null, stop_sequence: null, usage } })
       say('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
-      if (mark) asked[mark[2]] ??= { request: at, word: now(), model: q.model, effort: q.output_config?.effort }
+      if (mark) asked[mark[2]] ??= { request: at, word: now(), model: q.model, effort: q.output_config?.effort, turns: new Set(JSON.stringify(q.messages).match(/bench-\w-\w+/g)).size }
       for (const w of text ? [text] : words) { say('content_block_delta', { index: 0, delta: { type: 'text_delta', text: w } }); if (mark && words.length > 1) await sleep(20) }
       say('content_block_stop', { index: 0 })
       say('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: words.length } })
@@ -189,7 +189,7 @@ export const restore = (app) => { mirror(`${KEEP}\\${app}\\home`, homeOf(app)); 
 let ids = 511
 const newId = () => (++ids).toString(8).replace(/./g, (d) => Number(d) + 2) // four digits and never a 1, whose width would move Orca's tabs
 /** Sends one message with Enter in the open composer; gives the CLI's request and the first paint, each in ms. */
-async function say(colour, look = colour !== 'l') {
+async function say(colour, look = colour !== 'l', turn) {
   const id = newId(), was = look && (await eye(`count ${colour}`)).n
   await eye(`text bench-${colour}-${id}`)
   await sleep(300)
@@ -199,6 +199,7 @@ async function say(colour, look = colour !== 'l') {
   for (let i = 0; !asked[id]?.end; i++) { if (i > 800) throw new Error(`no whole request for ${id}`); await sleep(50) }
   const a = asked[id], r = { request_ms: (a.request - sent) / 1e6, paint_ms: paint && (paint - a.word) / 1e6, model: a.model, effort: a.effort }
   if (r.request_ms < 0 || r.paint_ms < 0) throw new Error(`seen before it was sent: ${JSON.stringify(r)}`)
+  if (turn && a.turns !== turn) throw new Error(`${id} was message ${a.turns} of its chat, not ${turn}`) // a click that missed its new chat
   return r
 }
 export async function start(app) {
@@ -277,8 +278,8 @@ async function round(app, shot) {
     await clear(app); await sleep(1000)
     for (let chat = 1; chat <= 5; chat++) {
       if (chat > 1) { await a.fresh(chat); await sleep(3000) }
-      r.first.push(await say('g')); await sleep(1500)
-      r.next.push(await say('r')); await sleep(1500)
+      r.first.push(await say('g', true, 1)); await sleep(1500)
+      r.next.push(await say('r', true, 2)); await sleep(1500)
       if (chat === 1 || chat === 5) { await sleep(10000); r[chat === 1 ? 'one' : 'five'] = told(await load()) }
     }
     const was = (await eye('count p')).n, from = (await a.long()).at
