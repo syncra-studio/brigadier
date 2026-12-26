@@ -196,6 +196,23 @@ pub struct SitePermission {
     pub allow: bool,
 }
 
+/// Where a search goes in a [`SearchEngine`]'s address.
+pub const SEARCH_TERMS: &str = "{searchTerms}";
+
+/// A site the address bar can search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchEngine {
+    pub name: String,
+    /// With one or more [`SEARCH_TERMS`]; empty for one the browser came with and keeps only the name of.
+    pub url: String,
+    /// The words that, typed first, search with it.
+    pub shortcuts: Vec<String>,
+    /// The browser came with it.
+    pub built_in: bool,
+    /// The browser searches with it.
+    pub chosen: bool,
+}
+
 /// One saved website login decrypted from a browser or parsed from an export.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -237,11 +254,12 @@ pub struct Passwords {
 }
 
 /// Browsing data parsed from a Safari `Export Browsing Data to File…` ZIP archive.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SafariArchive {
     pub history: Readout<HistoryEntry>,
     pub bookmarks: Readout<Bookmark>,
     pub logins: Readout<SavedLogin>,
+    pub cards: Readout<crate::SavedCard>,
 }
 
 /// A cookie as a browser stored it, in the shape WebKit needs to set it again.

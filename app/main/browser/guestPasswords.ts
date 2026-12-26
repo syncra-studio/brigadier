@@ -4,6 +4,10 @@
 // Every frame also says whether it has a box a saved login goes in, which is when the address bar shows its key.
 import { ipcRenderer } from "electron";
 
+import type { CardBox } from "./cardBox";
+
+const { brigadierCardBox: cardBox } = globalThis as unknown as { brigadierCardBox: CardBox };
+
 const NAME_HINT = /user|login|email|identifier|account/i;
 const FIELD_WAIT_MS = 200;
 const AFTER_LOAD_MS = 400;
@@ -16,18 +20,22 @@ const shown = (field: HTMLElement) =>
 const wasPassword = new WeakSet<HTMLInputElement>();
 const isPassword = (field: HTMLInputElement) => {
   if (field.type === "password") wasPassword.add(field);
-  return wasPassword.has(field);
+  // A card's security code is often one too, and is never a login to save.
+  return wasPassword.has(field) && !/\bcc-/.test(field.autocomplete) && !cardBox.code.test(cardBox.words(field));
 };
 const visiblePasswords = () => [...document.querySelectorAll<HTMLInputElement>("input")].filter((field) => isPassword(field) && shown(field));
 
 const textLike = (field: HTMLInputElement) => ["text", "email", "tel", ""].includes(field.getAttribute("type")?.toLowerCase() ?? "") && !isPassword(field);
+
+/** Whether a box holds a card's number or code, as one above a checkout's "create a password" does: a bank's customer number is a name. */
+const holdsCard = (box: HTMLInputElement) => /^(\d{3,4}|\d[\d -]{11,})$/.test(box.value) && cardBox.secret(box);
 
 /** The username beside a password box: the box marked as one, else the last text box before it in its form, else the name
  * a two-step page carries over in a hidden box. */
 function usernameBeside(password: HTMLInputElement): string {
   const scope: ParentNode = password.form ?? document;
   const all = [...scope.querySelectorAll<HTMLInputElement>("input")];
-  const boxes = all.filter((box) => textLike(box) && shown(box));
+  const boxes = all.filter((box) => textLike(box) && shown(box) && !holdsCard(box));
   const marked = boxes.find((box) => /\busername\b/.test(box.autocomplete));
   if (marked) return marked.value;
   const before = boxes.filter((box) => box.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING);

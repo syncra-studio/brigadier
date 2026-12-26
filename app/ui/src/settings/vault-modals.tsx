@@ -17,12 +17,17 @@ import { getSettings } from "./api";
 
 export type VaultItem = {
   id: string;
-  kind: "login" | "secret" | "card" | "note";
+  kind: "login" | "secret" | "card" | "address" | "note";
   label: string;
   origin: string;
   site: string;
   username: string;
   hasTotp: boolean;
+  /** An address's or card's fields by web autocomplete name; never a card's security code. */
+  details?: Partial<Record<string, string>>;
+  /** A card's last four digits; none when what's saved isn't a whole number. */
+  last4?: string | null;
+  hasCode?: boolean;
   source: string;
   updatedAtMs: number;
 };

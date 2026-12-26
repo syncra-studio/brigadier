@@ -36,6 +36,7 @@ import { BrowserDeviceBar } from "./device-sizes";
 import { PasskeyPrompt } from "./passkey-prompt";
 import { PrAccessBanner, usePrAccess } from "./pr-access";
 import { SavePrompt } from "./save-prompt";
+import { useSearchEngines } from "./search-engines";
 
 /**
  * A Browser tab: one page, such as the app a worker is running on localhost. The page is a <webview> in the layer
@@ -241,6 +242,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   const optionsButton = useRef<HTMLSpanElement>(null);
   const sessionProfile = useSessionProfile(owner);
   const shelfProfile = isTemporary(id) ? null : (known(tab.profile) ?? (peek ? null : sessionProfile));
+  const engines = useSearchEngines(shelfProfile ?? sessionProfile);
   const canBookmark = made && shelfProfile !== null && /^https?:/i.test(url) && url.length <= URL_MAX;
   // Not open again, nor a page saved again, when the tab or a page to save comes back.
   const shelfGone = !active || (shelf === "bookmark" && !canBookmark);
@@ -359,7 +361,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   }, [loading, id, ready]);
 
   const goTo = (text: string) => {
-    const to = browserAddress(text);
+    const to = browserAddress(text, engines);
     if (!to) return;
     userUsed(id);
     // Reading the page comes next, as in any browser.
@@ -417,7 +419,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
             </>
           }
         >
-          <AddressField owner={owner} tab={tab} url={url} coming={coming} active={active} field={field} open={openField} onGo={goTo} onNewTab={Boolean(onNavigate)} peek={peek} />
+          <AddressField owner={owner} tab={tab} url={url} coming={coming} active={active} field={field} open={openField} engines={engines} onGo={goTo} onNewTab={Boolean(onNavigate)} peek={peek} />
         </PathBar>
         {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
         {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}

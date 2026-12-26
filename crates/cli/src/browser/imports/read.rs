@@ -29,8 +29,12 @@ fn cache_key(browser: &str, profile: &Profile) -> String {
     }
 }
 
-/// Whether the user just refused the browser's key; none when it wasn't asked for.
+/// Whether the user just refused the browser's key; none when it wasn't asked for. Only Chromium's counts:
+/// Firefox's opens nothing but its cards.
 pub(super) fn denied(browser: &str, profile: &Profile) -> Option<bool> {
+    if profile.family != Family::Chromium {
+        return None;
+    }
     let kept = KEYS.lock().unwrap_or_else(|e| e.into_inner());
     let (keys, _) = kept.as_ref()?.get(&cache_key(browser, profile))?;
     Some(matches!(keys, Err(SecretError::Denied)))

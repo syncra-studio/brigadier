@@ -19,7 +19,7 @@ import { Primary } from "./vault-modals";
 const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
 
 /** Left behind with nothing lost, so the kind still reads as whole. */
-const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account", "private", "asks", "temporary", "embedded"]);
+const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account", "private", "asks", "temporary", "embedded", "empty", "inactive"]);
 const harmless = (kind: ImportKind, why: string) => HARMLESS.has(why) || (why === "not_web" && kind !== "passwords");
 /** A whole kind's failure that trying again can't change. */
 const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported", "walled"]);
@@ -58,6 +58,16 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
       return `${some} only passed by on the way to another page. Nothing to do.`;
     case "deleted":
       return `${some} sat in ${browser}'s trash. Nothing to do.`;
+    case "inactive":
+      return `${some} ${browser} found by itself, or you had turned off, stayed behind. Nothing to do.`;
+    case "policy":
+      return `${some} set by your organization stayed in ${browser}.`;
+    case "extension":
+      return `${some} added by an extension stayed in ${browser}.`;
+    case "posts":
+      return `${some} searched in a way Brigadier's address bar can't.`;
+    case "no_address":
+      return `${some} built into ${browser} came without a web address. Pick another in Settings › Browser if you need to.`;
     case "asks":
       return `${some} only said to ask each time, which Brigadier does too. Nothing to do.`;
     case "temporary":
@@ -76,6 +86,10 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
       return `${counted(count, "site", "sites")} you told ${browser} never to save a password for. Nothing to do.`;
     case "no_password":
       return `${counted(count, "entry", "entries")} had no password in it. Nothing to do.`;
+    case "empty":
+      return `${some} had nothing in it but a country. Nothing to do.`;
+    case "server_only":
+      return `${some} kept in full only with your online account, not on this computer. Add it in Settings › Brigadier Vault.`;
     case "no_site":
       return `${some} had no website with it. ${todo(browser)}`;
     case "kept_yours":

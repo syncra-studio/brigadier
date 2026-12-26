@@ -2,7 +2,7 @@
 //! sub-profiles (`subprofile`) for `brigadier browser`. Secrets stay inside Rust and travel only
 //! to Electron's main process on an approved fill; agents receive only opaque ids and receipts.
 
-use super::cards::{CARDS, Card};
+use super::cards::{CARDS, Card, page, page_site};
 use super::parse::Words;
 use super::{HUB, held, lock, owner, tab_of, who};
 use crate::agent::refuse;
@@ -244,20 +244,37 @@ fn fill_credential(
         Ok(None) => return refuse(&format!("No saved credential `{cred_id}`.")),
         Err(e) => return refuse(&format!("Could not open Brigadier's credential store: {e}")),
     };
-    let site = vault::site_of(&item.origin);
-    let agent_name = who(data, me);
+    // An address or a card has no site of its own: it's asked about, and fills, on the page's.
+    let wallet = matches!(item.kind.as_str(), "address" | "card");
     let policy = access(data);
     if policy == "off" {
         return refuse(VAULT_OFF);
     }
-    // Full access fills every item without asking, so a run nobody watches never waits; Auto fills
-    // logins; below that, logins fill with a 30-day site grant and cards and standalone secrets
-    // always ask. "Always ask" asks at every level. One-shot late approval consumes its key.
-    let fill_key = (me.to_string(), tab.clone(), format!("fill\u{1f}{cred_id}"));
-    let one_shot = lock(&HUB.grants).remove(&fill_key).is_some();
+    let (site, on) = if wallet {
+        match page_site(data, me, &tab, &item.kind, here) {
+            Ok(found) => found,
+            Err(e) => return e,
+        }
+    } else {
+        (vault::site_of(&item.origin), Value::Null)
+    };
+    let agent_name = who(data, me);
+    // A payment card asks every time, at every level, and its yes holds on the page it was given on.
+    // Full access fills all else without asking, so a run nobody watches never waits; Auto fills
+    // logins; below that, logins fill with a 30-day site grant and addresses and standalone secrets
+    // ask each time. "Always ask" asks at every level. One-shot late approval consumes its key.
+    let card = item.kind == "card";
+    let fill_key = (
+        me.to_string(),
+        tab.clone(),
+        format!("fill\u{1f}{cred_id}\u{1f}{site}"),
+    );
+    let one_shot =
+        (lock(&HUB.grants).remove(&fill_key)).is_some_and(|yes| !card || page(&yes) == page(&on));
     let grants = policy == "grants" && item.kind == "login";
     let allowed = one_shot
         || (policy == "grants"
+            && !card
             && (level == "full"
                 || (grants && (level == "auto" || vault::has_site_grant(data, &item.id, &site)))));
     if !allowed {
@@ -285,7 +302,7 @@ fn fill_credential(
                 session: me.into(),
                 key: Some(fill_key.clone()),
                 site: (grants && !site.is_empty()).then(|| site.clone()),
-                approved: json!({"credId": item.id, "label": item.label, "site": site}),
+                approved: json!({"credId": item.id, "label": item.label, "site": site, "url": on["url"], "generation": on["generation"]}),
                 question: question.clone(),
                 tab: tab.clone(),
                 waiter: Some(to),
@@ -329,6 +346,13 @@ fn fill_credential(
             }
             return crate::cards::waiting(&question, "call fill again once approved.");
         }
+        if card {
+            match page_site(data, me, &tab, &item.kind, here) {
+                Ok((_, now)) if page(&now) == page(&on) => {}
+                Ok(_) => return refuse("The page changed before the fill was approved."),
+                Err(e) => return e,
+            }
+        }
     }
     let owner_session = owner(data, me);
     let target_ref = w
@@ -336,7 +360,7 @@ fn fill_credential(
         .first()
         .copied()
         .or_else(|| w.values.get("--ref").copied());
-    let op = json!({
+    let mut op = json!({
         "op": "fillSecret",
         "tab": tab,
         "target": target_ref,
@@ -347,6 +371,16 @@ fn fill_credential(
         "submit": w.flags.contains("--submit"),
         "level": level,
     });
+    if wallet {
+        // The form's own boxes and nothing else: a number never goes where a ref points.
+        op["field"] = "form".into();
+        op["value"] = "".into();
+        op["submit"] = false.into();
+        op["values"] = json!(item.details);
+        if item.kind == "card" {
+            op["values"]["cc-number"] = item.secret.as_str().into();
+        }
+    }
     let result = held(&owner_session, me, &agent_name, &op, here);
     if result["result"] == "failed" {
         return refuse(
@@ -359,6 +393,7 @@ fn fill_credential(
         return refuse("The tab is paused by the user; try again once handed back.");
     }
     vault::record_activity(data, &agent_name, &item.id, &item.label, &site, "filled");
+    let field = if wallet { &item.kind } else { field };
     let receipt = format!("Filled `{}` ({field}) privately on {site}.", item.label);
     let mut reply = super::text::reply(data, me, w, &op, result);
     if let Some(t) = reply["text"].as_str() {

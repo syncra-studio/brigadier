@@ -26,11 +26,13 @@ mod permissions;
 mod running;
 mod safari;
 mod safari_zip;
+mod search_engines;
 mod site_icons;
 mod site_storage;
 mod sources;
 mod sqlite;
 mod tabs;
+mod wallet;
 mod webkit;
 
 use std::collections::HashMap;
@@ -49,6 +51,7 @@ pub use safari_zip::{
 };
 pub use site_storage::{SITE_STORAGE_FOLDERS, copy_site_storage};
 pub use sources::{Source, browser_rank, sources, sources_in, sources_layout};
+pub use wallet::{Details, SavedCard, read_addresses, read_cards};
 
 /// Seconds between 1601-01-01 (the Windows/WebKit epoch Chromium uses) and the Unix epoch.
 pub const WEBKIT_EPOCH_OFFSET_SECS: i64 = 11_644_473_600;
@@ -181,6 +184,11 @@ pub fn read_permissions(
     permissions::read(profile, now_unix)
 }
 
+/// Reads a profile's search engines, their shortcuts and the one it searches with.
+pub fn read_search_engines(profile: &Profile) -> Result<Readout<SearchEngine>, Error> {
+    search_engines::read(profile)
+}
+
 /// Reads the icons a profile keeps for the sites `site_of` names, as PNG `data:` URLs of at most 16 KB, by that
 /// name. It names an address's site, or gives `None` where no icon is wanted.
 pub fn read_site_icons(
@@ -222,38 +230,48 @@ pub fn chromium_password(service: &str, account: Option<&str>) -> Result<Vec<u8>
     if service == OFF_LIMITS_KEY {
         return Err(Error::Keychain(KeychainError::NotFound));
     }
-    use security_framework::item::{ItemClass, ItemSearchOptions, SearchResult};
-    use security_framework::passwords;
+    if let Some(account) = account {
+        use security_framework::passwords::get_generic_password;
+        match get_generic_password(service, account).map_err(keychain_error) {
+            Ok(data) => return Ok(data),
+            Err(Error::Keychain(KeychainError::NotFound)) => {}
+            Err(err) => return Err(err),
+        }
+    }
+    keychain_item(|search| _ = search.service(service))
+}
 
+#[cfg(target_os = "macos")]
+fn keychain_error(err: security_framework::base::Error) -> Error {
     // Security framework status codes (SecBase.h).
     const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
     const ERR_SEC_USER_CANCELED: i32 = -128;
     const ERR_SEC_AUTH_FAILED: i32 = -25293;
     const ERR_SEC_INTERACTION_NOT_ALLOWED: i32 = -25308;
 
-    let map = |err: security_framework::base::Error| {
-        Error::Keychain(match err.code() {
-            ERR_SEC_ITEM_NOT_FOUND => KeychainError::NotFound,
-            ERR_SEC_USER_CANCELED | ERR_SEC_AUTH_FAILED | ERR_SEC_INTERACTION_NOT_ALLOWED => {
-                KeychainError::Denied
-            }
-            _ => KeychainError::Other(err.to_string()),
-        })
-    };
-    if let Some(account) = account {
-        match passwords::get_generic_password(service, account).map_err(map) {
-            Ok(data) => return Ok(data),
-            Err(Error::Keychain(KeychainError::NotFound)) => {}
-            Err(err) => return Err(err),
+    Error::Keychain(match err.code() {
+        ERR_SEC_ITEM_NOT_FOUND => KeychainError::NotFound,
+        ERR_SEC_USER_CANCELED | ERR_SEC_AUTH_FAILED | ERR_SEC_INTERACTION_NOT_ALLOWED => {
+            KeychainError::Denied
         }
-    }
-    let results = ItemSearchOptions::new()
+        _ => KeychainError::Other(err.to_string()),
+    })
+}
+
+/// The first generic password in the login Keychain that `by` narrows the search to.
+#[cfg(target_os = "macos")]
+fn keychain_item(
+    by: impl FnOnce(&mut security_framework::item::ItemSearchOptions),
+) -> Result<Vec<u8>, Error> {
+    use security_framework::item::{ItemClass, ItemSearchOptions, SearchResult};
+
+    let mut search = ItemSearchOptions::new();
+    search
         .class(ItemClass::generic_password())
-        .service(service)
         .load_data(true)
-        .limit(1i64)
-        .search()
-        .map_err(map)?;
+        .limit(1i64);
+    by(&mut search);
+    let results = search.search().map_err(keychain_error)?;
     results
         .into_iter()
         .find_map(|result| match result {

@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
+import type { SearchEngines } from "../../../shared/browser";
 import { cx } from "../components/cx";
 import { putBack } from "../session/side";
 import { Path } from "../shell/path-bar";
@@ -19,7 +20,7 @@ import { AddressLinks } from "./toolbar-parts";
  * A Browser tab's address field: at rest where its page is, else what is typed, completed to a known site and with its
  * suggestions under it. `coming` is an address just asked for, shown at once; `url` stays the page that is really there.
  */
-export function AddressField({ owner, tab, url, coming, active, field, open, onGo, onNewTab, peek }: {
+export function AddressField({ owner, tab, url, coming, active, field, open, engines, onGo, onNewTab, peek }: {
   owner: string;
   tab: Tab;
   url: string;
@@ -28,6 +29,7 @@ export function AddressField({ owner, tab, url, coming, active, field, open, onG
   field: RefObject<HTMLInputElement | null>;
   /** Gives the field the keyboard, all of it selected, for ⌘L. */
   open: RefObject<(() => void) | null>;
+  engines: SearchEngines;
   onGo: (text: string) => void;
   onNewTab: boolean;
   peek?: PeekParts;
@@ -81,6 +83,7 @@ export function AddressField({ owner, tab, url, coming, active, field, open, onG
     completing,
     recents: onNewTab,
     ask: !peek,
+    engines,
     profile: peek ? (tab.profile ?? null) : undefined,
   });
   const suggestionsOpen = focused && suggesting && (typed !== null || onNewTab) && suggestions.length > 0;
@@ -102,7 +105,7 @@ export function AddressField({ owner, tab, url, coming, active, field, open, onG
     else selectTab(owner, row.id);
   };
   // What Open in external browser opens: what is being typed, else the page.
-  const outside = (typed !== null ? (completion?.url ?? browserAddress(typed)) : null) ?? (shown || null);
+  const outside = (typed !== null ? (completion?.url ?? browserAddress(typed, engines)) : null) ?? (shown || null);
 
   return (
     <form

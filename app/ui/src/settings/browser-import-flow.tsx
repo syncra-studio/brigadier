@@ -107,13 +107,16 @@ export function BrowserImportFlowDialog({
   const include = {
     includeCookies: picked("cookies"),
     includePasswords: picked("passwords"),
+    includeAddresses: picked("addresses"),
+    includeCards: picked("cards"),
     includeBookmarks: picked("bookmarks"),
     includeTabs: picked("tabs"),
     includePermissions: picked("permissions"),
+    includeSearchEngines: picked("searchEngines"),
     includeHistory: picked("history"),
   };
   /** macOS asks for the user's password before it hands over the browser's key. */
-  const asksForPassword = (src: ListedSource) => MAC && src.family === "chromium" && Boolean(src.keychainService) && (picked("cookies") || picked("passwords"));
+  const asksForPassword = (src: ListedSource) => MAC && src.family === "chromium" && Boolean(src.keychainService) && (picked("cookies") || picked("passwords") || picked("cards"));
 
   const runBatch = async (src: ListedSource, jobs: ImportJob[]) => {
     const controller = new AbortController();
@@ -298,7 +301,7 @@ export function BrowserImportFlowDialog({
               {flow.source.supportsZip && (
                 <div className="flex items-center justify-between gap-4 ps-1 text-xs text-quiet-foreground">
                   <span className="min-w-0">
-                    {zip ? "From Safari's export file." : `Straight from Safari.${needsAccess(flow.source, zip) ? " Its passwords come only in its export file." : ""}`}
+                    {zip ? "From Safari's export file." : `Straight from Safari.${needsAccess(flow.source, zip) ? " Its passwords and cards come only in its export file." : ""}`}
                   </span>
                   <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setSafariMode(zip ? "direct" : "zip")}>
                     {zip ? "Bring sign-ins instead…" : "Use export file"}
@@ -347,7 +350,7 @@ export function BrowserImportFlowDialog({
             <FlowHeader
               source={flow.source}
               title="Your Mac may ask for your password"
-              description={`It guards ${flow.source.name}'s sign-ins and passwords. Type the password you log in to this Mac with, then choose Allow. Brigadier never sees it.`}
+              description={`It guards ${flow.source.name}'s sign-ins, passwords and cards. Type the password you log in to this Mac with, then choose Allow. Brigadier never sees it.`}
             />
             <KeychainPermissionGuide source={flow.source} />
             <DialogFooter>
