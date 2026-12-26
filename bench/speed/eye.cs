@@ -152,6 +152,7 @@ static class Eye {
       }
       case "use": target = new IntPtr(long.Parse(a[0])); return "\"box\":" + Box(Win());
       case "place": ShowWindow(target, 9); SetWindowPos(target, IntPtr.Zero, int.Parse(a[0]), int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]), 0x0044); return "\"box\":" + Box(Win());
+      case "hide": ShowWindow(target, 6); return "\"at\":" + Now();
       case "front": for (int i = 0; i < 20 && GetForegroundWindow() != target; i++) { Front(); Thread.Sleep(50); } Mine(); return "\"at\":" + Now();
       case "close": PostMessage(target, 0x10, IntPtr.Zero, IntPtr.Zero); return "\"at\":" + Now();
       case "key": return "\"at\":" + Chord(a[0]);
