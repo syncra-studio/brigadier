@@ -4,23 +4,31 @@
 // change the page's own expiry, from none to 400 days, and only for a cookie that had none. Requests and
 // document.cookie are the same; cookieStore.get() shows the date. It's what Chrome's "continue where you left
 // off" gives users, by a different route.
-import type { Cookie, CookiesSetDetails, Session } from "electron";
+import { app, type Cookie, type CookiesSetDetails, type Session } from "electron";
 
 const KEEP_SECONDS = 400 * 24 * 60 * 60;
 
 /** A bot check's or rate limit's own session cookies: they end with the run, as a stale one fails the next check. */
-const CHECK_COOKIE = /^(cf_chl_|_cfuvid$|__cfruid$|incap_ses_|nlbi_)/;
+export const CHECK_COOKIE = /^(cf_chl_|_cfuvid$|__cfruid$|incap_ses_|nlbi_)/;
+
+/**
+ * The address that sets a cookie of `domain`: https, but for one without Secure on this computer or known to come from
+ * plain http (`insecure`). Its path goes on its own, as one with a ? or # in it would end an address's.
+ */
+export function cookieUrl(domain: string, secure: boolean, insecure = false): string {
+  const bare = domain.replace(/^\./, "");
+  const host = bare.includes(":") && !bare.startsWith("[") ? `[${bare}]` : bare;
+  const isLocal = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/i.test(host) || host.endsWith(".localhost");
+  return `${secure || !(isLocal || insecure) ? "https" : "http"}://${host}/`;
+}
 
 /** The arguments that set `cookie` again, to end at `expirationDate`; null if it can't be set from outside. */
 function cookieAgain(cookie: Cookie, expirationDate: number): CookiesSetDetails | null {
   if (!cookie.domain) return null;
-  const host = cookie.domain.replace(/^\./, "");
-  const isLocal = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/i.test(host) || host.endsWith(".localhost");
-  // Avoid downgrading HTTPS session cookies without the Secure flag to http:// source_scheme under Schemeful SameSite.
-  const scheme = cookie.secure || cookie.sameSite === "no_restriction" || !isLocal ? "https" : "http";
   const path = cookie.path?.startsWith("/") ? cookie.path : `/${cookie.path ?? ""}`;
   return {
-    url: `${scheme}://${host}${path}`,
+    // Avoid downgrading HTTPS session cookies without the Secure flag to http:// source_scheme under Schemeful SameSite.
+    url: cookieUrl(cookie.domain, cookie.secure === true || cookie.sameSite === "no_restriction"),
     name: cookie.name,
     value: cookie.value,
     path,
@@ -41,7 +49,13 @@ const STALE_MS = 15_000;
 const isCopy = (copy: Copy | undefined, cookie: Cookie) =>
   !!copy && !cookie.session && copy.value === cookie.value && Math.abs(copy.expires - (cookie.expirationDate ?? 0)) <= 5;
 
+const kept = new Set<Session>();
+app.on("before-quit", () => {
+  for (const session of kept) void session.cookies.flushStore();
+});
+
 export function keepSessionCookies(session: Session): void {
+  kept.add(session);
   let flush: ReturnType<typeof setTimeout> | null = null;
   // SQLite commits about every 30 s: flush so that a crash soon after a sign-in or a sign-out keeps it.
   const flushSoon = () => {
@@ -87,16 +101,17 @@ export function keepSessionCookies(session: Session): void {
     for (const cookie of all) if (CHECK_COOKIE.test(cookie.name) && (cookie.expirationDate ?? 0) > tomorrow) endCopy(cookie);
   });
 
-  // What the next event's cookie took the place of: an overwrite comes as a removal, then the new cookie.
-  let overwritten: Cookie | null = null;
+  // What each cookie took the place of: an overwrite comes as a removal, then the new cookie, others' between them.
+  const overwritten = new Map<string, Cookie>();
   session.cookies.on("changed", (_event, cookie, cause, removed) => {
     flushSoon();
     const now = Date.now();
     prune(now);
-    const replaced = overwritten;
-    overwritten = removed && cause === "overwrite" ? cookie : null;
-    if (removed) return;
     const key = `${cookie.domain}|${cookie.path}|${cookie.name}`;
+    const replaced = overwritten.get(key);
+    if (removed && cause === "overwrite") overwritten.set(key, cookie);
+    else overwritten.delete(key);
+    if (removed) return;
     if (cookie.session) {
       if (!CHECK_COOKIE.test(cookie.name)) setAgain(key, cookie, Math.floor(now / 1000) + KEEP_SECONDS);
       return;

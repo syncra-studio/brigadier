@@ -1,17 +1,20 @@
 import { setBrowserHandler } from "../daemon";
 import { run } from "../onboarding/api";
 import { newId } from "../session/store";
-import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, userTab } from "../shell/tab-store";
-import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
+import { closeTab, driveTab, selectTab, setTabProfile, setTabUrl, type Tab, tabsOf, tabsRead, userTab } from "../shell/tab-store";
+import { agentCapture, agentDrive, agentEvents, agentLoad, agentPdf, agentRequest, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
 import { backgroundBounds, cancelAgentTabCleanup, cancelTabCleanup, closeGoneAgentTabs, idsNow, installAgentTabCleanup, messageOf, READ_MOST, runFillSecret, runResize, sameAddress, scheduleAgentTabCleanup, waited, wakeDevice, withPopups } from "./agent-extras";
 import { devOf } from "./dev";
-import { loaded, settled, shownPage, START_MS, typing, wait } from "./agent-load";
+import { downloadsOf, installDownloads } from "./downloads";
+import { loaded, settled, shownPage, START_MS, wait } from "./agent-load";
+import { typing, writing } from "./focus-guard";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
+import { endPasskeys } from "./passkeys";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, levelOf, onPauseChanged, pausedFor, setLevel, type SignInStop } from "./pause";
-import { onProfileChanged } from "./profiles";
+import { onProfileChanged, resolveProfile } from "./profiles";
 import { canVaultSignIn, goesOn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
@@ -69,6 +72,7 @@ export function installBrowserAgent(): void {
   });
   onProfileChanged(({ tabId, reason }) => profileChanged(tabId, reason));
   installAgentTabCleanup();
+  installDownloads();
 }
 
 /**
@@ -189,16 +193,21 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     // Explicit --tab always targets that tab; --subprofile always opens a fresh isolated tab.
     const wantSub = typeof op.subprofile === "string";
     if (op.named) return perform({ op: { ...op, op: "navigate", tab: op.tab }, owner, driver, label });
-    const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id)) : undefined;
+    // `profile` (hub/user_data.rs), the user's yes behind it: only a tab already on that profile is gone on in. With none,
+    // the lead takes a worker's tab only on the profile its own would open on: the yes for another was that worker's.
+    const own = driver === owner && typeof op.profile !== "string" ? (await resolveProfile(owner, { url: String(op.url) })).profile : null;
+    const onIt = (tab: Tab) => (typeof op.profile === "string" ? tab.profile === op.profile : tab.driver === driver || !tab.profile || tab.profile === own);
+    const pausedMine = !op.new && !wantSub ? browserTabs(owner).find((tab) => tab.driver === driver && !tab.given && isPaused(tab.id) && onIt(tab)) : undefined;
     if (pausedMine) return { result: "paused", tab: pausedMine.id };
     // `anew` (hub.rs): only its own tab, loaded again, or a new one. A worker never takes another worker's tab; the lead may.
-    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && (tab.driver === driver || driver === owner) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
-    const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
+    const there = op.new || op.anew || wantSub ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && (tab.driver === driver || driver === owner) && sameAddress(tab.target, op.url) && !isPaused(tab.id) && onIt(tab));
+    const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id) && onIt(tab));
     const current = there || op.new || wantSub ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? mine.at(-1);
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
     const tab = there?.id ?? `t-${newId()}`, fresh = !there || !browserPage(tab);
     cancelTabCleanup(tab);
     driveTab(owner, tab, op.url, driver);
+    if (!there && typeof op.profile === "string") setTabProfile(owner, tab, op.profile);
     agentDoing(tab, DOING.open);
     try {
       const partition = typeof op.subprofile === "string" ? op.subprofile : undefined;
@@ -226,10 +235,11 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const opened = isWindow(op.tab) ? op.tab as string : null;
   if (opened && !windowOf(opened)) return failed(`The window ${opened} closed. Its tab is ${tab.id}.`);
   if (opened && TABS_ONLY.has(op.op)) return failed(`\`${op.op}\` works on a tab, not on a window its page opened: ${opened} is one, of ${tab.id}.`);
-  // Showing never moves the window or the session: only which tab the session has in front.
+  // Showing never moves the window or the session: only which tab the session has in front, once the user isn't typing.
   if (op.op === "show") {
-    selectTab(owner, tab.id);
-    return { result: "shown", tab: tab.id };
+    const behind = writing() && tabsOf(owner).active !== tab.id;
+    if (!behind) selectTab(owner, tab.id);
+    return { result: "shown", tab: tab.id, behind };
   }
   if (op.op === "close") {
     const stop = askedOf(tab.id);
@@ -265,6 +275,9 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     const doing = DOING[op.op] ?? (op.op === "fillSecret" ? "Filling a saved login" : null);
     if (doing) agentDoing(tab.id, doing);
     await agentDrive(tab.id, true);
+    // The user may take it over as the debugger comes on.
+    if (isPaused(tab.id)) return { result: "paused", tab: opened ?? tab.id };
+    if (!["ask", "request", "pdf"].includes(op.op) && !READ_ONLY.has(op.op)) endPasskeys(tab.id);
   }
   // A tab another works is only read: not scrolled for a picture of a part out of view.
   const result = await act(opened ?? tab.id, users ? { ...op, mayScroll: false } : op, owner, label, driver);
@@ -272,16 +285,28 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
 }
 
 /** The calls that only look, which work on any tab of the session. */
-const READ_ONLY = new Set(["read", "screenshot", "events", "wait"]);
+const READ_ONLY = new Set(["read", "screenshot", "events", "wait", "downloads"]);
 /** The calls a window a page opened doesn't take. */
 const TABS_ONLY = new Set(["navigate", "go", "eval", "ask", "show", "close", "resize"]);
 
 async function act(tab: string, op: Op, owner: string, label: string, driver: string): Promise<Result> {
   switch (op.op) {
     case "events": {
-      const { lines, next, dropped } = await agentEvents(tab, Number(op.since), op.kinds) as Record<string, unknown>;
-      return { result: "events", tab, lines, next, dropped };
+      const { lines, next, dropped, hidden } = await agentEvents(tab, Number(op.since), op.kinds, op.types) as Record<string, unknown>;
+      return { result: "events", tab, lines, next, dropped, hidden };
     }
+    case "request": {
+      const answer = await agentRequest(tab, Number(op.id)), error = errorOf(answer);
+      return error ? failed(error) : { result: "request", tab, text: String((answer as { text?: unknown }).text ?? "") };
+    }
+    case "pdf": {
+      const answer = await agentPdf(tab), error = errorOf(answer);
+      if (error) return failed(error);
+      const { pdf, url } = answer as { pdf: string; url: string };
+      return { result: "pdf", tab, url: (await agentShown(tab, url)).url, pdf };
+    }
+    case "downloads":
+      return { result: "downloads", tab, going: await downloadsOf(driver) };
     case "navigate":
     case "go": {
       // A page's beforeunload may keep it (main's browserAgentActivity.ts tells so among its navigations).
@@ -300,7 +325,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return stayed ? failed("The page asked to stay (unsaved changes); nothing was done.") : page(tab, owner, driver);
     }
     case "read":
-      return page(tab, owner, driver);
+      return page(tab, owner, driver, op.target);
     case "wait":
       return waited(tab, op, (id) => page(id, owner, driver));
     case "hover":
@@ -312,11 +337,14 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       const error = errorOf(answer);
       if (error) return withDialogs(failed(error), answer);
       const left = await settled(tab, started);
-      return withDialogs(await page(left, owner, driver), answer);
+      // What a panel scrolled to is at its own middle, not the screen's.
+      return withDialogs(await page(left, owner, driver, undefined, (answer as { look?: unknown } | null)?.look), answer);
     }
     case "click":
     case "type":
-    case "press": {
+    case "press":
+    case "drag":
+    case "upload": {
       const before = idsNow(owner, driver);
       const waited = waitFrom(tab);
       const started = Date.now();
@@ -324,8 +352,13 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
         kind: op.op,
         label,
         target: op.target,
-        ...(op.op === "type" ? { text: op.text, submit: op.submit } : {}),
-        ...(op.op === "press" ? { key: op.key, modifiers: op.modifiers } : {}),
+        ...(op.op === "type" ? { text: op.text, submit: op.submit, options: op.options } : {}),
+        ...(op.op === "press" ? { key: op.key } : {}),
+        ...(op.op === "click" ? { count: op.count, button: op.button } : {}),
+        ...(op.op === "drag" ? { to: op.to } : {}),
+        ...(op.op === "upload" ? { files: op.files } : {}),
+        modifiers: op.modifiers,
+        answer: op.answer ?? undefined,
         allowPassword: op.level === "auto" || op.level === "full",
         confirm: op.confirm,
         declared: op.declared,
@@ -376,6 +409,8 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return { result: "evaluated", tab, url, text: String((answer as { text?: unknown }).text ?? "") };
     }
     case "screenshot": {
+      // The page as this picture has it, for a click at a place in it.
+      if (!op.full && !op.ref && op.mayScroll !== false) await agentRun(tab, { kind: "pictured" }).catch(() => null);
       const shot = await agentCapture(tab, { full: op.full, ref: op.ref, mayScroll: op.mayScroll !== false });
       const { url } = await agentShown(tab, shot.url);
       return { result: "shot", tab, url, png: shot.png };
@@ -414,20 +449,26 @@ function approvedHere(tab: string, approved: { generation: number; url: string; 
 const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(tab)?.url): Result | null =>
   op.asks && (approvedHere(tab, op.approved)?.url ?? null) !== url ? { result: "needsApproval", tab, url: url ?? "", generation: agentPage(tab).generation, sensitive, what: "" } : null;
 
-/** The tab's page, read for the agent. */
-async function page(tab: string, owner: string, driver: string): Promise<Result> {
+/** The tab's page, read for the agent, or only its part `target`; `look` is the point it hears what shows at, else the screen's middle. */
+async function page(tab: string, owner: string, driver: string, target?: string, look?: unknown): Promise<Result> {
   const { stopped, vaultSite } = await stoppedAt(tab, driver);
   if (stopped) return stopped;
-  const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", max: READ_MOST, allowPassword: level === "auto" || level === "full" });
+  const taken = () => driverOf(tabOf(tab))?.driver === driver && isPaused(tabOf(tab));
+  const TAKEN = "The user took this tab over: what you asked is done, and your next call on it waits until they hand it back.";
+  // A page's script waits for its load to end, so one the user took over while it loads is answered unread.
+  const loading = taken() ? shownPage(tab) : undefined;
+  if (loading?.loading && !devToolsOpen(tabOf(tab)))
+    return { result: "page", tab, note: TAKEN, page: { ...(await agentShown(tab, loading.url, loading.title)), generation: agentPage(tab).generation, loading: true, text: "" }, user: false };
+  const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", ...(target ? { target } : {}), ...(look ? { look } : {}), max: READ_MOST, allowPassword: level === "auto" || level === "full" });
   if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
   const error = errorOf(answer);
   if (error) return failed(error);
-  const read = answer as { url: string; title: string; text: string };
+  const read = answer as { url: string; title: string; text: string; at?: number; scrolled?: boolean };
   // A tab no one has on screen follows its page here, so it opens there again after a restart (8192: tabs.rs's URL_MAX).
   if (/^https?:/i.test(read.url) && read.url.length <= 8192 && browserTabs(owner).some((each) => each.id === tab && each.target !== read.url)) setTabUrl(owner, tab, read.url);
   const shown = shownPage(tab);
-  const note = vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
-  return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text }, user: false };
+  const note = taken() ? TAKEN : vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
+  return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text, at: read.at, scrolled: read.scrolled }, user: false };
 }
 
 /**

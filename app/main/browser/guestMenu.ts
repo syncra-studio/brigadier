@@ -3,43 +3,74 @@
 // with section 9.
 import { BrowserWindow, clipboard, Menu, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from "electron";
 
+import { agentRightClicked } from "./browserAgentInput";
 import { askWhereToSave } from "./browserDownloads";
 
 type Item = { id: string; label: string; enabled?: boolean; run: () => void };
 
-type OpenAsTab = (from: WebContents, url: string) => void;
+type OpenAsTab = (from: WebContents, url: string, behind?: boolean) => void;
+
+const isWeb = (url: string) => /^https?:/.test(url);
+
+/** As a menu shows it: one short line, its "&" not taken for a mnemonic. */
+const short = (text: string) => (text.length > 30 ? `${text.slice(0, 30).trimEnd()}…` : text).replaceAll("&", "&&");
+
+/** A picture's, video's or sound's own items: a page's own stream (blob:) has no address to open or save. */
+function mediaItems(contents: WebContents, { mediaType, mediaFlags, srcURL, x, y }: ContextMenuParams, openAsTab: OpenAsTab): Item[] {
+  const name = mediaType === "image" ? "Image" : mediaType === "video" ? "Video" : mediaType === "audio" ? "Audio" : null;
+  if (!name || !srcURL) return [];
+  return [
+    ...(isWeb(srcURL) ? [{ id: "open-media", label: `Open ${name} in New Tab`, run: () => openAsTab(contents, srcURL, true) }] : []),
+    ...(name === "Image" || (isWeb(srcURL) && mediaFlags.canSave) ? [{ id: "save-media", label: `Save ${name} As…`, run: () => (askWhereToSave(srcURL), contents.downloadURL(srcURL)) }] : []),
+    ...(name === "Image" ? [{ id: "copy-image", label: "Copy Image", run: () => contents.copyImageAt(x, y) }] : []),
+    ...(name === "Video" ? [{ id: "copy-frame", label: "Copy Video Frame", run: () => contents.copyVideoFrameAt(x, y) }] : []),
+    ...(isWeb(srcURL) ? [{ id: "copy-media-address", label: `Copy ${name} Address`, run: () => clipboard.writeText(srcURL) }] : []),
+  ];
+}
 
 function sections(contents: WebContents, params: ContextMenuParams, openAsTab: OpenAsTab): Item[][] {
-  const { editFlags, isEditable, linkURL, mediaType, selectionText, srcURL, x, y } = params;
+  const { editFlags, isEditable, linkURL, misspelledWord, dictionarySuggestions } = params;
+  const selected = params.selectionText.trim().replace(/\s+/g, " ");
+  const media = mediaItems(contents, params, openAsTab);
   const found: Item[][] = [];
+  if (misspelledWord) {
+    found.push([
+      ...dictionarySuggestions.map((word, at) => ({ id: `spelling-${at}`, label: short(word), run: () => contents.replaceMisspelling(word) })),
+      ...(dictionarySuggestions.length === 0 ? [{ id: "no-spelling", label: "No Guesses Found", enabled: false, run: () => {} }] : []),
+      { id: "learn-spelling", label: "Add to Dictionary", run: () => void contents.session.addWordToSpellCheckerDictionary(misspelledWord) },
+    ]);
+  }
   if (linkURL) {
     found.push([
-      ...(/^https?:/.test(linkURL) ? [{ id: "open-link", label: "Open Link in New Tab", run: () => openAsTab(contents, linkURL) }] : []),
+      ...(isWeb(linkURL) ? [{ id: "open-link", label: "Open Link in New Tab", run: () => openAsTab(contents, linkURL, true) }] : []),
       { id: "copy-link", label: "Copy Link Address", run: () => clipboard.writeText(linkURL) },
     ]);
   }
-  if (mediaType === "image" && srcURL) {
-    found.push([
-      { id: "save-image", label: "Save Image As…", run: () => (askWhereToSave(srcURL), contents.downloadURL(srcURL)) },
-      { id: "copy-image", label: "Copy Image", run: () => contents.copyImageAt(x, y) },
-    ]);
-  }
+  if (media.length > 0) found.push(media);
   if (isEditable) {
     found.push([
       { id: "cut", label: "Cut", enabled: editFlags.canCut, run: () => contents.cut() },
       { id: "copy", label: "Copy", enabled: editFlags.canCopy, run: () => contents.copy() },
       { id: "paste", label: "Paste", enabled: editFlags.canPaste, run: () => contents.paste() },
+      { id: "select-all", label: "Select All", enabled: editFlags.canSelectAll, run: () => contents.selectAll() },
     ]);
-  } else if (selectionText.trim()) {
-    found.push([{ id: "copy", label: "Copy", run: () => contents.copy() }]);
+  } else if (selected) {
+    found.push([
+      { id: "copy", label: "Copy", run: () => contents.copy() },
+      ...(contents.hostWebContents ? [{ id: "ask", label: "Ask Brigadier", run: () => contents.hostWebContents?.send("brigadier:guest-action", { from: contents.id, action: "ask", text: params.selectionText }) }] : []),
+    ]);
   }
+  // The address field's own search.
+  if (selected) found.push([{ id: "search", label: `Search Google for “${short(selected)}”`, run: () => openAsTab(contents, `https://www.google.com/search?q=${encodeURIComponent(selected)}`) }]);
   // A Mac right-click selects the word under it, so text alone mustn't take these away.
-  if (!linkURL && !isEditable && !(mediaType === "image" && srcURL)) {
+  if (!linkURL && !isEditable && media.length === 0) {
     const history = contents.navigationHistory;
     found.push([
       { id: "back", label: "Back", enabled: history.canGoBack(), run: () => history.goBack() },
       { id: "forward", label: "Forward", enabled: history.canGoForward(), run: () => history.goForward() },
       { id: "reload", label: "Reload", run: () => contents.reload() },
+      { id: "print", label: "Print…", run: () => contents.print() },
+      ...(selected ? [] : [{ id: "select-all", label: "Select All", enabled: editFlags.canSelectAll, run: () => contents.selectAll() }]),
     ]);
   }
   if (contents.hostWebContents) {
@@ -53,6 +84,7 @@ function sections(contents: WebContents, params: ContextMenuParams, openAsTab: O
 
 export function installGuestMenu(contents: WebContents, openAsTab: OpenAsTab): void {
   contents.on("context-menu", (_event, params) => {
+    if (agentRightClicked(contents)) return;
     const template: MenuItemConstructorOptions[] = sections(contents, params, openAsTab).flatMap((section, index) => [
       ...(index > 0 ? [{ type: "separator" as const }] : []),
       ...section.map(({ id, label, enabled, run }) => ({ id, label, enabled: enabled ?? true, click: run })),

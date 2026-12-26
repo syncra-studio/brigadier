@@ -10,20 +10,24 @@ export type BrowserKey =
   | "forward"
   | "reload"
   | "force-reload"
+  | "print"
+  | "devtools"
   | "find"
   | "find-next"
   | "find-previous"
   | "zoom-in"
   | "zoom-out"
-  | "zoom-reset";
+  | "zoom-reset"
+  | "bookmark"
+  | "library";
 
 type Press = Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
 
 /**
  * What a key press asks of the browser tab in front, if anything: ⌘L the address, ⌘← and ⌘→
  * back and forward (Alt+← and Alt+→ off macOS), ⌘R reload and ⇧⌘R without the cache, ⌘F find
- * and ⌘G / ⇧⌘G the next and previous match, ⌘= (or ⌘+) / ⌘- / ⌘0 zoom. Ctrl stands for ⌘ off
- * macOS.
+ * and ⌘G / ⇧⌘G the next and previous match, ⌘= (or ⌘+) / ⌘- / ⌘0 zoom, ⌘P print and ⌥⌘I
+ * (Ctrl+Shift+I off macOS) the page's DevTools, ⌘D its bookmark and ⌘Y (Ctrl+H off macOS) the Library. Ctrl stands for ⌘ off macOS.
  */
 export function browserKey(event: Press, mac: boolean): BrowserKey | null {
   const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -31,8 +35,9 @@ export function browserKey(event: Press, mac: boolean): BrowserKey | null {
     if (event.code === "ArrowLeft") return "back";
     if (event.code === "ArrowRight") return "forward";
   }
-  if (!command || event.altKey) return null;
   const shift = event.shiftKey;
+  if (command && event.code === "KeyI" && event.altKey === mac && shift !== mac) return "devtools";
+  if (!command || event.altKey) return null;
   switch (event.code) {
     case "KeyL":
       return shift ? null : "address";
@@ -42,6 +47,8 @@ export function browserKey(event: Press, mac: boolean): BrowserKey | null {
       return mac && !shift ? "forward" : null;
     case "KeyR":
       return shift ? "force-reload" : "reload";
+    case "KeyP":
+      return shift ? null : "print";
     case "KeyF":
       return shift ? null : "find";
     case "KeyG":
@@ -56,6 +63,12 @@ export function browserKey(event: Press, mac: boolean): BrowserKey | null {
     case "Digit0":
     case "Numpad0":
       return shift ? null : "zoom-reset";
+    case "KeyD":
+      return shift ? null : "bookmark";
+    case "KeyY":
+      return mac && !shift ? "library" : null;
+    case "KeyH":
+      return mac || shift ? null : "library";
     default:
       return null;
   }
@@ -100,23 +113,27 @@ const GUEST_KEYS: Record<string, { code: string; shift?: boolean; control?: bool
   ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`space-${index + 1}`, { code: `Digit${index + 1}`, ...(MAC ? { control: true } : { alt: true, alone: true }) }])),
   reload: { code: "KeyR" },
   "force-reload": { code: "KeyR", shift: true },
+  print: { code: "KeyP" },
+  devtools: { code: "KeyI", ...(MAC ? { alt: true } : { shift: true }) },
   find: { code: "KeyF" },
   "find-next": { code: "KeyG" },
   "find-previous": { code: "KeyG", shift: true },
   "zoom-in": { code: "Equal" },
   "zoom-out": { code: "Minus" },
   "zoom-reset": { code: "Digit0" },
+  bookmark: { code: "KeyD" },
+  library: { code: MAC ? "KeyY" : "KeyH" },
 };
 
 /** What `key` (`a`, `[`, `0`) types, for a view that reads `event.key`. */
 const KEY_OF: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Equal: "=", Minus: "-", Backquote: "`" };
 
-/** Presses `name` in the app, where the keyboard is now. */
-export function pressGuestKey(name: string): void {
+/** Presses `name` in the app, where the keyboard is now; false when nothing there took it. */
+export function pressGuestKey(name: string): boolean {
   const key = GUEST_KEYS[name];
-  if (!key) return pressShortcut(name);
+  if (!key) return pressShortcut(name), true;
   const typed = KEY_OF[key.code] ?? (/^(?:Key|Digit)(.)$/.exec(key.code)?.[1]?.toLowerCase() ?? key.code);
-  (document.activeElement ?? window).dispatchEvent(
+  return !(document.activeElement ?? window).dispatchEvent(
     new KeyboardEvent("keydown", {
       bubbles: true,
       cancelable: true,

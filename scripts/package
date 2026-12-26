@@ -18,6 +18,8 @@
 # On Windows the separate download is Brigadier-Computer-Use-<version>-x64-win.zip.
 # A Developer ID build, its app and its dmgs, is notarized and stapled when APPLE_API_KEY (the .p8 file's path; release.yml writes the
 # APPLE_API_KEY secret's contents to a file and passes that path instead), APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
+# BRIGADIER_PROVISIONING_PROFILE, a Developer ID provisioning profile's path, turns on Apple's passkey window in a Developer ID
+# build: Apple's leave for it is an entitlement macOS takes only with the profile in the app.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -32,6 +34,36 @@ case "$(uname -s)" in
   *) OS=win ARCHS=x64 EXE=.exe ;;
 esac
 export OS ARCHS
+export PROFILED=
+if [ $OS = mac ] && [ -n "${BRIGADIER_PROVISIONING_PROFILE:-}" ]; then
+  # Read before the long build: macOS kills an app that claims what its profile doesn't give it.
+  mkdir -p target
+  node --input-type=module - >target/profiled.json <<'EOF'
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+const stop = (why) => { console.error(`package: the provisioning profile ${why}`); process.exit(1); };
+const { BRIGADIER_PROVISIONING_PROFILE: file, BRIGADIER_SIGN_IDENTITY: identity = "", APP_ID: appId = "sh.brigadier.app" } = process.env;
+const builderRequire = createRequire(createRequire(import.meta.url).resolve("electron-builder"));
+const plist = createRequire(builderRequire.resolve("app-builder-lib"))("plist");
+let profile;
+try {
+  profile = plist.parse(execFileSync("openssl", ["smime", "-verify", "-noverify", "-inform", "DER", "-in", file], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+} catch { stop("can't be read"); }
+const { ExpirationDate, DeveloperCertificates = [], Entitlements = {} } = profile;
+const [app, team, passkeys] = ["com.apple.application-identifier", "com.apple.developer.team-identifier", "com.apple.developer.web-browser.public-key-credential"];
+if (!(ExpirationDate > new Date())) stop("is expired");
+// The app id follows a prefix, the team's id or an older one of its own.
+if (Entitlements[app]?.replace(/^[^.]*\./, "") !== appId) stop(`is for another app id than ${appId}`);
+if (!identity.startsWith("Developer ID") || !Entitlements[team] || !identity.endsWith(`(${Entitlements[team]})`)) stop("is for another team than BRIGADIER_SIGN_IDENTITY, which must be a Developer ID with its team in brackets");
+if (Entitlements[passkeys] !== true) stop(`lacks ${passkeys}`);
+console.log(JSON.stringify({
+  entitlements: Object.fromEntries([app, team, passkeys].map((key) => [key, Entitlements[key]])),
+  certificates: DeveloperCertificates.map((der) => createHash("sha256").update(der).digest("hex")),
+}));
+EOF
+  PROFILED=$(cat target/profiled.json)
+fi
 if [ $OS = mac ]; then
   # Computer use's helper hosts Cua Driver 0.76.3 (MIT) as released, and its source gives the driver's crates' licences.
   CUA=cua-driver-rs-0.76.3-darwin-universal-binary.tar.gz
@@ -205,7 +237,7 @@ node --input-type=module <<'EOF'
 import { build, Arch, Platform } from "electron-builder";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 // electron-builder's own osx-sign, reached through it: the custom sign below keeps our per-file options.
@@ -240,6 +272,22 @@ const timestamp = hardenedRuntime ? undefined : "none";
 const daemon = ["automation.apple-events", "device.audio-input", "device.camera", "personal-information.location",
   "personal-information.photos-library", "personal-information.addressbook", "personal-information.calendars"]
   .map((e) => `com.apple.security.${e}`);
+// With a provisioning profile, the app's own signature also claims what it gives: the main process opens Apple's passkey
+// window (crates/panel/src/passkeys.m), and nothing inside the app holds the profile.
+const profiled = process.env.PROFILED && JSON.parse(process.env.PROFILED);
+const withProfile = (keys) => {
+  if (!profiled) return keys;
+  const file = path.resolve("target/pkg/entitlements.plist");
+  writeFileSync(file, libRequire("plist").build({ ...Object.fromEntries(keys.map((key) => [key, true])), ...profiled.entitlements }));
+  return file;
+};
+// A renewed certificate has the same name, but macOS kills an app signed by one its profile doesn't list.
+const checkCertificate = (app) => {
+  if (!profiled) return;
+  execFileSync("codesign", ["-d", `--extract-certificates=${path.resolve("target/pkg/certificate")}`, app], { stdio: "ignore" });
+  const used = createHash("sha256").update(readFileSync("target/pkg/certificate0")).digest("hex");
+  if (!profiled.certificates.includes(used)) throw new Error("package: the provisioning profile doesn't list the certificate that signed the app");
+};
 // Computer use's helper and its driver run hardened with Cua's own release entitlements, so no
 // other process can load code into what holds the grants [D913]. Electron's helpers keep osx-sign's
 // per-helper defaults, but for the Plugin helper's disable-library-validation: nothing loads plugins.
@@ -250,7 +298,7 @@ const optionsForFile = (file) =>
     : file.includes("/Brigadier Simulator.app") || file.includes("/Brigadier Voice.app") ? { timestamp, hardenedRuntime: true, entitlements: [] }
     : { timestamp, hardenedRuntime, entitlements: defaults,
         // Hardened, the app gets only the resources it declares: every one the daemon does too [D951].
-        ...(file.endsWith("/Brigadier.app") && { entitlements: hardenedRuntime ? [...new Set([...entitlements, ...daemon])] : entitlements }),
+        ...(file.endsWith("/Brigadier.app") && { entitlements: withProfile(hardenedRuntime ? [...new Set([...entitlements, ...daemon])] : entitlements) }),
         ...(/\((GPU|Renderer)\)\.app/.test(file) && { entitlements: ["com.apple.security.cs.allow-jit"] }),
         ...(file.includes("(Plugin).app") && { entitlements: ["com.apple.security.cs.allow-jit", "com.apple.security.cs.allow-unsigned-executable-memory"] }),
         ...(file.includes("/Resources/bin/") && { entitlements: file.endsWith("/brigadierd") || file.includes("/bin/Brigadier.app") ? daemon : [] }) };
@@ -325,6 +373,7 @@ await build({
           exe: sha(readFileSync(path.join(voice, `brigadier-voice${OS === "win" ? ".exe" : ""}`))), size: vbytes.length }) + "\n");
         return;
       }
+      if (profiled) copyFileSync(process.env.BRIGADIER_PROVISIONING_PROFILE, path.join(contents, "embedded.provisionprofile"));
       const keychain = process.env.BRIGADIER_SIGN_KEYCHAIN || (await packager.codeSigningInfo.value)?.keychainFile || undefined;
       const { version } = packager.appInfo;
       for (const [name, pin, url] of [["Computer Use", "computer-use", "COMPUTER_USE_URL"], ["Simulator", "simulator", "SIMULATOR_URL"], ["Voice", "voice", "VOICE_URL"]]) {
@@ -356,7 +405,10 @@ await build({
       identity: identity.replace(/^Developer ID Application: /, ""),
       hardenedRuntime,
       notarize: hardenedRuntime,
-      sign: (options) => signAsync({ ...options, keychain: process.env.BRIGADIER_SIGN_KEYCHAIN || options.keychain, optionsForFile }),
+      sign: async (options) => {
+        await signAsync({ ...options, keychain: process.env.BRIGADIER_SIGN_KEYCHAIN || options.keychain, optionsForFile });
+        checkCertificate(options.app);
+      },
       extendInfo: {
         NSAppleEventsUsageDescription: "An agent in Brigadier wants to control this app for your task.",
         // Dictation in the composer [D151], and pages you allow in Brigadier's browser.
@@ -368,6 +420,8 @@ await build({
         NSBluetoothAlwaysUsageDescription: "Brigadier uses Bluetooth to connect to your phone or tablet when you sign in with a passkey QR code.",
         // Finder's Open With on a folder [D165, D2004].
         CFBundleDocumentTypes: [{ CFBundleTypeName: "Folder", CFBundleTypeRole: "Viewer", LSHandlerRank: "Alternate", LSItemContentTypes: ["public.folder"] }],
+        // macOS lists it as a web browser; only the user makes it the default (app/main/default-browser.ts).
+        CFBundleURLTypes: [{ CFBundleURLName: "Web address", CFBundleTypeRole: "Viewer", CFBundleURLSchemes: ["http", "https"] }],
       },
     },
     // A Developer ID build signs its dmgs too [D235].

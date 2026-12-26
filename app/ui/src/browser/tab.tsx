@@ -4,31 +4,35 @@ import { cx } from "../components/cx";
 import { showToast } from "../components/toast";
 import { run } from "../onboarding/api";
 import { canTabBack, canTabForward, stepTabHistory, useHistory } from "../shell/history";
-import { Path, PathBar } from "../shell/path-bar";
-import { selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
-import { browserAddress, shownAddress } from "./address";
+import { PathBar } from "../shell/path-bar";
+import { openTab, setTabProfile, setTabUrl, type Tab, tabOpenAnywhere, tabsOf } from "../shell/tab-store";
+import { blocked } from "../shell/titlebar";
+import { openBrowserSettings } from "../settings/browser-parts";
+import { browserAddress } from "./address";
+import { AddressField } from "./address-field";
+import { changeDev, devOf } from "./dev";
 import { closeFind, findInPage, findState, openFind, useBrowserFind } from "./find";
 import { followLayout } from "./follow";
 import { showPage } from "./hole";
+import { DownloadsButton } from "./downloads-popover";
 import { type BrowserKey, browserKey, stepZoom } from "./keys";
 import { type BrowserBounds, focusPage, go, placePage, printPage } from "./layer";
-import { closeBrowserPage, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
+import { closeBrowserPage, isTemporary, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
 import { agentDrive } from "./hands";
 import { agentShields } from "./overlay";
 import { handBack, pageShows, useAgentPause, userUsed } from "./pause";
-import { OsRefusedNotice, PermissionPrompt } from "./permission";
-import { SiteInfo } from "./site-info";
 import { useDriverDone, useDriverName } from "./tab-icon";
 import { useNewTabKeyboard } from "./new-tab-keyboard";
+import { BookmarkStar, LibraryPopover, type Shelf, type ShelfProps } from "./library-popover";
 import { BrowserOptions } from "./options";
 import { PeekProfileButton, ProfileButton } from "./profile-button";
-import { AddressLinks, AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing } from "./toolbar-parts";
+import { known, useSessionProfile } from "./profiles";
+import { AgentPill, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PageBanners, PausedBanner, StartBrowsing, TabApprovals } from "./toolbar-parts";
 import { BrowserDevFrame } from "./devtools";
+import { PageChat } from "./page-chat";
 import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
 import { BrowserDeviceBar } from "./device-sizes";
-import { AddressSuggestions, stepSuggestion, type Suggestion, useAddressSuggestions } from "./suggestions";
-import { BrowserAutofillButton } from "./autofill";
 import { PasskeyPrompt } from "./passkey-prompt";
 import { PrAccessBanner, usePrAccess } from "./pr-access";
 import { SavePrompt } from "./save-prompt";
@@ -42,6 +46,10 @@ import { SavePrompt } from "./save-prompt";
 const MAC = window.brigadier?.platform === "darwin";
 /** The longest address Rust keeps for a tab (tabs.rs's URL_MAX); a longer one isn't followed. */
 const URL_MAX = 8192;
+/** What isn't a dialog over the page: the toolbar's popovers and Peek's own card. */
+const OVER_PAGE = "[data-slot=popover-content], [data-above-page]";
+/** The same without Peek's card, which has its own keys. */
+const BESIDE_PAGE = "[data-slot=popover-content], [data-above-page]:not([aria-modal])";
 
 function boundsOf(element: HTMLElement): BrowserBounds {
   const rect = element.getBoundingClientRect();
@@ -81,15 +89,11 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   const ownArea = useRef<HTMLDivElement>(null);
   const area = peek?.area ?? ownArea;
   const field = useRef<HTMLInputElement>(null);
-  const address = useRef<HTMLDivElement>(null);
+  const openField = useRef<(() => void) | null>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const finding = useBrowserFind(id).open;
-  const [typed, setTyped] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
-  /** The suggestion the arrow keys are on; -1: the field itself. */
-  const [highlight, setHighlight] = useState(-1);
-  /** Whether the suggestions may show: not on the focus a new tab opens with, which would cover its page, but once clicked or typed in. */
-  const [suggesting, setSuggesting] = useState(false);
+  /** The address last opened here: shown at once, while the page before it is still the one loaded. */
+  const [going, setGoing] = useState<string | null>(null);
   const made = page !== undefined && !page.suspended;
   const initialUrl = tab.target;
   const pause = useAgentPause();
@@ -105,6 +109,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   }, [id, driverDone]);
 
   const openAt = (to: string) => {
+    setGoing(to);
     if (peek) peek.onOpen(to);
     else if (area.current) openPage(owner, id, to, boundsOf(area.current)).catch(failed);
   };
@@ -145,6 +150,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
 
   const url = page?.url || (peek && initialUrl) || "";
   const loading = page?.loading === true;
+  const coming = page?.asked ? going : null;
+  useEffect(() => void (page?.asked || setGoing(null)), [page?.asked]);
   const zoom = page?.zoom ?? 1;
   const ready = page?.ready === true;
 
@@ -158,19 +165,26 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     followed.current = saveUrl;
     setTabUrl(owner, id, saveUrl);
   }, [owner, id, saveUrl]);
+  // Its title once it has settled: some pages blink theirs.
+  const title = page?.title?.trim();
+  useEffect(() => {
+    if (peek || !title || loading || saveUrl !== url || !/^https?:/i.test(url) || url.length > URL_MAX) return;
+    const later = setTimeout(() => setTabUrl(owner, id, url, title), 1000);
+    return () => clearTimeout(later);
+  }, [owner, id, url, saveUrl, title, loading]);
 
   // Kept in the tab's own profile, which Rust can't look up for Peek's page.
   const keep = useEffectEvent((...words: string[]) => {
-    if (peek && !tab.profile) return;
+    if ((peek && !tab.profile) || isTemporary(id)) return;
     run(["browser", owner, "history", ...words, ...(tab.profile && peek ? ["--profile", tab.profile] : ["--tab", id])]).catch(() => {});
   });
   useEffect(() => {
-    if (!made || loading || !/^https?:/i.test(url) || url.length > URL_MAX) return;
+    if (!made || loading || page?.failed || !/^https?:/i.test(url) || url.length > URL_MAX) return;
     const key = `${url}\0${page?.title ?? ""}`;
     if (key === recorded.current) return;
     recorded.current = key;
     keep("record", url, page?.title ?? "");
-  }, [url, page?.title, loading, made]);
+  }, [url, page?.title, page?.failed, loading, made]);
 
   // The site's icon, kept beside its history for the New tab's tiles and the address field's recents.
   const favicon = page?.favicon;
@@ -199,10 +213,10 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   /** A click on the toolbar took the keyboard from the page; it goes back, so the page can be used at once. */
   const keyboardToPage = () => focusPage(id);
 
-  const showFind = () => {
+  const showFind = (step: "reopen" | "next" | "previous" = "reopen") => {
     const { query, open } = findState(id);
     openFind(id);
-    if (!open && query) void findInPage(id, query, "type");
+    if (!open && query) void findInPage(id, query, step);
     requestAnimationFrame(() => {
       findInput.current?.focus();
       findInput.current?.select();
@@ -222,28 +236,64 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
   };
   const print = () => void printPage(id).catch(failed);
 
+  // The toolbar's popover that is open, over the tab's own profile; a temporary sub-profile's page keeps nothing in one.
+  const [shelf, setShelf] = useState<Shelf | null>(null);
+  const optionsButton = useRef<HTMLSpanElement>(null);
+  const sessionProfile = useSessionProfile(owner);
+  const shelfProfile = isTemporary(id) ? null : (known(tab.profile) ?? (peek ? null : sessionProfile));
+  const canBookmark = made && shelfProfile !== null && /^https?:/i.test(url) && url.length <= URL_MAX;
+  // Not open again, nor a page saved again, when the tab or a page to save comes back.
+  const shelfGone = !active || (shelf === "bookmark" && !canBookmark);
+  useEffect(() => {
+    if (shelfGone) setShelf(null);
+  }, [shelfGone]);
+  const shelfProps = (which: Shelf, profile: string): ShelfProps => ({
+    profile,
+    open: active && shelf === which,
+    // One opening closes the other, whose own closing comes after.
+    onOpenChange: (open) => setShelf((now) => (open ? which : now === which ? null : now)),
+    // Not from a field the user went on to, nor from a dialog or popover opened next.
+    onClosed: () => {
+      const on = document.activeElement;
+      if (made && !blocked(OVER_PAGE) && (!on || on === document.body || on.closest("[data-slot=popover-content]:not([data-open])"))) keyboardToPage();
+    },
+  });
+
   /** Does what `key` asks of this tab; false when it has nothing to do it on. */
   const onBrowserKey = useEffectEvent((key: BrowserKey): boolean => {
     if (key === "address") {
-      setSuggesting(true);
-      field.current?.focus();
-      field.current?.select();
+      openField.current?.();
       return true;
     }
     if (key === "back" || key === "forward") return stepTabHistory(owner, id, key === "back" ? -1 : 1);
-    if (!ready) return false;
+    if (key === "library" && shelfProfile !== null) {
+      setShelf((now) => (now === "library" ? null : "library"));
+      return true;
+    }
+    if (key === "bookmark" && canBookmark) {
+      setShelf((now) => (now === "bookmark" ? null : "bookmark"));
+      return true;
+    }
+    // A page still opening keeps the key from the app around it.
+    if (!ready) return made;
     const find = findState(id);
     switch (key) {
       case "reload":
       case "force-reload":
         act(key);
         return true;
+      case "print":
+        print();
+        return true;
+      case "devtools":
+        changeDev(id, { devtools: !devOf(id).devtools });
+        return true;
       case "find":
         showFind();
         return true;
       case "find-next":
       case "find-previous":
-        if (!find.open || !find.query) showFind();
+        if (!find.open || !find.query) showFind(key === "find-next" ? "next" : "previous");
         else void findInPage(id, find.query, key === "find-next" ? "next" : "previous");
         return true;
       case "zoom-in":
@@ -255,12 +305,16 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       case "zoom-reset":
         zoomTo(1);
         return true;
+      // A page with nothing to save, or that keeps nothing.
+      case "bookmark":
+      case "library":
+        return true;
     }
   });
 
   const peekKeys = peek?.keys;
   // The tab's keys while it is in front (see `browserKey`): ⌘L the address, ⌘←/⌘→, ⌘R and ⇧⌘R
-  // the page, ⌘F/⌘G/⇧⌘G finding, ⌘=/⌘-/⌘0 zoom. A field's own ⌘← and ⌘→ stay its own.
+  // the page, ⌘P print, ⌥⌘I its DevTools, ⌘F/⌘G/⇧⌘G finding, ⌘=/⌘-/⌘0 zoom. A field's own ⌘← and ⌘→ stay its own.
   useEffect(() => {
     if (peekKeys) {
       peekKeys.current = (key) => void onBrowserKey(key);
@@ -270,13 +324,26 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const key = browserKey(event, MAC);
-      if (!key) return;
+      if (!key || key === "bookmark" || key === "library") return;
       const target = event.target instanceof Element ? event.target : null;
       if ((key === "back" || key === "forward") && target?.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       if (onBrowserKey(key)) event.preventDefault();
     };
+    // Ahead of the app's own ⌘D, which pins the chat, and of a field's Ctrl+H.
+    const onShelfKey = (event: KeyboardEvent) => {
+      const key = browserKey(event, MAC);
+      if (key !== "bookmark" && key !== "library") return;
+      // The address field's own suggestions are no dialog: they close as the keyboard leaves it.
+      if ((event.target !== field.current && blocked(BESIDE_PAGE)) || !onBrowserKey(key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onShelfKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onShelfKey, true);
+    };
   }, [active, peekKeys]);
 
   useNewTabKeyboard(active && !peek && Boolean(onNavigate), field);
@@ -295,8 +362,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     const to = browserAddress(text);
     if (!to) return;
     userUsed(id);
-    setTyped(null);
-    field.current?.blur();
     // Reading the page comes next, as in any browser.
     if (onNavigate) {
       onNavigate(to);
@@ -306,28 +371,12 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
     openAt(to);
     keyboardToPage();
   };
-  // At rest a page shows its path: its site, then its title where that says more.
-  const site = shownAddress(url, false);
-  const resting = Boolean(url) && !focused && typed === null;
-  // The New tab's empty field suggests the recent sites.
-  const suggestions = useAddressSuggestions(owner, id, focused ? (typed ?? (onNavigate ? "" : null)) : null, Boolean(onNavigate), peek ? (tab.profile ?? null) : undefined);
-  const suggestionsOpen = focused && suggesting && (typed !== null || Boolean(onNavigate)) && suggestions.length > 0;
-  const pick = (row: Suggestion) => {
-    setHighlight(-1);
-    if (row.kind === "tab") {
-      setTyped(null);
-      field.current?.blur();
-      if (peek) peek.onTab(row.id);
-      else selectTab(owner, row.id);
-      return;
-    }
-    goTo(row.kind === "go" ? row.text : row.url);
+  const openFromLibrary = (to: string, behind: boolean) => {
+    if (!behind) return goTo(to);
+    setTabProfile(owner, openTab(owner, "browser", to, undefined, true), shelfProfile!);
   };
-  // What Open in external browser opens: what is being typed, else the page.
-  const outside = (typed !== null ? browserAddress(typed) : null) ?? (url || null);
-
   return (
-    <div data-pane="browser" data-active={active || undefined} className="flex min-h-0 flex-1 flex-col">
+    <div data-pane="browser" data-page={made || undefined} data-active={active || undefined} className="flex min-h-0 flex-1 flex-col">
       {/* In Peek nothing lies behind these but its blurred backdrop, and clicks go through where nothing takes them. */}
       <div className={peek ? "pointer-events-auto flex shrink-0 flex-col bg-popover" : "contents"}>
         {/* No line under it on the New tab page, only over a page [D216]. */}
@@ -349,6 +398,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
           }
           end={
             <>
+              {canBookmark && <BookmarkStar {...shelfProps("bookmark", shelfProfile)} url={url} title={title ?? ""} active={active} />}
+              {shelfProfile !== null && <DownloadsButton {...shelfProps("downloads", shelfProfile)} />}
               {!peek && <ChatHandoffButton owner={owner} tab={tab} url={made ? url : ""} />}
               {!peek ? (
                 <ProfileButton owner={owner} tab={tab} />
@@ -357,117 +408,20 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
               )}
               <BrowserShotButton id={id} ready={ready} />
               <BrowserPickButton id={id} ready={ready} />
-              <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} />
+              <span ref={optionsButton} className="flex shrink-0">
+                <BrowserOptions id={id} ready={ready} url={made ? url : ""} title={page?.title} favicon={page?.favicon} zoom={zoom} onFind={() => showFind()} onPrint={print} onZoom={zoomTo} onBeforeSettings={peek?.onLeave} onShelf={shelfProfile === null ? undefined : setShelf} />
+              </span>
+              {shelfProfile !== null && (
+                <LibraryPopover {...shelfProps("library", shelfProfile)} anchor={optionsButton} onOpenPage={openFromLibrary} onClear={peek && (() => (peek.onLeave(), openBrowserSettings("clear")))} />
+              )}
             </>
           }
         >
-          <form
-            className={cx("flex max-w-browser-address min-w-0 justify-center", !resting && "w-full")}
-            onSubmit={(event) => {
-              event.preventDefault();
-              goTo(typed ?? url);
-            }}
-          >
-            <div
-              ref={address}
-              data-slot="browser-address"
-              title={resting ? url : undefined}
-              className={cx("group/address relative flex h-control-md min-w-0 items-center rounded-capsule p-0.5", resting ? "hover:bg-fill" : "w-full bg-control ring-1 ring-glass-stroke ring-inset")}
-            >
-              {resting && <span className="relative z-10 flex shrink-0"><SiteInfo url={url} /></span>}
-              {resting && <span aria-hidden className="flex min-w-0"><Path parts={[{ label: site }, ...(page?.title && page.title !== site && page.title !== url ? [{ label: page.title }] : [])]} /></span>}
-              <input
-                ref={field}
-                // A new tab opens to type an address at once. A tab with an address has its page coming.
-                autoFocus={active && !made && !initialUrl}
-                value={typed ?? url}
-                placeholder="Search or enter a URL"
-                aria-label="Address"
-                role="combobox"
-                aria-autocomplete="list"
-                aria-expanded={suggestionsOpen}
-                aria-controls={suggestionsOpen ? "browser-suggestions" : undefined}
-                aria-activedescendant={suggestionsOpen && highlight >= 0 ? `browser-suggestion-${highlight}` : undefined}
-                spellCheck={false}
-                autoCorrect="off"
-                autoCapitalize="off"
-                autoComplete="off"
-                onChange={(event) => {
-                  if (signInStop) userUsed(id);
-                  setTyped(event.target.value);
-                  setHighlight(-1);
-                  setSuggesting(true);
-                }}
-                onFocus={(event) => {
-                  setFocused(true);
-                  // The whole URL replaces the site first, then is selected.
-                  const input = event.target;
-                  // select() also focuses: by the next frame Return may have sent the keyboard to the page.
-                  requestAnimationFrame(() => {
-                    // With no page, what's in it by then was just typed.
-                    if (url && document.activeElement === input) input.select();
-                  });
-                }}
-                onMouseDown={() => setSuggesting(true)}
-                onBlur={() => {
-                  setFocused(false);
-                  setSuggesting(false);
-                  setTyped(null);
-                  setHighlight(-1);
-                }}
-                onKeyDown={(event) => {
-                  if (suggestionsOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                    event.preventDefault();
-                    setHighlight((at) => stepSuggestion(at, event.key === "ArrowDown" ? 1 : -1, suggestions.length));
-                    return;
-                  }
-                  const row = suggestionsOpen && highlight >= 0 ? suggestions[highlight] : undefined;
-                  if (event.key === "Enter" && row) {
-                    event.preventDefault();
-                    pick(row);
-                    return;
-                  }
-                  if (event.key === "Escape" && suggestionsOpen) {
-                    // The first Esc closes the suggestions; the next puts the page's address back.
-                    event.stopPropagation();
-                    setSuggesting(false);
-                    setHighlight(-1);
-                    return;
-                  }
-                  if (event.key === "Escape" && (url || typed !== null)) {
-                    event.stopPropagation();
-                    setTyped(null);
-                    // Back to the page, its path showing again.
-                    if (url) (field.current?.blur(), keyboardToPage());
-                  }
-                }}
-                className={cx(
-                  "browser-address-field h-full min-w-0 bg-transparent px-2 text-label outline-none placeholder:text-muted-foreground",
-                  // At rest it lies unseen over the path, so a click or Tab there opens it.
-                  resting ? "absolute inset-0 w-full cursor-default opacity-0" : "flex-1",
-                  focused ? "text-start" : "text-center",
-                )}
-              />
-              {made && <span className="relative z-10 flex shrink-0"><BrowserAutofillButton id={id} url={url} active={active} onBeforeSettings={peek?.onLeave} /></span>}
-              <AddressLinks url={url} outside={outside} resting={resting} />
-            </div>
-            <AddressSuggestions
-              anchor={address}
-              rows={suggestions}
-              open={suggestionsOpen}
-              highlight={highlight}
-              onPick={pick}
-              onHighlight={setHighlight}
-              onClose={() => setSuggesting(false)}
-            />
-            {/* Only over its own tab: a question waits, unanswered, while another tab is in front. */}
-            <PermissionPrompt id={id} asking={active ? page?.asking : null} anchor={address} />
-            <OsRefusedNotice id={id} refused={active && page?.osRefused?.origin === originOf(url) ? page?.osRefused : null} anchor={address} />
-          </form>
+          <AddressField owner={owner} tab={tab} url={url} coming={coming} active={active} field={field} open={openField} onGo={goTo} onNewTab={Boolean(onNavigate)} peek={peek} />
         </PathBar>
-        {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
         {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
         {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}
+        {active && !peek && driver !== null && <TabApprovals owner={owner} id={id} />}
         <PageBanners id={id} onReload={() => (ready ? act("reload") : openAt(page?.url || initialUrl || "about:blank"))} />
         <PrAccessBanner id={id} owner={owner} {...(peek && { peek: true, account: peek.account, currentProfile: tab.profile, onSwitchProfile: peek.onSwitchProfile, onBeforeImport: peek.onLeave })} />
         <BrowserPickBar id={id} owner={owner} />
@@ -476,12 +430,15 @@ export function BrowserTab({ owner, tab, active, children, onNavigate, peek }: B
       <PickLayer id={id} owner={owner} area={area} active={active} />
       <BrowserDevFrame id={id} active={active}>
         <div ref={area} data-slot="browser-page" className={cx("browser-device flex min-h-0 w-full flex-1", peek && "relative data-width:outline-1000 data-width:outline-popover")}>
+          {active && ready && finding && <FindBar id={id} input={findInput} anchor={area} inside={Boolean(peek)} onClose={hideFind} />}
           {active && made && <SavePrompt tab={id} anchor={area} />}
           {active && made && <PasskeyPrompt tab={id} anchor={area} />}
           {peek && children}
           {!peek && !made && (children ?? <StartBrowsing />)}
         </div>
       </BrowserDevFrame>
+      {/* After the page area, which it measures as it mounts: its place is on the page by then. */}
+      {!peek && <PageChat id={id} owner={owner} area={area} active={active} ready={made && ready} />}
     </div>
   );
 }

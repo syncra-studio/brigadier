@@ -6,6 +6,8 @@
 //! which always ask. On a page of the agent's own preview nothing asks. Password fields take typing
 //! only at Auto and Full, and never show their value (the page's script).
 
+mod acts;
+
 use super::cards::{self, CARDS, Card, Key};
 use super::keys::{key_of, keys, shown_script, web_address};
 use super::{HUB, Words, lock, tab_of};
@@ -47,6 +49,10 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
     // Full runs every action; Ask and Auto ask before a sensitive one, Ask before any, a script
     // and leaving [D70, D71].
     let (asks, always) = (level != "full", level == "ask");
+    if let Some(mut op) = acts::op(w, &declared)? {
+        (op["tab"], op["asks"], op["always"]) = (tab()?.into(), asks.into(), always.into());
+        return Ok(op);
+    }
     Ok(match w.action {
         // In the agent's own tab, which the app takes to the page; a second only with --new, or for
         // `$BROWSER`'s local page (agent.ts).
@@ -70,16 +76,7 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
                 ));
             }
         },
-        "snapshot" => none().and_then(|()| Ok(json!({"op": "read", "tab": tab()?})))?,
-        "click" => {
-            // OK to the page's confirm box asks as a delete would, unless the agent said what it is [D781].
-            let confirm = w.flags.contains("--confirm");
-            let declared = match (&declared, confirm) {
-                (Value::Null, true) => "delete".into(),
-                _ => declared,
-            };
-            json!({"op": "click", "tab": tab()?, "target": one("a ref, as a snapshot gave it")?, "declared": declared, "asks": asks, "always": always, "confirm": confirm})
-        }
+        "snapshot" | "find" => super::text::read_op(w, tab()?)?,
         "type" => match w.rest.as_slice() {
             [target, text] => json!({"op": "type", "tab": tab()?, "target": target, "text": text,
                 "submit": w.flags.contains("--submit"), "declared": declared, "asks": asks, "always": always}),
@@ -98,15 +95,6 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
         "hover" => {
             json!({"op": "hover", "tab": tab()?, "target": one("a ref, as a snapshot gave it")?})
         }
-        "scroll" => match w.rest.as_slice() {
-            [way @ ("down" | "up")] => json!({"op": "scroll", "tab": tab()?, "way": way}),
-            [target] => json!({"op": "scroll", "tab": tab()?, "target": target}),
-            _ => {
-                return Err(refuse(
-                    "`brigadier browser scroll` takes down, up or a ref.",
-                ));
-            }
-        },
         "wait" => {
             none()?;
             let ms = match w.values.get("--ms").map(|s| s.parse::<u64>()) {
@@ -152,29 +140,7 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
         "eval" => {
             json!({"op": "eval", "tab": tab()?, "script": shown_script(&one("a script, in quotes")?)?, "asks": always})
         }
-        "events" => {
-            none()?;
-            let since = match w.values.get("--since").map(|s| s.parse::<u64>()) {
-                None => 0,
-                Some(Ok(n)) => n,
-                Some(Err(_)) => {
-                    return Err(refuse("--since takes the number the last answer gave."));
-                }
-            };
-            let kinds: Vec<&str> = w
-                .values
-                .get("--kinds")
-                .map_or(vec![], |k| k.split(',').collect());
-            if let Some(k) = kinds
-                .iter()
-                .find(|k| !["navigation", "network", "console", "error"].contains(k))
-            {
-                return Err(refuse(&format!(
-                    "--kinds takes navigation, network, console and error, not {k:?}."
-                )));
-            }
-            json!({"op": "events", "tab": tab()?, "since": since, "kinds": kinds})
-        }
+        "events" | "request" | "save-pdf" => super::devtools::op(w, tab()?)?,
         "show" if me != owner => {
             return Err(refuse(
                 "Only the thread brings a tab to the front, when the user asks to see it.",
@@ -243,13 +209,15 @@ fn size_of(rest: &[&str]) -> Result<Value, Value> {
 pub(super) fn fingerprint(op: &Value) -> Option<String> {
     let s = |k: &str| op[k].as_str().unwrap_or("").to_string();
     match op["op"].as_str()? {
-        "click" => Some(format!("click\u{1f}{}\u{1f}{}", s("target"), op["confirm"])),
-        "type" => Some(format!(
-            "type\u{1f}{}\u{1f}{}\u{1f}{}",
-            s("target"),
-            op["submit"],
-            s("text")
-        )),
+        // What they click, drop, choose or upload, and how; not what the agent said it was, so a
+        // no holds however it is asked again.
+        "click" | "drag" | "upload" | "type" => {
+            let mut act = op.clone();
+            for of in ["declared", "asks", "always", "level"] {
+                act[of].take();
+            }
+            Some(act.to_string())
+        }
         "press" => Some(format!(
             "press\u{1f}{}\u{1f}{}\u{1f}{}",
             s("target"),
@@ -311,6 +279,15 @@ fn question(op: &Value, sensitive: &str, what: &str, url: &str) -> String {
             ),
         };
     }
+    // A drag's names both its ends.
+    let own = if op["op"] == "drag" {
+        what.trim()
+    } else {
+        name
+    };
+    if let Some(own) = acts::question(op, sensitive, named.then_some(own), site) {
+        return own;
+    }
     match sensitive {
         "pay" => format!("Pay on {site}?"),
         "send" => format!("Send something in your name on {site}?"),
@@ -338,6 +315,9 @@ fn question(op: &Value, sensitive: &str, what: &str, url: &str) -> String {
 fn details(op: &Value, sensitive: &str, what: &str, url: &str) -> String {
     let s = |k: &str| op[k].as_str().unwrap_or("").trim().to_string();
     let what = what.trim();
+    if let Some(own) = acts::details(op, sensitive, what) {
+        return format!("{own}\nOn {url}");
+    }
     let doing = match op["op"].as_str() {
         Some("eval") => {
             return format!(
@@ -345,10 +325,6 @@ fn details(op: &Value, sensitive: &str, what: &str, url: &str) -> String {
                 s("script")
             );
         }
-        Some("click") if op["confirm"] == true => {
-            format!("Clicks {what}, and answers OK when the page asks to confirm.")
-        }
-        Some("click") => format!("Clicks {what}."),
         Some("navigate") => format!("Opens {} in the tab you gave it.", s("url")),
         Some("go") => format!("Goes {} in the tab you gave it.", s("action")),
         Some("close") => "Closes the tab you gave it.".into(),
@@ -431,7 +407,7 @@ pub(super) fn ask(
     }
     let id = format!("browser-{}", &core::adapters::uuid()[..8]);
     let grant = site.map(|s| json!({"scope": "site", "pattern": s}));
-    let request = json!({"id": id, "action": "browser", "outlives": true, "reason": question, "body": details(op, sensitive, what, url), "grant": grant});
+    let request = json!({"id": id, "action": "browser", "outlives": true, "reason": question, "body": details(op, sensitive, what, url), "grant": grant, "tab": asked["tab"]});
     let (to, answer) = mpsc::channel();
     lock(&CARDS).insert(
         id.clone(),

@@ -12,9 +12,10 @@ import { useRow } from "../daemon";
 import { ArrowUpRight, Globe, Plus, Unpin } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { HOME, type Tab } from "../shell/tab-store";
-import { browserAddress } from "./address";
-import { readFavicon, useDarkInk } from "./favicon";
+import { webAddress } from "./address";
+import { readFavicon } from "./favicon";
 import { known, useDefaultProfile, useProfiles, useSessionProfile } from "./profiles";
+import { SiteIcon } from "./site-icon";
 
 /** `icon`: the site's own icon, a small PNG data: URL kept by Rust (`history icon`). */
 export type PinnedSite = { url: string; title: string; icon?: string };
@@ -232,9 +233,6 @@ function SiteSquare({
   const host = hostOf(site.url);
   const label = shortLabel(site.title, host);
   const { letter, bg } = monogramOf(host, label);
-  const [broken, setBroken] = useState<string | null>(null);
-  // Dark ink on a clear ground (GitHub's mark) sits on a light chip, or the dark ground swallows it.
-  const ink = useDarkInk(site.icon);
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div data-slot="new-tab-pin" data-pinned />}>
@@ -249,13 +247,15 @@ function SiteSquare({
               />
             }
           >
-            {site.icon && broken !== site.icon ? (
-              <img src={site.icon} alt="" aria-hidden onError={() => setBroken(site.icon ?? null)} className={cx("size-6 shrink-0 rounded-sm", ink && "bg-foreground p-0.5")} />
-            ) : (
-              <span aria-hidden className={cx("flex size-6 shrink-0 items-center justify-center rounded-sm text-xs font-semibold text-background", bg)}>
-                {letter}
-              </span>
-            )}
+            <SiteIcon
+              src={site.icon}
+              className="size-6"
+              fallback={
+                <span aria-hidden className={cx("flex size-6 shrink-0 items-center justify-center rounded-sm text-xs font-semibold text-background", bg)}>
+                  {letter}
+                </span>
+              }
+            />
             <span className="max-w-full truncate px-1">{label}</span>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="flex flex-col">
@@ -294,8 +294,8 @@ function AddPinTile({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const resolved = browserAddress(urlInput.trim());
-    if (!resolved || !/^https?:\/\//i.test(resolved)) {
+    const resolved = webAddress(urlInput);
+    if (!resolved) {
       setError("Enter a web address like linear.app or https://example.com");
       return;
     }

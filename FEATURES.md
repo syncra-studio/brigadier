@@ -164,11 +164,18 @@ built-in browser, and every agent you run uses it. Agents open your dev server, 
 the console and the network requests, in tabs of their own behind yours that never touch the browser
 you browse in, while you watch, stop them, take over, or drive their tabs from your phone. [Browser and Vault](https://brigadier.sh/docs/browser)
 
-- **Live browser import without quitting.** Safely import cookies, history, bookmarks and saved passwords
-  from Chrome, Arc, Brave, Edge, Vivaldi, Opera and other Chromium browsers while they stay open. Firefox
-  brings all but its passwords, which you can export to a CSV and import into the Vault. Safari brings its
-  cookies, and its ZIP export adds history, bookmarks and passwords. Each profile stays its own profile.
+- **Live browser import without quitting.** Safely import cookies, Google sign-ins included, history,
+  bookmarks and saved passwords from Chrome, Arc, Comet, Brave, Edge, Vivaldi, Opera and other Chromium
+  browsers, and from Firefox, Zen and LibreWolf, while they stay open. Safari and Orion bring their cookies,
+  history and bookmarks, and Safari's ZIP export adds its passwords. DuckDuckGo keeps its history and passwords
+  locked to itself. Each profile stays its own profile, and the import says what stayed behind and why.
   (Current Chrome on Windows locks its cookies to itself, so an import from it brings few or none.)
+- **Open tabs and pins come along too.** Pinned tabs, favourites and speed dials become pinned sites on the New
+  tab page, after your own. Open tabs become bookmarks in a folder of their own, sorted by window, tab group
+  and workspace, from Chromium browsers, Arc, Firefox, Zen, LibreWolf and Safari.
+- **Sites look and act as they did.** Pinned sites, bookmarks and history come with their own icons, and sites keep
+  the camera, microphone and location answers you gave for good, from Chromium browsers, Arc, Firefox, Zen,
+  LibreWolf and Safari.
 - From Chromium browsers the import also brings the tokens single-page apps keep outside cookies (Local
   Storage and IndexedDB), so sign-ins that renew from them hold.
 - **Brigadier Vault (encrypted local credential vault).** AES-256-GCM local vault (`vault.enc`) sealed by
@@ -179,6 +186,8 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   one it has.
 - **Passkeys.** Create one or sign in with one: kept in the Vault, on your phone or tablet, or on a USB
   security key. On Windows, Windows Hello can hold it too. Only you can use a passkey, never an agent.
+- **Sites remember your answer.** A site you let use your camera, microphone or location, or told not to, isn't asked
+  about again, in that profile. Change or remove an answer from the address field's lock or in **Settings › Browser**.
 - **Profiles switch in place.** Pick another profile and the tab reopens there at the same address, even
   while an agent drives it.
 - **Zero-leak agent sign-in.** Agents fill saved Vault credentials by reference without ever seeing
@@ -187,8 +196,23 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   itself only at Auto and Full access.
 - **Seamless user ↔ agent handoffs.** One-click **Give to Brigadier**, **Take over** whenever you like
   and **Done, hand it back** (with an optional note), a browser activity rail above the composer, and
-  silent in-place handoff lines in the thread.
-- Agents read a page as text with every control named, so they rarely need a screenshot.
+  silent in-place handoff lines in the thread. Taking over stops the agent at once, and handing back always
+  wakes it. A tab that waits for you marks its chat and notifies you, and you can answer an agent's browser
+  approvals on the page you're watching.
+- **Agents find what you had open.** Ask for "that article I read yesterday" and an agent looks it up in your history,
+  bookmarks or the tabs of your other sessions, or opens a page in the profile you name. It gets at most 20
+  titles and addresses a time, with sign-in codes hidden. In Ask access you're asked first; another profile asks in
+  Auto too.
+- Agents read a page as text with every control named and its state said, so they rarely need a screenshot. Of a long
+  page they get what is on screen, with how much lies above and below, and can read on, read one part, or find a line
+  anywhere on it by its words, role or label.
+- **A whole form in one call.** An agent sends up to 20 steps at once: fields, lists that take several options,
+  sliders, colors and files. The run stops where you must answer, when you take over, at a new page or at an error.
+- Agents drag and drop, double-click, right-click, click with Shift or ⌘ held, scroll inside a panel or sideways,
+  answer a page's prompt box, and click a spot on a canvas or map from a fresh screenshot.
+- **Uploads ask first.** Unless the agent has Full access, its card names each file and the site before the site gets it.
+- Agents know what they downloaded: the file, its size and whether it finished. They can look into one request of
+  their tab, its headers and its answer, with cookies, tokens, passwords and codes hidden, and save a page as a PDF.
 - Fast: each action waits for the page's own activity to settle, not a fixed time. A click that loads
   nothing takes about a quarter of a second; one that loads a page or starts requests waits for them.
 - **Screenshot** puts the visible area or the whole page into the chat, or copies it. **Pick** outlines
@@ -196,13 +220,28 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   browser tab—so you can click an element or drag a box and add a note. Password fields are painted out of
   every picture.
 - Swipe sideways on the trackpad to go Back and Forward, over frames inside the page too. A PDF opens in its tab.
+- The keys, links and menus of any browser: ⌘R, ⌘P, zoom and DevTools act on the page in front, ⌘-click opens a link
+  behind, find floats over the page, and right-click brings web search and a picture's own items.
+- A tab shows when it plays a sound and can be muted, reloaded, duplicated or reopened from its menu. One put to sleep
+  to save memory keeps its Back and Forward.
+- A link that opens another app, such as a meeting or an email, always asks you first.
 - Live agent cursor animates across scripted clicks, focus, fill, key presses and scrolls without slowing
   agents down.
 - **Design mode.** Pick an element on a page and change its size, color, spacing or corners right there, then add a note
   for the agent to make it so in the code.
+- **Ask about the page.** ⌘E (Ctrl+E) opens the chat over the page you're on. Select words there and pick **Ask Brigadier**
+  from the right-click menu to put them in your message. The agent knows which page and tab you mean, and still does when you
+  go to the Chat tab. On Home, both take you to its composer instead.
 - **Peek.** Shift+Click any link to look at it in a floating page over the app. Close it, or open it as a tab.
-- A new tab lists your pinned sites, what's running on this computer and where you were last.
+- **Two letters and Enter.** The address box completes the sites you know as you type, finds pins, bookmarks, history and
+  open tabs by any words in their name or address, and can put what you typed in the chat instead.
+- A new tab lists your pinned sites and what's running on this computer.
+- **Downloads.** A button in the toolbar shows what is downloading and what came down. Cancel one, open it, show it in Finder
+  or take it off the list.
+- **Bookmarks and history.** ⌘D (Ctrl+D) or the star saves the page, and names or removes its bookmark. ⌘Y (Ctrl+H) searches
+  the pages you saved and visited; ⌘-click (Ctrl+click) opens one behind.
 - Agents can browse in your default browser instead: **Agents browse in**, in **Settings › Browser**.
+- On a Mac, make Brigadier your default browser in **Settings › Browser**: a link you click in any app opens in a tab.
 - Optional idle agent-tab cleanup, DevTools, and device sizes from iPhone SE to desktop.
 - Agents start your dev server on a free port and show you the page with `brigadier show`.
 
@@ -419,8 +458,8 @@ per project) and **Add more**. [Extensions](https://brigadier.sh/docs/plugins)
   Codex and OpenCode), else with your next message.
 - **Dictate.** Press the mic and talk. The optional **Voice** extension runs an offline Parakeet speech
   model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)
-- **@mentions and attachments.** Files, folders, sessions, workers, tabs, notes and plugins; images,
-  files and long pastes.
+- **@mentions and attachments.** Files, folders, sessions, workers, tabs (by title or address), notes and
+  plugins; images, files and long pastes.
 - **The / menu and !** Commands, skills, MCP prompts and tools, your likely picks first, then a section for each; start a message with ! to run it in the
   shell.
 - **Diagrams.** Mermaid blocks draw as diagrams, on the computer and the phone.

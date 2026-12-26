@@ -58,16 +58,18 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
         json!({"id": r["id"], "type": "worker", "label": title(r), "hint": word})
     };
     let direct = |r: &Value| json!({"id": r["id"], "type": "direct", "label": title(r)});
-    // The session's browser tabs, which a message can hand to its agent [D775]: by address, as Rust knows them.
+    // The session's browser tabs, which a message can hand to its agent [D775]: by title once its page has one, else by address.
     let bare = |t: &&str| brigadier_core::check_id(t.strip_prefix("@home:").unwrap_or(t)).is_ok();
     let shown = (req["tabs"].as_str().filter(bare)).unwrap_or(owner);
     let tabs: Vec<Value> = (crate::tabs::browser(data, shown).into_iter())
-        .filter(|(_, _, driver)| driver.as_deref().is_none_or(|d| d == owner))
-        .map(|(id, url, driver)| {
-            let shown = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+        .filter(|t| t.driver.as_deref().is_none_or(|d| d == owner))
+        .map(|t| {
+            let shown = (t.url.split_once("://")).map_or(t.url.as_str(), |(_, rest)| rest);
             let label: String = shown.trim_end_matches('/').chars().take(80).collect();
-            let hint = driver.map(|_| "Brigadier has it");
-            json!({"id": id, "type": "tab", "label": label, "hint": hint})
+            // Sending the mention hands the tab over: said before it's picked.
+            let hint = (t.driver).map_or("Gives Brigadier the tab", |_| "Brigadier has it");
+            let detail = t.title.is_some().then(|| label.clone());
+            json!({"id": t.id, "type": "tab", "name": t.title, "label": label, "detail": detail, "hint": hint})
         })
         .collect();
     // The project's notes, which a message can hand to its agent whole [D913].
@@ -112,10 +114,7 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
                 .map(|f| (f.0, f.1.len(), path(f)))
                 .collect()
         };
-        let labelled = |row: Value| {
-            let rank = files::rank(row["label"].as_str().unwrap_or(""), &query)?;
-            Some((rank, 0, row))
-        };
+        let labelled = |row: Value| Some((name_rank(&row, &query)?, 0, row));
         let noted = |n: &Value| Some((note_rank(n, &query)?, 0, note(n)));
         let mut sections: Vec<(&str, Found)> = vec![
             ("Workers", by_name(&worker, true)),
@@ -195,6 +194,12 @@ fn path((_, p, folder): &(u8, String, bool)) -> Value {
         .rsplit_once('/')
         .map_or((None, p.as_str()), |(d, n)| (Some(d), n));
     json!({"id": p, "type": if *folder { "folder" } else { "file" }, "label": p, "name": name, "detail": detail})
+}
+
+/// How a row holds `query`, in its name or its label: a tab by its title or its address.
+fn name_rank(row: &Value, query: &str) -> Option<u8> {
+    let names = [&row["name"], &row["label"]].into_iter();
+    names.filter_map(|n| files::rank(n.as_str()?, query)).min()
 }
 
 /// How a note holds `query`. Past what its row shows, a long name is found too: a given one as any

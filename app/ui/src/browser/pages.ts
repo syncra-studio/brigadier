@@ -1,16 +1,19 @@
 import { useSyncExternalStore } from "react";
 
 import { newId } from "../session/store";
-import { closeTab, driveTab, openTab, setTabProfile, tabsOf } from "../shell/tab-store";
+import { closeTab, driveTab, openTab, replaceTab, setTabProfile, type Tab, tabsOf } from "../shell/tab-store";
 import { changeDev, forgetDev } from "./dev";
 import { closeFind, findState, forgetFind } from "./find";
-import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage, openPage as openInLayer, suspendablePages, zoom } from "./layer";
+import { type BrowserBounds, closePage as closeInLayer, focusPage, guestOf, mutePage, navigatePage, openPage as openInLayer, pageBounds, placePage, suspendablePages, zoom } from "./layer";
 import { agentShields } from "./overlay";
+import { asksPasskey } from "./passkeys";
 import { devToolsOpen, isPaused } from "./pause";
 import { togglePick } from "./pick";
+import { askPage } from "./give";
 import { pinTab } from "./profiles";
 import { isScreenWatched } from "./screen";
 import { forgetSignIn } from "./sign-in";
+import { setSitePermissions } from "./site-permissions";
 
 /**
  * The Browser tabs' pages as the app knows them, one per tab: what each shows, heard from its
@@ -40,6 +43,10 @@ type BrowserPage = {
   canGoForward?: boolean;
   /** The page zoom (1 is 100%) the page last said; it stays from page to page in the tab. */
   zoom?: number;
+  /** It plays a sound, muted or not. */
+  audible?: boolean;
+  /** The user muted the tab: it stays so from page to page. */
+  muted?: boolean;
   /** The page's question for the camera, microphone or location, waiting for an answer. */
   asking?: BrowserAsking | null;
   /** What the system refused or has off, after the person allowed it here; for location, why when it isn't a plain no. */
@@ -58,6 +65,8 @@ const made = new Set<string>();
 const owners = new Map<string, string>();
 /** The partition a page opened on instead of its tab's profile (a sub-profile): kept through a sleep, and its popups'. */
 const partitions = new Map<string, string>();
+/** Whether the tab is on a temporary sub-profile (main's profiles.ts), which leaves nothing in the user's history; Peek's partition is a real profile. */
+export const isTemporary = (id: string): boolean => partitions.get(id)?.startsWith("browser-subprofile-") === true;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -135,6 +144,8 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
     ...(page?.canGoBack === undefined ? {} : { canGoBack: page.canGoBack }),
     ...(page?.canGoForward === undefined ? {} : { canGoForward: page.canGoForward }),
     ...(page?.zoom === undefined ? {} : { zoom: page.zoom }),
+    ...(made.has(id) && page?.audible && { audible: true }),
+    ...(page?.muted && { muted: true }),
   });
   try {
     if (made.has(id)) {
@@ -164,15 +175,20 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       } else if (event.type === "escape") {
         if (findState(id).open) closeFind(id);
       } else if (event.type === "popup") {
-        // A page's new tab opens beside its own, as the old app's did, signed in as its opener; an agent's opens behind, still its.
+        // A page's new tab opens beside its own, as the old app's did, signed in as its opener; an agent's opens behind, still its;
+        // so does a middle click's or ⌘click's, which loads there, as nothing shows it.
         const at = owners.get(id);
         const from = at ? tabsOf(at).tabs.find((tab) => tab.id === id) : undefined;
         const partition = partitions.get(id);
         if (at) {
-          const popup = from?.driver ? `t-${newId()}` : openTab(at, "browser", event.url);
+          const popup = from?.driver ? `t-${newId()}` : openTab(at, "browser", event.url, undefined, event.behind);
           if (partition) partitions.set(popup, partition);
           if (from?.driver) driveTab(at, popup, event.url, from.driver);
           if (from?.profile) setTabProfile(at, popup, from.profile);
+          // Not for an address already open: that tab stands for it.
+          const bounds = event.behind && tabsOf(at).tabs.some((tab) => tab.id === popup && !tab.driver) ? pageBounds(id) : null;
+          // Then it's a hidden tab like any other, for the idle sweep too, unless the user went to it meanwhile.
+          if (bounds) openPage(at, popup, event.url, bounds).then(() => void (tabsOf(at).active !== popup && placePage(popup, null)), () => {});
         }
       } else if (event.type === "closed") {
         const at = owners.get(id);
@@ -187,6 +203,10 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       else if (event.type === "action") {
         if (event.action === "inspect") changeDev(id, { devtools: true });
         else if (event.action === "pick") togglePick(id);
+        else if (event.action === "ask") {
+          if (event.text) void askPage(id, event.text);
+        }
+        else update(id, { audible: event.action === "sound" });
       }
       else if (event.type === "console" && !pages.get(id)?.error) update(id, { error: event.message });
     }, canvas);
@@ -197,6 +217,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
     }
     made.add(id);
     if (page?.suspended && page.zoom && page.zoom !== 1) zoom(id, page.zoom);
+    if (page?.muted) mutePage(id, true);
     update(id, { ready: true, suspended: false });
     if (focusOnOpen.delete(id)) focusPage(id);
     sweepIdlePages(true);
@@ -206,12 +227,35 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
   }
 }
 
-/** The tab answers its page's question, which goes. */
+/** Mutes the tab's page, or lets it be heard again. */
+export function toggleMute(id: string): void {
+  const muted = !pages.get(id)?.muted;
+  if (made.has(id)) mutePage(id, muted);
+  update(id, { muted });
+}
+
+/** Another tab at the same page, in front, on the same profile and with its own copy of the page's history. */
+export function duplicateTab(owner: string, tab: Tab): void {
+  const url = pages.get(tab.id)?.url || tab.target;
+  if (!url) return;
+  // An address opened as a new tab would only go to the one that has it.
+  const copy = openTab(owner, "new");
+  if (made.has(tab.id)) void window.brigadierShell.keepHistory(copy, guestOf(tab.id));
+  const partition = partitions.get(tab.id);
+  if (partition) partitions.set(copy, partition);
+  replaceTab(owner, copy, "browser", url);
+  if (tab.profile) setTabProfile(owner, copy, tab.profile);
+}
+
+/** The tab answers its page's question, which goes; main says what of the answer to remember, if any. */
 export function answerPermission(id: string, answer: PermissionAnswer): void {
   const asking = pages.get(id)?.asking;
   if (!asking) return;
   update(id, { asking: null });
-  window.brigadierShell.answerPermission(asking.request, answer).catch((error: unknown) => console.error("answering the page failed", error));
+  window.brigadierShell.answerPermission(asking.request, answer).then(
+    (kept) => kept && setSitePermissions(kept.profile, kept.rows),
+    (error: unknown) => console.error("answering the page failed", error),
+  );
 }
 
 export function closeOsRefused(id: string): void {
@@ -266,18 +310,18 @@ const IDLE_SUSPEND_MS = 3 * 60_000;
 
 function canSuspend(id: string): boolean {
   const page = pages.get(id);
-  if (!page || !made.has(id) || page.asking) return false;
+  if (!page || !made.has(id) || page.asking || asksPasskey(id)) return false;
   // Allow idle agent-owned tabs to suspend once the agent is NOT actively holding them (agentShields).
   if (isPaused(id) || devToolsOpen(id) || agentShields(id) || isScreenWatched(id)) return false;
   return true;
 }
 
-/** Unloads an idle background <webview> to reclaim renderer RAM while preserving URL, title, favicon, and zoom. */
+/** Unloads an idle background <webview> to reclaim renderer RAM while preserving URL, title, favicon, history, and zoom. */
 function suspendPage(id: string): void {
   if (!canSuspend(id)) return;
   forgetFind(id);
   made.delete(id);
-  closeInLayer(id);
+  closeInLayer(id, true);
   update(id, { ready: false, loading: false, suspended: true, canGoBack: false, canGoForward: false });
 }
 

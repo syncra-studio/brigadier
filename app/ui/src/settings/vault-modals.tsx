@@ -66,8 +66,8 @@ export async function unlockVault(reason: string, fresh = false): Promise<boolea
   return answer.ok;
 }
 
-/** Enter belongs to the focused control here, not to the step. */
-const OWN_ENTER = "button, a, input, textarea, select, [role=checkbox], [role=radio], [role=combobox], [role=listbox], [role=option]";
+/** Enter belongs to the focused control here, not to the step. A checkbox takes only Space. */
+const OWN_ENTER = "button:not([role=checkbox]), a, input:not([type=checkbox]), textarea, select, [role=radio], [role=combobox], [role=listbox], [role=option]";
 
 /**
  * DialogContent's props for a step dialog whose Enter presses its Primary. `data-own-enter` keeps onboarding's footer

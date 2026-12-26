@@ -207,7 +207,8 @@ export function backgroundBounds() {
   return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
 }
 
-export const READ_MOST = 15_000;
+/** Past any real page: the command line cuts what an agent is given, by what is on screen. */
+export const READ_MOST = 1_000_000;
 const WAIT_MOST_MS = 20_000;
 
 /** Agent `driver`'s browser tabs and the windows their pages opened: never a sibling worker's. */

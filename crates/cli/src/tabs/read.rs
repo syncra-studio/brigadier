@@ -127,11 +127,26 @@ pub fn phone(data: &Path, id: &str, running: bool) -> Value {
     json!({"open": open, "closed": closed})
 }
 
-/// Session `session`'s browser tabs on a web page, for the `@` menu: id, address and who works it.
-pub(crate) fn browser(data: &Path, session: &str) -> Vec<(String, String, Option<String>)> {
+/// A browser tab on a web page, as the `@` menu lists it: `driver` is who works it.
+pub(crate) struct Page {
+    pub id: String,
+    pub url: String,
+    pub title: Option<String>,
+    pub driver: Option<String>,
+}
+
+/// Session `session`'s browser tabs on a web page, for the `@` menu.
+pub(crate) fn browser(data: &Path, session: &str) -> Vec<Page> {
     (read(data, session).tabs.into_iter())
         .filter(|t| t.kind == "browser")
-        .filter_map(|t| Some((t.id, t.target.filter(|u| u.starts_with("http"))?, t.driver)))
+        .filter_map(|t| {
+            Some(Page {
+                id: t.id,
+                url: t.target.filter(|u| u.starts_with("http"))?,
+                title: t.title,
+                driver: t.driver,
+            })
+        })
         .collect()
 }
 

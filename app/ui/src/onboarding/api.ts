@@ -67,8 +67,14 @@ declare global {
       ignoreMenuKeys(on: boolean | "device"): void;
       /** A dropped file's or folder's path on disk; "" for one that has none. */
       pathForFile(file: File): string;
-      /** Opens a web link (http or https) in the browser, with no click needed. */
+      /** Opens a web link (http or https) in the browser, with no click needed; never in Brigadier, even as the default one. */
       openLink(url: string): void;
+      /** This page can open the links other apps send now: they come as the menu's "open-links". */
+      takesLinks(): void;
+      /** Whether Brigadier is the default browser. */
+      defaultBrowser(): Promise<boolean>;
+      /** Asks macOS to make it so, which asks the user; false when macOS wouldn't. */
+      makeDefaultBrowser(): Promise<boolean>;
       /** How many times the user has really pressed something: a page can't make one up. */
       presses?(): Promise<number>;
       /** Device windows (device/views.ts): keeps these open, the rest closed. */

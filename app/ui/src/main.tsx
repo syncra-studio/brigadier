@@ -51,7 +51,7 @@ import { draftSpace, keepDraft, putProject, useSpaces } from "./sidebar/spaces";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
-import { installLinks } from "./browser/links";
+import { installLinks, takeLinks } from "./browser/links";
 import { PeekHost } from "./browser/peek-view";
 import "./theme.css";
 
@@ -197,6 +197,9 @@ function App() {
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
+  useEffect(() => {
+    if (loaded) takeLinks();
+  }, [loaded]);
   // A page that died comes back where it was (thread/left.ts, Rust's tabs and drafts); the work never stopped. Asked
   // once the launch screen goes, so the line isn't over before it shows; main keeps it until then.
   useEffect(() => {

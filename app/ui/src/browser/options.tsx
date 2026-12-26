@@ -2,9 +2,11 @@ import { useRef } from "react";
 
 import { copyWithToast } from "../components/copy-button";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { ArrowUpRight, Copy, DotsHorizontal, Minus, Pin, Plus, Reload, Search, Terminal, Unpin } from "../icons";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
+import { ArrowUpRight, Copy, DotsHorizontal, Download, Key, Minus, Pin, Plus, Reload, Search, Settings, Tablet, Terminal, Trash, Unpin } from "../icons";
+import { History } from "../icons/note";
 import { openBrowserSettings, openVaultSettings } from "../settings/browser-parts";
+import { keysOf } from "../shortcuts";
 import { findWebPin, toggleWebPin, usePins } from "../sidebar/pins";
 import { PIN_WORDS } from "../../../shared/pins";
 import { shownAddress } from "./address";
@@ -30,6 +32,7 @@ export function BrowserOptions({
   onPrint,
   onZoom,
   onBeforeSettings,
+  onShelf,
 }: {
   id: string;
   /** A page is open to act on. */
@@ -43,12 +46,14 @@ export function BrowserOptions({
   onZoom: (zoom: number) => void;
   /** Before the menu opens Settings. */
   onBeforeSettings?: () => void;
+  /** Opens the profile's Library or downloads; absent for a page that keeps none. */
+  onShelf?: (shelf: "library" | "downloads") => void;
 }) {
   const pins = usePins();
   const dev = useBrowserDev(id);
   const pinnable = Boolean(url && /^https?:\/\//i.test(url));
   const pinned = pinnable ? findWebPin(pins, url!) : undefined;
-  // Find in page puts the keyboard in its field: the menu doesn't take it back to its button.
+  // Find in page and the Library put the keyboard in their fields: the menu doesn't take it back to its button.
   const keepFocus = useRef(false);
   return (
     <DropdownMenu>
@@ -75,9 +80,11 @@ export function BrowserOptions({
         >
           <Search aria-hidden />
           Find in page
+          <DropdownMenuShortcut>{keysOf("find")[0]}</DropdownMenuShortcut>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!ready} className="h-browser-menu-item" onClick={onPrint}>
+        <DropdownMenuItem disabled={!ready} inset className="h-browser-menu-item" onClick={onPrint}>
           Print
+          <DropdownMenuShortcut>{keysOf("print")[0]}</DropdownMenuShortcut>
         </DropdownMenuItem>
         {pinnable && (
           <>
@@ -102,17 +109,19 @@ export function BrowserOptions({
         <DropdownMenuCheckboxItem disabled={!ready} checked={dev.devtools} onCheckedChange={() => changeDev(id, { devtools: !dev.devtools })}>
           <Terminal aria-hidden />
           DevTools
+          <DropdownMenuShortcut>{keysOf("devtools")[0]}</DropdownMenuShortcut>
         </DropdownMenuCheckboxItem>
         {dev.devtools && (
-          <DropdownMenuItem className="h-browser-menu-item" onClick={() => changeDev(id, { dock: dev.dock === "right" ? "bottom" : "right" })}>
+          <DropdownMenuItem inset className="h-browser-menu-item" onClick={() => changeDev(id, { dock: dev.dock === "right" ? "bottom" : "right" })}>
             {dev.dock === "right" ? "Dock DevTools below" : "Dock DevTools beside"}
           </DropdownMenuItem>
         )}
         <DropdownMenuCheckboxItem disabled={!ready} checked={dev.device !== null} onCheckedChange={() => toggleDevice(id)}>
+          <Tablet aria-hidden />
           Device sizes
         </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
-        <div role="group" aria-label="Zoom" className="flex h-browser-menu-item items-center gap-1 ps-2 pe-1 text-sm">
+        <div role="group" aria-label="Zoom" className="flex h-browser-menu-item items-center gap-1 ps-8 pe-1 text-sm">
           <span className="flex-1">Zoom</span>
           <div className="flex h-browser-zoom items-center rounded-control border border-border bg-fill-subtle text-xs">
             <button type="button" disabled={!ready || zoom <= ZOOM_LEAST} aria-label="Zoom out" onClick={() => onZoom(stepZoom(zoom, -1))} className={`${STEP} rounded-s-control`}>
@@ -130,17 +139,34 @@ export function BrowserOptions({
           </button>
         </div>
         <DropdownMenuSeparator />
+        {onShelf && (
+          <>
+            <DropdownMenuItem className="h-browser-menu-item" onClick={() => ((keepFocus.current = true), onShelf("library"))}>
+              <History aria-hidden />
+              Bookmarks and history
+              <DropdownMenuShortcut>{keysOf("library")[0]}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem className="h-browser-menu-item" onClick={() => ((keepFocus.current = true), onShelf("downloads"))}>
+              <Download aria-hidden />
+              Downloads
+            </DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openVaultSettings("explorer"))}>
+          <Key aria-hidden />
           Brigadier Vault
         </DropdownMenuItem>
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openBrowserSettings("import"))}>
+          <Download aria-hidden />
           Import from another browser…
         </DropdownMenuItem>
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openBrowserSettings("clear"))}>
+          <Trash aria-hidden />
           Clear browsing data
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => (onBeforeSettings?.(), openBrowserSettings())}>
+          <Settings aria-hidden />
           Settings
         </DropdownMenuItem>
       </DropdownMenuContent>

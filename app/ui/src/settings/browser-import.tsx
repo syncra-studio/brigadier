@@ -49,7 +49,7 @@ function SelectedLine({ source, alreadyIn, skipped }: { source: ListedSource; al
   return (
     <div data-slot="import-row" data-browser={source.key} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-1 text-xs text-quiet-foreground">
       <BrowserStatus tone={view.tone} status={view.status} />
-      {view.details.map((detail) => (
+      {!alreadyIn && view.details.map((detail) => (
         <span key={detail} data-slot="import-detail" className="min-w-0">
           {detail}
         </span>
@@ -189,7 +189,7 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
           ) : list.status === "error" ? (
             <ErrorLine error={list.message} size="sm" className="px-1" />
           ) : list.sources.length === 0 ? (
-            <EmptyState variant="centered" icon={Globe} title="No browsers found" detail="No supported browser is installed on this computer." />
+            <EmptyState variant="centered" icon={Globe} title="No browsers found" detail="Install one and look again, or import a password manager's file in Settings › Brigadier Vault." />
           ) : (
             <div className="flex flex-col gap-3">
               <BrowserCardGrid glass sources={list.sources} selectedKey={selected?.key ?? null} nowMs={list.atMs} onSelect={setSelectedKey} onConfirm={openFor} />
@@ -200,6 +200,11 @@ export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolea
             <Button variant="ghost" onClick={closePicker}>
               Cancel
             </Button>
+            {(list.status === "error" || (list.status === "ready" && !selected)) && (
+              <Primary disabled={checking !== null} onClick={lookAgain}>
+                {list.status === "error" ? "Try again" : "Look again"}
+              </Primary>
+            )}
             {selected && view && (
               <Primary disabled={busy || view.action === "none"} onClick={() => openFor(selected)}>
                 {busy && <Reload aria-hidden className="animate-spin motion-reduce:animate-none" />}

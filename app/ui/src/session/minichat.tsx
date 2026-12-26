@@ -90,7 +90,7 @@ export function MiniChat({
   useEffect(() => {
     if (!active) return;
     const key = (e: KeyboardEvent) => {
-      const page = tab.current?.closest("[role=tabpanel]");
+      const page = tab.current?.closest("[role=tabpanel], [data-slot=browser-chat]");
       const target = e.target as Element;
       if (e.key !== "Escape" || e.defaultPrevented || !page || page.closest("[inert]") || document.querySelector(MINI_OVERLAYS)) return;
       if ((target !== document.body && !page.contains(target)) || target.closest("[data-slot=action-card]")) return;

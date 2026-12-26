@@ -57,6 +57,9 @@ contextBridge.exposeInMainWorld("brigadier", {
   closesTab: (on: boolean) => ipcRenderer.send("closes-tab", on),
   ignoreMenuKeys: (on: boolean | "device") => ipcRenderer.send("ignore-menu-keys", on),
   openLink: (url: string) => ipcRenderer.send("open-link", url),
+  takesLinks: () => ipcRenderer.send("takes-links"),
+  defaultBrowser: (): Promise<boolean> => ipcRenderer.invoke("default-browser"),
+  makeDefaultBrowser: (): Promise<boolean> => ipcRenderer.invoke("make-default-browser"),
   // Device windows (device/views.ts): the layout's list to keep, a window closed or moved, one brought forward.
   deviceWindows: (list: { device: string; x: number; y: number; w: number; h: number; session?: string; pip?: boolean }[]) => ipcRenderer.send("device-windows", list),
   onDeviceWindow: (listener: (what: "closed" | "bounds", device: string, session: string, bounds?: { x: number; y: number; w: number; h: number; moved?: boolean }, pip?: boolean) => void) => {
@@ -182,6 +185,7 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   peekOpen: (on: boolean) => ipcRenderer.send("peek-open", on),
   peekGuest: (guest: number, on: boolean) => ipcRenderer.send("brigadier:peek-guest", guest, on),
   onGuestPopup: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-popup", (_event, details) => listener(details)),
+  keepHistory: (tab: string, guest: number | null) => ipcRenderer.invoke("brigadier:keep-history", tab, guest),
   onGuestWindow: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-window", (_event, details) => listener(details)),
   onGuestPermission: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission", (_event, details) => listener(details)),
   onGuestPermissionRefused: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-permission-refused", (_event, details) => listener(details)),
@@ -195,10 +199,10 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   },
   // A key a page gave up (main's browser/guestKeys.ts). ⌘W, ⌘[ and ⌘] are the menu's, which never saw the press: they go
   // on as its commands; the rest to the page as presses (browser/keys.ts).
-  onGuestShortcut: (listener: (key: string) => void) => void ipcRenderer.on("brigadier:guest-shortcut", (event, key: string) => {
+  onGuestShortcut: (listener: (key: string) => boolean) => void ipcRenderer.on("brigadier:guest-shortcut", (event, key: string) => {
     const command = ({ close: "close-tab", back: "back", forward: "forward" } as Record<string, string>)[key];
     if (command) ipcRenderer.emit("menu", event, command);
-    else listener(key);
+    else if (!listener(key)) ipcRenderer.send("brigadier:page-item-left", key);
   }),
   answerPermission: (request: number, answer: string) => ipcRenderer.invoke("brigadier:permission-answer", request, answer),
   openPermissionSettings: (device: string) => ipcRenderer.invoke("brigadier:permission-open-settings", device),
@@ -211,6 +215,8 @@ contextBridge.exposeInMainWorld("brigadierShell", {
   onGuestPasskey: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-passkey", (_event, details) => listener(details)),
   onLocalCert: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-local-cert", (_event, details) => listener(details)),
   onBrowserDates: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:browser-dates", (_event, details) => listener(details)),
+  onGuestDownload: (listener: (details: unknown) => void) => void ipcRenderer.on("brigadier:guest-download", (_event, details) => listener(details)),
+  cancelDownload: (id: number) => ipcRenderer.invoke("brigadier:download-cancel", id),
   agent: (call: unknown) => ipcRenderer.invoke("brigadier:agent", call),
   checkMockup: (url: string, viewport?: unknown) => ipcRenderer.invoke("brigadier:mockup-check", url, viewport),
   auditPage: (req: unknown) => ipcRenderer.invoke("brigadier:browser-audit", req),

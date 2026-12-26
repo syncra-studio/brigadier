@@ -13,10 +13,12 @@ import { HOME, driveTab, selectTab, setTabProfile, userTab } from "../shell/tab-
 import { keysOf, matches } from "../shortcuts";
 import { devOf } from "./dev";
 import { closeFind, findState } from "./find";
+import { openPageChat } from "./give";
 import { type BrowserKey, browserKey } from "./keys";
 import { type BrowserBounds, focusPage, guestOf, setPageAwake } from "./layer";
 import { onHome } from "./links";
 import { browserPage, closeBrowserPage, openPage, useBrowserPage } from "./pages";
+import { asksPasskey } from "./passkeys";
 import { type Peek, peek, peekHost } from "./peek";
 import { movePeek } from "./peek-motion";
 import { pickEsc, pickOff } from "./pick";
@@ -109,10 +111,10 @@ function toTab(): void {
 }
 
 const LAYERS = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-slot=popover-content]";
-/** A menu or popover over Peek has the keys: an open one, or a page's question while the keyboard is in it. */
-function covered(root: HTMLElement, target: Node | null): boolean {
+/** A menu or popover over Peek has the keys: an open one, or a page's question while the keyboard is in it. `except` leaves some out. */
+function covered(root: HTMLElement, target: Node | null, except?: string): boolean {
   return [...document.querySelectorAll(LAYERS)].some(
-    (layer) => !root.contains(layer) && root.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING && (layer.contains(target) || !layer.matches("[data-above-page]")),
+    (layer) => !(except && layer.closest(except)) && !root.contains(layer) && root.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING && (layer.contains(target) || !layer.matches("[data-above-page]")),
   );
 }
 
@@ -127,13 +129,16 @@ function tabRound(root: HTMLElement, back: boolean): void {
   stops.at(at < 0 ? (back ? -1 : 0) : (at + (back ? -1 : 1)) % stops.length)?.focus();
 }
 
+/** Esc or a click outside closes Peek, but not from under a passkey its page waits for: that takes its ✕ or ⌘W. */
+const leave = () => void (asksPasskey(peek.get()?.id ?? "") || close());
+
 /** Esc ends what is on over the page first: finding, then a pick's open card, then picking, then Peek itself. */
 function escape(id: string): void {
   if (findState(id).open) {
     closeFind(id);
     focusPage(id);
   } else if (devOf(id).picking) (pickEsc.get(id) ?? pickOff)(id);
-  else close();
+  else leave();
 }
 
 /** Does a browser key in Peek's view, while that is drawn (tab.tsx). */
@@ -147,10 +152,12 @@ window.addEventListener("keydown", (event) => {
   if (!now || !root) return;
   const { target } = event;
   const field = inPeek(target) && target.closest(FIELD) !== null;
-  // On its way out, only a second Esc is kept from the app. A field's own suggestions don't cover it.
-  if (now.closing ? !matches(event, "peek-close") : !field && covered(root, target as Node | null)) return;
-  const { id } = now;
   const key = browserKey(event, MAC);
+  // ⌘D and ⌘Y close the toolbar's popover they opened, or open theirs in its place.
+  const over = key === "bookmark" || key === "library" ? "[data-slot=popover-content]" : undefined;
+  // On its way out, only a second Esc is kept from the app. A field's own suggestions don't cover it.
+  if (now.closing ? !matches(event, "peek-close") : !field && covered(root, target as Node | null, over)) return;
+  const { id } = now;
   const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
   const tab = plain && event.key === "Tab" && (!inPeek(target) || root.contains(target));
   // A plain key goes on to the field or button it's pressed in, and the card keeps it from the app after that (onKeyDown).
@@ -158,6 +165,7 @@ window.addEventListener("keydown", (event) => {
   event.stopImmediatePropagation();
   if (matches(event, "peek-close")) void (event.key === "Escape" ? escape(id) : close());
   else if (matches(event, "peek-tab")) toTab();
+  else if (matches(event, "ask-page")) (toTab(), openPageChat(now.owner));
   else if (matches(event, "peek-copy")) root.querySelector<HTMLElement>("[data-peek-copy]")?.click();
   else if (matches(event, "peek-next")) step(1);
   else if (matches(event, "peek-previous")) step(-1);
@@ -429,7 +437,7 @@ function PeekCard({ now }: { now: Peek }) {
           // The card's edge is see-through to clicks, as its page is. A second click of a double click opened Peek, it isn't one outside.
           const { left, right, top, bottom } = card.current!.getBoundingClientRect();
           const inside = event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
-          if (!inside && event.detail < 2) close();
+          if (!inside && event.detail < 2) leave();
         }}
       />
       <div ref={frame} className="relative h-full w-4/5 max-w-7xl">

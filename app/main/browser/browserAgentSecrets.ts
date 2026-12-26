@@ -136,7 +136,7 @@ const originOf = (url: string, fallback: string) => {
 };
 
 /** The page's password fields and every frame's, with what they hold kept. Rejects if the page itself can't be looked at. */
-async function sweep(guest: WebContents): Promise<Viewport & { rects: Rect[]; x: number; y: number }> {
+async function sweep(guest: WebContents): Promise<Viewport & { rects: Rect[]; x: number; y: number; filled: boolean }> {
   const main = await runScript(guest, { kind: "sweep" }) as Sweep;
   keep(guest.id, main.values);
   const rects = [...main.fields];
@@ -144,7 +144,7 @@ async function sweep(guest: WebContents): Promise<Viewport & { rects: Rect[]; x:
   const top = guest.mainFrame;
   const subframes = top.framesInSubtree.filter((frame) => frame !== top);
   const answers = await Promise.all(subframes.map(sweepFrame));
-  const suspects = new Set<string>();
+  const suspects = new Set<string>(), filled = main.values.length > 0 || answers.some((answer) => !answer || answer.values.length > 0);
   answers.forEach((answer, index) => {
     if (answer) keep(guest.id, answer.values);
     // A frame's own coordinates mean nothing here, so a frame holding a field, or one that can't say, goes whole.
@@ -158,8 +158,11 @@ async function sweep(guest: WebContents): Promise<Viewport & { rects: Rect[]; x:
     rects.push(...(matching.length > 0 ? matching : main.frames).map((frame) => frame.rect));
   }
   const { width, height, scale, resize, x, y } = main;
-  return { rects, width, height, scale, resize, x, y };
+  return { rects, width, height, scale, resize, x, y, filled };
 }
+
+/** Whether a password field there holds anything, or a frame can't say. */
+export const passwordShows = async (guest: WebContents): Promise<boolean> => (await sweep(guest)).filled;
 
 /** Looks for values soon: a page that logs often is looked at once per cooldown instead of every 400 ms. */
 export function sweepSoon(guest: WebContents): void {

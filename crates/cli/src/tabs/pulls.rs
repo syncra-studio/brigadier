@@ -35,6 +35,10 @@ impl Tab {
         if !same_pr {
             self.pr = None;
         }
+        // Another page's title comes once it has loaded.
+        if self.target.as_deref() != Some(url) {
+            self.title = None;
+        }
         self.target = Some(url.into());
     }
 }

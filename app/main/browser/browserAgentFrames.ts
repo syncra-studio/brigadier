@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 
 import type { WebContents } from "electron";
 
+import { readPdf } from "./browserAgentPdf";
 import { agentScriptBody, FRAMES, HANDLED, places, runScript } from "./browserAgentSecrets";
 import { shownUrl } from "./browserShownUrl";
 import { isCaptchaService, stopForAddress } from "./browserSignInRules";
@@ -199,28 +200,45 @@ async function filledBut(guest: WebContents, frames: Frame[], acted: Frame): Pro
   return ["card", "credentials", "oneTimeCode"].find((kind) => kinds.includes(kind));
 }
 
-/** The page with what each frame holds under the frame's own line, set in, which no text of a frame's can undo. */
-async function readAll(guest: WebContents, frames: Frame[], op: Op, onPage: (op: Op) => Promise<unknown>): Promise<unknown> {
+/**
+ * The page with what each frame holds under the frame's own line, set in, which no text of a frame's can undo; with a
+ * `target`, that part of the page or frame it is in.
+ */
+async function readAll(guest: WebContents, frames: Frame[], { target, ...op }: Op, onPage: (op: Op) => Promise<unknown>): Promise<unknown> {
+  const first = target ? frameNamed(frames, target) : frames[0]!;
+  if (!first) return { error: `There is no ${target} on the page now: read it again for its controls' refs.` };
   const mark = randomUUID();
   const readOf = async (frame: Frame): Promise<Answer> => {
-    const asked = { ...op, mark };
+    // Where to look is a point of the tab's page, not of a frame's.
+    const asked = { ...op, mark, ...(frame === first ? { target } : {}), ...(frame.parent ? { look: undefined } : {}) };
     const answer = await (frame.parent ? soon(handledSoon(guest, frame).then((handled) => runIn(guest, frame, { ...asked, handled })), 2 * FRAME_WAIT_MS) : onPage(asked)) as Answer;
     if (typeof answer?.text !== "string") return answer;
     const inside = await Promise.all(frames.filter((each) => each.parent === frame).map(async (each) => {
       const [at, page] = await Promise.all([soon(runAround(guest, each, { kind: "frameAt" })), readOf(each)]);
-      return { at, url: each.url, text: page?.text as string | undefined };
+      return { at, url: each.url, page: typeof page?.text === "string" ? page : undefined };
     }));
-    const text = answer.text.split("\n").map((line: string) => {
+    const lines: string[] = [];
+    let { at: middle = 0, scrolled } = answer;
+    for (const [index, line] of answer.text.split("\n").entries()) {
+      const shows = index === answer.at;
+      if (shows) middle = lines.length;
       const [said, place] = line.split(` ${mark}:`);
-      if (place === undefined) return line;
-      const held = inside.find(({ at }) => at === Number(place));
-      if (held?.text === undefined) return `${said} (what it holds can't be read)`;
-      const address = /^https?:/.test(held.url) ? ` -> ${shownUrl(held.url).slice(0, 100)}` : "";
-      return [`${said}${address}`, ...(held.text ? held.text.split("\n").map((each) => `  ${each}`) : [])].join("\n");
-    }).join("\n");
-    return { ...answer, text };
+      const held = place === undefined ? undefined : inside.find(({ at }) => at === Number(place));
+      if (place === undefined || !held?.page) {
+        lines.push(place === undefined ? line : `${said} (what it holds can't be read)`);
+        continue;
+      }
+      lines.push(/^https?:/.test(held.url) ? `${said} -> ${shownUrl(held.url).slice(0, 100)}` : said);
+      if (!held.page.text) continue;
+      // The frame at the middle of the screen shows its own middle there.
+      if (shows) [middle, scrolled] = [lines.length + held.page.at, scrolled || held.page.scrolled];
+      for (const each of held.page.text.split("\n")) lines.push(`  ${each}`);
+    }
+    return { ...answer, text: lines.join("\n"), at: middle, scrolled };
   };
-  const page = await readOf(frames[0]!);
+  const answer = await readOf(first);
+  // A frame's part is still the tab's page.
+  const page = first.parent ? { ...(answer ?? { error: GONE }), url: guest.getURL(), title: guest.getTitle() } as Answer : answer;
   const most = Number(op.max) || 20_000;
   if (typeof page?.text !== "string" || page.text.length <= most) return page;
   return { ...page, text: `${page.text.slice(0, most)}\n(The page goes on: ${page.text.length - most} more characters not shown.)` };
@@ -252,7 +270,7 @@ async function scrollPoint(guest: WebContents, frames: Frame[], answer: Answer):
   };
 }
 
-const FRAMED = new Set<unknown>(["read", "click", "type", "press", "hover", "scroll", "place", "insert"]);
+const FRAMED = new Set<unknown>(["read", "click", "type", "press", "hover", "scroll", "place", "insert", "upload"]);
 const SEES_HANDLERS = new Set<unknown>(["click", "place", "hover"]);
 export const runsInFrames = (op: Op): boolean => FRAMED.has(op.kind);
 
@@ -266,7 +284,7 @@ export async function runInFrames(guest: WebContents, op: Op, focus: boolean, on
   const theirs = new Set<Frame | undefined>();
   if (!op.allowPassword && op.kind !== "hover" && op.kind !== "scroll") for (const each of all) if (each.parent && (theirs.has(each.parent) || stopForAddress(each.address))) theirs.add(each);
   const frames = all.filter((each) => !theirs.has(each));
-  if (op.kind === "read") return readAll(guest, frames, op, onPage);
+  if (op.kind === "read") return (!op.target && (await readPdf(guest, op, onPage))) || readAll(guest, frames, op, onPage);
   if (op.kind === "scroll" && !op.target) return scrollPoint(guest, frames, await onPage(op) as Answer);
   const frame = op.target ? frameNamed(frames, op.target) : await focusedIn(guest, frames);
   if (!frame) return { error: `There is no ${op.target} on the page now: read it again for its controls' refs.` };
@@ -292,6 +310,25 @@ export async function runInFrames(guest: WebContents, op: Op, focus: boolean, on
     if (guest.isDestroyed() || !guest.debugger.isAttached()) throw error;
     return { error: GONE };
   }
+}
+
+/**
+ * Puts the files in the file field `op.target` is of, as the page's own chooser would. The script finds the field, and
+ * tells the debugger's side which it is by an event only the two know the name of.
+ */
+export async function filesInto(guest: WebContents, op: Op, files: string[]): Promise<void> {
+  const frame = frameNamed(await framesOf(guest, true), op.target);
+  if (!frame) throw new Error(GONE);
+  const event = randomUUID();
+  await evaluateIn(guest, frame, `addEventListener("${event}", (event) => { globalThis.__baField = event.composedPath()[0]; }, { capture: true, once: true }); 0`);
+  const asked = { ...op, kind: "fileField", event };
+  const found = await (frame.parent ? runIn(guest, frame, asked) : runScript(guest, asked)) as Answer;
+  if (found?.error) throw new Error(found.error);
+  const { result } = await send(guest, "Runtime.evaluate", { contextId: await contextOf(guest, frame), expression: "globalThis.__baField" }, frame.session);
+  if (!found || !result?.objectId) throw new Error(GONE);
+  if (frame.parent) last.set(guest, frame);
+  else last.delete(guest);
+  await send(guest, "DOM.setFileInputFiles", { files, objectId: result.objectId }, frame.session);
 }
 
 /** The document a ref is of: the tab's own for a plain one, none for a frame's that is gone. */

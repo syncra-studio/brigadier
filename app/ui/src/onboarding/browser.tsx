@@ -1,16 +1,17 @@
 // Onboarding browser-import step: detects installed browsers sorted by default + last use,
-// pre-selects the default browser, auto-skips if no browsers are found, and reuses the shared
+// pre-selects the default browser, says so if no browsers are found, and reuses the shared
 // stacked import flow (confirm → Grant permission / Safari ZIP → live cancelable progress), with a password
 // manager's export as the way in for those whose logins live there.
 import { useCallback, useEffect, useState } from "react";
 
 import { importSources, lastImportSources, type ListedSource, rowView } from "../browser/imports";
 import { Button } from "../components/button";
+import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
 import { Skeleton } from "../components/skeleton";
 import { StateDot } from "../components/state-dot";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { CheckCircle } from "../icons";
+import { CheckCircle, Globe } from "../icons";
 import { errorText } from "../onboarding/api";
 import { BrowserCardGrid } from "../settings/browser-import-cards";
 import { BrowserImportFlowDialog } from "../settings/browser-import-flow";
@@ -68,13 +69,6 @@ export function BrowserStep({
     void load();
   }, [load]);
 
-  // Auto-skip cleanly only when detection succeeded and no supported browsers are installed.
-  useEffect(() => {
-    if (state.status === "ready" && state.sources.length === 0) {
-      onContinue();
-    }
-  }, [state, onContinue]);
-
   const selected =
     state.status === "ready"
       ? state.sources.find((s) => s.key === selectedKey) ?? state.sources[0] ?? null
@@ -120,6 +114,8 @@ export function BrowserStep({
               Try again
             </Button>
           </div>
+        ) : state.sources.length === 0 ? (
+          <EmptyState variant="centered" as="div" icon={Globe} title="No browsers found" detail="Continue now, and import later in Settings › Browser." />
         ) : (
           <>
             <BrowserCardGrid

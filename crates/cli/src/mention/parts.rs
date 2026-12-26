@@ -1,8 +1,7 @@
 //! The `@` menu's search for the composer that steps into its sections: `part` "paths" (files and folders) or
 //! "rest" (all else), so a slow listing of files never holds back the others. Each section with its best rows.
 
-use super::{Found, chat, ended, note, note_rank, path, title};
-use brigadier_core::git::files;
+use super::{Found, chat, ended, name_rank, note, note_rank, path, title};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -87,7 +86,7 @@ pub(super) fn rest(
     let chats: Vec<Value> = chats.iter().map(|r| chat(r)).collect();
     let named = |rows: &[Value]| -> Found {
         (rows.iter())
-            .filter_map(|r| Some((files::rank(r["label"].as_str()?, &query)?, 0, r.clone())))
+            .filter_map(|r| Some((name_rank(r, &query)?, 0, r.clone())))
             .collect()
     };
     let direct: Vec<Value> = direct.collect();

@@ -14,26 +14,31 @@ export const DOING: Record<string, string> = {
   press: "Pressing a key",
   hover: "Pointing",
   scroll: "Scrolling",
+  drag: "Dragging",
+  upload: "Choosing a file",
   wait: "Waiting for the page",
   screenshot: "Looking at the page",
   eval: "Running a script",
+  request: "Looking at a request",
+  pdf: "Saving the page as a PDF",
   resize: "Resizing the page",
 };
 
 export function withDialogs(result: Result, answer: unknown): Result {
-  const said = (answer as { dialogs?: { kind: string; message: string; yes?: boolean }[] } | null)?.dialogs;
+  const said = (answer as { dialogs?: { kind: string; message: string; yes?: boolean; answer?: string }[] } | null)?.dialogs;
   if (!Array.isArray(said) || !said.length) return result;
-  const lines = said.map(({ kind, message, yes }) => {
+  const lines = said.map(({ kind, message, yes, answer: given }) => {
     const words = JSON.stringify(message);
     if (kind === "alert") return `The page showed an alert, answered OK: ${words}.`;
-    if (kind === "prompt") return `The page asked for text and got none: ${words}.`;
+    if (kind === "prompt") return given === undefined ? `The page asked for text and got none: ${words}. To answer it, do it again with --answer "text".` : `The page asked for text, answered ${JSON.stringify(given)}: ${words}.`;
     return yes ? `The page asked to confirm, answered OK: ${words}.` : `The page asked to confirm, answered Cancel, so what it guards wasn't done: ${words}. To answer OK, do it again with --confirm.`;
   });
   if (result.result === "failed") return failed([result.message, ...lines].join(" "));
   return { ...result, note: [result.note, ...lines].filter(Boolean).join(" ") };
 }
 
-const SENSITIVE = ["pay", "send", "delete", "signIn", "credentials", "card", "oneTimeCode", "script", "action"];
+/** What an action may ask for, the gravest first. */
+export const SENSITIVE = ["pay", "card", "credentials", "oneTimeCode", "signIn", "delete", "send", "script", "action"];
 
 export function askOf(answer: unknown): { sensitive: string; reasons: string[]; what: string } | null {
   if (typeof answer !== "object" || !answer || !("ask" in answer)) return null;

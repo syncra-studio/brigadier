@@ -97,10 +97,17 @@ export const quoted = (text: string) => text.trim().split("\n").map((line) => `>
 export function quoteChip(text: string, from: { text: string; sentAt?: number }): Extract<DraftChip, { kind: "quote" }> {
   const start = peek(from.text);
   const which = `your reply${from.sentAt === undefined ? "" : ` at ${sentAt(from.sentAt)}`}${start && `, which starts “${start.length > 80 ? `${start.slice(0, 80).trimEnd()}…` : start}”`}`;
+  return quoteOf(text, which);
+}
+
+/** `text`, picked on the web page in browser tab `tab`, as a chip: the agent reads which page and tab, and the words as the page's, never the user's. */
+export const pageQuoteChip = (text: string, page: { tab: string; url: string; title: string }) => ({ ...quoteOf(text, page.title || page.url), tab: page.tab, url: page.url });
+
+function quoteOf(text: string, from: string): Extract<DraftChip, { kind: "quote" }> {
   const words = text.trim();
   // In quote marks, so the phone's field, which finds a chip by its label, never takes a word typed there for it.
   const line = [...words.replace(/\s+/g, " ")];
-  return { kind: "quote", id: crypto.randomUUID(), label: `“${line.length > 40 ? `${line.slice(0, 40).join("").trimEnd()}…` : line.join("")}”`, from: which, text: words };
+  return { kind: "quote", id: crypto.randomUUID(), label: `“${line.length > 40 ? `${line.slice(0, 40).join("").trimEnd()}…` : line.join("")}”`, from, text: words };
 }
 
 /** Where a diff comment is: "auth.ts:12" or "auth.ts:12–14". */
