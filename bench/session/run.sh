@@ -31,7 +31,7 @@ cell() { # <kind> <arm> <agent> <model> <seed>
   # longhaul's line is Brigadier's own unless the run sets one; its length, switch and caps are the run's.
   [[ $1 == longhaul ]] && at=(${BENCH_LONGHAUL_AT:+AT="$BENCH_LONGHAUL_AT"} TURNS="$BENCH_LONGHAUL_TURNS" SWITCH="$BENCH_SWITCH"
     TOKENS="$BENCH_LONGHAUL_TOKENS" MINUTES="$BENCH_LONGHAUL_MINUTES" APPS="$BENCH_APPS")
-  env ${BENCH_HOME:+HOME="$BENCH_HOME"} MODELS="$3=$4" "${at[@]}" FILES="$BENCH_FILES" LINES="$BENCH_LINES" OUT="$RAW/$name" \
+  env ${BENCH_HOME:+HOME="$BENCH_HOME"} MODELS="$3=$4" ${BENCH_EFFORT:+EFFORT="$BENCH_EFFORT"} "${at[@]}" FILES="$BENCH_FILES" LINES="$BENCH_LINES" OUT="$RAW/$name" \
     DRILL_ROOT="$SCR/$name/root" BIN="$bin" node "$TREE/drills/drill.mjs" "$1" "$2" "$5" "$3" > "$RAW/$name.jsonl" 2> "$RAW/$name.err"
   local c=$?
   echo "$name: exit $c in $((SECONDS - t)) s"

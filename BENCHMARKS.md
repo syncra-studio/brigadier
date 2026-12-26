@@ -113,6 +113,7 @@ Every setting is an environment variable. Any other `BENCH_` name stops the run,
 | --- | --- | --- |
 | `BENCH_MODELS` | fake: `fake=fake`; real: `claude=haiku,codex=gpt-6-luna` | `agent=model` pairs under test: `claude`, `codex`, `opencode`, `antigravity` |
 | `BENCH_JUDGES` | fake: `stub=stub`; real: `claude=claude-opus-5-5,codex=gpt-6.2-sol` | `agent=model` judges |
+| `BENCH_EFFORT` | none: medium | the effort every session cell runs at: `low`, `medium`, `high`, `xhigh` or `max` |
 | `BENCH_SEEDS` | 3 (smoke: 1) | seeds per session cell |
 | `BENCH_AT` | 100000 | the context ceiling, in tokens |
 | `BENCH_FILES`, `BENCH_LINES` | fake: 12, 40; real: 45, 250 | data files the continuity chat reads, and lines in each |

@@ -12,7 +12,7 @@ for l in $LAYERS; do [[ -x $BENCH/$l/run.sh ]] || { echo "unknown layer: $l" >&2
 
 # Every setting the bench reads. Any other BENCH_ name, or a setting the drills read that would be overridden,
 # stops the run: a typo never runs the wrong thing quietly.
-KNOWN=" BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS BENCH_CAP BENCH_HOME BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES BENCH_LONGHAUL_ARMS BENCH_APPS "
+KNOWN=" BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS BENCH_CAP BENCH_HOME BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES BENCH_LONGHAUL_ARMS BENCH_APPS BENCH_EFFORT "
 bad=()
 for k in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case $k in
@@ -46,10 +46,11 @@ fi
 # The session layer's drills: longhaul, a day-long chat, runs only when named here.
 : "${BENCH_DRILLS:=continuity,state}" "${BENCH_LONGHAUL_TURNS:=180}" "${BENCH_LONGHAUL_AT:=}" "${BENCH_SWITCH:=claude=sonnet,codex=gpt-6.2-sol,fake=fake-large}"
 : "${BENCH_LONGHAUL_TOKENS:=400000000}" "${BENCH_LONGHAUL_MINUTES:=300}" "${BENCH_LONGHAUL_ARMS:=plain,skeleton}"
-: "${BENCH_SEEDS:=3}" "${BENCH_AT:=100000}" "${BENCH_CAP:=40}" "${BENCH_OPT_IN:=}" "${BENCH_KEYCHAIN:=0}"
+: "${BENCH_EFFORT:=}" "${BENCH_SEEDS:=3}" "${BENCH_AT:=100000}" "${BENCH_CAP:=40}" "${BENCH_OPT_IN:=}" "${BENCH_KEYCHAIN:=0}"
 : "${BENCH_SCRATCH:=${TMPDIR:-/tmp}/brigadier-bench}" "${BENCH_APPS:=$HOME/bench/apps}"
 [[ $BENCH_SEEDS =~ ^[1-9][0-9]*$ ]] || { echo "BENCH_SEEDS=$BENCH_SEEDS: a whole number from 1" >&2; exit 2; }
 [[ $BENCH_RUNS =~ ^[1-9][0-9]*$ ]] || { echo "BENCH_RUNS=$BENCH_RUNS: a whole number from 1" >&2; exit 2; }
+[[ $BENCH_EFFORT =~ ^(low|medium|high|xhigh|max)?$ ]] || { echo "BENCH_EFFORT=$BENCH_EFFORT: low, medium, high, xhigh or max" >&2; exit 2; }
 [[ $BENCH_AT =~ ^[0-9]+$ ]] || { echo "BENCH_AT=$BENCH_AT: a token count" >&2; exit 2; }
 for m in ${BENCH_MODELS//,/ }; do
   [[ $m =~ ^(claude|codex|opencode|antigravity|fake)=.+$ ]] || { echo "BENCH_MODELS entry \"$m\": <claude|codex|opencode|antigravity|fake>=<model>" >&2; exit 2; }
@@ -101,7 +102,7 @@ BIN=$BENCH_SCRATCH/target/debug
 
 export BENCH SRC TREE BIN TIER RUN_DIR SHA BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS
 export BENCH_CAP BENCH_HOME="${BENCH_HOME:-}" BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH
-export BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES BENCH_LONGHAUL_ARMS BENCH_APPS
+export BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES BENCH_LONGHAUL_ARMS BENCH_APPS BENCH_EFFORT
 # The bench's own scripts run from the commit too, not from this checkout.
 python3 "$TREE/bench/runinfo.py" "$LAYERS" > "$RUN_DIR/run.json"
 
