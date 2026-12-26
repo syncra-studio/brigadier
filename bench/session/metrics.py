@@ -20,7 +20,7 @@ NO_TIME = "working time not measured: the bench starts a codex process for every
 # What an arm spent that its transcripts don't show, checked on the versions BENCHMARKS.md names.
 MISSED = {
     'orca-claude': "Claude Code's prompt suggestion after every reply, and Orca's chat naming, which no transcript holds: own_tokens and cli_usd, Claude Code's totals at the end, hold them",
-    't3-claude': 'T3 names each chat with one extra Codex call that no transcript holds: not counted',
+    't3-claude': "one extra Codex call that names the chat, counted nowhere; and whatever own_tokens, T3's own count, holds above tokens: requests in no transcript, most likely Claude Code's prompt suggestions, which came in some runs and not in others",
     't3-codex': 'T3 names each chat with one extra Codex call that no transcript holds: not counted',
 }
 NO_WRITES = 'the Codex CLI reports no cache writes'
@@ -205,7 +205,8 @@ for p in sorted(glob.glob(os.path.join(raw, '*.jsonl'))):
         if cli:
             f['own_log_minutes'] = own
     c['renewals_per_seed'].append({'seed': int(seed), 'renewals': f.get('renewals')})
-    if arm in ('skeleton', 'legacy') and (f.get('renewals') or 0) < FLOOR:
+    # A longhaul too short for any renewal to be due has none to miss: its figures count.
+    if arm in ('skeleton', 'legacy') and (f.get('renewals') or 0) < FLOOR and r.get('expect_renewals') != 0:
         c['untested'].append({'seed': int(seed), 'renewals': f.get('renewals'), 'floor': FLOOR})
         continue
     if kind == 'longhaul' and arm == 'skeleton' and r.get('expect_renewals') and (f.get('renewals') or 0) < r['expect_renewals'] / 2:
