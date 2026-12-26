@@ -12,12 +12,12 @@ for l in $LAYERS; do [[ -x $BENCH/$l/run.sh ]] || { echo "unknown layer: $l" >&2
 
 # Every setting the bench reads. Any other BENCH_ name, or a setting the drills read that would be overridden,
 # stops the run: a typo never runs the wrong thing quietly.
-KNOWN=" BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS BENCH_CAP BENCH_HOME BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES BENCH_LONGHAUL_ARMS "
+KNOWN=" BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS BENCH_CAP BENCH_HOME BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES BENCH_LONGHAUL_ARMS BENCH_APPS "
 bad=()
 for k in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case $k in
   BENCH_*) [[ $KNOWN == *" $k "* ]] || bad+=("$k") ;;
-  MODELS | AT | FILES | LINES | OUT | TURNS | SWITCH | CONTINUITY_* | SKELETON_* | STATE_*) bad+=("$k (set by the bench; use the BENCH_ setting)") ;;
+  MODELS | AT | FILES | LINES | OUT | TURNS | SWITCH | APPS | CONTINUITY_* | SKELETON_* | STATE_*) bad+=("$k (set by the bench; use the BENCH_ setting)") ;;
   # Knobs the drills and scenarios read that would change or skip work without run.json saying so.
   N | EFFORT | CU_DIR | OLD_BIN | OLD_APP | BASE | AGENT_PATHS | SAMPLES | PLATFORMS | PLATFORM | MARKER | GROW | WORKERS | WORKER | \
     TOKENS | SPEED_* | SIZES | SEED | SCALE_GB | KEEP_SCALE | REUSE_ROUNDS | REBIRTH_AT | REAL | QUOTE | PARTS | PAR | MINUTES | \
@@ -47,7 +47,7 @@ fi
 : "${BENCH_DRILLS:=continuity,state}" "${BENCH_LONGHAUL_TURNS:=180}" "${BENCH_LONGHAUL_AT:=}" "${BENCH_SWITCH:=claude=sonnet,codex=gpt-6.2-sol,fake=fake-large}"
 : "${BENCH_LONGHAUL_TOKENS:=400000000}" "${BENCH_LONGHAUL_MINUTES:=300}" "${BENCH_LONGHAUL_ARMS:=plain,skeleton}"
 : "${BENCH_SEEDS:=3}" "${BENCH_AT:=100000}" "${BENCH_CAP:=40}" "${BENCH_OPT_IN:=}" "${BENCH_KEYCHAIN:=0}"
-: "${BENCH_SCRATCH:=${TMPDIR:-/tmp}/brigadier-bench}"
+: "${BENCH_SCRATCH:=${TMPDIR:-/tmp}/brigadier-bench}" "${BENCH_APPS:=$HOME/bench/apps}"
 [[ $BENCH_SEEDS =~ ^[1-9][0-9]*$ ]] || { echo "BENCH_SEEDS=$BENCH_SEEDS: a whole number from 1" >&2; exit 2; }
 [[ $BENCH_RUNS =~ ^[1-9][0-9]*$ ]] || { echo "BENCH_RUNS=$BENCH_RUNS: a whole number from 1" >&2; exit 2; }
 [[ $BENCH_AT =~ ^[0-9]+$ ]] || { echo "BENCH_AT=$BENCH_AT: a token count" >&2; exit 2; }
@@ -57,8 +57,13 @@ done
 for d in ${BENCH_DRILLS//,/ }; do [[ $d =~ ^(continuity|state|longhaul)$ ]] || { echo "BENCH_DRILLS entry \"$d\": continuity, state or longhaul" >&2; exit 2; }; done
 for k in BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES; do [[ ${!k} =~ ^[1-9][0-9]*$ ]] || { echo "$k=${!k}: a whole number from 1" >&2; exit 2; }; done
 [[ $BENCH_LONGHAUL_AT =~ ^[0-9]*$ ]] || { echo "BENCH_LONGHAUL_AT=$BENCH_LONGHAUL_AT: a token count, or empty for Brigadier's own line" >&2; exit 2; }
-[[ -n ${BENCH_LONGHAUL_ARMS//,/} ]] || { echo "BENCH_LONGHAUL_ARMS is empty: plain, capped and/or skeleton" >&2; exit 2; }
-for a in ${BENCH_LONGHAUL_ARMS//,/ }; do [[ $a =~ ^(plain|capped|skeleton)$ ]] || { echo "BENCH_LONGHAUL_ARMS entry \"$a\": plain, capped or skeleton" >&2; exit 2; }; done
+[[ -n ${BENCH_LONGHAUL_ARMS//,/} ]] || { echo "BENCH_LONGHAUL_ARMS is empty: plain, capped, skeleton, orca and/or t3" >&2; exit 2; }
+for a in ${BENCH_LONGHAUL_ARMS//,/ }; do [[ $a =~ ^(plain|capped|skeleton|orca|t3)$ ]] || { echo "BENCH_LONGHAUL_ARMS entry \"$a\": plain, capped, skeleton, orca or t3" >&2; exit 2; }; done
+if [[ $TIER != fake && ,$BENCH_DRILLS, == *,longhaul,* ]]; then
+  for a in orca/opt/Orca/resources/bin/orca-ide t3/t3-linux-x64/t3; do
+    [[ ,$BENCH_LONGHAUL_ARMS, != *,${a%%/*},* || -x $BENCH_APPS/$a ]] || { echo "BENCH_APPS=$BENCH_APPS has no $a: see BENCHMARKS.md" >&2; exit 2; }
+  done
+fi
 for m in ${BENCH_SWITCH//,/ }; do [[ $m =~ ^(claude|codex|opencode|antigravity|fake)=.+$ ]] || { echo "BENCH_SWITCH entry \"$m\": <agent>=<model>" >&2; exit 2; }; done
 for o in ${BENCH_OPT_IN//,/ }; do [[ $o == sim || $o == desktop ]] || { echo "BENCH_OPT_IN entry \"$o\": sim or desktop" >&2; exit 2; }; done
 
@@ -96,7 +101,7 @@ BIN=$BENCH_SCRATCH/target/debug
 
 export BENCH SRC TREE BIN TIER RUN_DIR SHA BENCH_SEEDS BENCH_MODELS BENCH_AT BENCH_FILES BENCH_LINES BENCH_JUDGES BENCH_RUNS
 export BENCH_CAP BENCH_HOME="${BENCH_HOME:-}" BENCH_KEYCHAIN BENCH_OPT_IN BENCH_SCRATCH
-export BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES BENCH_LONGHAUL_ARMS
+export BENCH_DRILLS BENCH_LONGHAUL_TURNS BENCH_LONGHAUL_AT BENCH_SWITCH BENCH_LONGHAUL_TOKENS BENCH_LONGHAUL_MINUTES BENCH_LONGHAUL_ARMS BENCH_APPS
 # The bench's own scripts run from the commit too, not from this checkout.
 python3 "$TREE/bench/runinfo.py" "$LAYERS" > "$RUN_DIR/run.json"
 

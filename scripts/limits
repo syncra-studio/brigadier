@@ -151,6 +151,11 @@ s#https://github\.com/pingdotgg/[t]3code/releases/download/##
 s#name: .[T]3 Code.,##
 s#\\\\apps\\\\t3\\\\[T]3 Code \(Beta\)\.exe##
 }' \
+  -e '\#^BENCHMARKS\.md:#{
+s#in the Orca and [T]3 Code apps##
+s#\#\#\# Orca and [T]3 Code$##
+s#github\.com/pingdotgg/[t]3code/releases/download/##
+}' \
   -e '\#^app/ui/src/settings/browser-import\.tsx:#s#[D]ia##' \
   -e '\#^crates/browser-data/src/chromium\.rs:#s#[D]ia##' \
   -e '\#^crates/browser-data/src/chromium/catalog\.rs:#s#[D]ia##g' \

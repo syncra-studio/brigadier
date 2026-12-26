@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { isolate } from './home.mjs'
 import { drop, made, make } from './made.mjs'
+import { orca, t3, t3Samples, transcripts } from './rivals.mjs'
 
 const WIN = process.platform === 'win32'
 const EXE = WIN ? '.exe' : ''
@@ -4312,17 +4313,25 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
 //   arms: plain    the CLI exactly as it ships: nothing set that changes its window or its own compaction
 //         capped   the CLI with its own compaction held at Brigadier's line (as `continuity compact` does)
 //         skeleton Brigadier at its own defaults; AT=<tokens> overrides its line (BRIGADIER_REBIRTH_AT)
+//         orca, t3 the Orca and T3 apps at their shipped defaults (rivals.mjs), from APPS=<folder> as
+//                  BENCHMARKS.md installs them; Linux only, Claude and Codex only
+//   Claude and Codex: tokens and working time come from the transcripts the CLI itself wrote, the same in every arm;
+//   what the arm reports of itself is beside them (own_tokens).
 //   TURNS (180): file reads, LINES (250) each. SWITCH=<agent>=<model>,…: the model it switches to (claude=sonnet,
 //   codex=gpt-6.2-sol, fake=fake-large), or none to stay on one. TOKENS (400M) and MINUTES (300): a cell stops at either, reported as stopped.
 //   MODELS, EFFORT, AGENT_PATHS and CODEX_HOME as `continuity`. Backend fake: Brigadier's pipeline only; the
 //   plain arms need a real CLI and log "not run".
 async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
-  if (!['plain', 'capped', 'skeleton'].includes(arm)) throw new Error('longhaul arms: plain, capped, skeleton')
+  if (!['plain', 'capped', 'skeleton', 'orca', 't3'].includes(arm)) throw new Error('longhaul arms: plain, capped, skeleton, orca, t3')
+  const app = ['orca', 't3'].includes(arm), cliBacked = ['claude', 'codex'].includes(backend)
+  if (app && backend !== 'fake' && !(cliBacked && process.platform === 'linux' && process.env.APPS)) throw new Error(`the ${arm} arm runs claude or codex, on Linux, with APPS set to the folder the app is in`)
+  // Orca's hooks run in every CLI of this home: left by a cell that was killed, they'd be in the next arm's too.
+  if (fs.existsSync(`${process.env.HOME}/.orca`)) throw new Error(`${process.env.HOME}/.orca is there: an Orca run left its hooks in this home's CLI settings. Take them out first`)
   benchSettings()
   if (process.env.AT !== undefined && !/^\d+$/.test(process.env.AT)) throw new Error(`AT=${process.env.AT}: a token count`)
   if (process.env.CLAUDE_CONFIG_DIR === `${process.env.HOME}/.claude`) delete process.env.CLAUDE_CONFIG_DIR
   const seed = +seedArg, fake = backend === 'fake', TURNS = +(process.env.TURNS ?? 180), LINES = +(process.env.LINES ?? 250)
-  if (!(TURNS >= 12)) throw new Error(`TURNS=${process.env.TURNS}: at least 12`)
+  if (!(TURNS >= 6)) throw new Error(`TURNS=${process.env.TURNS}: at least 6`)
   if (!(LINES > 0)) throw new Error(`LINES=${process.env.LINES}: each data file needs rows (in a zsh script, zsh's own LINES is 0)`)
   const model = CONT_MODELS[backend]
   const to = Object.fromEntries((process.env.SWITCH ?? '').split(',').filter(Boolean).map((m) => m.split('=')))[backend] ?? { claude: 'sonnet', codex: 'gpt-6.2-sol', fake: 'fake-large' }[backend]
@@ -4337,10 +4346,10 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const CAP_SETTING = { claude: 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', codex: 'model_auto_compact_token_limit', antigravity: 'AGY_CLI_AUTO_COMPACT_OVERRIDE' }[backend]
   const name = `longhaul-${arm}-${backend}-${seed}`
   const base = { drill: 'longhaul', arm, seed, backend, model, switch_to: to, turns: TURNS, lines: LINES, effort: fake ? null : EFFORT,
-    line: arm === 'plain' ? null : arm === 'capped' && backend === 'claude' ? Math.max(100000, LINE + 33000) - 33000 : LINE,
-    line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's base lull line, 85000 for a window of 189k or more (60k growth floor up to 120000)",
+    line: arm === 'plain' || app ? null : arm === 'capped' && backend === 'claude' ? Math.max(100000, LINE + 33000) - 33000 : LINE,
+    line_source: arm === 'plain' || app ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's base lull line, 85000 for a window of 189k or more (60k growth floor up to 120000)",
     cli_setting: arm === 'capped' ? `${CAP_SETTING}=${CAP}` : null }
-  if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'the plain CLI needs a real CLI' })
+  if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'this arm needs a real CLI' })
 
   // The script: every fact, correction, event and question from the seed alone, the same for every arm.
   const R = seeded(seed), int = R.int
@@ -4526,8 +4535,26 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
 
   // One driver per arm: say(text) → its reply, and the events through the arm's own channels.
   const t0 = now(), events = { peer: [], worker: [], card: [] }
+  const appDir = app ? make(`${ROOT}/app`) : null
+  const book = cliBacked && !fake ? transcripts({ root: ROOT, dir, homes: { claude: `${process.env.HOME}/.claude/projects`, codex: `${ROLLOUTS || process.env.CODEX_HOME}/sessions` }, more: () => arm === 't3' ? t3Samples(appDir) : [] }) : null
   let drv
-  if (arm !== 'skeleton') {
+  if (app) {
+    const bin = { orca: `${process.env.APPS}/orca/opt/Orca/resources/bin/orca-ide`, t3: `${process.env.APPS}/t3/t3-linux-x64/t3` }[arm]
+    const a = await { orca, t3 }[arm]({ bin, folder: appDir, dir, backend, model, effort: EFFORT, book })
+    let dead = null
+    const send = (x, reply) => dead ? Promise.resolve('') : a.send(x, reply).catch((e) => { dead ??= String(e?.message ?? e); return '' })
+    drv = {
+      say: send,
+      peer: async (e) => { events.peer.push({ from: e.from, via: 'message' }); return send(peerText(e)) },
+      worker: async (e) => { events.worker.push({ title: e.title, via: 'message' }); return send(workerText(e)) },
+      card: async (e) => { await send(askText(e.text), e.answer); events.card.push({ q: e.text, via: a.asked() ? 'question tool' : 'message' }); if (!a.answered()) await send(e.answer) },
+      swap: () => a.swap(to), quit: async () => { if (!dead) await a.quit?.() },
+      limited: () => dead ?? a.failed() ?? book.failed(),
+      ran: book.ran, tools: book.tools, window: a.window, compactions: book.compactions, rebirths: () => 0,
+      usage: () => ({ usd: a.usd?.() ?? null, tokens: a.own?.() ?? null, parts: null }), through: a.through,
+      end: () => { const left = a.end(); if (process.env.KEEP !== '1') drop(appDir); return left },
+    }
+  } else if (arm !== 'skeleton') {
     const cap = arm === 'capped' ? CAP : null
     const ps = [plain(backend, dir, cap, { even: true })]
     const cur = () => ps.at(-1)
@@ -4631,6 +4658,11 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     for (const p of PEERS) { startFake(p); cli(['send', p, 'k0 say:1']) }
     await waitFor(() => PEERS.every((p) => fs.existsSync(`${DATA}/sessions/${p}/grant`) && status([p])[p]?.state === 'idle'), 60000, 500)
     if (fake) cli(['models', '--session', id, '--fresh'], {}, 180000)
+    // A model nobody asked for runs on the user's jobs: the scripted workers stay the mock agent, never a real one.
+    const routes = () => cli(['routing', '--json']).out, write = (r) => r.jobs?.find((j) => j.name === 'Write code'), jobs = routes(), MOCK = [{ agent: 'fake', model: 'fake', effort: null }]
+    if (write(jobs)) Object.assign(write(jobs), { entries: MOCK, own: MOCK, mode: 'yours' })
+    const routed = cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })]).out
+    if (write(routes())?.entries.map((e) => e.agent).join() !== 'fake') { cleanup(); throw new Error(`Brigadier's Write code job didn't take the mock agent: ${routed?.message ?? routed?.error ?? 'other entries stayed'}`) }
     // A session's own grant, there once its agent has run a turn: without it the event comes as a message.
     const as = (s) => { try { return { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${s}`, BRIGADIER_GRANT: fs.readFileSync(`${DATA}/sessions/${s}/grant`, 'utf8').trim().split(' ')[1] } } catch { return null } }
     const scr = make(`${ROOT}/${name}-workers`)
@@ -4689,14 +4721,20 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     }
   }
   const seams = () => drv.compactions() + drv.rebirths()
+  // What the CLIs' transcripts hold, the arm's own count beside it; the arm's own where there is no transcript.
+  const usage = () => {
+    const own = drv.usage(), t = book?.usage()
+    return t ? { usd: own.usd, ...t, own_tokens: own.tokens, tokens_from: "the CLI's transcripts" } : { ...own, tokens_from: 'the arm itself' }
+  }
 
   const limit = { tokens: +(process.env.TOKENS ?? 400e6), ms: +(process.env.MINUTES ?? 300) * 60000 }
-  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCHES ? SWITCH_AT : null, expect_renewals: null }
+  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCHES ? SWITCH_AT : null, expect_renewals: null, ...(drv.through ? { through: drv.through } : {}) }
   const work = [], probes = [], agent = {}, seamAt = {}, said_ = {}, calls = {}
   let stopped = null, before = null, checked = false
   // Tokens by the model that ran them: the first half at the model it started on, the rest at the one it switched
   // to, the switch's own snapshot between them; added, never overwritten.
   const byModel = (u) => {
+    if (u.by_model) return u.by_model
     const out = {}, add = (k, parts) => { const o = (out[k] ??= {}); for (const [p, v] of Object.entries(parts ?? {})) o[p] = (o[p] ?? 0) + v }
     if (!before) { add(drv.ran() ?? model, u.parts); return out }
     const later = drv.ran()
@@ -4705,14 +4743,14 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     return out
   }
   const check = () => {
-    const u = drv.usage()
+    const u = usage()
     stopped ??= drv.limited?.() ? drv.limited() : (u.tokens ?? 0) > limit.tokens ? `tokens: past ${limit.tokens}` : now() - t0 > limit.ms ? `minutes: past ${limit.ms / 60000}` : null
     return u
   }
   try {
     for (let n = 1; n <= TURNS && !stopped; n++) {
       if (SWITCHES && n === SWITCH_AT) {
-        before = { ran: drv.ran(), window: drv.window(), usage: drv.usage() }
+        before = { ran: drv.ran(), window: drv.window(), usage: usage() }
         result.switch = await drv.swap()
         if (!result.switch.ok) throw new Error(`the model switch failed: ${result.switch.error}`)
       }
@@ -4747,7 +4785,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     result.ran_after = before ? drv.ran() : null
     // The renewals the context it took in calls for: its new tokens (uncached input and cache writes) over the line.
     // A Brigadier seed under half of it is flagged in the report.
-    if (arm !== 'plain') { const p = drv.usage().parts ?? {}; result.expect_renewals = Math.floor(((p.input ?? 0) + (p.cache_write ?? 0) + (p.cache_write_1h ?? 0)) / LINE) }
+    if (arm !== 'plain' && !app) { const p = usage().parts ?? {}; result.expect_renewals = Math.floor(((p.input ?? 0) + (p.cache_write ?? 0) + (p.cache_write_1h ?? 0)) / LINE) }
     // Whether the CLI itself reported the model it switched to: null where it reported no model after the switch.
     result.switch_confirmed = !before ? null : result.ran_after && result.ran_after !== result.ran_before ? result.ran_after.includes(to.split('/').at(-1)) : null
     result.window = { before: before?.window ?? drv.window(), after: before ? drv.window() : null }
@@ -4781,14 +4819,17 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       events: Object.fromEntries(Object.entries(events).map(([k, xs]) => [k, { of: xs.length, by: xs.reduce((a, x) => ({ ...a, [x.via]: (a[x.via] ?? 0) + 1 }), {}), per: xs }])),
       renewals: seams(), rebirths: drv.rebirths(), compactions: drv.compactions(), ms: now() - t0,
     })
-    const u = drv.usage()
-    Object.assign(result, u, { by_model: byModel(u) })
+    await drv.quit?.()
+    const u = usage()
+    Object.assign(result, u, { by_model: byModel(u) }, book && { working_ms: book.working(), largest_request: book.largest() })
+    if (book) keep(`${name}.cli.jsonl`, book.lines().join('\n'))
     // A cap or a usage limit ended it: reported as stopped, its scores absent, never a loss.
     if (stopped) { result.result = 'stopped'; result.stopped = stopped; result.at_turn = work.length; process.exitCode = 1 } else result.stopped = null
     result.left = drv.end()
     log(result)
   } catch (err) {
-    const u = drv.usage()
+    const u = usage()
+    if (book) keep(`${name}.cli.jsonl`, book.lines().join('\n'))
     log({ ...base, script_sha, result: 'failed', error: String(err?.message ?? err), at_turn: work.length, ms: now() - t0, ...u, by_model: byModel(u), left: drv.end() })
     process.exitCode = 1
   }
