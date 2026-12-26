@@ -26,6 +26,7 @@ mod permissions;
 mod running;
 mod safari;
 mod safari_zip;
+mod search_engines;
 mod site_icons;
 mod site_storage;
 mod sources;
@@ -179,6 +180,11 @@ pub fn read_permissions(
     now_unix: i64,
 ) -> Result<Readout<SitePermission>, Error> {
     permissions::read(profile, now_unix)
+}
+
+/// Reads a profile's search engines, their shortcuts and the one it searches with.
+pub fn read_search_engines(profile: &Profile) -> Result<Readout<SearchEngine>, Error> {
+    search_engines::read(profile)
 }
 
 /// Reads the icons a profile keeps for the sites `site_of` names, as PNG `data:` URLs of at most 16 KB, by that

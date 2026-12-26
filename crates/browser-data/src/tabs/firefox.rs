@@ -22,14 +22,14 @@ const SESSIONS: [&str; 4] = [
 const LARGEST: usize = 1 << 29;
 
 pub(super) fn read(dir: &Path) -> Result<Readout<OpenTab>, Error> {
-    let zen = match read_file(&dir.join("zen-sessions.jsonlz4")) {
+    let zen = match read_mozlz4(&dir.join("zen-sessions.jsonlz4"), "Firefox's session file") {
         Ok(zen) => Some(zen),
         Err(Error::NotFound(_)) => None,
         Err(err) => return Err(err),
     };
     let session = SESSIONS
         .iter()
-        .map(|name| read_file(&dir.join(name)))
+        .map(|name| read_mozlz4(&dir.join(name), "Firefox's session file"))
         .reduce(|best, next| match (best, next) {
             // One that is there but broken says more than one that isn't.
             (Err(Error::NotFound(_)), next) => next,
@@ -110,11 +110,11 @@ fn collect<'a>(
     }
 }
 
-fn read_file(path: &Path) -> Result<Value, Error> {
+pub(crate) fn read_mozlz4(path: &Path, what: &str) -> Result<Value, Error> {
     let bytes = std::fs::read(path).map_err(|err| io_error(path, err))?;
     unpack(&bytes)
         .and_then(|json| serde_json::from_slice(&json).ok())
-        .ok_or_else(|| Error::Format("Firefox's session file".to_owned()))
+        .ok_or_else(|| Error::Format(what.to_owned()))
 }
 
 /// Unpacks Mozilla's `mozLz40`: how long it is unpacked, then one LZ4 block. `None` when it is broken.
