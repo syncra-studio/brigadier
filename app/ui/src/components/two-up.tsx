@@ -1,10 +1,13 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import "../note/page.css";
-import { ArrowLeft, MagnifyingGlassSearch, Plus } from "../icons";
+import { ArrowLeft, DotsHorizontal, MagnifyingGlassSearch, Plus } from "../icons";
 import { Button } from "./button";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "./context-menu";
 import { cx } from "./cx";
+import { TooltipIconButton } from "./icon-button";
 import { Input } from "./input";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./menu";
 
 /* The page both Scheduled and Notes are: the list on the left, the open one on the right; with no room for both they take turns. */
 
@@ -75,18 +78,36 @@ export const ListColumn = ({ title, news, query, onQuery, onNew, gone, notice, c
 
 export const ListHead = ({ children }: { children: ReactNode }) => <h2 className="px-4.5 pt-2 pb-0.5 text-xs font-medium text-faint-foreground">{children}</h2>;
 
-/** One row. `line`: what's under its name; `state`: its last line; `act`: the one thing it needs of you, at hand. */
-export const ListRow = ({ name, line, state, act, on, onOpen }: { name: string; line: string; state?: ReactNode; act?: { name: string; run: () => void }; on: boolean; onOpen: () => void }) => (
-  <div className="note-list-item px-2">
-    <button type="button" aria-current={on || undefined} className="note-list-row cursor-pointer focus-visible:focus-ring" onClick={onOpen}>
-      <span className="w-full truncate font-medium">{name}</span>
-      {line && <span className="note-list-preview w-full">{line}</span>}
-      {state && <span className={cx("mt-0.5 w-full", act && "pe-20")}>{state}</span>}
-    </button>
-    {act && (
-      <Button size="xs" variant="outline" className="absolute end-4 bottom-1.5" aria-label={`${act.name}: ${name}`} onClick={act.run}>
-        {act.name}
-      </Button>
-    )}
-  </div>
-);
+type Row = { name: string; line: string; state?: ReactNode; act?: { name: string; run: () => void }; menu?: ReactNode; on: boolean; onOpen: () => void };
+/** One row. `line`: what's under its name; `state`: its last line; `act`: the one thing it needs of you, at hand; `menu`: its ⋯ and right-click menus' items. */
+export function ListRow({ name, line, state, act, menu, on, onOpen }: Row) {
+  const row = (
+    <>
+      <button type="button" aria-current={on || undefined} className="note-list-row cursor-pointer focus-visible:focus-ring" onClick={onOpen}>
+        <span className={cx("w-full truncate font-medium", Boolean(menu) && "pe-6")}>{name}</span>
+        {line && <span className="note-list-preview w-full">{line}</span>}
+        {state && <span className={cx("mt-0.5 w-full", act && "pe-20")}>{state}</span>}
+      </button>
+      {act && (
+        <Button size="xs" variant="outline" className="absolute end-4 bottom-1.5" aria-label={`${act.name}: ${name}`} onClick={act.run}>
+          {act.name}
+        </Button>
+      )}
+    </>
+  );
+  if (!menu) return <div className="note-list-item px-2">{row}</div>;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<div className="note-list-item mx-2" />}>
+        {row}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger render={<TooltipIconButton tooltip="More" aria-label={`Actions for ${name}`} size="icon-sm" className="note-list-more" />}>
+            <DotsHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="note-menu" finalFocus={false}>{menu}</DropdownMenuContent>
+        </DropdownMenu>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="note-menu" finalFocus={false}>{menu}</ContextMenuContent>
+    </ContextMenu>
+  );
+}
