@@ -3,7 +3,9 @@
 //! ambient UI state the app keeps in `focus.json`. A compaction or a fresh conversation tells it
 //! again.
 
-use crate::{Spec, fold::Fold, shown, write_atomic};
+pub mod shown;
+
+use crate::{Spec, fold::Fold, write_atomic};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;

@@ -120,7 +120,10 @@ fn context(
     }
     let mut page = focus["browser"].clone();
     if let (Some(title), Some(url)) = (page["title"].as_str(), page["url"].as_str()) {
-        let (title, url) = (core::shown::title(title, url), core::shown::address(url));
+        let (title, url) = (
+            core::message::context::shown::title(title, url),
+            core::message::context::shown::address(url),
+        );
         (page["title"], page["url"]) = (title.into(), url.into());
     }
     let head = match page["tabId"].as_str() == Some(tab.as_str()) {

@@ -47,7 +47,6 @@ pub mod rules;
 mod send;
 pub mod session;
 pub mod share;
-pub mod shown;
 pub mod spaces;
 pub mod standing;
 pub mod summary;

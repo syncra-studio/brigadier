@@ -11,7 +11,7 @@ use crate::browser::profiles::Places;
 use crate::browser::store::Store;
 use crate::schedules::agent::MONTHS;
 use brigadier_core as core;
-use brigadier_core::shown::{address, title};
+use brigadier_core::message::context::shown::{address, title};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

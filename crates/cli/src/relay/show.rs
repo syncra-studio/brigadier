@@ -267,7 +267,7 @@ fn tabs(data: &Path, me: &str) -> std::io::Result<Value> {
     let mut state = run(data, &["tabs".into(), me.into()])?;
     for t in state["tabs"].as_array_mut().into_iter().flatten() {
         if t["kind"] == "browser" {
-            brigadier_core::shown::page(t, "target");
+            brigadier_core::message::context::shown::page(t, "target");
         }
     }
     let active = state["active"].as_str().unwrap_or("");
