@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { isolate } from './home.mjs'
 import { drop, made, make } from './made.mjs'
-import { orca, t3, t3Samples, transcripts } from './rivals.mjs'
+import { orca, orcaBeside, t3, t3Samples, transcripts } from './rivals.mjs'
 
 const WIN = process.platform === 'win32'
 const EXE = WIN ? '.exe' : ''
@@ -3517,7 +3517,7 @@ const git = (dir, args) => (spawnSync('git', args, { cwd: dir, encoding: 'utf8' 
 
 // Usage as each CLI reports it at a turn's end, null where it reports none. Claude's cost is the process's
 // running total, so it starts again after a renewal: a drop starts a new sum. Codex's input holds its cached part.
-// Brigadier's Antigravity usage keeps Gemini's thinking apart from its output: it is billed as output, so counted as output.
+// Antigravity's thinking_tokens is a part of its output_tokens (its own total is input and output alone): not added.
 // parts: the tokens by kind, for pricing from a list: input (uncached), cache_read, cache_write (Claude's 5-minute), cache_write_1h, output.
 function count(usages) {
   let usd = null, base = 0, last = 0, tokens = null
@@ -3525,14 +3525,14 @@ function count(usages) {
   for (const u of usages) {
     const c = u.cost_usd ?? u.total_cost_usd
     if (typeof c === 'number') { if (c < last) base += last; last = c; usd = +(base + c).toFixed(4) }
-    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
     const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? 0
     parts.input += (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0)
     parts.cache_read += cached
     const hour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0
     parts.cache_write += (u.cache_creation_input_tokens ?? 0) - hour
     parts.cache_write_1h += hour
-    parts.output += (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0)
+    parts.output += u.output_tokens ?? 0
   }
   return { usd, tokens, parts }
 }
@@ -3618,7 +3618,7 @@ function plain(backend, cwd, at, o = {}) {
   // Antigravity (longhaul): its print mode as its headless docs show it, one process taking a turn per stdin line,
   // `--conversation` to go on with one. AGY_CLI_AUTO_COMPACT_OVERRIDE is its own compaction line (its changelog,
   // 1.5.15). Its result's usage is the session's running total, with no cost and no cache writes: count each turn's
-  // growth. Its input leaves out its cached part, and its thinking is apart from its output (its own records).
+  // growth. Its input leaves out its cached part, and its output holds its thinking (its own records).
   if (backend === 'antigravity') {
     const env = { ...process.env, AGY_CLI_AUTO_COMPACT_OVERRIDE: at }
     if (!at) delete env.AGY_CLI_AUTO_COMPACT_OVERRIDE
@@ -3633,7 +3633,7 @@ function plain(backend, cwd, at, o = {}) {
           const e = JSON.parse(line); events.push(e)
           if (e.event !== 'result') continue
           const r = e.result ?? {}, u = r.usage ?? {}, d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0))
-          usages.push({ input_tokens: d('input_tokens') + d('cache_read_tokens'), cached_input_tokens: d('cache_read_tokens'), output_tokens: d('output_tokens') + d('thinking_tokens') }); prev = u
+          usages.push({ input_tokens: d('input_tokens') + d('cache_read_tokens'), cached_input_tokens: d('cache_read_tokens'), output_tokens: d('output_tokens') }); prev = u
           if (r.status !== 'SUCCESS') error ??= `${r.status}: ${String(r.error ?? r.finished_reason ?? '').slice(0, 300)}`
           wake?.(r)
         } catch {}
@@ -4314,19 +4314,22 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
 //         capped   the CLI with its own compaction held at Brigadier's line (as `continuity compact` does)
 //         skeleton Brigadier at its own defaults; AT=<tokens> overrides its line (BRIGADIER_REBIRTH_AT)
 //         orca, t3 the Orca and T3 apps at their shipped defaults (rivals.mjs), from APPS=<folder> as
-//                  BENCHMARKS.md installs them; Linux only, Claude and Codex only
-//   Claude and Codex: tokens and working time come from the transcripts the CLI itself wrote, the same in every arm;
+//                  BENCHMARKS.md installs them; Linux only; Antigravity there without a switch
+//   Claude, Codex and Antigravity: tokens and working time come from the records the CLI itself wrote, the same in every arm;
 //   what the arm reports of itself is beside them (own_tokens).
 //   TURNS (180): file reads, LINES (250) each. SWITCH=<agent>=<model>,…: the model it switches to (claude=sonnet,
 //   codex=gpt-6.2-sol, fake=fake-large), or none to stay on one. TOKENS (400M) and MINUTES (300): a cell stops at either, reported as stopped.
 //   MODELS, EFFORT, AGENT_PATHS and CODEX_HOME as `continuity`. Backend fake: Brigadier's pipeline only; the
 //   plain arms need a real CLI and log "not run".
+//   T3_BASE (t3 on Antigravity): a T3 base folder whose user turned Antigravity on and signed it in, which T3 can't
+//   run it without; the cell starts from a copy of its settings and that sign-in.
 async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   if (!['plain', 'capped', 'skeleton', 'orca', 't3'].includes(arm)) throw new Error('longhaul arms: plain, capped, skeleton, orca, t3')
-  const app = ['orca', 't3'].includes(arm), cliBacked = ['claude', 'codex'].includes(backend)
-  if (app && backend !== 'fake' && !(cliBacked && process.platform === 'linux' && process.env.APPS)) throw new Error(`the ${arm} arm runs claude or codex, on Linux, with APPS set to the folder the app is in`)
+  const app = ['orca', 't3'].includes(arm), cliBacked = ['claude', 'codex', 'antigravity'].includes(backend)
+  if (app && backend !== 'fake' && !(cliBacked && process.platform === 'linux' && process.env.APPS)) throw new Error(`the ${arm} arm runs claude, codex or antigravity, on Linux, with APPS set to the folder the app is in`)
   // Orca's hooks run in every CLI of this home: left by a cell that was killed, they'd be in the next arm's too.
-  if (fs.existsSync(`${process.env.HOME}/.orca`)) throw new Error(`${process.env.HOME}/.orca is there: an Orca run left its hooks in this home's CLI settings. Take them out first`)
+  // Another Orca cell at work beside this one puts them back when the last of them ends.
+  if (fs.existsSync(`${process.env.HOME}/.orca`) && !(arm === 'orca' && orcaBeside())) throw new Error(`${process.env.HOME}/.orca is there: an Orca run left its hooks in this home's CLI settings. Take them out first`)
   benchSettings()
   if (process.env.AT !== undefined && !/^\d+$/.test(process.env.AT)) throw new Error(`AT=${process.env.AT}: a token count`)
   if (process.env.CLAUDE_CONFIG_DIR === `${process.env.HOME}/.claude`) delete process.env.CLAUDE_CONFIG_DIR
@@ -4337,6 +4340,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const to = Object.fromEntries((process.env.SWITCH ?? '').split(',').filter(Boolean).map((m) => m.split('=')))[backend] ?? { claude: 'sonnet', codex: 'gpt-6.2-sol', fake: 'fake-large' }[backend]
   if (!to || to === model) throw new Error(`SWITCH: name another model of ${backend} to switch to (${backend}=<model>), or ${backend}=none to stay on one`)
   const SWITCHES = to !== 'none'
+  if (app && backend === 'antigravity' && SWITCHES) throw new Error(`the ${arm} arm has no model switch for antigravity: SWITCH=antigravity=none`)
   // Brigadier's line: the run's AT, else its base lull line of 85000 tokens (45% of a smaller window,
   // with at least 60k growth after a renewal up to the 120000 ceiling; rebirth.rs). The capped
   // arm holds the CLI's own compaction there: Codex's limit is the line, Claude's window is the line plus the 33000 it
@@ -4536,7 +4540,8 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   // One driver per arm: say(text) → its reply, and the events through the arm's own channels.
   const t0 = now(), events = { peer: [], worker: [], card: [] }
   const appDir = app ? make(`${ROOT}/app`) : null
-  const book = cliBacked && !fake ? transcripts({ root: ROOT, dir, homes: { claude: `${process.env.HOME}/.claude/projects`, codex: `${ROLLOUTS || process.env.CODEX_HOME}/sessions` }, more: () => arm === 't3' ? t3Samples(appDir) : [] }) : null
+  const book = cliBacked && !fake ? transcripts({ root: ROOT, dir, homes: { claude: `${process.env.HOME}/.claude/projects`, codex: `${ROLLOUTS || process.env.CODEX_HOME}/sessions`,
+    antigravity: arm === 't3' ? `${appDir}/t3/userdata/providers/antigravity` : `${process.env.HOME}/.gemini/antigravity-cli` }, more: () => arm === 't3' ? t3Samples(appDir) : [] }) : null
   let drv
   if (app) {
     const bin = { orca: `${process.env.APPS}/orca/opt/Orca/resources/bin/orca-ide`, t3: `${process.env.APPS}/t3/t3-linux-x64/t3` }[arm]

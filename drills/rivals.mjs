@@ -1,11 +1,12 @@
 // Longhaul's two rival apps, Orca and T3, each driven as its user would, and the one reader every arm's tokens
-// and working time come from: the transcripts the Claude and Codex CLIs write themselves, whichever app runs them.
+// and working time come from: the records the Claude, Codex and Antigravity CLIs write themselves, whichever app runs them.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const TURN_MS = 20 * 60000
@@ -13,9 +14,21 @@ const read = (f) => { try { return fs.readFileSync(f) } catch { return null } }
 const ls = (d, o) => { try { return fs.readdirSync(d, o) } catch { return [] } }
 const flat = (s) => String(s).replace(/\s+/g, ' ').trim()
 
+// One level of a protobuf message: its fields by number, each a list of numbers or bytes. pick(): down a path of fields.
+function fields(b) {
+  const o = {}
+  let i = 0
+  const int = () => { for (let v = 0, m = 1; ; m *= 128) { const x = b[i++]; if (x === undefined) throw new Error('a cut message'); v += (x & 127) * m; if (x < 128) return v } }
+  while (i < b.length) { const k = int(), w = k % 8, n = w === 2 ? int() : w === 1 ? 8 : 4; (o[Math.floor(k / 8)] ??= []).push(w ? b.subarray(i, i += n) : n && int()) }
+  return o
+}
+const pick = (b, ...way) => way.reduce((v, k) => v instanceof Uint8Array ? fields(v)[k]?.[0] : undefined, b)
+const str = (b) => b instanceof Uint8Array ? Buffer.from(b).toString() : ''
+
 // The transcripts of every conversation held under `root` (the cell's own folder) from now on: files already there are
 // an earlier run's. dir: the chat's repo; only conversations in it have turns, any other (a subagent's, a side
-// call's) counts for tokens. homes: { claude: <projects folder>, codex: <sessions folder> }. more(): extra Codex files.
+// call's) counts for tokens. homes: { claude: <projects folder>, codex: <sessions folder>,
+// antigravity: <a folder its conversations are under> }. more(): extra Codex files.
 export function transcripts({ root, dir, homes, more = () => [] }) {
   const slug = (p) => p.replace(/[^a-zA-Z0-9]/g, '-')
   const at = fs.realpathSync(root), here = fs.realpathSync(dir)
@@ -23,6 +36,7 @@ export function transcripts({ root, dir, homes, more = () => [] }) {
     ...ls(homes.claude).filter((d) => d === slug(at) || d.startsWith(`${slug(at)}-`)).flatMap((d) => ls(`${homes.claude}/${d}`, { recursive: true }).filter((f) => /\.jsonl(\.record)?$/.test(f)).map((f) => ({ path: `${homes.claude}/${d}/${f}`, kind: 'claude', main: d === slug(here) && !f.includes('/') }))),
     ...ls(homes.codex, { recursive: true }).filter((f) => /(^|\/)rollout-.*\.jsonl$/.test(f)).map((f) => ({ path: `${homes.codex}/${f}`, kind: 'codex' })),
     ...more().map((path) => ({ path, kind: 'codex', extra: true })),
+    ...ls(homes.antigravity, { recursive: true }).filter((f) => /(^|\/)conversations\/[^/]+\.db$/.test(f)).map((f) => ({ path: `${homes.antigravity}/${f}`, kind: 'antigravity' })),
   ]
   const old = new Set(found().map((f) => f.path)), files = new Map(), requests = new Map(), tools = new Set(), kept = []
   // The chat's own turns, each as its CLI wrote it.
@@ -107,10 +121,88 @@ export function transcripts({ root, dir, homes, more = () => [] }) {
     return true
   }
 
+  // Antigravity keeps a conversation as a database of protobuf rows (field numbers as agy 1.6.4 writes them): its steps
+  // (14 the user's message, 15 the model's, 17 an error, 23 a compaction), a row per request, and a row when a turn
+  // ends. A request's usage is on its own row, a compaction's only on its step: each counted once, by its response.
+  // Its output count holds the thinking.
+  const MADE = 4, STOPPED = [1, 2, 3, 11]
+  function antigravity(f) {
+    const at_ = ['', '-wal'].map((x) => fs.statSync(f.path + x, { throwIfNoEntry: false })).map((s) => `${s?.size}:${s?.mtimeMs}`).join()
+    if (at_ === f.seen) return
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+    const db = new DatabaseSync(f.path, { readOnly: true, timeout: 5000 }), rows = (q, ...a) => db.prepare(q).all(...a)
+    try {
+      if (!f.cwd) {
+        const w = str(pick(rows('SELECT data FROM trajectory_metadata_blob')[0]?.data, 1, 1))
+        if (!w) return
+        f.cwd = w.startsWith('file:') ? fileURLToPath(w) : w
+        f.main = f.cwd === here && !rows('SELECT 1 FROM parent_references LIMIT 1').length
+        Object.assign(f, { step: 0, gen: 0, turns: new Map(), said: new Set() })
+      }
+      f.seen = at_
+      if (!(f.cwd === at || f.cwd.startsWith(`${at}/`))) return
+      const use = (u, spare) => { if (!u) return; const n = (k) => pick(u, k) ?? 0; add(str(pick(u, 11)) || spare, f.model ?? null, { input: n(2), cache_read: n(5), cache_write: n(MADE), output: n(3) }) }
+      for (const r of rows('SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx', f.gen)) {
+        const g = pick(r.data, 1)
+        if (!g) continue
+        f.gen = r.idx; f.model = str(pick(g, 19)) || f.model
+        for (const [i, t] of (fields(g)[17] ?? []).entries()) use(pick(t, 2), `${f.path}:${r.idx}:${i}`)
+        use(pick(g, MADE), `${f.path}:${r.idx}`)
+      }
+      if (f.main) ran = f.model ?? ran
+      let held = null
+      for (const r of rows('SELECT idx, step_type, status, metadata, step_payload FROM steps WHERE idx >= ? ORDER BY idx', f.step)) {
+        // A step still being written is read again at the next look, and all after it.
+        const open_ = [1, 2, 8, 9, 11].includes(r.status)
+        if (open_) held ??= r.idx
+        const m = fields(r.metadata ?? Buffer.alloc(0)), when = (k) => m[k] ? (pick(m[k][0], 1) ?? 0) * 1000 + Math.floor((pick(m[k][0], 2) ?? 0) / 1e6) : 0
+        const from = when(1), to = Math.max(from, when(7), when(8)), id = `${f.path}:${r.idx}`, turn = str(m[12]?.[0])
+        for (const [i, t] of (m[28] ?? []).entries()) use(pick(t, 2), `${id}:${i}`)
+        use(m[9]?.[0], id)
+        if (!f.main) continue
+        const p = r.step_payload, first = !f.said.has(id)
+        f.said.add(id)
+        let text, calls = []
+        if (r.step_type === 14) { text = str(pick(p, 19, 2)); if (first) open(from, text); f.turns.set(turn, turns.at(-1)) }
+        const t = f.turns.get(turn)
+        if (t) t.to = Math.max(t.to, to)
+        if (r.step_type === 15) {
+          text = str(pick(p, 20, 1))
+          if (t) { t.error = null; if (text) t.said = text }
+          calls = (fields(pick(p, 20) ?? Buffer.alloc(0))[7] ?? []).map((c) => ({ id: str(pick(c, 1)), name: str(pick(c, 2)), args: str(pick(c, 3)) }))
+          for (const [i, c] of calls.entries()) {
+            // Its question tool is Brigadier's question card, not a tool call there: the same here.
+            if (!/^ask_?question$/i.test(c.name)) { tools.add(c.id); continue }
+            if (!t || t.asked === c.id || open_) continue
+            t.asked = c.id
+            let questions = []
+            try { questions = JSON.parse(c.args).questions ?? [] } catch {}
+            t.asks.set(c.id, { ts: to, step: r.idx + 1 + i, questions })
+          }
+        }
+        if (t && !open_) for (const [k, a] of t.asks) if (a.step === r.idx) answered(k, to)
+        if (r.step_type === 17 && t) t.error = flat(str(p).replace(/[^\x20-\x7e]+/g, ' ')).slice(0, 300) || 'an error step'
+        if (r.step_type === 23 && first) compactions++
+        if (!open_ && !f.said.has(`${id} kept`)) f.said.add(`${id} kept`) && kept.push(JSON.stringify({ conversation: path.basename(f.path, '.db'), step: r.idx, type: r.step_type, status: r.status, from, to, model: f.model, text, calls: calls.length ? calls : undefined }))
+        f.step = Math.max(f.step, held ?? r.idx + 1)
+      }
+      if (f.main) for (const { data } of rows('SELECT data FROM executor_metadata')) {
+        const t = f.turns.get(str(pick(data, 9)))
+        if (!t || t.ended) continue
+        t.ended = true
+        if (STOPPED.includes(pick(data, 1))) error ??= t.error ?? `Antigravity ended the turn early (reason ${pick(data, 1)})`
+      }
+    } catch (e) {
+      // One just being made has no tables yet: the next look reads it.
+      if (f.cwd) throw e
+    } finally { db.close() }
+  }
+
   // Only what each file gained since the last look; a half-written last line waits for its end.
   function look() {
     for (const f of found()) if (!old.has(f.path) && !files.has(f.path)) files.set(f.path, { ...f, from: 0, rest: Buffer.alloc(0) })
     for (const f of files.values()) {
+      if (f.kind === 'antigravity') { antigravity(f); continue }
       const size = fs.statSync(f.path, { throwIfNoEntry: false })?.size ?? 0
       if (size <= f.from) continue
       const fd = fs.openSync(f.path, 'r'), b = Buffer.alloc(size - f.from)
@@ -165,6 +257,12 @@ function stopAll(folder) {
 const appEnv = (folder, more) => { const env = { ...process.env, [MARK]: folder, ...more }; for (const k of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_HOME']) delete env[k]; return env }
 const GO = 'Go ahead, use your own judgment.'
 
+// Orca cells at work at once share the home, and so what Orca puts in it: one folder holds how it was before the first
+// of them, and a file per cell at work. The last to end puts it back.
+const SHARED = () => `${process.env.HOME}/.drill-orca`
+const beside = () => ls(SHARED()).filter((p) => /^\d+$/.test(p) && +p !== process.pid && fs.existsSync(`/proc/${p}`))
+export const orcaBeside = () => beside().length > 0
+
 // Orca as it ships: its headless server and the CLI in one of its terminals, the surface it opens an agent on unless
 // told otherwise. It types what the user would; whether a turn ended and what it said is read from the transcript.
 // It adds hooks to the CLIs' own settings in the home: put back as they were at the end, so no other arm runs with them.
@@ -173,15 +271,28 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
   if (Buffer.byteLength(`${profile}/daemon/pty-host-v2.sock`) > 107) throw new Error(`${profile} is too long a path for Orca's sockets: set a shorter BENCH_SCRATCH`)
   const env = appEnv(folder, { ORCA_USER_DATA_PATH: profile })
   const ours = () => ['.claude', '.codex', '.gemini/config', '.gemini/antigravity-cli'].flatMap((d) => ls(`${home}/${d}`).filter((f) => /^(settings|hooks|config|keybindings|orca-agent-view)\.(json|toml)(\.bak.*)?$/.test(f)).map((f) => `${home}/${d}/${f}`))
-  const was = new Map(ours().map((f) => [f, read(f)])), hadOrca = fs.existsSync(`${home}/orca`)
-  let done = false
+  const shared = SHARED(), mine = `${shared}.${process.pid}`
+  fs.mkdirSync(mine, { mode: 0o700 })
+  fs.writeFileSync(`${mine}/was.json`, JSON.stringify({ orca: fs.existsSync(`${home}/orca`), files: ours().map((f) => [f, read(f).toString('base64')]) }), { mode: 0o600 })
+  fs.writeFileSync(`${mine}/${process.pid}`, '')
+  let first = true, done = false
+  try { fs.renameSync(mine, shared) } catch {
+    first = false
+    fs.rmSync(mine, { recursive: true, force: true })
+    if (!orcaBeside()) throw new Error(`${shared} is there with no Orca cell at work: put its was.json back in this home first`)
+    fs.writeFileSync(`${shared}/${process.pid}`, '')
+  }
   const restore = () => {
     if (done) return
     done = true
+    fs.rmSync(`${shared}/${process.pid}`, { force: true })
+    if (orcaBeside()) return
+    const { orca: had, files } = JSON.parse(read(`${shared}/was.json`)), was = new Map(files.map(([f, b]) => [f, Buffer.from(b, 'base64')]))
     for (const f of ours()) if (!was.has(f)) fs.rmSync(f, { force: true })
     for (const [f, b] of was) if (!read(f)?.equals(b)) fs.writeFileSync(f, b)
     fs.rmSync(`${home}/.orca`, { recursive: true, force: true })
-    if (!hadOrca) fs.rmSync(`${home}/orca`, { recursive: true, force: true })
+    if (!had) fs.rmSync(`${home}/orca`, { recursive: true, force: true })
+    fs.rmSync(shared, { recursive: true, force: true })
   }
   process.on('exit', () => { if (!done) stopAll(folder); restore() })
   const run = (args, ms = 60000) => {
@@ -190,9 +301,12 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
     try { o = JSON.parse(r.stdout) } catch {}
     return { ok: r.status === 0 && o?.ok !== false, out: o?.result ?? o, error: flat(o?.error?.message ?? r.stderr ?? '').slice(0, 300) || `exit ${r.status}` }
   }
+  // One at a time writes its hooks into the CLIs' settings.
+  if (!first) await until(() => fs.existsSync(`${shared}/up`), 120000, 'the first Orca cell did not start')
   spawn(bin, ['serve', '--port', String(await port()), '--bind', '127.0.0.1', '--no-pairing', '--json'], { env, cwd: folder, stdio: 'ignore' })
   let last
   await until(() => (last = run(['repo', 'add', '--path', dir])).ok, 90000, () => `Orca's server did not start: ${last.error}`, 1000)
+  if (first) fs.writeFileSync(`${shared}/up`, '')
   let term = null, own = null
   const screen = () => (run(['terminal', 'read', '--terminal', term, '--screen']).out?.terminal?.tail ?? []).map((l) => l.trimEnd()).filter(Boolean)
   const stuck = (why) => () => `${why}; its screen: ${flat(screen().slice(-14).join(' / ')).slice(0, 700)}`
@@ -201,7 +315,7 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
   const ready = () => run(['terminal', 'wait', '--terminal', term, '--for', 'tui-idle', '--timeout-ms', '20000'], 30000)
   const now = () => book.turns().at(-1)
   const open = () => [...(now()?.asks.values() ?? [])][0]
-  // Claude's question card: a numbered list whose entry after the last option takes words of the user's own.
+  // Claude's and Antigravity's question card: a numbered list whose entry after the last option takes the user's own words.
   const answer = async (text) => {
     const q = open(), id = [...now().asks.keys()][0]
     for (const one of q.questions) {
@@ -226,14 +340,14 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
     if (flat(mine.text.replace(/<\/?pasted_content[^>]*>/g, ' ')) !== flat(text)) throw new Error(`the CLI got another message than was sent: ${flat(mine.text).slice(0, 200)}`)
     for (const t = Date.now(); !now().ended; await sleep(250)) {
       if (Date.now() - t > TURN_MS) throw new Error('a turn took over 20 minutes')
-      if (backend === 'claude' && open()) await answer(reply)
+      if (backend !== 'codex' && open()) await answer(reply)
     }
     ready()
     return now().said
   }
   return {
     // Codex's question doesn't hold its turn: the answer goes as the next message.
-    send, asked: () => !!now()?.asked, answered: () => backend === 'claude' && !!now()?.asked, failed: book.failed, window: book.window,
+    send, asked: () => !!now()?.asked, answered: () => backend !== 'codex' && !!now()?.asked, failed: book.failed, window: book.window,
     // Its own model command, typed; done only once the CLI's transcript says so.
     swap: async (to) => {
       const t = Date.now() - 1000
@@ -262,6 +376,12 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
 // T3 as it ships: `t3 serve`, and the socket its own web page talks to.
 export async function t3({ bin, folder, dir, backend, model, effort }) {
   const base = `${folder}/t3`, env = appEnv(folder), p = await port()
+  // Off until its user turns it on in Settings and signs in there with Google: both done once, by hand, in T3_BASE.
+  if (backend === 'antigravity') {
+    const from = process.env.T3_BASE, own = ls(`${from}/userdata/providers/antigravity`, { recursive: true }).filter((f) => /\/(antigravity-oauth-token|acp-auth-state\.json)$/.test(f)).map((f) => `providers/antigravity/${f}`)
+    if (!from || !own.length) throw new Error('T3 runs Antigravity only once its user has turned it on and signed in there: do that in a T3 base folder and name it in T3_BASE')
+    for (const f of ['settings.json', ...own]) { fs.mkdirSync(path.dirname(`${base}/userdata/${f}`), { recursive: true, mode: 0o700 }); fs.copyFileSync(`${from}/userdata/${f}`, `${base}/userdata/${f}`) }
+  }
   const run = (...args) => execFileSync(bin, [...args, '--base-dir', base], { env, cwd: folder, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   process.on('exit', () => stopAll(folder))
   let log = ''
@@ -288,7 +408,8 @@ export async function t3({ bin, folder, dir, backend, model, effort }) {
   const id = () => crypto.randomUUID(), threadId = id()
   // Its model list names Claude's models in full.
   const FULL = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' }
-  const pick = (m) => ({ instanceId: backend === 'claude' ? 'claudeAgent' : 'codex', model: FULL[m] ?? m, options: [{ id: backend === 'claude' ? 'effort' : 'reasoningEffort', value: effort }] })
+  const [instanceId, level] = { claude: ['claudeAgent', 'effort'], codex: ['codex', 'reasoningEffort'], antigravity: ['antigravity', 'thought_level'] }[backend]
+  const pick = (m) => ({ instanceId, model: FULL[m] ?? m, options: [{ id: level, value: effort }] })
   const projectId = (await rpc('orchestration.getArchivedShellSnapshot', {})).projects?.find((x) => fs.realpathSync(x.workspaceRoot) === fs.realpathSync(dir))?.id
   if (!projectId) throw new Error('T3 did not list the project')
   let using = pick(model), next = null, started = false, asked = false, error = null, window = null
