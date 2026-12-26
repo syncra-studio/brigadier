@@ -262,7 +262,7 @@ function Library({ profile, search, endRename, onOpenPage, onClear }: { profile:
   );
 }
 
-function PageRow({ row: { url, title, at, icon }, onOpenPage, onRename, onRemove }: { row: LibraryRow; onOpenPage: OpenPage; onRename?: () => void; onRemove: () => void }) {
+function PageRow({ row: { url, title, at, icon, folder }, onOpenPage, onRename, onRemove }: { row: LibraryRow; onOpenPage: OpenPage; onRename?: () => void; onRemove: () => void }) {
   const address = shownAddress(url, true);
   return (
     <li className="group/row relative">
@@ -278,7 +278,9 @@ function PageRow({ row: { url, title, at, icon }, onOpenPage, onRename, onRemove
           <span className="truncate text-sm">{title || address}</span>
           <span className="truncate text-xs text-muted-foreground">{address}</span>
         </span>
-        <span className="min-w-12 shrink-0 text-end text-xs text-muted-foreground group-hover/row:invisible group-has-focus-visible/row:invisible">{at !== undefined && runTime(at)}</span>
+        <span title={folder} className="max-w-32 min-w-12 shrink-0 truncate text-end text-xs text-muted-foreground group-hover/row:invisible group-has-focus-visible/row:invisible">
+          {at !== undefined ? runTime(at) : folder?.split(" / ").at(-1)}
+        </span>
       </button>
       <RowActionsSlot>
         {onRename && (

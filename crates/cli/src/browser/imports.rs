@@ -13,7 +13,7 @@ use brigadier_browser_data::{self as reader, Error, Family, Source};
 use brigadier_core::{self as core, library::secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -301,22 +301,16 @@ pub(super) fn run(data: &Path, profile: &str, args: &[String]) -> io::Result<Val
                 .collect();
             Ok(json!({"ok": true, "sources": sources}))
         }
-        // The browser each Brigadier profile last had an import from, by profile.
+        // The browsers each Brigadier profile had an import from, by profile.
         "origins" => {
-            let mut latest: BTreeMap<String, &Place> = BTreeMap::new();
             let saved = read_saved(data);
+            let mut origins: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
             for place in saved.sources.values() {
-                if latest
-                    .get(&place.into)
-                    .is_none_or(|p| p.at_ms <= place.at_ms)
-                {
-                    latest.insert(place.into.clone(), place);
-                }
+                origins
+                    .entry(&place.into)
+                    .or_default()
+                    .insert(&place.browser);
             }
-            let origins: BTreeMap<_, _> = latest
-                .into_iter()
-                .map(|(p, place)| (p, place.browser.clone()))
-                .collect();
             Ok(json!({"ok": true, "origins": origins}))
         }
         "read" => read::read(

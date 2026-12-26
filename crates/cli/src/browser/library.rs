@@ -57,13 +57,17 @@ pub(super) fn run(store: &Store, args: &[String]) -> io::Result<Value> {
     }
 }
 
-/// The first `ROWS` of `items` with every word of `query`, with their icons, and whether there are `more`.
+/// The first `ROWS` of `items` with every word of `query`, a bookmark's folder counting too, with their icons, and
+/// whether there are `more`.
 fn list(store: &Store, items: impl Iterator<Item = Value>, query: &str) -> Value {
     let query = query.to_lowercase();
     let words: Vec<&str> = bare(&query).split_whitespace().collect();
     let text = |item: &Value, key: &str| item[key].as_str().unwrap_or("").to_owned();
     let mut items: Vec<Value> = items
-        .filter(|item| has_words(&words, &text(item, "url"), &text(item, "title")))
+        .filter(|item| {
+            let title = format!("{} {}", text(item, "title"), text(item, "folder"));
+            has_words(&words, &text(item, "url"), &title)
+        })
         .take(ROWS + 1)
         .collect();
     let more = items.len() > ROWS;

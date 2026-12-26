@@ -4,7 +4,7 @@ import { showToast } from "../components/toast";
 import { errorText, run, store } from "../onboarding/api";
 
 /** A profile's bookmarks and history (crates/cli/src/browser/library.rs), as the page's star and the Library show and change them. */
-export type LibraryRow = { url: string; title: string; at?: number; icon?: string };
+export type LibraryRow = { url: string; title: string; at?: number; icon?: string; folder?: string };
 export type LibraryList = "history" | "bookmarks";
 
 /** The user's changes on their way to Rust, one after the other, and how many there were. */

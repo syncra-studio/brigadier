@@ -1,5 +1,5 @@
-import { run } from "../onboarding/api";
-import { ago } from "../panel/words";
+import { ago } from "../../../shared/workers";
+import { run, store } from "../onboarding/api";
 import { closeSettings } from "../settings/shell";
 import { openTab } from "../shell/tab-store";
 import { allProfiles, type BrowserProfile, createProfile, deleteProfile, loadProfiles, nextHue, switchProfile } from "./profiles";
@@ -89,8 +89,10 @@ export async function importSources(): Promise<ListedSource[]> {
 
 export const lastImportSources = (): ListedSources | null => listed;
 
-export function importOrigins(): Promise<Partial<Record<string, string>>> {
-  return imports(["origins"]).then((reply) => reply.origins as Record<string, string>, () => ({}));
+/** Goes up with each import kept: `importOrigins` is read again. */
+export const importsKept = store(0);
+export function importOrigins(): Promise<Partial<Record<string, string[]>>> {
+  return imports(["origins"]).then((reply) => reply.origins as Record<string, string[]>, () => ({}));
 }
 
 export type ImportedOutcome =
@@ -172,7 +174,10 @@ function outcomeOf(kinds: ImportedKind[], browser: string, rest: Pick<Done, "rec
 /** Keeps the record of an import that is over. What landed stays landed when it can't be kept. */
 const finish = (key: string, id: string, record: ImportedRecord, target: string): Promise<ImportedRecord> =>
   imports(["finished", key, id, JSON.stringify(record), "--profile", target]).then(
-    (reply) => reply.record as ImportedRecord,
+    (reply) => {
+      importsKept.set(importsKept.get() + 1);
+      return reply.record as ImportedRecord;
+    },
     (error: unknown) => {
       console.warn("Could not keep an import's record:", error);
       return { ...record, atMs: Date.now() };
