@@ -149,6 +149,19 @@ pub(super) fn place(
             })
             .map_err(failed)
         }),
+        "addresses" => into_vault(from)
+            .and_then(|()| or_reason(reader::read_addresses(from)))
+            .and_then(|read| {
+                bring(read, |items| {
+                    vault::import_addresses(data, &source.name, items)
+                })
+                .map_err(failed)
+            }),
+        "cards" => sealed(from)
+            .and_then(|()| or_reason(reader::read_cards(from, || read::keys_of(key, from))))
+            .and_then(|read| {
+                bring(read, |items| vault::import_cards(data, &source.name, items)).map_err(failed)
+            }),
         "siteData" if from.family == Family::Chromium => {
             // Main puts it in place, or has it wait for the next start when the profile is open.
             let into = data
@@ -178,7 +191,7 @@ pub(super) fn place(
     Ok(match came {
         Ok((tally, partly)) => report(kind, tally, partly),
         Err(why) => {
-            if why == "needs_keychain_access" {
+            if why == "needs_keychain_access" && from.family == Family::Chromium {
                 refused(data, key)?;
             }
             report(kind, Tally::default(), Some(why))
@@ -339,7 +352,8 @@ fn import_tabs(store: &Store, browser: &str, items: &[OpenTab]) -> io::Result<Ta
     Ok(tally)
 }
 
-fn passwords(key: &str, from: &Profile) -> Result<reader::Passwords, String> {
+/// Whether what `from` keeps can go to the vault at all, or why not.
+fn into_vault(from: &Profile) -> Result<(), String> {
     if from.family == Family::Safari {
         return Err("unsupported".into());
     }
@@ -347,9 +361,20 @@ fn passwords(key: &str, from: &Profile) -> Result<reader::Passwords, String> {
     if secrets::walled() {
         return Err("walled".into());
     }
+    Ok(())
+}
+
+/// The same for what the browser's key locks.
+fn sealed(from: &Profile) -> Result<(), String> {
+    into_vault(from)?;
     if from.family == Family::Chromium && reader::key_off_limits(from) {
         return Err("key_off_limits".into());
     }
+    Ok(())
+}
+
+fn passwords(key: &str, from: &Profile) -> Result<reader::Passwords, String> {
+    sealed(from)?;
     let keys = match from.family {
         Family::Chromium if from.has_passwords => read::keys_of(key, from),
         _ => Ok(Default::default()),
@@ -365,6 +390,7 @@ pub(super) fn safari_zip(
     include_history: bool,
     include_bookmarks: bool,
     include_passwords: bool,
+    include_cards: bool,
 ) -> io::Result<Value> {
     let archive = reader::read_safari_zip(Path::new(zip_path)).map_err(io::Error::other)?;
     let store = || Store::open(&data.join("browser").join(profile).join("browser.sqlite"));
@@ -387,15 +413,24 @@ pub(super) fn safari_zip(
         });
         add("bookmarks", came);
     }
+    let walled = || Ok((Tally::default(), Some("walled".to_owned())));
     if include_passwords {
-        if secrets::walled() {
-            kinds.push(report("passwords", Tally::default(), Some("walled".into())));
-        } else {
-            let came = bring(archive.logins, |items| {
+        let came = match secrets::walled() {
+            true => walled(),
+            false => bring(archive.logins, |items| {
                 vault::import_logins(data, "Safari", items)
-            });
-            add("passwords", came);
-        }
+            }),
+        };
+        add("passwords", came);
+    }
+    if include_cards {
+        let came = match secrets::walled() {
+            true => walled(),
+            false => bring(archive.cards, |items| {
+                vault::import_cards(data, "Safari", items)
+            }),
+        };
+        add("cards", came);
     }
     Ok(json!({
         "ok": true,

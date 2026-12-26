@@ -13,7 +13,7 @@ import { sitePermissionsImported } from "./site-permissions";
 
 export type ImportState = "ready" | "running" | "needsFullDiskAccess" | "needsKeychainAccess" | "noKeychainKey" | "unavailable";
 export type ImportFailure = "running" | "needsFullDiskAccess" | "needsKeychainAccess" | "noKeychainKey" | "gone" | "readFailed" | "cancelled";
-export type ImportKind = "cookies" | "siteData" | "history" | "bookmarks" | "tabs" | "permissions" | "passwords";
+export type ImportKind = "cookies" | "siteData" | "history" | "bookmarks" | "tabs" | "permissions" | "passwords" | "addresses" | "cards";
 /** What one kind of data came to: found = added + already + every `left`. A kind the user left out isn't listed. */
 export type ImportedKind = {
   kind: ImportKind;
@@ -39,6 +39,8 @@ export type ListedSourceProfile = {
   hasHistory?: boolean;
   hasBookmarks?: boolean;
   hasPasswords?: boolean;
+  /** Has the file its addresses and payment cards are kept in. */
+  hasWallet?: boolean;
 };
 
 export type ListedSource = {
@@ -69,6 +71,8 @@ type ImportOptions = {
   includeTabs?: boolean;
   includePermissions?: boolean;
   includePasswords?: boolean;
+  includeAddresses?: boolean;
+  includeCards?: boolean;
   signal?: AbortSignal;
 };
 
@@ -298,6 +302,8 @@ export async function importProfile(
     }
     // Last, as they go to the vault, which isn't the profile's to take away again.
     if (options.includePasswords !== false && !aborted()) kinds.push(await place("passwords"));
+    if (options.includeAddresses !== false && !aborted()) kinds.push(await place("addresses"));
+    if (options.includeCards !== false && !aborted()) kinds.push(await place("cards"));
     if (stopped()) {
       await undo();
       return cancelled();
@@ -351,6 +357,7 @@ export async function importSafariZip(
       ...(options.includeHistory === false ? ["--no-history"] : []),
       ...(options.includeBookmarks === false ? ["--no-bookmarks"] : []),
       ...(options.includePasswords === false ? ["--no-passwords"] : []),
+      ...(options.includeCards === false ? ["--no-cards"] : []),
       "--profile",
       target,
     ])) as { kinds: ImportedKind[]; record: ImportedRecord };

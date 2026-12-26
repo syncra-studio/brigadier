@@ -7,7 +7,7 @@ use super::imports::Tally;
 use aes_gcm::aead::Aead;
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
-use brigadier_browser_data::SavedLogin;
+use brigadier_browser_data::{Details, SavedLogin};
 use brigadier_core::{self as core, library::secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -27,9 +27,11 @@ mod cli;
 mod grants;
 mod passkeys;
 mod totp;
+mod wallet;
 
 pub(super) use cli::run;
 pub(crate) use grants::{add_site_grant, has_site_grant, record_activity};
+pub(super) use wallet::{import_addresses, import_cards};
 
 /// In-memory cache of the unlocked 32-byte vault key per data directory so page navigations don't
 /// hit macOS Keychain on every origin change.
@@ -39,7 +41,7 @@ static KEY_CACHE: Mutex<Option<(PathBuf, [u8; 32])>> = Mutex::new(None);
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CredentialItem {
     pub(crate) id: String,
-    /// `login`, `secret`, `card`, or `note`.
+    /// `login`, `secret`, `card`, `address` or `note`.
     pub(crate) kind: String,
     pub(crate) label: String,
     pub(crate) origin: String,
@@ -51,6 +53,9 @@ pub(crate) struct CredentialItem {
     /// An `otpauth://totp/...` URI or a bare base32 key; empty when none.
     #[serde(default)]
     pub(crate) otpauth: String,
+    /// An address's or card's other fields, by web autocomplete name (wallet.rs).
+    #[serde(default)]
+    pub(crate) details: Details,
     pub(crate) source: String,
     pub(crate) created_at_ms: i64,
     pub(crate) updated_at_ms: i64,
@@ -372,18 +377,15 @@ pub(crate) fn import_logins(
             }
             known.insert(key, vault.items.len());
             vault.items.push(CredentialItem {
-                id: format!("cred-{}", &core::adapters::uuid()[..12]),
-                kind: "login".to_owned(),
                 label: label_for("", &login.origin, &login.username),
                 origin: login.origin.clone(),
                 username: login.username.clone(),
                 secret: login.password.clone(),
                 notes: login.notes.clone(),
                 otpauth: login.otpauth.clone(),
-                source: source_name.to_owned(),
-                created_at_ms: now,
                 // When it last changed there, so a newer one from another browser still wins.
                 updated_at_ms: changed.min(now),
+                ..blank("login", source_name)
             });
             tally.added += 1;
         }
@@ -397,7 +399,7 @@ fn str_of<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
 
 fn clean_kind(kind: &str) -> &str {
     match kind {
-        "login" | "secret" | "card" | "note" => kind,
+        "login" | "secret" | "card" | "address" | "note" => kind,
         _ => "secret",
     }
 }
@@ -413,56 +415,67 @@ fn label_for(label: &str, origin: &str, username: &str) -> String {
     }
 }
 
+/// A new item with nothing in it yet.
+fn blank(kind: &str, source: &str) -> CredentialItem {
+    let now = now_ms();
+    CredentialItem {
+        id: format!("cred-{}", &core::adapters::uuid()[..12]),
+        kind: kind.to_owned(),
+        label: String::new(),
+        origin: String::new(),
+        username: String::new(),
+        secret: String::new(),
+        notes: String::new(),
+        otpauth: String::new(),
+        details: Details::new(),
+        source: source.to_owned(),
+        created_at_ms: now,
+        updated_at_ms: now,
+    }
+}
+
 /// Saves one new credential (from secure-form or manual entry) and returns its safe summary.
 pub(crate) fn save_item(data: &Path, body: &Value) -> io::Result<Value> {
-    let field = |key| str_of(body, key).unwrap_or("").trim().to_owned();
-    let (origin, username) = (field("origin"), field("username"));
-    let item = mutate(data, |vault| {
-        let now = now_ms();
-        let item = CredentialItem {
-            id: format!("cred-{}", &core::adapters::uuid()[..12]),
-            kind: clean_kind(str_of(body, "kind").unwrap_or("secret")).to_owned(),
-            label: label_for(&field("label"), &origin, &username),
-            origin,
-            username,
-            secret: str_of(body, "secret").unwrap_or("").to_owned(),
-            notes: field("notes"),
-            otpauth: field("otpauth"),
-            source: str_of(body, "source").unwrap_or("Brigadier").to_owned(),
-            created_at_ms: now,
-            updated_at_ms: now,
-        };
-        vault.items.push(item.clone());
-        item
-    })?;
+    let of = |key, or| str_of(body, key).unwrap_or(or);
+    let mut item = blank(clean_kind(of("kind", "secret")), of("source", "Brigadier"));
+    item.secret = of("secret", "").to_owned();
+    change(&mut item, body);
+    if item.label.is_empty() {
+        relabel(&mut item, "");
+    }
+    mutate(data, |vault| vault.items.push(item.clone()))?;
     Ok(summary(&item))
 }
 
-/// What a sign-in that just worked calls for: `ignore`, `save`, or `update` with the login it changes. Never a secret.
-fn offer_check(data: &Path, body: &Value) -> io::Result<Value> {
-    let vault = load_unlocked(data)?;
-    let origin = str_of(body, "origin").unwrap_or("");
-    let site = site_of(origin);
-    let username = str_of(body, "username").unwrap_or("").trim();
-    let secret = str_of(body, "secret").unwrap_or("");
-    let same_user = |i: &CredentialItem| i.username.eq_ignore_ascii_case(username);
-    let mut logins = vault.items.iter().filter(|i| i.kind == "login");
-    // A page that names no one (a "confirm your password" step) is known by its password alone.
-    let known = logins.clone().any(|i| {
-        same_site(&i.origin, origin) && i.secret == secret && (username.is_empty() || same_user(i))
-    });
-    if site.is_empty() || secret.is_empty() || known || vault.never_save.contains(&site) {
-        return Ok(json!({"ok": true, "status": "ignore", "site": site}));
+/// `label`, or without one the name the item gets by itself.
+fn relabel(item: &mut CredentialItem, label: &str) {
+    let own = Some(label.trim()).filter(|label| !label.is_empty());
+    item.label = (own.map(str::to_owned).or_else(|| wallet::label(item)))
+        .unwrap_or_else(|| label_for("", &item.origin, &item.username));
+}
+
+/// Sets what `body` names on `item`. An empty secret keeps the one it has.
+fn change(item: &mut CredentialItem, body: &Value) {
+    let by_itself = wallet::label(item);
+    for (key, slot) in [
+        ("origin", &mut item.origin),
+        ("username", &mut item.username),
+        ("notes", &mut item.notes),
+        ("otpauth", &mut item.otpauth),
+    ] {
+        if let Some(value) = str_of(body, key) {
+            *slot = value.trim().to_owned();
+        }
     }
-    // Only the very same host and port updates: a subdomain's login may be another account with the same name.
-    Ok(
-        match logins
-            .find(|i| site_of(&i.origin) == site && same_site(&i.origin, origin) && same_user(i))
-        {
-            Some(i) => json!({"ok": true, "status": "update", "itemId": i.id, "site": site}),
-            None => json!({"ok": true, "status": "save", "site": site}),
-        },
-    )
+    if let Some(secret) = str_of(body, "secret").filter(|s| !s.is_empty()) {
+        item.secret = secret.to_owned();
+    }
+    wallet::take(item, body);
+    if let Some(label) = str_of(body, "label") {
+        // A name it got by itself follows what it was made of.
+        let kept = Some(label.trim()) != by_itself.as_deref();
+        relabel(item, if kept { label } else { "" });
+    }
 }
 
 /// Changes the fields `body` names on item `id`; its summary, or `None` when there's no such item.
@@ -472,22 +485,7 @@ pub(crate) fn edit_item(data: &Path, id: &str, body: &Value) -> io::Result<Optio
         if let Some(kind) = str_of(body, "kind") {
             item.kind = clean_kind(kind).to_owned();
         }
-        for (key, slot) in [
-            ("origin", &mut item.origin),
-            ("username", &mut item.username),
-            ("notes", &mut item.notes),
-            ("otpauth", &mut item.otpauth),
-        ] {
-            if let Some(value) = str_of(body, key) {
-                *slot = value.trim().to_owned();
-            }
-        }
-        if let Some(secret) = str_of(body, "secret").filter(|s| !s.is_empty()) {
-            item.secret = secret.to_owned();
-        }
-        if let Some(label) = str_of(body, "label") {
-            item.label = label_for(label, &item.origin, &item.username);
-        }
+        change(item, body);
         item.updated_at_ms = now_ms();
         Some(summary(item))
     })

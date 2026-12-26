@@ -1,7 +1,7 @@
 // Open Brigadier Vault: search and sort what's saved, and an item's page: copy its username, reveal or copy its
 // secret and notes after Touch ID (crates/cli/src/browser/vault/cli.rs `reveal`), its live one-time code, edit and
 // delete. Secrets are fetched only on a reveal or a copy and dropped when the item changes.
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
@@ -17,26 +17,29 @@ import { Textarea } from "../components/textarea";
 import { showToast } from "../components/toast";
 import { cx } from "../components/cx";
 import { Eye, EyeOff, Key, Pencil, Plus, Search, Spinner, Trash } from "../icons";
-import { Lock } from "../icons/browser";
+import { CreditCard, Lock, MapPin } from "../icons/browser";
 import { errorText, run } from "../onboarding/api";
 import { ago } from "../panel/words";
 import { loadVault, unlockVault, useLoadedVault, type VaultItem, type VaultPasskey } from "./vault-modals";
+import { type Details, expiryOf, Field, grouped, hiddenNumber, isAddress, WalletForm, WalletRows } from "./vault-wallet";
 
-type Tab = "all" | "login" | "passkey" | "secret" | "card";
+type Tab = "all" | "login" | "passkey" | "secret" | "card" | "address";
 const TABS = [
   { value: "all", label: "All" },
   { value: "login", label: "Logins" },
   { value: "passkey", label: "Passkeys" },
   { value: "secret", label: "Secrets" },
   { value: "card", label: "Cards" },
+  { value: "address", label: "Addresses" },
 ] as const;
 const KINDS = [
   { value: "login", label: "Website login" },
   { value: "secret", label: "API key or secret" },
   { value: "card", label: "Payment card (asks, except in Full access)" },
+  { value: "address", label: "Address (asks, except in Full access)" },
 ] as const;
 
-type Revealed = { secret: string; notes: string; otpauth: string };
+type Revealed = { secret: string; notes: string; otpauth: string; details: Details };
 type Code = { code: string; remaining: number; period: number };
 
 /** The item's one-time code, fetched again as each period ends. */
@@ -62,15 +65,6 @@ function useTotp(id: string, on: boolean): Code | null {
     };
   }, [id, on]);
   return code;
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-11 items-center gap-3 px-4 py-2">
-      <span className="w-24 shrink-0 text-xs text-quiet-foreground">{label}</span>
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">{children}</div>
-    </div>
-  );
 }
 
 function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
@@ -111,7 +105,7 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
   };
   const copySecret = async () => {
     const got = shown ?? (await reveal("copy"));
-    if (got) void navigator.clipboard.writeText(got.secret).then(() => showToast(`Copied ${item.kind === "login" ? "password" : "secret"}`, { id: "copied" }));
+    if (got) void navigator.clipboard.writeText(got.secret).then(() => showToast(`Copied ${item.kind === "login" ? "password" : item.kind === "card" ? "card number" : "secret"}`, { id: "copied" }));
   };
   const remove = async () => {
     setRemoving(true);
@@ -147,16 +141,19 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
             <CopyButton text={item.username} tooltip="Copy username" />
           </Field>
         )}
-        <Field label={item.kind === "login" ? "Password" : "Secret"}>
-          <span className="min-w-0 flex-1 truncate font-mono">{shown ? shown.secret : "••••••••••••"}</span>
-          <Button variant="ghost" size="icon-sm" disabled={busy !== null} aria-label={shown ? "Hide" : "Reveal"} onClick={() => void (shown ? setShown(null) : reveal("reveal").then(setShown))}>
-            {busy === "reveal" ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void copySecret()}>
-            {busy === "copy" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
-            Copy
-          </Button>
-        </Field>
+        {item.kind !== "address" && (
+          <Field label={item.kind === "login" ? "Password" : item.kind === "card" ? "Card number" : "Secret"}>
+            <span className="min-w-0 flex-1 truncate font-mono">{shown ? (item.kind === "card" ? grouped(shown.secret) : shown.secret) : item.kind === "card" ? hiddenNumber(item) : "••••••••••••"}</span>
+            <Button variant="ghost" size="icon-sm" disabled={busy !== null} aria-label={shown ? "Hide" : "Reveal"} onClick={() => void (shown ? setShown(null) : reveal("reveal").then(setShown))}>
+              {busy === "reveal" ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void copySecret()}>
+              {busy === "copy" && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
+              Copy
+            </Button>
+          </Field>
+        )}
+        {(item.kind === "card" || item.kind === "address") && <WalletRows item={item} revealed={shown?.details ?? null} />}
         {item.hasTotp && (
           <Field label="One-time code">
             {code ? (
@@ -259,17 +256,17 @@ function PasskeyDetail({ passkey }: { passkey: VaultPasskey }) {
   );
 }
 
-type Draft = { kind: VaultItem["kind"]; label: string; origin: string; username: string; secret: string; notes: string; otpauth: string };
+type Draft = { kind: VaultItem["kind"]; label: string; origin: string; username: string; secret: string; notes: string; otpauth: string; details: Details };
 
 function Form({ item, onDone }: { item: VaultItem | null; onDone: (id: string | null) => void }) {
-  const [draft, setDraft] = useState<Draft>({ kind: item?.kind ?? "login", label: item?.label ?? "", origin: item?.origin ?? "", username: item?.username ?? "", secret: "", notes: "", otpauth: "" });
+  const [draft, setDraft] = useState<Draft>({ kind: item?.kind ?? "login", label: item?.label ?? "", origin: item?.origin ?? "", username: item?.username ?? "", secret: "", notes: "", otpauth: "", details: item?.details ?? {} });
   const [shown, setShown] = useState(false);
   const [saving, setSaving] = useState(false);
-  // Editing starts from the saved notes and code key, which only a reveal reads.
+  // Editing starts from the saved notes, code key and security code, which only a reveal reads.
   useEffect(() => {
-    if (item) void run(["browser", "-", "credentials", "reveal", item.id]).then((r) => setDraft((d) => ({ ...d, notes: r.notes ?? "", otpauth: r.otpauth ?? "" })), () => {});
+    if (item) void run(["browser", "-", "credentials", "reveal", item.id]).then((r) => setDraft((d) => ({ ...d, notes: r.notes ?? "", otpauth: r.otpauth ?? "", details: r.details ?? d.details })), () => {});
   }, [item]);
-  const set = (key: keyof Draft) => (event: { target: { value: string } }) => setDraft((d) => ({ ...d, [key]: event.target.value }));
+  const set = (key: Exclude<keyof Draft, "kind" | "details">) => (event: { target: { value: string } }) => setDraft((d) => ({ ...d, [key]: event.target.value }));
   const save = async () => {
     setSaving(true);
     try {
@@ -286,42 +283,57 @@ function Form({ item, onDone }: { item: VaultItem | null; onDone: (id: string | 
     }
   };
   const login = draft.kind === "login";
+  const card = draft.kind === "card";
+  const address = draft.kind === "address";
+  // An address has no secret, so a saved one stays an address and nothing else becomes one.
+  const kinds = item ? KINDS.filter(({ value }) => value !== "address") : KINDS;
+  const secretName = login ? "Password" : card ? "Card number" : "Secret value";
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-      <Select label="Kind" value={draft.kind} options={KINDS} onChange={(kind) => setDraft((d) => ({ ...d, kind }))} />
-      <Input value={draft.label} onChange={set("label")} placeholder={login ? "Name (optional)" : "Name, like Staging API key"} aria-label="Name" />
+    <div className="flex min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto">
+      {!(item && address) && <Select label="Kind" value={draft.kind} options={kinds} onChange={(kind) => setDraft((d) => ({ ...d, kind }))} />}
+      <Input value={draft.label} onChange={set("label")} placeholder={login || card || address ? "Name (optional)" : "Name, like Staging API key"} aria-label="Name" />
       {login && (
         <>
           <Input value={draft.origin} onChange={set("origin")} placeholder="Website, like https://github.com" aria-label="Website" />
           <Input value={draft.username} onChange={set("username")} placeholder="Username or email" aria-label="Username or email" autoComplete="off" />
         </>
       )}
-      <div className="flex items-center gap-1.5">
-        <Input
-          type={shown ? "text" : "password"}
-          value={draft.secret}
-          onChange={set("secret")}
-          placeholder={item ? "Leave empty to keep the saved one" : login ? "Password" : "Secret value"}
-          aria-label="Secret value"
-          autoComplete="new-password"
-          className="flex-1"
-        />
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={shown ? "Hide" : "Show"} onClick={() => setShown((v) => !v)}>
-          {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-        </Button>
-      </div>
+      {!address && (
+        <div className="flex items-center gap-1.5">
+          <Input
+            type={shown ? "text" : "password"}
+            value={draft.secret}
+            onChange={set("secret")}
+            placeholder={item ? "Leave empty to keep the saved one" : secretName}
+            aria-label={secretName}
+            autoComplete="new-password"
+            className="flex-1"
+          />
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={shown ? "Hide" : "Show"} onClick={() => setShown((v) => !v)}>
+            {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+          </Button>
+        </div>
+      )}
+      {(card || address) && <WalletForm kind={card ? "card" : "address"} details={draft.details} shown={shown} onChange={(details) => setDraft((d) => ({ ...d, details }))} />}
       {login && <Input value={draft.otpauth} onChange={set("otpauth")} placeholder="Two-factor key: otpauth:// link or setup key (optional)" aria-label="Two-factor key" autoComplete="off" />}
       <Textarea value={draft.notes} onChange={set("notes")} placeholder="Notes (optional)" aria-label="Notes" rows={3} />
       <DialogFooter className="mt-auto">
         <Button variant="ghost" onClick={() => onDone(item?.id ?? null)}>
           Cancel
         </Button>
-        <Button disabled={saving || (!item && !draft.secret)} onClick={() => void save()}>
+        <Button disabled={saving || (address ? !isAddress(draft.details) : !item && !draft.secret)} onClick={() => void save()}>
           {saving ? "Saving…" : "Save"}
         </Button>
       </DialogFooter>
     </div>
   );
+}
+
+const ICONS: Partial<Record<VaultItem["kind"], typeof Lock>> = { card: CreditCard, address: MapPin };
+function lineOf({ kind, username, site, details }: VaultItem): string {
+  if (kind === "card") return expiryOf(details) ? `Expires ${expiryOf(details)}` : "Payment card";
+  if (kind === "address") return details?.["street-address"]?.split("\n")[0] ?? "Address";
+  return username || site || kind;
 }
 
 /** The whole vault: search, kinds, the list, and the picked item's page or its form. */
@@ -341,7 +353,7 @@ export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose:
   const passkey = editing ? null : (passkeys.find((p) => p.id === picked) ?? (shown.length === 0 && !items.some((i) => i.id === picked) ? shownPasskeys[0] : null) ?? null);
   const item = passkey ? null : (items.find((i) => i.id === picked) ?? (editing ? null : shown[0]) ?? null);
   const rows = [
-    ...shown.map((i) => ({ id: i.id, Icon: Lock, title: i.label, line: i.username || i.site || i.kind })),
+    ...shown.map((i) => ({ id: i.id, Icon: ICONS[i.kind] ?? Lock, title: i.label, line: lineOf(i) })),
     ...shownPasskeys.map((p) => ({ id: p.id, Icon: Key, title: p.rpName || p.rpId, line: p.userName || p.userDisplayName || p.rpId })),
   ];
   const current = item?.id ?? passkey?.id;
@@ -400,7 +412,7 @@ export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose:
           ) : passkey ? (
             <PasskeyDetail key={passkey.id} passkey={passkey} />
           ) : (
-            <EmptyState variant="centered" icon={Lock} title="Nothing picked" detail={empty ? "Import a browser or a password manager, or add a login." : "Choose an item, or add one."} className="flex-1" />
+            <EmptyState variant="centered" icon={Lock} title="Nothing picked" detail={empty ? "Import a browser or a password manager, or add an item." : "Choose an item, or add one."} className="flex-1" />
           )}
         </div>
       </DialogContent>

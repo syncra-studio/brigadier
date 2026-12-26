@@ -4,8 +4,8 @@
 
 use super::{
     CredentialGrant, CredentialItem, GRANT_TTL_MS, all_items, edit_item, for_origin, get_item,
-    list_summaries, load_unlocked, mutate, now_ms, offer_check, passkeys, save_item, site_of,
-    summary, totp,
+    list_summaries, load_unlocked, mutate, now_ms, passkeys, same_site, save_item, site_of, str_of,
+    summary, totp, wallet,
 };
 use serde_json::{Value, json};
 use std::io::{self, Write};
@@ -44,7 +44,7 @@ fn export(data: &Path, format: &str, path: &str) -> io::Result<Value> {
                     &i.origin,
                     &i.username,
                     &i.secret,
-                    &i.notes,
+                    &wallet::notes(i),
                     &i.otpauth,
                     &i.kind,
                 ];
@@ -57,7 +57,8 @@ fn export(data: &Path, format: &str, path: &str) -> io::Result<Value> {
             let rows: Vec<Value> = (items.iter())
                 .map(|i| {
                     json!({"title": i.label, "url": i.origin, "username": i.username, "password": i.secret,
-                        "notes": i.notes, "otpauth": i.otpauth, "kind": i.kind})
+                        "notes": i.notes, "otpauth": i.otpauth, "kind": i.kind,
+                        "details": i.details})
                 })
                 .collect();
             serde_json::to_string_pretty(&json!({"items": rows}))?
@@ -78,6 +79,33 @@ fn export(data: &Path, format: &str, path: &str) -> io::Result<Value> {
     Ok(json!({"ok": true, "count": items.len()}))
 }
 
+/// What a sign-in that just worked calls for: `ignore`, `save`, or `update` with the login it changes. Never a secret.
+fn offer_check(data: &Path, body: &Value) -> io::Result<Value> {
+    let vault = load_unlocked(data)?;
+    let origin = str_of(body, "origin").unwrap_or("");
+    let site = site_of(origin);
+    let username = str_of(body, "username").unwrap_or("").trim();
+    let secret = str_of(body, "secret").unwrap_or("");
+    let same_user = |i: &CredentialItem| i.username.eq_ignore_ascii_case(username);
+    let mut logins = vault.items.iter().filter(|i| i.kind == "login");
+    // A page that names no one (a "confirm your password" step) is known by its password alone.
+    let known = logins.clone().any(|i| {
+        same_site(&i.origin, origin) && i.secret == secret && (username.is_empty() || same_user(i))
+    });
+    if site.is_empty() || secret.is_empty() || known || vault.never_save.contains(&site) {
+        return Ok(json!({"ok": true, "status": "ignore", "site": site}));
+    }
+    // Only the very same host and port updates: a subdomain's login may be another account with the same name.
+    Ok(
+        match logins
+            .find(|i| site_of(&i.origin) == site && same_site(&i.origin, origin) && same_user(i))
+        {
+            Some(i) => json!({"ok": true, "status": "update", "itemId": i.id, "site": site}),
+            None => json!({"ok": true, "status": "save", "site": site}),
+        },
+    )
+}
+
 /// `credentials list [origin] | view | save JSON | edit ID JSON | delete ID | reveal ID | totp ID |
 /// for-origin ORIGIN | user-fill ID | export csv|json PATH | revoke ID | revoke-all |
 /// offer-check JSON | never-save ORIGIN`, and the passkeys' own (passkeys.rs).
@@ -96,7 +124,9 @@ pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io
         "view" => {
             let vault = load_unlocked(data)?;
             let now = now_ms();
-            let items: Vec<Value> = vault.items.iter().map(summary).collect();
+            let items: Vec<Value> = (vault.items.iter())
+                .map(|i| wallet::listed(i, summary(i)))
+                .collect();
             let grants: Vec<&CredentialGrant> = (vault.grants.iter())
                 .filter(|g| now - g.last_used_ms < GRANT_TTL_MS)
                 .collect();
@@ -121,7 +151,8 @@ pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io
             let it = item(data, crate::arg(args, 1)?)?;
             let code = totp::code(&it.otpauth, unix_secs());
             Ok(
-                json!({"ok": true, "secret": it.secret, "notes": it.notes, "otpauth": it.otpauth, "totp": code}),
+                json!({"ok": true, "secret": it.secret, "notes": it.notes, "otpauth": it.otpauth, "totp": code,
+                    "details": it.details}),
             )
         }
         "totp" => {
@@ -135,7 +166,10 @@ pub(in crate::browser) fn run(data: &Path, session: &str, args: &[String]) -> io
         // The user's own autofill: main types these into the page; they never reach an agent.
         "user-fill" => {
             let it = item(data, crate::arg(args, 1)?)?;
-            Ok(json!({"ok": true, "username": it.username, "secret": it.secret}))
+            Ok(
+                json!({"ok": true, "kind": it.kind, "username": it.username, "secret": it.secret,
+                "details": it.details}),
+            )
         }
         "export" => export(data, crate::arg(args, 1)?, crate::arg(args, 2)?),
         "delete" => {

@@ -35,6 +35,16 @@ export function MapPin(props: IconProps) {
   );
 }
 
+/** A payment card. */
+export function CreditCard(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+      <path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" />
+      <path d="M3 10h18M7 15h3" />
+    </svg>
+  );
+}
+
 /** Clear browsing data's cached images and files. */
 export function Images(props: IconProps) {
   return (

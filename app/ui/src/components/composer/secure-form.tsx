@@ -13,6 +13,7 @@ import { type ApprovalDecision, type PendingApproval, parseSecureForm, type Secu
 import { ActionCard, ActionCardActions, ActionCardTitle, actionButton, StepCounter } from "./decision-parts";
 import type { ApprovalStep } from "./approval";
 import type { CardEsc } from "./send-button";
+import { type Details, WalletForm } from "../../settings/vault-wallet";
 
 export { parseSecureForm };
 
@@ -38,6 +39,7 @@ export function SecureFormCard({
   const [username, setUsername] = useState("");
   const [secret, setSecret] = useState("");
   const [origin, setOrigin] = useState(meta.origin ?? "");
+  const [details, setDetails] = useState<Details>({});
   const [shown, setShown] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -61,6 +63,7 @@ export function SecureFormCard({
           origin: origin.trim(),
           username: username.trim(),
           secret,
+          ...(kind === "card" ? { details } : {}),
           source: "Secure form",
         }),
       ])) as { ok?: boolean; item?: { id: string } };
@@ -160,6 +163,7 @@ export function SecureFormCard({
                 {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
               </Button>
             </div>
+            {kind === "card" && <WalletForm kind="card" details={details} shown={shown} disabled={disabled} onChange={setDetails} />}
           </div>
           {(saveError || error) && <ErrorLine error={saveError ?? error ?? ""} />}
         </div>
