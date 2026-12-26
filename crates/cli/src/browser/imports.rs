@@ -32,6 +32,8 @@ struct Saved {
     browsers: BTreeMap<String, Browser>,
     /// By source profile id (`<browser key>/<profile>`).
     sources: BTreeMap<String, Place>,
+    /// Every browser brought into each profile here: `sources` has only a source profile's newest place.
+    origins: BTreeMap<String, BTreeSet<String>>,
     noticed: bool,
 }
 
@@ -92,6 +94,7 @@ pub(super) fn forget_profile(data: &Path, profile: &str) {
         for key in &gone {
             saved.sources.remove(key);
         }
+        saved.origins.remove(profile);
         for browser in saved.browsers.values_mut() {
             for key in &gone {
                 browser.records.remove(key);
@@ -247,6 +250,13 @@ fn finished(
     };
     change_saved(data, |saved| {
         saved.noticed = true;
+        // The place this one replaces may be from before `origins` was kept.
+        if let Some(old) = saved.sources.get(id) {
+            let from = saved.origins.entry(old.into.clone()).or_default();
+            from.insert(old.browser.clone());
+        }
+        let from = saved.origins.entry(profile.into()).or_default();
+        from.insert(browser.clone());
         saved.sources.insert(
             id.into(),
             Place {
@@ -304,12 +314,10 @@ pub(super) fn run(data: &Path, profile: &str, args: &[String]) -> io::Result<Val
         // The browsers each Brigadier profile had an import from, by profile.
         "origins" => {
             let saved = read_saved(data);
-            let mut origins: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-            for place in saved.sources.values() {
-                origins
-                    .entry(&place.into)
-                    .or_default()
-                    .insert(&place.browser);
+            let mut origins = saved.origins;
+            for place in saved.sources.into_values() {
+                let from = origins.entry(place.into).or_default();
+                from.insert(place.browser);
             }
             Ok(json!({"ok": true, "origins": origins}))
         }
