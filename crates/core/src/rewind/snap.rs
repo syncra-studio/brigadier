@@ -2,6 +2,7 @@
 //! (`sessions/<id>/rewind.git`) [D35]. Never the project's repository: its history, index and
 //! hooks are untouched. Files the project ignores stay out, git's own data too (proposed).
 
+use super::cache::{self, Cached, TempFiles, prune_unkept_empty};
 use super::modes::plain;
 use super::names::rule;
 use crate::adapters::setup;
@@ -244,29 +245,7 @@ impl Store {
     }
 
     fn init(&self) -> io::Result<()> {
-        // Written last, so it's there only once the store is whole.
-        if self.git.join("info/attributes").exists() {
-            return Ok(());
-        }
-        let mut command = brigadier_frames::spawn::git();
-        for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]
-            .into_iter()
-            .chain(STRIP_GIT_ENV)
-        {
-            command.env_remove(key);
-        }
-        command
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .args(["init", "-q", "--bare", "--template="])
-            .arg(&self.git);
-        done(command, "init")?;
-        self.run(&self.git.join("index"), &["config", "gc.auto", "0"])?;
-        fs::create_dir_all(self.git.join("info"))?;
-        // The same bytes back, whatever the project's filters and line endings do.
-        fs::write(
-            self.git.join("info/attributes"),
-            "* -text -filter -ident -working-tree-encoding\n",
-        )
+        cache::init_bare(&self.git)
     }
 
     /// The folder now. Fails where the folder isn't a git repository: that range offers keep only.
@@ -281,14 +260,6 @@ impl Store {
     }
 
     fn capture_in(&self, ephemeral: bool) -> io::Result<Shot> {
-        struct TempFiles(Vec<PathBuf>);
-        impl Drop for TempFiles {
-            fn drop(&mut self) {
-                for p in &self.0 {
-                    let _ = fs::remove_file(p);
-                }
-            }
-        }
         let at = Some(now_ms());
         let _one = self.lock()?;
         self.init()?;
@@ -304,7 +275,12 @@ impl Store {
             let _ = fs::remove_file(self.git.join("index.lock"));
             (self.git.join("index"), None)
         };
-        let [untracked, own, tracked, head] = self.probe_source();
+        let index_existed = index.exists();
+        let cached = (!ephemeral && index_existed)
+            .then(|| cache::load(&self.git, &index))
+            .flatten();
+        let ([untracked, own, tracked, head], fast_dirty) =
+            self.probe_source(cached.as_ref().map(|_| index.as_path()));
         let mut out = BTreeMap::new();
         for path in split(untracked?)? {
             if let Some(repo) = path.strip_suffix('/') {
@@ -330,6 +306,32 @@ impl Store {
         for path in out.keys() {
             exclude += &format!("\n{}", rule(path));
         }
+        // Only re-add tracked-and-ignored files that still exist on disk; deleted ones would
+        // otherwise make `git add -f` fail and break all subsequent snapshots.
+        let tracked: Vec<String> = split(tracked?)?
+            .into_iter()
+            .filter(|p| self.cwd.join(p).symlink_metadata().is_ok())
+            .collect();
+        let fast_bytes = fast_dirty.and_then(Result::ok);
+        if let (Some(c), Some(bytes)) = (cached.as_ref(), fast_bytes.as_ref())
+            && c.exclude == exclude
+            && c.tracked == tracked
+            && c.out_base == out
+            && bytes.is_empty()
+            && self.collect_modes(&c.entries, &c.empty_dirs) == c.modes_map
+        {
+            let head = head
+                .ok()
+                .map(|h| String::from_utf8_lossy(&h).trim().to_string());
+            return Ok(Shot {
+                tree: c.tree.clone(),
+                head,
+                out,
+                modes: c.modes.clone(),
+                at,
+            });
+        }
+        let out_base = out.clone();
         let view = if let Some(exc) = tmp_exclude {
             write_atomic(&exc, exclude.as_bytes())?;
             Some(Store {
@@ -352,23 +354,31 @@ impl Store {
             &["update-index", "--force-remove"],
             &out.keys().collect::<Vec<_>>(),
         )?;
-        let query = ["ls-files", "-m", "-d", "-o", "--exclude-standard", "-z"];
-        let dirty = split(s.run(&index, &query)?)?;
-        if !index.exists() || !dirty.is_empty() {
-            let add: &[&str] = match dirty.len() >= MANY {
-                true => &["-c", "core.bigFileThreshold=1", "add", "-A"],
-                false => &["add", "-A"],
+        if !index_existed {
+            // Stream the initial capture directly into a pack: faster on small repos and avoids
+            // tens of thousands of loose files on large repos (especially under Windows Defender).
+            done(
+                s.store(&index, &["-c", "core.bigFileThreshold=1", "add", "-A"]),
+                "add",
+            )?;
+        } else {
+            let dirty = match (cached.as_ref(), fast_bytes) {
+                (Some(c), Some(bytes)) if c.exclude == exclude => split(bytes)?,
+                _ => {
+                    let query = ["ls-files", "-m", "-d", "-o", "--exclude-standard", "-z"];
+                    split(s.run(&index, &query)?)?
+                }
             };
-            done(s.store(&index, add), "add")?;
+            if !dirty.is_empty() {
+                let add: &[&str] = match dirty.len() >= MANY {
+                    true => &["-c", "core.bigFileThreshold=1", "add", "-A"],
+                    false => &["add", "-A"],
+                };
+                done(s.store(&index, add), "add")?;
+            }
         }
-        // Only re-add tracked-and-ignored files that still exist on disk; deleted ones would
-        // otherwise make `git add -f` fail and break all subsequent snapshots.
-        let tracked: Vec<String> = split(tracked?)?
-            .into_iter()
-            .filter(|p| self.cwd.join(p).symlink_metadata().is_ok())
-            .collect();
         s.each(&index, &["add", "-f"], &tracked.iter().collect::<Vec<_>>())?;
-        let (entries, tree_bytes, empty_dirs) = s.finalize_capture(&index)?;
+        let (entries, tree_bytes, empty_dirs) = s.finalize_capture(&index, index_existed)?;
         for line in &entries {
             if let (Some(rest), Some((meta, path))) =
                 (line.strip_prefix("160000 "), line.split_once('\t'))
@@ -376,14 +386,35 @@ impl Store {
                 out.insert(path.into(), rest.split(' ').next().unwrap_or(meta).into());
             }
         }
-        let modes = Some(match empty_dirs {
-            Some(dirs) => s.keep_modes_with(&entries, dirs)?,
+        let (modes_id, modes_map, saved_dirs) = match empty_dirs {
+            Some(dirs) => {
+                let (id, map) = s.keep_modes_with(&entries, &dirs)?;
+                (id, map, dirs)
+            }
             None => s.keep_modes_at(&index, &entries)?,
-        });
+        };
+        let modes = Some(modes_id);
         let tree = String::from_utf8_lossy(&tree_bytes).trim().to_string();
         let head = head
             .ok()
             .map(|h| String::from_utf8_lossy(&h).trim().to_string());
+        if !ephemeral {
+            cache::save(
+                &self.git,
+                &index,
+                Some(Cached {
+                    index_stamp: String::new(),
+                    exclude,
+                    tracked,
+                    out_base,
+                    entries,
+                    empty_dirs: saved_dirs,
+                    modes_map,
+                    tree: tree.clone(),
+                    modes: modes.clone(),
+                }),
+            );
+        }
         Ok(Shot {
             tree,
             head,
@@ -409,6 +440,7 @@ impl Store {
     /// emptied folders with them. Nothing else in the folder is touched.
     pub fn write_back(&self, to: &Shot, paths: &BTreeSet<String>) -> io::Result<()> {
         let _one = self.lock()?;
+        cache::clear(&self.git);
         let index = self.git.join("restore.index");
         // Only a write-back cut short leaves these, and the lock says none is running.
         let _ = fs::remove_file(self.git.join("restore.index.lock"));
@@ -460,19 +492,5 @@ impl Store {
             (files.iter()).try_for_each(|(path, _)| self.spell(path, paths))?;
         }
         fs::remove_file(index)
-    }
-}
-
-/// Recursively removes empty subdirectories under `dir` only when `mine(d)` allows it, preserving
-/// user-created empty directories that `back.kept` wants left on disk.
-fn prune_unkept_empty(dir: &Path, mine: &dyn Fn(&Path) -> bool) {
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let p = entry.path();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            prune_unkept_empty(&p, mine);
-        }
-    }
-    if mine(dir) {
-        let _ = fs::remove_dir(dir);
     }
 }

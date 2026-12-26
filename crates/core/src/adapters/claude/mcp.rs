@@ -128,7 +128,8 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
     if let Some(name) = spec.opts.get("connector") {
         return super::connector::launch(spec, cwd, name, argv, env);
     }
-    library(spec, cwd, argv);
+    let fixed = super::commands::fixed(Some(cwd), Some(spec));
+    library(spec, cwd, &fixed, argv);
     super::control::naked(argv);
     // A skill run's skill, in a folder Claude reads skills from [D60].
     let run = spec.dir.join("skill-run");
@@ -152,7 +153,7 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
         }
         // Its commands and skills are back [D60]: those the library holds off stay off.
         // Beside the computer-use skill held off at every launch [D28].
-        for (name, off) in skills_held(spec, cwd) {
+        for (name, off) in skills_held(spec, &fixed) {
             settings["skillOverrides"][name] = off;
         }
         argv[at + 1] = settings.to_string();
@@ -161,20 +162,22 @@ pub fn launch(spec: &Spec, argv: &mut Vec<String>, env: &mut Vec<(String, String
 
 /// Its own skills the library holds off here: `skillOverrides` (code.claude.com/docs/en/skills),
 /// which a plugin's skill doesn't take.
-fn skills_held(spec: &Spec, cwd: &Path) -> Map<String, Value> {
+fn skills_held(spec: &Spec, fixed: &[Value]) -> Map<String, Value> {
     let hidden = library::hidden(&crate::data_of(spec), library::scope(spec));
-    (super::commands::fixed(Some(cwd), Some(spec)).iter())
+    fixed
+        .iter()
         .filter(|k| hidden.has(k))
         .filter_map(|k| Some((k["name"].as_str()?.to_string(), "off".into())))
         .collect()
 }
 
 /// The library's skills' folder at launch.
-fn library(spec: &Spec, cwd: &Path, argv: &mut Vec<String>) {
+fn library(spec: &Spec, cwd: &Path, fixed: &[Value], argv: &mut Vec<String>) {
     // Its own skill of a library skill's name wins, and no flag turns only that one off: the
     // library's isn't linked [D415]. A naked one loads only the project's own.
     let project = cwd.join(".claude");
-    let own: Vec<String> = (super::commands::fixed(Some(cwd), Some(spec)).into_iter())
+    let own: Vec<String> = fixed
+        .iter()
         .filter(|k| k["kind"] == "skill")
         .filter(|k| {
             k["path"]

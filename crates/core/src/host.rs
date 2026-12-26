@@ -251,6 +251,18 @@ pub(super) fn remembered_login(repo: &Repo) -> Option<String> {
         .flatten()
 }
 
+/// Whether there is no remembered non-default reader and at most one login per host.
+pub(super) fn single_default_login(cli: &accounts::Cli) -> bool {
+    !READER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .any(Option::is_some)
+        && !accounts::hosts(cli)
+            .iter()
+            .any(|h| accounts::logins(cli, h).len() > 1)
+}
+
 /// The accounts gh has signed in for `host` other than its active one, which it lists first.
 fn others(host: &str) -> Vec<String> {
     accounts::logins(&accounts::GH, host)

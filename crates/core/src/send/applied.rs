@@ -19,6 +19,7 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
     let wait = agent.map_or(CONFIRM_WAIT, |a| Duration::from_millis(a.confirm_ms()));
     // A steer waiting for its agent to read it is no turn of its own: it keeps the clock.
     let reads = agent.is_some_and(|a| a.steer_waits_for_ack());
+    let mut pause = Duration::from_millis(2);
     let (result, error, why) = loop {
         let f = crate::fold(dir, true).ok();
         // Given back with a Recover's or a switch's message, that one's reply is its own [D66].
@@ -78,7 +79,8 @@ pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
         if started.elapsed() > wait && !answering || started.elapsed() > ANSWER_WAIT {
             break ("logged", "the agent didn't confirm it".into(), Value::Null);
         }
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(50));
     };
     reply["ok"] = (result != "refused").into();
     (reply["result"], reply["error"], reply["why"]) = (result.into(), error, why);

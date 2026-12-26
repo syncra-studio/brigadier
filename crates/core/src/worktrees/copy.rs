@@ -221,14 +221,9 @@ pub(super) fn selected(repo: &Path, picks: &[String]) -> io::Result<Vec<String>>
 /// Whether `path`'s build output copies in beside its agent [D56]: a session's own worktree, unless
 /// its project has a setup or background script, which runs before its agent and reads that output,
 /// or it is a fork still writing its snapshot (`FORKING`).
-pub(super) fn later(spec: &crate::Spec, path: &Path) -> bool {
-    let projects = crate::projects::list(&crate::data_of(spec)).unwrap_or_default();
-    let scripted = (projects
-        .iter()
-        .find(|p| Some(&p.id) == spec.project.as_ref()))
-    .is_some_and(|p| {
-        p.trusted == Some(true) && !(p.setup.trim().is_empty() && p.background.trim().is_empty())
-    });
+pub(super) fn later(spec: &crate::Spec, project: &crate::projects::Project, path: &Path) -> bool {
+    let scripted = project.trusted == Some(true)
+        && !(project.setup.trim().is_empty() && project.background.trim().is_empty());
     path == super::default_in(&spec.dir)
         && !scripted
         && !spec.dir.join(crate::fork::FORKING).exists()
