@@ -33,7 +33,7 @@
 //! > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 //! > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-use crate::{Error, Profile, SecretError};
+use crate::{Error, Family, Profile, SecretError};
 
 /// PBKDF2 salt Chromium uses on macOS and Linux.
 const SALT: &[u8] = b"saltysalt";
@@ -56,6 +56,8 @@ pub struct ChromiumKeys {
     /// Linux: Chromium seals with the empty password when it can't reach a keyring.
     pub(crate) cbc_empty: Option<[u8; 16]>,
     pub(crate) gcm_v10: Option<[u8; 32]>,
+    /// The key Firefox and the browsers built on it seal card numbers with.
+    pub(crate) firefox: Option<[u8; 16]>,
     /// Why `cbc_v11` is missing, for telling the user.
     v11_failure: Option<SecretError>,
 }
@@ -67,6 +69,7 @@ impl std::fmt::Debug for ChromiumKeys {
             .field("cbc_v11", &self.cbc_v11.is_some())
             .field("cbc_empty", &self.cbc_empty.is_some())
             .field("gcm_v10", &self.gcm_v10.is_some())
+            .field("firefox", &self.firefox.is_some())
             .field("v11_failure", &self.v11_failure)
             .finish()
     }
@@ -86,6 +89,14 @@ impl ChromiumKeys {
     pub fn from_windows_key(key: [u8; 32]) -> Self {
         Self {
             gcm_v10: Some(key),
+            ..Self::default()
+        }
+    }
+
+    /// The key of a browser built on Firefox, as its `OSKeyStore` keeps it.
+    pub fn from_firefox_key(key: [u8; 16]) -> Self {
+        Self {
+            firefox: Some(key),
             ..Self::default()
         }
     }
@@ -122,9 +133,12 @@ impl ChromiumKeys {
 }
 
 /// Fetches the keys that open `profile`'s cookies from wherever this OS keeps them. macOS may ask
-/// the user to allow it; Windows and Linux never ask. Not meaningful for other browser families,
-/// which don't encrypt cookies.
+/// the user to allow it; Windows and Linux never ask. For the Firefox family it is the key of their
+/// saved cards, the one thing they lock with the OS.
 pub fn chromium_keys(profile: &Profile) -> Result<ChromiumKeys, Error> {
+    if profile.family == Family::Firefox {
+        return firefox_key(profile);
+    }
     #[cfg(target_os = "macos")]
     {
         let service = profile
@@ -167,6 +181,28 @@ pub fn chromium_keys(profile: &Profile) -> Result<ChromiumKeys, Error> {
         let _ = profile;
         Err(Error::Secret(SecretError::NoStore))
     }
+}
+
+/// The key a browser built on Firefox seals its cards with, which macOS asks the user about as for any
+/// other browser's. It is found by its account, `<app> Encrypted Storage`: Firefox gives it no service.
+#[cfg(target_os = "macos")]
+fn firefox_key(profile: &Profile) -> Result<ChromiumKeys, Error> {
+    // Firefox's editions all go by the one name.
+    let app = profile.browser.split(' ').next().unwrap_or_default();
+    let account = format!("{app} Encrypted Storage");
+    let key = crate::keychain_item(|search| _ = search.account(&account)).map_err(|e| match e {
+        Error::Keychain(err) => Error::Secret(err.into()),
+        other => other,
+    })?;
+    let key = (key.try_into()).map_err(|_| Error::Format("its card key isn't 16 bytes".into()))?;
+    Ok(ChromiumKeys::from_firefox_key(key))
+}
+
+// shortcut: macOS only. Windows keeps this key in its Credential Manager and Linux in the keyring;
+// read them there once someone needs their Firefox cards from those.
+#[cfg(not(target_os = "macos"))]
+fn firefox_key(_: &Profile) -> Result<ChromiumKeys, Error> {
+    Err(Error::NotReadable("Firefox's cards on this system"))
 }
 
 /// The browser's Safe Storage password from the Secret Service, found by its `application`

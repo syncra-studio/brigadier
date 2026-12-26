@@ -41,6 +41,8 @@ pub fn parse_safari_zip_bytes(data: &[u8]) -> Result<SafariArchive, Error> {
                 join(&mut out.history, Some(browsing::history(list)));
             } else if LOGIN_LISTS.iter().any(|key| json.get(key).is_some()) {
                 join(&mut out.logins, Some(json_logins(&json)));
+            } else if let Some(list) = json.get("payment_cards").and_then(Value::as_array) {
+                join(&mut out.cards, Some(crate::wallet::safari_cards(list)));
             }
         }
     }

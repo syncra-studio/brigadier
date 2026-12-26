@@ -24,7 +24,7 @@ use crate::{
 mod catalog;
 mod data;
 mod discovery;
-pub(crate) use data::{read_bookmarks, read_history, read_passwords};
+pub(crate) use data::{both, read_bookmarks, read_history, read_passwords};
 pub(crate) use discovery::{discover, discover_other};
 
 /// AES-CBC IV Chromium uses on macOS and Linux: sixteen spaces.
