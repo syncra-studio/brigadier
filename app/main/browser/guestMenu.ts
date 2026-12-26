@@ -5,6 +5,7 @@ import { BrowserWindow, clipboard, Menu, type ContextMenuParams, type MenuItemCo
 
 import { agentRightClicked } from "./browserAgentInput";
 import { askWhereToSave } from "./browserDownloads";
+import { searchAddress, searchEngineOf } from "./searchEngines";
 
 type Item = { id: string; label: string; enabled?: boolean; run: () => void };
 
@@ -61,7 +62,10 @@ function sections(contents: WebContents, params: ContextMenuParams, openAsTab: O
     ]);
   }
   // The address field's own search.
-  if (selected) found.push([{ id: "search", label: `Search Google for “${short(selected)}”`, run: () => openAsTab(contents, `https://www.google.com/search?q=${encodeURIComponent(selected)}`) }]);
+  if (selected) {
+    const engine = searchEngineOf(contents.session);
+    found.push([{ id: "search", label: `Search ${short(engine.name)} for “${short(selected)}”`, run: () => openAsTab(contents, searchAddress(engine, selected)) }]);
+  }
   // A Mac right-click selects the word under it, so text alone mustn't take these away.
   if (!linkURL && !isEditable && media.length === 0) {
     const history = contents.navigationHistory;

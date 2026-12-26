@@ -35,10 +35,37 @@ export function webAddress(typed: string): string | null {
   return single && /[a-z]/i.test(host) && (single[1] || text[start.length] === "/") ? `http://${text}` : null;
 }
 
-/** Blank input stays put; everything other than a web address is a Google query. */
-export function browserAddress(typed: string): string | null {
+/** A site the address bar searches: its address has `{searchTerms}` where the search goes, and a shortcut typed first picks it. */
+export type SearchEngine = { id: string; name: string; url: string; shortcuts: string[] };
+export type SearchEngines = { default: SearchEngine; engines: readonly SearchEngine[] };
+
+/** The default until the user has another; crates/cli/src/browser/search_engines.rs has the whole list. */
+export const GOOGLE: SearchEngine = { id: "google", name: "Google", url: "https://www.google.com/search?q={searchTerms}", shortcuts: [] };
+
+const TERMS = "{searchTerms}";
+
+/** Where `engine` searches for `text`; with none, the engine's own site. */
+export function searchAddress(engine: SearchEngine, text: string): string {
+  if (!text) return new URL(engine.url.replaceAll(TERMS, "")).origin;
+  const query = engine.url.search(/[?#]/);
+  const inQuery = encodeURIComponent(text);
+  // In the path a slash stays one, so a go/ link can go deeper.
+  return engine.url.replaceAll(TERMS, (_, at: number) => (query < 0 || at < query ? inQuery.replaceAll("%2F", "/") : inQuery));
+}
+
+/** What `typed` searches for and with which engine: the one whose shortcut and a space come first, else the default. Null for an address or nothing. */
+export function searchOf(typed: string, { default: usual, engines }: SearchEngines = { default: GOOGLE, engines: [] }): { engine: SearchEngine; text: string; shortcut: boolean } | null {
+  const [, word, rest] = /^\s*(\S+)\s+(.*)$/s.exec(typed) ?? [];
+  const engine = word && engines.find(({ shortcuts }) => shortcuts.includes(word.toLowerCase()));
+  if (engine) return { engine, text: rest!.trim(), shortcut: true };
   const text = typed.trim();
-  return text ? webAddress(text) ?? `https://www.google.com/search?q=${encodeURIComponent(text)}` : null;
+  return text && webAddress(text) === null ? { engine: usual, text, shortcut: false } : null;
+}
+
+/** Blank input stays put; everything other than a web address is a search. */
+export function browserAddress(typed: string, engines?: SearchEngines): string | null {
+  const search = searchOf(typed, engines);
+  return search ? searchAddress(search.engine, search.text) : webAddress(typed);
 }
 
 /** Hosts a local development server answers on: loopback addresses, `*.localhost`, and `*.test`. */

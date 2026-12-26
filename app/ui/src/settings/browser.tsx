@@ -8,6 +8,7 @@ import { setClearingBrowsingData as setClearing, setImportingBrowserData as setI
 import { SitePermissionsSection } from "./browser-permissions";
 import { ProfileDetailPage } from "./browser-profile";
 import { ProfilesSection } from "./browser-profiles";
+import { SearchEngineSection } from "./browser-search-engine";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { type Settings, setSetting, useSettings } from "./api";
@@ -99,6 +100,7 @@ export function BrowserPage({ detail = "" }: { detail?: string }) {
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
+      <SearchEngineSection />
       <SitePermissionsSection />
       <ClearBrowsingDataDialog open={clearing} onOpenChange={setClearing} />
       <BrowserImportPickerDialog open={importing} onOpenChange={setImporting} />
