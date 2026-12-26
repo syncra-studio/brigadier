@@ -176,6 +176,11 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - **Sites look and act as they did.** Pinned sites, bookmarks and history come with their own icons, and sites keep
   the camera, microphone and location answers you gave for good, from Chromium browsers, Arc, Firefox, Zen,
   LibreWolf and Safari.
+- **Search your way.** Your default search engine and its shortcuts come over too, or pick one per profile in
+  **Settings › Browser**. Type a shortcut and a space first, such as `@bing`, to search there instead.
+- **Addresses and payment cards.** They come over into the Vault and fill checkout forms from the address bar's key.
+  Cards kept only on Google's or Microsoft's servers stay there. An agent asks before every card it fills, at every
+  level, and never sees its number.
 - From Chromium browsers the import also brings the tokens single-page apps keep outside cookies (Local
   Storage and IndexedDB), so sign-ins that renew from them hold.
 - **Brigadier Vault (encrypted local credential vault).** AES-256-GCM local vault (`vault.enc`) sealed by
