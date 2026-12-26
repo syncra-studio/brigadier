@@ -290,6 +290,9 @@
   };
 
   const isPassword = (element) => fieldKind(element) === "credentials";
+  /** A box for a card's number or security code. */
+  const isCardSecret = (element) => fieldKind(element) === "card" &&
+    !/\bcc-exp|expiry|expiration/i.test(`${element.getAttribute("autocomplete") || ""} ${element.name} ${element.id} ${nameOf(element)}`);
   /** A password field the agent may not act in: all of them, but at Auto and Full (`allowPassword`). */
   const handsOff = (...elements) => !op.allowPassword && elements.some(isPassword);
   const HANDS_OFF = "That is a password field, and only the user fills those in, so nothing was done. Ask them to sign in in this tab, and go on when they say so.";
@@ -1181,7 +1184,8 @@
             } catch { /* The page's own, then. */ }
             answer.frames.push({ origin: origin === "null" ? location.origin : origin, rect: plain(element.getBoundingClientRect()) });
           }
-          if (!isPassword(element)) continue;
+          // A card's number and code are kept out of pictures as a password is; its name and expiry aren't secret.
+          if (!isPassword(element) && !isCardSecret(element)) continue;
           const value = element.isContentEditable ? element.innerText : element.value;
           if (value) answer.values.push(value);
           // Skip hidden/off-tile fixed elements (e.g. shotMarks visibility:hidden on tiles 2+) so they don't stamp phantom boxes.

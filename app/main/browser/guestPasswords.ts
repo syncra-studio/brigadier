@@ -15,6 +15,8 @@ const shown = (field: HTMLElement) =>
 /** Boxes that took a password once: "show password" makes one a text box, which isn't a sign-in that worked. */
 const wasPassword = new WeakSet<HTMLInputElement>();
 const isPassword = (field: HTMLInputElement) => {
+  // A card's security code is often one too, and is never a login to save.
+  if (/\bcc-/.test(field.autocomplete)) return false;
   if (field.type === "password") wasPassword.add(field);
   return wasPassword.has(field);
 };

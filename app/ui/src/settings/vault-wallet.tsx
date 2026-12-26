@@ -40,6 +40,12 @@ export const expiryOf = (details: Details | undefined) => {
   const [month, year] = [details?.["cc-exp-month"], details?.["cc-exp-year"]];
   return month && year ? `${month}/${year.slice(-2)}` : (month ?? year ?? "");
 };
+/** What a list says under an item's name. */
+export function lineOf({ kind, username, site, details }: VaultItem): string {
+  if (kind === "card") return expiryOf(details) ? `Expires ${expiryOf(details)}` : "Payment card";
+  if (kind === "address") return details?.["street-address"]?.split("\n")[0] ?? "Address";
+  return username || site || kind;
+}
 /** A card number in fours. */
 export const grouped = (number: string) => (/^\d{12,19}$/.test(number) ? number.replace(/(\d{4})(?=\d)/g, "$1 ") : number);
 /** A card number before it's revealed. */

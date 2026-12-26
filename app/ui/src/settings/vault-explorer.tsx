@@ -21,7 +21,7 @@ import { CreditCard, Lock, MapPin } from "../icons/browser";
 import { errorText, run } from "../onboarding/api";
 import { ago } from "../panel/words";
 import { loadVault, unlockVault, useLoadedVault, type VaultItem, type VaultPasskey } from "./vault-modals";
-import { type Details, expiryOf, Field, grouped, hiddenNumber, isAddress, WalletForm, WalletRows } from "./vault-wallet";
+import { type Details, Field, grouped, hiddenNumber, isAddress, lineOf, WalletForm, WalletRows } from "./vault-wallet";
 
 type Tab = "all" | "login" | "passkey" | "secret" | "card" | "address";
 const TABS = [
@@ -330,11 +330,6 @@ function Form({ item, onDone }: { item: VaultItem | null; onDone: (id: string | 
 }
 
 const ICONS: Partial<Record<VaultItem["kind"], typeof Lock>> = { card: CreditCard, address: MapPin };
-function lineOf({ kind, username, site, details }: VaultItem): string {
-  if (kind === "card") return expiryOf(details) ? `Expires ${expiryOf(details)}` : "Payment card";
-  if (kind === "address") return details?.["street-address"]?.split("\n")[0] ?? "Address";
-  return username || site || kind;
-}
 
 /** The whole vault: search, kinds, the list, and the picked item's page or its form. */
 export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {

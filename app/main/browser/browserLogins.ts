@@ -31,33 +31,45 @@ function loginSite(url: string): string | null {
   }
 }
 
-/** Tells the app's page whether a guest shows a box a saved login goes in, in any frame a fill reaches. */
-function tellTakesLogin(guest: WebContents): void {
+/** Tells the app's page what a guest has a box for, in any frame a fill reaches: a login, an address or a card. */
+function tellTakes(guest: WebContents): void {
   const from = guest.id;
-  const frames = new Set<WebFrameMain>();
-  let told = false;
+  const frames = { login: new Set<WebFrameMain>(), address: new Set<WebFrameMain>(), card: new Set<WebFrameMain>() };
+  let told = "";
   const tell = () => {
-    for (const frame of frames) if (frame.isDestroyed()) frames.delete(frame);
+    const takes = Object.entries(frames).flatMap(([kind, having]) => {
+      for (const frame of having) if (frame.isDestroyed()) having.delete(frame);
+      return having.size > 0 ? [kind] : [];
+    });
     const host = guest.hostWebContents;
-    if (told === frames.size > 0 || !host || host.isDestroyed()) return;
-    told = !told;
-    host.send("brigadier:guest-login", { from, takesLogin: told });
+    if (told === takes.join() || !host || host.isDestroyed()) return;
+    told = takes.join();
+    host.send("brigadier:guest-login", { from, takes });
+  };
+  const heard = (kind: keyof typeof frames, frame: WebFrameMain | null, takes: boolean) => {
+    if (frame && takes) frames[kind].add(frame);
+    else if (frame) frames[kind].delete(frame);
   };
   guest.ipc.on("brigadier:guest-takes-login", (event, takes: boolean) => {
     const frame = event.senderFrame;
-    if (frame && takes && (frame === guest.mainFrame || sameSite(siteOfUrl(frame.url), siteOfUrl(guest.getURL())))) frames.add(frame);
-    else if (frame) frames.delete(frame);
+    heard("login", frame, takes && (frame === guest.mainFrame || sameSite(siteOfUrl(frame?.url ?? ""), siteOfUrl(guest.getURL()))));
+    tell();
+  });
+  // A payment provider's frame is another site's, and its card boxes are filled all the same (browserFillSecret.ts).
+  guest.ipc.on("brigadier:guest-takes-form", (event, takes: string[]) => {
+    heard("address", event.senderFrame, takes.includes("address"));
+    heard("card", event.senderFrame, takes.includes("card"));
     tell();
   });
   guest.on("did-navigate", () => {
-    frames.clear();
+    for (const having of Object.values(frames)) having.clear();
     tell();
   });
 }
 
 /** Watches a tab's guest for the user's sign-ins. */
 export function installGuestLogins(guest: WebContents): void {
-  tellTakesLogin(guest);
+  tellTakes(guest);
   // An agent's temporary profile lives in memory only, so it has no folder: its sign-ins are never offered.
   if (!profileOfStorage(guest.session.storagePath ?? null)) return;
   const from = guest.id;

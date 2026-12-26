@@ -28,6 +28,7 @@ import { keepSessionCookies } from "./sessionCookies";
 
 const guestPasskeyPath = path.join(__dirname, "guestPasskey.js");
 const guestPasswordsPath = path.join(__dirname, "guestPasswords.js");
+const guestFormsPath = path.join(__dirname, "guestForms.js");
 
 /** The partitions main has named for a profile: the only sessions a guest may have. */
 const profileSessions = new Set<string>();
@@ -83,6 +84,7 @@ export function installBrowserHost(origin: string): void {
     }
     created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
     created.registerPreloadScript({ type: "frame", filePath: guestPasswordsPath });
+    created.registerPreloadScript({ type: "frame", filePath: guestFormsPath });
     watchNetwork(created);
     watchDownloads(created);
   };

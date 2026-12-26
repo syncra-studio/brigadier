@@ -219,6 +219,32 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
     )
 }
 
+/// The site of the page in `tab`, for what is saved for no site. A card needs a secure page.
+fn page_site(
+    data: &Path,
+    me: &str,
+    tab: &str,
+    kind: &str,
+    here: &dyn Fn() -> bool,
+) -> Result<String, Value> {
+    let read = json!({"op": "wait", "tab": tab, "ms": 0});
+    let on = held(&owner(data, me), me, &who(data, me), &read, here);
+    let url = on["page"]["url"].as_str().unwrap_or("");
+    let site = vault::site_of(url);
+    if site.is_empty() {
+        let why = on["message"].as_str();
+        return Err(refuse(why.unwrap_or(
+            "The tab shows no web page to fill now. Read it again.",
+        )));
+    }
+    if kind == "card" && !url.starts_with("https://") && !core::agent::local_address(url) {
+        return Err(refuse(
+            "This page isn't secure (https), so Brigadier fills no card in it.",
+        ));
+    }
+    Ok(site)
+}
+
 fn fill_credential(
     data: &Path,
     me: &str,
@@ -244,16 +270,29 @@ fn fill_credential(
         Ok(None) => return refuse(&format!("No saved credential `{cred_id}`.")),
         Err(e) => return refuse(&format!("Could not open Brigadier's credential store: {e}")),
     };
-    let site = vault::site_of(&item.origin);
-    let agent_name = who(data, me);
+    // An address or a card has no site of its own: it's asked about, and fills, on the page's.
+    let wallet = matches!(item.kind.as_str(), "address" | "card");
     let policy = access(data);
     if policy == "off" {
         return refuse(VAULT_OFF);
     }
+    let site = if wallet {
+        match page_site(data, me, &tab, &item.kind, here) {
+            Ok(site) => site,
+            Err(e) => return e,
+        }
+    } else {
+        vault::site_of(&item.origin)
+    };
+    let agent_name = who(data, me);
     // Full access fills every item without asking, so a run nobody watches never waits; Auto fills
     // logins; below that, logins fill with a 30-day site grant and cards and standalone secrets
     // always ask. "Always ask" asks at every level. One-shot late approval consumes its key.
-    let fill_key = (me.to_string(), tab.clone(), format!("fill\u{1f}{cred_id}"));
+    let fill_key = (
+        me.to_string(),
+        tab.clone(),
+        format!("fill\u{1f}{cred_id}\u{1f}{site}"),
+    );
     let one_shot = lock(&HUB.grants).remove(&fill_key).is_some();
     let grants = policy == "grants" && item.kind == "login";
     let allowed = one_shot
@@ -336,7 +375,7 @@ fn fill_credential(
         .first()
         .copied()
         .or_else(|| w.values.get("--ref").copied());
-    let op = json!({
+    let mut op = json!({
         "op": "fillSecret",
         "tab": tab,
         "target": target_ref,
@@ -347,6 +386,16 @@ fn fill_credential(
         "submit": w.flags.contains("--submit"),
         "level": level,
     });
+    if wallet {
+        // The form's own boxes and nothing else: a number never goes where a ref points.
+        op["field"] = "form".into();
+        op["value"] = "".into();
+        op["submit"] = false.into();
+        op["values"] = json!(item.details);
+        if item.kind == "card" {
+            op["values"]["cc-number"] = item.secret.as_str().into();
+        }
+    }
     let result = held(&owner_session, me, &agent_name, &op, here);
     if result["result"] == "failed" {
         return refuse(
@@ -359,6 +408,7 @@ fn fill_credential(
         return refuse("The tab is paused by the user; try again once handed back.");
     }
     vault::record_activity(data, &agent_name, &item.id, &item.label, &site, "filled");
+    let field = if wallet { &item.kind } else { field };
     let receipt = format!("Filled `{}` ({field}) privately on {site}.", item.label);
     let mut reply = super::text::reply(data, me, w, &op, result);
     if let Some(t) = reply["text"].as_str() {

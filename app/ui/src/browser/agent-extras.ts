@@ -174,9 +174,10 @@ export async function runFillSecret(
       call: "fillSecret",
       guest,
       target: typeof op.target === "string" ? op.target : null,
-      field: op.field === "username" || op.field === "both" ? op.field : "password",
+      field: op.field === "username" || op.field === "both" || op.field === "form" ? op.field : "password",
       username: typeof op.username === "string" ? op.username : "",
       value: typeof op.value === "string" ? op.value : "",
+      values: op.values ?? {},
       expectedSite: typeof op.expectedSite === "string" ? op.expectedSite : "",
       submit: op.submit === true,
     });
