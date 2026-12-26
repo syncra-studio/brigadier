@@ -9,7 +9,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const TURN_MS = 20 * 60000
+const TURN_MIN = +(process.env.DRILL_TURN_MIN || 20), TURN_MS = TURN_MIN * 60000
+// A reply is the text to type, or a function that gets the open questions and returns it when it's time to answer.
+const words = async (reply, questions) => typeof reply === 'function' ? await reply(questions) : reply
 const read = (f) => { try { return fs.readFileSync(f) } catch { return null } }
 const ls = (d, o) => { try { return fs.readdirSync(d, o) } catch { return [] } }
 const flat = (s) => String(s).replace(/\s+/g, ' ').trim()
@@ -316,8 +318,8 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
   const now = () => book.turns().at(-1)
   const open = () => [...(now()?.asks.values() ?? [])][0]
   // Claude's and Antigravity's question card: a numbered list whose entry after the last option takes the user's own words.
-  const answer = async (text) => {
-    const q = open(), id = [...now().asks.keys()][0]
+  const answer = async (reply) => {
+    const q = open(), id = [...now().asks.keys()][0], text = await words(reply, q.questions)
     for (const one of q.questions) {
       await until(() => flat(screen().join(' ')).includes(flat(one.question).slice(0, 30)), 30000, stuck('its question never showed'))
       await sleep(500); key(String(one.options.length + 1)); await sleep(500); key(text); await sleep(500); key('\r'); await sleep(1000)
@@ -339,7 +341,7 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
     // message as pasted; its words are the same.
     if (flat(mine.text.replace(/<\/?pasted_content[^>]*>/g, ' ')) !== flat(text)) throw new Error(`the CLI got another message than was sent: ${flat(mine.text).slice(0, 200)}`)
     for (const t = Date.now(); !now().ended; await sleep(250)) {
-      if (Date.now() - t > TURN_MS) throw new Error('a turn took over 20 minutes')
+      if (Date.now() - t > TURN_MS) throw new Error(`a turn took over ${TURN_MIN} minutes`)
       if (backend !== 'codex' && open()) await answer(reply)
     }
     ready()
@@ -422,7 +424,7 @@ export async function t3({ bin, folder, dir, backend, model, effort }) {
   // was: the run before this message; its list holds only the latest ones, so a new one shows by its id, not by the count.
   const settle = async (was, reply) => {
     for (const t = Date.now(); ; await sleep(250)) {
-      if (Date.now() - t > TURN_MS) throw new Error('a turn took over 20 minutes')
+      if (Date.now() - t > TURN_MS) throw new Error(`a turn took over ${TURN_MIN} minutes`)
       const s = await state(), r = s.runs?.at(-1), q = s.runtimeRequests?.find((x) => x.status === 'pending')
       count(s)
       window = s.providerThreads?.at(-1)?.contextUsage?.maxTokens ?? window
@@ -430,7 +432,8 @@ export async function t3({ bin, folder, dir, backend, model, effort }) {
         asked = true
         const qs = s.turnItems.find((x) => x.type === 'user_input_request' && x.requestId === q.id)?.questions ?? []
         if (!qs.length) throw new Error(`T3 asks for something the drill can't answer: ${q.kind}`)
-        await act({ type: 'runtime-request.respond', requestId: q.id, answers: Object.fromEntries(qs.map((x) => [x.id, reply])) })
+        const said = await words(reply, qs)
+        await act({ type: 'runtime-request.respond', requestId: q.id, answers: Object.fromEntries(qs.map((x) => [x.id, said])) })
         await until(async () => !(await state()).runtimeRequests.some((x) => x.id === q.id && x.status === 'pending'), 30000, 'T3 did not take the answer')
         // Codex's question doesn't hold its turn: the answer starts one of its own.
         if (!GOING.includes(r?.status)) was = r?.id
