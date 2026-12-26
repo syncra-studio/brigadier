@@ -41,8 +41,11 @@ export const expiryOf = (details: Details | undefined) => {
   return month && year ? `${month}/${year.slice(-2)}` : (month ?? year ?? "");
 };
 /** What a list says under an item's name. */
-export function lineOf({ kind, username, site, details }: VaultItem): string {
-  if (kind === "card") return expiryOf(details) ? `Expires ${expiryOf(details)}` : "Payment card";
+export function lineOf({ kind, label, username, site, details, last4 }: VaultItem): string {
+  if (kind === "card") {
+    const number = last4 && !label.includes(last4) && `•••• ${last4}`;
+    return [number, expiryOf(details) && `Expires ${expiryOf(details)}`].filter(Boolean).join(" · ") || "Payment card";
+  }
   if (kind === "address") return details?.["street-address"]?.split("\n")[0] ?? "Address";
   return username || site || kind;
 }

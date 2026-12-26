@@ -289,7 +289,7 @@ function Form({ item, onDone }: { item: VaultItem | null; onDone: (id: string | 
   const kinds = item ? KINDS.filter(({ value }) => value !== "address") : KINDS;
   const secretName = login ? "Password" : card ? "Card number" : "Secret value";
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto">
+    <div className="flex min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto *:shrink-0">
       {!(item && address) && <Select label="Kind" value={draft.kind} options={kinds} onChange={(kind) => setDraft((d) => ({ ...d, kind }))} />}
       <Input value={draft.label} onChange={set("label")} placeholder={login || card || address ? "Name (optional)" : "Name, like Staging API key"} aria-label="Name" />
       {login && (
@@ -342,7 +342,7 @@ export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose:
     if (open) void loadVault();
   }, [open]);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = items.filter((i) => (tab === "all" || i.kind === tab) && words.every((w) => `${i.label} ${i.site} ${i.username}`.toLowerCase().includes(w)));
+  const shown = items.filter((i) => (tab === "all" || i.kind === tab) && words.every((w) => `${i.label} ${i.site} ${i.username} ${lineOf(i)}`.toLowerCase().includes(w)));
   const shownPasskeys = passkeys.filter((p) => (tab === "all" || tab === "passkey") && words.every((w) => `${p.rpName} ${p.rpId} ${p.userName} ${p.userDisplayName} passkey`.toLowerCase().includes(w)));
   const empty = items.length + passkeys.length === 0;
   const passkey = editing ? null : (passkeys.find((p) => p.id === picked) ?? (shown.length === 0 && !items.some((i) => i.id === picked) ? shownPasskeys[0] : null) ?? null);
