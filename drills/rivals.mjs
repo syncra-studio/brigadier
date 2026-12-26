@@ -106,6 +106,8 @@ export function transcripts({ root, dir, homes, more = () => [] }) {
     if (e.type === 'response_item') {
       if (t && !t.ended) t.to = Math.max(t.to, ts)
       if (/^request_user_input/.test(p.name ?? '') && t) { t.asked = true; if (p.name === 'request_user_input') t.asks.set(p.call_id, { ts, questions: [] }) }
+      // A question the CLI takes at once: its turn may end on it, or stay open until the user answers its card.
+      if (p.name === 'request_user_input_async' && t) try { const questions = JSON.parse(p.arguments).questions.map((q) => ({ question: q.title, options: q.options ?? [] })); t.held = { ts, questions, left: questions.length } } catch {}
       if (/_output$/.test(p.type ?? '')) answered(p.call_id, ts)
       return false
     }
@@ -114,7 +116,11 @@ export function transcripts({ root, dir, homes, more = () => [] }) {
     if (p.type === 'token_count') window = p.info?.model_context_window ?? window
     if (p.type === 'thread_settings_applied') settings = { ts, ...p.thread_settings }
     if (p.type === 'item_completed') {
-      if (p.item?.type === 'UserMessage' && t) t.text ??= (p.item.content ?? []).map((c) => c.text ?? '').join('\n')
+      if (p.item?.type === 'UserMessage' && t) {
+        const text = (p.item.content ?? []).map((c) => c.text ?? '').join('\n'), replies = text.startsWith('<send_user_message_question_reply>') ? text.match(/"questionItemId"/g)?.length ?? 0 : 0
+        t.text ??= text
+        if (t.held && replies && (t.held.left -= replies) <= 0) { t.waited += ts - t.held.ts; t.held = null; t.carded = true }
+      }
       if (p.item?.type === 'AgentMessage' && t) t.said = (p.item.content ?? []).map((c) => c.text ?? '').join('')
       if (p.item?.type && !SAID.includes(p.item.type)) tools.add(p.item.id)
     }
@@ -317,16 +323,18 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
   const ready = () => run(['terminal', 'wait', '--terminal', term, '--for', 'tui-idle', '--timeout-ms', '20000'], 30000)
   const now = () => book.turns().at(-1)
   const open = () => [...(now()?.asks.values() ?? [])][0]
-  // Claude's and Antigravity's question card: a numbered list whose entry after the last option takes the user's own words.
+  // The question card: a numbered list whose entry after the last option takes the user's own words. Codex's opens with
+  // shift+left, as its screen says, and has no list when there are no options.
   const answer = async (reply) => {
-    const q = open(), id = [...now().asks.keys()][0], text = await words(reply, q.questions)
+    const { held } = now(), q = held ?? open(), id = [...now().asks.keys()][0], text = await words(reply, q.questions), waits = () => held ? !!now().held : now().asks.has(id)
+    if (held) key('\x1b[1;2D')
     for (const one of q.questions) {
-      await until(() => flat(screen().join(' ')).includes(flat(one.question).slice(0, 30)), 30000, stuck('its question never showed'))
-      await sleep(500); key(String(one.options.length + 1)); await sleep(500); key(text); await sleep(500); key('\r'); await sleep(1000)
+      await until(() => { const s = flat(screen().join(' ')); return s.includes(flat(one.question).slice(0, 30)) && (!held || s.includes('enter submit')) }, 30000, stuck('its question never showed'))
+      await sleep(500); if (!held || one.options.length) key(String(one.options.length + 1)); await sleep(500); key(text); await sleep(500); key('\r'); await sleep(1000)
     }
     await sleep(1000)
-    if (now().asks.has(id) && /submit answers/i.test(screen().join(' '))) key('1')
-    await until(() => !now().asks.has(id), 30000, stuck('its question did not take the answer'))
+    if (waits() && /submit answers/i.test(screen().join(' '))) key('1')
+    await until(() => !waits(), 30000, stuck('its question did not take the answer'))
   }
   const send = async (text, reply = GO) => {
     const n = book.turns().length
@@ -342,14 +350,14 @@ export async function orca({ bin, folder, dir, backend, model, effort, book }) {
     if (flat(mine.text.replace(/<\/?pasted_content[^>]*>/g, ' ')) !== flat(text)) throw new Error(`the CLI got another message than was sent: ${flat(mine.text).slice(0, 200)}`)
     for (const t = Date.now(); !now().ended; await sleep(250)) {
       if (Date.now() - t > TURN_MS) throw new Error(`a turn took over ${TURN_MIN} minutes`)
-      if (backend !== 'codex' && open()) await answer(reply)
+      if (backend === 'codex' ? now().held && Date.now() - now().held.ts > 5000 : open()) await answer(reply)
     }
     ready()
     return now().said
   }
   return {
-    // Codex's question doesn't hold its turn: the answer goes as the next message.
-    send, asked: () => !!now()?.asked, answered: () => backend !== 'codex' && !!now()?.asked, failed: book.failed, window: book.window,
+    // When Codex ends its turn on a question, the answer goes as the next message.
+    send, asked: () => !!now()?.asked, answered: () => !!now()?.asked && (backend !== 'codex' || !!now().carded), failed: book.failed, window: book.window,
     // Its own model command, typed; done only once the CLI's transcript says so.
     swap: async (to) => {
       const t = Date.now() - 1000
