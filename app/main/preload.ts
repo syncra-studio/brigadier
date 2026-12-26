@@ -4,6 +4,9 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 ipcRenderer.on("daemon-port", (event) => {
   window.postMessage("daemon-port", window.location.origin, event.ports);
 });
+window.addEventListener("message", (event) => {
+  if (event.source === window && event.data === "daemon-port-ready") ipcRenderer.send("daemon-port-ready");
+});
 
 // Native Undo roles can bypass page keydown on macOS; the page gets first refusal, then text undo.
 ipcRenderer.on("menu", (_event, command) => {

@@ -115,6 +115,11 @@ export function handleFromApp(channel: string, handler: (event: IpcMainInvokeEve
 const REFUSED_SWITCHES = ["remote-debugging-port", "remote-debugging-pipe", "no-sandbox", "disable-web-security"];
 const LINUX_DEB_URL = "https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier_amd64.deb";
 
+/** Whether a packaged launch carries a refused flag; checked before starting background work ahead of `whenReady`. */
+export function hasUnsafeSwitch(): boolean {
+  return app.isPackaged && REFUSED_SWITCHES.some((name) => app.commandLine.hasSwitch(name));
+}
+
 /** A packaged app won't run with a debug port or with a page's protections off, so a shell can't undo them on the user's signed-in pages. */
 export async function refuseUnsafeSwitches(): Promise<void> {
   if (!app.isPackaged) return;
