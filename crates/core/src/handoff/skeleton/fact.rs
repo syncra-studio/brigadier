@@ -77,8 +77,30 @@ pub(super) fn report(e: &Entry) -> FactOpen {
     }
 }
 
+/// `s` whole up to `max` characters, else its start and end around ` … `, so facts near the end of
+/// a long message or paste survive when Section 2 tightens.
+fn ends_inline(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max {
+        return s.into();
+    }
+    if max < 10 {
+        return head(s, max);
+    }
+    let keep = max - 3;
+    let a = (keep * 3) / 5;
+    let b = keep - a;
+    let start: String = s.chars().take(a).collect();
+    let end: String = s.chars().skip(n - b).collect();
+    format!("{} … {}", start.trim_end(), end.trim_start())
+}
+
 pub(super) enum FactOpen {
-    Prompt(String),
+    Prompt {
+        text: String,
+        user: bool,
+        at: String,
+    },
     Worker {
         items: Vec<(String, String)>,
         who: String,
@@ -86,10 +108,22 @@ pub(super) enum FactOpen {
     },
 }
 
+/// Render options for a `Fact` line: separate ceilings for user words, worker/peer turns, and
+/// assistant replies so the user's own words stay whole longest in any language.
+#[derive(Clone, Copy)]
+pub(super) struct Style {
+    pub(super) u_max: usize,
+    pub(super) other_max: usize,
+    pub(super) a_max: usize,
+    pub(super) reasoning: bool,
+    pub(super) files: bool,
+    pub(super) compact: bool,
+}
+
 /// One archived turn's structured fields so `fact_bank` can drop extras and shorten lines before
 /// dropping any turn.
 pub(super) struct Fact {
-    turn: usize,
+    pub(super) turn: usize,
     open: Option<FactOpen>,
     reasoning: Option<String>,
     reply: Option<(String, String)>,
@@ -97,23 +131,76 @@ pub(super) struct Fact {
 }
 
 impl Fact {
-    /// Renders this turn's fact line within `(q_max, a_max)` body caps; `usize::MAX` keeps stored
-    /// text whole.
+    pub(super) fn is_user(&self) -> bool {
+        matches!(self.open, Some(FactOpen::Prompt { user: true, .. }))
+    }
+
+    /// Record pointer of this turn: its opening message, else its final reply.
+    pub(super) fn at(&self) -> &str {
+        match &self.open {
+            Some(FactOpen::Prompt { at, .. } | FactOpen::Worker { at, .. }) if !at.is_empty() => at,
+            _ => self.reply.as_ref().map_or("", |(_, at)| at.as_str()),
+        }
+    }
+
+    /// Key for lossless deduplication of exact repeated `(user/peer, Q, A)` turns; never merges
+    /// distinct worker reports or turns with differing file lists.
+    pub(super) fn dedup_key(&self) -> Option<(bool, &str, &str, &str)> {
+        let Some(FactOpen::Prompt { text, user, .. }) = &self.open else {
+            return None;
+        };
+        let reply = self.reply.as_ref().map_or("", |(r, _)| r.as_str());
+        Some((*user, text.as_str(), reply, self.files.as_str()))
+    }
+
+    /// Renders this turn's fact line under `st`; `repeats` is `Some((count, last_turn, last_at))`
+    /// when identical turns were folded into this one.
     pub(super) fn render(
         &self,
         id: &str,
-        q_max: usize,
-        a_max: usize,
-        with_reasoning: bool,
-        with_files: bool,
+        st: Style,
+        repeats: Option<(usize, usize, &str)>,
     ) -> String {
+        let ref_at = repeats
+            .map(|(_, _, at)| at)
+            .filter(|a| !a.is_empty())
+            .or_else(|| self.reply.as_ref().map(|(_, at)| at.as_str()))
+            .unwrap_or_else(|| self.at());
+        let tag = match (st.compact, repeats) {
+            (true, Some((n, last, _))) => format!("T{}×{n}..T{last}#{ref_at}", self.turn),
+            (true, None) if !ref_at.is_empty() => format!("T{}#{ref_at}", self.turn),
+            (true, None) => format!("T{}", self.turn),
+            (false, Some((n, last, _))) => format!("T{} ×{n}, last T{last}", self.turn),
+            (false, None) => format!("T{}", self.turn),
+        };
         let opened = self.open.as_ref().map(|o| match o {
-            FactOpen::Prompt(q) => format!("Q: {}", head(q, q_max)),
+            FactOpen::Prompt { text, user, .. } => {
+                let lim = if *user { st.u_max } else { st.other_max };
+                let body = if lim == 0 {
+                    text.split_once(']')
+                        .filter(|(h, _)| h.starts_with("[from "))
+                        .map_or_else(|| "[peer]".into(), |(h, _)| format!("{h}]"))
+                } else {
+                    ends_inline(text, lim)
+                };
+                if st.compact {
+                    body
+                } else {
+                    format!("Q: {body}")
+                }
+            }
             FactOpen::Worker { items, who, at } => {
-                // Divide `q_max` across batched worker results so no worker pushes another out.
+                if st.other_max == 0 {
+                    return if st.compact {
+                        format!("Worker {who} (`brigadier read {who}`)")
+                    } else {
+                        format!("Worker report: [ref: {id}#{at}; `brigadier read {who}`]")
+                    };
+                }
+                // Divide `other_max` across batched worker results so no worker pushes another out.
                 let share = match items.len() {
-                    0 | 1 => q_max,
-                    n => (q_max / n).max(60),
+                    0 | 1 => st.other_max,
+                    n => (st.other_max / n).max(60),
                 };
                 let h_max = share.min(REPORT);
                 let body = items
@@ -129,20 +216,41 @@ impl Fact {
                     .filter(|s| !s.is_empty())
                     .collect::<Vec<_>>()
                     .join(" || ");
-                format!("Worker report: {body} [ref: {id}#{at}; `brigadier read {who}`]")
+                if st.compact {
+                    format!("Worker {who}: {body} (`brigadier read {who}`)")
+                } else {
+                    format!("Worker report: {body} [ref: {id}#{at}; `brigadier read {who}`]")
+                }
             }
         });
-        let r = with_reasoning
+        let r = st
+            .reasoning
             .then_some(self.reasoning.as_deref())
             .flatten()
             .map(|r| format!("Reasoning: {r}"));
-        let a = self
-            .reply
-            .as_ref()
-            .map(|(text, at)| format!("A: {} [ref: {id}#{at}]", head(text, a_max)));
-        let files = (with_files && !self.files.is_empty()).then(|| self.files.clone());
+        let eff_a = if opened.is_some() {
+            st.a_max
+        } else {
+            st.a_max.max(80)
+        };
+        let a = (eff_a > 0)
+            .then_some(self.reply.as_ref())
+            .flatten()
+            .map(|(text, at)| {
+                let text = head(text, eff_a);
+                if st.compact {
+                    text
+                } else {
+                    let at = repeats
+                        .map(|(_, _, a)| a)
+                        .filter(|a| !a.is_empty())
+                        .unwrap_or(at);
+                    format!("A: {text} [ref: {id}#{at}]")
+                }
+            });
+        let files = (st.files && !self.files.is_empty()).then(|| self.files.clone());
         let parts: Vec<String> = [opened, r, a, files].into_iter().flatten().collect();
-        format!("- [T{}] {}\n", self.turn, parts.join(" | "))
+        format!("- [{tag}] {}\n", parts.join(" | "))
     }
 }
 
@@ -198,7 +306,7 @@ impl<'a> Facts<'a> {
         let mut seen = String::new();
         if let Some(open) = &self.opened {
             match open {
-                FactOpen::Prompt(q) => seen += q,
+                FactOpen::Prompt { text, .. } => seen += text,
                 FactOpen::Worker { items, .. } => {
                     for (h, w) in items {
                         seen.push(' ');
