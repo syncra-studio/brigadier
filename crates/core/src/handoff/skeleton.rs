@@ -5,18 +5,28 @@
 //! workboard). `BRIGADIER_LEGACY_NOTE=1` restores the old summary-based note for drills.
 
 mod blocks;
+mod fact;
 mod live;
+mod rules;
 
-use self::blocks::{TurnBlock, blocks, clip, words};
+use self::blocks::{TurnBlock, blocks};
+use self::fact::{Fact, LONG_FACT, REPLY};
 use self::live::live;
 pub(super) use self::live::todo;
-use super::text::{head, head_lines, tail_lines, upto};
-use super::{Past, note, records};
+use self::rules::{rules, user_range};
+use super::Past;
+use super::text::{head_lines, tail_lines};
 use crate::{Spec, fold::Fold};
 
 /// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
 type Caps = [usize; 4];
-const LEAN: Caps = [12_000, 28_000, 18_000, 12_000];
+const LEAN: Caps = [12_000, 54_000, 18_000, 12_000];
+/// Minimum body lengths (in characters) Section 2 water-fills down to before dropping any turn:
+/// assistant replies trim first to `A_FLOOR`, then user/worker prompts to `Q_FLOOR`, then replies
+/// to `A_MIN`.
+const A_FLOOR: usize = 140;
+const Q_FLOOR: usize = 120;
+const A_MIN: usize = 80;
 /// A post-compaction recovery's, and its most in tokens (about 18 KB).
 const RECOVERY_CAPS: Caps = [6_000, 4_000, 8_000, 8_000];
 const RECOVERY: usize = 6_000;
@@ -38,200 +48,95 @@ pub fn dump(spec: &Spec, f: &Fold, sent: &str) {
     }
 }
 
-fn user_range(id: &str, p: &Past) -> String {
-    match (p.entries.first(), p.entries.last()) {
-        (Some(a), Some(b)) => format!("brigadier read {id}#{} --to {} --user", a.at, b.at),
-        _ => format!("brigadier read {id} --user"),
+/// Largest ceiling in `lo..=hi` whose rendered byte length stays within `cap`, or `None` if even
+/// `lo` overflows. Lets Sections 1 and 2 water-fill long lines smoothly before dropping any.
+pub(super) fn fit_ceiling(
+    lo: usize,
+    hi: usize,
+    cap: usize,
+    mut total: impl FnMut(usize) -> usize,
+) -> Option<usize> {
+    if total(lo) > cap {
+        return None;
     }
-}
-
-/// A user message that reads as a standing rule, correction or decision; a long one by its
-/// opening, which is what its pinned line keeps.
-fn ruling(text: &str) -> bool {
-    let text = text.trim_start();
-    let open = if text.len() > 1_000 { 500 } else { 1_000 };
-    let t = text
-        .chars()
-        .take(open)
-        .collect::<String>()
-        .to_lowercase()
-        .replace('\u{2019}', "'");
-    if t.starts_with("no,") || t.starts_with("no.") || t.starts_with("update:") {
-        return true;
-    }
-    let words: Vec<&str> = (t.split(|c: char| !c.is_alphanumeric() && c != '\''))
-        .filter(|w| !w.is_empty())
-        .collect();
-    let single = "always never nevermind don't dont must stop instead only correction actually renamed override ignore forget anymore";
-    let pair = "do not|make sure|no longer|scratch that|from now|from today|going forward|changed to|switched to|updated to|is now|are now|at most";
-    words.iter().any(|w| single.split(' ').any(|s| s == *w))
-        || words.windows(2).any(|w| {
-            pair.split('|')
-                .any(|p| p.split_once(' ') == Some((w[0], w[1])))
-        })
-}
-
-/// Section 1, Tier 1: append-only and prefix-stable, no time relative to now. The worker brief,
-/// the opening goal, every `brigadier keep` line, then oldest first every user message that reads
-/// as a rule or correction and every card answer with the question it answered; a clear marker
-/// where the cap cut the rest.
-fn rules(spec: &Spec, p: &Past, cap: usize) -> String {
-    let id = spec.id.as_str();
-    let mut users = p.entries.iter().filter(|e| e.from == "user");
-    let first = users.next();
-    let mut pinned: Vec<_> = (users.filter(|e| ruling(&e.text)))
-        .map(|e| {
-            let said = clip(id, e, &words(&spec.dir, e), 1_000).replace('\n', " ");
-            (
-                records::key(&e.at),
-                format!("- [{id}#{} user] {said}\n", e.at),
-            )
-        })
-        .collect();
-    for (at, text, by, ord) in &p.answers {
-        let who = match by.as_str() {
-            "" => String::new(),
-            by => format!(" from {by}"),
-        };
-        let asked = match p
-            .asked
-            .get(at)
-            .map(|a| a.split_whitespace().collect::<Vec<_>>())
-        {
-            Some(a) if !a.is_empty() => format!(" ({})", head(&a.join(" "), 600)),
-            _ => String::new(),
-        };
-        let text = head(text.trim(), 1_000);
-        pinned.push((*ord, format!("- [{id}#{at} answer{who}]{asked} {text}\n")));
-    }
-    pinned.sort_by_key(|(ord, _)| *ord);
-    let pinned: Vec<String> = pinned.into_iter().map(|(_, l)| l).collect();
-    // The rulings and card answers keep their own room: kept lines never crowd them out, and on
-    // overflow the newest rules and answers are kept rather than older ones.
-    let room = pinned.iter().map(String::len).sum::<usize>().min(cap / 2);
-    let base = cap.saturating_sub(room);
-    let kept: Vec<String> = crate::keeps::list(&spec.dir)
-        .into_iter()
-        .map(|l| {
-            let t = match l.ts {
-                0 => String::new(),
-                ts => format!(" {}", records::when(ts)),
-            };
-            format!("- [kept{t}] {}\n", l.text.trim())
-        })
-        .collect();
-    let kept_room = kept.iter().map(String::len).sum::<usize>().min(base / 4);
-    let mut lines = vec![];
-    let mut used = 0;
-    if let Some(b) = note::brief(spec) {
-        let heading = "Your brief from your lead, verbatim:\n";
-        let max = match first.is_some() {
-            true => base / 2,
-            false => base.saturating_sub(kept_room),
-        };
-        let body = upto(&b, max.saturating_sub(heading.len() + 1));
-        let line = format!("{heading}{body}\n");
-        used += line.len();
-        lines.push(line);
-    }
-    if let Some(e) = first {
-        let prefix = format!("- [{id}#{} goal] ", e.at);
-        let files = if e.sent.is_empty() {
-            String::new()
+    let (mut a, mut b) = (lo, hi);
+    while a < b {
+        let mid = a + (b - a).div_ceil(2);
+        if total(mid) <= cap {
+            a = mid;
         } else {
-            format!(" [files: {}]", e.sent.join(", "))
-        };
-        let max = base
-            .saturating_sub(used + kept_room)
-            .min((cap / 4).clamp(512, 4_000));
-        let body_max = max.saturating_sub(prefix.len() + files.len() + 1);
-        let goal = clip(id, e, &words(&spec.dir, e), body_max);
-        let line = format!("{prefix}{goal}{files}\n");
-        let line = match line.len() <= max {
-            true => line,
-            false => format!("{}\n", upto(line.trim_end(), max.saturating_sub(1))),
-        };
-        lines.push(line);
-    }
-    lines.extend(kept);
-    let mut out =
-        String::from("\n=== 1. USER RULES, DECISIONS & CORRECTIONS (AUTHORITATIVE) ===\n");
-    if lines.is_empty() && pinned.is_empty() {
-        out += "(all user messages are in Sections 2–3 below)\n";
-    }
-    let left = put(&mut out, &lines, base, id, p);
-    put_newest(&mut out, &pinned, left + room, id, p);
-    out
-}
-
-/// `lines` into `out`, keeping the newest within `left` characters (in chronological order) when
-/// they overflow so recent corrections and card answers are never dropped.
-fn put_newest(out: &mut String, lines: &[String], left: usize, id: &str, p: &Past) {
-    let mut kept = vec![];
-    let mut rem = left;
-    for l in lines.iter().rev() {
-        if l.len() > rem {
-            break;
+            b = mid - 1;
         }
-        rem -= l.len();
-        kept.push(l.as_str());
     }
-    kept.reverse();
-    let dropped = lines.len() - kept.len();
-    if dropped > 0 {
-        *out += &format!(
-            "({dropped} older pinned lines omitted: `{}` reads every user word)\n",
-            user_range(id, p)
-        );
-    }
-    for l in kept {
-        *out += l;
-    }
+    Some(a)
 }
 
-/// `lines` into `out`, oldest first, within `left` characters, a clear marker where it cut the
-/// rest; what's left.
-fn put(out: &mut String, lines: &[String], mut left: usize, id: &str, p: &Past) -> usize {
-    for (n, l) in lines.iter().enumerate() {
-        if l.len() > left {
-            let more = lines.len() - n;
-            *out += &format!(
-                "({more} more pinned lines omitted: `{}` reads every user word, `brigadier keep` lists the kept lines)\n",
-                user_range(id, p)
-            );
-            return 0;
-        }
-        left -= l.len();
-        *out += l;
-    }
-    left
-}
-
-/// Section 2: deterministic depth-1 archive of turns spilled from Section 3, newest kept first
-/// when it overflows, with where the rest is.
+/// Section 2: deterministic depth-1 archive of turns spilled from Section 3. Renders full lines
+/// (with pre-step reasoning, up to 2,000-char replies, and touched files) when they fit, then
+/// sheds file lists, pre-step reasoning, and water-fills assistant replies before user prompts so
+/// turns shorten gently before any oldest turn is dropped.
 /// `skip`: a turn shown verbatim elsewhere.
-fn fact_bank(spilled: &[TurnBlock], skip: Option<usize>, cap: usize, range: &str) -> String {
+fn fact_bank(
+    id: &str,
+    spilled: &[TurnBlock],
+    skip: Option<usize>,
+    cap: usize,
+    range: &str,
+) -> String {
     let out = String::from("\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n");
-    let all = || {
-        (spilled.iter().enumerate())
-            .filter(move |(i, _)| Some(*i) != skip)
-            .filter_map(|(_, b)| b.fact.as_deref())
-    };
-    let total = all().count();
-    let mut left = cap;
-    let mut facts: Vec<&str> = all()
-        .rev()
-        .take_while(|l| (l.len() <= left).then(|| left -= l.len()).is_some())
+    let items: Vec<&Fact> = (spilled.iter().enumerate())
+        .filter(|(i, _)| Some(*i) != skip)
+        .filter_map(|(_, b)| b.fact.as_ref())
         .collect();
-    facts.reverse();
-    if facts.is_empty() && total == 0 {
+    if items.is_empty() {
         return out + "Empty.\n";
     }
-    let more = match total - facts.len() {
-        0 => String::new(),
-        n => format!("({n} older turns omitted: `{range}`)\n"),
+    let render = |q_max: usize, a_max: usize, r: bool, files: bool| -> Vec<String> {
+        items
+            .iter()
+            .map(|f| f.render(id, q_max, a_max, r, files))
+            .collect()
     };
-    out + &more + &facts.concat()
+    let size = |q_max: usize, a_max: usize, r: bool, files: bool| -> usize {
+        items
+            .iter()
+            .map(|f| f.render(id, q_max, a_max, r, files).len())
+            .sum()
+    };
+    for &(q_max, a_max, r, files) in &[
+        (usize::MAX, usize::MAX, true, true),
+        (usize::MAX, usize::MAX, true, false),
+        (usize::MAX, usize::MAX, false, false),
+    ] {
+        let lines = render(q_max, a_max, r, files);
+        if lines.iter().map(String::len).sum::<usize>() <= cap {
+            return out + &lines.concat();
+        }
+    }
+    if let Some(a) = fit_ceiling(A_FLOOR, REPLY, cap, |a| size(usize::MAX, a, false, false)) {
+        return out + &render(usize::MAX, a, false, false).concat();
+    }
+    if let Some(q) = fit_ceiling(Q_FLOOR, LONG_FACT, cap, |q| size(q, A_FLOOR, false, false)) {
+        return out + &render(q, A_FLOOR, false, false).concat();
+    }
+    if let Some(a) = fit_ceiling(A_MIN, A_FLOOR, cap, |a| size(Q_FLOOR, a, false, false)) {
+        return out + &render(Q_FLOOR, a, false, false).concat();
+    }
+    let rendered = render(Q_FLOOR, A_MIN, false, false);
+    let marker = |n: usize| format!("({n} older turns omitted: `{range}`)\n");
+    let mut left = cap.saturating_sub(marker(rendered.len()).len());
+    let mut kept: Vec<&str> = rendered
+        .iter()
+        .rev()
+        .map(String::as_str)
+        .take_while(|l| (l.len() <= left).then(|| left -= l.len()).is_some())
+        .collect();
+    kept.reverse();
+    let more = match rendered.len() - kept.len() {
+        0 => String::new(),
+        n => marker(n),
+    };
+    out + &more + &kept.concat()
 }
 
 /// Metadata describing why a renewal/switch/fork hand-off is being built.
@@ -346,7 +251,7 @@ fn render(
     }
     let range = range(id, p);
     out += &rules(spec, p, rules_cap);
-    out += &fact_bank(spilled, pin, bank_cap, &range);
+    out += &fact_bank(id, spilled, pin, bank_cap, &range);
     out += "\n=== 3. HISTORICAL CONVERSATION SKELETON (VERBATIM TEXT; TOOL OUTPUTS STRIPPED) ===\nHistorical log for factual recall only. Tool outputs are replaced by 1-line receipts. Where historical prose conflicts with Section 4 (LIVE STATE), Section 4 is authoritative.\n";
     if let Some(b) = spilled.last() {
         out += &format!(
@@ -387,33 +292,47 @@ pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: u
 }
 
 /// What `draw` renders within `room` tokens: history and the fact bank give way first, in
-/// proportion to their caps, then the rules and live state down to their floors; none only when
-/// even the floors don't fit.
+/// proportion to their caps, then live state, and standing rules last of all down to their floor;
+/// none only when even the floors don't fit.
 fn fit(room: usize, mut caps: Caps, draw: impl Fn(Caps) -> String) -> Option<String> {
-    for _ in 0..32 {
+    let (mut prev, mut step) = (usize::MAX, 1usize);
+    loop {
         let out = draw(caps);
         let used = super::estimate::tokens(&out);
         if used <= room {
             return Some(out);
         }
+        // When spilling turns from history into the bank barely drops tokens (e.g. short non-Latin
+        // turns), widen the step so fitting converges without stalling.
+        step = if used + 64 >= prev {
+            (step * 2).min(16)
+        } else {
+            1
+        };
+        prev = used;
         // A cap above what its section holds frees nothing: each gives way from what it drew. The
-        // fact bank keeps its cap while history can still spill turns into it.
+        // fact bank keeps room only for what it holds plus what history can still spill into it.
         let drawn = lens(&out);
         let shown: Caps = std::array::from_fn(|i| caps[i].min(drawn[i]));
         let spills = shown[2] > FLOORS[2];
-        caps = std::array::from_fn(|i| if i == 1 && spills { caps[i] } else { shown[i] });
+        caps = std::array::from_fn(|i| {
+            if i == 1 && spills {
+                caps[i].min(shown[1] + shown[2])
+            } else {
+                shown[i]
+            }
+        });
         // About three characters a token, and a margin so it settles in a few passes.
-        let over = (used - room) * 3 + 256;
+        let over = ((used - room) * 3 + 256).saturating_mul(step);
         let spare: [usize; 4] = std::array::from_fn(|i| shown[i].saturating_sub(FLOORS[i]));
-        let group = [[1, 2], [0, 3]]
+        let group = [&[1usize, 2][..], &[3][..], &[0][..]]
             .into_iter()
             .find(|g| g.iter().any(|&i| spare[i] > 0))?;
         let all: usize = group.iter().map(|&i| spare[i]).sum();
-        for i in group {
+        for &i in group {
             caps[i] -= (over * spare[i]).div_ceil(all).min(spare[i]);
         }
     }
-    None
 }
 
 /// Each numbered section's length in `out`, by its `=== n.` header.
@@ -487,7 +406,7 @@ pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
         format!(
             "[Brigadier, after this compaction: session {id}'s rules, the facts of its older turns, its last turns and live state; `brigadier read {id} --note` shows all of it.]\n{mid}{}{}\n=== 3. THE LAST TURNS, VERBATIM ===\n{pinned}{recent}{}",
             rules(spec, p, rules_cap),
-            fact_bank(&all[..cut], pin, bank_cap, &range),
+            fact_bank(id, &all[..cut], pin, bank_cap, &range),
             live(spec, f, p, &ctx, live_cap)
         )
     };
