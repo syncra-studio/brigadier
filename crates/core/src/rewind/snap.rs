@@ -312,6 +312,9 @@ impl Store {
             .into_iter()
             .filter(|p| self.cwd.join(p).symlink_metadata().is_ok())
             .collect();
+        let head = head
+            .ok()
+            .map(|h| String::from_utf8_lossy(&h).trim().to_string());
         let fast_bytes = fast_dirty.and_then(Result::ok);
         if let (Some(c), Some(bytes)) = (cached.as_ref(), fast_bytes.as_ref())
             && c.exclude == exclude
@@ -320,9 +323,6 @@ impl Store {
             && bytes.is_empty()
             && self.collect_modes(&c.entries, &c.empty_dirs) == c.modes_map
         {
-            let head = head
-                .ok()
-                .map(|h| String::from_utf8_lossy(&h).trim().to_string());
             return Ok(Shot {
                 tree: c.tree.clone(),
                 head,
@@ -349,6 +349,9 @@ impl Store {
             None
         };
         let s = view.as_ref().unwrap_or(self);
+        if !ephemeral {
+            cache::clear(&self.git);
+        }
         s.each(
             &index,
             &["update-index", "--force-remove"],
@@ -363,7 +366,9 @@ impl Store {
             )?;
         } else {
             let dirty = match (cached.as_ref(), fast_bytes) {
-                (Some(c), Some(bytes)) if c.exclude == exclude => split(bytes)?,
+                (Some(c), Some(bytes)) if c.exclude == exclude && !cache::has_dir_entry(&bytes) => {
+                    split(bytes)?
+                }
                 _ => {
                     let query = ["ls-files", "-m", "-d", "-o", "--exclude-standard", "-z"];
                     split(s.run(&index, &query)?)?
@@ -395,14 +400,11 @@ impl Store {
         };
         let modes = Some(modes_id);
         let tree = String::from_utf8_lossy(&tree_bytes).trim().to_string();
-        let head = head
-            .ok()
-            .map(|h| String::from_utf8_lossy(&h).trim().to_string());
         if !ephemeral {
             cache::save(
                 &self.git,
                 &index,
-                Some(Cached {
+                Cached {
                     index_stamp: String::new(),
                     exclude,
                     tracked,
@@ -412,7 +414,7 @@ impl Store {
                     modes_map,
                     tree: tree.clone(),
                     modes: modes.clone(),
-                }),
+                },
             );
         }
         Ok(Shot {

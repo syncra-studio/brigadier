@@ -293,6 +293,9 @@ fn synced(
             keep(&mut records, id, entries);
             if records != old {
                 save(data, &records)?;
+                cache::clear(data, None);
+            } else {
+                cache::clear(data, Some(id));
             }
             Ok(failed)
         })?
@@ -364,6 +367,7 @@ pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
 /// A failed one keeps its record. One only busy (`busy`) isn't waited for and doesn't hold the
 /// remove up, as Add's isn't: once the project is gone, `settle_later` puts it back. Err says which failed and why, and keeps the project.
 pub fn restore(data: &Path, id: &str) -> io::Result<()> {
+    cache::clear(data, None);
     let busy = locked(data, |list| -> io::Result<bool> {
         let mut records = load(data)?;
         settle(data, list, &mut records);

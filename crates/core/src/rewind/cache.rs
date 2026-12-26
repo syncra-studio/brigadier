@@ -4,7 +4,9 @@ use super::modes::Modes;
 use crate::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 const LAST_CACHE: &str = "last.json";
@@ -23,8 +25,29 @@ pub(super) struct Cached {
     pub(super) modes: Option<String>,
 }
 
+/// Combines file metadata with the git index's trailing 20/32-byte checksum so same-tick,
+/// same-size index rewrites still invalidate the cache in O(1).
+fn index_stamp(index: &Path) -> Option<String> {
+    let mut f = fs::File::open(index).ok()?;
+    let meta = f.metadata().ok()?;
+    let tail_len = meta.len().min(32) as usize;
+    let mut tail = [0u8; 32];
+    f.seek(SeekFrom::End(-(tail_len as i64))).ok()?;
+    f.read_exact(&mut tail[..tail_len]).ok()?;
+    let mut stamp = crate::os::stamp(&meta);
+    stamp.push(':');
+    for b in &tail[..tail_len] {
+        let _ = write!(stamp, "{b:02x}");
+    }
+    Some(stamp)
+}
+
+pub(super) fn has_dir_entry(nul_list: &[u8]) -> bool {
+    nul_list.split(|&b| b == 0).any(|p| p.ends_with(b"/"))
+}
+
 pub(super) fn load(git: &Path, index: &Path) -> Option<Cached> {
-    let stamp = fs::metadata(index).ok().map(|m| crate::os::stamp(&m))?;
+    let stamp = index_stamp(index)?;
     let cached: Cached = serde_json::from_slice(&fs::read(git.join(LAST_CACHE)).ok()?).ok()?;
     (cached.index_stamp == stamp
         && cached.empty_dirs.is_empty()
@@ -32,18 +55,14 @@ pub(super) fn load(git: &Path, index: &Path) -> Option<Cached> {
     .then_some(cached)
 }
 
-pub(super) fn save(git: &Path, index: &Path, next: Option<Cached>) {
+pub(super) fn save(git: &Path, index: &Path, mut next: Cached) {
     let path = git.join(LAST_CACHE);
-    let Some(mut next) = next else {
-        let _ = fs::remove_file(&path);
-        return;
-    };
     if next.entries.len() <= MAX_CACHE_ENTRIES
         && next.empty_dirs.is_empty()
         && !next.entries.iter().any(|e| e.starts_with("160000 "))
-        && let Ok(meta) = fs::metadata(index)
+        && let Some(stamp) = index_stamp(index)
     {
-        next.index_stamp = crate::os::stamp(&meta);
+        next.index_stamp = stamp;
         if let Ok(bytes) = serde_json::to_vec(&next) {
             let _ = write_atomic(&path, &bytes);
         }

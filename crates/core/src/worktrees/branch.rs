@@ -9,6 +9,10 @@ fn is_oid(s: &str) -> bool {
     (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+pub(crate) fn is_reftable(common: &Path) -> bool {
+    common.join("reftable").exists()
+}
+
 /// Resolves `(git_dir, common_dir)` directly from `<path>/.git` without spawning git; returns
 /// `None` for non-root subdirectories or unusual layouts so callers fall back to `git rev-parse`.
 pub(crate) fn git_dirs(path: &Path) -> Option<(PathBuf, PathBuf)> {
@@ -50,16 +54,21 @@ pub(crate) fn git_dirs(path: &Path) -> Option<(PathBuf, PathBuf)> {
 
 /// Resolves a ref's commit OID directly from loose/packed refs without spawning git.
 pub(crate) fn ref_commit(git_dir: &Path, common: &Path, refname: &str) -> Option<String> {
+    if is_reftable(common) {
+        return None;
+    }
     let loose = if refname.starts_with("refs/") {
         common.join(refname)
     } else {
         git_dir.join(refname)
     };
-    if let Ok(oid) = fs::read_to_string(&loose) {
-        let oid = oid.trim();
-        if is_oid(oid) {
-            return Some(oid.to_string());
+    match fs::read_to_string(&loose) {
+        Ok(oid) => {
+            let oid = oid.trim();
+            return is_oid(oid).then(|| oid.to_string());
         }
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return None,
+        Err(_) => {}
     }
     if let Ok(packed) = fs::read_to_string(common.join("packed-refs")) {
         for line in packed.lines() {
@@ -81,6 +90,9 @@ pub(crate) fn ref_commit(git_dir: &Path, common: &Path, refname: &str) -> Option
 /// returns `None` for unborn branches, reftable, or non-root paths so callers fall back to git.
 pub(crate) fn head_commit(path: &Path) -> Option<String> {
     let (git_dir, common) = git_dirs(path)?;
+    if is_reftable(&common) {
+        return None;
+    }
     let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
     let head = head.trim();
     if is_oid(head) {
@@ -143,13 +155,16 @@ pub fn rename_held(dir: &Path, new: &str) -> io::Result<()> {
 
 /// The branch checked out in `path`; git's own short name isn't it beside a tag of that name.
 pub(super) fn at(path: &Path) -> io::Result<String> {
-    if let Some((git_dir, _)) = git_dirs(path)
+    if let Some((git_dir, common)) = git_dirs(path)
+        && !is_reftable(&common)
         && let Ok(head) = fs::read_to_string(git_dir.join("HEAD"))
     {
         let head = head.trim();
         if let Some(rest) = head.strip_prefix("ref:") {
             let full = rest.trim();
-            return Ok(full.strip_prefix("refs/heads/").unwrap_or(full).into());
+            if full != "refs/heads/.invalid" {
+                return Ok(full.strip_prefix("refs/heads/").unwrap_or(full).into());
+            }
         }
         if is_oid(head) {
             return err("HEAD is detached.".into());
@@ -161,9 +176,14 @@ pub(super) fn at(path: &Path) -> io::Result<String> {
 
 /// Whether the branch exists in the repository.
 pub(super) fn has_branch(repo: &Path, branch: &str) -> bool {
-    if !branch.contains("..")
-        && let Some((_, common)) = git_dirs(repo)
-        && common.join("refs/heads").join(branch).is_file()
+    if !branch.is_empty()
+        && !branch.starts_with('/')
+        && !branch.ends_with('/')
+        && !branch.contains("..")
+        && !branch.contains('\\')
+        && !branch.contains('\0')
+        && let Some((git_dir, common)) = git_dirs(repo)
+        && ref_commit(&git_dir, &common, &format!("refs/heads/{branch}")).is_some()
     {
         return true;
     }
