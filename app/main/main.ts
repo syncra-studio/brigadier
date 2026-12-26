@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 
 import { attachmentFile, noteImage, PLAIN, projectLogo } from "./assets";
 
-import { refuseUnsafeSwitches } from "./browser/appPage";
+import { hasUnsafeSwitch, refuseUnsafeSwitches } from "./browser/appPage";
 import { browserData } from "./browser/browserData";
 import { installBrowserHost, usePlainAgent } from "./browser/browserHost";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
@@ -74,6 +74,7 @@ app.setPath("userData", browserData(dataDir));
 watchCrashes(dataDir);
 // macOS keeps one copy of the app itself; elsewhere a second launch shows the first one's window instead (tray.ts), one per data folder.
 if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
+else if (!hasUnsafeSwitch()) startDaemon();
 // mockup: one-file variants' pages, never on the app's origin (browser/mockupCheck.ts) [mockup-rebuild D14].
 protocol.registerSchemesAsPrivileged([
   // stream: a capture thumbnail's recording plays from it (D131); without it a <video> reads a format error.
@@ -480,10 +481,6 @@ function wire(window: BrowserWindow): void {
 
 void app.whenReady().then(async () => {
   await refuseUnsafeSwitches();
-  startDaemon();
-  setMenu();
-  // Off macOS the Window menu lists the windows, so it's made again as they change.
-  if (process.platform !== "darwin") onMains(setMenu);
   serveWindows((route, near) => openWindow(route, false, near), () => introSeen(dataDir));
   serveNotices(panel);
   useLocationAddon(panel);
@@ -497,4 +494,7 @@ void app.whenReady().then(async () => {
   serveMockupPages(dataDir, uiDist, theme);
   installBrowserHost(ORIGIN);
   openWindow();
+  setMenu();
+  // Off macOS the Window menu lists the windows, so it's made again as they change.
+  if (process.platform !== "darwin") onMains(setMenu);
 });

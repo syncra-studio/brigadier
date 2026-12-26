@@ -55,6 +55,9 @@ import { installLinks } from "./browser/links";
 import { PeekHost } from "./browser/peek-view";
 import "./theme.css";
 
+// daemon.ts has already attached its message listener: ask main for the pre-connected daemon port now instead of waiting for did-finish-load.
+window.postMessage("daemon-port-ready", window.location.origin);
+
 const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
 const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
@@ -175,15 +178,6 @@ function App() {
   useEffect(() => {
     if (daemon && !profile.value) loadProfile();
   }, [daemon, profile.value]);
-  // Loaded at start, so a limit line opens with its last words, not after a reload [D460].
-  useEffect(() => {
-    if (daemon) {
-      void readAccounts();
-      loadSettings();
-      // Routing's first paint [D321].
-      preloadRouting();
-    }
-  }, [daemon]);
   // A window held clear for the intro (main's intro.ts) shows at once when this version has already been seen.
   const playsIntro = profile.value && profile.value.intro_version < profile.value.intro_current && hash !== "#states";
   const knownNot = playsIntro === false || hash === "#states" || Boolean(refused || profile.error);
@@ -194,6 +188,14 @@ function App() {
   // chat, so the app appears once, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
   const threadStatus = useThreadStatus();
   const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || Boolean(playsIntro) || (hasRows && (open === null || (threadStatus.startsWith(`${open}\0`) && !threadStatus.endsWith("\0loading"))))));
+  // Loaded once the first screen is in so these don't compete with profile and rows at start, yet a limit line and Routing open warm [D460, D321].
+  useEffect(() => {
+    if (daemon && loaded) {
+      void readAccounts();
+      loadSettings();
+      preloadRouting();
+    }
+  }, [daemon, loaded]);
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
@@ -413,8 +415,8 @@ const peekRow = (target: EventTarget, wait = 0) => {
 listenToMenu();
 // ⌘, opens Settings, ⌘/ its Keyboard shortcuts [D2013, D2022].
 listenToSettingsKeys();
-// The Review diff's engine loads at idle, so the first diff opened draws at once (the old app's warmCode).
-void import("./review/diff-view").then((view) => view.warmReview());
+// The Review diff's engine loads after start, so it never competes with first load yet the first diff opened draws at once (the old app's warmCode).
+setTimeout(() => void import("./review/diff-view").then((view) => view.warmReview()), 2000);
 
 // `pnpm thread` builds the thread demo in place of the app.
 const Screen = import.meta.env.VITE_SCREEN === "thread" ? lazy(() => import("./thread/demo").then(({ Demo }) => ({ default: Demo }))) : null;
