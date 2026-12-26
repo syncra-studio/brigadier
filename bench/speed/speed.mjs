@@ -246,6 +246,12 @@ async function load() {
   for (const p of all) { const b = (by[p.name] ??= { n: 0, mb: 0 }); b.n++; b.mb += p.bytes / 1048576 }
   return { at, all, processes: all.length, mb: all.reduce((n, p) => n + p.bytes, 0) / 1048576, by }
 }
+/** The app's CPU over some seconds while nobody touches it, as a share of one core. */
+async function rest(seconds) {
+  const a = await load(); await sleep(seconds * 1000); const b = await load(), by = {}
+  for (const p of b.all) by[p.name] = (by[p.name] ?? 0) + 100 * (p.cpu_ms - (a.all.find((q) => q.pid === p.pid)?.cpu_ms ?? 0)) / ((b.at - a.at) / 1e6)
+  return { load: a, by, pct: Object.values(by).reduce((n, v) => n + v, 0) }
+}
 const told = ({ processes, mb, by }) => ({ processes, mb, by })
 const ticks = () => os.cpus().reduce((n, { times: t }) => ({ idle: n.idle + t.idle, all: n.all + t.idle + t.user + t.sys + t.irq }), { idle: 0, all: 0 })
 /** How busy the whole PC is before a round, with none of the apps open. */
@@ -267,11 +273,10 @@ async function round(app, shot) {
     const w = await start(app); r.warm_window_ms = w.window_ms
     r.warm_ms = await typed(w.at)
     await sleep(1000); await clear(app); await sleep(20000)
-    const i0 = await load(); await sleep(30000); const i1 = await load()
-    r.idle = told(i0)
-    r.idle_cpu_by = {}
-    for (const p of i1.all) r.idle_cpu_by[p.name] = (r.idle_cpu_by[p.name] ?? 0) + 100 * (p.cpu_ms - (i0.all.find((q) => q.pid === p.pid)?.cpu_ms ?? 0)) / ((i1.at - i0.at) / 1e6)
-    r.idle_cpu_pct = Object.values(r.idle_cpu_by).reduce((n, v) => n + v, 0)
+    const i = await rest(30)
+    r.idle = told(i.load); r.idle_cpu_by = i.by; r.idle_cpu_pct = i.pct
+    await eye('hide'); await sleep(3000); r.hidden_cpu_by = (await rest(14)).by
+    await eye('place 60 40 1400 900'); await eye('front'); await sleep(2000)
     const { box } = await eye(`ready r ${x} ${y} 5`) // where the text goes, now that the app stands still
     await clear(app); await sleep(500)
     r.typing = (await eye(`type thequickbrownfoxjumpsoverlazyd 120 ${box[0] - 6} ${box[1] - 6} 500 ${box[3] + 12}`)).ms
@@ -281,6 +286,7 @@ async function round(app, shot) {
       r.first.push(await say('g', true, 1)); await sleep(1500)
       r.next.push(await say('r', true, 2)); await sleep(1500)
       if (chat === 1 || chat === 5) { await sleep(10000); r[chat === 1 ? 'one' : 'five'] = told(await load()) }
+      if (chat === 1) r.chat_cpu_by = (await rest(14)).by
     }
     const was = (await eye('count p')).n, from = (await a.long()).at
     r.long_ms = ((await eye(`see p ${was + 200} 40`)).at - from) / 1e6
@@ -293,6 +299,7 @@ async function round(app, shot) {
 
 const mid = (l) => { const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
 const all = (f) => (rounds) => rounds.map(f).flat().filter(Number.isFinite)
+const app_cpu = (by) => by && Object.entries(by).reduce((n, [k, v]) => n + (k === 'claude.exe' ? 0 : v), 0)
 const MEASURES = [
   ['Cold start until you can type', 'ms', all((r) => r.cold_ms)],
   ['Warm start until you can type', 'ms', all((r) => r.warm_ms)],
@@ -304,6 +311,8 @@ const MEASURES = [
   ['Processes, 1 chat', '', all((r) => r.one?.processes)],
   ['Processes, 5 chats', '', all((r) => r.five?.processes)],
   ['Idle CPU, of one core', '%', all((r) => r.idle_cpu_pct)],
+  ['Idle CPU, window hidden', '%', all((r) => app_cpu(r.hidden_cpu_by))],
+  ['Idle CPU, 1 chat open, without claude itself', '%', all((r) => app_cpu(r.chat_cpu_by))],
   ['Key press to letter', 'ms', all((r) => r.typing && mid(r.typing.filter(Number.isFinite)))],
   ['Open the long chat', 'ms', all((r) => r.long_ms)],
   ['Send to request, first message', 'ms', all((r) => r.first.map((m) => m.request_ms))],
