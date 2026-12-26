@@ -452,6 +452,12 @@ const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(ta
 async function page(tab: string, owner: string, driver: string, target?: string): Promise<Result> {
   const { stopped, vaultSite } = await stoppedAt(tab, driver);
   if (stopped) return stopped;
+  const taken = () => driverOf(tabOf(tab))?.driver === driver && isPaused(tabOf(tab));
+  const TAKEN = "The user took this tab over: what you asked is done, and your next call on it waits until they hand it back.";
+  // A page's script waits for its load to end, so one the user took over while it loads is answered unread.
+  const loading = taken() ? shownPage(tab) : undefined;
+  if (loading?.loading && !devToolsOpen(tabOf(tab)))
+    return { result: "page", tab, note: TAKEN, page: { ...(await agentShown(tab, loading.url, loading.title)), generation: agentPage(tab).generation, loading: true, text: "" }, user: false };
   const level = levelOf(driver), answer = await agentRun(tab, { kind: "read", ...(target ? { target } : {}), max: READ_MOST, allowPassword: level === "auto" || level === "full" });
   if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
   const error = errorOf(answer);
@@ -460,8 +466,7 @@ async function page(tab: string, owner: string, driver: string, target?: string)
   // A tab no one has on screen follows its page here, so it opens there again after a restart (8192: tabs.rs's URL_MAX).
   if (/^https?:/i.test(read.url) && read.url.length <= 8192 && browserTabs(owner).some((each) => each.id === tab && each.target !== read.url)) setTabUrl(owner, tab, read.url);
   const shown = shownPage(tab);
-  const taken = driverOf(tabOf(tab))?.driver === driver && isPaused(tabOf(tab));
-  const note = taken ? "The user took this tab over: what you asked is done, and your next call on it waits until they hand it back." : vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
+  const note = taken() ? TAKEN : vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
   return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text, at: read.at, scrolled: read.scrolled }, user: false };
 }
 
