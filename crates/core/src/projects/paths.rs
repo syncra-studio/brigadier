@@ -7,7 +7,46 @@ use std::path::{Path, PathBuf};
 /// The top folder of the main checkout of the repository `dir` is in, canonical: a linked
 /// worktree gives its main checkout's, so every worktree of one repository is one project.
 pub fn root(dir: &Path) -> Option<PathBuf> {
+    if let Some(fast) = root_fast(dir) {
+        return fast;
+    }
     root_checked(dir).ok().flatten()
+}
+
+/// Pure-Rust fast path for `root` on standard checkouts and linked worktrees, avoiding two
+/// sequential `git` spawns per call; returns `None` for unusual layouts (submodules, bare-repo
+/// worktrees, custom `core.worktree`) so `root` falls back to `root_checked`.
+fn root_fast(dir: &Path) -> Option<Option<PathBuf>> {
+    if !dir.is_dir() {
+        return Some(None);
+    }
+    let canon = brigadier_frames::canonical(dir).ok();
+    let start = canon.as_deref().unwrap_or(dir);
+    let Some(top) = start.ancestors().find(|d| d.join(".git").exists()) else {
+        return Some(None);
+    };
+    let (_, common) = crate::worktrees::branch::git_dirs(top)?;
+    let common = brigadier_frames::canonical(&common).ok()?;
+    if common.file_name() != Some(std::ffi::OsStr::new(".git")) {
+        return None;
+    }
+    let main = common.parent()?;
+    if !main.is_dir() {
+        return None;
+    }
+    if let Ok(cfg) = fs::read_to_string(common.join("config")) {
+        for line in cfg.lines() {
+            let t = line.trim();
+            if t.eq_ignore_ascii_case("bare = true")
+                || t.eq_ignore_ascii_case("bare=true")
+                || t.len() >= 9 && t[..9].eq_ignore_ascii_case("worktree ")
+                || t.len() >= 9 && t[..9].eq_ignore_ascii_case("worktree=")
+            {
+                return None;
+            }
+        }
+    }
+    Some(brigadier_frames::canonical(main).ok())
 }
 
 /// Like `root`, distinguishing Git not being installed (`NotFound`) from `dir` not being in a repo.

@@ -434,9 +434,12 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
         pick = picked(&project)?;
     }
     let (raw_pick, from) = pick.unzip();
-    let pick_host = raw_pick
-        .as_deref()
-        .and_then(super::sources::github_pick_host);
+    let pick_host = raw_pick.as_deref().and_then(super::sources::github_pick_host);
+    // A folder chat's is for all its project's repositories, whichever it claimed.
+    let folder = project.filter(|p| p.kind == crate::folder::KIND);
+    if folder.is_none() && raw_pick.is_none() && super::single_default_login(&GH) {
+        return Ok(None);
+    }
     // Opened ahead (`WARM`), its worktree isn't made yet, and a scratch folder is no checkout: the
     // project's own has its remote.
     let none = spec.dir.join(crate::WARM).exists() || crate::share::apart(spec);
@@ -444,9 +447,6 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
         Some(id) => Target::Project(id),
         None => Target::session(&spec.id),
     };
-    // A folder chat's is for all its project's repositories, whichever it claimed: its own folder
-    // is no checkout.
-    let folder = project.filter(|p| p.kind == crate::folder::KIND);
     let repos: Vec<Repo> = match (&folder, pick_host) {
         (Some(folder), _) => (covered(data, folder).repos.into_iter())
             .map(|(_, r)| r)

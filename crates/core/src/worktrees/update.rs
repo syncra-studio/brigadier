@@ -175,6 +175,58 @@ pub(super) fn track(track: &str) -> (u64, u64) {
     (count("ahead"), count("behind"))
 }
 
+/// Fast check of whether `refs/heads/<name>` definitely needs no fast-forward (no upstream
+/// configured, or upstream OID equals local OID), avoiding a `git for-each-ref` spawn.
+/// Returns `false` whenever config uses includes, custom fetch refspecs, or non-standard refs so
+/// `fresh` falls back to `git for-each-ref`.
+fn up_to_date(repo: &Path, name: &str) -> bool {
+    let Some((git_dir, common)) = super::branch::git_dirs(repo) else {
+        return false;
+    };
+    let Ok(cfg) = std::fs::read_to_string(common.join("config")) else {
+        return false;
+    };
+    let (mut in_branch, mut remote, mut merge) = (false, None::<String>, None::<String>);
+    let target = format!("[branch \"{name}\"]");
+    for line in cfg.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            let low = t.to_ascii_lowercase();
+            if low.starts_with("[include") {
+                return false;
+            }
+            in_branch = t == target;
+            continue;
+        }
+        if !in_branch {
+            continue;
+        }
+        if let Some((k, v)) = t.split_once('=') {
+            let (k, v) = (k.trim(), v.trim());
+            if k.eq_ignore_ascii_case("remote") {
+                remote = Some(v.to_string());
+            } else if k.eq_ignore_ascii_case("merge") {
+                merge = Some(v.to_string());
+            }
+        }
+    }
+    let (Some(remote), Some(merge)) = (remote, merge) else {
+        // No upstream configured for this branch in repo config.
+        return true;
+    };
+    let Some(short) = merge.strip_prefix("refs/heads/") else {
+        return false;
+    };
+    let local_oid = super::branch::ref_commit(&git_dir, &common, &format!("refs/heads/{name}"));
+    let remote_ref = if remote == "." {
+        merge.clone()
+    } else {
+        format!("refs/remotes/{remote}/{short}")
+    };
+    let remote_oid = super::branch::ref_commit(&git_dir, &common, &remote_ref);
+    matches!((local_oid, remote_oid), (Some(l), Some(r)) if l == r)
+}
+
 /// The base a new session's worktree starts from, fresh: a local branch only behind its upstream
 /// is fast-forwarded first, as Update does, and when that can't run (an agent at work or changes
 /// in its checkout) the worktree starts from the upstream itself, the branch left as it is. One
@@ -188,15 +240,20 @@ pub fn fresh(
     carry: bool,
 ) -> Option<String> {
     let given = base.map(String::from);
+    if carry {
+        return given;
+    }
     let name = given.clone().or_else(|| super::branch::at(repo).ok())?;
+    if up_to_date(repo, &name) {
+        return given;
+    }
     let local = format!("refs/heads/{name}");
     let format = "--format=%(upstream:short)%00%(upstream:track)";
-    let line = has_branch(repo, &name)
-        .then(|| git(repo, &["for-each-ref", format, &local]).ok())
-        .flatten()
+    let line = git(repo, &["for-each-ref", format, &local])
+        .ok()
         .unwrap_or_default();
     let (up, (ahead, behind)) = match line.split_once('\0') {
-        Some((up, t)) if !up.is_empty() && !carry => (up.to_string(), track(t)),
+        Some((up, t)) if !up.is_empty() => (up.to_string(), track(t)),
         _ => return given,
     };
     if ahead > 0 || behind == 0 {
