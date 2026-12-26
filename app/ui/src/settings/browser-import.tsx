@@ -49,7 +49,7 @@ function SelectedLine({ source, alreadyIn, skipped }: { source: ListedSource; al
   return (
     <div data-slot="import-row" data-browser={source.key} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-1 text-xs text-quiet-foreground">
       <BrowserStatus tone={view.tone} status={view.status} />
-      {view.details.map((detail) => (
+      {!alreadyIn && view.details.map((detail) => (
         <span key={detail} data-slot="import-detail" className="min-w-0">
           {detail}
         </span>

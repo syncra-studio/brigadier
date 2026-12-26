@@ -24,6 +24,10 @@ const harmless = (kind: ImportKind, why: string) => HARMLESS.has(why) || (why ==
 /** A whole kind's failure that trying again can't change. */
 const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported", "walled"]);
 
+/** What to do about what only its own browser can open: it writes passwords to a file, which the Vault reads. */
+const lockedTodo = (kind: ImportKind, browser: string): string =>
+  kind === "passwords" ? `Export them from ${browser} to a file, then import that in Settings › Brigadier Vault.` : KINDS[kind].todo(browser);
+
 /** How many of a kind stayed behind, why, and what to do about it. */
 function leftLine(kind: ImportKind, why: string | null, count: number, browser: string): string {
   const { one, many, todo } = KINDS[kind];
@@ -38,7 +42,7 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
     case "unreadable":
       return `${some} couldn't be opened. ${todo(browser)}`;
     case "locked_to_browser":
-      return `${some} can only be opened by ${browser}. ${todo(browser)}`;
+      return `${some} can only be opened by ${browser}. ${lockedTodo(kind, browser)}`;
     case "refused":
     case "too_big":
       return `${some} didn't fit Brigadier's browser. ${todo(browser)}`;
@@ -108,7 +112,7 @@ function errorLine(kind: ImportKind, error: string, browser: string, rest: boole
     case "key_off_limits":
     case "locked_to_browser":
     case "no_keyring":
-      return `${browser} locks these with a key Brigadier can't get. ${todo(browser)}`;
+      return `${browser} locks these with a key Brigadier can't get. ${lockedTodo(kind, browser)}`;
     case "walled":
       return "This test copy of Brigadier never asks for the key to these. Import them in the real app.";
     case "keyring_locked":
@@ -118,7 +122,7 @@ function errorLine(kind: ImportKind, error: string, browser: string, rest: boole
     case "needs_full_disk_access":
       return "Your Mac keeps these from other apps. Try again to turn on Full Disk Access.";
     case "needs_primary_password":
-      return `${browser} locks these with its primary password. Export them from ${browser} to a file, then import that in Settings › Brigadier Vault.`;
+      return `${browser} locks these with its primary password. ${lockedTodo("passwords", browser)}`;
     case "browser_running":
       return `${browser} was still using these. Quit it, then try again.`;
     case "unsupported":
@@ -145,7 +149,8 @@ function kindView({ kind, found, added, already, left, error }: ImportedKind, br
   const unexplained = error ? 0 : found - added - already - reasons.reduce((sum, { count }) => sum + count, 0);
   const lines = [
     ...(restart ? ["Finishes when you restart Brigadier."] : []),
-    ...(error ? [errorLine(kind, error, browser, added + already > 0)] : []),
+    // A counted reason says the same with its number.
+    ...(error && !reasons.some(({ why }) => why === error) ? [errorLine(kind, error, browser, added + already > 0)] : []),
     ...reasons.map(({ why, count }) => leftLine(kind, why, count, browser)),
     ...(unexplained > 0 ? [leftLine(kind, null, unexplained, browser)] : []),
   ];
