@@ -294,11 +294,19 @@ pub(super) fn blocks(spec: &Spec, p: &Past) -> Vec<TurnBlock> {
         };
         match e.from {
             "user" => {
-                facts.opened = Some(FactOpen::Prompt(clean(&clip(id, e, &text, LONG_FACT))));
+                facts.opened = Some(FactOpen::Prompt {
+                    text: clean(&clip(id, e, &text, LONG_FACT)),
+                    user: true,
+                    at: e.at.clone(),
+                });
             }
             "peer" => {
                 let body = peer_body(&e.who, &text);
-                facts.opened = Some(FactOpen::Prompt(clean(&clip(id, e, &body, LONG_FACT))));
+                facts.opened = Some(FactOpen::Prompt {
+                    text: clean(&clip(id, e, &body, LONG_FACT)),
+                    user: false,
+                    at: e.at.clone(),
+                });
             }
             "worker" => facts.opened = Some(report(e)),
             // A step splits the turn's lines: those before it are reasoning, not its reply.

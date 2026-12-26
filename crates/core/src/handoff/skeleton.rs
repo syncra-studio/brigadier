@@ -4,13 +4,14 @@
 //! Immutable Fact Bank (depth <= 1 archive) -> Historical Skeleton -> Recency (live state &
 //! workboard). `BRIGADIER_LEGACY_NOTE=1` restores the old summary-based note for drills.
 
+mod bank;
 mod blocks;
 mod fact;
 mod live;
 mod rules;
 
+use self::bank::fact_bank;
 use self::blocks::{TurnBlock, blocks};
-use self::fact::{Fact, LONG_FACT, REPLY};
 use self::live::live;
 pub(super) use self::live::todo;
 use self::rules::{rules, user_range};
@@ -21,12 +22,6 @@ use crate::{Spec, fold::Fold};
 /// Section budgets in characters, (rules, fact bank, history, live), sized to the 85k/120k line.
 type Caps = [usize; 4];
 const LEAN: Caps = [12_000, 54_000, 18_000, 12_000];
-/// Minimum body lengths (in characters) Section 2 water-fills down to before dropping any turn:
-/// assistant replies trim first to `A_FLOOR`, then user/worker prompts to `Q_FLOOR`, then replies
-/// to `A_MIN`.
-const A_FLOOR: usize = 140;
-const Q_FLOOR: usize = 120;
-const A_MIN: usize = 80;
 /// A post-compaction recovery's, and its most in tokens (about 18 KB).
 const RECOVERY_CAPS: Caps = [6_000, 4_000, 8_000, 8_000];
 const RECOVERY: usize = 6_000;
@@ -69,74 +64,6 @@ pub(super) fn fit_ceiling(
         }
     }
     Some(a)
-}
-
-/// Section 2: deterministic depth-1 archive of turns spilled from Section 3. Renders full lines
-/// (with pre-step reasoning, up to 2,000-char replies, and touched files) when they fit, then
-/// sheds file lists, pre-step reasoning, and water-fills assistant replies before user prompts so
-/// turns shorten gently before any oldest turn is dropped.
-/// `skip`: a turn shown verbatim elsewhere.
-fn fact_bank(
-    id: &str,
-    spilled: &[TurnBlock],
-    skip: Option<usize>,
-    cap: usize,
-    range: &str,
-) -> String {
-    let out = String::from("\n=== 2. IMMUTABLE FACT BANK (DEPTH-1 ARCHIVE) ===\n");
-    let items: Vec<&Fact> = (spilled.iter().enumerate())
-        .filter(|(i, _)| Some(*i) != skip)
-        .filter_map(|(_, b)| b.fact.as_ref())
-        .collect();
-    if items.is_empty() {
-        return out + "Empty.\n";
-    }
-    let render = |q_max: usize, a_max: usize, r: bool, files: bool| -> Vec<String> {
-        items
-            .iter()
-            .map(|f| f.render(id, q_max, a_max, r, files))
-            .collect()
-    };
-    let size = |q_max: usize, a_max: usize, r: bool, files: bool| -> usize {
-        items
-            .iter()
-            .map(|f| f.render(id, q_max, a_max, r, files).len())
-            .sum()
-    };
-    for &(q_max, a_max, r, files) in &[
-        (usize::MAX, usize::MAX, true, true),
-        (usize::MAX, usize::MAX, true, false),
-        (usize::MAX, usize::MAX, false, false),
-    ] {
-        let lines = render(q_max, a_max, r, files);
-        if lines.iter().map(String::len).sum::<usize>() <= cap {
-            return out + &lines.concat();
-        }
-    }
-    if let Some(a) = fit_ceiling(A_FLOOR, REPLY, cap, |a| size(usize::MAX, a, false, false)) {
-        return out + &render(usize::MAX, a, false, false).concat();
-    }
-    if let Some(q) = fit_ceiling(Q_FLOOR, LONG_FACT, cap, |q| size(q, A_FLOOR, false, false)) {
-        return out + &render(q, A_FLOOR, false, false).concat();
-    }
-    if let Some(a) = fit_ceiling(A_MIN, A_FLOOR, cap, |a| size(Q_FLOOR, a, false, false)) {
-        return out + &render(Q_FLOOR, a, false, false).concat();
-    }
-    let rendered = render(Q_FLOOR, A_MIN, false, false);
-    let marker = |n: usize| format!("({n} older turns omitted: `{range}`)\n");
-    let mut left = cap.saturating_sub(marker(rendered.len()).len());
-    let mut kept: Vec<&str> = rendered
-        .iter()
-        .rev()
-        .map(String::as_str)
-        .take_while(|l| (l.len() <= left).then(|| left -= l.len()).is_some())
-        .collect();
-    kept.reverse();
-    let more = match rendered.len() - kept.len() {
-        0 => String::new(),
-        n => marker(n),
-    };
-    out + &more + &kept.concat()
 }
 
 /// Metadata describing why a renewal/switch/fork hand-off is being built.

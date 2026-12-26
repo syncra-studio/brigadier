@@ -37,30 +37,93 @@ pub(super) fn user_range(id: &str, p: &Past) -> String {
     }
 }
 
-/// Pins `only` by default and skips only known non-rule idioms: quantifiers ("the only", "not
-/// only", "if only", "only 3 failed") and one-shot reply/context formats ("reply with only ...",
-/// "from memory only", "for context only").
-fn only_rule(words: &[&str]) -> bool {
-    for (i, &w) in words.iter().enumerate() {
-        if w != "only" {
-            continue;
-        }
-        let p2 = i.checked_sub(2).map(|j| words[j]);
-        let p1 = i.checked_sub(1).map(|j| words[j]);
-        let n1 = words.get(i + 1).copied();
-        let quantifier = matches!(p1, Some("the" | "not" | "if"))
-            || (n1.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
-                && !matches!(p1, Some("use" | "keep" | "allow" | "run" | "max")));
-        let reply_fmt = (matches!(p2, Some("reply" | "respond" | "answer")) && p1 == Some("with"))
-            || (matches!(p1, Some("reply" | "respond")) && n1 == Some("with"))
-            || (p2 == Some("from") && p1 == Some("memory"))
-            || (p2 == Some("for")
-                && matches!(
+/// Tokenizes `s` into lowercase words, keeping interior hyphens so compounds like "read-only"
+/// don't split into the word "only".
+fn tokens(s: &str) -> Vec<&str> {
+    s.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '-')
+        .map(|w| w.trim_matches('-'))
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// Pins `only` by default and skips only general non-rule uses: quantifiers ("the only", "not
+/// only", "if only", "only 3 failed"), descriptive observations ("I only changed", "there is
+/// only"), and one-shot reply/context formats ("reply with only ...", "for context only", or a
+/// question opening with "answer"/"reply"/"respond").
+fn only_rule(t: &str) -> bool {
+    let mut rest = t;
+    while !rest.is_empty() {
+        let (clause, sep, next) = match rest.find(['.', '!', '?', '\n', ';']) {
+            Some(i) => {
+                let ch = rest[i..].chars().next().unwrap();
+                (&rest[..i], Some(ch), &rest[i + ch.len_utf8()..])
+            }
+            None => (rest, None, ""),
+        };
+        rest = next;
+        let ws = tokens(clause);
+        for (i, &w) in ws.iter().enumerate() {
+            if w != "only" {
+                continue;
+            }
+            let p2 = i.checked_sub(2).map(|j| ws[j]);
+            let p1 = i.checked_sub(1).map(|j| ws[j]);
+            let n1 = ws.get(i + 1).copied();
+            let quantifier = matches!(p1, Some("the" | "not" | "if"))
+                || (n1.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+                    && !matches!(p1, Some("use" | "keep" | "allow" | "run" | "max")));
+            let descriptive = (p2 == Some("there")
+                && matches!(p1, Some("is" | "are" | "was" | "were")))
+                || (matches!(
                     p1,
-                    Some("context" | "reference" | "info" | "information" | "now")
+                    Some(
+                        "i" | "he"
+                            | "she"
+                            | "they"
+                            | "it"
+                            | "this"
+                            | "that"
+                            | "was"
+                            | "were"
+                            | "has"
+                            | "have"
+                            | "had"
+                            | "did"
+                            | "does"
+                    )
+                ) && !matches!(
+                    n1,
+                    Some(
+                        "allow"
+                            | "allowed"
+                            | "accept"
+                            | "accepted"
+                            | "permit"
+                            | "permitted"
+                            | "use"
+                            | "uses"
+                            | "run"
+                            | "runs"
+                            | "want"
+                            | "for"
+                            | "in"
+                            | "on"
+                            | "to"
+                    )
                 ));
-        if !quantifier && !reply_fmt {
-            return true;
+            let one_shot = (matches!(p2, Some("reply" | "respond" | "answer"))
+                && p1 == Some("with"))
+                || (matches!(p1, Some("reply" | "respond" | "answer")) && n1 == Some("with"))
+                || (p2 == Some("for")
+                    && matches!(
+                        p1,
+                        Some("context" | "reference" | "info" | "information" | "now")
+                    ))
+                || (sep == Some('?')
+                    && matches!(ws.first().copied(), Some("reply" | "respond" | "answer")));
+            if !quantifier && !descriptive && !one_shot {
+                return true;
+            }
         }
     }
     false
@@ -77,25 +140,28 @@ fn ruling(text: &str) -> bool {
         .collect::<String>()
         .to_lowercase()
         .replace('\u{2019}', "'");
-    if ["no,", "no.", "update:", "rule:", "constraint:"]
-        .iter()
-        .any(|p| t.starts_with(p))
+    if [
+        "no,",
+        "no.",
+        "update:",
+        "rule:",
+        "constraint:",
+        "correction:",
+    ]
+    .iter()
+    .any(|p| t.starts_with(p))
     {
         return true;
     }
-    // Keep interior hyphens so compounds like "read-only" don't count as the word "only".
-    let words: Vec<&str> = (t.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '-'))
-        .map(|w| w.trim_matches('-'))
-        .filter(|w| !w.is_empty())
-        .collect();
-    let single = "always never nevermind don't dont must stop instead correction actually renamed override ignore forget anymore forbid forbidden prohibit disallow strictly exclusively";
-    let pair = "do not|make sure|be sure|no longer|scratch that|from now|from today|going forward|changed to|switched to|updated to|is now|are now|at most|stick to|restrict to|limit to";
+    let words = tokens(&t);
+    let single = "always never nevermind don't dont must stop instead correction actually renamed override ignore forget anymore forbid forbidden prohibit disallow strictly exclusively avoid prefer untouched mandatory deprecate deprecated revert reverted superseded";
+    let pair = "do not|make sure|be sure|no longer|scratch that|from now|from today|going forward|changed to|switched to|updated to|is now|are now|at most|stick to|restrict to|limit to|rather than|hold off|wait until|stay in|stay on|stays in|stays on|moved to|migrated to|bumped to|route all|keep all";
     words.iter().any(|w| single.split(' ').any(|s| s == *w))
         || words.windows(2).any(|w| {
             pair.split('|')
                 .any(|p| p.split_once(' ') == Some((w[0], w[1])))
         })
-        || only_rule(&words)
+        || only_rule(&t)
 }
 
 /// Section 1, Tier 1: append-only and prefix-stable while within `cap`, no time relative to now.
