@@ -13,7 +13,7 @@ use crate::{
 
 pub(crate) fn read(profile: &Profile) -> Result<Readout<SearchEngine>, Error> {
     match profile.family {
-        Family::Chromium => chromium(&profile.dir),
+        Family::Chromium => chromium(profile),
         Family::Firefox if webkit::is(profile) => Err(Error::NotReadable(
             "the search engines Orion and DuckDuckGo keep",
         )),
@@ -66,9 +66,14 @@ fn shortcuts<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 }
 
 /// In `Web Data`, one row each; the one it searches with is in the preferences.
-fn chromium(dir: &Path) -> Result<Readout<SearchEngine>, Error> {
+fn chromium(profile: &Profile) -> Result<Readout<SearchEngine>, Error> {
+    let dir = &profile.dir;
     let mut out = Readout::default();
     let mut chosen = chromium_default(dir)?;
+    let mut untouched = match chosen {
+        Some(_) => None,
+        None => browsers_own(profile)?,
+    };
     match open_copy(&dir.join("Web Data")) {
         Ok(conn) => {
             let known = columns(&conn, "keywords")?;
@@ -124,7 +129,12 @@ fn chromium(dir: &Path) -> Result<Readout<SearchEngine>, Error> {
                 if is_chosen {
                     chosen = None;
                 }
-                add(&mut out, row.engine(is_chosen));
+                let is_own = row.built_in
+                    && untouched.is_some_and(|site| chromium_url(&row.url).contains(site));
+                if is_own {
+                    untouched = None;
+                }
+                add(&mut out, row.engine(is_chosen || is_own));
             }
         }
         Err(Error::NotFound(_)) => {}
@@ -196,14 +206,7 @@ impl Row {
 /// first, as macOS and Windows keep it there.
 fn chromium_default(dir: &Path) -> Result<Option<Row>, Error> {
     for name in ["Secure Preferences", "Preferences"] {
-        let path = dir.join(name);
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(err) => return Err(io_error(&path, err)),
-        };
-        let prefs: Value =
-            serde_json::from_slice(&bytes).map_err(|err| Error::Format(err.to_string()))?;
+        let prefs = preferences(&dir.join(name))?;
         let kept = &prefs["default_search_provider_data"]["template_url_data"];
         let word = |key: &str| kept[key].as_str().unwrap_or_default().to_owned();
         // Some are kept as text, some as numbers, and a flag may be either.
@@ -232,6 +235,42 @@ fn chromium_default(dir: &Path) -> Result<Option<Row>, Error> {
         }));
     }
     Ok(None)
+}
+
+/// Null when there is no such file.
+fn preferences(path: &Path) -> Result<Value, Error> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|err| Error::Format(err.to_string())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+        Err(err) => Err(io_error(path, err)),
+    }
+}
+
+/// The site a browser searches with until the user chooses, which it writes nowhere; none where that isn't known.
+fn browsers_own(profile: &Profile) -> Result<Option<&'static str>, Error> {
+    let key = profile.id.split('/').next().unwrap_or_default();
+    Ok(match key.split('-').next().unwrap_or_default() {
+        "chrome" | "chromium" | "arc" | "dia" => Some("://www.google.com/"),
+        "edge" => Some("://www.bing.com/"),
+        "comet" => Some("://www.perplexity.ai/"),
+        "brave" => {
+            // By country, from the version of Brave's list the profile was made with.
+            let prefs = preferences(&profile.dir.join("Preferences"))?;
+            let country = prefs["countryid_at_install"].as_u64().unwrap_or(0);
+            let since = match &[(country >> 8) as u8, country as u8] {
+                b"CA" | b"DE" | b"FR" | b"GB" | b"US" => 17,
+                b"AT" | b"ES" | b"MX" => 20,
+                b"AR" | b"BR" => 21,
+                b"IN" => 22,
+                b"IT" => 26,
+                b"AU" => 30,
+                _ => return Ok(None),
+            };
+            let made = prefs["brave"]["search"]["default_version"].as_u64();
+            (made >= Some(since)).then_some("://search.brave.com/")
+        }
+        _ => None,
+    })
 }
 
 /// Stands for a part of an address that is dropped, until what it leaves empty goes with it.
@@ -301,8 +340,8 @@ fn firefox(dir: &Path) -> Result<Readout<SearchEngine>, Error> {
     let kept = tabs::read_mozlz4(&dir.join("search.json.mozlz4"), "Firefox's search engines")?;
     let meta = &kept["metaData"];
     let named = |key: &str| meta[key].as_str().filter(|value| !value.is_empty());
-    // Older ones name it.
-    let (by, chosen) = match named("defaultEngineId") {
+    // Until the user chooses, only the browser's own is there. Older ones name it.
+    let (by, chosen) = match named("defaultEngineId").or_else(|| named("appDefaultEngineId")) {
         Some(id) => ("id", Some(id)),
         None => ("_name", named("current")),
     };
@@ -350,12 +389,17 @@ fn firefox_engine(engine: &Value, chosen: bool) -> Result<SearchEngine, &'static
     })
 }
 
-/// Firefox's own Wikipedia is one for each language, by its id: `wikipedia` or `wikipedia-de`.
+/// Firefox's own Wikipedia is one for each language, by its id: `wikipedia`, `wikipedia-de` or `wikipedia-sv-SE`.
 fn wikipedia(id: &str) -> Option<String> {
     let language = match id.strip_prefix("wikipedia")?.strip_prefix('-') {
         None => "en".to_owned(),
-        Some(tag) if tag.starts_with("zh") => "zh".to_owned(),
-        Some(tag) => tag.to_lowercase(),
+        Some("kr") => "ko".to_owned(),
+        Some("cz") => "cs".to_owned(),
+        Some(tag) => match tag.split_once('-') {
+            Some((language, region)) if region.chars().all(char::is_uppercase) => language,
+            _ => tag,
+        }
+        .to_lowercase(),
     };
     Some(format!(
         "https://{language}.wikipedia.org/w/index.php?title=Special:Search&search={SEARCH_TERMS}"
@@ -394,32 +438,31 @@ fn firefox_part(kept: &str) -> String {
     part.replace("{searchTerms?}", SEARCH_TERMS)
 }
 
-/// Safari keeps only the name of the one it searches with: in the system's settings, and before those in its own.
+/// Safari keeps only the name of the one it searches with: in its own settings, and a copy in the system's.
 fn apple(dir: &Path) -> Result<Readout<SearchEngine>, Error> {
     let mut out = Readout::default();
     let (Some(library), Some(folder)) = (dir.parent(), dir.file_name()) else {
         return Ok(out);
     };
-    let system = settings(&library.join("Preferences/.GlobalPreferences.plist"))?
+    let app = format!("com.apple.{}", folder.to_string_lossy());
+    let own = format!("Containers/{app}/Data/Library/Preferences/{app}.plist");
+    let own = settings(&library.join(own))?
         .as_ref()
-        .and_then(|all| {
-            let web = all.get("NSPreferredWebServices")?.as_dictionary()?;
-            let search = web.get("NSWebServicesProviderWebSearch")?.as_dictionary()?;
-            Some(search.get("NSDefaultDisplayName")?.as_string()?.to_owned())
-        });
-    let name = match system {
+        .and_then(|own| Some(own.get("SearchProviderShortName")?.as_string()?.to_owned()));
+    let name = match own {
         Some(name) => Some(name),
-        None => {
-            let app = format!("com.apple.{}", folder.to_string_lossy());
-            let own = format!("Containers/{app}/Data/Library/Preferences/{app}.plist");
-            settings(&library.join(own))?
-                .as_ref()
-                .and_then(|own| Some(own.get("SearchProviderShortName")?.as_string()?.to_owned()))
-        }
+        None => settings(&library.join("Preferences/.GlobalPreferences.plist"))?
+            .as_ref()
+            .and_then(|all| {
+                let web = all.get("NSPreferredWebServices")?.as_dictionary()?;
+                let search = web.get("NSWebServicesProviderWebSearch")?.as_dictionary()?;
+                Some(search.get("NSDefaultDisplayName")?.as_string()?.to_owned())
+            }),
     };
     if let Some(name) = name {
         let engine = SearchEngine {
-            name,
+            // It writes `Yahoo!`.
+            name: name.trim_end_matches('!').to_owned(),
             url: String::new(),
             shortcuts: Vec::new(),
             built_in: true,
