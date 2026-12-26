@@ -115,6 +115,8 @@ if m:
         cols = [f"{c['agent']} {c['arm']}" for c in cells]
         say('    ' + 'figure'.ljust(26) + ''.join(x.ljust(29) + ' ' for x in cols))
         say('    ' + 'model asked / ran'.ljust(26) + ''.join(f"{c['model']} / {','.join(c['ran']) or 'n/a'}".ljust(29) + ' ' for c in cells))
+        if drill == 'longhaul':
+            say('    ' + 'script, per seed'.ljust(26) + ''.join(', '.join(f"s{s} {x}" for s, x in (c.get('script') or {}).items()).ljust(29) + ' ' for c in cells))
         for fig in sorted({k for c in cells for k in c['figures']}):
             row = []
             for c in cells:
@@ -148,6 +150,10 @@ if m:
         for c in cells:
             if c.get('time_note'):
                 say(f"    {c['agent']} {c['arm']}: {c['time_note']}")
+            if c.get('how'):
+                say(f"    {c['agent']} {c['arm']}: {c['how']}")
+            if c.get('missed'):
+                say(f"    not in the tokens: {c['agent']} {c['arm']}: {c['missed']}")
             for f in c.get('usd_floor', []):
                 say(f"    cost is 'at least': {c['agent']} {c['arm']}: {f}")
             for f in c['failed']:
