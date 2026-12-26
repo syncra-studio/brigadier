@@ -27,6 +27,7 @@ import { isEphemeralProfile, isProfilePartition, profilePartition } from "./prof
 import { keepSessionCookies } from "./sessionCookies";
 
 const guestPasskeyPath = path.join(__dirname, "guestPasskey.js");
+const cardBoxPath = path.join(__dirname, "cardBox.js");
 const guestPasswordsPath = path.join(__dirname, "guestPasswords.js");
 const guestFormsPath = path.join(__dirname, "guestForms.js");
 
@@ -83,6 +84,7 @@ export function installBrowserHost(origin: string): void {
       watchProfileCookies(created);
     }
     created.registerPreloadScript({ type: "frame", filePath: guestPasskeyPath });
+    created.registerPreloadScript({ type: "frame", filePath: cardBoxPath });
     created.registerPreloadScript({ type: "frame", filePath: guestPasswordsPath });
     created.registerPreloadScript({ type: "frame", filePath: guestFormsPath });
     watchNetwork(created);

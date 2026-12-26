@@ -213,7 +213,8 @@
     // A text field disguised as a password field.
     if ((getComputedStyle(element).webkitTextSecurity || "none") !== "none") return password();
     if (!field) return null;
-    if (/\bcc-(number|csc|exp|exp-month|exp-year)\b/.test(auto) ||
+    // `cardBox` (cardBox.ts) comes around this script, from the shell.
+    if (/\bcc-(number|csc|exp|exp-month|exp-year)\b/.test(auto) || cardBox.secret(element) ||
         /card.?number|\bcc.?num|\bcvc\b|\bcvv\b|\bcsc\b|security code|expiry|expiration/.test(hint)) return "card";
     if (/\bone-time-code\b/.test(auto) ||
         /\botp\b|one.?time|verification code|2fa|two.?factor|auth(entication)? code/.test(hint)) return "oneTimeCode";
@@ -291,8 +292,8 @@
 
   const isPassword = (element) => fieldKind(element) === "credentials";
   /** A box for a card's number or security code. */
-  const isCardSecret = (element) => fieldKind(element) === "card" &&
-    !/\bcc-exp|expiry|expiration/i.test(`${element.getAttribute("autocomplete") || ""} ${element.name} ${element.id} ${nameOf(element)}`);
+  const isCardSecret = (element) => fieldKind(element) === "card" && (cardBox.secret(element) ||
+    !/\bcc-exp|expiry|expiration/i.test(`${element.getAttribute("autocomplete") || ""} ${element.name} ${element.id} ${nameOf(element)}`));
   /** A password field the agent may not act in: all of them, but at Auto and Full (`allowPassword`). */
   const handsOff = (...elements) => !op.allowPassword && elements.some(isPassword);
   const HANDS_OFF = "That is a password field, and only the user fills those in, so nothing was done. Ask them to sign in in this tab, and go on when they say so.";

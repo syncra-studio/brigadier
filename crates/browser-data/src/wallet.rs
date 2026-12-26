@@ -104,7 +104,18 @@ pub fn read_cards(
     keys: impl Fn() -> Result<ChromiumKeys, Error>,
 ) -> Result<Readout<SavedCard>, Error> {
     match profile.family {
-        Family::Chromium => stores(&profile.dir, |conn| chromium_cards(conn, &keys)),
+        Family::Chromium => {
+            let mut out = stores(&profile.dir, |conn| chromium_cards(conn, &keys))?;
+            // One store's account can list a card the other has whole.
+            let account = stores(&profile.dir, account_cards)?;
+            for last in &account.items {
+                if last.is_empty() || !out.items.iter().any(|c| c.number.ends_with(last)) {
+                    out.left.add("server_only", 1);
+                }
+            }
+            out.left.merge(&account.left);
+            Ok(out)
+        }
         Family::Firefox if webkit::is(profile) => Err(Error::NotReadable("its cards")),
         Family::Firefox => firefox_cards(&profile.dir, &keys),
         Family::Safari => Err(Error::NotReadable("Safari's cards")),
@@ -296,19 +307,18 @@ fn chromium_cards(
         })?;
         out.left.merge(&left);
     }
-    // Cards kept with the account: this computer has only their last four digits.
+    Ok(out)
+}
+
+/// The last four digits of each card kept with the account, all this computer has of it.
+fn account_cards(conn: &Connection) -> Result<Readout<String>, Error> {
+    let mut out = Readout::default();
     if columns(conn, "masked_credit_cards")?.contains("last_four") {
-        let mut left = LeftOut::default();
-        let here = &out.items;
         let sql = "SELECT last_four FROM masked_credit_cards";
-        each_row(conn, sql, &mut left, |row, left| {
-            let last = text(row, 0)?;
-            if last.is_empty() || !here.iter().any(|card| card.number.ends_with(&last)) {
-                left.add("server_only", 1);
-            }
+        each_row(conn, sql, &mut out.left, |row, _| {
+            out.items.push(text(row, 0)?);
             Ok(())
         })?;
-        out.left.merge(&left);
     }
     Ok(out)
 }

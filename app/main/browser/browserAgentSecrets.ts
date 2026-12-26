@@ -10,6 +10,7 @@ import { nativeImage, type NativeImage, type WebContents, type WebFrameMain } fr
 
 import { assertGuestAlive } from "./appPage";
 import { shownUrl } from "./browserShownUrl";
+import { cardBox } from "./cardBox";
 import { pngOf } from "./png";
 
 /** The script beside this file's source (main is built with tsc, which has no `?raw`); scripts/package ships it. */
@@ -17,7 +18,7 @@ const agentScript = readFileSync(path.join(__dirname, "../../browser/browser_age
 
 /** The script's own world: the page can't reach its variables, or stand in for what it calls. */
 export const AGENT_WORLD = 1010;
-const scriptBody = agentScript.trim().replace(/;$/, "");
+const scriptBody = `((cardBox) => (${agentScript.trim().replace(/;$/, "")}))((${cardBox.toString()})())`;
 /** The agent's script, for what runs it elsewhere: the eval verb's answer and the picker's description. */
 export const agentScriptBody = scriptBody;
 const call = (op: object) => `(${scriptBody})(${JSON.stringify(op)}, ${shownUrl.toString()})`;
@@ -102,12 +103,12 @@ function keep(guest: number, values: readonly string[]): void {
 
 /** Lightweight subframe sweep of passwords and card numbers and codes: avoids re-parsing the full 53 KB agent script in every iframe. */
 const FRAME_SWEEP = `(() => {
-  const fields = [], values = [];
+  const fields = [], values = [], cardBox = (${cardBox.toString()})();
   const walk = (root) => {
     for (const el of root.querySelectorAll("input")) {
       const ac = el.getAttribute("autocomplete") || "";
       const sec = (getComputedStyle(el).webkitTextSecurity || "none") !== "none";
-      const card = /\\bcc-(number|csc)\\b|card.?num|\\bcc.?num|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security code/i.test([ac, el.name, el.id, el.getAttribute("aria-label"), el.placeholder].join(" "));
+      const card = cardBox.secret(el);
       if (el.type === "password" || /\\b(current|new)-password\\b/i.test(ac) || sec || card) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) fields.push({ x: r.x, y: r.y, width: r.width, height: r.height });

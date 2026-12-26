@@ -4,6 +4,10 @@
 // around it. A card goes in only where the frame and all it's in are secure: https or this Mac.
 import { ipcRenderer } from "electron";
 
+import type { CardBox } from "./cardBox";
+
+const { brigadierCardBox: cardBox } = globalThis as unknown as { brigadierCardBox: CardBox };
+
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type Values = Partial<Record<string, string>>;
 type Asked = { id: string; origin: string; values: Values };
@@ -23,12 +27,12 @@ const SAME: Values = { "country-name": "country", "tel-national": "tel" };
 /** What a box with no autocomplete name takes, by its own words; the first that fits. */
 const HINTS: [RegExp, string | null][] = [
   [/coupon|promo|voucher|gift|discount|search|user ?name|captcha|password|one ?time|otp/, null],
-  [/\bcv[cvn]2?\b|\bcsc\b|\bcid\b|security code|card (verification|code)/, "cc-csc"],
+  [cardBox.code, "cc-csc"],
   [/\b(exp\w*|card|cc) ?(date )?(month|mm|mo)\b/, "cc-exp-month"],
   [/\b(exp\w*|card|cc) ?(date )?(year|yy|yyyy|yr)\b/, "cc-exp-year"],
   [/\bexp(iry|iration|ires|date)?\b|\bmm ?\/ ?yy/, "cc-exp"],
   [/name on (the )?card|card ?holder|\b(cc|card) ?name|\bccname/, "cc-name"],
-  [/\b(credit |debit )?card ?(number|num|no)\b|\bcc ?(number|num|no)\b|\bpan\b/, "cc-number"],
+  [cardBox.number, "cc-number"],
   [/e-?mail/, "email"],
   [/phone|mobile|\btel\b/, "tel"],
   [/\bzip|post(al)? ?code|\bpostal\b/, "postal-code"],
@@ -56,8 +60,7 @@ function meaning(field: Field): { name: string | null; section: string } {
   const named = SAME[last] ?? last;
   if (NAMES.has(named)) return { name: named, section };
   if (last && !["on", "off", "nope", "new-password"].includes(last) && last !== section) return { name: null, section };
-  const own = [field.name, field.id, field.getAttribute("aria-label"), field.getAttribute("placeholder"), field.labels?.[0]?.textContent]
-    .join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[\s_\-[\].:*]+/g, " ").toLowerCase();
+  const own = cardBox.words(field);
   return { name: HINTS.find(([hint]) => hint.test(own))?.[1] ?? null, section };
 }
 
