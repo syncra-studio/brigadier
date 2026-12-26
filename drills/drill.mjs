@@ -225,7 +225,8 @@ function startDaemon(bin = BIN) {
     d.start_us = startOf(d)
     return daemons.push(d)
   }
-  const unit = `brigadier-drill-${cid('d')}.service`
+  // Its pid too: two drills started in one millisecond would ask for one name, and the second gets no daemon.
+  const unit = `brigadier-drill-${cid('d')}-${process.pid}.service`
   const set = Object.entries(env).filter(([k, v]) => !/[\x00-\x08\x0b-\x1f\x7f]/.test(k + v)).map(([k, v]) => `--setenv=${k}=${v}`)
   spawnSync('systemd-run', ['--user', '--quiet', '--collect', '--service-type=exec', `--unit=${unit}`, `--property=StandardError=append:${DATA}/daemon.log`, ...set, '--', `${bin}/brigadierd`])
   const pid = +systemctl('show', unit, '-p', 'MainPID', '--value') || 0
@@ -5788,11 +5789,12 @@ async function l2Drill() {
     const merge = (lead) => `git -C '${leads[lead].wt}' merge -q --no-edit "$(git branch --show-current)"`
     const commit = (f) => `echo ${f} > ${f}.txt && git add ${f}.txt && git commit -qm ${f}`
     const facts = (f) => `printf 'target=%s notes=%s env=%s link=%s amark=%s lkmark=%s abs=%s nmark=%s status=[%s]\\n' "$(test -d target/debug && echo y)" "$(test -e notes && echo y)" "$(cat .env.local 2>/dev/null)" "$(test -L link-inc && echo y)" "$(test -e node_modules/.a-mark && echo y)" "$(test -e node_modules/.lk-mark && echo y)" "$(test -L target/abs && echo y)" "$(test -e node_modules/.n-mark && echo y)" "$(git status --porcelain | tr '\\n' ' ')" > ${dir}/${f}.facts`
+    // mkdir first: a disk with no clones (ext4) starts a worktree without node_modules.
     const scripts = {
-      a: `${cargo} build -q && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
+      a: `${cargo} build -q && mkdir -p node_modules && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
       b: `${facts('b')} && echo 2 > v.txt && ${cargo} build -q && test "$(./target/debug/r)" = 2 && git add v.txt && git commit -qm b && ${merge('u1')}`,
       h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p notes && echo old > notes/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; flags) git update-index --assume-unchanged a.txt;; esac`,
-      lk: `${cargo} build -q && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
+      lk: `${cargo} build -q && mkdir -p node_modules && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
       n: `mkdir -p node_modules && touch node_modules/.n-mark && printf '{"name":"n2"}' > package.json && git add . && git commit -qm n && ${merge('u2')}`,
       // The lead by name, not its folder: a folder path with a space would split as an argument.
       y: `${facts('y$1')} && ${commit('y$1')} && case "$2" in u1) ${merge('u1')};; u2) ${merge('u2')};; *) exit 3;; esac`,
