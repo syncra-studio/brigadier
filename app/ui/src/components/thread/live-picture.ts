@@ -10,7 +10,7 @@ import { drawable } from "./image";
 
 /*
  * The small pictures the live work card shows: the agent's page or its app's window, taken again and again while the
- * card is up. The last one is kept with the session, for the row the card folds to.
+ * card is up. The last one is kept with the session, for a card still up once the app is back.
  */
 
 /** The most a kept one takes: 64 KB, as its base64 [images.rs]. */
@@ -47,13 +47,13 @@ async function take(of: Of): Promise<string | null> {
   return typeof picture === "string" ? `data:image/png;base64,${picture}` : null;
 }
 
-/** Card `id`'s last picture in session `owner`, taking a new one of `of` every two seconds; without it, none are taken. Null when it has none, undefined till that's known. */
-export function usePicture(owner: string, id: string, of: Of | null): string | null | undefined {
+/** Card `id`'s last picture in session `owner`, taking a new one of `of` every two seconds; without it, none are taken. Null when it has none, undefined till that's known. `live`: whether the card is up; its line, once done, shows none. */
+export function usePicture(owner: string, id: string, of: Of | null, live: boolean): string | null | undefined {
   const [, drawn] = useState(0);
   const [kept, setKept] = useState<string | null | undefined>(() => (none.has(id) ? null : undefined));
   const what = of && JSON.stringify(of);
   useEffect(() => {
-    if (last.has(id)) return;
+    if (!live || last.has(id)) return;
     let on = true;
     const url = urlOf(owner, id);
     void drawable(url).then((size) => {
@@ -61,7 +61,7 @@ export function usePicture(owner: string, id: string, of: Of | null): string | n
       if (on) setKept(size && url);
     });
     return () => void (on = false);
-  }, [owner, id]);
+  }, [owner, id, live]);
   useEffect(() => {
     if (!what) return;
     let on = true;

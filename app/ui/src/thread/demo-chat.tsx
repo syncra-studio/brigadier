@@ -196,10 +196,10 @@ export const screens: Group = {
   id: "screen",
   name: "Work on screen",
   entries: [
-    screen("In an app, with a picture", "While an agent uses an app. Once finished it’s a small card with its last picture. “Finished” works for two seconds first, to have one.", "computer", true),
-    screen("In an app, no picture", "The same, when no picture of the window could be taken. Once finished it’s one line.", "computer"),
-    screen("In the browser", "While an agent uses a page. Finished with no picture, it’s one line.", "browser"),
-    screen("On a simulator", "While an agent uses a phone or tablet drawn on this computer. It has no picture, so it ends as one line.", "sim"),
+    screen("In an app, with a picture", "While an agent uses an app. Once finished it’s one line.", "computer", true),
+    screen("In an app, no picture", "The same, when no picture of the window could be taken.", "computer"),
+    screen("In the browser", "While an agent uses a page. Once finished it’s one line.", "browser"),
+    screen("On a simulator", "While an agent uses a phone or tablet drawn on this computer. Once finished it’s one line.", "sim"),
     rows("The page is yours for a moment", "When the agent hands you its tab, to sign in or pass a check. Ends when you hand it back.", {
       waiting: ["Waiting", handoff("waiting")],
       back: ["Handed back", handoff("handed_back", "Signed in as Sam")],
