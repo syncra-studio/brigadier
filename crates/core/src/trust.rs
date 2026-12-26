@@ -348,8 +348,7 @@ pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
     }
     match failed.first() {
         Some(f)
-            if trust.untrusted.is_some()
-                && !project.is_some_and(|p| p.trusted == Some(true)) =>
+            if trust.untrusted.is_some() && !project.is_some_and(|p| p.trusted == Some(true)) =>
         {
             let why = f["error"].as_str().unwrap_or_default();
             Err(format!(

@@ -112,7 +112,12 @@ pub fn cli_version_in(data: Option<&Path>, a: &dyn adapters::Adapter) -> String 
         .unwrap_or_default();
     let key = exe.display().to_string();
     let mem_key = (key.clone(), mtime.clone());
-    if let Some(v) = CLI_VER.get_or_init(Default::default).lock().unwrap().get(&mem_key) {
+    if let Some(v) = CLI_VER
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .get(&mem_key)
+    {
         return v.clone();
     }
     let cache = data.map(|d| d.join("versions.json")).unwrap_or_default();

@@ -267,7 +267,10 @@ pub fn create(
         ..Default::default()
     };
     write(&spec.dir, &owned)?;
-    let made = make(spec, project, path, repo, &branch, picks, &mut owned, names_lock).and_then(|()| {
+    let made = make(
+        spec, project, path, repo, &branch, picks, &mut owned, names_lock,
+    )
+    .and_then(|()| {
         owned.failed = false;
         write(&spec.dir, &owned)
     });

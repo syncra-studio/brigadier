@@ -3,7 +3,7 @@
 
 use super::github::{Covered, covered};
 use super::yaml::children;
-use super::{Gh, Kind, Repo, find_cli, reads, token};
+use super::{Gh, Kind, Repo, find_cli, reads, sources::github_pick_host, token};
 use crate::Spec;
 use crate::adapters;
 use crate::git::{self, Target, push};
@@ -434,7 +434,7 @@ fn session_env(data: &Path, spec: &Spec) -> Result<Option<(String, String)>, Str
         pick = picked(&project)?;
     }
     let (raw_pick, from) = pick.unzip();
-    let pick_host = raw_pick.as_deref().and_then(super::sources::github_pick_host);
+    let pick_host = raw_pick.as_deref().and_then(github_pick_host);
     // A folder chat's is for all its project's repositories, whichever it claimed.
     let folder = project.filter(|p| p.kind == crate::folder::KIND);
     if folder.is_none() && raw_pick.is_none() && super::single_default_login(&GH) {
