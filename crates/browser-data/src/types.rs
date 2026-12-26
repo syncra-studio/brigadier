@@ -254,11 +254,12 @@ pub struct Passwords {
 }
 
 /// Browsing data parsed from a Safari `Export Browsing Data to File…` ZIP archive.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SafariArchive {
     pub history: Readout<HistoryEntry>,
     pub bookmarks: Readout<Bookmark>,
     pub logins: Readout<SavedLogin>,
+    pub cards: Readout<crate::SavedCard>,
 }
 
 /// A cookie as a browser stored it, in the shape WebKit needs to set it again.

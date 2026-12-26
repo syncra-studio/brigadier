@@ -103,7 +103,7 @@ export async function look(guest: WebContents, call: LookCall): Promise<unknown>
   if (call.call === "events") return sweptAndScrubbed(guest, () => activityOf(guest.id, call.since, call.kinds, call.types));
   if (call.call === "request") return sweptAndScrubbed(guest, () => requestOf(guest, call.id));
   // A picture has password fields painted out; a PDF has nothing to paint on.
-  if (await passwordShows(guest)) return { error: "A password field on this page is filled, or a frame in it can't be checked for one, so it isn't saved as a PDF. `screenshot --full` hides those fields." };
+  if (await passwordShows(guest)) return { error: "A password or card field on this page is filled, or a frame in it can't be checked for one, so it isn't saved as a PDF. `screenshot --full` hides those fields." };
   const pdf = await guest.printToPDF({ printBackground: true });
   if (pdf.length > PDF_MOST) return { error: `This page's PDF is ${Math.round(pdf.length / 1_000_000)} MB, more than the ${PDF_MOST / 1_000_000} MB a call gives.` };
   return { pdf: pdf.toString("base64"), url: guest.getURL() };

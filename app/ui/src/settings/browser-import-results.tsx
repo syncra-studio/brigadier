@@ -19,7 +19,7 @@ import { Primary } from "./vault-modals";
 const KIND_ORDER = Object.keys(KINDS) as ImportKind[];
 
 /** Left behind with nothing lost, so the kind still reads as whole. */
-const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account", "private", "asks", "temporary", "embedded", "inactive"]);
+const HARMLESS = new Set(["expired", "partitioned", "duplicate", "hidden", "deleted", "never_saved", "no_password", "browser_account", "private", "asks", "temporary", "embedded", "empty", "inactive"]);
 const harmless = (kind: ImportKind, why: string) => HARMLESS.has(why) || (why === "not_web" && kind !== "passwords");
 /** A whole kind's failure that trying again can't change. */
 const FINAL = new Set(["no_keychain_key", "key_off_limits", "locked_to_browser", "no_keyring", "sign_ins_kept", "needs_primary_password", "unsupported", "walled"]);
@@ -86,6 +86,10 @@ function leftLine(kind: ImportKind, why: string | null, count: number, browser: 
       return `${counted(count, "site", "sites")} you told ${browser} never to save a password for. Nothing to do.`;
     case "no_password":
       return `${counted(count, "entry", "entries")} had no password in it. Nothing to do.`;
+    case "empty":
+      return `${some} had nothing in it but a country. Nothing to do.`;
+    case "server_only":
+      return `${some} kept in full only with your online account, not on this computer. Add it in Settings › Brigadier Vault.`;
     case "no_site":
       return `${some} had no website with it. ${todo(browser)}`;
     case "kept_yours":

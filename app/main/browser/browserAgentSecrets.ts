@@ -10,6 +10,7 @@ import { nativeImage, type NativeImage, type WebContents, type WebFrameMain } fr
 
 import { assertGuestAlive } from "./appPage";
 import { shownUrl } from "./browserShownUrl";
+import { cardBox } from "./cardBox";
 import { pngOf } from "./png";
 
 /** The script beside this file's source (main is built with tsc, which has no `?raw`); scripts/package ships it. */
@@ -17,7 +18,7 @@ const agentScript = readFileSync(path.join(__dirname, "../../browser/browser_age
 
 /** The script's own world: the page can't reach its variables, or stand in for what it calls. */
 export const AGENT_WORLD = 1010;
-const scriptBody = agentScript.trim().replace(/;$/, "");
+const scriptBody = `((cardBox) => (${agentScript.trim().replace(/;$/, "")}))((${cardBox.toString()})())`;
 /** The agent's script, for what runs it elsewhere: the eval verb's answer and the picker's description. */
 export const agentScriptBody = scriptBody;
 const call = (op: object) => `(${scriptBody})(${JSON.stringify(op)}, ${shownUrl.toString()})`;
@@ -100,14 +101,15 @@ function keep(guest: number, values: readonly string[]): void {
   }
 }
 
-/** Lightweight subframe password sweep: avoids re-parsing the full 53 KB agent script in every iframe. */
+/** Lightweight subframe sweep of passwords and card numbers and codes: avoids re-parsing the full 53 KB agent script in every iframe. */
 const FRAME_SWEEP = `(() => {
-  const fields = [], values = [];
+  const fields = [], values = [], cardBox = (${cardBox.toString()})();
   const walk = (root) => {
     for (const el of root.querySelectorAll("input")) {
       const ac = el.getAttribute("autocomplete") || "";
       const sec = (getComputedStyle(el).webkitTextSecurity || "none") !== "none";
-      if (el.type === "password" || /\\b(current|new)-password\\b/i.test(ac) || sec) {
+      const card = cardBox.secret(el);
+      if (el.type === "password" || /\\b(current|new)-password\\b/i.test(ac) || sec || card) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) fields.push({ x: r.x, y: r.y, width: r.width, height: r.height });
         if (el.value) values.push(el.value);
@@ -135,7 +137,7 @@ const originOf = (url: string, fallback: string) => {
   }
 };
 
-/** The page's password fields and every frame's, with what they hold kept. Rejects if the page itself can't be looked at. */
+/** The page's password and card fields and every frame's, with what they hold kept. Rejects if the page itself can't be looked at. */
 async function sweep(guest: WebContents): Promise<Viewport & { rects: Rect[]; x: number; y: number; filled: boolean }> {
   const main = await runScript(guest, { kind: "sweep" }) as Sweep;
   keep(guest.id, main.values);
@@ -198,7 +200,8 @@ export function forgetSecrets(guest: number): void {
 
 function scrubText(text: string, values: readonly string[]): string {
   let clean = text;
-  for (const value of values) clean = clean.split(value).join(HIDDEN);
+  // A card's code is three or four digits: only where it stands alone, or it would eat a ref or a year in passing.
+  for (const value of values) clean = /^\d{3,4}$/.test(value) ? clean.replace(new RegExp(`(?<!\\w)${value}(?!\\w)`, "g"), HIDDEN) : clean.split(value).join(HIDDEN);
   return clean;
 }
 

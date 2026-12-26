@@ -198,6 +198,12 @@ fn listed(source: Source, saved: &Saved) -> Value {
                 "hasBookmarks": profile.has_bookmarks,
                 // Safari gives its passwords to no other app, only to its export file.
                 "hasPasswords": profile.has_passwords && profile.family != Family::Safari,
+                // One file holds both, and whether it has either isn't known before it's read.
+                "hasWallet": match profile.family {
+                    Family::Chromium => profile.dir.join("Web Data").exists(),
+                    Family::Firefox => profile.dir.join("autofill-profiles.json").exists(),
+                    Family::Safari => false,
+                },
             }));
         }
     }
@@ -353,6 +359,7 @@ pub(super) fn run(data: &Path, profile: &str, args: &[String]) -> io::Result<Val
             !has("--no-history"),
             !has("--no-bookmarks"),
             !has("--no-passwords"),
+            !has("--no-cards"),
         ),
         "passwords-file" => passwords_file(
             data,

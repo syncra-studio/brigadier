@@ -36,8 +36,8 @@ fn count(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<u32> {
 }
 
 /// What the device's and the account's store hold together. One that fails while the other reads
-/// gives the second value, why; a missing one just adds nothing.
-fn both<T: Default>(
+/// gives the second value, why; a missing one just adds nothing. No key fails both: it opens either.
+pub(crate) fn both<T: Default>(
     device: Result<T, Error>,
     account: Result<T, Error>,
     join: impl FnOnce(&mut T, T),
@@ -47,6 +47,7 @@ fn both<T: Default>(
             join(&mut all, more);
             Ok((all, None))
         }
+        (Err(err @ Error::Secret(_)), _) | (_, Err(err @ Error::Secret(_))) => Err(err),
         (Ok(only), Err(Error::NotFound(_))) | (Err(Error::NotFound(_)), Ok(only)) => {
             Ok((only, None))
         }

@@ -78,7 +78,8 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
   ask-secret \"<prompt>\" [--kind login|secret|card] [--origin URL] [--label NAME]
                                opens a secure form for the user; saved privately to Keychain and returns an id
   fill [ref] --credential ID [--field password|username|both] [--submit]
-                               fills a saved credential privately by reference; the secret never enters chat
+                               fills a saved credential privately by reference; the secret never enters chat.
+                               An address or card fills the page's own form for one, and takes no ref or --field
   subprofile create [name] | list | remove ID
                                creates an isolated temporary cookie jar (use with `open --new --subprofile ID`)
   resize <device | WxH | reset>
