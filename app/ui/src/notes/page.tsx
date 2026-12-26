@@ -2,18 +2,20 @@ import { useEffect, useMemo, useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
+import { Input } from "../components/input";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { ListColumn, ListHead, ListRow, ToList, TwoUp, useGone } from "../components/two-up";
 import { useDaemonStatus } from "../daemon";
 import { ArrowLeft } from "../icons";
 import { runNote } from "../note/run";
+import { copyNote, downloadNote, NoteFileItems } from "../note/top-bar";
 import { useProjects } from "../projects/projects";
 import { failure } from "../session/composer";
 import { newId } from "../session/store";
-import { NoteTab } from "../shell/note-tab";
+import { NoteTab, setNoteTitle } from "../shell/note-tab";
 import { HOME } from "../shell/tab-store";
-import { findNotePin, usePins } from "../sidebar/pins";
+import { findNotePin, toggleNotePin, usePins } from "../sidebar/pins";
 import { headOf, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { type NoteRow, removeNote, useNotes } from "./nav";
 import { newNoteProject, notesPlace, openNote, pickNote, setStartProject } from "./route";
@@ -30,6 +32,7 @@ export function NotesPage({ owner, active = true }: { owner: string; active?: bo
   const { item, turn } = notesPlace.use();
   const pins = usePins();
   const [gone, setGone] = useGone();
+  const [renaming, setRenaming] = useState<string | null>(null);
   const note = rows?.find((each) => each.id === item);
   const show = (row: NoteRow | undefined, turn: "list" | "item") => {
     if (row) setStartProject(row.id, row.project);
@@ -42,21 +45,70 @@ export function NotesPage({ owner, active = true }: { owner: string; active?: bo
   }, [first?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const toList = () => notesPlace.set({ item, turn: "list" });
   const fresh = () => (setQuery(""), pickNote(newNoteProject(), newId()));
-  const remove = () => {
-    if (!note) return show(rows?.[0], "list");
-    const at = rows!.indexOf(note);
-    const undo = removeNote(note, Boolean(findNotePin(pins, note.project, note.id)));
-    show(rows![at + 1] ?? rows![at - 1], "list");
-    setGone({ words: `${note.title || UNTITLED_NOTE} deleted.`, undo: () => (undo(), setGone(null), pickNote(note.project, note.id)) });
+  const remove = (row = note) => {
+    if (!row) return show(rows?.[0], "list");
+    const at = rows?.findIndex((each) => each.id === row.id) ?? -1;
+    const undo = removeNote(row, Boolean(findNotePin(pins, row.project, row.id)));
+    // Another's row deleted from its menu leaves the open one open.
+    if (row.id === item) show(rows?.[at + 1] ?? rows?.[at - 1], "list");
+    setGone({ words: `${row.title || UNTITLED_NOTE} deleted.`, undo: () => (undo(), setGone(null), pickNote(row.project, row.id)) });
   };
-  const pin = (row: NoteRow) => void runNote(HOME, row.project || null, ["pin", row.id, row.pinned ? "off" : "on"], NotesPage).then((reply) => reply.ok || showToast(failure(reply), { tone: "error" }));
+  const run = (row: NoteRow, args: string[]) => runNote(HOME, row.project || null, args, NotesPage).then((reply) => (reply.ok || showToast(failure(reply), { tone: "error" }), reply));
+  const pin = (row: NoteRow) => void run(row, ["pin", row.id, row.pinned ? "off" : "on"]);
+  const whole = (row: NoteRow, then: (content: Parameters<typeof copyNote>[0]) => void) => void run(row, ["read", row.id]).then((reply) => reply.ok && then({ ...splitHead(reply.head), body: reply.body }));
+  const rename = (row: NoteRow, name: string) => {
+    setRenaming(null);
+    if (name.trim() !== row.name) void run(row, ["rename", row.id, name.trim()]).then((reply) => reply.ok && setNoteTitle(row.id, reply.title));
+  };
+  const line = (row: NoteRow) => {
+    const { emoji } = splitHead(row.head);
+    const title = row.title || UNTITLED_NOTE;
+    if (renaming === row.id)
+      return (
+        <div key={row.id} className="px-2">
+          <Input
+            aria-label="Note name"
+            autoFocus
+            defaultValue={row.name}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={(event) => rename(row, event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Escape") (event.preventDefault(), setRenaming(null));
+            }}
+          />
+        </div>
+      );
+    return (
+      <ListRow
+        key={row.id}
+        name={headOf({ emoji, title })}
+        line={row.preview}
+        on={row.id === item}
+        onOpen={() => pickNote(row.project, row.id)}
+        menu={
+          <NoteFileItems
+            item="note-menu-item"
+            pinned={row.pinned}
+            sidebarPinned={Boolean(findNotePin(pins, row.project, row.id))}
+            project={row.project}
+            onRename={() => requestAnimationFrame(() => setRenaming(row.id))}
+            onPin={() => pin(row)}
+            onSidebarPin={() => toggleNotePin(row.project, row.id, title, emoji)}
+            onMove={(to) => void run(row, ["move", row.id, to])}
+            onCopy={() => whole(row, (content) => void copyNote(content).then((said) => showToast(said)))}
+            onDownload={() => whole(row, (content) => downloadNote(content, title))}
+            onDelete={() => remove(row)}
+          />
+        }
+      />
+    );
+  };
   const group = (head: string, list: NoteRow[] = []) =>
     list.length > 0 && (
       <>
         <ListHead>{head}</ListHead>
-        {list.map((each) => (
-          <ListRow key={each.id} name={headOf({ emoji: splitHead(each.head).emoji, title: each.title || UNTITLED_NOTE })} line={each.preview} on={each.id === item} onOpen={() => pickNote(each.project, each.id)} />
-        ))}
+        {list.map(line)}
       </>
     );
   return (
@@ -110,7 +162,7 @@ export function NotesPage({ owner, active = true }: { owner: string; active?: bo
             onPin: note && (() => pin(note)),
             onBeside: note && (() => openNote({ project: note.project, note: note.id })),
             onOpen: (id) => pickNote(note?.project ?? newNoteProject(), id),
-            onDelete: remove,
+            onDelete: () => remove(),
           }}
         />
       ) : (
