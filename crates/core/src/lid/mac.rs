@@ -4,6 +4,11 @@
 
 use super::{Battery, dry_run, marker};
 use brigadier_frames::log::now_ms;
+use core_foundation::array::{CFArray, CFArrayRef};
+use core_foundation::base::{CFType, CFTypeRef, TCFType};
+use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+use core_foundation::number::CFNumber;
+use core_foundation::string::{CFString, CFStringRef};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -160,17 +165,41 @@ pub fn follow(_data: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// From `pmset -g batt`; none on a Mac with no battery.
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOPSCopyPowerSourcesInfo() -> CFTypeRef;
+    fn IOPSCopyPowerSourcesList(info: CFTypeRef) -> CFArrayRef;
+    fn IOPSGetPowerSourceDescription(info: CFTypeRef, source: CFTypeRef) -> CFDictionaryRef;
+    fn IOPSGetProvidingPowerSourceType(info: CFTypeRef) -> CFStringRef;
+}
+
+/// What `pmset -g batt` reads, with no process: the first battery or UPS that tells its charge; none
+/// on a Mac with neither.
 pub fn battery() -> Option<Battery> {
-    let out = Command::new(PMSET).args(["-g", "batt"]).output().ok()?;
-    let report = String::from_utf8_lossy(&out.stdout);
-    let percent = report
-        .split_whitespace()
-        .find_map(|w| w.strip_suffix("%;")?.parse().ok())?;
-    Some(Battery {
-        percent,
-        used: report.contains("'Battery Power'"),
-    })
+    // The two copies are ours, released as they drop; what is only got is retained while read.
+    unsafe {
+        let info = IOPSCopyPowerSourcesInfo();
+        let info = (!info.is_null()).then(|| CFType::wrap_under_create_rule(info))?;
+        let list = IOPSCopyPowerSourcesList(info.as_CFTypeRef());
+        let list: CFArray = (!list.is_null()).then(|| CFArray::wrap_under_create_rule(list))?;
+        let from = IOPSGetProvidingPowerSourceType(info.as_CFTypeRef());
+        let from = (!from.is_null()).then(|| CFString::wrap_under_get_rule(from))?;
+        let percent = list.iter().find_map(|source| {
+            let about = IOPSGetPowerSourceDescription(info.as_CFTypeRef(), *source);
+            let about: CFDictionary<CFString, CFType> =
+                (!about.is_null()).then(|| CFDictionary::wrap_under_get_rule(about))?;
+            let read = |key| {
+                let key = CFString::from_static_string(key);
+                about.find(&key)?.downcast::<CFNumber>()?.to_i64()
+            };
+            let charge = read("Current Capacity")? * 100;
+            u32::try_from(charge.checked_div(read("Max Capacity")?)?).ok()
+        })?;
+        Some(Battery {
+            percent,
+            used: from == "Battery Power",
+        })
+    }
 }
 
 /// A process of its own that restores sleep once the daemon is gone, unless a newer daemon took
