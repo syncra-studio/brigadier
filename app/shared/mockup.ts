@@ -110,7 +110,8 @@ export type BoardFrame = {
   y: number;
   w: number;
   h: number;
-  /** A direction is `drawing` till its round ends, also once it can be seen (`good`): `ready` can be built. */
+  /** A direction is `drawing` till its round ends, also once it can be seen (`good`): `ready` can be built.
+   *  `failed` or `stopped`: its round ended so before it could be seen, and it has nothing to show. */
   state: "drawing" | "ready" | "failed" | "stopped";
   level: BoardLevel;
   /** The section being drawn now, then how many are drawn of how many planned. */

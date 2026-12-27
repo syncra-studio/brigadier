@@ -10,6 +10,7 @@ mod comments;
 mod designers;
 mod detect;
 mod gate;
+mod go_on;
 mod lines;
 mod old;
 mod pack;
