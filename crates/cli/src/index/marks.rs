@@ -168,8 +168,27 @@ pub(super) fn asleep(m: &Marks, f: &Fold, live: &Live, worker: &Value) -> bool {
         && worker["reviewing"] != true
 }
 
-/// shortcut: what neither a file of the data folder nor a wake tells, such as a linked account's
-/// folder unplugged, waits this long in a session asleep; stamp it in `Seen::quiet` if it matters.
+/// Files under `<data>` that an asleep session's row reads, stamped by time and length so writes
+/// elsewhere in `<data>` (such as `process-marks`) do not force a whole pass over every asleep row.
+/// `projects.json` is tracked separately by `ProjectsCache::refresh`.
+const QUIET_FILES: [&str; 6] = [
+    "accounts.json",
+    "usage.json",
+    "schedules.json",
+    "routing.json",
+    "benchmarks.json",
+    "mods/mockups/state.json",
+];
+/// Folders under `<data>` whose entries an asleep session's row reads (`accounts/<id>`,
+/// `agents/<backend>.json`). All writes there create, rename, or remove entries.
+const QUIET_DIRS: [&str; 2] = ["accounts", "agents"];
+type QuietStamp = (
+    [FileStamp; QUIET_FILES.len()],
+    [Option<SystemTime>; QUIET_DIRS.len()],
+);
+
+/// shortcut: safety net for what no stamped file under `<data>` tells (such as a linked account's
+/// external folder unplugged or the idle-rebirth clock); every asleep row is re-checked this often.
 const WHOLE: Duration = Duration::from_secs(60);
 
 /// What the passes saw last, so the next does no more than what changed asks for.
@@ -178,18 +197,21 @@ pub(super) struct Seen {
     /// The session folders' names, listed again when one comes or goes.
     at: Option<SystemTime>,
     names: Vec<String>,
-    /// Something moved since the last whole pass began.
+    /// Something outside one session's own files moved since the last whole pass began.
     pub(super) moved: bool,
-    /// When that pass was, and the data folder's and the accounts' times then.
-    whole: Option<(Instant, [Option<SystemTime>; 2])>,
+    /// When that pass was, and the stamps of `QUIET_FILES` and `QUIET_DIRS` then.
+    whole: Option<(Instant, QuietStamp)>,
 }
 
 impl Seen {
-    /// Whether this full pass may keep the rows of the sessions asleep: nothing moved since the
-    /// last whole one, no file every row reads did, and `WHOLE` isn't over. If not, it's a whole one.
+    /// Whether this full pass may keep the rows of the sessions asleep: nothing global moved since
+    /// the last whole one, none of `QUIET_FILES` or `QUIET_DIRS` changed, and `WHOLE` isn't over.
+    /// If not, it's a whole one.
     pub(super) fn quiet(&mut self, data: &Path) -> bool {
-        // Its settings, accounts, usage and schedules are each renamed into place there.
-        let now = [time(data), time(&data.join("accounts"))];
+        let now = (
+            QUIET_FILES.map(|p| file_stamp(&data.join(p))),
+            QUIET_DIRS.map(|p| time(&data.join(p))),
+        );
         let quiet =
             !self.moved && (self.whole).is_some_and(|(at, was)| at.elapsed() < WHOLE && was == now);
         if !quiet {

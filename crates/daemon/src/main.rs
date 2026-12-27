@@ -447,12 +447,7 @@ fn main() -> io::Result<()> {
         awake.set(on || remote::awake(&data));
         remote.pass(&data, &index.rows);
         lid.set(&data, on && brigadier_core::lid::wanted(&data));
-        let was = changed;
         changed = brigadier::queue::wake::changed(changed, TICK);
-        // Woken for what may be in no file.
-        if was != changed {
-            index.touch(&[]);
-        }
     }
     brigadier_core::agent::budget::stop_daemon();
     lid.shutdown(&data);
