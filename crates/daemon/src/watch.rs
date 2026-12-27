@@ -33,18 +33,21 @@ pub(super) fn made(data: &Path, id: &str, req: &Value, page: &mut Value) {
     }
 }
 
-/// Leaves a frame's streaming rows only the words after those already `sent`: `textFrom` is how many
+/// Leaves a frame's growing rows only the words after those already `sent`: `textFrom` is how many
 /// UTF-16 units came before them, as JavaScript counts. Text rewritten, not only grown, goes whole.
-fn pieces(frame: &mut Value, sent: &mut HashMap<String, String>) {
+/// One reply and one thought are written at a time, so the last of each kind is held; not by
+/// `streaming`, which a worker's row ends on screen while the reply's words still come.
+fn pieces(frame: &mut Value, sent: &mut HashMap<String, (String, String)>) {
     for row in frame["items"].as_array_mut().into_iter().flatten() {
+        let kind = row["kind"].as_str().unwrap_or("");
         let (Some(id), Some(text)) = (row["id"].as_str(), row["text"].as_str()) else {
             continue;
         };
-        let was = sent.remove(id).filter(|was| !was.is_empty());
-        if row["streaming"] == true {
-            sent.insert(id.into(), text.into());
+        if kind != "reasoning" && (kind != "message" || row["role"] == "user") {
+            continue;
         }
-        if let Some(was) = was
+        let was = sent.insert(kind.into(), (id.into(), text.into()));
+        if let Some((_, was)) = was.filter(|(held, was)| held == id && !was.is_empty())
             && let Some(new) = text.strip_prefix(&was).map(String::from)
         {
             row["text"] = new.into();
