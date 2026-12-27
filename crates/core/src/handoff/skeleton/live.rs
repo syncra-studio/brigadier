@@ -98,7 +98,7 @@ fn delta(spec: &Spec, p: &Past, was: Option<&str>, max: usize) -> String {
 
 /// Each slot within its fair share of `max`: one that needs less gives the rest to the others, so
 /// no long slot cuts off those after it.
-fn shares(slots: &[String], max: usize) -> String {
+pub(super) fn shares(slots: &[String], max: usize) -> String {
     let mut caps: Vec<usize> = slots.iter().map(String::len).collect();
     let (mut left, mut open): (usize, Vec<usize>) = (max, (0..slots.len()).collect());
     while !open.is_empty() {
@@ -166,22 +166,16 @@ pub(super) fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usiz
         tail += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
     }
     tail += &pointers::section(&spec.id, p, note::CONVERSATIONS);
-    let step = match ctx.why {
-        "" => String::new(),
-        why => {
-            let s = super::super::step::next(
-                &spec.id,
-                p,
-                why,
-                ctx.last,
-                &branch,
-                ctx.pending,
-                ctx.ahead,
-            );
-            format!("{s}\n")
-        }
-    };
-    tail += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
+    let step = super::super::step::next(
+        &spec.id,
+        p,
+        ctx.why,
+        ctx.last,
+        &branch,
+        ctx.pending,
+        ctx.ahead,
+    );
+    tail += &format!("\n## Next\n{}{step}\n", state::next(spec, f, p));
     tail += &format!("(Snapshot as of {}.)\n", records::when(p.end));
     // Core live state (newest words, background jobs, open cards, current agent/model) stays
     // reserved alongside `tail` instead of being dropped when workers or commits fill the cap.
