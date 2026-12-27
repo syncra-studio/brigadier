@@ -38,17 +38,25 @@ It is free and open source, for Mac, Windows and Linux, with a free native app f
 
 ## Your plan goes further
 
-In long coding sessions, Brigadier cost **27% to 69% less** at list price than the same tools without it, and used **66% to 77% fewer tokens**. It answered all **168 memory questions** right and made nothing up.
+In long chats, Brigadier cost **21% to 52% less** at list price than the plain CLI, the same agent without it, and used **65% to 76% fewer tokens**. It also worked **5% to 50% longer**. Every app answered all 168 memory questions right.
 
-That is one 180-turn run per model, against each unmodified CLI as it ships. Every prompt, transcript and score is saved and can be run again: see the [full report](https://brigadier.sh/benchmarks) and the [method](BENCHMARKS.md).
+We gave the same 180-message chat to Brigadier, the plain CLI and two rival apps, once per model, at high effort. Each cell is Brigadier / plain CLI:
 
-| Model | Working time (Brigadier vs plain) | List-price cost | Tokens | Memory questions right | Made up |
-| --- | --- | --- | --- | --- | --- |
-| **Claude Code** (`claude-opus-5-5`) | **31.1 min** vs 34.8 min (**10% faster**) | **$20.20** vs $27.88 (**28% lower**) | **29.9M** vs 87.8M (**66% fewer**) | **56/56** vs 56/56 | **0** vs 0 |
-| **Codex** (`gpt-6.2-sol`) | **32.5 min** vs 44.2 min* | **$6.01** vs at least $19.21 (**69% lower**) | **29.2M** vs 103.4M (**72% fewer**) | **56/56** vs 54/56 | **0** vs 2 |
-| **Antigravity** (`gemini-4-neon`) | **88.2 min** vs 93.8 min (**6% faster**) | **$33.44** vs $45.66 (**27% lower**) | **25.6M** vs 113.4M (**77% fewer**) | **56/56** vs 56/56 | **0** vs 0 |
+| Model | Cost at list price | Tokens | Working time, minutes | Work steps right, of 180 |
+| --- | --- | --- | --- | --- |
+| **Claude Code** (`claude-opus-5-6`) | **$27.91** / $35.48 | **31.4M** / 90.1M | **32.5** / 30.7 | **176** / 178 |
+| **Codex** (`gpt-6.2-sol`) | **$6.13** / $12.65 | **28.5M** / 107.9M | **34.4** / 22.9 | **179** / 123 |
+| **Antigravity** (`gemini-4-neon`) | **$32.30** / $41.56 | **28.2M** / 119.2M | **137.9** / 131.5 | **180** / 180 |
 
-*Plain Codex restarts a fresh `codex exec` process for each message and omits cache-write counts (making its cost a floor); Claude Code and Antigravity run one continuous CLI process timed on identical working time. Every figure comes straight from the saved run files, and nothing is typed by hand.*
+What to know about these figures:
+
+- Each is one run, so a small gap can be chance.
+- Both rival apps cost more and used more tokens than Brigadier on every model. Both finished sooner on Codex, and one did on Claude Code.
+- OpenAI's API charges more for a request over 272,000 tokens. At that price Codex would cost $6.13 in Brigadier and $19.48 in the plain CLI. It doesn't apply to a subscription.
+- Other work ran on the machine during Brigadier's chats, which may have made it slower.
+- A right answer with extra words counts as right, by the same rule for every app.
+
+We also timed the apps themselves on Windows, five times each. Both rival apps were ahead of Brigadier at sending a chat's first message, at opening a long chat and in idle processor use with a chat open. One was ahead at sending the next message too. The [full report](https://brigadier.sh/benchmarks) names them and has every figure, and the [method](BENCHMARKS.md) says how to run it again.
 
 ## What you get
 
