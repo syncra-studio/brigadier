@@ -303,15 +303,15 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
 ## Mockups
 
-See it before it's built. Ask for mockups, or type `/mockup`, and the agent draws live designs right in the chat,
-from your app's own components where it has them. They are real pages: click, type and scroll in them.
+See it before it's built. Ask for mockups, or type `/mockup`, and the agent draws designs and shows them in the chat,
+from your app's own components where it has them. Open them and they are real pages: click, type and scroll in them.
 [Mockups](https://brigadier.sh/docs/mockups)
 
-- One design shows large in the chat. Two or more show as a row of small cards; click one to open them side by side.
+- Each design is a small picture in the chat; click one to open them live, side by side.
 - **Side by side** is an endless canvas in a tab of its own: move, zoom, fit, and step from one design to the next, with
-  the chat's message box over it.
-- **Comment** on any spot of a design. Each comment is a numbered pin and goes to the agent with your next message; a
-  changed design says so on its card.
+  the chat over it. **Play** fills the tab with one design.
+- **Comment** on any spot of a design. Each comment is a numbered pin and goes to the agent with your next message;
+  what it changes comes as a new round, and the earlier ones are kept.
 - **Build** on the design you like has the agent build it in your app. Then open what it built, beside its design.
 - A design can load fonts and pictures from the web. Opening a link in one asks you first.
 - On iPhone too: use a design, swipe between them, comment and build.
