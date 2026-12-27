@@ -271,6 +271,7 @@ export function HomeDraft({ own: mine }: { own?: OwnDraft }) {
   const shown: HomeProps = {
     projects,
     project,
+    adding: adding?.name,
     // What's in the other draft is Rust's to say.
     onProject: (id) => (mine ? set({ project: id }) : daemon ? void pickHomeProject(id) : void showToast("Reconnecting…")),
     onNoProject: () => (mine ? set({ project: null }) : daemon ? void pickHomeProject(null) : void showToast("Reconnecting…")),
