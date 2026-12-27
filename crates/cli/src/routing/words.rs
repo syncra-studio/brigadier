@@ -153,9 +153,9 @@ pub(super) fn diff_note(data: &Path, was: &Value, now: &Value, all: &[Value]) ->
     if list(was, "rules") != rules {
         let lines: Vec<&str> = rules.iter().filter_map(Value::as_str).collect();
         parts.push(match lines.is_empty() {
-            true => "The user removed all their rules in Settings › Routing: none apply now.".into(),
+            true => "The user removed all their rules in Settings > Routing: none apply now.".into(),
             false => format!(
-                "The user changed their rules in Settings › Routing. Follow these from now on, in this turn too; they replace any earlier list:\n  {}",
+                "The user changed their rules in Settings > Routing. Follow these from now on, in this turn too; they replace any earlier list:\n  {}",
                 lines.join("\n  ")
             ),
         });
@@ -170,7 +170,7 @@ pub(super) fn diff_note(data: &Path, was: &Value, now: &Value, all: &[Value]) ->
     parts.join("\n\n")
 }
 
-/// Formats a concise CRUD diff plus the current startable job list.
+/// Formats a concise CRUD diff, or the startable job list when only its order changed.
 fn jobs_note(data: &Path, was: &[Value], now: &[Value], all: &[Value]) -> String {
     let on = extensions::on(data);
     let key = |j: &Value| {
@@ -205,12 +205,11 @@ fn jobs_note(data: &Path, was: &[Value], now: &[Value], all: &[Value]) -> String
         }
     }
     let body = if changes.is_empty() {
-        String::new()
+        format!("Current jobs:\n{}", jobs::listed(&jobs::said(data, all)))
     } else {
-        format!("{}\n", changes.join("\n"))
+        changes.join("\n")
     };
     format!(
-        "The user updated their jobs in Settings › Routing (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`):\n{body}Current jobs:\n{}",
-        jobs::listed(&jobs::said(data, all))
+        "The user updated their jobs in Settings > Routing (`brigadier start --job \"<name>\" [--effort low|medium|high|max]`):\n{body}"
     )
 }
