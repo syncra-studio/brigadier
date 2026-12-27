@@ -15,7 +15,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 mod init;
 pub use init::{identity, init};
 
-/// The home folder's usual code folders, looked through three levels deep (the old app's list).
+/// The home folder's usual code folders, looked through three levels deep (the old app's list), and
+/// where GitHub Desktop and Visual Studio put a clone on Windows.
 const CODE_FOLDERS: &[&str] = &[
     "code",
     "Code",
@@ -31,6 +32,10 @@ const CODE_FOLDERS: &[&str] = &[
     "workspace",
     "work",
     "Sites",
+    "source",
+    "Documents",
+    "OneDrive/Documents",
+    "Desktop",
 ];
 const CODE_DEPTH: usize = 3;
 /// An added folder of repositories is looked through as deep as `folder::repos` lists it.
@@ -121,9 +126,11 @@ fn ran(command: &mut Command, secs: u64) -> io::Result<()> {
 }
 
 /// Whether a folder is in one macOS asks the user about (or the system's own): looking at it, even
-/// to check it is a repository, raises a prompt. An external or network disk is one too.
+/// to check it is a repository, raises a prompt. An external or network disk is one too. Windows
+/// and Linux ask about none.
 pub fn protected(home: &Path, path: &Path) -> bool {
-    path.starts_with(VOLUMES) || PROTECTED.iter().any(|f| path.starts_with(home.join(f)))
+    cfg!(target_os = "macos")
+        && (path.starts_with(VOLUMES) || PROTECTED.iter().any(|f| path.starts_with(home.join(f))))
 }
 
 /// When a repository was last worked in: its index's or HEAD's last change.
