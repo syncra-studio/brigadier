@@ -4807,7 +4807,7 @@
   gap: calc(var(--spacing) * 0.5);
   box-sizing: border-box;
   height: calc(var(--spacing) * 11.5);
-  padding: calc(var(--spacing) * 1) calc(var(--spacing) * 1.5) 0;
+  padding-inline: calc(var(--spacing) * 1.5);
   cursor: grab;
   touch-action: none;
   user-select: none;
