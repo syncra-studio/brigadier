@@ -353,16 +353,22 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
+/** Whether extension `id` is installed and turned on. */
+export const isModOn = (mods: readonly ModItem[], id: string): boolean => mods.some((each) => each.id === id && each.installed && each.on);
+
 /** Every extension, server and skill by name, for ⌘K: as last read, and read again as it opens. */
 export function useExtensionNames(): { mods: ModItem[]; items: Item[] } {
   const online = useOnline();
   const [, reread] = useState(0);
   useEffect(() => {
-    if (!online) return;
     const again = () => reread((count) => count + 1);
-    // What can't be read keeps its last names; Extensions' page says why.
-    send().then(again, () => {});
-    run(["mods"]).then((page) => ((lastMods = page as ModsPageData), again()), () => {});
+    window.addEventListener("brigadier:voice-changed", again);
+    if (online) {
+      // What can't be read keeps its last names; Extensions' page says why.
+      send().then(again, () => {});
+      run(["mods"]).then((page) => ((lastMods = page as ModsPageData), again()), () => {});
+    }
+    return () => window.removeEventListener("brigadier:voice-changed", again);
   }, [online]);
   const mods = lastMods ? [...lastMods.installed, ...lastMods.catalog] : [];
   return { mods: [...new Map(mods.map((each) => [each.id, each])).values()], items: last?.items ?? [] };
@@ -428,6 +434,7 @@ export function usePlugins() {
   const onMods = (next: ModsPageData) => {
     lastMods = next;
     setMods(next);
+    notifyVoice();
   };
   return { value, mods, onMods, error, offline: !online, marks, actions, modActions, remote: true };
 }
