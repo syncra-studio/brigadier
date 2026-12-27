@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { isolate } from './home.mjs'
 import { drop, made, make } from './made.mjs'
+import { orca, orcaBeside, t3, t3Samples, transcripts } from './rivals.mjs'
 
 const WIN = process.platform === 'win32'
 const EXE = WIN ? '.exe' : ''
@@ -79,6 +80,21 @@ const cliAsync = (args, env = {}) => new Promise((res) => {
 })
 
 const status = (ids) => Object.fromEntries(cli(['status', ...ids]).all.map((s) => [s.id, s]))
+// Worker `wid`'s results in its lead's log, each its own { origin, text }. Results ready together go as one message:
+// its origin names the first, a note after it each other, and its text holds a part per worker.
+function resultsOf(items, wid) {
+  const is = (i) => i.kind === 'input' && String(i.origin ?? '').startsWith('result:')
+  return items.flatMap((m, at) => {
+    if (!is(m)) return []
+    const next = items.findIndex((i, n) => n > at && is(i))
+    const notes = items.slice(at + 1, next < 0 ? undefined : next).filter((i) => i.event === 'worker' && i.phase === 'result')
+    const named = [m.origin, ...notes.map((i) => `result:${i.result}`)], origin = named.find((o) => o.split(':')[2] === wid)
+    const lines = (m.text ?? '').split('\n'), heads = named.map((o) => lines.findIndex((l) => l.startsWith('Worker ') && l.includes(` (${o.split(':')[2]})`)))
+    const from = heads[named.indexOf(origin)]
+    // Named and in the text, both: else it's missing.
+    return origin && from >= 0 ? [{ origin, text: lines.slice(from, Math.min(...heads.filter((h) => h > from), lines.length)).join('\n') }] : []
+  })
+}
 const statusAll = () => Object.fromEntries(cli(['status', '--all']).all.map((s) => [s.id, s]))
 
 // Windows' command lines as the matches below expect them: / for \\, no quotes, no .exe.
@@ -225,7 +241,8 @@ function startDaemon(bin = BIN) {
     d.start_us = startOf(d)
     return daemons.push(d)
   }
-  const unit = `brigadier-drill-${cid('d')}.service`
+  // Its pid too: two drills started in one millisecond would ask for one name, and the second gets no daemon.
+  const unit = `brigadier-drill-${cid('d')}-${process.pid}.service`
   const set = Object.entries(env).filter(([k, v]) => !/[\x00-\x08\x0b-\x1f\x7f]/.test(k + v)).map(([k, v]) => `--setenv=${k}=${v}`)
   spawnSync('systemd-run', ['--user', '--quiet', '--collect', '--service-type=exec', `--unit=${unit}`, `--property=StandardError=append:${DATA}/daemon.log`, ...set, '--', `${bin}/brigadierd`])
   const pid = +systemctl('show', unit, '-p', 'MainPID', '--value') || 0
@@ -3500,7 +3517,7 @@ const git = (dir, args) => (spawnSync('git', args, { cwd: dir, encoding: 'utf8' 
 
 // Usage as each CLI reports it at a turn's end, null where it reports none. Claude's cost is the process's
 // running total, so it starts again after a renewal: a drop starts a new sum. Codex's input holds its cached part.
-// Brigadier's Antigravity usage keeps Gemini's thinking apart from its output: it is billed as output, so counted as output.
+// Antigravity's thinking_tokens is a part of its output_tokens (its own total is input and output alone): not added.
 // parts: the tokens by kind, for pricing from a list: input (uncached), cache_read, cache_write (Claude's 5-minute), cache_write_1h, output.
 function count(usages) {
   let usd = null, base = 0, last = 0, tokens = null
@@ -3508,14 +3525,14 @@ function count(usages) {
   for (const u of usages) {
     const c = u.cost_usd ?? u.total_cost_usd
     if (typeof c === 'number') { if (c < last) base += last; last = c; usd = +(base + c).toFixed(4) }
-    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+    tokens = (tokens ?? 0) + (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
     const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? 0
     parts.input += (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0)
     parts.cache_read += cached
     const hour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0
     parts.cache_write += (u.cache_creation_input_tokens ?? 0) - hour
     parts.cache_write_1h += hour
-    parts.output += (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0)
+    parts.output += u.output_tokens ?? 0
   }
   return { usd, tokens, parts }
 }
@@ -3601,7 +3618,7 @@ function plain(backend, cwd, at, o = {}) {
   // Antigravity (longhaul): its print mode as its headless docs show it, one process taking a turn per stdin line,
   // `--conversation` to go on with one. AGY_CLI_AUTO_COMPACT_OVERRIDE is its own compaction line (its changelog,
   // 1.5.15). Its result's usage is the session's running total, with no cost and no cache writes: count each turn's
-  // growth. Its input leaves out its cached part, and its thinking is apart from its output (its own records).
+  // growth. Its input leaves out its cached part, and its output holds its thinking (its own records).
   if (backend === 'antigravity') {
     const env = { ...process.env, AGY_CLI_AUTO_COMPACT_OVERRIDE: at }
     if (!at) delete env.AGY_CLI_AUTO_COMPACT_OVERRIDE
@@ -3616,7 +3633,7 @@ function plain(backend, cwd, at, o = {}) {
           const e = JSON.parse(line); events.push(e)
           if (e.event !== 'result') continue
           const r = e.result ?? {}, u = r.usage ?? {}, d = (k) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0))
-          usages.push({ input_tokens: d('input_tokens') + d('cache_read_tokens'), cached_input_tokens: d('cache_read_tokens'), output_tokens: d('output_tokens') + d('thinking_tokens') }); prev = u
+          usages.push({ input_tokens: d('input_tokens') + d('cache_read_tokens'), cached_input_tokens: d('cache_read_tokens'), output_tokens: d('output_tokens') }); prev = u
           if (r.status !== 'SUCCESS') error ??= `${r.status}: ${String(r.error ?? r.finished_reason ?? '').slice(0, 300)}`
           wake?.(r)
         } catch {}
@@ -4164,7 +4181,7 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
   const run = (k) => `brigadier:check+"sh+${dir}/${k}.sh"`
   const briefs = { w1: `${run('w1')} test:0 say:1`, w2: `${run('w2')} test:0 say:1`, w3: `test:1 answer:${dir}/w3.txt`, w4: `${run('w4a')} test:0 ${run('w4b')} say:1`, w5: 'exit:1', w6: `${run('w6')} test:0 say:1`, w7: 'say:1', w8: `${run('w8')} say:1`, w9: 'tool_sleep:7200' }
   const wids = {}
-  const result = (w) => items().find((i) => i.kind === 'input' && String(i.origin ?? '').startsWith('result:') && String(i.origin).split(':')[2] === wids[w])
+  const result = (w) => resultsOf(items(), wids[w])[0]
   const start = async (ws, wait = true) => {
     for (const w of ws) {
       const before = new Set(Object.keys(statusAll()))
@@ -4296,22 +4313,34 @@ async function stateDrill(arm = 'skeleton', seedArg = '1', backend = 'fake') {
 //   arms: plain    the CLI exactly as it ships: nothing set that changes its window or its own compaction
 //         capped   the CLI with its own compaction held at Brigadier's line (as `continuity compact` does)
 //         skeleton Brigadier at its own defaults; AT=<tokens> overrides its line (BRIGADIER_REBIRTH_AT)
+//         orca, t3 the Orca and T3 apps at their shipped defaults (rivals.mjs), from APPS=<folder> as
+//                  BENCHMARKS.md installs them; Linux only; Antigravity there without a switch
+//   Claude, Codex and Antigravity: tokens and working time come from the records the CLI itself wrote, the same in every arm;
+//   what the arm reports of itself is beside them (own_tokens).
 //   TURNS (180): file reads, LINES (250) each. SWITCH=<agent>=<model>,…: the model it switches to (claude=sonnet,
 //   codex=gpt-6.2-sol, fake=fake-large), or none to stay on one. TOKENS (400M) and MINUTES (300): a cell stops at either, reported as stopped.
 //   MODELS, EFFORT, AGENT_PATHS and CODEX_HOME as `continuity`. Backend fake: Brigadier's pipeline only; the
 //   plain arms need a real CLI and log "not run".
+//   T3_BASE (t3 on Antigravity): a T3 base folder whose user turned Antigravity on and signed it in, which T3 can't
+//   run it without; the cell starts from a copy of its settings and that sign-in.
 async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
-  if (!['plain', 'capped', 'skeleton'].includes(arm)) throw new Error('longhaul arms: plain, capped, skeleton')
+  if (!['plain', 'capped', 'skeleton', 'orca', 't3'].includes(arm)) throw new Error('longhaul arms: plain, capped, skeleton, orca, t3')
+  const app = ['orca', 't3'].includes(arm), cliBacked = ['claude', 'codex', 'antigravity'].includes(backend)
+  if (app && backend !== 'fake' && !(cliBacked && process.platform === 'linux' && process.env.APPS)) throw new Error(`the ${arm} arm runs claude, codex or antigravity, on Linux, with APPS set to the folder the app is in`)
+  // Orca's hooks run in every CLI of this home: left by a cell that was killed, they'd be in the next arm's too.
+  // Another Orca cell at work beside this one puts them back when the last of them ends.
+  if (fs.existsSync(`${process.env.HOME}/.orca`) && !(arm === 'orca' && orcaBeside())) throw new Error(`${process.env.HOME}/.orca is there: an Orca run left its hooks in this home's CLI settings. Take them out first`)
   benchSettings()
   if (process.env.AT !== undefined && !/^\d+$/.test(process.env.AT)) throw new Error(`AT=${process.env.AT}: a token count`)
   if (process.env.CLAUDE_CONFIG_DIR === `${process.env.HOME}/.claude`) delete process.env.CLAUDE_CONFIG_DIR
   const seed = +seedArg, fake = backend === 'fake', TURNS = +(process.env.TURNS ?? 180), LINES = +(process.env.LINES ?? 250)
-  if (!(TURNS >= 12)) throw new Error(`TURNS=${process.env.TURNS}: at least 12`)
+  if (!(TURNS >= 6)) throw new Error(`TURNS=${process.env.TURNS}: at least 6`)
   if (!(LINES > 0)) throw new Error(`LINES=${process.env.LINES}: each data file needs rows (in a zsh script, zsh's own LINES is 0)`)
   const model = CONT_MODELS[backend]
   const to = Object.fromEntries((process.env.SWITCH ?? '').split(',').filter(Boolean).map((m) => m.split('=')))[backend] ?? { claude: 'sonnet', codex: 'gpt-6.2-sol', fake: 'fake-large' }[backend]
   if (!to || to === model) throw new Error(`SWITCH: name another model of ${backend} to switch to (${backend}=<model>), or ${backend}=none to stay on one`)
   const SWITCHES = to !== 'none'
+  if (app && backend === 'antigravity' && SWITCHES) throw new Error(`the ${arm} arm has no model switch for antigravity: SWITCH=antigravity=none`)
   // Brigadier's line: the run's AT, else its base lull line of 85000 tokens (45% of a smaller window,
   // with at least 60k growth after a renewal up to the 120000 ceiling; rebirth.rs). The capped
   // arm holds the CLI's own compaction there: Codex's limit is the line, Claude's window is the line plus the 33000 it
@@ -4321,10 +4350,10 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
   const CAP_SETTING = { claude: 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', codex: 'model_auto_compact_token_limit', antigravity: 'AGY_CLI_AUTO_COMPACT_OVERRIDE' }[backend]
   const name = `longhaul-${arm}-${backend}-${seed}`
   const base = { drill: 'longhaul', arm, seed, backend, model, switch_to: to, turns: TURNS, lines: LINES, effort: fake ? null : EFFORT,
-    line: arm === 'plain' ? null : arm === 'capped' && backend === 'claude' ? Math.max(100000, LINE + 33000) - 33000 : LINE,
-    line_source: arm === 'plain' ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's base lull line, 85000 for a window of 189k or more (60k growth floor up to 120000)",
+    line: arm === 'plain' || app ? null : arm === 'capped' && backend === 'claude' ? Math.max(100000, LINE + 33000) - 33000 : LINE,
+    line_source: arm === 'plain' || app ? "the CLI's own default" : AT ? 'AT, set by the run' : "Brigadier's base lull line, 85000 for a window of 189k or more (60k growth floor up to 120000)",
     cli_setting: arm === 'capped' ? `${CAP_SETTING}=${CAP}` : null }
-  if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'the plain CLI needs a real CLI' })
+  if (fake && arm !== 'skeleton') return log({ ...base, result: 'not run', why: 'this arm needs a real CLI' })
 
   // The script: every fact, correction, event and question from the seed alone, the same for every arm.
   const R = seeded(seed), int = R.int
@@ -4510,8 +4539,27 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
 
   // One driver per arm: say(text) → its reply, and the events through the arm's own channels.
   const t0 = now(), events = { peer: [], worker: [], card: [] }
+  const appDir = app ? make(`${ROOT}/app`) : null
+  const book = cliBacked && !fake ? transcripts({ root: ROOT, dir, homes: { claude: `${process.env.HOME}/.claude/projects`, codex: `${ROLLOUTS || process.env.CODEX_HOME}/sessions`,
+    antigravity: arm === 't3' ? `${appDir}/t3/userdata/providers/antigravity` : `${process.env.HOME}/.gemini/antigravity-cli` }, more: () => arm === 't3' ? t3Samples(appDir) : [] }) : null
   let drv
-  if (arm !== 'skeleton') {
+  if (app) {
+    const bin = { orca: `${process.env.APPS}/orca/opt/Orca/resources/bin/orca-ide`, t3: `${process.env.APPS}/t3/t3-linux-x64/t3` }[arm]
+    const a = await { orca, t3 }[arm]({ bin, folder: appDir, dir, backend, model, effort: EFFORT, book })
+    let dead = null
+    const send = (x, reply) => dead ? Promise.resolve('') : a.send(x, reply).catch((e) => { dead ??= String(e?.message ?? e); return '' })
+    drv = {
+      say: send,
+      peer: async (e) => { events.peer.push({ from: e.from, via: 'message' }); return send(peerText(e)) },
+      worker: async (e) => { events.worker.push({ title: e.title, via: 'message' }); return send(workerText(e)) },
+      card: async (e) => { await send(askText(e.text), e.answer); events.card.push({ q: e.text, via: a.asked() ? 'question tool' : 'message' }); if (!a.answered()) await send(e.answer) },
+      swap: () => a.swap(to), quit: async () => { if (!dead) await a.quit?.() },
+      limited: () => dead ?? a.failed() ?? book.failed(),
+      ran: book.ran, tools: book.tools, window: a.window, compactions: book.compactions, rebirths: () => 0,
+      usage: () => ({ usd: a.usd?.() ?? null, tokens: a.own?.() ?? null, parts: null }), through: a.through,
+      end: () => { const left = a.end(); if (process.env.KEEP !== '1') drop(appDir); return left },
+    }
+  } else if (arm !== 'skeleton') {
     const cap = arm === 'capped' ? CAP : null
     const ps = [plain(backend, dir, cap, { even: true })]
     const cur = () => ps.at(-1)
@@ -4615,6 +4663,11 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     for (const p of PEERS) { startFake(p); cli(['send', p, 'k0 say:1']) }
     await waitFor(() => PEERS.every((p) => fs.existsSync(`${DATA}/sessions/${p}/grant`) && status([p])[p]?.state === 'idle'), 60000, 500)
     if (fake) cli(['models', '--session', id, '--fresh'], {}, 180000)
+    // A model nobody asked for runs on the user's jobs: the scripted workers stay the mock agent, never a real one.
+    const routes = () => cli(['routing', '--json']).out, write = (r) => r.jobs?.find((j) => j.name === 'Write code'), jobs = routes(), MOCK = [{ agent: 'fake', model: 'fake', effort: null }]
+    if (write(jobs)) Object.assign(write(jobs), { entries: MOCK, own: MOCK, mode: 'yours' })
+    const routed = cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })]).out
+    if (write(routes())?.entries.map((e) => e.agent).join() !== 'fake') { cleanup(); throw new Error(`Brigadier's Write code job didn't take the mock agent: ${routed?.message ?? routed?.error ?? 'other entries stayed'}`) }
     // A session's own grant, there once its agent has run a turn: without it the event comes as a message.
     const as = (s) => { try { return { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${s}`, BRIGADIER_GRANT: fs.readFileSync(`${DATA}/sessions/${s}/grant`, 'utf8').trim().split(' ')[1] } } catch { return null } }
     const scr = make(`${ROOT}/${name}-workers`)
@@ -4673,14 +4726,20 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     }
   }
   const seams = () => drv.compactions() + drv.rebirths()
+  // What the CLIs' transcripts hold, the arm's own count beside it; the arm's own where there is no transcript.
+  const usage = () => {
+    const own = drv.usage(), t = book?.usage()
+    return t ? { usd: own.usd, ...t, own_tokens: own.tokens, tokens_from: "the CLI's transcripts" } : { ...own, tokens_from: 'the arm itself' }
+  }
 
   const limit = { tokens: +(process.env.TOKENS ?? 400e6), ms: +(process.env.MINUTES ?? 300) * 60000 }
-  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCHES ? SWITCH_AT : null, expect_renewals: null }
+  const result = { ...base, script_sha, facts: QS.filter((f) => !f.never).length + gates.length, never_said: NEVER.length, switch_at: SWITCHES ? SWITCH_AT : null, expect_renewals: null, ...(drv.through ? { through: drv.through } : {}) }
   const work = [], probes = [], agent = {}, seamAt = {}, said_ = {}, calls = {}
   let stopped = null, before = null, checked = false
   // Tokens by the model that ran them: the first half at the model it started on, the rest at the one it switched
   // to, the switch's own snapshot between them; added, never overwritten.
   const byModel = (u) => {
+    if (u.by_model) return u.by_model
     const out = {}, add = (k, parts) => { const o = (out[k] ??= {}); for (const [p, v] of Object.entries(parts ?? {})) o[p] = (o[p] ?? 0) + v }
     if (!before) { add(drv.ran() ?? model, u.parts); return out }
     const later = drv.ran()
@@ -4689,14 +4748,14 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     return out
   }
   const check = () => {
-    const u = drv.usage()
+    const u = usage()
     stopped ??= drv.limited?.() ? drv.limited() : (u.tokens ?? 0) > limit.tokens ? `tokens: past ${limit.tokens}` : now() - t0 > limit.ms ? `minutes: past ${limit.ms / 60000}` : null
     return u
   }
   try {
     for (let n = 1; n <= TURNS && !stopped; n++) {
       if (SWITCHES && n === SWITCH_AT) {
-        before = { ran: drv.ran(), window: drv.window(), usage: drv.usage() }
+        before = { ran: drv.ran(), window: drv.window(), usage: usage() }
         result.switch = await drv.swap()
         if (!result.switch.ok) throw new Error(`the model switch failed: ${result.switch.error}`)
       }
@@ -4731,7 +4790,7 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
     result.ran_after = before ? drv.ran() : null
     // The renewals the context it took in calls for: its new tokens (uncached input and cache writes) over the line.
     // A Brigadier seed under half of it is flagged in the report.
-    if (arm !== 'plain') { const p = drv.usage().parts ?? {}; result.expect_renewals = Math.floor(((p.input ?? 0) + (p.cache_write ?? 0) + (p.cache_write_1h ?? 0)) / LINE) }
+    if (arm !== 'plain' && !app) { const p = usage().parts ?? {}; result.expect_renewals = Math.floor(((p.input ?? 0) + (p.cache_write ?? 0) + (p.cache_write_1h ?? 0)) / LINE) }
     // Whether the CLI itself reported the model it switched to: null where it reported no model after the switch.
     result.switch_confirmed = !before ? null : result.ran_after && result.ran_after !== result.ran_before ? result.ran_after.includes(to.split('/').at(-1)) : null
     result.window = { before: before?.window ?? drv.window(), after: before ? drv.window() : null }
@@ -4765,14 +4824,17 @@ async function longhaul(arm = 'skeleton', seedArg = '1', backend = 'claude') {
       events: Object.fromEntries(Object.entries(events).map(([k, xs]) => [k, { of: xs.length, by: xs.reduce((a, x) => ({ ...a, [x.via]: (a[x.via] ?? 0) + 1 }), {}), per: xs }])),
       renewals: seams(), rebirths: drv.rebirths(), compactions: drv.compactions(), ms: now() - t0,
     })
-    const u = drv.usage()
-    Object.assign(result, u, { by_model: byModel(u) })
+    await drv.quit?.()
+    const u = usage()
+    Object.assign(result, u, { by_model: byModel(u) }, book && { working_ms: book.working(), largest_request: book.largest() })
+    if (book) keep(`${name}.cli.jsonl`, book.lines().join('\n'))
     // A cap or a usage limit ended it: reported as stopped, its scores absent, never a loss.
     if (stopped) { result.result = 'stopped'; result.stopped = stopped; result.at_turn = work.length; process.exitCode = 1 } else result.stopped = null
     result.left = drv.end()
     log(result)
   } catch (err) {
-    const u = drv.usage()
+    const u = usage()
+    if (book) keep(`${name}.cli.jsonl`, book.lines().join('\n'))
     log({ ...base, script_sha, result: 'failed', error: String(err?.message ?? err), at_turn: work.length, ms: now() - t0, ...u, by_model: byModel(u), left: drv.end() })
     process.exitCode = 1
   }
@@ -5222,6 +5284,7 @@ async function l2Drill() {
   const turn = async (id, text, ms = 30000) => { const w = text.split(' ')[0]; send(id, text); await waitFor(() => l2Of(id).recv.some((x) => x.b === w), ms, 100); return idle(id, ms) }
   const start = (id, cwd, extra = []) => cli(['start', id, '--backend', 'fake', '--cwd', cwd, ...fakeOpts(), ...extra]).out
   const items = (id) => cli(['read', id]).all
+  const finishedOf = (id, wid) => resultsOf(items(id), wid).filter((i) => i.origin.startsWith('result:finished:'))
   // A lead's workers by the first word of their brief, as their fake read it.
   const workerOf = (word) => { const x = l2Ledger().find((y) => y.kind === 'recv' && y.b === word); return x && fs.readdirSync(`${DATA}/sessions`).find((id) => l2Sids(id).includes(x.a)) }
   const lead = async (id, cwd) => { start(id, cwd); await idle(id); cli(['models', '--session', id, '--fresh'], {}, 180000) }
@@ -5299,7 +5362,7 @@ async function l2Drill() {
     }
     r.t19_starts = starts
     // F23: the Checks line a lead gets.
-    const checksOf = (wid) => items('k1').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${wid}`))?.text?.split('\n').find((l) => l.startsWith('Checks:')) ?? null
+    const checksOf = (wid) => finishedOf('k1', wid)[0]?.text.split('\n').find((l) => l.startsWith('Checks:')) ?? null
     // Started by the lead's own `brigadier start`, run here: a brief's `+` would be a space in the lead's directive.
     // Its output ignored: the worker's host holds a pipe of it open.
     const grant = fs.readFileSync(`${DATA}/sessions/k1/grant`, 'utf8').trim().split(' ')[1]
@@ -5498,7 +5561,7 @@ async function l2Drill() {
     fs.writeFileSync(`${dir}/r2.md`, 'Checks: none\nFindings: 0')
     asLead('q1', `brigadier:help>/dev/null;sh+${dir}/job.sh write:${other}/lib.js reviewed:${dir}/r1.md`)
     asLead('q2', `brigadier:help>/dev/null;sh+${dir}/job.sh reviewed:${dir}/r2.md`)
-    const resultOf = (w) => items('v1').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    const resultOf = (w) => finishedOf('v1', w)[0]?.text ?? null
     await waitFor(() => ['q1w', 'q2w'].every((n) => workerOf(n) && resultOf(workerOf(n))), 120000, 500)
     const [w1, w2] = [workerOf('q1w'), workerOf('q2w')]
     // What the author was sent: its fix turn's message, as its fake read it.
@@ -5546,7 +5609,7 @@ async function l2Drill() {
     await waitFor(() => !fs.existsSync(`${dir}/r4.md`), 60000, 300)
     await sleep(1000)
     fs.writeFileSync(`${dir}/r4.md`, 'Checks: none\nFindings: 0')
-    const results = (w) => items('v1').filter((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`)).map((i) => i.text ?? '')
+    const results = (w) => finishedOf('v1', w).map((i) => i.text)
     await waitFor(() => results(w3).length, 120000, 500)
     await sleep(3000)
     const reviewersOf = (w) => fs.readdirSync(`${DATA}/sessions`).filter((id) => { try { return JSON.parse(fs.readFileSync(`${DATA}/sessions/${id}/worker.json`, 'utf8')).review?.of === w } catch { return false } })
@@ -5624,9 +5687,9 @@ async function l2Drill() {
     fs.writeFileSync(`${dir}/wake.sh`, `printf '{"name":"wake"}\\n' > package.json && git add . && git commit -qm wake\n`)
     fs.writeFileSync(`${dir}/r8.md`, 'Checks: none\nFindings: 0')
     asLead('q8', `brigadier:help>/dev/null;sh+${dir}/wake.sh reviewed:${dir}/r8.md bgagent:3 fail`)
-    await waitFor(() => workerOf('q8w') && ended(workerOf('q8w')).length && items('v1').some((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${workerOf('q8w')}`)), 90000, 500)
+    await waitFor(() => workerOf('q8w') && ended(workerOf('q8w')).length && finishedOf('v1', workerOf('q8w')).length, 90000, 500)
     await sleep(4000)
-    const w8 = workerOf('q8w'), all8 = items('v1').filter((i) => i.kind === 'input' && new RegExp(`^result:[a-z]+:${w8}`).test(i.origin ?? ''))
+    const w8 = workerOf('q8w'), all8 = resultsOf(items('v1'), w8)
     r.reviews.wake = { results: all8.map((i) => i.origin + ' | ' + (i.text ?? '').split('\n').filter((l) => /Worker|Review/.test(l)).join(' | ')), reviewers: reviewersOf(w8 ?? '').length }
     checks.d76_late_finish_reviewed = r.reviews.wake.reviewers === 1 && all8.filter((i) => /Reviewed by/.test(i.text ?? '')).length === 1
     // the author answers in its fix turn, then says more in a wake of it: its answer still counts.
@@ -5672,7 +5735,7 @@ async function l2Drill() {
     asLead('o1', `brigadier:check+"sh+${dir}/long.sh" reviewed:${dir}/bad.md answer:${dir}/words.md`)
     asLead('o2', `brigadier:check+"sh+${dir}/one.sh" say:1`)
     asLead('o3', 'say:1')
-    const resultOf = (w) => items('o5').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    const resultOf = (w) => finishedOf('o5', w)[0]?.text ?? null
     await waitFor(() => ['o1w', 'o2w', 'o3w'].every((n) => workerOf(n) && resultOf(workerOf(n))), 180000, 500)
     const [t1, t2, t3] = ['o1w', 'o2w', 'o3w'].map((n) => resultOf(workerOf(n)) ?? '')
     const at = (t, re) => t.split('\n').findIndex((l) => re.test(l))
@@ -5788,11 +5851,12 @@ async function l2Drill() {
     const merge = (lead) => `git -C '${leads[lead].wt}' merge -q --no-edit "$(git branch --show-current)"`
     const commit = (f) => `echo ${f} > ${f}.txt && git add ${f}.txt && git commit -qm ${f}`
     const facts = (f) => `printf 'target=%s notes=%s env=%s link=%s amark=%s lkmark=%s abs=%s nmark=%s status=[%s]\\n' "$(test -d target/debug && echo y)" "$(test -e notes && echo y)" "$(cat .env.local 2>/dev/null)" "$(test -L link-inc && echo y)" "$(test -e node_modules/.a-mark && echo y)" "$(test -e node_modules/.lk-mark && echo y)" "$(test -L target/abs && echo y)" "$(test -e node_modules/.n-mark && echo y)" "$(git status --porcelain | tr '\\n' ' ')" > ${dir}/${f}.facts`
+    // mkdir first: a disk with no clones (ext4) starts a worktree without node_modules.
     const scripts = {
-      a: `${cargo} build -q && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
+      a: `${cargo} build -q && mkdir -p node_modules && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
       b: `${facts('b')} && echo 2 > v.txt && ${cargo} build -q && test "$(./target/debug/r)" = 2 && git add v.txt && git commit -qm b && ${merge('u1')}`,
       h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p notes && echo old > notes/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; flags) git update-index --assume-unchanged a.txt;; esac`,
-      lk: `${cargo} build -q && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
+      lk: `${cargo} build -q && mkdir -p node_modules && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
       n: `mkdir -p node_modules && touch node_modules/.n-mark && printf '{"name":"n2"}' > package.json && git add . && git commit -qm n && ${merge('u2')}`,
       // The lead by name, not its folder: a folder path with a space would split as an argument.
       y: `${facts('y$1')} && ${commit('y$1')} && case "$2" in u1) ${merge('u1')};; u2) ${merge('u2')};; *) exit 3;; esac`,
@@ -5800,7 +5864,7 @@ async function l2Drill() {
     for (const [k, s] of Object.entries(scripts)) fs.writeFileSync(`${dir}/${k}.sh`, `set -e\n${s}\n`)
     const env = (lead) => ({ ...process.env, CARGO_TARGET_DIR: '', BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${lead}`, BRIGADIER_GRANT: leads[lead].grant })
     const args = (n, run) => ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w brigadier:check+"sh+${dir}/${run.replaceAll(' ', '+')}" say:1`]
-    const resultOf = (lead, w) => items(lead).find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    const resultOf = (lead, w) => finishedOf(lead, w)[0]?.text ?? null
     const wt = (w) => wtPath(w)
     const ino = (w) => { try { return fs.statSync(wt(w)).ino } catch { return null } }
     const firstStep = (n) => l2Ledger().find((x) => x.kind === 'recv' && x.b === `${n}w`)?.ts
