@@ -4,7 +4,10 @@
 /** One thing the user filled in; `value` is in the words they saw. */
 export type DrawValue = { name: string; label: string; value: string };
 
-/** `rev` 0: being drawn. `ask`: it's a form, and its send button's words. `text`: what it shows, in plain words. */
+/**
+ * `rev` 0: being drawn. `ask`: it's a form, and its send button's words. `text`: what it shows, in plain words.
+ * `page`: its first page as its agent writes it, only ever added to, and whole for a while after it's done.
+ */
 export type Drawing = {
   kind: "drawing";
   drawing: string;
@@ -12,6 +15,7 @@ export type Drawing = {
   ask?: string;
   rev: number;
   text?: string;
+  page?: string;
   failed?: string;
   answer?: { cid: string; kind: "answered" | "skipped"; at: number; delivered: boolean; label?: string; values?: DrawValue[] };
 };
@@ -32,8 +36,8 @@ export type FromPage =
   | { type: "wheel"; x: number; y: number }
   /** Esc, pressed in the page and of no use to it: all it does is close its own large view. */
   | { type: "escape" };
-/** `pictures`: the app can show one larger. */
-export type ToPage = { type: "init"; state: string | null; theme: DrawTheme; pictures?: boolean } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" } | { type: "full"; on: boolean };
+/** `pictures`: the app can show one larger. `draw`: all its agent has written of it so far (draw/live.js). */
+export type ToPage = { type: "init"; state: string | null; theme: DrawTheme; pictures?: boolean } | { type: "theme"; theme: DrawTheme } | { type: "check" } | { type: "lock" } | { type: "full"; on: boolean } | { type: "draw"; html: string; done: boolean };
 
 const STATE_BYTES = 16 * 1024;
 const MAX_HEIGHT = 20_000;

@@ -89,6 +89,7 @@ impl Thread {
         match kind {
             "note" if super::claims::noted(item) => self.answer_note(item),
             "text" | "text_delta" => self.said(item, kind, ts),
+            "draw_delta" | "draw_page" => self.drawn(item, ts),
             "unanswered" => self.open.iter_mut().for_each(|o| {
                 o.answer = o.answer.filter(|_| o.quiet);
             }),

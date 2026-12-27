@@ -254,7 +254,7 @@ pub fn run(
             Some("sim") => crate::sim::HELP,
             Some("a2ui" | "draw") if !core::answer::enabled(data) => core::answer::OFF,
             Some("a2ui") => crate::answers::GONE,
-            Some("draw") => crate::draw::GUIDE,
+            Some("draw") => crate::draw::HELP,
             Some(c) => match spec(c) {
                 Some((h, ..)) => h,
                 None => return refuse(&format!("No command `{c}`. `brigadier help` lists yours.")),

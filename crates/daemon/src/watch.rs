@@ -35,23 +35,27 @@ pub(super) fn made(data: &Path, id: &str, req: &Value, page: &mut Value) {
 
 /// Leaves a frame's growing rows only the words after those already `sent`: `textFrom` is how many
 /// UTF-16 units came before them, as JavaScript counts. Text rewritten, not only grown, goes whole.
-/// One reply and one thought are written at a time, so the last of each kind is held; not by
+/// A drawing's page goes the same way, `pageFrom` before it.
+/// One reply, one thought and one page are written at a time, so the last of each kind is held; not by
 /// `streaming`, which a worker's row ends on screen while the reply's words still come.
 fn pieces(frame: &mut Value, sent: &mut HashMap<String, (String, String)>) {
     for row in frame["items"].as_array_mut().into_iter().flatten() {
         let kind = row["kind"].as_str().unwrap_or("");
-        let (Some(id), Some(text)) = (row["id"].as_str(), row["text"].as_str()) else {
+        let (key, from) = match kind {
+            "reasoning" => ("text", "textFrom"),
+            "message" if row["role"] != "user" => ("text", "textFrom"),
+            "drawing" => ("page", "pageFrom"),
+            _ => continue,
+        };
+        let (Some(id), Some(text)) = (row["id"].as_str(), row[key].as_str()) else {
             continue;
         };
-        if kind != "reasoning" && (kind != "message" || row["role"] == "user") {
-            continue;
-        }
         let was = sent.insert(kind.into(), (id.into(), text.into()));
         if let Some((_, was)) = was.filter(|(held, was)| held == id && !was.is_empty())
             && let Some(new) = text.strip_prefix(&was).map(String::from)
         {
-            row["text"] = new.into();
-            row["textFrom"] = was.encode_utf16().count().into();
+            row[key] = new.into();
+            row[from] = was.encode_utf16().count().into();
         }
     }
 }

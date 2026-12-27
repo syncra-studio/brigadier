@@ -21,6 +21,9 @@ function keep<T>(map: Map<string, T>, key: string, value: T) {
   if (map.size > 200) map.delete(map.keys().next().value!);
 }
 
+/** As high as most drawings are, and as one still being written is at the least. */
+const USUAL = 240;
+
 /** Where a drawing will be, from its first moment on: quiet, as high as most are. */
 export const Room = ({ words = D.making, fill }: { words?: string; fill?: boolean }) => (
   <div role="status" className={cx("grid place-items-center rounded-row bg-fill-subtle text-sm text-muted-foreground", fill ? "h-full" : "h-60")}><span className="shimmer">{words}</span></div>
@@ -81,9 +84,10 @@ export const tell = (frame: HTMLIFrameElement | null, message: ToPage) => frame?
 /**
  * `keptBy`: whose filled-in state and size it is, one for all of a drawing's revisions. `onSilent`: it never started.
  * `large`: over the whole window, with `foot` under it; the same frame where it is, so all in it stays.
+ * `live`: a page still being written, or that was as this began: `written` is all of it so far, drawn as it grows.
  * `speak`: a page with its own protocol (thread/app-page.ts), which hears it and is told the theme; `opening`: said till it starts.
  */
-export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, speak, opening, onClose, onSaid, onSilent }: {
+export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, live, written, speak, opening, onClose, onSaid, onSilent }: {
   ref: RefObject<HTMLIFrameElement | null>;
   src: string;
   title: string;
@@ -91,6 +95,8 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
   locked: boolean;
   large: boolean;
   foot: ReactNode;
+  live?: "writing" | "done" | null;
+  written?: string;
   speak?: { hear: (data: unknown) => FromPage | null; theme: (theme: DrawTheme) => void };
   opening?: string;
   onClose: () => void;
@@ -99,13 +105,19 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
 }) {
   const [height, setHeight] = useState(() => sizes.get(keptBy)?.px);
   const [largeHeight, setLargeHeight] = useState<number>();
+  /** The highest it was while it's written: it only grows till then. */
+  const [most, setMost] = useState(USUAL);
   const [measured, setMeasured] = useState(false);
+  /** How often it said it started. */
+  const [ready, setReady] = useState(0);
   const over = useOver(large);
   const sheet = useRef<HTMLDialogElement>(null);
   // The page reads its state from its window's name as it starts, and keeps it there itself over a reload.
   const [name] = useState(() => states.get(keptBy) ?? "");
   const hold = useContext(KeptHold);
   const hear = useEffectEvent((said: FromPage) => {
+    // One still written shows once there is something to see.
+    if (said.type === "height" && !said.px && live === "writing") return;
     if (said.type === "height") {
       if (over) setLargeHeight(said.px);
       else {
@@ -114,6 +126,7 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
         keep(sizes, keptBy, { px: said.px });
         localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries(sizes)));
         setHeight(said.px);
+        setMost(Math.max(most, said.px));
       }
       setMeasured(true);
       onSaid(said);
@@ -124,15 +137,22 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
     else {
       if (said.type === "ready" && speak) {
         setMeasured(true);
-        setHeight((now) => now ?? 240);
+        setHeight((now) => now ?? USUAL);
       } else if (said.type === "ready") {
         tell(ref.current, { type: "init", state: states.get(keptBy) ?? null, theme: themeNow(), pictures: true });
         if (over) tell(ref.current, { type: "full", on: true });
         if (locked) tell(ref.current, { type: "lock" });
+        setReady(ready + 1);
       }
       onSaid(said);
     }
   });
+  /** The last of `written`: its row lets it go some time after it's done. */
+  const source = useRef("");
+  useEffect(() => {
+    if (written !== undefined) source.current = written;
+    if (ready && live) tell(ref.current, { type: "draw", html: source.current, done: live === "done" });
+  }, [ref, ready, live, written]);
   const silent = useEffectEvent(onSilent);
   const read = useEffectEvent((data: unknown) => (speak ? speak.hear(data) : fromPage(data)));
   const themeTo = useEffectEvent((theme: DrawTheme) => (speak ? speak.theme(theme) : tell(ref.current, { type: "theme", theme })));
@@ -186,11 +206,12 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
       setLargeHeight(undefined);
     };
   }, [over, large, ref, spoken]);
+  const high = live === "writing" ? most : (height ?? USUAL);
   return (
     <div className="relative">
-      {(height === undefined || (speak && !measured)) && <div className="absolute inset-0"><Room words={opening} fill /></div>}
+      {(height === undefined || ((speak || live) && !measured)) && <div className="absolute inset-0"><Room words={opening} fill /></div>}
       {/* Its place in the thread, held while it's away. */}
-      {over && <svg aria-hidden width="100%" height={height ?? 240} className="block" />}
+      {over && <svg aria-hidden width="100%" height={high} className="block" />}
       <dialog
         ref={sheet}
         role={over ? "dialog" : "presentation"}
@@ -217,9 +238,9 @@ export function DrawingFrame({ ref, src, title, keptBy, locked, large, foot, spe
               src={src}
               name={name}
               title={title}
-              height={Math.max((over ? largeHeight : undefined) ?? height ?? 240, 1)}
+              height={Math.max((over ? largeHeight : undefined) ?? high, 1)}
               sandbox="allow-scripts allow-forms"
-              className={cx("block w-full transition-opacity duration-popup-fast", over && speak && "h-full", !measured && "opacity-0")}
+              className={cx("block w-full duration-popup-fast", live && !over ? "transition-all motion-reduce:transition-none" : "transition-opacity", over && speak && "h-full", !measured && "opacity-0")}
             />
           </div>
           {over && foot && <div className="flex flex-col gap-3 px-6 pb-5">{foot}</div>}

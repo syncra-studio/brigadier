@@ -49,7 +49,7 @@ export const LineRow = memo(function LineRow(props: LineProps) {
       {props.type === "setup" ? (
         <SetupRow keep={props.id} setup={props.setup} whole />
       ) : props.type === "marks" ? (
-        <AnswerMarks id={props.item.id} text={props.item.text} time={props.item.sentAt} turn={props.turn} fork={fork} older={props.older} />
+        <AnswerMarks id={props.item.id} text={props.item.text} drew={props.item.drew} time={props.item.sentAt} turn={props.turn} fork={fork} older={props.older} />
       ) : props.type === "work" ? (
         <WorkHeader turn={props.turn} work={props.work} fold={props.fold} toggleKey={props.toggleKey} waiting={props.waiting} open={props.open} onToggle={props.onToggle} />
       ) : props.type === "group" ? (

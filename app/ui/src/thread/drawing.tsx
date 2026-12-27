@@ -63,7 +63,13 @@ export function DrawingRow({ item }: Row) {
   const [broken, setBroken] = useState(0);
   const [filled, setFilled] = useState<{ rev: number; values: DrawValue[]; valid: boolean }>();
   const [missing, setMissing] = useState(false);
-  const src = `mockup://${session}/${drawing}/${rev}`;
+  // One seen while it's written is drawn in the frame it began in, also once done; any other loads its revision.
+  const [live, setLive] = useState<"writing" | "done" | null>(rev === 0 ? "writing" : null);
+  if (live === "writing" && rev > 0) setLive(rev === 1 && item.page !== undefined ? "done" : null);
+  // An answer takes the page away: opened again once its row let the source go, it loads its revision.
+  else if (live === "done" && (rev !== 1 || (answer && item.page === undefined))) setLive(null);
+  const [begun, setBegun] = useState(false);
+  const src = `mockup://${session}/${drawing}/${live ? "live" : rev}`;
   const [large, setLarge] = useState(false);
   const hold = useContext(KeptHold);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -91,6 +97,7 @@ export function DrawingRow({ item }: Row) {
   };
   const onSaid = (said: FromPage) => {
     if (said.type === "error") fail(said.message);
+    else if (said.type === "height") setBegun(true);
     else if (said.type === "values") {
       setFilled({ rev, values: said.values, valid: said.valid });
       if (said.valid) setMissing(false);
@@ -127,11 +134,11 @@ export function DrawingRow({ item }: Row) {
     hold();
     setLarge(open);
   };
-  const expand = rev > 0 && (
+  const expand = rev === 0 ? begun && <span role="status" className="shimmer text-sm text-muted-foreground">{D.making}</span> : (
     <Button variant="ghost" size="xs" className="-me-2 text-muted-foreground" onClick={() => show(true)}><Expand />{D.large}</Button>
   );
-  const page = rev === 0 || !session ? <Room /> : (
-    <DrawingFrame key={rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
+  const page = !session ? <Room /> : (
+    <DrawingFrame key={live ? "live" : rev} ref={frame} src={src} title={title} keptBy={key} locked={Boolean(ask && item.inherited)} large={large} foot={(error || foot) && <>{error}{foot}</>} live={live} written={item.page} onClose={() => show(false)} onSaid={onSaid} onSilent={() => fail(D.silent)} />
   );
   if (!ask) {
     return (

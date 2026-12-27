@@ -3,6 +3,7 @@
 //! untrusted, and so is every value it offers.
 
 pub mod app;
+pub(crate) mod block;
 
 use serde_json::{Value, json};
 use std::io;

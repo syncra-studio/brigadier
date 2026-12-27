@@ -73,7 +73,7 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
             ["peer", from] => ("peer", from.into(), s("text").into(), vec![]),
             _ => return None,
         },
-        "text" => ("agent", String::new(), s("text").into(), vec![]),
+        "text" | "draw_page" => ("agent", String::new(), s("text").into(), vec![]),
         "tool" => (
             "tool",
             s("name").into(),
