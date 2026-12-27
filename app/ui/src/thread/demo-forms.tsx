@@ -162,8 +162,7 @@ const JOB = { id: "job-1", name: "Charts", for: "Drawing and checking charts", i
 
 const REPO = { name: "example/moon", description: "Moon phases", private: false };
 function AddProject({ state }: Shown) {
-  useRun("projects", () => ({ found: ["/srv/moon"], parent: "/srv" }));
-  useRun("projects nearby", () => ({ repos: [{ path: "/srv/moon", name: "moon", used: NOW }, { path: "/srv/harbour", name: "harbour", used: null }] }));
+  useRun("projects", () => ({ found: ["/srv/moon", "/srv/harbour"], parent: "/srv" }));
   useRun("projects github", () => ({ github: state === "signin" ? { gh: "signed-out" } : { repos: [REPO, { ...REPO, name: "example/harbour", description: "Harbour list", private: true }] } }));
   useRun("projects inspect", (args) => ({ check: state === "plain" ? { kind: "plain", path: args.at(-1), name: "moon" } : { kind: "repo", repo: args.at(-1), name: "moon", project_id: null } }));
   useRun("projects identity", () => ({ set: state !== "plain", name: "Sam", email: "sam@example.com" }));

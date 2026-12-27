@@ -1,5 +1,5 @@
 //! What's kept so a screen shows it at once: each agent's last check, per folder [D30]; the
-//! Projects step's two lists, in the daemon's memory [D627].
+//! Projects step's slow reads, in the daemon's memory [D627].
 
 use brigadier_core::adapters;
 use brigadier_core::host::{self, accounts};
@@ -95,11 +95,7 @@ impl Kept {
         read: impl Fn() -> io::Result<Value> + Send + 'static,
     ) -> io::Result<Value> {
         if let Some(value) = self.kept(&key) {
-            thread::spawn(move || {
-                if let Ok(_reading) = self.reading.try_lock() {
-                    let _ = self.read(key, read);
-                }
-            });
+            self.again(key, read);
             return Ok(value);
         }
         let _reading = self.reading.lock().unwrap();
@@ -107,6 +103,15 @@ impl Kept {
             Some(value) => Ok(value),
             None => self.read(key, read),
         }
+    }
+
+    /// Read in the background, unless a read runs already.
+    fn again(&'static self, key: String, read: impl Fn() -> io::Result<Value> + Send + 'static) {
+        thread::spawn(move || {
+            if let Ok(_reading) = self.reading.try_lock() {
+                let _ = self.read(key, read);
+            }
+        });
     }
 
     /// Read now in the background, unless it's kept under `key` already.
@@ -132,25 +137,23 @@ pub(super) fn github(data: &Path) -> io::Result<Value> {
     GITHUB.get(github_key(), move || host::github_repos(&avatars))
 }
 
-pub(super) fn history(data: &Path) -> io::Result<Value> {
-    let data = data.to_path_buf();
-    HISTORY.get(String::new(), move || read_history(&data))
+/// The main checkouts the agents' own history ran in, as last read; none till a first read ends.
+/// Read again behind it: the logs take far longer than the disk, which no list waits for.
+fn history() -> Vec<PathBuf> {
+    let kept = HISTORY.kept("").unwrap_or_default();
+    HISTORY.again(String::new(), read_history);
+    (kept.as_array().into_iter().flatten())
+        .filter_map(|p| p.as_str().map(PathBuf::from))
+        .collect()
 }
 
 pub(super) fn warm(data: &Path) {
-    let (avatars, owned) = (data.join("avatars"), data.to_path_buf());
+    let avatars = data.join("avatars");
     GITHUB.warm(github_key(), move || host::github_repos(&avatars));
-    HISTORY.warm(String::new(), move || read_history(&owned));
+    HISTORY.warm(String::new(), read_history);
 }
 
-/// The repositories the agents' own history ran in, 30 not yet projects, for onboarding's Projects
-/// step [D45]; and `parent`, the folder most known projects are in, where a clone or a new one goes
-/// (`~/Development/` when none) [D627].
-fn read_history(data: &Path) -> io::Result<Value> {
-    let taken: Vec<String> = projects::list(data)?
-        .into_iter()
-        .map(|p| p.folder)
-        .collect();
+fn read_history() -> io::Result<Value> {
     let found = thread::scope(|s| {
         let all = adapters::all().map(|a| s.spawn(move || a.projects()));
         all.into_iter()
@@ -160,20 +163,40 @@ fn read_history(data: &Path) -> io::Result<Value> {
     // Each folder checked once (the history repeats them), and none macOS asks about.
     let home = adapters::home_path("");
     let home = brigadier_frames::canonical(&home).unwrap_or(home);
-    let (mut checked, mut seen) = (BTreeSet::new(), BTreeSet::new());
-    let roots: Vec<String> = found
+    let mut checked = BTreeSet::new();
+    let roots: BTreeSet<String> = found
         .iter()
         .filter(|p| !repos::protected(&home, p) && checked.insert(p.as_path()))
         .filter_map(|p| projects::root(p))
         .map(|p| p.display().to_string())
-        .filter(|p| seen.insert(p.clone()))
+        .collect();
+    Ok(json!(roots))
+}
+
+/// Every repository on this computer, read from the disk now, each with its project's id once added.
+pub(super) fn repos(data: &Path) -> io::Result<Vec<Value>> {
+    repos::find(data, &history())
+}
+
+/// `found`: the repositories not yet projects, most recent first [D45]; `parent`: the folder most
+/// projects are in, else most of those found, where a clone or a new one goes (`~/Development/`
+/// when none) [D627].
+pub(super) fn local(data: &Path) -> io::Result<Value> {
+    let found: Vec<String> = (repos(data)?.iter())
+        .filter(|r| r["project_id"].is_null())
+        .filter_map(|r| r["path"].as_str().map(String::from))
+        .collect();
+    let added: Vec<String> = (projects::list(data)?.into_iter())
+        .map(|p| p.folder)
         .collect();
     let mut count = BTreeMap::<&Path, usize>::new();
-    for root in roots.iter().chain(&taken) {
+    for root in if added.is_empty() { &found } else { &added } {
         if let Some(up) = Path::new(root).parent() {
             *count.entry(up).or_default() += 1;
         }
     }
+    let home = adapters::home_path("");
+    let home = brigadier_frames::canonical(&home).unwrap_or(home);
     let parent = (count
         .into_iter()
         .max_by_key(|(_, n)| *n)
@@ -183,10 +206,5 @@ fn read_history(data: &Path) -> io::Result<Value> {
         Ok(rest) => format!("~/{}/", rest.display()),
         Err(_) => format!("{}/", parent.display()),
     };
-    let found: Vec<&String> = roots
-        .iter()
-        .filter(|p| !taken.contains(p))
-        .take(30)
-        .collect();
     Ok(json!({"found": found, "parent": parent.replace("~//", "~/")}))
 }

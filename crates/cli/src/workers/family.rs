@@ -8,11 +8,11 @@ use super::{CLOSING, below, family_lock, make, place, read_json, write_json};
 use crate::sessions;
 use brigadier_core::{self as core, session::Chosen};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -84,21 +84,66 @@ pub fn outside(data: &Path, me: &str, id: &str) -> Option<Value> {
         .map(|_| json!({"ok": false, "error": no}))
 }
 
+/// The families being deleted now, by their root.
+static RUNNING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static ENDED: Condvar = Condvar::new();
+
+/// One family's delete, till it's dropped.
+struct Running(String);
+
+impl Running {
+    /// None while another delete of the family runs, unless it's to `wait` for that one.
+    fn claim(data: &Path, id: &str, wait: bool) -> Option<Running> {
+        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            // Looked up again after a wait: the root may have gone meanwhile.
+            let root = root(data, id);
+            if running.insert(root.clone()) {
+                return Some(Running(root));
+            }
+            if !wait {
+                return None;
+            }
+            running = ENDED.wait(running).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        running.remove(&self.0);
+        ENDED.notify_all();
+    }
+}
+
+/// The root of `id`'s family. A worker whose family's root went first is a family of its own.
+fn root(data: &Path, id: &str) -> String {
+    Some(place(data, id).0)
+        .filter(|r| core::session_dir(data, r).exists())
+        .unwrap_or_else(|| id.to_string())
+}
+
 /// `delete <id> [--branch keep|delete] [--delete-in <repo>]…`: its workers, deepest first, then itself. With none,
-/// the plain delete.
+/// the plain delete. One already under way ends first: what it left, if anything, is done here.
 pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
-    let record = core::session_dir(data, id).join(CLOSING);
+    let _running = Running::claim(data, id, true);
+    delete_claimed(data, id, drop)
+}
+
+fn delete_claimed(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
+    let dir = core::session_dir(data, id);
+    // Gone already, by the delete before this one.
+    if !dir.join("session.json").exists() {
+        return Ok(core::session::gone(&dir));
+    }
+    let record = dir.join(CLOSING);
     let drop = read_json::<Value>(&record).map_or(drop.clone(), |r| Chosen::of(&r["drop"]));
     // An archived chat's branches go with it, its workers' too: none is kept [D181].
-    let archived = core::session_dir(data, id).join("archived").exists();
+    let archived = dir.join("archived").exists();
     let drop = &if archived { Chosen::All(true) } else { drop };
     {
-        let (root, _) = place(data, id);
-        // A worker whose family's root went first is a family of its own.
-        let root = Some(root)
-            .filter(|r| core::session_dir(data, r).exists())
-            .unwrap_or_else(|| id.to_string());
-        let _family = family_lock(data, &root)?;
+        let _family = family_lock(data, &root(data, id))?;
         crate::agent::new::settle(data, id)?;
         // Under the lock, so a first start can't slip in between the look and the delete.
         if below(data, id).is_empty() && !record.exists() {
@@ -189,7 +234,6 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
 /// Retries family deletes on the daemon's passes with exponential backoff; archive recovery runs once at startup.
 pub(super) fn resume(data: &Path, looked: &BTreeSet<String>) {
     static DONE: AtomicBool = AtomicBool::new(false);
-    static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
     static BACKOFF: Mutex<Option<std::collections::HashMap<String, (u32, Instant)>>> =
         Mutex::new(None);
     if !DONE.swap(true, Ordering::SeqCst) {
@@ -210,17 +254,12 @@ pub(super) fn resume(data: &Path, looked: &BTreeSet<String>) {
             .as_ref()
             .and_then(|b| b.get(id))
             .is_none_or(|(_, next)| now >= *next);
-        if ready
-            && RUNNING
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get_or_insert_with(HashSet::new)
-                .insert(id.clone())
-        {
+        if ready && let Some(running) = Running::claim(data, id, false) {
             let data = data.to_path_buf();
             let id = id.clone();
             thread::spawn(move || {
-                let failed = match delete(&data, &id, &Chosen::All(false)) {
+                let _running = running;
+                let failed = match delete_claimed(&data, &id, &Chosen::All(false)) {
                     Ok(reply) => reply["ok"] != true,
                     Err(e) => {
                         eprintln!("brigadierd: family delete {id}: {e}");
@@ -245,11 +284,6 @@ pub(super) fn resume(data: &Path, looked: &BTreeSet<String>) {
                 } else if let Some(b) = BACKOFF.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                     b.remove(&id);
                 }
-                RUNNING
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_mut()
-                    .map(|r| r.remove(&id));
             });
         }
     }

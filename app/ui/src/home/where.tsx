@@ -40,6 +40,8 @@ export function WherePicker(props: {
   place: string;
   projects: readonly DraftProject[];
   value: DraftProject | null;
+  /** The name of the picked project still being added, which has no row to be `value` yet. */
+  adding?: string;
   onProject: (id: string) => void;
   onAdd: (path: string) => void;
   onNone?: () => void;
@@ -79,7 +81,7 @@ export function WherePicker(props: {
   const inRepo = project && project.kind !== "folder";
   const branch = inRepo ? branchLabel(props) : undefined;
   const mode = inRepo ? WORK_IN_WORDS[props.workIn].toLowerCase() : undefined;
-  const name = project?.name ?? "Choose project";
+  const name = project?.name ?? props.adding ?? "Choose project";
   return (
     <Popover
       open={open}
