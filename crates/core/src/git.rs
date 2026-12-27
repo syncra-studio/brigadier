@@ -169,44 +169,30 @@ pub fn at(data: &Path, folder: &Path) -> io::Result<Checkout> {
             return Ok(checkout.clone());
         }
     }
-    let never = AtomicBool::new(false);
-    let mut command = worktrees::command(folder);
-    // English, so "not a git repository" is read whatever the user's language.
-    command.env("LC_ALL", "C");
-    let args = ["rev-parse", "--show-toplevel", "--absolute-git-dir"];
-    // "(or any": a broken worktree's own "not a git repository: <path>" keeps its reason.
-    let out = read_by(command, &args, &never).map_err(|e| {
-        match e.to_string().contains("not a git repository (or any") {
-            true => io::Error::other(NOT_REPO),
-            false => e,
+    let (root, git_dir) = match sync::linked(folder) {
+        Some(git_dir) => (folder.to_path_buf(), git_dir),
+        None => sync::top(folder)?,
+    };
+    let root = brigadier_frames::canonical(root)?;
+    let sessions = brigadier_frames::canonical(data.join("sessions")).ok();
+    let checkout = Checkout {
+        // A session's own, or a folder chat's claimed copy in it [D494].
+        worktree: sessions.is_some_and(|s| root.starts_with(s)),
+        root,
+        git_dir: brigadier_frames::canonical(git_dir)?,
+    };
+    if let Some(stamp) = dot_git {
+        let mut guard = AT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let map = guard.get_or_insert_with(std::collections::HashMap::new);
+        if map.len() >= 512 {
+            map.clear();
         }
-    })?;
-    let text = String::from_utf8(out).map_err(io::Error::other)?;
-    match text.lines().collect::<Vec<_>>()[..] {
-        [root, git_dir] => {
-            let root = brigadier_frames::canonical(root)?;
-            let sessions = brigadier_frames::canonical(data.join("sessions")).ok();
-            let checkout = Checkout {
-                // A session's own, or a folder chat's claimed copy in it [D494].
-                worktree: sessions.is_some_and(|s| root.starts_with(s)),
-                root,
-                git_dir: brigadier_frames::canonical(git_dir)?,
-            };
-            if let Some(stamp) = dot_git {
-                let mut guard = AT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-                let map = guard.get_or_insert_with(std::collections::HashMap::new);
-                if map.len() >= 512 {
-                    map.clear();
-                }
-                map.insert(
-                    (data.to_path_buf(), folder.to_path_buf()),
-                    (stamp, checkout.clone()),
-                );
-            }
-            Ok(checkout)
-        }
-        _ => err(format!("{} isn't a git checkout", folder.display())),
+        map.insert(
+            (data.to_path_buf(), folder.to_path_buf()),
+            (stamp, checkout.clone()),
+        );
     }
+    Ok(checkout)
 }
 
 /// The folder `checkout` looks in, found without running git.

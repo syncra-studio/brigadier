@@ -356,19 +356,11 @@ pub fn pr(data: &Path, id: &str) -> io::Result<Pr> {
             crate::share::base(data, &crate::load(data, id)?).unwrap_or_default()
         }
     };
-    let never = AtomicBool::new(false);
-    let out = git::read(
-        &checkout.root,
-        &["symbolic-ref", "--quiet", "--short", "HEAD"],
-        &never,
-    )
-    .or_else(|_| err("The chat isn't on a branch."))?;
-    let branch = String::from_utf8_lossy(&out).trim().to_string();
-    let (remote, url) = push::destination(&checkout, &branch)?;
+    let branch = git::sync::branch(&checkout).or_else(|_| err("The chat isn't on a branch."))?;
+    let (remote, url, remotes) = push::shown_destination(&checkout, &branch)?;
     // A base taken from a remote branch lands into that branch's name on the host, whichever
     // remote the push goes to.
-    let remotes = git::read(&checkout.root, &["remote"], &never)?;
-    let host_base = (String::from_utf8_lossy(&remotes).lines())
+    let host_base = (remotes.iter())
         .find_map(|r| base.strip_prefix(&format!("{r}/")))
         .unwrap_or(&base)
         .to_string();
