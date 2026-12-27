@@ -13,6 +13,9 @@ import type { Source } from "./thread";
 /** Words picked in one reply: its row, and where they start and end in the reply's text, which holds while more is written under them. */
 type Pick = { row: string; start: number; end: number; back: boolean; said: string };
 
+/** How long the words stand still before they're no longer looked at: past a slide's start (slide.ts). */
+const STILL_MS = 300;
+
 const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);
 
 /** What's selected, when it's all in one reply of `root`. */
@@ -162,25 +165,45 @@ export const SelectionBar = memo(function SelectionBar({ source, scroller }: { s
         bar.current?.querySelector<HTMLElement>("button:enabled")?.focus();
       } else if (!inside && !event.metaKey && !event.ctrlKey && !event.shiftKey && !["Meta", "Control", "Alt"].includes(event.key)) hide();
     };
-    // The thread following its end moves it along, and slides there with no event to tell it; the user's own scroll hides it.
-    let [last, frame] = ["", 0];
+    // The thread following its end moves it along, and slides there with no event to tell it: looked at in each frame, from
+    // anything changing until it has been still for a while. The user's own scroll hides it.
+    let [last, frame, moved] = ["", 0, 0];
     const follow = () => {
       const selection = getSelection();
       const words = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
       const now = [words?.top, words?.left, words?.right, words?.bottom, innerWidth, innerHeight].join();
-      if (now !== last) place.current();
+      if (now !== last) {
+        place.current();
+        moved = performance.now();
+      }
       last = now;
-      frame = requestAnimationFrame(follow);
+      frame = performance.now() - moved < STILL_MS ? requestAnimationFrame(follow) : 0;
     };
+    const wake = () => {
+      moved = performance.now();
+      frame ||= requestAnimationFrame(follow);
+    };
+    const root = scroller();
+    const written = new MutationObserver(wake);
+    const sized = new ResizeObserver(wake);
+    if (root) {
+      written.observe(root, { attributes: true, childList: true, characterData: true, subtree: true });
+      sized.observe(root);
+    }
     follow();
+    const moves = ["scroll", "resize", "transitionrun"] as const;
+    for (const each of moves) window.addEventListener(each, wake, true);
     window.addEventListener("keydown", key, true);
     window.addEventListener("wheel", hide, { capture: true, passive: true });
     return () => {
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("wheel", hide, true);
+      for (const each of moves) window.removeEventListener(each, wake, true);
+      written.disconnect();
+      sized.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [open]);
+  }, [open, scroller]);
   if (!shown) return null;
 
   const { pick, text } = shown;
